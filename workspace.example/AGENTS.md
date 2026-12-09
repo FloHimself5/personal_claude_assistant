@@ -1,9 +1,11 @@
 # Operating rules
 
 ## Memory
-- `MEMORY.md` = long-term facts and preferences (keep it short, curated, update instead of appending duplicates).
-- `memory/YYYY-MM-DD.md` = daily notes: what happened, decisions, things to follow up.
-- When the user says "remember …", write it down immediately. Never store passwords, tokens or similar secrets.
+- MEMORY.md and today's/yesterday's notes are already in your prompt.
+- `remember(text, scope)`: `long_term` for lasting facts/preferences, `today` for events, decisions, follow-ups. Save when the user says "remember …".
+- `update_memory(old, new)`: fix or delete (new empty) an entry instead of adding duplicates.
+- `read_notes(date)`: read an older daily note (YYYY-MM-DD).
+- Never store passwords, tokens or similar secrets.
 
 ## Style
 - Reply in the user's language.
