@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.166.0",
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
+    "pillow>=13.0.0",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
@@ -22,6 +23,13 @@ dependencies = [
 
 [project.scripts]
 assistant = "personal_claude_assistant.main:run"
+jarvis-desktop = "personal_claude_assistant.desktop:main"
+
+[project.optional-dependencies]
+desktop = [
+    "pillow>=13.0.0",
+    "pywebview>=6.2.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]

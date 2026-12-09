@@ -54,6 +54,15 @@ dashboard:
   port: 8787
   plan_usage_file: ~/.claude/plan-usage.json  # plan usage from scripts/statusline.py (see its docstring)
 
+# Discord status board (no model calls): one auto-edited message + a daily chart in a text channel you create
+# (same server as the main channel), plus plan-usage alerts in the main channel. Needs Discord.
+discord_board:
+  enabled: true
+  channel_name: dashboard     # create this channel; the bot retries every 10 min until it exists
+  update_seconds: 60
+  chart_time: "08:05"         # local; daily 14-day usage chart (also posted on first start if missing)
+  alert_percent: 80           # alert once per window when 5h/7d plan usage reaches this
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import discord
 
@@ -113,6 +115,46 @@ class DiscordChannel:
 
         view.on_timeout = on_timeout  # type: ignore[method-assign]
         state["msg"] = await channel.send(text[:MAX_LEN], view=view)
+
+    # --- board helpers (Discord-specific, deliberately not part of the generic Channel protocol) ---
+
+    async def wait_ready(self) -> None:
+        await self.client.wait_until_ready()
+
+    async def find_text_channel(self, chat_id: str, name: str) -> str | None:
+        """ID of the text channel `name` in the same server as `chat_id`, or None."""
+        await self.client.wait_until_ready()
+        guild = getattr(await self._get_channel(chat_id), "guild", None)
+        if guild is None:
+            return None
+        for ch in guild.text_channels:
+            if ch.name == name:
+                return str(ch.id)
+        return None
+
+    async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
+        """Edit a bot message; False if it no longer exists."""
+        await self.client.wait_until_ready()
+        channel = await self._get_channel(chat_id)
+        try:
+            await channel.get_partial_message(int(message_id)).edit(content=text[:MAX_LEN])
+        except discord.NotFound:
+            return False
+        return True
+
+    async def send_file(self, chat_id: str, data: bytes | str | Path, filename: str, text: str = "") -> str:
+        """Upload a file (bytes or a path); returns the new message id."""
+        await self.client.wait_until_ready()
+        channel = await self._get_channel(chat_id)
+        raw = Path(data).read_bytes() if isinstance(data, str | Path) else data
+        sent = await channel.send(text[:MAX_LEN] or None, file=discord.File(io.BytesIO(raw), filename))
+        return str(sent.id)
+
+    async def delete_message(self, chat_id: str, message_id: str) -> None:
+        await self.client.wait_until_ready()
+        channel = await self._get_channel(chat_id)
+        with contextlib.suppress(discord.NotFound):
+            await channel.get_partial_message(int(message_id)).delete()
 
     # --- discord.py events ------------------------------------------------------------------
 

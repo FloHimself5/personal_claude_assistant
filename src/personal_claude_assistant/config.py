@@ -107,6 +107,26 @@ class DashboardConfig(BaseModel):
         return v.expanduser()
 
 
+class DiscordBoardConfig(BaseModel):
+    """Status board + daily chart + plan alerts in Discord (no model calls)."""
+
+    enabled: bool = True
+    channel_name: str = "dashboard"
+    """Text channel (same server as the main channel) that holds the board message and the chart."""
+    update_seconds: int = Field(60, ge=5)
+    chart_time: str = "08:05"
+    """Local "HH:MM"; the daily chart is posted from this time on (and on first start if missing)."""
+    alert_percent: float = 80
+
+    @field_validator("chart_time")
+    @classmethod
+    def _check_chart(cls, v: str) -> str:
+        m = re.fullmatch(r"(\d{2}):(\d{2})", v.strip())
+        if not m or int(m[1]) > 23 or int(m[2]) > 59:
+            raise ValueError("chart_time must be HH:MM")
+        return v.strip()
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -115,6 +135,7 @@ class Settings(BaseModel):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     reminders: RemindersConfig = Field(default_factory=RemindersConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
+    discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

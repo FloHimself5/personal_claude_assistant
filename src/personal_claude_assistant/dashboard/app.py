@@ -137,6 +137,10 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return render(request, "health.html", h=panels.health(ctx))
         raise HTTPException(404)
 
+    @app.get("/healthz")
+    async def healthz() -> dict[str, bool]:
+        return {"ok": True}
+
     @app.get("/login")
     async def login(request: Request, token: str = "") -> Response:
         if not token or not secrets.compare_digest(token.encode(), ctx.token.encode()):

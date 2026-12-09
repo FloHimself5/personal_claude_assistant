@@ -322,3 +322,9 @@ def test_log_buffer():
     assert [ln.text for ln in buf.recent(10)] == ["line 4", "line 3", "line 2"]
     assert install_log_buffer() is install_log_buffer()
     logging.getLogger().removeHandler(install_log_buffer())
+
+
+def test_healthz_is_unauthenticated(ctx):
+    with TestClient(create_app(ctx)) as c:
+        r = c.get("/healthz")
+        assert r.status_code == 200 and r.json() == {"ok": True}

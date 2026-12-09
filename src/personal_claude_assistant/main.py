@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .config import load_settings
 from .core.agent import MasterAgent
+from .core.instance import acquire_single_instance
 from .core.interfaces import AppContext, Channel
 from .core.router import Router
 from .core.sessions import SessionStore
@@ -24,6 +25,10 @@ log = logging.getLogger("assistant")
 
 async def amain(config_path: str) -> int:
     settings = load_settings(config_path)
+    lock = acquire_single_instance(settings.data_dir / "bot.lock")  # held until the process exits
+    if lock is None:
+        log.error("Another assistant is already running (lock: %s).", settings.data_dir / "bot.lock")
+        return 1
     ctx = AppContext(settings=settings)
     allowed: dict[str, set[str]] = {}
 
@@ -111,6 +116,28 @@ async def amain(config_path: str) -> int:
         )
     elif rc.enabled:
         log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
+    board_chat = next(iter(sorted(dc.main_channels)), None)
+    if settings.discord_board.enabled and "discord" in ctx.channels and board_chat is not None:
+        from .board.service import BoardService
+        from .board.store import KvStore
+        from .delegation.store import JobStore
+
+        board = BoardService(
+            ctx.channels["discord"],  # type: ignore[arg-type]  # DiscordChannel has the board helpers
+            str(board_chat),
+            settings.discord_board,
+            KvStore(settings.data_dir / "state.db"),
+            usage_store,
+            rate_limits,
+            manager.store if manager is not None else JobStore(settings.data_dir / "state.db"),
+            todo_store,
+            settings.dashboard.plan_usage_file,
+            d.daily_budget_usd,
+        )
+        background.append(asyncio.create_task(board.run(stop), name="board"))
+        log.info("discord board on (#%s)", settings.discord_board.channel_name)
+    elif settings.discord_board.enabled:
+        log.warning("discord_board enabled but needs Discord with channels.discord.main_channel")
     dash_server = None
     if settings.dashboard.enabled:
         dash_server = await _start_dashboard(
