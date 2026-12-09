@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 HELP = (
     "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
     "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
-    "`/tasks` list delegated tasks\n"
+    "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/help` this list"
 )
 
@@ -55,6 +55,7 @@ class Router:
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
+            self.commands["rules"] = self._cmd_rules
 
     def is_allowed(self, msg: IncomingMessage) -> bool:
         return msg.user_id in self.allowed_users.get(msg.channel, set())
@@ -66,7 +67,8 @@ class Router:
 
         text = msg.text.strip()
         name, _, arg = text[1:].partition(" ") if text.startswith("/") else ("", "", "")
-        if self.bridge and name.lower() not in ("tasks", "cancel") and await self.bridge.try_route(msg):
+        is_task_cmd = name.lower() in ("tasks", "cancel", "rules")
+        if self.bridge and not is_task_cmd and await self.bridge.try_route(msg):
             return
         if text.startswith("/"):
             handler = self.commands.get(name.lower())
@@ -157,3 +159,10 @@ class Router:
         if not arg:
             return "Usage: /cancel <id>"
         return "Cancelled." if await self.bridge.manager.cancel(arg) else "No such active task."
+
+    async def _cmd_rules(self, msg: IncomingMessage, arg: str) -> str:
+        from ..delegation.registry import format_rules
+
+        assert self.bridge and self.bridge.manager
+        m = self.bridge.manager
+        return format_rules(m.registry, m.default_action)

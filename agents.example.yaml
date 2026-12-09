@@ -1,15 +1,24 @@
 # Copy to agents.yaml (git-ignored). Each entry is a folder you also use with Claude Code.
 # Its CLAUDE.md, .claude/settings*.json and its own MCP servers (.mcp.json + local scope
 # in ~/.claude.json) are loaded; user-level connectors are not (saves tokens).
+# Tasks start at once. Every tool call is decided by `rules` (first match wins):
+# allow | confirm (buttons in chat) | deny. No match = delegation.default_action (confirm).
+# Caution: allow rules in the folder's own .claude/settings*.json can bypass these rules.
 agents:
   email-sorter:
     path: ~/projects/email-sorter
     description: Sorts and labels incoming mail with the mail-organize tools.
     model: haiku
-    tools: [Read, Grep, Glob]            # built-in tools
-    allowed_tools: ["mcp__mail-organize__*", Read, Grep, Glob]   # auto-allowed, no approval
+    tools: [Read, Grep, Glob, Edit, Write]   # built-in tools
     mcp_servers: [mail-organize]         # omit = all of the folder's own servers
-    changes_things: true                 # ask the user before starting
+    rules:
+      - {tool: "mcp__mail-organize__move_messages", action: confirm}
+      - {tool: "mcp__mail-organize__*", action: allow}
+      - {tool: "Read", action: allow}
+      - {tool: "Grep", action: allow}
+      - {tool: "Glob", action: allow}
+      - {tool: "Edit", action: allow, inside_folder: true}   # only files in the agent folder
+      - {tool: "Write", action: allow, inside_folder: true}
     max_turns: 30
     max_budget_usd: 0.5
 
@@ -17,8 +26,10 @@ agents:
     path: ~/projects/research-notes
     description: Read-only research over local notes.
     tools: [Read, Grep, Glob]
-    allowed_tools: [Read, Grep, Glob]
+    rules:
+      - {tool: "Read", action: allow, inside_folder: true}
+      - {tool: "Grep", action: allow}
+      - {tool: "Glob", action: allow}
     disallowed_tools: [Bash, Write, Edit]
     mcp_servers: []                      # no MCP servers at all
-    changes_things: false
     # skills: all                        # default is none

@@ -59,12 +59,9 @@ async def amain(config_path: str) -> int:
                 d.max_concurrent, d.default_max_turns, d.default_max_budget_usd, d.daily_budget_usd
             ),
             bridge,
+            default_action=d.default_action,
         )
         bridge.manager = manager
-        # Re-attach recent job threads so follow-ups in them still reach their job after a restart.
-        for job in manager.store.list(limit=50):
-            if job.thread_chat_id:
-                bridge.register(job)
         if registry:
             fragments.append(agents_prompt(registry))
 
@@ -78,11 +75,33 @@ async def amain(config_path: str) -> int:
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
+    background: list[asyncio.Task] = []
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
 
     tasks = [asyncio.create_task(ch.start(router.handle), name=ch.name) for ch in ctx.channels.values()]
+
+    rc = settings.reminders
+    reminder_chat = rc.chat_id or next(iter(sorted(dc.main_channels)), None)
+    if rc.enabled and rc.channel in ctx.channels and reminder_chat is not None:
+        from .core.interfaces import OutgoingMessage
+        from .reminders.service import ReminderService, ReminderStore
+
+        reminder_channel = ctx.channels[rc.channel]
+
+        async def send_reminder(text: str) -> None:
+            await reminder_channel.send(OutgoingMessage(chat_id=str(reminder_chat), text=text))
+
+        reminders = ReminderService(
+            todo_store, ReminderStore(settings.data_dir / "state.db"), send_reminder, rc
+        )
+        background.append(asyncio.create_task(reminders.run(stop), name="reminders"))
+        log.info(
+            "reminders on (morning %s, %s min before timed todos)", rc.morning_time, rc.timed_lead_minutes
+        )
+    elif rc.enabled:
+        log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -103,6 +122,8 @@ async def amain(config_path: str) -> int:
     for t in tasks:
         t.cancel()
     store.close()
+    for t in background:
+        t.cancel()
     todo_store.close()
     return exit_code
 

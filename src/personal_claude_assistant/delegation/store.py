@@ -59,7 +59,25 @@ class JobStore:
             "CREATE TABLE IF NOT EXISTS job_runs "
             "(job_id TEXT NOT NULL, cost_usd REAL NOT NULL, created_at TEXT NOT NULL)"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS job_messages "
+            "(message_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL)"
+        )
         self._db.commit()
+
+    def add_message(self, message_id: str, job_id: str, kind: str) -> None:
+        """Remember a chat message posted for a job (kind: 'question' | 'info') for reply routing."""
+        self._db.execute(
+            "INSERT OR REPLACE INTO job_messages (message_id, job_id, kind) VALUES (?, ?, ?)",
+            (str(message_id), job_id, kind),
+        )
+        self._db.commit()
+
+    def job_for_message(self, message_id: str) -> tuple[str, str] | None:
+        row = self._db.execute(
+            "SELECT job_id, kind FROM job_messages WHERE message_id = ?", (str(message_id),)
+        ).fetchone()
+        return (row[0], row[1]) if row else None
 
     def add_run(self, job_id: str, cost_usd: float) -> None:
         """Ledger row for one run (a job can have several: start + follow-ups)."""

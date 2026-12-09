@@ -3,14 +3,23 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from personal_claude_assistant.delegation.manager import (
     DelegationError,
     DelegationLimits,
     JobManager,
+    RunHooks,
     RunOutcome,
 )
-from personal_claude_assistant.delegation.registry import AgentSpec, load_registry, resolve_mcp_servers
+from personal_claude_assistant.delegation.registry import (
+    AgentSpec,
+    Rule,
+    decide,
+    format_rules,
+    load_registry,
+    resolve_mcp_servers,
+)
 from personal_claude_assistant.delegation.store import JobStore
 
 
@@ -27,7 +36,7 @@ def test_registry_load_and_missing(tmp_path):
     f.write_text(f"agents:\n  a:\n    path: {d}\n    description: x\n    mcp_servers: [s1]\n")
     reg = load_registry(f)
     assert reg["a"].name == "a" and reg["a"].path == d and reg["a"].skills == []
-    assert reg["a"].changes_things is True
+    assert reg["a"].rules == []
     f.write_text(f"agents:\n  a:\n    path: {d}/missing\n")
     with pytest.raises(ValueError):
         load_registry(f)
@@ -105,7 +114,7 @@ class Events:
         return self.answer
 
     async def request_approval(self, job, tool_name, tool_input):
-        return True
+        return "allow"
 
     async def on_finished(self, job):
         self.finished.append(job)
@@ -236,10 +245,74 @@ async def test_ask_user_sets_waiting(tmp_path):
 def test_sdk_options(tmp_path):
     m, store, _ = build(tmp_path, None)
     d = m.registry["a"].path
-    spec = AgentSpec(name="a", path=d, tools=["Read"], allowed_tools=["Read"], model="haiku")
+    rules = [Rule(tool="Bash", action="deny"), Rule(tool="mcp__x__*", action="deny")]
+    spec = AgentSpec(name="a", path=d, tools=["Read"], model="haiku", disallowed_tools=["Z"], rules=rules)
     job = store.create("a", "t", "d", "1")
     opts = m._build_options(job, spec, hooks=None)
     assert opts.strict_mcp_config and opts.setting_sources == ["project", "local"]
-    assert opts.allowed_tools == ["Read", "mcp__assistant__ask_user"]
+    assert opts.allowed_tools == ["mcp__assistant__ask_user"] and opts.permission_mode == "default"
+    assert opts.disallowed_tools == ["Z", "Bash"]
     assert "assistant" in opts.mcp_servers and opts.skills == [] and opts.cwd == str(d)
     assert opts.max_turns == 40 and opts.max_budget_usd == 1.0
+
+
+def test_decide(tmp_path):
+    d = make_folder(tmp_path)
+    spec = AgentSpec(
+        name="a",
+        path=d,
+        rules=[
+            Rule(tool="mcp__m__move", action="confirm"),
+            Rule(tool="mcp__m__*", action="allow"),
+            Rule(tool="Edit", action="allow", inside_folder=True),
+            Rule(tool="Edit", action="deny"),
+        ],
+    )
+    assert decide(spec, "mcp__m__move", {}) == "confirm"  # first match wins
+    assert decide(spec, "mcp__m__list", {}) == "allow"
+    assert decide(spec, "Edit", {"file_path": "sub/x.md"}) == "allow"
+    assert decide(spec, "Edit", {"file_path": str(d / "x.md")}) == "allow"
+    assert decide(spec, "Edit", {"file_path": "../x.md"}) == "deny"
+    assert decide(spec, "Edit", {"file_path": "/etc/passwd"}) == "deny"
+    assert decide(spec, "Edit", {}) == "deny"
+    assert decide(spec, "Bash", {}) == "confirm"
+    assert decide(spec, "Bash", {}, "deny") == "deny"
+    assert "allow mcp__m__*" in format_rules({"a": spec}, "confirm")
+
+
+async def test_can_use_tool(tmp_path):
+    m, store, _ = build(tmp_path, None)
+    spec = AgentSpec(
+        name="a",
+        path=m.registry["a"].path,
+        rules=[Rule(tool="Read", action="allow"), Rule(tool="Bash", action="deny")],
+    )
+    job = store.create("a", "t", "d", "1")
+    asked = []
+    answers = ["allow_rest", "deny", "allow"]
+
+    async def approve(tool_name, tool_input):
+        asked.append(tool_name)
+        return answers.pop(0)
+
+    hooks = RunHooks(ask_user=None, request_approval=approve)
+    cut = m._build_options(job, spec, hooks).can_use_tool
+    assert isinstance(await cut("Read", {}, None), PermissionResultAllow) and not asked
+    deny = await cut("Bash", {}, None)
+    assert isinstance(deny, PermissionResultDeny) and "rules" in deny.message and not asked
+    assert isinstance(await cut("Write", {}, None), PermissionResultAllow)  # allow_rest
+    assert isinstance(await cut("Write", {}, None), PermissionResultAllow)  # no new prompt
+    assert asked == ["Write"]
+    assert isinstance(await cut("Edit", {}, None), PermissionResultDeny)  # user deny
+    assert isinstance(await cut("Edit", {}, None), PermissionResultAllow)  # asked again
+    assert asked == ["Write", "Edit", "Edit"]
+
+
+def test_store_job_messages_persist(tmp_path):
+    st = JobStore(tmp_path / "state.db")
+    st.add_message("m1", "j1", "question")
+    st.add_message("m2", "j1", "info")
+    st2 = JobStore(tmp_path / "state.db")
+    assert st2.job_for_message("m1") == ("j1", "question")
+    assert st2.job_for_message("m2") == ("j1", "info")
+    assert st2.job_for_message("zz") is None

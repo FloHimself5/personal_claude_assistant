@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
 
@@ -70,6 +71,27 @@ class DelegationConfig(BaseModel):
     default_max_turns: int = 40
     default_max_budget_usd: float = 1.0
     daily_budget_usd: float = 5.0
+    default_action: Literal["allow", "confirm", "deny"] = "confirm"
+    """Tool calls matching no agent rule."""
+
+
+class RemindersConfig(BaseModel):
+    enabled: bool = True
+    channel: str = "discord"
+    chat_id: int | None = None
+    """None = the caller picks a fallback chat (e.g. the Discord main channel)."""
+    timed_lead_minutes: int = 60
+    morning_time: str = "08:00"
+    """Local "HH:MM"; date-only and overdue todos are announced once per day from this time on."""
+    check_interval_seconds: int = 60
+
+    @field_validator("morning_time")
+    @classmethod
+    def _check_morning(cls, v: str) -> str:
+        m = re.fullmatch(r"(\d{2}):(\d{2})", v.strip())
+        if not m or int(m[1]) > 23 or int(m[2]) > 59:
+            raise ValueError("morning_time must be HH:MM")
+        return v.strip()
 
 
 class Settings(BaseModel):
@@ -78,6 +100,7 @@ class Settings(BaseModel):
     plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
+    reminders: RemindersConfig = Field(default_factory=RemindersConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

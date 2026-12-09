@@ -21,7 +21,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-from .registry import AgentSpec, resolve_mcp_servers
+from .registry import Action, AgentSpec, decide, resolve_mcp_servers
 from .store import Job, JobStore
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ ASK_TOOL = "mcp__assistant__ask_user"
 
 TASK_PROMPT = (
     "You were started by the user's personal assistant (no terminal; the user reads your questions in a "
-    "chat thread). Follow this folder's CLAUDE.md and session notes as in a normal session. Ask questions "
+    "chat). Follow this folder's CLAUDE.md and session notes as in a normal session. Ask questions "
     "only via the ask_user tool. Don't create artifact pages or open browsers unless the task says so. "
     "When done, update your notes/logs as your rules require and end with a summary for the user: "
     "max 10 short lines.\n\nTask: {task}"
@@ -49,7 +49,10 @@ class DelegationLimits:
 
 class JobEvents(Protocol):
     async def ask_user(self, job: Job, question: str) -> str: ...
-    async def request_approval(self, job: Job, tool_name: str, tool_input: dict[str, Any]) -> bool: ...
+    async def request_approval(self, job: Job, tool_name: str, tool_input: dict[str, Any]) -> str:
+        """Returns "allow", "allow_rest" or "deny"."""
+        ...
+
     async def on_finished(self, job: Job) -> None: ...
 
 
@@ -70,7 +73,7 @@ class RunHooks:
     """What a session runner may call; they handle the waiting/running status around user interaction."""
 
     ask_user: Callable[[str], Awaitable[str]]
-    request_approval: Callable[[str, dict[str, Any]], Awaitable[bool]]
+    request_approval: Callable[[str, dict[str, Any]], Awaitable[str]]
 
 
 SessionRunner = Callable[[Job, AgentSpec, str, RunHooks], Awaitable[RunOutcome]]
@@ -92,7 +95,10 @@ class JobManager:
         limits: DelegationLimits,
         events: JobEvents,
         session_runner: SessionRunner | None = None,
+        default_action: Action = "confirm",
     ) -> None:
+        self.default_action = default_action
+        self._allow_rest: dict[str, set[str]] = {}
         self.registry = registry
         self.store = store
         self.limits = limits
@@ -110,13 +116,12 @@ class JobManager:
         task: str,
         origin_channel: str,
         origin_chat_id: str,
-        thread_chat_id: str | None = None,
     ) -> Job:
         if agent_name not in self.registry:
             known = ", ".join(self.registry) or "none"
             raise DelegationError(f"Unknown agent '{agent_name}'. Known: {known}.")
         self._check_budget()
-        job = self.store.create(agent_name, task, origin_channel, origin_chat_id, thread_chat_id)
+        job = self.store.create(agent_name, task, origin_channel, origin_chat_id)
         self._spawn(job.id, TASK_PROMPT.format(task=task))
         return job
 
@@ -215,6 +220,7 @@ class JobManager:
             job = self.store.update(job_id, status="failed", error=f"{type(e).__name__}: {e}"[:ERROR_MAX])
         finally:
             self._clients.pop(job_id, None)
+            self._allow_rest.pop(job_id, None)
         assert job is not None
         try:
             await self.events.on_finished(job)
@@ -247,9 +253,22 @@ class JobManager:
         async def can_use_tool(
             tool_name: str, tool_input: dict[str, Any], _ctx: ToolPermissionContext
         ) -> PermissionResultAllow | PermissionResultDeny:
-            if await hooks.request_approval(tool_name, tool_input):
-                return PermissionResultAllow()
-            return PermissionResultDeny(message="The user denied this action.")
+            action = decide(spec, tool_name, tool_input, self.default_action)
+            if action == "deny":
+                return PermissionResultDeny(message="Blocked by the user's rules.")
+            if action == "confirm" and tool_name not in self._allow_rest.get(job.id, ()):
+                answer = await hooks.request_approval(tool_name, tool_input)
+                if answer == "allow_rest":
+                    self._allow_rest.setdefault(job.id, set()).add(tool_name)
+                elif answer != "allow":
+                    return PermissionResultDeny(message="The user denied this action.")
+            return PermissionResultAllow()
+
+        denied = [
+            r.tool
+            for r in spec.rules
+            if r.action == "deny" and not r.inside_folder and not any(c in r.tool for c in "*?[")
+        ]
 
         servers: dict[str, Any] = dict(resolve_mcp_servers(spec))
         servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user])
@@ -257,9 +276,9 @@ class JobManager:
             cwd=str(spec.path),
             model=spec.model,
             tools=list(spec.tools),
-            allowed_tools=[*spec.allowed_tools, ASK_TOOL],
-            disallowed_tools=list(spec.disallowed_tools),
-            permission_mode=spec.permission_mode,  # type: ignore[arg-type]
+            allowed_tools=[ASK_TOOL],  # everything else reaches can_use_tool
+            disallowed_tools=[*spec.disallowed_tools, *denied],
+            permission_mode="default",
             setting_sources=["project", "local"],
             strict_mcp_config=True,
             mcp_servers=servers,

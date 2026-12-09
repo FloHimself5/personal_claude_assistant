@@ -14,6 +14,18 @@ from pydantic import BaseModel, Field, field_validator
 log = logging.getLogger(__name__)
 
 
+Action = Literal["allow", "confirm", "deny"]
+_PATH_KEYS = ("file_path", "path", "notebook_path")
+
+
+class Rule(BaseModel):
+    tool: str
+    """fnmatch glob on the tool name, e.g. ``mcp__mail__*``."""
+    action: Action
+    inside_folder: bool = False
+    """Only match when the tool input's file_path/path/notebook_path is inside the agent folder."""
+
+
 class AgentSpec(BaseModel):
     name: str = ""
     path: Path
@@ -21,14 +33,11 @@ class AgentSpec(BaseModel):
     model: str | None = None
     tools: list[str] = Field(default_factory=list)
     """Built-in tools available to the agent."""
-    allowed_tools: list[str] = Field(default_factory=list)
-    """Auto-allowed without asking; MCP patterns like ``mcp__server__*`` are fine."""
+    rules: list[Rule] = Field(default_factory=list)
+    """Per-tool-call rules, first match wins; no match = delegation.default_action."""
     disallowed_tools: list[str] = Field(default_factory=list)
     mcp_servers: list[str] | None = None
     """Names of the folder's own MCP servers to load. None = all of them."""
-    permission_mode: str = "default"
-    changes_things: bool = True
-    """Whether starting this agent needs user confirmation."""
     max_turns: int | None = None
     max_budget_usd: float | None = None
     skills: list[str] | Literal["all"] | None = Field(default_factory=list)
@@ -37,6 +46,41 @@ class AgentSpec(BaseModel):
     @classmethod
     def _expand(cls, v: Path) -> Path:
         return v.expanduser()
+
+
+def _inside(spec: AgentSpec, tool_input: dict[str, Any]) -> bool:
+    root = spec.path.expanduser().resolve()
+    for key in _PATH_KEYS:
+        val = tool_input.get(key)
+        if isinstance(val, str) and val:
+            try:
+                return (root / val).resolve().is_relative_to(root)  # absolute val wins over root
+            except (OSError, ValueError):
+                return False
+    return False
+
+
+def decide(
+    spec: AgentSpec, tool_name: str, tool_input: dict[str, Any], default: Action = "confirm"
+) -> Action:
+    """Action for one tool call: the first matching rule, else ``default``."""
+    for rule in spec.rules:
+        if not fnmatch.fnmatchcase(tool_name, rule.tool):
+            continue
+        if not rule.inside_folder or _inside(spec, tool_input):
+            return rule.action
+    return default
+
+
+def format_rules(registry: dict[str, AgentSpec], default: Action) -> str:
+    lines = [f"Default: {default}", "Jarvis: own tools (todos, memory, web) always allowed"]
+    for name, spec in registry.items():
+        lines.append(f"{name}:")
+        for r in spec.rules:
+            lines.append(f"  {r.action} {r.tool}" + (" (inside folder)" if r.inside_folder else ""))
+        if not spec.rules:
+            lines.append("  (no rules)")
+    return "\n".join(lines)
 
 
 def load_registry(path: Path) -> dict[str, AgentSpec]:

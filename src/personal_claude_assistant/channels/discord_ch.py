@@ -40,28 +40,24 @@ class DiscordChannel:
     async def stop(self) -> None:
         await self.client.close()
 
-    async def send(self, msg: OutgoingMessage) -> None:
+    async def send(self, msg: OutgoingMessage) -> list[str]:
         channel = await self._get_channel(msg.chat_id)
         reference = None
         if msg.reply_to and not isinstance(channel, discord.DMChannel):
             reference = discord.MessageReference(
                 message_id=int(msg.reply_to), channel_id=channel.id, fail_if_not_exists=False
             )
+        ids: list[str] = []
         for i, chunk in enumerate(split_message(msg.text, MAX_LEN)):
-            await channel.send(chunk, reference=reference if i == 0 else None)
+            sent = await channel.send(chunk, reference=reference if i == 0 else None)
+            ids.append(str(sent.id))
+        return ids
 
     @asynccontextmanager
     async def typing(self, chat_id: str) -> AsyncIterator[None]:
         channel = await self._get_channel(chat_id)
         async with channel.typing():
             yield
-
-    async def create_thread(self, chat_id: str, title: str) -> str:
-        channel = await self._get_channel(chat_id)
-        if not isinstance(channel, discord.TextChannel):
-            return chat_id  # DMs and threads can't hold threads: keep talking in the same chat
-        thread = await channel.create_thread(name=title[:100], type=discord.ChannelType.public_thread)
-        return str(thread.id)
 
     async def ask_buttons(
         self,
@@ -142,6 +138,9 @@ class DiscordChannel:
             is_dm=isinstance(message.channel, discord.DMChannel),
             author_name=message.author.display_name,
             attachments=[Attachment(a.filename, a.url, a.content_type, a.size) for a in message.attachments],
+            reply_to_id=str(message.reference.message_id)
+            if message.reference and message.reference.message_id
+            else None,
         )
         try:
             await self._on_message(incoming)

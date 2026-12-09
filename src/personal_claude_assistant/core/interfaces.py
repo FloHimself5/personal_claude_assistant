@@ -29,10 +29,12 @@ class IncomingMessage:
     text: str
     message_id: str | None = None
     thread_id: str | None = None
-    """Set when the message was written inside a thread (used later for job threads)."""
+    """Set when the message was written inside a thread."""
     is_dm: bool = False
     author_name: str = ""
     attachments: list[Attachment] = field(default_factory=list)
+    reply_to_id: str | None = None
+    """ID of the message this one replies to (if the channel supports replies)."""
 
     @property
     def session_key(self) -> str:
@@ -60,14 +62,12 @@ class Channel(Protocol):
 
     async def stop(self) -> None: ...
 
-    async def send(self, msg: OutgoingMessage) -> None: ...
+    async def send(self, msg: OutgoingMessage) -> list[str]:
+        """Post the message (split if needed); returns the IDs of the posted chunks."""
+        ...
 
     def typing(self, chat_id: str) -> AbstractAsyncContextManager[None]:
         """Show a 'typing…' indicator while the context is open."""
-        ...
-
-    async def create_thread(self, chat_id: str, title: str) -> str:
-        """Create a thread under `chat_id`; returns the new thread's chat_id (same chat_id if no threads)."""
         ...
 
     async def ask_buttons(

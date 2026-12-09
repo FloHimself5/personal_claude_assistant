@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel
-from ..delegation.bridge import ChatBridge, format_jobs, short
+from ..delegation.bridge import ChatBridge, format_jobs
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.registry import AgentSpec
-
-log = logging.getLogger(__name__)
 
 NAMES = [f"mcp__tasks__{n}" for n in ("delegate", "list_tasks", "cancel_task", "send_to_task")]
 
@@ -37,25 +34,9 @@ def create_task_tools(
     origin_channel: str,
     origin_chat_id: str,
 ) -> tuple[McpSdkServerConfig, list[str]]:
-    async def launch(agent: str, task: str) -> str:
-        """Create the thread, start the job, register it. Returns a short text; never raises."""
-        ch = channels[origin_channel]
-        try:
-            thread = await ch.create_thread(origin_chat_id, short(f"{agent}: {task}", 60))
-        except Exception:
-            log.exception("thread creation failed")
-            thread = origin_chat_id
-        try:
-            job = await manager.start(agent, task, origin_channel, origin_chat_id, thread_chat_id=thread)
-        except DelegationError as e:
-            return str(e)
-        bridge.register(job)
-        await bridge.post((origin_channel, thread), "Started.")
-        return f"Started task {job.id} in a thread."
-
     @tool(
         "delegate",
-        "Start a task with a registered agent.",
+        "Start a task with a registered agent (starts at once).",
         {
             "type": "object",
             "properties": {"agent": {"type": "string"}, "task": {"type": "string"}},
@@ -64,32 +45,16 @@ def create_task_tools(
     )
     async def delegate(args: dict[str, Any]) -> dict[str, Any]:
         name, task = str(args.get("agent", "")), str(args.get("task", "")).strip()
-        spec = registry.get(name)
-        if spec is None:
+        if name not in registry:
             return _text(f"Unknown agent '{name}'. Known: {', '.join(registry) or 'none'}.")
         if not task:
             return _text("Empty task.")
-        if not spec.changes_things:
-            return _text(await launch(name, task))
-
-        async def on_choice(label: str) -> None:
-            if label != "Start":
-                return
-            result = await launch(name, task)
-            if not result.startswith("Started"):
-                await bridge.post((origin_channel, origin_chat_id), result)
-
         try:
-            await channels[origin_channel].ask_buttons(
-                origin_chat_id,
-                f"Start task for {name}?\n> {short(task, 300)}",
-                ["Start", "Cancel"],
-                on_choice,
-            )
-        except Exception:
-            log.exception("confirmation failed")
-            return _text("Could not ask the user for confirmation.")
-        return _text("Asked the user to confirm (buttons).")
+            job = await manager.start(name, task, origin_channel, origin_chat_id)
+        except DelegationError as e:
+            return _text(str(e))
+        await bridge.on_started(job)
+        return _text(f"Started task {job.id}.")
 
     @tool("list_tasks", "List active and recent tasks.", {"type": "object", "properties": {}})
     async def list_tasks(args: dict[str, Any]) -> dict[str, Any]:
@@ -109,7 +74,7 @@ def create_task_tools(
 
     @tool(
         "send_to_task",
-        "Send a follow-up message to a finished task.",
+        "Send a follow-up message to a finished task (the user can also reply to its messages).",
         {
             "type": "object",
             "properties": {"id": {"type": "string"}, "message": {"type": "string"}},
