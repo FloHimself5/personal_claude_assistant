@@ -27,8 +27,13 @@ cp -r workspace.example workspace
    The bot answers every message there; in other channels only when @mentioned; DMs always.
 
 ## 3. Claude access
-Put an Anthropic API key in `.env` as `ANTHROPIC_API_KEY` (recommended for a bot that runs unattended).
-If left empty, the Agent SDK uses the Claude Code CLI's login — check Anthropic's terms before relying on that.
+**Subscription (default):** leave `ANTHROPIC_API_KEY` empty. The Agent SDK runs the Claude Code CLI, which uses
+your claude.ai login. Check with `claude auth status` (`"authMethod": "claude.ai"`). Usage counts against your
+plan's limits; `/status` shows an API-equivalent cost estimate, not a bill. The login must belong to the same OS
+user that runs the bot (matters when running it as a service).
+Check Anthropic's current terms for using a subscription with Agent SDK apps.
+
+**API key (alternative):** set `ANTHROPIC_API_KEY` in `.env` to bill the Anthropic API instead.
 
 ## 4. Personality & memory
 Edit the files in `workspace/` (or copy in your existing ones, e.g. from an OpenClaw workspace:

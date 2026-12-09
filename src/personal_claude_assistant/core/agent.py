@@ -132,5 +132,5 @@ class MasterAgent:
         return (
             f"model: {self.cfg.model or 'default'}\n"
             f"session: {sid[:8] + '…' if sid else 'new'}\n"
-            f"cost this session: ${cost:.3f}"
+            f"usage this session (API-equivalent): ${cost:.3f}"
         )
