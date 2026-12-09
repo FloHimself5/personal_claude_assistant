@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import discord
 
 from ..config import DiscordConfig
 from ..core.interfaces import Attachment, IncomingMessage, MessageHandler, OutgoingMessage
+from .discord_commands import SuggestFn, build_commands
 from .text import split_message
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,12 @@ class DiscordChannel:
         intents.message_content = True
         self.client = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self._on_message: MessageHandler | None = None
+        self.tree = discord.app_commands.CommandTree(self.client)
+        self._slash_names: set[str] | None = None
+        self._slash_synced = False
+        self._slash_task: asyncio.Task | None = None
+        self._interactions: dict[str, tuple[discord.Interaction, bool]] = {}
+        self._answered: set[str] = set()
         self.client.event(self.on_ready)
         self.client.event(self.on_message)
 
@@ -43,6 +51,8 @@ class DiscordChannel:
         await self.client.close()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
+        if msg.reply_to and msg.reply_to in self._interactions:
+            return await self._send_followup(msg.reply_to, msg.text)
         channel = await self._get_channel(msg.chat_id)
         reference = None
         if msg.reply_to and not isinstance(channel, discord.DMChannel):
@@ -239,6 +249,8 @@ class DiscordChannel:
         log.info("Discord connected as %s (id %s)", self.client.user, self.client.user.id)
         if not self.cfg.allowed_users:
             log.warning("channels.discord.allowed_users is empty: the bot will ignore everyone.")
+        if self._slash_names is not None and not self._slash_synced:
+            await self._sync_slash_commands()
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or self._on_message is None:
@@ -268,6 +280,89 @@ class DiscordChannel:
             await self._on_message(incoming)
         except Exception:
             log.exception("error while handling Discord message %s", message.id)
+
+    # --- slash commands -----------------------------------------------------------------------
+
+    def setup_slash_commands(
+        self, enabled: Iterable[str], suggest: dict[str, SuggestFn] | None = None
+    ) -> None:
+        """Register slash commands for the enabled router commands; synced to the main channels' servers on
+        ready (or right away if already connected). No-op when `discord.slash_commands` is off."""
+        if not self.cfg.slash_commands:
+            return
+        self._slash_names = set(enabled)
+        self.tree.clear_commands(guild=None)
+        for cmd in build_commands(self._slash_names, self._run_slash, suggest, self._is_allowed):
+            self.tree.add_command(cmd)
+        if self.client.is_ready():
+            self._slash_task = asyncio.create_task(self._sync_slash_commands())
+
+    async def _sync_slash_commands(self) -> None:
+        self._slash_synced = True
+        guilds = {
+            g.id: g
+            for cid in self.cfg.main_channels
+            if (g := getattr(self.client.get_channel(cid), "guild", None))
+        }
+        try:
+            if not guilds:
+                await self.tree.sync()
+                log.info("slash commands synced globally (no main channel server; may take up to an hour)")
+                return
+            for guild in guilds.values():
+                self.tree.copy_global_to(guild=guild)
+                await self.tree.sync(guild=guild)
+            # drop stale global copies so commands don't show twice
+            self.tree.clear_commands(guild=None)
+            await self.tree.sync()
+            log.info("slash commands synced to %d server(s)", len(guilds))
+        except discord.HTTPException:
+            self._slash_synced = False
+            log.exception("slash command sync failed")
+
+    def _is_allowed(self, user_id: int) -> bool:
+        return user_id in set(self.cfg.allowed_users)
+
+    async def _run_slash(self, interaction: discord.Interaction, text: str, ephemeral: bool) -> None:
+        """Feed a slash command's text through the normal message path; replies go via the interaction."""
+        if not self._is_allowed(interaction.user.id):
+            await interaction.response.send_message("Not for you.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=ephemeral, thinking=True)
+        token = f"slash:{interaction.id}"
+        self._interactions[token] = (interaction, ephemeral)
+        channel = interaction.channel
+        incoming = IncomingMessage(
+            channel=self.name,
+            chat_id=str(interaction.channel_id),
+            user_id=str(interaction.user.id),
+            text=text,
+            message_id=token,
+            thread_id=str(interaction.channel_id) if isinstance(channel, discord.Thread) else None,
+            is_dm=isinstance(channel, discord.DMChannel),
+            author_name=getattr(interaction.user, "display_name", "") or "",
+        )
+        try:
+            if self._on_message is not None:
+                await self._on_message(incoming)
+        except Exception:
+            log.exception("error while handling slash command %s", text)
+            await self._send_followup(token, "Something went wrong.")
+        finally:
+            if token not in self._answered:
+                with contextlib.suppress(discord.HTTPException):
+                    await interaction.followup.send("Done.", ephemeral=ephemeral)
+            self._interactions.pop(token, None)
+            self._answered.discard(token)
+
+    async def _send_followup(self, token: str, text: str) -> list[str]:
+        interaction, ephemeral = self._interactions[token]
+        self._answered.add(token)
+        ids: list[str] = []
+        for chunk in split_message(text, MAX_LEN):
+            sent = await interaction.followup.send(chunk, ephemeral=ephemeral, wait=True)
+            ids.append(str(sent.id))
+        return ids
 
     # --- helpers ----------------------------------------------------------------------------
 

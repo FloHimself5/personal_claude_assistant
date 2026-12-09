@@ -20,6 +20,8 @@ class DiscordConfig(BaseModel):
     """Discord user IDs allowed to talk to the bot. Empty = nobody (fail closed)."""
     main_channel: int | list[int] | None = None
     """Server channel ID(s) where the bot answers every message. Elsewhere it only answers when @mentioned."""
+    slash_commands: bool = True
+    """Register native slash commands (synced to the main channels' servers) mirroring the text commands."""
 
     @property
     def main_channels(self) -> set[int]:

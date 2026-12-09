@@ -8,6 +8,9 @@ channels:
     allowed_users: []
     # Optional: one channel ID or a list of IDs where the bot answers every message (elsewhere only when @mentioned; DMs always).
     main_channel: null          # e.g. 123 or [123, 456]
+    # Native slash commands (/portfolio buy, /calendar, ...) mirroring the text commands; synced to the
+    # main channel's server on startup (typed /commands keep working).
+    slash_commands: true
 
 agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5

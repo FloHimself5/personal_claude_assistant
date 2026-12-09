@@ -8,6 +8,7 @@ import logging
 import signal
 import sys
 import warnings
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -327,6 +328,10 @@ async def amain(config_path: str) -> int:
             dash_server.ctx.doctor = doctor
         background.append(asyncio.create_task(doctor.run(stop), name="doctor"))
         log.info("self-check on (daily %s, /doctor)", settings.doctor.time)
+    if (discord_ch := ctx.channels.get("discord")) is not None and hasattr(
+        discord_ch, "setup_slash_commands"
+    ):
+        discord_ch.setup_slash_commands(router.commands, slash_suggestions(router))
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -362,6 +367,25 @@ async def amain(config_path: str) -> int:
         health.store.close()
     usage_store.close()
     return exit_code
+
+
+def slash_suggestions(router: Router) -> dict[str, Callable[[], list[tuple[str, str]]]]:
+    """Autocomplete sources for Discord slash commands, from the stores the router already holds."""
+    out: dict[str, Callable[[], list[tuple[str, str]]]] = {}
+    if (todos := router.todo_store) is not None:
+        out["done"] = lambda: [(str(t.id), f"#{t.id} {t.text}") for t in todos.list("open")]
+    if router.bridge is not None and (manager := router.bridge.manager) is not None:
+        out["cancel"] = lambda: [
+            (j.id, f"{j.id} {j.agent}: {j.task}") for j in manager.store.list(active_only=True)
+        ]
+    if router.portfolio is not None and (pstore := router.portfolio.store) is not None:
+        out["portfolio"] = lambda: [(p.symbol, f"{p.symbol} {p.name or ''}".strip()) for p in pstore.list()]
+    if (routines := router.routines) is not None:
+        out["routine"] = lambda: (
+            [(b.key, f"{b.key}: {b.label}") for b in routines.builtins() if not b.hidden]
+            + [(str(r.id), f"#{r.id} {r.name}") for r in routines.store.list()]
+        )
+    return out
 
 
 async def _resume_jobs(manager, channels) -> None:
