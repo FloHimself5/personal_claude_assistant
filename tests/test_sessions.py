@@ -119,7 +119,8 @@ def test_set_model(tmp_path):
 def test_options_tools_and_frozen_prompt(tmp_path):
     a = make_agent(tmp_path)
     o = a._options(None, "P", None)
-    assert o.tools == ["WebSearch", "WebFetch"]
+    assert o.tools == []
+    assert "mcp__web__search" in o.allowed_tools
     assert "mcp__memory__remember" in o.allowed_tools
     assert o.hooks is None and o.strict_mcp_config
     b = make_agent(tmp_path, builtin_tools=["Read"])

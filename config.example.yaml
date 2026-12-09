@@ -12,7 +12,12 @@ channels:
 agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
   workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
-  builtin_tools: [WebSearch, WebFetch]   # memory tools are always on; each extra tool costs tokens every turn
+  builtin_tools: []           # memory + web tools are always on; WebSearch/WebFetch can be re-added here (costs tokens)
+  web:
+    enabled: true
+    search_backend: ddgs      # ddgs (no key) | brave (BRAVE_API_KEY in .env) | searxng
+    searxng_url: null         # e.g. http://localhost:8080
+    fetch_max_chars: 4000
   prompt_files: [IDENTITY.md, SOUL.md, USER.md, AGENTS.md, TOOLS.md, MEMORY.md]
   models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5}   # aliases for /model
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)

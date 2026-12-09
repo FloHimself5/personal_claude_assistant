@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-DEFAULT_TOOLS = ["WebSearch", "WebFetch"]
 DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
 
 
@@ -34,11 +33,19 @@ class ChannelsConfig(BaseModel):
     discord: DiscordConfig = Field(default_factory=DiscordConfig)
 
 
+class WebConfig(BaseModel):
+    enabled: bool = True
+    search_backend: Literal["ddgs", "brave", "searxng"] = "ddgs"
+    searxng_url: str | None = None
+    fetch_max_chars: int = 4000
+
+
 class AgentConfig(BaseModel):
     model: str | None = None
     """Claude model ID. None = Claude Code's default."""
     workspace: Path = Path("workspace")
-    builtin_tools: list[str] = Field(default_factory=lambda: list(DEFAULT_TOOLS))
+    builtin_tools: list[str] = Field(default_factory=list)
+    web: WebConfig = Field(default_factory=WebConfig)
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
     models: dict[str, str] = Field(
         default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}

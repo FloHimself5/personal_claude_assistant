@@ -19,6 +19,7 @@ from claude_agent_sdk import (
 
 from ..config import AgentConfig
 from ..tools.memory import append_daily_summary, create_memory_server
+from ..tools.web import create_web_server
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
 from .sessions import SessionStore
@@ -62,6 +63,12 @@ class MasterAgent:
         self.prompt_fragments = prompt_fragments or []
         cfg.workspace.mkdir(parents=True, exist_ok=True)
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace)
+        self._servers: dict = {"memory": self._memory_server}
+        self._server_tools = list(self._memory_tools)
+        if cfg.web.enabled:
+            web_server, web_tools = create_web_server(cfg.web)
+            self._servers["web"] = web_server
+            self._server_tools += web_tools
 
     def _model(self, key: str) -> str | None:
         return self.store.get_model(key) or self.cfg.model
@@ -84,7 +91,7 @@ class MasterAgent:
         summary: bool = False,
     ) -> ClaudeAgentOptions:
         builtin = [] if summary else list(self.cfg.builtin_tools)
-        allowed = [] if summary else builtin + self._memory_tools
+        allowed = [] if summary else builtin + self._server_tools
         guard = {}
         if not summary and any(t in FILE_TOOLS for t in builtin):
             guard = {
@@ -100,7 +107,7 @@ class MasterAgent:
             cwd=str(self.cfg.workspace),
             tools=builtin,
             allowed_tools=allowed,
-            mcp_servers={} if summary else {"memory": self._memory_server},
+            mcp_servers={} if summary else self._servers,
             strict_mcp_config=True,
             skills=[],
             permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
