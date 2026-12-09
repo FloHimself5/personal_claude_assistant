@@ -21,6 +21,7 @@ from claude_agent_sdk import (
     tool,
 )
 
+from ..usage.events import UsageStore
 from .registry import Action, AgentSpec, decide, resolve_mcp_servers
 from .store import Job, JobStore
 
@@ -66,6 +67,7 @@ class RunOutcome:
     summary: str = ""
     is_error: bool = False
     error: str | None = None
+    usage: dict | None = None
 
 
 @dataclass
@@ -96,7 +98,9 @@ class JobManager:
         events: JobEvents,
         session_runner: SessionRunner | None = None,
         default_action: Action = "confirm",
+        usage_store: UsageStore | None = None,
     ) -> None:
+        self.usage_store = usage_store
         self.default_action = default_action
         self._allow_rest: dict[str, set[str]] = {}
         self.registry = registry
@@ -199,6 +203,13 @@ class JobManager:
             job = self.store.get(job_id)
             assert job is not None
             failed = out.is_error
+            if self.usage_store is not None:
+                try:
+                    self.usage_store.record(
+                        "agent", job_id, spec.model, out.usage, out.cost_usd, agent=job.agent
+                    )
+                except Exception:
+                    log.exception("could not record usage")
             if out.cost_usd:
                 self.store.add_run(job_id, out.cost_usd)
             job = self.store.update(
@@ -316,4 +327,5 @@ class JobManager:
             summary=(result.result or "").strip(),
             is_error=result.is_error,
             error=result.subtype if result.is_error else None,
+            usage=dict(u),
         )

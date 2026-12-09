@@ -14,6 +14,7 @@ from .core.interfaces import AppContext, Channel
 from .core.router import Router
 from .core.sessions import SessionStore
 from .todos.store import TodoStore
+from .usage.events import UsageStore
 
 log = logging.getLogger("assistant")
 
@@ -39,6 +40,7 @@ async def amain(config_path: str) -> int:
 
     store = SessionStore(settings.data_dir / "state.db")
     todo_store = TodoStore(settings.data_dir / "state.db")
+    usage_store = UsageStore(settings.data_dir / "state.db")
     bridge = manager = None
     fragments: list[str] = []
     turn_servers = None
@@ -60,6 +62,7 @@ async def amain(config_path: str) -> int:
             ),
             bridge,
             default_action=d.default_action,
+            usage_store=usage_store,
         )
         bridge.manager = manager
         if registry:
@@ -70,7 +73,7 @@ async def amain(config_path: str) -> int:
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
-    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store)
+    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store, usage_store)
     router = Router(agent, ctx.channels, allowed, bridge, todo_store)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
@@ -125,6 +128,7 @@ async def amain(config_path: str) -> int:
     for t in background:
         t.cancel()
     todo_store.close()
+    usage_store.close()
     return exit_code
 
 

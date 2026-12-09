@@ -23,6 +23,7 @@ from ..todos.store import TodoStore
 from ..tools.memory import append_daily_summary, create_memory_server
 from ..tools.todos import create_todo_server
 from ..tools.web import create_web_server
+from ..usage.events import UsageStore
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
 from .sessions import SessionStore
@@ -42,6 +43,16 @@ class AgentRunner(Protocol):
     async def run(self, session_key: str, prompt: str) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
+    def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
+        if self.usage_store is None:
+            return
+        try:
+            self.usage_store.record(
+                source, session_key, self._model(session_key), result.usage, result.total_cost_usd
+            )
+        except Exception:
+            log.exception("could not record usage")
+
     async def summarize_and_reset(self, session_key: str) -> str | None: ...
     def needs_daily_reset(self, session_key: str, now: datetime) -> bool: ...
     def current_model(self, session_key: str) -> str: ...
@@ -65,8 +76,10 @@ class MasterAgent:
         prompt_fragments: list[str] | None = None,
         turn_servers: Callable[[str], tuple[dict[str, Any], list[str]]] | None = None,
         todo_store: TodoStore | None = None,
+        usage_store: UsageStore | None = None,
     ) -> None:
         self.cfg = cfg
+        self.usage_store = usage_store
         self.store = store
         self.prompt_fragments = prompt_fragments or []
         self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
@@ -173,6 +186,7 @@ class MasterAgent:
             return AgentReply("Sorry, I got no answer back.", is_error=True)
 
         usage = result.usage or {}
+        self._record_usage("jarvis", session_key, result)
         self.store.record_turn(session_key, result.session_id, result.total_cost_usd, usage, system_prompt)
 
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
@@ -217,6 +231,8 @@ class MasterAgent:
                 async for msg in client.receive_response():
                     if isinstance(msg, ResultMessage):
                         result = msg
+            if result:
+                self._record_usage("summary", session_key, result)
             text = ((result.result if result else "") or "").strip()
             if text and text.upper().strip(". ") != "NONE" and not (result and result.is_error):
                 append_daily_summary(self.cfg.workspace, text, datetime.now().astimezone())
