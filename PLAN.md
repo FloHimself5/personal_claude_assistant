@@ -33,7 +33,9 @@ Open to-dos:
 - **Health data backup route (Health Connect):** the Zepp integration uses Zepp's unofficial cloud API, which may
   break. Fallback: Zepp → Android Health Connect → a small companion app (part of the Android app,
   `docs/apps-blueprint.md`) that reads Health Connect and POSTs daily summaries to the assistant over Tailscale.
-- OpenClaw cutover, more agents (JobHunt, FotoOrganizer).
+- More agents (JobHunt, FotoOrganizer). OpenClaw cutover dropped (OpenClaw was never fully set up).
+- Next: daily self-check (`doctor`), voice memos + photos → todos/appointments/notes. Later: health patterns
+  (after 2–3 weeks of data), price alerts, email draft replies + deadlines from mail, monthly look back.
 
 ## 1. Scope
 
