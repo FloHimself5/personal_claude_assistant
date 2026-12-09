@@ -1,0 +1,43 @@
+{% if not d.available %}
+<p class="muted">Portfolio tracking is off.</p>
+{% else %}
+{% if d.rows %}
+<div class="scroll"><table>
+  <thead><tr><th>Name</th><th class="r">Qty</th><th class="r">Einstand</th><th class="r">Price</th><th class="r">Value</th><th class="r">P/L</th><th class="r">P/L %</th><th class="r">Day</th></tr></thead>
+  <tbody>
+  {% for r in d.rows %}
+  <tr>
+    <td title="{{ r.symbol }}">{{ r.name }}</td>
+    <td class="r num">{{ '%g' % r.qty }}</td>
+    <td class="r num">{{ r.avg }}</td>
+    {% if r.price %}
+    <td class="r num">{{ r.price }}</td><td class="r num">{{ r.value }}</td>
+    <td class="r num {{ r.pl_cls }}">{{ r.pl }}</td><td class="r num {{ r.pl_cls }}">{{ r.pl_pct }}</td>
+    <td class="r num {{ r.day_cls }}">{{ r.day }}</td>
+    {% else %}<td class="r muted" colspan="5">no quote</td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+  {% for t in d.totals %}
+  <tr>
+    <th>Total{% if d.totals|length > 1 %} {{ t.currency }}{% endif %}</th><th></th><th></th><th></th>
+    <th class="r num">{{ t.value }}</th>
+    <th class="r num {{ t.pl_cls }}">{{ t.pl }}</th><th class="r num {{ t.pl_cls }}">{{ t.pl_pct }}</th>
+    <th class="r num {{ t.day_cls }}">{{ t.day_pct }}</th>
+  </tr>
+  {% endfor %}
+  </tfoot>
+</table></div>
+{% for t in d.totals if t.realized %}
+<p class="muted num">Realized{% if d.totals|length > 1 %} {{ t.currency }}{% endif %}: <span class="{{ t.realized_cls }}">{{ t.realized }}</span></p>
+{% endfor %}
+{% else %}
+<p class="muted">No holdings. Add one with <code>/portfolio set &lt;symbol|ISIN&gt; &lt;qty&gt; &lt;einstand&gt;</code>.</p>
+{% endif %}
+{% if d.watch %}
+<p class="muted num">Watchlist:
+{% for w in d.watch %}{{ w.name }} {% if w.price %}{{ w.price }} <span class="{{ w.day_cls }}">{{ w.day }}</span>{% else %}n/a{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+</p>
+{% endif %}
+{% endif %}

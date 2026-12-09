@@ -55,6 +55,13 @@ async def amain(config_path: str) -> int:
     todo_store = TodoStore(settings.data_dir / "state.db")
     usage_store = UsageStore(settings.data_dir / "state.db")
     rate_limits = RateLimitStore(settings.data_dir / "state.db")
+    from .portfolio.quotes import QuoteService
+    from .portfolio.service import PortfolioService
+    from .portfolio.store import PortfolioStore
+    from .tools.portfolio import create_portfolio_server
+
+    portfolio_store = PortfolioStore(settings.data_dir / "state.db")
+    portfolio = PortfolioService(portfolio_store, QuoteService(), settings.routines.stocks)
     from .usage.claude_code import make_classifier
     from .usage.credits import CreditService, CreditStore
 
@@ -138,13 +145,16 @@ async def amain(config_path: str) -> int:
         rate_limits,
         routine_store,
         credit_store,
+        extra_servers={"portfolio": create_portfolio_server(portfolio)},
     )
     routine_service = None
     if routine_store is not None:
         routine_service = _make_routines(
-            settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc
+            settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc, portfolio
         )
-    router = Router(agent, ctx.channels, allowed, bridge, todo_store, routine_service, credit_service)
+    router = Router(
+        agent, ctx.channels, allowed, bridge, todo_store, routine_service, credit_service, portfolio
+    )
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
@@ -228,6 +238,7 @@ async def amain(config_path: str) -> int:
             rate_limits,
             notifier,
             credit_service,
+            portfolio,
         )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -260,11 +271,14 @@ async def amain(config_path: str) -> int:
     if routine_store is not None:
         routine_store.close()
     todo_store.close()
+    portfolio_store.close()
     usage_store.close()
     return exit_code
 
 
-def _make_routines(settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc):
+def _make_routines(
+    settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc, portfolio=None
+):
     from .board.store import KvStore
     from .delegation.store import JobStore
     from .routines.collectors import CollectCtx
@@ -282,6 +296,7 @@ def _make_routines(settings, ctx, routine_store, agent, manager, todo_store, usa
         web=settings.agent.web,
         cfg=rt,
         kv=KvStore(db),
+        portfolio=portfolio,
     )
     models = settings.agent.models
     return RoutineService(
@@ -309,6 +324,7 @@ async def _start_dashboard(
     rate_limits=None,
     notifier=None,
     credit_service=None,
+    portfolio=None,
 ):
     import uvicorn
 
@@ -344,6 +360,7 @@ async def _start_dashboard(
         discord_connected=discord_connected,
         notifier=notifier,
         credits=credit_service,
+        portfolio=portfolio,
     )
     server = uvicorn.Server(
         uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")

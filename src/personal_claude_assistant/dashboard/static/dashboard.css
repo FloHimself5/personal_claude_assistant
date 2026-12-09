@@ -23,6 +23,7 @@ h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; min-width: 0; }
 .muted { color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
+.pos { color: var(--ok); } .neg { color: var(--bad); }
 .tiles { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .tile { display: flex; flex-direction: column; gap: .2rem; padding: .75rem; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }

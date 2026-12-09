@@ -13,6 +13,7 @@ from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessag
 
 if TYPE_CHECKING:
     from ..delegation.bridge import ChatBridge
+    from ..portfolio.service import PortfolioService
     from ..routines.service import RoutineService
     from ..todos.store import TodoStore
     from ..usage.credits import CreditService
@@ -24,7 +25,8 @@ HELP = (
     "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
-    "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n`/help` this list"
+    "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n"
+    "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n`/help` this list"
 )
 
 
@@ -38,7 +40,9 @@ class Router:
         todo_store: TodoStore | None = None,
         routines: RoutineService | None = None,
         credits: CreditService | None = None,
+        portfolio: PortfolioService | None = None,
     ) -> None:
+        self.portfolio = portfolio
         self.credits = credits
         self.routines = routines
         self.todo_store = todo_store
@@ -64,6 +68,8 @@ class Router:
             self.commands["routine"] = self._cmd_routine
         if credits is not None:
             self.commands["credits"] = self._cmd_credits
+        if portfolio is not None:
+            self.commands["portfolio"] = self._cmd_portfolio
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -217,3 +223,18 @@ class Router:
         if arg:
             return "Usage: /credits [add <amount> [note] | set <remaining> [note] | undo]"
         return format_summary(await svc.aestimate(fresh=True), datetime.now().astimezone().tzinfo)
+
+    async def _cmd_portfolio(self, msg: IncomingMessage, arg: str) -> str:
+        from ..portfolio.format import table
+
+        assert self.portfolio
+        usage = "Usage: /portfolio [set|buy|sell <symbol|ISIN> <qty> <price> | remove <symbol>]"
+        parts = arg.split()
+        if not parts:
+            return table(await self.portfolio.snapshot())
+        verb = parts[0].lower()
+        if verb == "remove" and len(parts) == 2:
+            return await self.portfolio.apply("remove", parts[1])
+        if verb in ("set", "buy", "sell") and len(parts) == 4:
+            return await self.portfolio.apply(verb, parts[1], parts[2], parts[3])
+        return usage

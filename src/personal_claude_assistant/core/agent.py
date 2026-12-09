@@ -75,7 +75,9 @@ class MasterAgent:
         rate_limit_store: RateLimitStore | None = None,
         routine_store: RoutineStore | None = None,
         credit_store: CreditStore | None = None,
+        extra_servers: dict[str, tuple[Any, list[str]]] | None = None,
     ) -> None:
+        """extra_servers: name -> (in-process MCP server, allowed tool names), always attached."""
         self.cfg = cfg
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
@@ -99,6 +101,9 @@ class MasterAgent:
             web_server, web_tools = create_web_server(cfg.web)
             self._servers["web"] = web_server
             self._server_tools += web_tools
+        for name, (server, names) in (extra_servers or {}).items():
+            self._servers[name] = server
+            self._server_tools += names
 
     def _record_rate_limit(self, msg: RateLimitEvent) -> None:
         if self.rate_limit_store is not None:

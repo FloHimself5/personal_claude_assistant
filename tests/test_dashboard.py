@@ -333,7 +333,8 @@ def test_healthz_is_unauthenticated(ctx):
 def test_fingerprints_stable_across_time(ctx, monkeypatch):
     from personal_claude_assistant.dashboard import panels
 
-    before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p not in ("claudecode", "credits")}
+    async_panels = ("claudecode", "credits", "portfolio")
+    before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p not in async_panels}
     real = panels.now_local
     monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
     after = {p: panels.fingerprint(ctx, p) for p in before}
@@ -423,3 +424,42 @@ async def test_credits_fingerprint_data_only(ctx, monkeypatch):
     assert await panels.fingerprint_credits(ctx) == a
     fake.est = {**fake.est, "using_now": False}
     assert await panels.fingerprint_credits(ctx) != a
+
+
+def _portfolio(tmp_path):
+    from personal_claude_assistant.portfolio.quotes import Quote, QuoteService
+    from personal_claude_assistant.portfolio.service import PortfolioService
+    from personal_claude_assistant.portfolio.store import PortfolioStore
+
+    quotes = {"TEST.DE": Quote("TEST.DE", "Test ETF", 110.0, "EUR", 100.0, 105.0)}
+
+    async def fetch(symbol):
+        return quotes[symbol]
+
+    store = PortfolioStore(tmp_path / "state.db")
+    store.set("TEST.DE", 10, 120.0, name="Test ETF", currency="EUR")
+    return PortfolioService(store, QuoteService(fetch=fetch, ttl=0)), quotes
+
+
+def test_portfolio_panel(authed, ctx, tmp_path):
+    assert "off" in authed.get("/panel/portfolio").text
+    ctx.portfolio, _ = _portfolio(tmp_path)
+    html = authed.get("/panel/portfolio").text
+    assert "Test ETF" in html and "€1,100.00" in html and "€120.00" in html
+    assert 'class="r num neg">−€100.00' in html and "−8.3 %" in html  # P/L red
+    assert 'class="r num pos">+10.0 %' in html  # day green
+    assert 'hx-get="/panel/portfolio"' in authed.get("/").text
+
+
+async def test_portfolio_fingerprint_data_only(ctx, tmp_path, monkeypatch):
+    from personal_claude_assistant.dashboard import panels
+    from personal_claude_assistant.portfolio.quotes import Quote
+
+    assert await panels.fingerprint_portfolio(ctx) == ""
+    ctx.portfolio, quotes = _portfolio(tmp_path)
+    a = await panels.fingerprint_portfolio(ctx)
+    real = panels.now_local
+    monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
+    assert await panels.fingerprint_portfolio(ctx) == a
+    quotes["TEST.DE"] = Quote("TEST.DE", "Test ETF", 111.0, "EUR", 100.0, 105.0)
+    assert await panels.fingerprint_portfolio(ctx) != a

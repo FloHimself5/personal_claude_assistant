@@ -86,6 +86,8 @@ class CollectCtx:
     tz: tzinfo | None = None
     transport: httpx.AsyncBaseTransport | None = None
     mail: Callable[[], Awaitable[dict[str, Any] | None]] | None = None
+    portfolio: Any | None = None
+    """portfolio.service.PortfolioService; None = watch-only quotes for cfg.stocks."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -306,56 +308,26 @@ async def usage(ctx: CollectCtx, kind: str) -> Any:
 # --- stock / ETF quotes -------------------------------------------------------------------------
 
 
-CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
+def _portfolio(ctx: CollectCtx) -> Any:
+    """The shared PortfolioService, else a watch-only one over the configured stocks."""
+    if ctx.portfolio is not None:
+        return ctx.portfolio
+    from ..portfolio.quotes import QuoteService
+    from ..portfolio.service import PortfolioService
 
-
-def _num(v: float) -> str:
-    return f"{v:.2f}".replace("-", "\u2212")
-
-
-def _quote_line(name: str, price: float, currency: str, base: float | None, label: str) -> str:
-    if not base:
-        return f"{name}: {price:.2f} {currency}".rstrip()
-    pct = (price - base) / base * 100
-    arrow = "▲" if pct >= 0 else "▼"
-    sign = "+" if pct >= 0 else ""
-    return f"{arrow} {name}: {price:.2f} {currency} ({sign}{_num(pct)} % {label})"
-
-
-async def _quote(c: httpx.AsyncClient, s: Any, kind: str) -> str:
-    name = s.name or s.symbol
-    try:
-        r = await c.get(CHART_URL.format(symbol=s.symbol), params={"range": "5d", "interval": "1d"})
-        r.raise_for_status()
-        res = r.json()["chart"]["result"][0]
-        meta = res["meta"]
-        name = s.name or meta.get("longName") or meta.get("shortName") or s.symbol
-        quotes = (res.get("indicators") or {}).get("quote") or [{}]
-        closes = [float(x) for x in quotes[0].get("close") or [] if x is not None]
-        price = meta.get("regularMarketPrice") or (closes[-1] if closes else None)
-        if price is None:
-            raise ValueError("no price")
-        currency = meta.get("currency") or ""
-        if kind == "weekly":
-            base = closes[0] if len(closes) >= 2 else None
-            return _quote_line(name, float(price), currency, base, "over 5 days")
-        # last two daily closes; meta.chartPreviousClose is the close before the 5d range
-        base = closes[-2] if len(closes) >= 2 else meta.get("chartPreviousClose")
-        return _quote_line(name, float(price), currency, base, "vs. prev. close")
-    except Exception as e:
-        log.warning("quote %s unavailable: %s", s.symbol, type(e).__name__)
-        return f"{name}: unavailable"
+    return PortfolioService(None, QuoteService(transport=ctx.transport), ctx.cfg.stocks)
 
 
 @collector("stocks")
 async def stocks(ctx: CollectCtx, kind: str) -> Any:
-    if not ctx.cfg.stocks:
+    """Holdings (price, day change, P/L) + total, then watch-only config symbols. Lines are final text."""
+    from ..portfolio.format import briefing_lines
+
+    svc = _portfolio(ctx)
+    if not svc.watch and not (svc.store and svc.store.list()):
         return None
-    async with ctx.client() as c:
-        c.headers["User-Agent"] = BROWSER_UA
-        lines = await asyncio.gather(*(_quote(c, s, kind) for s in ctx.cfg.stocks))
-    return None if all(x.endswith(": unavailable") for x in lines) else list(lines)
+    lines = briefing_lines(await svc.snapshot(), weekly=kind == "weekly")
+    return None if all(x.endswith(": unavailable") for x in lines) else lines
 
 
 # --- news headlines ------------------------------------------------------------------------------

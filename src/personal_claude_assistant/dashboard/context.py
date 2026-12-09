@@ -38,6 +38,8 @@ class DashboardContext:
     """notify.Notifier (Web Push); None disables the /api/push routes."""
     credits: Any | None = None
     """usage.credits.CreditService (needs `aestimate()`); None hides the credits panel's data."""
+    portfolio: Any | None = None
+    """portfolio.service.PortfolioService (needs `snapshot()`); None hides the portfolio panel's data."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
     stopping: bool = False

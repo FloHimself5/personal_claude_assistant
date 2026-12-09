@@ -86,7 +86,9 @@ routines:
     wait_minutes: 10          # the briefing waits this long for it
   weather: {city: null, lat: null, lon: null}   # city is geocoded once (Open-Meteo, no key); or give lat/lon
   news: {enabled: true, keywords: "Deutschland", region: "de-de", count: 4}   # ddgs news search; `query` = old alias
-  stocks: []                  # quotes via Yahoo Finance (no key); daily change in briefing, 5-day in weekly
+  stocks: []                  # watchlist via Yahoo Finance (no key); daily change in briefing, 5-day in weekly
+  # Holdings live in data/state.db, managed with /portfolio set|buy|sell|remove (or by telling Jarvis);
+  # held symbols show price, P/L and a total line in the briefing, others stay quote-only.
   # stocks:
   #   - {symbol: VWRL.AS, name: "FTSE All-World ETF", wkn: null}   # name/wkn optional
   compose_model: null         # null = agent.models.haiku

@@ -24,9 +24,9 @@
 </header>
 <div id="offline-banner" class="banner" role="status" hidden>Offline — showing last data</div>
 <main hx-ext="sse" sse-connect="/events" class="grid">
-{% set titles = {"plan": "Claude plan usage", "credits": "Credits", "glance": "At a glance", "usage": "Usage", "claudecode": "Claude on this machine", "tasks": "Tasks", "todos": "Todos", "health": "Health"} %}
+{% set titles = {"plan": "Claude plan usage", "credits": "Credits", "glance": "At a glance", "portfolio": "Portfolio", "usage": "Usage", "claudecode": "Claude on this machine", "tasks": "Tasks", "todos": "Todos", "health": "Health"} %}
 {% for p in panel_names %}
-<section {% if p == 'tasks' %}id="tasks" {% endif %}class="card {{ 'wide' if p in ('plan', 'usage', 'claudecode', 'tasks') else '' }}" aria-labelledby="h-{{ p }}">
+<section {% if p == 'tasks' %}id="tasks" {% endif %}class="card {{ 'wide' if p in ('plan', 'portfolio', 'usage', 'claudecode', 'tasks') else '' }}" aria-labelledby="h-{{ p }}">
   <h2 id="h-{{ p }}">{{ titles[p] }}</h2>
   <div id="p-{{ p }}" hx-get="/panel/{{ p }}" hx-trigger="load, sse:{{ p }}" hx-swap="innerHTML" aria-live="polite">
     <p class="muted">Loading…</p>

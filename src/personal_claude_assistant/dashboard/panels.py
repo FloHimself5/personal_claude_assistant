@@ -16,7 +16,7 @@ from ..usage.credits import money
 from .charts import line_chart, stacked_bars
 from .context import DashboardContext
 
-PANELS = ("plan", "credits", "glance", "usage", "claudecode", "tasks", "todos", "health")
+PANELS = ("plan", "credits", "glance", "portfolio", "usage", "claudecode", "tasks", "todos", "health")
 CREDIT_SOURCES = (("claude_code", "Claude Code (you)"), ("jarvis", "Jarvis"), ("agents", "Agents"))
 CREDIT_NOTE = "Estimate at list prices; calibrate with /credits set."
 SOURCE_LABELS = {"jarvis": "Jarvis", "agent": "Agents", "summary": "Summaries"}
@@ -327,6 +327,60 @@ def health(ctx: DashboardContext) -> dict[str, Any]:
     }
 
 
+async def portfolio(ctx: DashboardContext) -> dict[str, Any]:
+    from ..portfolio.format import money, spct
+
+    if ctx.portfolio is None:
+        return {"available": False}
+    snap = await ctx.portfolio.snapshot()
+
+    def cls(v: float | None) -> str:
+        return "" if v is None else ("pos" if v >= 0 else "neg")
+
+    rows = [
+        {
+            "name": v.name,
+            "symbol": v.symbol,
+            "qty": v.quantity,
+            "avg": money(v.avg_cost, v.currency),
+            "price": None if v.price is None else money(v.price, v.currency),
+            "value": None if v.value is None else money(v.value, v.currency),
+            "pl": None if v.pl is None else money(v.pl, v.currency, True),
+            "pl_pct": spct(v.pl_pct, 1),
+            "pl_cls": cls(v.pl),
+            "day": spct(v.day_pct, 1),
+            "day_cls": cls(v.day_pct),
+        }
+        for v in snap.held
+    ]
+    totals = [
+        {
+            "currency": t.currency,
+            "value": money(t.value, t.currency),
+            "pl": money(t.pl, t.currency, True),
+            "pl_pct": spct(t.pl_pct, 1),
+            "pl_cls": cls(t.pl),
+            "day": money(t.day_abs, t.currency, True),
+            "day_pct": spct(t.day_pct, 1),
+            "day_cls": cls(t.day_abs),
+            "realized": money(t.realized, t.currency, True) if t.realized else None,
+            "realized_cls": cls(t.realized),
+        }
+        for t in snap.totals
+        if t.priced or t.realized
+    ]
+    watch = [
+        {
+            "name": v.name,
+            "price": None if v.price is None else money(v.price, v.currency),
+            "day": spct(v.day_pct, 1),
+            "day_cls": cls(v.day_pct),
+        }
+        for v in snap.watch
+    ]
+    return {"available": True, "rows": rows, "totals": totals, "watch": watch}
+
+
 # ---- fingerprints (cheap; for the SSE loop) ---------------------------------------------------
 
 
@@ -389,4 +443,15 @@ async def fingerprint_credits(ctx: DashboardContext) -> str:
         est["currency"],
         round(est["rate"], 4),
         bool(est["rate_fallback"]),
+    )
+
+
+async def fingerprint_portfolio(ctx: DashboardContext) -> str:
+    """Data only (no clock): positions and quotes (quotes are cached ~60 s)."""
+    if ctx.portfolio is None:
+        return ""
+    snap = await ctx.portfolio.snapshot()
+    return _h(
+        [(v.symbol, v.quantity, v.avg_cost, v.price, v.prev_close, v.watch_only) for v in snap.positions],
+        [(t.currency, round(t.realized, 2)) for t in snap.totals],
     )
