@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -28,7 +28,7 @@ MONTH = 30 * 86400
 PING_EVERY = 15.0
 CHECK_EVERY = 5
 CLAUDE_EVERY = 60
-THEME_DARK, THEME_LIGHT = "#0f1218", "#f6f7f9"
+THEME_DARK, THEME_LIGHT = "#0a1624", "#f6f7f9"
 SHELL = (
     "/static/dashboard.css",
     "/static/htmx.min.js",
@@ -37,6 +37,8 @@ SHELL = (
     "/static/icons/icon-192.png",
     "/static/icons/icon-512.png",
     "/static/icons/apple-touch-icon.png",
+    "/static/icons/favicon-32.png",
+    "/static/icons/favicon.ico",
     "/offline",
 )
 MANIFEST = {
@@ -144,7 +146,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def _unauth(request: Request, exc: HTTPException) -> Response:
         return HTMLResponse(
             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-            "<title>Sign in</title><body style='font-family:system-ui;max-width:32rem;margin:3rem auto;"
+            "<link rel=icon href=/favicon.ico><title>Sign in</title>"
+            "<body style='font-family:system-ui;max-width:32rem;margin:3rem auto;"
             "padding:0 1rem'><h1>Not signed in</h1><p>Open the login link from the bot's startup log: "
             "<code>/login?token=…</code> (or <code>data/dashboard_token</code>).</p></body>",
             status_code=401,
@@ -201,6 +204,14 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     @app.get("/offline", response_class=HTMLResponse)
     async def offline(request: Request) -> HTMLResponse:
         return render(request, "offline.html")
+
+    @app.get("/favicon.ico")
+    async def favicon() -> FileResponse:
+        return FileResponse(
+            HERE / "static" / "icons" / "favicon.ico",
+            media_type="image/x-icon",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:

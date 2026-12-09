@@ -44,13 +44,12 @@ def launcher_text(repo: Path, python: Path, uv_dir: str | None) -> str:
 
 
 def build_icns(dest: Path) -> None:
-    img = draw_icon(1024)
     with tempfile.TemporaryDirectory() as tmp:
         iconset = Path(tmp) / f"{APP_NAME}.iconset"
         iconset.mkdir()
         for s in ICON_SIZES:
-            img.resize((s, s)).save(iconset / f"icon_{s}x{s}.png")
-            img.resize((s * 2, s * 2)).save(iconset / f"icon_{s}x{s}@2x.png")
+            draw_icon(s).save(iconset / f"icon_{s}x{s}.png")
+            draw_icon(s * 2).save(iconset / f"icon_{s}x{s}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)], check=True)
 
 

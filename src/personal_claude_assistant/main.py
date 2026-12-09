@@ -7,8 +7,13 @@ import asyncio
 import logging
 import signal
 import sys
+import warnings
 from datetime import datetime
 from pathlib import Path
+
+warnings.filterwarnings("ignore", message="SOCKS support in urllib3")  # noisy, harmless
+
+# ruff: noqa: E402
 
 from .config import load_settings
 from .core.agent import MasterAgent
