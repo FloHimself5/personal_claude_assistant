@@ -18,8 +18,16 @@ class DiscordConfig(BaseModel):
     enabled: bool = True
     allowed_users: list[int] = Field(default_factory=list)
     """Discord user IDs allowed to talk to the bot. Empty = nobody (fail closed)."""
-    main_channel: int | None = None
-    """Server channel where the bot answers every message. Elsewhere it only answers when @mentioned."""
+    main_channel: int | list[int] | None = None
+    """Server channel ID(s) where the bot answers every message. Elsewhere it only answers when @mentioned."""
+
+    @property
+    def main_channels(self) -> set[int]:
+        if self.main_channel is None:
+            return set()
+        if isinstance(self.main_channel, int):
+            return {self.main_channel}
+        return set(self.main_channel)
 
 
 class ChannelsConfig(BaseModel):

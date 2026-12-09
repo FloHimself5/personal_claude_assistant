@@ -98,12 +98,11 @@ class DiscordChannel:
         channel = message.channel
         if isinstance(channel, discord.DMChannel):
             return True
-        main = self.cfg.main_channel
-        if main is not None:
-            if channel.id == main:
-                return True
-            if isinstance(channel, discord.Thread) and channel.parent_id == main:
-                return True
+        mains = self.cfg.main_channels
+        if channel.id in mains:
+            return True
+        if isinstance(channel, discord.Thread) and channel.parent_id in mains:
+            return True
         return self.client.user is not None and self.client.user in message.mentions
 
     def _strip_mention(self, content: str) -> str:

@@ -166,3 +166,11 @@ async def test_router_unknown_slash_goes_to_agent():
     router, ch, agent = make_router()
     await router.handle(msg("/etc/hosts is a file"))
     assert agent.prompts[0][1] == "/etc/hosts is a file"
+
+
+def test_main_channel_accepts_int_or_list():
+    from personal_claude_assistant.config import DiscordConfig
+
+    assert DiscordConfig(main_channel=5).main_channels == {5}
+    assert DiscordConfig(main_channel=[5, 6]).main_channels == {5, 6}
+    assert DiscordConfig().main_channels == set()

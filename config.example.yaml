@@ -6,8 +6,8 @@ channels:
     # Your Discord user ID(s). Discord: Settings → Advanced → Developer Mode, then right-click your name → Copy User ID.
     # Empty list = the bot ignores everyone.
     allowed_users: []
-    # Optional: a server channel where the bot answers every message (elsewhere only when @mentioned; DMs always).
-    main_channel: null
+    # Optional: one channel ID or a list of IDs where the bot answers every message (elsewhere only when @mentioned; DMs always).
+    main_channel: null          # e.g. 123 or [123, 456]
 
 agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
