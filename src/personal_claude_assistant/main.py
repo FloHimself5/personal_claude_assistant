@@ -227,6 +227,7 @@ async def amain(config_path: str) -> int:
             background,
             rate_limits,
             notifier,
+            credit_service,
         )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -307,6 +308,7 @@ async def _start_dashboard(
     background,
     rate_limits=None,
     notifier=None,
+    credit_service=None,
 ):
     import uvicorn
 
@@ -341,6 +343,7 @@ async def _start_dashboard(
         claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
         discord_connected=discord_connected,
         notifier=notifier,
+        credits=credit_service,
     )
     server = uvicorn.Server(
         uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")

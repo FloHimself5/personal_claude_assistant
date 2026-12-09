@@ -333,7 +333,7 @@ def test_healthz_is_unauthenticated(ctx):
 def test_fingerprints_stable_across_time(ctx, monkeypatch):
     from personal_claude_assistant.dashboard import panels
 
-    before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p != "claudecode"}
+    before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p not in ("claudecode", "credits")}
     real = panels.now_local
     monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
     after = {p: panels.fingerprint(ctx, p) for p in before}
@@ -365,3 +365,61 @@ def test_chart_containers_fixed_size():
     assert 'width="700"' in svg and 'height="230"' in svg and "viewBox" in svg
     svg = str(line_chart(["2026-01-01"], {}, "x"))
     assert 'width="700"' in svg and 'height="90"' in svg
+
+
+class FakeCredits:
+    def __init__(self, **over):
+        self.est = {
+            "currency": "EUR",
+            "rate": 0.92,
+            "rate_fallback": False,
+            "spent_estimate": 3.0,
+            "by_source": {"claude_code": 2.0, "jarvis": 0.75, "agents": 0.25},
+            "topups_total": 0.0,
+            "topups": [],
+            "calibration": {"ts": 1_700_000_000.0, "amount": 20.0},
+            "remaining_estimate": 17.0,
+            "spend_since": datetime(2026, 12, 1, 9, 0).astimezone(),
+            "using_now": True,
+            **over,
+        }
+
+    async def aestimate(self, now=None, fresh=False):
+        return self.est
+
+
+def test_credits_panel(authed, ctx):
+    ctx.credits = FakeCredits()
+    html = authed.get("/panel/credits").text
+    assert "≈ €17.00" in html and "≈ €3.00" in html
+    assert "Claude Code (you)" in html and "€2.00" in html and "€0.75" in html and "€0.25" in html
+    assert "in use now" in html and "€20.00" in html
+    assert 'data-ago data-ts="1700000000"' in html and "/credits set" in html
+    assert 'aria-valuenow="67"' in html  # 2.00 / 3.00
+
+
+def test_credits_panel_empty_and_disabled(authed, ctx):
+    assert "disabled" in authed.get("/panel/credits").text
+    ctx.credits = FakeCredits(
+        spent_estimate=0.0,
+        by_source={"claude_code": 0.0, "jarvis": 0.0, "agents": 0.0},
+        calibration=None,
+        remaining_estimate=0.0,
+        using_now=False,
+    )
+    html = authed.get("/panel/credits").text
+    assert "No credits recorded" in html and "Remaining" not in html
+
+
+async def test_credits_fingerprint_data_only(ctx, monkeypatch):
+    from personal_claude_assistant.dashboard import panels
+
+    assert await panels.fingerprint_credits(ctx) == ""
+    fake = FakeCredits()
+    ctx.credits = fake
+    a = await panels.fingerprint_credits(ctx)
+    real = panels.now_local
+    monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
+    assert await panels.fingerprint_credits(ctx) == a
+    fake.est = {**fake.est, "using_now": False}
+    assert await panels.fingerprint_credits(ctx) != a

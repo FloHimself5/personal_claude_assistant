@@ -1,0 +1,34 @@
+{% if not c.available %}
+<p class="muted">Credit tracking is disabled.</p>
+{% elif not c.has_data %}
+<p class="muted">No credits recorded. Set a balance with <code>/credits set</code>.</p>
+{% else %}
+<div class="tiles">
+  <div class="tile">
+    <span class="label">Remaining</span>
+    <span class="big num">≈ {{ c.remaining }}</span>
+    <span class="muted">{% if c.using_now %}<span class="pill warn">in use now</span>{% else %}<span class="pill ok">not in use</span>{% endif %}</span>
+  </div>
+  <div class="tile">
+    <span class="label">Spent this period</span>
+    <span class="big num">≈ {{ c.spent }}</span>
+    <span class="muted num">since {{ c.spend_since.strftime('%d.%m. %H:%M') }}</span>
+  </div>
+</div>
+<div class="plan-bars">
+{% for s in c.sources %}
+  <div class="plan-row">
+    <div class="plan-head"><span class="label">{{ s.label }}</span><span class="num">{{ s.amount }}</span></div>
+    <div class="meter" role="meter" aria-label="{{ s.label }} share of credit spend"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ '%.0f' % s.width }}">
+      <span style="width: {{ '%.0f' % s.width }}%"></span>
+    </div>
+  </div>
+{% endfor %}
+</div>
+<p class="muted num">
+  {% if c.calibration %}Calibrated {{ c.calibration.date }} at {{ c.calibration.amount }} (<time data-ago data-ts="{{ c.calibration.ts }}">{{ c.calibration.ago }}</time>){% else %}Not calibrated{% endif %}
+  · 1 USD = {{ '%.4f' % c.rate }} {{ c.currency }}{% if c.rate_fallback %} (fallback){% endif %}
+</p>
+{% endif %}
+<p class="muted"><small>{{ c.note }}</small></p>

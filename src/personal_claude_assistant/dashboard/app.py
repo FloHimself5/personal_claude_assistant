@@ -159,6 +159,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def panel_response(request: Request, panel: str) -> HTMLResponse:
         if panel == "plan":
             return render(request, "plan.html", p=panels.plan(ctx))
+        if panel == "credits":
+            return render(request, "credits.html", c=await panels.credits(ctx))
         if panel == "glance":
             return render(request, "glance.html", g=panels.glance(ctx))
         if panel == "usage":
@@ -342,6 +344,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def _fingerprint(p: str) -> str:
         if p == "claudecode":
             return await panels.fingerprint_claudecode(ctx)
+        if p == "credits":
+            return await panels.fingerprint_credits(ctx)
         return panels.fingerprint(ctx, p)
 
     @app.get("/events", dependencies=[Depends(require_auth)])

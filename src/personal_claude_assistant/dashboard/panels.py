@@ -12,10 +12,13 @@ from ..todos.format import group_todos
 from ..todos.store import Todo, parse_due
 from ..usage import claude_code
 from ..usage import plan as plan_usage
+from ..usage.credits import money
 from .charts import line_chart, stacked_bars
 from .context import DashboardContext
 
-PANELS = ("plan", "glance", "usage", "claudecode", "tasks", "todos", "health")
+PANELS = ("plan", "credits", "glance", "usage", "claudecode", "tasks", "todos", "health")
+CREDIT_SOURCES = (("claude_code", "Claude Code (you)"), ("jarvis", "Jarvis"), ("agents", "Agents"))
+CREDIT_NOTE = "Estimate at list prices; calibrate with /credits set."
 SOURCE_LABELS = {"jarvis": "Jarvis", "agent": "Agents", "summary": "Summaries"}
 DAYS = 14
 
@@ -226,6 +229,49 @@ async def claudecode(ctx: DashboardContext) -> dict[str, Any]:
     }
 
 
+async def credits(ctx: DashboardContext) -> dict[str, Any]:
+    if ctx.credits is None:
+        return {"available": False}
+    est = await ctx.credits.aestimate()
+    cur = est["currency"]
+    spent = float(est["spent_estimate"])
+    src = est["by_source"]
+    sources = [
+        {
+            "label": label,
+            "amount": money(src.get(key, 0.0), cur),
+            "width": 100.0 * src.get(key, 0.0) / spent if spent > 0 else 0.0,
+        }
+        for key, label in CREDIT_SOURCES
+    ]
+    cal = est.get("calibration")
+    has_data = bool(cal or est.get("topups") or est.get("topups_total") or spent > 0)
+    now = now_local().timestamp()
+    cal_ts = int(cal["ts"]) if cal else None
+    return {
+        "available": True,
+        "has_data": has_data,
+        "remaining": money(est["remaining_estimate"], cur),
+        "negative": est["remaining_estimate"] < 0,
+        "spent": money(spent, cur),
+        "spend_since": est["spend_since"].astimezone(),
+        "sources": sources,
+        "using_now": bool(est["using_now"]),
+        "calibration": {
+            "amount": money(cal["amount"], cur),
+            "ts": cal_ts,
+            "ago": _ago(cal_ts, now),
+            "date": datetime.fromtimestamp(cal["ts"]).astimezone().strftime("%d.%m. %H:%M"),
+        }
+        if cal
+        else None,
+        "rate": est["rate"],
+        "rate_fallback": bool(est["rate_fallback"]),
+        "currency": cur,
+        "note": CREDIT_NOTE,
+    }
+
+
 def tasks(ctx: DashboardContext) -> dict[str, Any]:
     active = ctx.job_store.list(active_only=True, limit=100)
     ids = {j.id for j in active}
@@ -326,3 +372,21 @@ async def fingerprint_claudecode(ctx: DashboardContext) -> str:
         return ""
     entries = await ctx.claude_scanner.get(local_midnight(DAYS - 1))
     return _h(len(entries), entries[-1].ts if entries else None, sum(e.total for e in entries))
+
+
+async def fingerprint_credits(ctx: DashboardContext) -> str:
+    """Data only (no clock): the relative calibration time is refreshed client-side."""
+    if ctx.credits is None:
+        return ""
+    est = await ctx.credits.aestimate()
+    cal = est.get("calibration")
+    return _h(
+        round(est["remaining_estimate"], 2),
+        round(est["spent_estimate"], 2),
+        sorted((k, round(v, 2)) for k, v in est["by_source"].items()),
+        bool(est["using_now"]),
+        (cal["ts"], cal["amount"]) if cal else None,
+        est["currency"],
+        round(est["rate"], 4),
+        bool(est["rate_fallback"]),
+    )
