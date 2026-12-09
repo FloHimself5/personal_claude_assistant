@@ -12,7 +12,8 @@ log = logging.getLogger(__name__)
 INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord, at most 15 lines, lead with what needs attention; "
-        "omit empty sections. Show news as a short headline list (title, source, age). "
+        "omit empty sections. Show stocks lines verbatim. "
+        "Show news as a short headline list (title, source, age). "
         "Use only the facts below."
     ),
     "evening": (
@@ -21,7 +22,8 @@ INSTRUCTIONS = {
     ),
     "weekly": (
         "Weekly review for Discord, at most 18 lines: what got done, what is still open or overdue, "
-        "the long-term list, the week's usage and tasks. Omit empty sections. Use only the facts below."
+        "the long-term list, the week's usage and tasks, stocks lines verbatim. "
+        "Omit empty sections. Use only the facts below."
     ),
 }
 TITLES = {"briefing": "Good morning", "evening": "Evening wrap-up", "weekly": "Weekly review"}
@@ -116,6 +118,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
         lines.append(
             "Usage this week: " + ", ".join(f"{r['source']} {r['runs']}× ${r['cost_usd']:.2f}" for r in u)
         )
+    section("Markets", facts.get("stocks") or [])
     section("Headlines", [_headline(h) for h in facts.get("news") or []])
     m = facts.get("mail")
     if m:

@@ -631,3 +631,37 @@ async def test_manual_briefing_without_mail_agent_notes_unavailable(tmp_path):
     svc, chan, _ = make_service(tmp_path, Clock("2026-03-10 09:00"), agent=agent)
     await svc.run_now("briefing")
     assert "Mail: mail summary unavailable" in chan.sent[-1][1]
+
+
+# --- stocks -----------------------------------------------------------------------------------
+
+
+def stock_transport(calls):
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append((req.url.path, req.headers.get("user-agent", "")))
+        if "BAD" in req.url.path:
+            return httpx.Response(404)
+        meta = {"longName": "World ETF", "currency": "EUR", "regularMarketPrice": 68.01}
+        meta["chartPreviousClose"] = 50
+        closes = [66.0, None, 70.0, 69.44, 68.01]
+        return httpx.Response(
+            200, json={"chart": {"result": [{"meta": meta, "indicators": {"quote": [{"close": closes}]}}]}}
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def test_stocks_collector_daily_weekly_and_failures(tmp_path):
+    calls: list = []
+    cfg = RoutinesConfig(stocks=[{"symbol": "VWRL.AS"}, {"symbol": "BAD", "name": "Broken", "wkn": "X1"}])
+    ctx = make_ctx(tmp_path, cfg, transport=stock_transport(calls))
+    daily = await collectors.stocks(ctx, "briefing")
+    assert daily == ["▼ World ETF: 68.01 EUR (−2.06 % vs. prev. close)", "Broken: unavailable"]
+    assert calls[0][0].endswith("/VWRL.AS") and "Mozilla" in calls[0][1]
+    weekly = await collectors.stocks(ctx, "weekly")
+    assert weekly[0] == "▲ World ETF: 68.01 EUR (+3.05 % over 5 days)"
+    text = render_template("briefing", {"stocks": daily}, dt("2026-03-10 08:00"))
+    assert "**Markets**\n• ▼ World ETF" in text
+    only_bad = make_ctx(tmp_path, RoutinesConfig(stocks=[{"symbol": "BAD"}]), transport=stock_transport([]))
+    assert await collectors.stocks(only_bad, "briefing") is None
+    assert await collectors.stocks(make_ctx(tmp_path), "briefing") is None  # none configured

@@ -202,6 +202,14 @@ class NewsConfig(BaseModel):
     count: int = Field(4, ge=1, le=8)
 
 
+class StockConfig(BaseModel):
+    symbol: str
+    """Yahoo Finance symbol, e.g. VWRL.AS."""
+    name: str | None = None
+    """Display name; None = the exchange's long name."""
+    wkn: str | None = None
+
+
 class RoutinesConfig(BaseModel):
     """Scheduled messages (briefing, wrap-ups, mail sort) and chat-defined routines."""
 
@@ -217,6 +225,8 @@ class RoutinesConfig(BaseModel):
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
     weather: WeatherConfig = Field(default_factory=WeatherConfig)
     news: NewsConfig = Field(default_factory=NewsConfig)
+    stocks: list[StockConfig] = Field(default_factory=list)
+    """Quotes in the briefing (daily change) and weekly review (5-day change)."""
     compose_model: str | None = None
     """None = agent.models["haiku"], else agent.model."""
 
