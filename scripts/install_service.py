@@ -16,6 +16,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 LABEL = "com.personal-claude-assistant.bot"
@@ -33,7 +34,13 @@ def build_plist(uv: str, repo: Path = REPO) -> dict:
     # launchd opens these before our process runs; paths under ~/Documents fail there (EX_CONFIG),
     # so the log lives in ~/Library/Logs and the process changes into the repo itself.
     log = str(LOG)
-    path = os.pathsep.join(dict.fromkeys([str(Path(uv).parent), "/usr/local/bin", "/usr/bin", "/bin"]))
+    # launchd starts with a bare PATH; keep the tools that agents' MCP servers need (node/npx from nvm etc.).
+    extra = [str(Path(p).parent) for t in ("node", "npx", "claude") if (p := shutil.which(t))]
+    path = os.pathsep.join(
+        dict.fromkeys(
+            [str(Path(uv).parent), *extra, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        )
+    )
     return {
         "Label": LABEL,
         # Run the venv entry point directly: macOS privacy checks (e.g. a repo under ~/Documents) then
@@ -64,6 +71,10 @@ def install() -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     _launchctl("bootout", f"{DOMAIN}/{LABEL}")
+    for _ in range(60):  # bootout is asynchronous; bootstrap fails (EIO) while the old job still exists
+        if _launchctl("print", f"{DOMAIN}/{LABEL}").returncode:
+            break
+        time.sleep(0.5)
     PLIST.write_bytes(plistlib.dumps(build_plist(uv)))
     r = _launchctl("bootstrap", DOMAIN, str(PLIST))
     if r.returncode:
