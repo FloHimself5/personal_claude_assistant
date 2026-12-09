@@ -47,6 +47,8 @@ class AgentConfig(BaseModel):
     daily_reset_hour: int | None = 4
     """Local hour after which an older session is summarized and restarted. None disables."""
     recent_notes_days: int = 2
+    summary_min_turns: int = 3
+    """Conversations shorter than this are reset without a summary call."""
     """Daily notes of today and the previous days are included in the system prompt."""
     max_turns: int = 10
     max_budget_usd_per_message: float | None = 1.0

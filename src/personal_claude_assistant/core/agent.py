@@ -173,7 +173,8 @@ class MasterAgent:
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
-        if not info or not info.sdk_session_id:
+        if not info or not info.sdk_session_id or info.turns < self.cfg.summary_min_turns:
+            # Nothing (or too little) to summarize: skip the extra model call.
             self.reset(session_key)
             return None
         summary: str | None = None

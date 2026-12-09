@@ -17,6 +17,7 @@ agent:
   models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5}   # aliases for /model
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)
   recent_notes_days: 2        # days of daily notes included in the system prompt
+  summary_min_turns: 3        # shorter conversations are reset without a summary call
   max_turns: 10
   max_budget_usd_per_message: 1.0
   timeout_seconds: 600

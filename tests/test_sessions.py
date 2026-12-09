@@ -145,3 +145,17 @@ def test_needs_daily_reset_around_boundary(tmp_path):
     a.store._db.execute("UPDATE sessions SET created_at = ?", (base.astimezone(UTC).isoformat(),))
     assert not a.needs_daily_reset("k", datetime(2026, 3, 11, 3, 59, tzinfo=tz))  # before next 04:00
     assert a.needs_daily_reset("k", datetime(2026, 3, 11, 4, 1, tzinfo=tz))
+
+
+async def test_short_conversation_resets_without_summary_call(tmp_path):
+    from personal_claude_assistant.config import AgentConfig
+    from personal_claude_assistant.core.agent import MasterAgent
+    from personal_claude_assistant.core.sessions import SessionStore
+
+    store = SessionStore(tmp_path / "s.db")
+    agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws", summary_min_turns=3), store)
+    store.record_turn("k", "sid-1", 0.001, None, "prompt")
+    store.record_turn("k", "sid-1", 0.001, None, None)
+    assert await agent.summarize_and_reset("k") is None  # 2 turns < 3: no Claude call
+    assert store.get("k") is None
+    assert not (tmp_path / "ws" / "memory").exists()
