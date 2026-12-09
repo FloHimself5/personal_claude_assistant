@@ -12,7 +12,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import Channel, IncomingMessage, OutgoingMessage
-from .store import Job
+from .store import INTERRUPTED_ERROR, Job
 
 if TYPE_CHECKING:
     from .manager import JobManager
@@ -113,9 +113,15 @@ class ChatBridge:
             log.exception("approval request failed for job %s", job.id)
             return "deny"
 
+    async def on_resumed(self, job: Job) -> None:
+        await self.post(job, "resumed after restart")
+
     async def on_finished(self, job: Job) -> None:
         if job.quiet:
             return  # routines read the result themselves
+        if job.status == "failed" and job.error == INTERRUPTED_ERROR:
+            await self.post(job, "stopped by a restart and could not be resumed; please ask again.")
+            return
         if job.status == "done":
             text = job.summary or "(no summary)"
         elif job.status == "cancelled":

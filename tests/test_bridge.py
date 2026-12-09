@@ -204,3 +204,17 @@ async def test_commands_and_no_bridge(tmp_path):
     await plain.handle(msg("T1", "hello"))
     await plain.handle(msg("D1", "/tasks"))
     assert agent.prompts == ["hello", "/tasks"]
+
+
+async def test_bridge_restart_messages(tmp_path):
+    ch, bridge, mgr, _ = build(tmp_path)
+    job = mgr.store.create("a", "mail", "fake", "D1")
+    mgr.store.update(job.id, status="interrupted", sdk_session_id="s")
+    lost = mgr.store.create("a", "other", "fake", "D1")
+    mgr.store.update(lost.id, status="interrupted")
+    await mgr.resume_interrupted()
+    await mgr.wait(job.id)
+    texts = ch.texts("D1")
+    assert f"[a · {job.id}] resumed after restart" in texts
+    assert any(lost.id in t and "ask again" in t for t in texts)
+    assert any(job.id in t and "all done" in t for t in texts)

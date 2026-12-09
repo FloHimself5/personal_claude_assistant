@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 ACTIVE = ("queued", "running", "waiting")
+INTERRUPTED_ERROR = "interrupted by restart"
 
 
 @dataclass
@@ -32,6 +33,8 @@ class Job:
     output_tokens: int = 0
     quiet: bool = False
     """Routine jobs: no inline started/finished messages."""
+    resumes: int = 0
+    """Automatic resumes after a restart (capped to avoid crash loops)."""
 
 
 _COLS = [f.name for f in fields(Job)]
@@ -65,6 +68,8 @@ class JobStore:
         )
         if "quiet" not in {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}:
             self._db.execute("ALTER TABLE jobs ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
+        if "resumes" not in {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}:
+            self._db.execute("ALTER TABLE jobs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS job_runs "
             "(job_id TEXT NOT NULL, cost_usd REAL NOT NULL, created_at TEXT NOT NULL)"
@@ -160,6 +165,14 @@ class JobStore:
         rows = self._db.execute(
             f"SELECT {', '.join(_COLS)} FROM jobs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (*args, limit),
+        ).fetchall()
+        return [_job(r) for r in rows]
+
+    def list_status(self, *statuses: str) -> list[Job]:
+        rows = self._db.execute(
+            f"SELECT {', '.join(_COLS)} FROM jobs WHERE status IN ({', '.join('?' * len(statuses))}) "
+            "ORDER BY created_at, rowid",
+            statuses,
         ).fetchall()
         return [_job(r) for r in rows]
 

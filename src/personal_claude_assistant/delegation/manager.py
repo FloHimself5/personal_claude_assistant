@@ -7,7 +7,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from claude_agent_sdk import (
@@ -17,6 +17,7 @@ from claude_agent_sdk import (
     PermissionResultDeny,
     RateLimitEvent,
     ResultMessage,
+    SystemMessage,
     ToolPermissionContext,
     create_sdk_mcp_server,
     tool,
@@ -26,7 +27,7 @@ from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .registry import Action, AgentSpec, decide, resolve_mcp_servers
-from .store import Job, JobStore
+from .store import INTERRUPTED_ERROR, Job, JobStore
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,14 @@ TASK_PROMPT = (
     "When done, update your notes/logs as your rules require and end with a summary for the user: "
     "max 10 short lines.\n\nTask: {task}"
 )
+
+
+RESUME_PROMPT = (
+    "The run was interrupted by a restart. Check what was already done and continue the task; "
+    "don't repeat finished moves."
+)
+MAX_RESUMES = 1
+RESUME_MAX_AGE = timedelta(hours=6)
 
 
 @dataclass
@@ -58,6 +67,9 @@ class JobEvents(Protocol):
         ...
 
     async def on_finished(self, job: Job) -> None: ...
+    async def on_resumed(self, job: Job) -> None:
+        """A job interrupted by a restart is being resumed."""
+        ...
 
 
 @dataclass
@@ -79,6 +91,8 @@ class RunHooks:
 
     ask_user: Callable[[str], Awaitable[str]]
     request_approval: Callable[[str, dict[str, Any]], Awaitable[str]]
+    on_session: Callable[[str], None] | None = None
+    """Report the SDK session id as soon as it is known (so an interrupted run can be resumed)."""
 
 
 SessionRunner = Callable[[Job, AgentSpec, str, RunHooks], Awaitable[RunOutcome]]
@@ -86,6 +100,17 @@ SessionRunner = Callable[[Job, AgentSpec, str, RunHooks], Awaitable[RunOutcome]]
 
 class DelegationError(Exception):
     """User-presentable refusal (unknown agent, budget, ...)."""
+
+
+def describe_error(e: BaseException) -> str:
+    """Readable one-liner for an exception (unwraps exception groups, adds process stderr)."""
+    while isinstance(e, BaseExceptionGroup) and e.exceptions:
+        e = e.exceptions[0]
+    text = f"{type(e).__name__}: {e}".strip().rstrip(":")
+    stderr = getattr(e, "stderr", None)
+    if stderr:
+        text += f" ({' '.join(str(stderr).split())})"
+    return text[:ERROR_MAX]
 
 
 def _local_midnight() -> datetime:
@@ -118,6 +143,7 @@ class JobManager:
         self._sem = asyncio.Semaphore(max(1, limits.max_concurrent))
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._clients: dict[str, ClaudeSDKClient] = {}
+        self._stopping = False
 
     # ---- public API -------------------------------------------------------
 
@@ -171,6 +197,67 @@ class JobManager:
                 log.exception("on_finished failed for job %s", job_id)
         return True
 
+    async def shutdown(self) -> None:
+        """Process stop: active jobs become `interrupted` (silently) so the next start can resume them."""
+        self._stopping = True
+        for job in self.store.list_status("queued", "running", "waiting"):
+            client = self._clients.get(job.id)
+            if client is not None:
+                with contextlib.suppress(Exception):
+                    await client.interrupt()
+            task = self._tasks.get(job.id)
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+            self.store.update(job.id, status="interrupted")
+
+    def mark_stale_interrupted(self) -> int:
+        """At startup (before any new job): jobs left active by a crashed process count as interrupted."""
+        stale = self.store.list_status("queued", "running", "waiting")
+        for job in stale:
+            self.store.update(job.id, status="interrupted")
+        return len(stale)
+
+    async def resume_interrupted(self, max_age: timedelta = RESUME_MAX_AGE) -> list[str]:
+        """Resume interrupted jobs via their SDK session (once each); fail the rest. Returns resumed ids."""
+        resumed: list[str] = []
+        now = datetime.now(UTC)
+        for job in self.store.list_status("interrupted"):
+            try:
+                age = now - datetime.fromisoformat(job.updated_at)
+            except ValueError:
+                age = max_age
+            ok = (
+                job.agent in self.registry
+                and bool(job.sdk_session_id)
+                and job.resumes < MAX_RESUMES
+                and age < max_age
+            )
+            if ok:
+                try:
+                    self._check_budget()
+                except DelegationError:
+                    ok = False
+            if not ok:
+                failed = self.store.update(job.id, status="failed", error=INTERRUPTED_ERROR)
+                if failed is not None:
+                    await self._notify(self.events.on_finished, failed)
+                continue
+            job = self.store.update(job.id, status="queued", error=None, resumes=job.resumes + 1)
+            assert job is not None
+            if not job.quiet:
+                await self._notify(self.events.on_resumed, job)
+            self._spawn(job.id, RESUME_PROMPT)
+            resumed.append(job.id)
+        return resumed
+
+    async def _notify(self, call: Callable[[Job], Awaitable[None]], job: Job) -> None:
+        try:
+            await call(job)
+        except Exception:
+            log.exception("job event failed for job %s", job.id)
+
     async def wait(self, job_id: str) -> None:
         """Wait for the current run of a job (mainly for tests)."""
         task = self._tasks.get(job_id)
@@ -203,6 +290,7 @@ class JobManager:
             request_approval=lambda t, i: self._interact(
                 job_id, lambda j: self.events.request_approval(j, t, i)
             ),
+            on_session=lambda sid: self._remember_session(job_id, sid),
         )
         try:
             async with self._sem:
@@ -232,11 +320,12 @@ class JobManager:
                 error=(out.error or "error")[:ERROR_MAX] if failed else None,
             )
         except asyncio.CancelledError:
-            self.store.update(job_id, status="cancelled")
+            # A restart is not the user's /cancel: keep the job resumable.
+            self.store.update(job_id, status="interrupted" if self._stopping else "cancelled")
             return  # cancel() reports; the caller is not notified twice
         except Exception as e:
             log.exception("job %s failed", job_id)
-            job = self.store.update(job_id, status="failed", error=f"{type(e).__name__}: {e}"[:ERROR_MAX])
+            job = self.store.update(job_id, status="failed", error=describe_error(e))
         finally:
             self._clients.pop(job_id, None)
             self._allow_rest.pop(job_id, None)
@@ -245,6 +334,11 @@ class JobManager:
             await self.events.on_finished(job)
         except Exception:
             log.exception("on_finished failed for job %s", job_id)
+
+    def _remember_session(self, job_id: str, sid: str) -> None:
+        job = self.store.get(job_id)
+        if sid and job is not None and job.sdk_session_id != sid:
+            self.store.update(job_id, sdk_session_id=sid)
 
     async def _interact(self, job_id: str, call: Callable[[Job], Awaitable[Any]]) -> Any:
         job = self._set_status(job_id, "waiting")
@@ -322,6 +416,10 @@ class JobManager:
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg
+                elif isinstance(msg, SystemMessage) and msg.subtype == "init":
+                    sid = msg.data.get("session_id")
+                    if sid and hooks.on_session is not None:
+                        hooks.on_session(str(sid))
                 elif isinstance(msg, RateLimitEvent):
                     if self.rate_limit_store is not None:
                         try:

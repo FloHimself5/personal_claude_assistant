@@ -106,6 +106,8 @@ async def amain(config_path: str) -> int:
             credit_store=credit_store,
         )
         bridge.manager = manager
+        if stale := manager.mark_stale_interrupted():
+            log.info("%d delegated job(s) left active by the last run: marked interrupted", stale)
         if registry:
             fragments.append(agents_prompt(registry))
 
@@ -202,6 +204,9 @@ async def amain(config_path: str) -> int:
 
     tasks = [asyncio.create_task(ch.start(router.handle), name=ch.name) for ch in ctx.channels.values()]
 
+    if manager is not None:
+        background.append(asyncio.create_task(_resume_jobs(manager, ctx.channels), name="resume-jobs"))
+
     rc = settings.reminders
     reminder_chat = rc.chat_id or next(iter(sorted(dc.main_channels)), None)
     if rc.enabled and rc.channel in ctx.channels and reminder_chat is not None:
@@ -295,11 +300,10 @@ async def amain(config_path: str) -> int:
         if dash_tasks:
             await asyncio.wait(dash_tasks, timeout=5)
     if manager is not None:
-        for job in manager.store.list(active_only=True):
-            try:
-                await manager.cancel(job.id)
-            except Exception:
-                log.exception("could not cancel job %s", job.id)
+        try:
+            await manager.shutdown()  # running jobs -> interrupted, resumed on next start
+        except Exception:
+            log.exception("could not interrupt delegated jobs")
     await asyncio.gather(*(_stop(ch) for ch in ctx.channels.values()))
     for t in tasks:
         t.cancel()
@@ -312,6 +316,20 @@ async def amain(config_path: str) -> int:
     portfolio_store.close()
     usage_store.close()
     return exit_code
+
+
+async def _resume_jobs(manager, channels) -> None:
+    """Once the chat channels are connected, resume jobs interrupted by the last restart."""
+    for ch in channels.values():
+        wait_ready = getattr(ch, "wait_ready", None)
+        if wait_ready is not None:
+            await wait_ready()
+    try:
+        resumed = await manager.resume_interrupted()
+        if resumed:
+            log.info("resumed %d interrupted job(s): %s", len(resumed), ", ".join(resumed))
+    except Exception:
+        log.exception("could not resume interrupted jobs")
 
 
 def _make_calendar(settings):

@@ -6,11 +6,13 @@ import pytest
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from personal_claude_assistant.delegation.manager import (
+    RESUME_PROMPT,
     DelegationError,
     DelegationLimits,
     JobManager,
     RunHooks,
     RunOutcome,
+    describe_error,
 )
 from personal_claude_assistant.delegation.registry import (
     AgentSpec,
@@ -20,12 +22,12 @@ from personal_claude_assistant.delegation.registry import (
     load_registry,
     resolve_mcp_servers,
 )
-from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.delegation.store import INTERRUPTED_ERROR, JobStore
 
 
 def make_folder(tmp_path, name="proj"):
     d = tmp_path / name
-    d.mkdir()
+    d.mkdir(exist_ok=True)
     return d
 
 
@@ -105,6 +107,7 @@ def test_store_cost_since(tmp_path):
 class Events:
     def __init__(self):
         self.finished = []
+        self.resumed = []
         self.answer = "yes"
         self.seen_status = None
         self.store = None
@@ -118,6 +121,9 @@ class Events:
 
     async def on_finished(self, job):
         self.finished.append(job)
+
+    async def on_resumed(self, job):
+        self.resumed.append(job)
 
 
 def build(tmp_path, runner, **limits):
@@ -316,3 +322,96 @@ def test_store_job_messages_persist(tmp_path):
     assert st2.job_for_message("m1") == ("j1", "question")
     assert st2.job_for_message("m2") == ("j1", "info")
     assert st2.job_for_message("zz") is None
+
+
+async def _interrupted_job(tmp_path, report_session=True):
+    """A job that is running when the manager shuts down."""
+    started = asyncio.Event()
+
+    async def runner(job, spec, prompt, hooks):
+        if report_session:
+            hooks.on_session("sid-early")
+        started.set()
+        await asyncio.sleep(10)
+        return RunOutcome("s")
+
+    m, store, ev = build(tmp_path, runner)
+    job = await m.start("a", "mail", "d", "1")
+    await started.wait()
+    await m.shutdown()
+    return m, store, ev, job
+
+
+async def test_shutdown_marks_interrupted_not_cancelled(tmp_path):
+    _, store, ev, job = await _interrupted_job(tmp_path)
+    got = store.get(job.id)
+    assert got.status == "interrupted" and got.sdk_session_id == "sid-early"
+    assert ev.finished == []  # silent: no "cancelled" message
+
+
+async def test_resume_interrupted_once(tmp_path):
+    _, store, _, job = await _interrupted_job(tmp_path)
+    seen = []
+
+    async def runner(job, spec, prompt, hooks):
+        seen.append((job.sdk_session_id, prompt))
+        return RunOutcome("sid-early", 1, summary="continued")
+
+    m2, _, ev2 = build(tmp_path, runner)
+    assert await m2.resume_interrupted() == [job.id]
+    await m2.wait(job.id)
+    assert seen == [("sid-early", RESUME_PROMPT)]
+    assert [j.id for j in ev2.resumed] == [job.id]
+    got = store.get(job.id)
+    assert got.status == "done" and got.resumes == 1
+    # interrupted again: the cap stops a crash loop
+    store.update(job.id, status="interrupted")
+    assert await m2.resume_interrupted() == []
+    got = store.get(job.id)
+    assert got.status == "failed" and got.error == INTERRUPTED_ERROR
+    assert ev2.finished[-1].error == INTERRUPTED_ERROR
+
+
+async def test_resume_without_session_fails(tmp_path):
+    _, store, _, job = await _interrupted_job(tmp_path, report_session=False)
+    m2, _, ev2 = build(tmp_path, lambda *a: None)
+    assert await m2.resume_interrupted() == []
+    assert store.get(job.id).status == "failed" and ev2.finished[0].error == INTERRUPTED_ERROR
+
+
+async def test_resume_too_old_fails(tmp_path):
+    _, store, _, job = await _interrupted_job(tmp_path)
+    m2, _, _ = build(tmp_path, lambda *a: None)
+    assert await m2.resume_interrupted(max_age=timedelta(0)) == []
+    assert store.get(job.id).status == "failed"
+
+
+async def test_quiet_resume_is_silent(tmp_path):
+    m, store, _ = build(tmp_path, lambda *a: None)
+    job = store.create("a", "t", "d", "1", quiet=True)
+    store.update(job.id, status="interrupted", sdk_session_id="s")
+
+    async def runner(job, spec, prompt, hooks):
+        return RunOutcome("s", 1)
+
+    m2, _, ev2 = build(tmp_path, runner)
+    assert await m2.resume_interrupted() == [job.id]
+    await m2.wait(job.id)
+    assert ev2.resumed == [] and store.get(job.id).status == "done"
+
+
+def test_mark_stale_interrupted(tmp_path):
+    m, store, _ = build(tmp_path, lambda *a: None)
+    a = store.create("a", "t", "d", "1")
+    b = store.create("a", "t", "d", "1")
+    store.update(b.id, status="done")
+    assert m.mark_stale_interrupted() == 1
+    assert store.get(a.id).status == "interrupted" and store.get(b.id).status == "done"
+
+
+def test_describe_error_unwraps_groups():
+    class ProcErr(Exception):
+        stderr = "auth\nexpired"
+
+    e = ExceptionGroup("unhandled errors in a TaskGroup", [ProcErr("exit 1")])
+    assert describe_error(e) == "ProcErr: exit 1 (auth expired)"
