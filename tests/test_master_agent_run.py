@@ -1,4 +1,7 @@
-"""Runs the real MasterAgent turn path with a fake SDK client (regression: helpers must live on MasterAgent)."""
+"""Runs the real MasterAgent turn path with a fake SDK client.
+
+Regression: the usage/rate-limit helpers must live on MasterAgent, not on the AgentRunner protocol.
+"""
 
 from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage
 
