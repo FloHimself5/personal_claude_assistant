@@ -120,7 +120,7 @@ def _tasks_section(data: BoardData) -> list[str]:
         out.append(f"+{len(data.active) - 5} more")
     if data.last_finished:
         t = data.last_finished
-        icon = {"done": "✅", "failed": "❌", "cancelled": "🚫"}.get(t.status, "•")
+        icon = {"done": "✅", "failed": "❌", "cancelled": "🚫", "interrupted": "⏸️"}.get(t.status, "•")
         out.append(f"{icon} last: {_task_line(t)}")
     if len(out) == 1:
         out.append("none")

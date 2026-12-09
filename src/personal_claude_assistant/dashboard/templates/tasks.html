@@ -10,7 +10,7 @@
       <details><summary>{{ j.task | short(70) }}</summary><p class="pre">{{ j.summary or j.error }}</p></details>
       {% else %}{{ j.task | short(70) }}{% endif %}
     </td>
-    {% set cls = {'running': 'info', 'queued': 'info', 'waiting': 'warn', 'done': 'ok', 'failed': 'bad', 'cancelled': 'muted'}.get(j.status, 'muted') %}
+    {% set cls = {'running': 'info', 'queued': 'info', 'waiting': 'warn', 'done': 'ok', 'failed': 'bad', 'cancelled': 'muted', 'interrupted': 'warn'}.get(j.status, 'muted') %}
     <td><span class="pill {{ cls }}">{{ j.status }}</span></td>
     <td class="r num">{{ j.turns }}</td><td class="r num">{{ (j.input_tokens + j.output_tokens) | tok }}</td><td class="r num">{{ j.cost_usd | usd }}</td>
     <td class="num">{{ j.created_at | local_ts }}</td><td class="num">{{ j.updated_at | local_ts }}</td>
