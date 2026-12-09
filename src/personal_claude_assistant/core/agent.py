@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from claude_agent_sdk import (
@@ -19,6 +20,7 @@ from claude_agent_sdk import (
 from ..config import AgentConfig
 from .guard import FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
+from .sessions import SessionStore
 
 log = logging.getLogger(__name__)
 
@@ -38,13 +40,14 @@ class AgentRunner(Protocol):
 
 
 class MasterAgent:
-    """Runs the master agent. Sessions are kept in memory for now (SQLite in Phase 2)."""
+    """Runs the master agent. Sessions are persisted in a SessionStore (SQLite)."""
 
-    def __init__(self, cfg: AgentConfig, prompt_fragments: list[str] | None = None) -> None:
+    def __init__(
+        self, cfg: AgentConfig, store: SessionStore, prompt_fragments: list[str] | None = None
+    ) -> None:
         self.cfg = cfg
+        self.store = store
         self.prompt_fragments = prompt_fragments or []
-        self._sessions: dict[str, str] = {}
-        self._costs: dict[str, float] = {}
         cfg.workspace.mkdir(parents=True, exist_ok=True)
 
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
@@ -86,7 +89,8 @@ class MasterAgent:
             return AgentReply("Sorry, something went wrong on my side (see logs).", is_error=True)
 
     async def _run(self, session_key: str, prompt: str) -> AgentReply:
-        resume = self._sessions.get(session_key)
+        info = self.store.get(session_key)
+        resume = info.sdk_session_id if info else None
         texts: list[str] = []
         result: ResultMessage | None = None
 
@@ -101,9 +105,7 @@ class MasterAgent:
         if result is None:
             return AgentReply("Sorry, I got no answer back.", is_error=True)
 
-        self._sessions[session_key] = result.session_id
-        if result.total_cost_usd:
-            self._costs[session_key] = self._costs.get(session_key, 0.0) + result.total_cost_usd
+        self.store.record_turn(session_key, result.session_id, result.total_cost_usd)
 
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
         if result.is_error and not text:
@@ -123,14 +125,18 @@ class MasterAgent:
         )
 
     def reset(self, session_key: str) -> None:
-        self._sessions.pop(session_key, None)
-        self._costs.pop(session_key, None)
+        self.store.reset(session_key)
 
     def status(self, session_key: str) -> str:
-        sid = self._sessions.get(session_key)
-        cost = self._costs.get(session_key, 0.0)
-        return (
-            f"model: {self.cfg.model or 'default'}\n"
-            f"session: {sid[:8] + '…' if sid else 'new'}\n"
-            f"usage this session (API-equivalent): ${cost:.3f}"
-        )
+        info = self.store.get(session_key)
+        sid = info.sdk_session_id if info else None
+        lines = [
+            f"model: {self.cfg.model or 'default'}",
+            f"session: {sid[:8] + '…' if sid else 'new'}",
+            f"turns: {info.turns if info else 0}",
+            f"usage this session (API-equivalent): ${info.cost_usd if info else 0.0:.3f}",
+        ]
+        if info and info.created_at:
+            started = datetime.fromisoformat(info.created_at).astimezone()
+            lines.append(f"started {started:%H:%M, %d.%m.%Y}")
+        return "\n".join(lines)

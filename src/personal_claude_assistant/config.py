@@ -52,6 +52,7 @@ class Settings(BaseModel):
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     base_dir: Path = Path(".")
+    data_dir: Path = Path("data")
     discord_token: str | None = None
 
 
@@ -73,5 +74,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.base_dir = base_dir
     ws = settings.agent.workspace.expanduser()
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
+    dd = settings.data_dir.expanduser()
+    settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings

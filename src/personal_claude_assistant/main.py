@@ -12,6 +12,7 @@ from .config import load_settings
 from .core.agent import MasterAgent
 from .core.interfaces import AppContext, Channel
 from .core.router import Router
+from .core.sessions import SessionStore
 
 log = logging.getLogger("assistant")
 
@@ -35,7 +36,8 @@ async def amain(config_path: str) -> int:
         log.error("No channel enabled in config.yaml.")
         return 1
 
-    agent = MasterAgent(settings.agent)
+    store = SessionStore(settings.data_dir / "state.db")
+    agent = MasterAgent(settings.agent, store)
     router = Router(agent, ctx.channels, allowed)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
@@ -58,6 +60,7 @@ async def amain(config_path: str) -> int:
     await asyncio.gather(*(_stop(ch) for ch in ctx.channels.values()))
     for t in tasks:
         t.cancel()
+    store.close()
     return exit_code
 
 
