@@ -1,6 +1,10 @@
 <p class="num">Uptime <strong>{{ h.uptime }}</strong> · since {{ h.started | dt }} · Discord:
   {% if h.discord is none %}n/a{% elif h.discord %}<span class="pill ok">connected</span>{% else %}<span class="pill bad">disconnected</span>{% endif %}
 </p>
+{% if h.checks %}
+<h3>Self-check <span class="muted num">{{ h.checks.at[11:16] }}</span></h3>
+<ul class="log">{% for c in h.checks.checks %}<li><span class="pill {{ 'ok' if c.ok else 'bad' }}">{{ '✓' if c.ok else '✗' }}</span> {{ c.name }} <span class="muted">{{ c.detail }}{% if not c.ok and c.fix_hint %} → {{ c.fix_hint }}{% endif %} · {{ '%.1f' % c.seconds }} s</span></li>{% endfor %}</ul>
+{% endif %}
 <h3>Recent warnings and errors</h3>
 {% if h.warnings %}
 <ul class="log">{% for l in h.warnings %}<li><span class="num muted">{{ l.ts.strftime('%d.%m. %H:%M:%S') }}</span> <span class="pill {{ 'bad' if l.level >= 40 else 'warn' }}">{{ 'ERROR' if l.level >= 40 else 'WARN' }}</span> {{ l.text }}</li>{% endfor %}</ul>

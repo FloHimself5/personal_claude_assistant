@@ -139,7 +139,7 @@ class FakeAgent:
         self.gate: asyncio.Event | None = None
         self.started = asyncio.Event()
 
-    async def run(self, key, prompt):
+    async def run(self, key, prompt, **kw):
         self.prompts.append((key, prompt))
         if self.gate is not None and len(self.prompts) == 1:
             self.started.set()

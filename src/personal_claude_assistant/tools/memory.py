@@ -87,7 +87,11 @@ def _text(s: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": s}]}
 
 
-def create_memory_server(ws: Path) -> tuple[McpSdkServerConfig, list[str]]:
+def create_memory_server(
+    ws: Path, extra_tools: list[Any] | None = None
+) -> tuple[McpSdkServerConfig, list[str]]:
+    """extra_tools: more SdkMcpTools on this server (e.g. context_mute)."""
+
     @tool(
         "remember",
         "Save a note. long_term: lasting facts/preferences; today: events, decisions, follow-ups.",
@@ -133,5 +137,7 @@ def create_memory_server(ws: Path) -> tuple[McpSdkServerConfig, list[str]]:
     async def read_notes(args: dict[str, Any]) -> dict[str, Any]:
         return _text(read_daily(ws, str(args.get("date", ""))))
 
-    server = create_sdk_mcp_server(name="memory", tools=[remember, update_memory_tool, read_notes])
-    return server, [f"mcp__memory__{n}" for n in ("remember", "update_memory", "read_notes")]
+    extra = list(extra_tools or [])
+    server = create_sdk_mcp_server(name="memory", tools=[remember, update_memory_tool, read_notes, *extra])
+    names = ("remember", "update_memory", "read_notes", *(t.name for t in extra))
+    return server, [f"mcp__memory__{n}" for n in names]

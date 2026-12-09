@@ -156,6 +156,12 @@ async def amain(config_path: str) -> int:
         from .routines.store import RoutineStore
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
+    context = _make_context(settings, health, cal_client, todo_store, dc)
+    if context is not None:
+        from .context.tools import create_context_tool
+        from .core.prompt import CONTEXT_PROMPT
+
+        fragments.append(CONTEXT_PROMPT)
     agent = MasterAgent(
         settings.agent,
         store,
@@ -167,6 +173,8 @@ async def amain(config_path: str) -> int:
         routine_store,
         credit_store,
         extra_servers=_extra_servers(portfolio, health),
+        context_provider=context,
+        memory_tools=[create_context_tool(context)] if context is not None else None,
     )
     if bridge is not None and d.auto_answer:
         from .delegation.autoanswer import AutoAnswerer
@@ -198,6 +206,7 @@ async def amain(config_path: str) -> int:
         credit_service,
         portfolio,
         cal_client,
+        context,
     )
     if bridge is not None:
         bridge.relay = router.system_turn
@@ -290,6 +299,26 @@ async def amain(config_path: str) -> int:
             portfolio,
             cal_client,
         )
+    if settings.doctor.enabled:  # zero-token self-check: daily (failures/recoveries only) + /doctor
+        from .doctor import setup_doctor
+        from .doctor.commands import doctor_command
+
+        doctor = setup_doctor(
+            settings,
+            ctx.channels,
+            registry=registry,
+            calendar=cal_client,
+            health=health,
+            rate_limits=rate_limits,
+            usage_store=usage_store,
+            credits=credit_service,
+            portfolio=portfolio,
+        )
+        router.commands["doctor"] = doctor_command(doctor)
+        if dash_server is not None:
+            dash_server.ctx.doctor = doctor
+        background.append(asyncio.create_task(doctor.run(stop), name="doctor"))
+        log.info("self-check on (daily %s, /doctor)", settings.doctor.time)
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -356,6 +385,38 @@ def _make_health(settings):
     if svc is not None:
         log.info("health on (zepp)")
     return svc
+
+
+def _make_context(settings, health, calendar, todo_store, dc):
+    """ContextService (day-context line for Jarvis) when context.enabled, else None."""
+    if not settings.context.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .board.store import KvStore
+    from .context.service import ContextService
+
+    rt = settings.routines
+    kv = KvStore(settings.data_dir / "state.db")
+    weather = None
+    if rt.weather.city or (rt.weather.lat is not None and rt.weather.lon is not None):
+        from .routines.collectors import CollectCtx
+        from .routines.collectors import weather as collect_weather
+
+        async def weather():
+            ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+            return await collect_weather(ctx, "context")
+
+    log.info("day context on")
+    return ContextService(
+        kv,
+        health=health,
+        calendar=calendar,
+        weather=weather,
+        tz=ZoneInfo(rt.timezone) if rt.timezone else None,
+        private_chats={f"discord:{c}" for c in dc.main_channels},
+        private_only=settings.context.private_only,
+    )
 
 
 def _extra_servers(portfolio, health=None) -> dict:

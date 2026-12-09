@@ -335,6 +335,7 @@ def health(ctx: DashboardContext) -> dict[str, Any]:
         "discord": ctx.discord_connected(),
         "warnings": ctx.health.recent(5, logging.WARNING),
         "lines": ctx.health.recent(30, logging.INFO),
+        "checks": ctx.doctor.last() if ctx.doctor is not None else None,
     }
 
 
@@ -428,7 +429,8 @@ def fingerprint(ctx: DashboardContext, panel: str) -> str:
     if panel == "todos":
         return _h([(x.id, x.text, x.due, x.horizon) for x in ctx.todo_store.list("open")], now_local().hour)
     if panel == "health":
-        return _h(ctx.health.seq, ctx.discord_connected())
+        doctor = ctx.doctor.revision() if ctx.doctor is not None else ""
+        return _h(ctx.health.seq, ctx.discord_connected(), doctor)
     raise KeyError(panel)
 
 

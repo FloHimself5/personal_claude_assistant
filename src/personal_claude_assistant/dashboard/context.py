@@ -42,6 +42,8 @@ class DashboardContext:
     """portfolio.service.PortfolioService (needs `snapshot()`); None hides the portfolio panel's data."""
     calendar: Any | None = None
     """calendar_g.client.GoogleCalendarClient (needs `day()`); None hides the calendar panel's data."""
+    doctor: Any | None = None
+    """doctor.DoctorService (needs `last()` / `revision()`); None hides the self-check list."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
     stopping: bool = False

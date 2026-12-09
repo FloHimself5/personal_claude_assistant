@@ -20,6 +20,7 @@ from .interfaces import (
 
 if TYPE_CHECKING:
     from ..calendar_g.client import GoogleCalendarClient
+    from ..context.service import ContextService
     from ..delegation.bridge import ChatBridge
     from ..portfolio.service import PortfolioService
     from ..routines.service import RoutineService
@@ -35,7 +36,8 @@ HELP = (
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
     "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n"
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
-    "`/calendar [today|tomorrow|week]` agenda\n`/help` this list"
+    "`/calendar [today|tomorrow|week]` agenda\n`/context on|off|status` day-context remarks\n"
+    "`/help` this list"
 )
 
 
@@ -51,7 +53,9 @@ class Router:
         credits: CreditService | None = None,
         portfolio: PortfolioService | None = None,
         calendar: GoogleCalendarClient | None = None,
+        context: ContextService | None = None,
     ) -> None:
+        self.context = context
         self.calendar = calendar
         self.portfolio = portfolio
         self.credits = credits
@@ -63,7 +67,7 @@ class Router:
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
-        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback]]]] = defaultdict(list)
+        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback], bool]]] = defaultdict(list)
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
             "reset": self._cmd_new,
@@ -83,6 +87,8 @@ class Router:
             self.commands["portfolio"] = self._cmd_portfolio
         if calendar is not None:
             self.commands["calendar"] = self._cmd_calendar
+        if context is not None:
+            self.commands["context"] = self._cmd_context
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -116,7 +122,9 @@ class Router:
         if not text:
             return
 
-        await self._turns(msg.session_key, msg.channel, msg.chat_id, text, msg.message_id)
+        await self._turns(
+            msg.session_key, msg.channel, msg.chat_id, text, msg.message_id, user=True, is_dm=msg.is_dm
+        )
 
     async def system_turn(
         self, channel: str, chat_id: str, note: str, actions: dict[str, ActionCallback] | None = None
@@ -136,22 +144,27 @@ class Router:
         text: str,
         reply_to: str | None,
         actions: dict[str, ActionCallback] | None = None,
+        *,
+        user: bool = False,
+        is_dm: bool = False,
     ) -> None:
+        """user: the text is the user's own message (enables day context); False for system notes."""
         if key in self._busy:
-            self._pending[key].append((text, actions or {}))  # batched into the next turn, no reply now
+            self._pending[key].append((text, actions or {}, user))  # batched into the next turn, no reply now
             return
         self._busy.add(key)
         try:
             async with self._locks[key]:
                 channel = self.channels[channel_name]
-                batch = [(text, actions or {})]
+                batch = [(text, actions or {}, user)]
                 while batch:
-                    prompt = "\n\n".join(t for t, _ in batch)
-                    acts = {k: v for _, a in batch for k, v in a.items()}
+                    prompt = "\n\n".join(t for t, _, _ in batch)
+                    acts = {k: v for _, a, _ in batch for k, v in a.items()}
+                    user_turn = any(u for _, _, u in batch)
                     async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
                             await self.agent.summarize_and_reset(key)
-                        reply = await self.agent.run(key, prompt)
+                        reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm)
                     await send_with_actions(channel, chat_id, reply.text, acts, reply_to)
                     batch = self._pending.pop(key, [])
         finally:
@@ -272,6 +285,16 @@ class Router:
         if verb in ("set", "buy", "sell") and len(parts) == 4:
             return await self.portfolio.apply(verb, parts[1], parts[2], parts[3])
         return usage
+
+    async def _cmd_context(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.context
+        verb = arg.lower()
+        if verb in ("on", "off"):
+            self.context.set_enabled(verb == "on")
+            return "Day context on (mutes cleared)." if verb == "on" else "Day context off."
+        if verb in ("", "status"):
+            return self.context.status(datetime.now().astimezone())
+        return "Usage: /context on|off|status"
 
     async def _cmd_calendar(self, msg: IncomingMessage, arg: str) -> str:
         from datetime import timedelta

@@ -122,6 +122,24 @@ health:
   api_host: null              # null = from the login response; e.g. a regional api-mifit-… host
   refresh_minutes: 30         # today + yesterday are re-fetched when older than this
 
+# Day context: on the day's first message (and for late-night replies / an appointment within 2 h) Jarvis gets
+# one short private line like `[context: short_night 5h10 (avg 7h05) · busy_day 4 appts, first 08:30]`
+# (computed in code from health/calendar/weather, ~30 tokens) and may mention it. `/context on|off|status`;
+# ask Jarvis to mute a topic (health|calendar|all) for some days.
+context:
+  enabled: true
+  private_only: true          # only DMs and channels.discord.main_channel
+
+# Self-check of all integrations (calendar token, Zepp, agents' MCP servers, Claude CLI, credits, quotes,
+# weather, Discord, disk) without model calls: daily run posts to the main channel only when a check fails
+# (once, until it recovers) or recovers; `/doctor` runs all checks now.
+doctor:
+  enabled: true
+  time: "07:30"               # local; before the briefing
+  credits_warn_below: 2.0     # in credits.currency
+  timeout_seconds: 20         # per check
+  log_files: [~/Library/Logs/personal-claude-assistant.log]   # plus data/logs/*.log
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

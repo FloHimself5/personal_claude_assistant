@@ -255,6 +255,35 @@ class HealthConfig(BaseModel):
     """Today and yesterday are re-fetched when the cache is older than this."""
 
 
+class ContextConfig(BaseModel):
+    """Day context: a compact `[context: …]` line (sleep, calendar, time) on the day's first message."""
+
+    enabled: bool = True
+    private_only: bool = True
+    """Only in DMs and the configured main channels."""
+
+
+class DoctorConfig(BaseModel):
+    """Zero-token self-check of all integrations: daily run + `/doctor`; posts only failures/recoveries."""
+
+    enabled: bool = True
+    time: str = "07:30"
+    """Local "HH:MM" of the daily run (routines.timezone); keep it before the briefing."""
+    credits_warn_below: float = 2.0
+    """Warn when the estimated extra-usage credits (credits.currency) fall below this."""
+    timeout_seconds: float = 20
+    """Per check."""
+    log_files: list[Path] = Field(
+        default_factory=lambda: [Path("~/Library/Logs/personal-claude-assistant.log")]
+    )
+    """Log files whose size is checked (plus data/logs/*.log)."""
+
+    @field_validator("time")
+    @classmethod
+    def _t(cls, v: str) -> str:
+        return _hhmm(v)
+
+
 class NotificationsConfig(BaseModel):
     vapid_subject: str = "mailto:admin@localhost"
     """Contact URI sent to push services with each message (mailto: or https:)."""
@@ -326,6 +355,8 @@ class Settings(BaseModel):
     credits: CreditsConfig = Field(default_factory=CreditsConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
+    context: ContextConfig = Field(default_factory=ContextConfig)
+    doctor: DoctorConfig = Field(default_factory=DoctorConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

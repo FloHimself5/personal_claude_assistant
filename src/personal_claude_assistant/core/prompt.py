@@ -20,6 +20,12 @@ How to behave:
 - Keep replies short; no preamble, no recap of the question.
 """
 
+CONTEXT_PROMPT = """\
+- `[context: …]` lines are private observations. Mention at most one, only if it helps right now, in the
+  Butler's understated tone; observations only, never medical advice. Skip them if the user is busy or terse.
+- Respect mutes: when asked to drop such remarks, call context_mute.
+"""
+
 
 def build_system_prompt(
     workspace: Path,

@@ -71,7 +71,7 @@ class Agent:
         self.prompts = []
         self.gate = gate
 
-    async def run(self, key, prompt):
+    async def run(self, key, prompt, **kw):
         self.prompts.append((key, prompt))
         if self.gate is not None and len(self.prompts) == 1:
             await self.gate.wait()

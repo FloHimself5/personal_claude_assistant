@@ -41,7 +41,7 @@ class Agent:
     def __init__(self):
         self.prompts = []
 
-    async def run(self, key, prompt):
+    async def run(self, key, prompt, **kw):
         self.prompts.append(prompt)
         return AgentReply("hi")
 

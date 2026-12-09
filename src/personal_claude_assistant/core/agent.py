@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -45,7 +45,9 @@ class AgentReply:
 
 
 class AgentRunner(Protocol):
-    async def run(self, session_key: str, prompt: str) -> AgentReply: ...
+    async def run(
+        self, session_key: str, prompt: str, *, user_turn: bool = False, is_dm: bool = False
+    ) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
     async def summarize_and_reset(self, session_key: str) -> str | None: ...
@@ -54,6 +56,14 @@ class AgentRunner(Protocol):
     def model_aliases(self) -> dict[str, str]: ...
     def set_model(self, session_key: str, alias: str) -> str: ...
 
+
+class ContextProvider(Protocol):
+    """Optional per-turn day context, e.g. `[context: short_night 5h10]`; None = nothing to add."""
+
+    def line(self, chat_key: str, now: datetime, *, is_dm: bool = False) -> Awaitable[str | None]: ...
+
+
+CONTEXT_TIMEOUT = 10.0
 
 SUMMARY_PROMPT = (
     "Summarize this conversation for your daily notes: at most 5 short bullets (facts learned about "
@@ -76,9 +86,14 @@ class MasterAgent:
         routine_store: RoutineStore | None = None,
         credit_store: CreditStore | None = None,
         extra_servers: dict[str, tuple[Any, list[str]]] | None = None,
+        context_provider: ContextProvider | None = None,
+        memory_tools: list[Any] | None = None,
     ) -> None:
-        """extra_servers: name -> (in-process MCP server, allowed tool names), always attached."""
+        """extra_servers: name -> (in-process MCP server, allowed tool names), always attached.
+        context_provider: adds a day-context line to user turns (never to the system prompt).
+        memory_tools: extra SdkMcpTools on the memory server (e.g. context_mute)."""
         self.cfg = cfg
+        self.context_provider = context_provider
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
@@ -86,7 +101,7 @@ class MasterAgent:
         self.prompt_fragments = prompt_fragments or []
         self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
         cfg.workspace.mkdir(parents=True, exist_ok=True)
-        self._memory_server, self._memory_tools = create_memory_server(cfg.workspace)
+        self._memory_server, self._memory_tools = create_memory_server(cfg.workspace, memory_tools)
         self._servers: dict = {"memory": self._memory_server}
         self._server_tools = list(self._memory_tools)
         if todo_store is not None:
@@ -179,9 +194,14 @@ class MasterAgent:
             stderr=lambda line: log.debug("claude: %s", line),
         )
 
-    async def run(self, session_key: str, prompt: str) -> AgentReply:
+    async def run(
+        self, session_key: str, prompt: str, *, user_turn: bool = False, is_dm: bool = False
+    ) -> AgentReply:
+        """user_turn: a message the user wrote (not a routine/system note); only those get day context."""
         try:
-            return await asyncio.wait_for(self._run(session_key, prompt), timeout=self.cfg.timeout_seconds)
+            return await asyncio.wait_for(
+                self._run(session_key, prompt, user_turn, is_dm), timeout=self.cfg.timeout_seconds
+            )
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
             return AgentReply(
@@ -191,7 +211,21 @@ class MasterAgent:
             log.exception("agent failed for %s", session_key)
             return AgentReply("Sorry, something went wrong on my side (see logs).", is_error=True)
 
-    async def _run(self, session_key: str, prompt: str) -> AgentReply:
+    async def _context_line(self, session_key: str, now: datetime, is_dm: bool) -> str | None:
+        if self.context_provider is None:
+            return None
+        try:
+            line = await asyncio.wait_for(
+                self.context_provider.line(session_key, now, is_dm=is_dm), CONTEXT_TIMEOUT
+            )
+        except Exception:
+            log.exception("context provider failed for %s", session_key)
+            return None
+        return line or None
+
+    async def _run(
+        self, session_key: str, prompt: str, user_turn: bool = False, is_dm: bool = False
+    ) -> AgentReply:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
@@ -201,8 +235,10 @@ class MasterAgent:
         result: ResultMessage | None = None
 
         options = self._options(resume, system_prompt, self._model(session_key), session_key=session_key)
+        line = await self._context_line(session_key, now, is_dm) if user_turn else None
+        head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
         async with ClaudeSDKClient(options=options) as client:
-            await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
+            await client.query(head + prompt)
             async for msg in client.receive_response():
                 if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
                     texts.extend(b.text for b in msg.content if isinstance(b, TextBlock))

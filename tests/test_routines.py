@@ -96,7 +96,7 @@ class FakeAgent:
         self.prompts.append((prompt, source, ref, model))
         return "phrased"
 
-    async def run(self, key, prompt):
+    async def run(self, key, prompt, **kw):
         self.runs.append((key, prompt))
         return AgentReply("chat reply")
 
