@@ -69,6 +69,7 @@ class Chan:
 
     def __init__(self, found=True):
         self.sent: list[tuple[str, str]] = []
+        self.cards: list[object] = []
         self.found = found
 
     async def wait_ready(self):
@@ -79,6 +80,7 @@ class Chan:
 
     async def send(self, msg):
         self.sent.append((msg.chat_id, msg.text))
+        self.cards.append(msg.card)
         return [f"m{len(self.sent)}"]
 
     @asynccontextmanager
@@ -371,6 +373,8 @@ async def test_briefing_waits_for_quiet_mail_job(tmp_path):
     svc.tick(clock.now)
     await svc.drain()
     assert "3 personal, 12 newsletters" in agent.prompts[0][0]
+    card = chan.cards[-1]
+    assert card.title.startswith("Good morning") and "Mail" in [s.heading for s in card.sections]
     assert all("started" not in t and "[email" not in t for _, t in chan.sent)
     assert len(mgr.store.list()) == 1  # reused, not started twice
 
@@ -665,3 +669,20 @@ async def test_stocks_collector_daily_weekly_and_failures(tmp_path):
     only_bad = make_ctx(tmp_path, RoutinesConfig(stocks=[{"symbol": "BAD"}]), transport=stock_transport([]))
     assert await collectors.stocks(only_bad, "briefing") is None
     assert await collectors.stocks(make_ctx(tmp_path), "briefing") is None  # none configured
+
+
+async def test_context_and_selfcheck_facts(tmp_path):
+    import json
+
+    from personal_claude_assistant.routines.collectors import context, selfcheck
+
+    class Ctx:
+        async def remark(self, now):
+            return "busy_day 4 appts"
+
+    ctx = make_ctx(tmp_path, context=Ctx())
+    assert await context(ctx, "briefing") == "busy_day 4 appts"
+    assert await context(make_ctx(tmp_path), "briefing") is None
+    assert await selfcheck(ctx, "briefing") is None
+    ctx.kv.set("doctor:last", json.dumps({"at": "x", "checks": [{"ok": True}, {"ok": False}, {"ok": True}]}))
+    assert await selfcheck(ctx, "briefing") == {"ok": 2, "total": 3}

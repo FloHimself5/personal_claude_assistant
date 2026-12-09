@@ -13,7 +13,16 @@ from pathlib import Path
 import discord
 
 from ..config import DiscordConfig
-from ..core.interfaces import Attachment, IncomingMessage, MessageHandler, OutgoingMessage
+from ..core.interfaces import (
+    SAY_PREFIX,
+    Attachment,
+    Card,
+    CardButton,
+    IncomingMessage,
+    MessageHandler,
+    OutgoingMessage,
+)
+from .discord_cards import build_view, card_buttons, disable_buttons
 from .discord_commands import SuggestFn, build_commands
 from .text import split_message
 
@@ -51,6 +60,10 @@ class DiscordChannel:
         await self.client.close()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
+        if msg.card is not None:
+            ids = await self._send_card(msg.chat_id, msg.card, [], None, msg.reply_to)
+            if ids is not None:
+                return ids
         if msg.reply_to and msg.reply_to in self._interactions:
             return await self._send_followup(msg.reply_to, msg.text)
         channel = await self._get_channel(msg.chat_id)
@@ -138,7 +151,12 @@ class DiscordChannel:
         timeout: float = 86400,
         once: bool = False,
         reply_to: str | None = None,
+        card: Card | None = None,
     ) -> list[str]:
+        if card is not None and not once:
+            ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout)
+            if ids is not None:
+                return ids
         channel = await self._get_channel(chat_id)
         allowed = {int(u) for u in self.cfg.allowed_users}
         view = discord.ui.View(timeout=timeout)
@@ -202,6 +220,59 @@ class DiscordChannel:
             if final:
                 state["msg"] = sent
         return ids
+
+    async def _send_card(
+        self,
+        chat_id: str,
+        card: Card,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]] | None,
+        reply_to: str | None,
+        timeout: float = 86400,
+    ) -> list[str] | None:
+        """Post `card` as a Components V2 message; None when it does not fit (caller sends the text).
+        Say-buttons go through the slash-command path; the others call `on_action(key)`."""
+        allowed = {int(u) for u in self.cfg.allowed_users}
+
+        async def on_click(button: CardButton, interaction: discord.Interaction) -> None:
+            if button.key.startswith(SAY_PREFIX):
+                await self._run_slash(interaction, button.key[len(SAY_PREFIX) :], False)
+                return
+            if interaction.user.id not in allowed:
+                await interaction.response.send_message("Not for you.", ephemeral=True)
+                return
+            await interaction.response.defer()
+            if on_action is None:
+                return
+            try:
+                await on_action(button.key)
+            except Exception:
+                log.exception("card action failed")
+
+        view = build_view(card, card_buttons(card, actions), on_click, timeout)
+        if view is None:
+            log.info("card too large for one message; sending text")
+            return None
+        if reply_to and reply_to in self._interactions:
+            interaction, ephemeral = self._interactions[reply_to]
+            self._answered.add(reply_to)
+            sent = await interaction.followup.send(view=view, ephemeral=ephemeral, wait=True)
+        else:
+            channel = await self._get_channel(chat_id)
+            reference = None
+            if reply_to and not isinstance(channel, discord.DMChannel):
+                reference = discord.MessageReference(
+                    message_id=int(reply_to), channel_id=channel.id, fail_if_not_exists=False
+                )
+            sent = await channel.send(view=view, reference=reference)
+
+        async def on_timeout() -> None:
+            disable_buttons(view)
+            with contextlib.suppress(discord.HTTPException):
+                await sent.edit(view=view)
+
+        view.on_timeout = on_timeout  # type: ignore[method-assign]
+        return [str(sent.id)]
 
     # --- board helpers (Discord-specific, deliberately not part of the generic Channel protocol) ---
 

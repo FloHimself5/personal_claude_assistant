@@ -63,7 +63,9 @@ class Chan:
         self.sent.append((msg.chat_id, msg.text))
         return [f"m{len(self.sent)}"]
 
-    async def send_actions(self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None):
+    async def send_actions(
+        self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None, card=None
+    ):
         self.sent.append((chat_id, text))
         for a in actions:
             self.actions[a] = lambda a=a: on_action(a)

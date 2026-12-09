@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from .agent import AgentRunner
 from .interfaces import (
     ActionCallback,
+    Card,
     Channel,
     CommandHandler,
     IncomingMessage,
@@ -75,9 +76,9 @@ class Router:
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
-        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback], bool, list[dict]]]] = (
-            defaultdict(list)
-        )
+        self._pending: defaultdict[
+            str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None]]
+        ] = defaultdict(list)
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
             "reset": self._cmd_new,
@@ -177,14 +178,20 @@ class Router:
         return replace(msg, text=text, attachments=voice.rest)
 
     async def system_turn(
-        self, channel: str, chat_id: str, note: str, actions: dict[str, ActionCallback] | None = None
+        self,
+        channel: str,
+        chat_id: str,
+        note: str,
+        actions: dict[str, ActionCallback] | None = None,
+        card: Card | None = None,
     ) -> None:
         """Run a master-agent turn for a system note (e.g. a finished task) in that chat's session.
 
-        Queued behind a running turn like a user message; `actions` become buttons on the reply."""
+        Queued behind a running turn like a user message; `actions` become buttons on the reply; with
+        `card` the reply is shown as its subtitle (unless the turn was batched with other notes)."""
         if channel not in self.channels:
             raise KeyError(channel)
-        await self._turns(f"{channel}:{chat_id}", channel, chat_id, note, None, actions)
+        await self._turns(f"{channel}:{chat_id}", channel, chat_id, note, None, actions, card=card)
 
     async def _turns(
         self,
@@ -198,29 +205,32 @@ class Router:
         user: bool = False,
         is_dm: bool = False,
         images: list[dict] | None = None,
+        card: Card | None = None,
     ) -> None:
         """user: the text is the user's own message (enables day context); False for system notes.
         images: image content blocks sent along with the text."""
         if key in self._busy:
             # batched into the next turn, no reply now
-            self._pending[key].append((text, actions or {}, user, images or []))
+            self._pending[key].append((text, actions or {}, user, images or [], card))
             return
         self._busy.add(key)
         try:
             async with self._locks[key]:
                 channel = self.channels[channel_name]
-                batch = [(text, actions or {}, user, images or [])]
+                batch = [(text, actions or {}, user, images or [], card)]
                 while batch:
-                    prompt = "\n\n".join(t for t, _, _, _ in batch)
-                    acts = {k: v for _, a, _, _ in batch for k, v in a.items()}
-                    user_turn = any(u for _, _, u, _ in batch)
-                    imgs = [b for _, _, _, i in batch for b in i]
+                    prompt = "\n\n".join(t for t, _, _, _, _ in batch)
+                    acts = {k: v for _, a, _, _, _ in batch for k, v in a.items()}
+                    user_turn = any(u for _, _, u, _, _ in batch)
+                    imgs = [b for _, _, _, i, _ in batch for b in i]
+                    one_card = batch[0][4] if len(batch) == 1 else None
                     extra = {"images": imgs} if imgs else {}
                     async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
                             await self.agent.summarize_and_reset(key)
                         reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm, **extra)
-                    await send_with_actions(channel, chat_id, reply.text, acts, reply_to)
+                    out_card = replace(one_card, subtitle=reply.text) if one_card and reply.text else None
+                    await send_with_actions(channel, chat_id, reply.text, acts, reply_to, card=out_card)
                     batch = self._pending.pop(key, [])
         finally:
             self._busy.discard(key)

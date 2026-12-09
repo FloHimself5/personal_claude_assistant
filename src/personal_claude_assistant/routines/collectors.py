@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import logging
 import re
 import time
@@ -76,6 +77,8 @@ KINDS: dict[str, list[str]] = {
         "football",
         "news",
         "mail",
+        "context",
+        "selfcheck",
     ],
     "evening": ["calendar", "health", "todos", "tasks", "plan"],
     "weekly": ["todos", "tasks", "health", "usage", "stocks"],
@@ -103,6 +106,8 @@ class CollectCtx:
     """calendar_g.client.GoogleCalendarClient; None = no calendar section."""
     health: Any | None = None
     """health.store.HealthService; None = no health section."""
+    context: Any | None = None
+    """context.service.ContextService; None = no day-context remark."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -489,3 +494,27 @@ async def news(ctx: CollectCtx, kind: str) -> Any:
 @collector("mail")
 async def mail(ctx: CollectCtx, kind: str) -> Any:
     return await ctx.mail() if ctx.mail else None
+
+
+# --- card extras: day-context remark + last self-check -----------------------------------------
+
+
+@collector("context")
+async def context(ctx: CollectCtx, kind: str) -> Any:
+    """One-line day-context remark (deterministic facts, no model call)."""
+    if ctx.context is None:
+        return None
+    now = ctx.now.replace(tzinfo=ctx.tz) if ctx.tz else ctx.now.astimezone()
+    return await ctx.context.remark(now)
+
+
+@collector("selfcheck")
+async def selfcheck(ctx: CollectCtx, kind: str) -> Any:
+    """{ok, total} of the latest stored doctor run (none yet = no footer)."""
+    from ..doctor.service import LAST_KEY
+
+    raw = ctx.kv.get(LAST_KEY)
+    checks = (json.loads(raw) or {}).get("checks") if raw else None
+    if not checks:
+        return None
+    return {"ok": sum(bool(c.get("ok")) for c in checks), "total": len(checks)}

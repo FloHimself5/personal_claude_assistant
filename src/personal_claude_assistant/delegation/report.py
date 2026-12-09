@@ -7,6 +7,8 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass, field
 
+from ..core.interfaces import Card, CardAccent, CardSection
+
 REPORT_SPEC = (
     "End your final message with this block (keys in this order; lists max ~15 lines):\n"
     "```\nREPORT\nstatus: done|partial|failed\nheadline: <one line>\n"
@@ -243,3 +245,23 @@ def format_result(r: Report) -> str:
         lines.append("draft: " + ", ".join(f"{k}={v}" for k, v in r.draft.items() if k != "body"))
         lines.append(r.draft.get("body", ""))
     return "\n".join(lines)
+
+
+def result_card(job_id: str, agent: str, r: Report, body: str = "") -> Card:
+    """Task result card: headline as title, `body` (e.g. the relay reply) under it, counts as a line,
+    open questions; accent by status (done = ok, partial or open questions = attention, failed = error)."""
+    accent: CardAccent = (
+        "error" if r.status == "failed" else "attention" if r.status == "partial" or r.needs_user else "ok"
+    )
+    lines = [counts_text(r)] if r.counts else []
+    sections = [CardSection("Result", lines)] if lines else []
+    if r.needs_user:
+        sections.append(CardSection("Needs you", [f"• {q}" for q in r.needs_user]))
+    title = r.headline or (r.details.split("\n", 1)[0][:200] if r.details else "Task finished")
+    return Card(
+        title=title,
+        subtitle=body,
+        accent=accent,
+        sections=sections,
+        footer=f"{agent} · {job_id} · {r.status}",
+    )

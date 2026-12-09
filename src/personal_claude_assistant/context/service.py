@@ -147,6 +147,23 @@ class ContextService:
             self.kv.set("context:rhr_episode", "1")
         return "[context: " + " · ".join(str(f) for f in pick) + "]"
 
+    async def remark(self, now: datetime) -> str | None:
+        """Today's day-context facts as one line (no model call, no state changes: Jarvis's own
+        `[context: …]` injection is unaffected). None when off or nothing to say. Never raises."""
+        if not self.enabled:
+            return None
+        try:
+            now = self.local(now)
+            days, events, weather, _ = await self._sources(now)
+            facts = compute_facts(now, days, events, weather)
+            facts = [f for f in facts if not self.muted(f.topic, now.date())]
+            if self.kv.get("context:rhr_episode"):
+                facts = [f for f in facts if f.key != "rhr_up"]
+        except Exception:
+            log.exception("day context remark failed")
+            return None
+        return " · ".join(str(f) for f in facts) or None
+
     def _episodes(self, facts: list[Fact], days: list[Any] | None) -> list[Fact]:
         """rhr_up once per episode: suppressed while flagged, flag cleared once the rise is over."""
         if days is None:  # unknown: keep the flag, drop nothing (no health facts anyway)

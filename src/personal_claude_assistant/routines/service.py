@@ -15,12 +15,12 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from ..config import RoutinesConfig
-from ..core.interfaces import ActionCallback, OutgoingMessage, send_with_actions
+from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
 from .collectors import CollectCtx, collect
-from .compose import OneShot, compose
+from .compose import OneShot, build_card, compose, lead_sentence, render_template
 from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_task
 from .schedule import Schedule, parse_schedule
 from .store import Routine, RoutineStore
@@ -226,8 +226,17 @@ class RoutineService:
         facts = await collect(kind, ctx)
         text = await compose(kind, facts, now, self.agent, self.compose_model)
         actions = self._draft_actions() if kind == "briefing" else {}
+        report = self._mail_report() if kind == "briefing" else None
+        card = build_card(
+            kind,
+            facts,
+            now,
+            needs_reply=len(report.needs_reply) if report else 0,
+            buttons=[CardButton(label) for label in actions],
+            lead=lead_sentence(text, kind) if text != render_template(kind, facts, now) else "",
+        )
         chat = await self.target()
-        await send_with_actions(self.channel, chat, text, actions)  # type: ignore[arg-type]
+        await send_with_actions(self.channel, chat, text, actions, card=card)  # type: ignore[arg-type]
 
     # --- proactive drafts -----------------------------------------------------------------------
 

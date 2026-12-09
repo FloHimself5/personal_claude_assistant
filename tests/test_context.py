@@ -396,3 +396,14 @@ async def test_router_marks_user_turns_and_context_command(tmp_path):
     assert svc.enabled
     await router.handle(_msg("/context bogus"))
     assert ch.sent[-1].text.startswith("Usage")
+
+
+async def test_remark_is_side_effect_free(tmp_path):
+    cal = FakeCal([ev("08:30"), ev("10:00"), ev("13:00"), ev("15:00")])
+    svc, _ = make_svc(tmp_path, FakeHealth(history(today_sleep=310, avg_sleep=425)), cal)
+    remark = await svc.remark(at("07:00"))
+    assert remark == "short_night 5h10 (avg 7h05) · busy_day 4 appts, first 08:30"
+    # Jarvis still gets its own injection afterwards
+    assert (await svc.line("discord:main", at("07:10"))).startswith("[context: short_night")
+    svc.set_enabled(False)
+    assert await svc.remark(at("07:20")) is None

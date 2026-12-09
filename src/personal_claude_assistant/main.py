@@ -202,6 +202,7 @@ async def amain(config_path: str) -> int:
             portfolio,
             cal_client,
             health,
+            context,
         )
     router = Router(
         agent,
@@ -531,6 +532,7 @@ def _make_routines(
     portfolio=None,
     calendar=None,
     health=None,
+    context=None,
 ):
     from .board.store import KvStore
     from .delegation.store import JobStore
@@ -552,6 +554,7 @@ def _make_routines(
         portfolio=portfolio,
         calendar=calendar,
         health=health,
+        context=context,
     )
     models = settings.agent.models
     return RoutineService(

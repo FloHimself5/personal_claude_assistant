@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime
 from typing import Any, Protocol
+
+from ..core.interfaces import SAY_PREFIX, Card, CardAccent, CardButton, CardSection
 
 log = logging.getLogger(__name__)
 
@@ -130,3 +133,135 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
             f"**Mail**\n{m['summary']}" if m.get("summary") else f"Mail: {m.get('note', 'not ready')}"
         )
     return "\n".join(lines)
+
+
+# --- card (rich layout for channels that render it; the text above stays the fallback) -------------
+
+SECTION_LIMIT = 8
+PLAN_MY_DAY = "Plan my day"
+
+
+def _cap(items: list[str], limit: int = SECTION_LIMIT) -> list[str]:
+    return items[:limit] + ([f"… +{len(items) - limit} more"] if len(items) > limit else [])
+
+
+def _pairs(lines: list[str]) -> list[str]:
+    """Compact two-column text: two lines per row."""
+    return [" · ".join(lines[i : i + 2]) for i in range(0, len(lines), 2)]
+
+
+def _todo_lines(t: dict[str, Any]) -> list[str]:
+    out = [f"⚠️ {x}" for x in t.get("overdue", [])]
+    out += [f"• {x}" for x in t.get("today", [])]
+    out += [f"✓ {x}" for x in t.get("done_today", [])]
+    out += [f"→ tomorrow: {x}" for x in t.get("tomorrow", [])]
+    out += [f"✓ {x}" for x in t.get("done_this_week", [])]
+    if "open" in t:
+        out.append(f"{t['open']} open")
+    out += [f"◦ long-term: {x}" for x in t.get("long_term", [])]
+    return out
+
+
+def _task_lines(k: dict[str, Any]) -> list[str]:
+    out = [f"⏳ waiting for you: {_task_line(x)}" for x in k.get("waiting_for_you", [])]
+    out += [f"{_task_line(x)} [{x['status']}]" for x in k.get("finished_today", [])]
+    if "runs" in k:
+        by = ", ".join(f"{a} {n}" for a, n in k.get("by_agent", {}).items())
+        out.append(f"{k['runs']} runs ({k['failed']} failed){': ' + by if by else ''}")
+    return out
+
+
+def _usage_lines(facts: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    if p := facts.get("plan"):
+        parts = [f"{x['window']} {x['percent']}%" for x in p.get("windows", [])]
+        if parts:
+            out.append("Plan: " + ", ".join(parts))
+        out += [f"⚠️ {x}" for x in p.get("warnings", [])]
+    if u := facts.get("usage"):
+        out.append(", ".join(f"{r['source']} {r['runs']}× ${r['cost_usd']:.2f}" for r in u))
+    return out
+
+
+def _mail_lines(m: dict[str, Any] | None) -> list[str]:
+    if not m:
+        return []
+    if m.get("summary"):
+        return [x for x in str(m["summary"]).splitlines() if x.strip()]
+    return [str(m.get("note", "not ready"))]
+
+
+def _selfcheck(facts: dict[str, Any]) -> tuple[str, bool]:
+    """Footer text + whether it failed. Optional fact: ``selfcheck = {"ok": n, "total": m}``."""
+    sc = facts.get("selfcheck")
+    if not isinstance(sc, dict) or "total" not in sc:
+        return "", False
+    ok, total = int(sc.get("ok", 0)), int(sc["total"])
+    return f"Self-check {ok}/{total} {'OK' if ok >= total else 'FAILED'}", ok < total
+
+
+def lead_sentence(text: str, kind: str) -> str:
+    """First sentence of the model-written text (title/heading lines skipped), for the card subtitle."""
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("#").strip()
+        plain = line.strip("*_ ")
+        if not plain or plain.startswith(TITLES[kind]) or (line.startswith("**") and line.endswith("**")):
+            continue
+        m = re.match(r"(.+?[.!?])(\s|$)", line)
+        return (m.group(1) if m else line)[:200]
+    return ""
+
+
+def build_card(
+    kind: str,
+    facts: dict[str, Any],
+    now: datetime,
+    needs_reply: int = 0,
+    buttons: list[CardButton] | None = None,
+    lead: str = "",
+) -> Card:
+    """Card for a routine message from the same facts as the text. Empty sections are omitted; the
+    accent turns to "attention" for a failed self-check or mail that needs a reply.
+    Optional facts: ``lead`` (first sentence of the model-written text) is the subtitle; else
+    ``context`` (raw one-line remark), ``selfcheck`` (see `_selfcheck`)."""
+    remark = lead or str(facts.get("context") or "")
+    subtitle = [remark] if remark else []
+    w = facts.get("weather")
+    if w:
+        subtitle.append(f"{w['sky']}, {w['min']}–{w['max']}°C · rain {w['rain_pct']}%")
+    t = facts.get("todos") or {}
+    k = facts.get("tasks") or {}
+    raw = [
+        ("Today" if kind == "briefing" else "Calendar", list(facts.get("calendar") or [])),
+        ("Todos", _todo_lines(t)),
+        ("Tasks", _task_lines(k)),
+        ("Mail", _mail_lines(facts.get("mail"))),
+        ("Markets & Football", list(facts.get("stocks") or []) + list(facts.get("football") or [])),
+        ("Health", _pairs(list(facts.get("health") or []))),
+        ("Usage", _usage_lines(facts)),
+        ("Headlines", [_headline(h) for h in facts.get("news") or []]),
+    ]
+    sections = [CardSection(h, _cap(lines)) for h, lines in raw if lines]
+    check, failed = _selfcheck(facts)
+    footer = " · ".join(x for x in (check, f"weather {w['city']}" if w and w.get("city") else "") if x)
+    accent: CardAccent = "attention" if failed or needs_reply > 0 else "default"
+    return Card(
+        title=f"{TITLES[kind]} — {now:%A}, {now.day} {now:%b}",
+        subtitle="\n".join(subtitle),
+        accent=accent,
+        sections=sections,
+        buttons=list(buttons or []) + nav_buttons(kind, facts),
+        footer=footer,
+    )
+
+
+def nav_buttons(kind: str, facts: dict[str, Any]) -> list[CardButton]:
+    """Briefing shortcuts; each feeds a message to the chat as if the user typed it."""
+    if kind != "briefing":
+        return []
+    out = [CardButton(PLAN_MY_DAY, SAY_PREFIX + PLAN_MY_DAY)]
+    if facts.get("calendar"):
+        out.append(CardButton("Full calendar", SAY_PREFIX + "/calendar today"))
+    if facts.get("stocks"):
+        out.append(CardButton("Portfolio", SAY_PREFIX + "/portfolio"))
+    return out

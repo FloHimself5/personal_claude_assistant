@@ -39,6 +39,7 @@ class Chan:
         self.sent: list[tuple[str, str]] = []
         self.edits: list[tuple[str, str]] = []
         self.actions: list[tuple[str, list[str], object]] = []
+        self.cards: list[object] = []
         self.n = 0
 
     async def send(self, msg):
@@ -50,9 +51,12 @@ class Chan:
         self.edits.append((message_id, text))
         return True
 
-    async def send_actions(self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None):
+    async def send_actions(
+        self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None, card=None
+    ):
         ids = await self.send(type("M", (), {"chat_id": chat_id, "text": text})())
         self.actions.append((text, actions, on_action))
+        self.cards.append(card)
         return ids
 
     @asynccontextmanager
@@ -153,6 +157,8 @@ async def test_finished_job_is_relayed_through_jarvis(tmp_path):
     assert "moved=12" in note and "delete old drafts?" in note and "labelled" not in note
     text, labels, on_action = ch.actions[-1]
     assert text.startswith("jarvis:") and labels == [f"Details · {job.id}"]
+    card = ch.cards[-1]
+    assert card.subtitle == text and card.accent == "attention" and job.id in card.footer
     await on_action(labels[0])
     assert ch.sent[-1][1] == f"[a · {job.id}] \n{REPORT}"
     # reply to the details message is a follow-up for the agent, not Jarvis

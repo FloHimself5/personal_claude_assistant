@@ -14,16 +14,17 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..core.interfaces import ActionCallback, Channel, IncomingMessage, send_with_actions
+from ..core.interfaces import ActionCallback, Card, Channel, IncomingMessage, send_with_actions
 from .preapprove import TrashDraft
-from .report import Report, draft_preview, parse_report, relay_note, summary_text
+from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
 if TYPE_CHECKING:
     from .manager import JobManager, Progress
 
-Relay = Callable[[str, str, str, dict[str, ActionCallback]], Awaitable[None]]
-"""(channel, chat_id, note, actions): run a master-agent turn in that chat with `note`."""
+Relay = Callable[[str, str, str, dict[str, ActionCallback], Card | None], Awaitable[None]]
+"""(channel, chat_id, note, actions, card): run a master-agent turn in that chat with `note`; the reply
+is shown inside `card` where the channel renders cards."""
 AutoAnswer = Callable[[Job, str, list[str] | None], Awaitable[str | None]]
 
 log = logging.getLogger(__name__)
@@ -109,6 +110,7 @@ class ChatBridge:
         kind: str = "info",
         chat_id: str | None = None,
         actions: dict[str, ActionCallback] | None = None,
+        card: Card | None = None,
     ) -> list[str]:
         """Post `text` (prefixed) to the job's origin chat and remember the message ids for reply routing."""
         try:
@@ -117,6 +119,7 @@ class ChatBridge:
                 chat_id or job.origin_chat_id,
                 self.prefix(job) + text,
                 actions,
+                card=card,
             )
             if self.manager is not None:
                 for mid in ids or []:
@@ -263,7 +266,11 @@ class ChatBridge:
         if self.relay is not None:
             try:
                 await self.relay(
-                    job.origin_channel, job.origin_chat_id, relay_note(job.id, job.agent, report), actions
+                    job.origin_channel,
+                    job.origin_chat_id,
+                    relay_note(job.id, job.agent, report),
+                    actions,
+                    result_card(job.id, job.agent, report),
                 )
                 relayed = True
             except Exception:
@@ -272,7 +279,10 @@ class ChatBridge:
         else:
             relayed = False
         if not relayed:
-            await self.post(job, summary_text(report) or "(no summary)", actions=actions)
+            text = summary_text(report) or "(no summary)"
+            body = "\n".join(f"- {a}" for a in report.actions) if report.structured else text
+            card = result_card(job.id, job.agent, report, body=body)
+            await self.post(job, text, actions=actions, card=card)
         if report.draft:
             await self.post_draft(job, report.draft)
         if overrides := self._overrides.pop(job.id, None):

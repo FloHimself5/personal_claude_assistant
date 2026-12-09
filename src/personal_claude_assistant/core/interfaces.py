@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -46,11 +46,47 @@ class IncomingMessage:
         return f"{self.channel}:{self.chat_id}"
 
 
+CardAccent = Literal["default", "attention", "ok", "error"]
+SAY_PREFIX = "say:"
+"""Card button action prefix: clicking feeds the rest to the chat as the clicking user's own message."""
+
+
+@dataclass
+class CardSection:
+    heading: str
+    lines: list[str] = field(default_factory=list)
+
+
+@dataclass
+class CardButton:
+    label: str
+    action: str = ""
+    """Key of a callback in the actions sent along (default: the label), or ``"say:<text>"``."""
+
+    @property
+    def key(self) -> str:
+        return self.action or self.label
+
+
+@dataclass
+class Card:
+    """Optional structured layout of a message. Channels that can render it do; others use the text."""
+
+    title: str
+    subtitle: str = ""
+    accent: CardAccent = "default"
+    sections: list[CardSection] = field(default_factory=list)
+    buttons: list[CardButton] = field(default_factory=list)
+    footer: str = ""
+
+
 @dataclass
 class OutgoingMessage:
     chat_id: str
     text: str
     reply_to: str | None = None
+    card: Card | None = None
+    """Rich rendering of `text` for channels that support it; `text` stays the full fallback."""
 
 
 MessageHandler = Callable[[IncomingMessage], Awaitable[None]]
@@ -99,10 +135,12 @@ class Channel(Protocol):
         timeout: float = 86400,
         once: bool = False,
         reply_to: str | None = None,
+        card: Card | None = None,
     ) -> list[str]:
         """Like `send` (split if needed), with action buttons on the last chunk. Each click by an allowed
         user calls `on_action(label)`; buttons stay usable until `timeout` (or the first click if
-        `once`). Returns the posted message IDs."""
+        `once`). With `card`, channels that can render it post the card instead (actions not placed by
+        its buttons are appended). Returns the posted message IDs."""
         ...
 
 
@@ -115,12 +153,14 @@ async def send_with_actions(
     text: str,
     actions: dict[str, ActionCallback] | None = None,
     reply_to: str | None = None,
+    card: Card | None = None,
 ) -> list[str]:
     """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
-    has no buttons."""
+    has no buttons. `card` is passed along for channels that render cards."""
     send_actions = getattr(channel, "send_actions", None)
     if not actions or send_actions is None:
-        return await channel.send(OutgoingMessage(chat_id=chat_id, text=text, reply_to=reply_to)) or []
+        msg = OutgoingMessage(chat_id=chat_id, text=text, reply_to=reply_to, card=card)
+        return await channel.send(msg) or []
     acts = dict(actions)
 
     async def on_action(label: str) -> None:
@@ -128,7 +168,8 @@ async def send_with_actions(
         if cb is not None:
             await cb()
 
-    return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to) or []
+    extra = {"card": card} if card is not None else {}
+    return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []
 
 
 CommandHandler = Callable[[IncomingMessage, str], Awaitable[str]]
