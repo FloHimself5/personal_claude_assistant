@@ -1,0 +1,65 @@
+"""Runs the real MasterAgent turn path with a fake SDK client (regression: helpers must live on MasterAgent)."""
+
+from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage
+
+import personal_claude_assistant.core.agent as agent_mod
+from personal_claude_assistant.config import AgentConfig
+from personal_claude_assistant.core.agent import MasterAgent
+from personal_claude_assistant.core.sessions import SessionStore
+from personal_claude_assistant.usage.events import UsageStore
+from personal_claude_assistant.usage.plan import RateLimitStore
+
+
+def _messages():
+    yield RateLimitEvent(
+        rate_limit_info=RateLimitInfo(status="allowed", resets_at=2_000_000_000, rate_limit_type="five_hour"),
+        uuid="u1",
+        session_id="sid-1",
+    )
+    yield ResultMessage(
+        subtype="success",
+        duration_ms=10,
+        duration_api_ms=8,
+        is_error=False,
+        num_turns=1,
+        session_id="sid-1",
+        total_cost_usd=0.001,
+        usage={"input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 7},
+        result="hello",
+    )
+
+
+class FakeClient:
+    def __init__(self, options=None):
+        self.options = options
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def query(self, prompt):
+        self.prompt = prompt
+
+    async def receive_response(self):
+        for m in _messages():
+            yield m
+
+
+async def test_run_records_usage_and_rate_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", FakeClient)
+    db = tmp_path / "state.db"
+    usage, limits = UsageStore(db), RateLimitStore(db)
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"),
+        SessionStore(db),
+        usage_store=usage,
+        rate_limit_store=limits,
+    )
+
+    reply = await agent.run("discord:1", "hi")
+
+    assert not reply.is_error and reply.text == "hello"
+    assert len(usage.recent(10)) == 1
+    assert [r.rate_limit_type for r in limits.all()] == ["five_hour"]

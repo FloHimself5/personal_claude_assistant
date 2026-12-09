@@ -45,24 +45,6 @@ class AgentRunner(Protocol):
     async def run(self, session_key: str, prompt: str) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
-    def _record_rate_limit(self, msg: RateLimitEvent) -> None:
-        if self.rate_limit_store is None:
-            return
-        try:
-            self.rate_limit_store.record(msg.rate_limit_info)
-        except Exception:
-            log.exception("could not record rate limit")
-
-    def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
-        if self.usage_store is None:
-            return
-        try:
-            self.usage_store.record(
-                source, session_key, self._model(session_key), result.usage, result.total_cost_usd
-            )
-        except Exception:
-            log.exception("could not record usage")
-
     async def summarize_and_reset(self, session_key: str) -> str | None: ...
     def needs_daily_reset(self, session_key: str, now: datetime) -> bool: ...
     def current_model(self, session_key: str) -> str: ...
@@ -107,6 +89,24 @@ class MasterAgent:
             web_server, web_tools = create_web_server(cfg.web)
             self._servers["web"] = web_server
             self._server_tools += web_tools
+
+    def _record_rate_limit(self, msg: RateLimitEvent) -> None:
+        if self.rate_limit_store is None:
+            return
+        try:
+            self.rate_limit_store.record(msg.rate_limit_info)
+        except Exception:
+            log.exception("could not record rate limit")
+
+    def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
+        if self.usage_store is None:
+            return
+        try:
+            self.usage_store.record(
+                source, session_key, self._model(session_key), result.usage, result.total_cost_usd
+            )
+        except Exception:
+            log.exception("could not record usage")
 
     def _model(self, key: str) -> str | None:
         return self.store.get_model(key) or self.cfg.model
