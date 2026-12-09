@@ -124,12 +124,13 @@ class JobManager:
         task: str,
         origin_channel: str,
         origin_chat_id: str,
+        quiet: bool = False,
     ) -> Job:
         if agent_name not in self.registry:
             known = ", ".join(self.registry) or "none"
             raise DelegationError(f"Unknown agent '{agent_name}'. Known: {known}.")
         self._check_budget()
-        job = self.store.create(agent_name, task, origin_channel, origin_chat_id)
+        job = self.store.create(agent_name, task, origin_channel, origin_chat_id, quiet=quiet)
         self._spawn(job.id, TASK_PROMPT.format(task=task))
         return job
 

@@ -127,6 +127,97 @@ class DiscordBoardConfig(BaseModel):
         return v.strip()
 
 
+def _hhmm(v: str) -> str:
+    m = re.fullmatch(r"(\d{2}):(\d{2})", v.strip())
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        raise ValueError("time must be HH:MM")
+    return v.strip()
+
+
+class _Timed(BaseModel):
+    enabled: bool = True
+    time: str = "08:00"
+
+    @field_validator("time")
+    @classmethod
+    def _t(cls, v: str) -> str:
+        return _hhmm(v)
+
+
+class BriefingConfig(BaseModel):
+    enabled: bool = True
+    weekdays: str = "08:00"
+    weekends: str = "10:00"
+
+    @field_validator("weekdays", "weekends")
+    @classmethod
+    def _t(cls, v: str) -> str:
+        return _hhmm(v)
+
+
+class EveningConfig(_Timed):
+    time: str = "21:00"
+
+
+class WeeklyReviewConfig(_Timed):
+    day: str = "sun"
+    time: str = "18:00"
+
+
+class MailSortConfig(_Timed):
+    enabled: bool = True
+    day: str = "sat"
+    time: str = "10:00"
+    agent: str = "email"
+
+
+class MailSummaryConfig(BaseModel):
+    """Read-only overnight mail summary by a delegated agent, started shortly before the briefing."""
+
+    agent: str | None = "email"
+    lead_minutes: int = 10
+    since: str = "20:00"
+    """Local time yesterday from which mail counts."""
+    wait_minutes: int = 10
+    """The briefing waits this long (after its own time) for the summary."""
+
+    @field_validator("since")
+    @classmethod
+    def _t(cls, v: str) -> str:
+        return _hhmm(v)
+
+
+class WeatherConfig(BaseModel):
+    city: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+
+
+class NewsConfig(BaseModel):
+    enabled: bool = True
+    query: str = "Top news Germany today"
+    count: int = Field(4, ge=1, le=8)
+
+
+class RoutinesConfig(BaseModel):
+    """Scheduled messages (briefing, wrap-ups, mail sort) and chat-defined routines."""
+
+    enabled: bool = True
+    channel_name: str = "briefing"
+    """Text channel in the main channel's server; falls back to the main channel."""
+    timezone: str | None = None
+    """IANA name, e.g. Europe/Berlin. None = this machine's local time."""
+    briefing: BriefingConfig = Field(default_factory=BriefingConfig)
+    evening: EveningConfig = Field(default_factory=EveningConfig)
+    weekly_review: WeeklyReviewConfig = Field(default_factory=WeeklyReviewConfig)
+    mail_sort: MailSortConfig = Field(default_factory=MailSortConfig)
+    mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
+    weather: WeatherConfig = Field(default_factory=WeatherConfig)
+    news: NewsConfig = Field(default_factory=NewsConfig)
+    compose_model: str | None = None
+    """None = agent.models["haiku"], else agent.model."""
+
+
 class NotificationsConfig(BaseModel):
     vapid_subject: str = "mailto:admin@localhost"
     """Contact URI sent to push services with each message (mailto: or https:)."""
@@ -145,6 +236,7 @@ class Settings(BaseModel):
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
+    routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

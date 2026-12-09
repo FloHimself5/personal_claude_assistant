@@ -99,11 +99,26 @@ async def amain(config_path: str) -> int:
 
             def turn_servers(key: str):
                 channel, _, chat_id = key.partition(":")
+                if channel == "routine":  # scheduled routine turn: tasks report to the main channel
+                    channel, chat_id = "discord", str(next(iter(sorted(dc.main_channels)), ""))
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
-    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store, usage_store, rate_limits)
-    router = Router(agent, ctx.channels, allowed, bridge, todo_store)
+    rt = settings.routines
+    routine_store = None
+    if rt.enabled and "discord" in ctx.channels and dc.main_channels:
+        from .routines.store import RoutineStore
+
+        routine_store = RoutineStore(settings.data_dir / "state.db")
+    agent = MasterAgent(
+        settings.agent, store, fragments, turn_servers, todo_store, usage_store, rate_limits, routine_store
+    )
+    routine_service = None
+    if routine_store is not None:
+        routine_service = _make_routines(
+            settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc
+        )
+    router = Router(agent, ctx.channels, allowed, bridge, todo_store, routine_service)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
@@ -134,6 +149,9 @@ async def amain(config_path: str) -> int:
         )
     elif rc.enabled:
         log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
+    if routine_service is not None:
+        background.append(asyncio.create_task(routine_service.run(stop), name="routines"))
+        log.info("routines on (#%s)", rt.channel_name)
     board_chat = next(iter(sorted(dc.main_channels)), None)
     if settings.discord_board.enabled and "discord" in ctx.channels and board_chat is not None:
         from .board.service import BoardService
@@ -200,9 +218,43 @@ async def amain(config_path: str) -> int:
     store.close()
     for t in background:
         t.cancel()
+    if routine_store is not None:
+        routine_store.close()
     todo_store.close()
     usage_store.close()
     return exit_code
+
+
+def _make_routines(settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc):
+    from .board.store import KvStore
+    from .delegation.store import JobStore
+    from .routines.collectors import CollectCtx
+    from .routines.service import RoutineService
+
+    rt = settings.routines
+    db = settings.data_dir / "state.db"
+    base = CollectCtx(
+        now=datetime.now(),
+        todos=todo_store,
+        jobs=manager.store if manager is not None else JobStore(db),
+        usage=usage_store,
+        rate_limits=rate_limits,
+        plan_file=settings.dashboard.plan_usage_file,
+        web=settings.agent.web,
+        cfg=rt,
+        kv=KvStore(db),
+    )
+    models = settings.agent.models
+    return RoutineService(
+        rt,
+        routine_store,
+        ctx.channels["discord"],  # DiscordChannel has find_text_channel / wait_ready
+        str(next(iter(sorted(dc.main_channels)))),
+        base,
+        agent,
+        manager,
+        rt.compose_model or models.get("haiku") or settings.agent.model,
+    )
 
 
 async def _start_dashboard(

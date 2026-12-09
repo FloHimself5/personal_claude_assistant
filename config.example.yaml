@@ -68,6 +68,26 @@ discord_board:
   chart_time: "08:05"         # local; daily 14-day usage chart (also posted on first start if missing)
   alert_percent: 80           # alert once per window when 5h/7d plan usage reaches this
 
+# Routines: scheduled messages in a text channel of the main channel's server (falls back to the main channel).
+# One small Haiku call phrases each message in the assistant's persona; collecting the facts costs no tokens.
+# Chat-defined routines (add_routine tool) and /routines, /routine run <id|briefing|evening|weekly|mailsort>.
+routines:
+  enabled: true
+  channel_name: briefing      # create this channel (placeholder name)
+  timezone: null              # e.g. Europe/Berlin; null = this machine's local time
+  briefing: {enabled: true, weekdays: "08:00", weekends: "10:00"}
+  evening: {enabled: true, time: "21:00"}
+  weekly_review: {enabled: true, day: sun, time: "18:00"}
+  mail_sort: {enabled: true, day: sat, time: "10:00", agent: email}   # asks for approval in the channel
+  mail_summary:               # read-only overnight mail summary by a delegated agent (needs delegation)
+    agent: null               # e.g. email (a name from agents.yaml); null = no mail section
+    lead_minutes: 10          # started this long before the briefing
+    since: "20:00"            # mail since yesterday at this time
+    wait_minutes: 10          # the briefing waits this long for it
+  weather: {city: null, lat: null, lon: null}   # city is geocoded once (Open-Meteo, no key); or give lat/lon
+  news: {enabled: true, query: "Top news Germany today", count: 4}
+  compose_model: null         # null = agent.models.haiku
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

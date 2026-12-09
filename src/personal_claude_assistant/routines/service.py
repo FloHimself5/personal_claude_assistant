@@ -1,0 +1,327 @@
+"""Routine loop: built-in messages (briefing, evening, weekly, mail sort) and chat-defined routines.
+
+Each routine runs at most once per scheduled slot (last slot is stored before running); a slot missed
+while the bot was down still runs if it is at most MAX_LATE old."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import datetime, time, timedelta
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
+
+from ..config import RoutinesConfig
+from ..core.interfaces import OutgoingMessage
+from ..delegation.manager import DelegationError, JobManager
+from ..delegation.store import ACTIVE
+from .collectors import CollectCtx, collect
+from .compose import OneShot, compose
+from .schedule import Schedule, parse_schedule
+from .store import Routine, RoutineStore
+from .tools import describe
+
+log = logging.getLogger(__name__)
+
+MAX_LATE = timedelta(hours=2)
+TICK_SECONDS = 30
+
+MAIL_TASK = (
+    "Read-only: summarize mail received in the INBOX since {since}. Group by kind (personal, "
+    "money/accounts, shopping, jobs, newsletters…), name senders only for personal/important ones, "
+    "give counts. Do not move, flag or edit anything; do not update log.md/rules.md. Max 8 lines."
+)
+MAIL_SORT_TASK = (
+    "Sort new INBOX mail using rules.md. Show your plan via ask_user before moving anything. "
+    "Summarize at the end."
+)
+
+
+class RoutineAgent(OneShot, Protocol):
+    async def run(self, session_key: str, prompt: str) -> Any: ...
+    def reset(self, session_key: str) -> None: ...
+
+
+class RoutineChannel(Protocol):
+    name: str
+
+    async def wait_ready(self) -> None: ...
+    async def send(self, msg: OutgoingMessage) -> list[str]: ...
+    async def find_text_channel(self, chat_id: str, name: str) -> str | None: ...
+
+
+@dataclass
+class Builtin:
+    key: str
+    label: str
+    when: str
+    schedule: Schedule
+    run: Callable[[], Awaitable[None]]
+    hidden: bool = False
+
+
+class RoutineService:
+    def __init__(
+        self,
+        cfg: RoutinesConfig,
+        store: RoutineStore,
+        channel: RoutineChannel,
+        main_chat_id: str,
+        base_ctx: CollectCtx,
+        agent: RoutineAgent,
+        manager: JobManager | None = None,
+        compose_model: str | None = None,
+        now_fn: Callable[[], datetime] | None = None,
+        poll_seconds: float = 5,
+    ) -> None:
+        self.cfg, self.store, self.channel, self.main_chat_id = cfg, store, channel, main_chat_id
+        self.base_ctx, self.agent, self.manager, self.compose_model = base_ctx, agent, manager, compose_model
+        tz = ZoneInfo(cfg.timezone) if cfg.timezone else None
+        self._now = now_fn or (lambda: datetime.now(tz).replace(tzinfo=None))
+        self.poll_seconds = poll_seconds
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    # --- definitions --------------------------------------------------------------------------
+
+    def _mail_agent(self) -> str | None:
+        name = self.cfg.mail_summary.agent
+        return name if name and self.manager and name in self.manager.registry else None
+
+    def builtins(self) -> list[Builtin]:
+        c = self.cfg
+        out: list[Builtin] = []
+        if c.briefing.enabled:
+            sched = parse_schedule(f"weekdays {c.briefing.weekdays}; weekends {c.briefing.weekends}")
+            if self._mail_agent():
+                out.append(
+                    Builtin(
+                        "briefing_mail",
+                        "mail prefetch",
+                        "",
+                        sched.shifted(c.mail_summary.lead_minutes),
+                        self._prefetch_mail,
+                        hidden=True,
+                    )
+                )
+            when = f"weekdays {c.briefing.weekdays}, weekends {c.briefing.weekends}"
+            out.append(Builtin("briefing", "Morning briefing", when, sched, lambda: self._report("briefing")))
+        if c.evening.enabled:
+            out.append(
+                Builtin(
+                    "evening",
+                    "Evening wrap-up",
+                    f"daily {c.evening.time}",
+                    parse_schedule(f"daily {c.evening.time}"),
+                    lambda: self._report("evening"),
+                )
+            )
+        if c.weekly_review.enabled:
+            w = c.weekly_review
+            out.append(
+                Builtin(
+                    "weekly",
+                    "Weekly review",
+                    f"{w.day} {w.time}",
+                    parse_schedule(f"{w.day} {w.time}"),
+                    lambda: self._report("weekly"),
+                )
+            )
+        if c.mail_sort.enabled and self.manager and c.mail_sort.agent in self.manager.registry:
+            m = c.mail_sort
+            out.append(
+                Builtin(
+                    "mailsort",
+                    "Mail sort",
+                    f"{m.day} {m.time}",
+                    parse_schedule(f"{m.day} {m.time}"),
+                    self._mail_sort,
+                )
+            )
+        return out
+
+    # --- loop ---------------------------------------------------------------------------------
+
+    async def run(self, stop: asyncio.Event) -> None:
+        await self.channel.wait_ready()
+        try:
+            while not stop.is_set():
+                try:
+                    self.tick(self._now())
+                except Exception:
+                    log.exception("routine tick failed")
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), TICK_SECONDS)
+        finally:
+            for t in list(self._tasks):
+                t.cancel()
+
+    def _due(self, key: str, sched: Schedule, now: datetime, not_before: datetime | None = None) -> bool:
+        slot = sched.last_slot(now)
+        if slot is None or now - slot > MAX_LATE or (not_before and slot < not_before):
+            return False
+        last = self.store.last_slot(key)
+        if last is not None and last >= slot:
+            return False
+        self.store.set_last_slot(key, slot)  # before running: never twice, even after a restart
+        return True
+
+    def tick(self, now: datetime) -> None:
+        """Start every routine whose slot is due (each in its own task)."""
+        for b in self.builtins():
+            if self._due(f"builtin:{b.key}", b.schedule, now):
+                self._spawn(b.key, b.run())
+        for r in self.store.list():
+            if self._due(
+                f"chat:{r.id}", parse_schedule(r.schedule), now, datetime.fromisoformat(r.created_at)
+            ):
+                self._spawn(f"chat:{r.id}", self._chat(r))
+
+    def _spawn(self, name: str, coro: Awaitable[None]) -> None:
+        async def guarded() -> None:
+            try:
+                await coro
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("routine %s failed", name)
+
+        task = asyncio.create_task(guarded(), name=f"routine:{name}")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def drain(self) -> None:
+        """Wait for running routines (tests)."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    # --- posting ------------------------------------------------------------------------------
+
+    async def target(self, name: str | None = None) -> str:
+        found = await self.channel.find_text_channel(self.main_chat_id, name or self.cfg.channel_name)
+        if found is None:
+            log.warning(
+                "routines: text channel #%s not found; using the main channel", name or self.cfg.channel_name
+            )
+        return found or self.main_chat_id
+
+    async def _post(self, text: str, channel_name: str | None = None) -> None:
+        await self.channel.send(OutgoingMessage(chat_id=await self.target(channel_name), text=text))
+
+    # --- routines -----------------------------------------------------------------------------
+
+    async def _report(self, kind: str, manual: bool = False) -> None:
+        now = self._now()
+        ctx = replace(
+            self.base_ctx, now=now, mail=(lambda: self._mail_facts(manual)) if kind == "briefing" else None
+        )
+        facts = await collect(kind, ctx)
+        text = await compose(kind, facts, now, self.agent, self.compose_model)
+        await self._post(text)
+
+    async def _chat(self, r: Routine) -> None:
+        key = f"routine:{r.id}"
+        try:
+            reply = await self.agent.run(key, f'Scheduled routine "{r.name}": {r.instruction}')
+        finally:
+            self.agent.reset(key)  # stateless: never grows
+        await self._post(reply.text, r.channel_name)
+        if parse_schedule(r.schedule).once is not None:
+            self.store.remove(r.id)
+
+    async def _prefetch_mail(self) -> None:
+        await self._start_mail()
+
+    async def _start_mail(self) -> str | None:
+        agent = self._mail_agent()
+        if agent is None or self.manager is None:
+            return None
+        now = self._now()
+        key = f"mailjob:{now.date().isoformat()}"
+        if jid := self.base_ctx.kv.get(key):
+            return jid
+        h, m = map(int, self.cfg.mail_summary.since.split(":"))
+        since = datetime.combine(now.date() - timedelta(days=1), time(h, m))
+        try:
+            job = await self.manager.start(
+                agent,
+                MAIL_TASK.format(since=f"{since:%Y-%m-%d %H:%M}"),
+                self.channel.name,
+                await self.target(),
+                quiet=True,
+            )
+        except DelegationError as e:
+            log.warning("mail summary not started: %s", e)
+            return None
+        self.base_ctx.kv.set(key, job.id)
+        return job.id
+
+    async def _mail_facts(self, manual: bool) -> dict[str, Any] | None:
+        """Summary of today's overnight-mail job; waits for it unless run manually."""
+        if self.manager is None or self._mail_agent() is None:
+            return None
+        key = f"mailjob:{self._now().date().isoformat()}"
+        jid = self.base_ctx.kv.get(key) or (None if manual else await self._start_mail())
+        if not jid:
+            return None
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + (0 if manual else self.cfg.mail_summary.wait_minutes * 60)
+        while True:
+            job = self.manager.store.get(jid)
+            if job is None:
+                return None
+            if job.status not in ACTIVE:
+                break
+            if loop.time() >= deadline:
+                return {"note": "mail summary not ready"}
+            await asyncio.sleep(self.poll_seconds)
+        if job.status == "done" and job.summary:
+            return {"summary": job.summary}
+        return {"note": "mail summary failed"}
+
+    async def _mail_sort(self) -> None:
+        assert self.manager
+        chat = await self.target()
+        try:
+            job = await self.manager.start(self.cfg.mail_sort.agent, MAIL_SORT_TASK, self.channel.name, chat)
+        except DelegationError as e:
+            await self._post(f"Mail sort not started: {e}")
+            return
+        on_started = getattr(self.manager.events, "on_started", None)
+        if on_started:
+            await on_started(job)
+
+    # --- commands -----------------------------------------------------------------------------
+
+    def overview(self) -> str:
+        now = self._now()
+        lines = []
+        for b in self.builtins():
+            if b.hidden:
+                continue
+            nxt = b.schedule.next_run(now)
+            lines.append(
+                f"{b.key}: {b.label} — {b.when} — next {nxt:%a %d.%m. %H:%M}"
+                if nxt
+                else f"{b.key}: {b.label}"
+            )
+        lines += [describe(r, now) for r in self.store.list()]
+        return "\n".join(lines) or "No routines."
+
+    async def run_now(self, name: str) -> str:
+        name = name.strip().lower().lstrip("#")
+        if name == "briefing":
+            await self._report("briefing", manual=True)
+        elif name in ("evening", "weekly"):
+            await self._report(name)
+        elif name == "mailsort":
+            if not any(b.key == "mailsort" for b in self.builtins()):
+                return "Mail sort is not available (needs delegation and the configured agent)."
+            await self._mail_sort()
+        elif name.isdigit() and (r := self.store.get(int(name))):
+            await self._chat(r)
+        else:
+            return "Usage: /routine run <id|briefing|evening|weekly|mailsort>"
+        return "Done."

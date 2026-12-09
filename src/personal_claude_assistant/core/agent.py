@@ -20,6 +20,8 @@ from claude_agent_sdk import (
 )
 
 from ..config import AgentConfig
+from ..routines.store import RoutineStore
+from ..routines.tools import create_routine_server
 from ..todos.store import TodoStore
 from ..tools.memory import append_daily_summary, create_memory_server
 from ..tools.todos import create_todo_server
@@ -70,6 +72,7 @@ class MasterAgent:
         todo_store: TodoStore | None = None,
         usage_store: UsageStore | None = None,
         rate_limit_store: RateLimitStore | None = None,
+        routine_store: RoutineStore | None = None,
     ) -> None:
         self.cfg = cfg
         self.rate_limit_store = rate_limit_store
@@ -85,6 +88,10 @@ class MasterAgent:
             todo_server, todo_tools = create_todo_server(todo_store)
             self._servers["todos"] = todo_server
             self._server_tools += todo_tools
+        if routine_store is not None:
+            routine_server, routine_tools = create_routine_server(routine_store)
+            self._servers["routines"] = routine_server
+            self._server_tools += routine_tools
         if cfg.web.enabled:
             web_server, web_tools = create_web_server(cfg.web)
             self._servers["web"] = web_server
@@ -224,6 +231,30 @@ class MasterAgent:
             cost_usd=result.total_cost_usd,
             is_error=result.is_error,
         )
+
+    async def oneshot(self, prompt: str, *, source: str, ref: str, model: str | None = None) -> str | None:
+        """One stateless, tool-less model call with the persona system prompt. Raises on failure."""
+        options = self._options(
+            None, self._build_prompt(datetime.now().astimezone()), model or self.cfg.model, summary=True
+        )
+        result: ResultMessage | None = None
+        async with ClaudeSDKClient(options=options) as client:
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                if isinstance(msg, ResultMessage):
+                    result = msg
+                elif isinstance(msg, RateLimitEvent):
+                    self._record_rate_limit(msg)
+        if result is None or result.is_error:
+            raise RuntimeError("no usable answer from the model")
+        if self.usage_store is not None:
+            try:
+                self.usage_store.record(
+                    source, ref, model or self.cfg.model, result.usage, result.total_cost_usd
+                )
+            except Exception:
+                log.exception("could not record usage")
+        return (result.result or "").strip() or None
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)

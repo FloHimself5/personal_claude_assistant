@@ -30,9 +30,17 @@ class Job:
     turns: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    quiet: bool = False
+    """Routine jobs: no inline started/finished messages."""
 
 
 _COLS = [f.name for f in fields(Job)]
+
+
+def _job(row: tuple) -> Job:
+    job = Job(*row)
+    job.quiet = bool(job.quiet)
+    return job
 
 
 def _ts(dt: datetime | None = None) -> str:
@@ -55,6 +63,8 @@ class JobStore:
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )"""
         )
+        if "quiet" not in {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}:
+            self._db.execute("ALTER TABLE jobs ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS job_runs "
             "(job_id TEXT NOT NULL, cost_usd REAL NOT NULL, created_at TEXT NOT NULL)"
@@ -113,6 +123,7 @@ class JobStore:
         origin_channel: str,
         origin_chat_id: str,
         thread_chat_id: str | None = None,
+        quiet: bool = False,
     ) -> Job:
         now = _ts()
         while True:
@@ -121,8 +132,8 @@ class JobStore:
                 break
         self._db.execute(
             "INSERT INTO jobs (id, agent, task, status, origin_channel, origin_chat_id, thread_chat_id, "
-            "created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
-            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now),
+            "created_at, updated_at, quiet) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
+            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now, int(quiet)),
         )
         self._db.commit()
         job = self.get(job_id)
@@ -141,7 +152,7 @@ class JobStore:
 
     def get(self, job_id: str) -> Job | None:
         row = self._db.execute(f"SELECT {', '.join(_COLS)} FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        return Job(*row) if row else None
+        return _job(row) if row else None
 
     def list(self, active_only: bool = False, limit: int = 20) -> list[Job]:
         where = f"WHERE status IN ({', '.join('?' * len(ACTIVE))})" if active_only else ""
@@ -150,7 +161,7 @@ class JobStore:
             f"SELECT {', '.join(_COLS)} FROM jobs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (*args, limit),
         ).fetchall()
-        return [Job(*r) for r in rows]
+        return [_job(r) for r in rows]
 
     def revision(self) -> tuple[Any, ...]:
         """Cheap change marker for live views."""

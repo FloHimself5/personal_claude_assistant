@@ -1,0 +1,533 @@
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import httpx
+import pytest
+
+import personal_claude_assistant.core.agent as agent_mod
+from personal_claude_assistant.board.store import KvStore
+from personal_claude_assistant.config import AgentConfig, RoutinesConfig, WebConfig
+from personal_claude_assistant.core.agent import AgentReply, MasterAgent
+from personal_claude_assistant.core.interfaces import IncomingMessage
+from personal_claude_assistant.core.router import Router
+from personal_claude_assistant.core.sessions import SessionStore
+from personal_claude_assistant.delegation.bridge import ChatBridge
+from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
+from personal_claude_assistant.delegation.registry import AgentSpec
+from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.routines import collectors
+from personal_claude_assistant.routines.collectors import CollectCtx, collect
+from personal_claude_assistant.routines.compose import compose, render_template
+from personal_claude_assistant.routines.schedule import parse_schedule
+from personal_claude_assistant.routines.service import RoutineService
+from personal_claude_assistant.routines.store import RoutineStore
+from personal_claude_assistant.routines.tools import add_routine, list_routines, remove_routine
+from personal_claude_assistant.todos.store import TodoStore
+
+
+def dt(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M")
+
+
+# --- schedule ---------------------------------------------------------------------------------
+
+
+def test_schedule_weekdays_weekends():
+    s = parse_schedule("weekdays 08:00; weekends 10:00")
+    assert s.next_run(dt("2026-03-06 07:00")) == dt("2026-03-06 08:00")  # Friday
+    assert s.next_run(dt("2026-03-06 08:00")) == dt("2026-03-07 10:00")  # strictly after; Saturday
+    assert s.next_run(dt("2026-03-08 10:00")) == dt("2026-03-09 08:00")  # Sunday -> Monday
+    assert s.last_slot(dt("2026-03-08 09:00")) == dt("2026-03-07 10:00")
+
+
+def test_schedule_days_once_and_errors():
+    s = parse_schedule("mon,wed,fri 7:30")
+    assert s.next_run(dt("2026-03-03 12:00")) == dt("2026-03-04 07:30")
+    once = parse_schedule("once 2026-05-01 09:00")
+    assert once.next_run(dt("2026-04-01 00:00")) == dt("2026-05-01 09:00")
+    assert once.next_run(dt("2026-05-02 00:00")) is None
+    assert once.last_slot(dt("2026-05-02 00:00")) == dt("2026-05-01 09:00")
+    for bad in ("", "daily", "daily 25:00", "funday 08:00", "once tomorrow"):
+        with pytest.raises(ValueError):
+            parse_schedule(bad)
+
+
+def test_schedule_keeps_wall_clock_across_dst():
+    s = parse_schedule("daily 08:00")
+    # EU spring-forward night: the wall-clock slot stays 08:00 on both sides
+    assert s.next_run(dt("2026-03-28 09:00")) == dt("2026-03-29 08:00")
+    assert s.next_run(dt("2026-03-29 09:00")) == dt("2026-03-30 08:00")
+    assert s.shifted(10).next_run(dt("2026-03-29 00:00")) == dt("2026-03-29 07:50")
+
+
+# --- fakes ------------------------------------------------------------------------------------
+
+
+class Chan:
+    name = "fake"
+
+    def __init__(self, found=True):
+        self.sent: list[tuple[str, str]] = []
+        self.found = found
+
+    async def wait_ready(self):
+        return None
+
+    async def find_text_channel(self, chat_id, name):
+        return "B" if self.found and name == "briefing" else None
+
+    async def send(self, msg):
+        self.sent.append((msg.chat_id, msg.text))
+        return [f"m{len(self.sent)}"]
+
+    @asynccontextmanager
+    async def typing(self, chat_id):
+        yield
+
+
+class FakeAgent:
+    def __init__(self, fail=False):
+        self.fail, self.prompts, self.runs, self.resets = fail, [], [], []
+
+    async def oneshot(self, prompt, *, source, ref, model=None):
+        if self.fail:
+            raise RuntimeError("down")
+        self.prompts.append((prompt, source, ref, model))
+        return "phrased"
+
+    async def run(self, key, prompt):
+        self.runs.append((key, prompt))
+        return AgentReply("chat reply")
+
+    def reset(self, key):
+        self.resets.append(key)
+
+
+def weather_transport(calls=None):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append(str(req.url.host))
+        if "geocoding" in req.url.host:
+            return httpx.Response(200, json={"results": [{"latitude": 52.5, "longitude": 13.4}]})
+        return httpx.Response(
+            200,
+            json={
+                "daily": {
+                    "temperature_2m_max": [14.4],
+                    "temperature_2m_min": [6.6],
+                    "precipitation_probability_max": [70],
+                    "weather_code": [63],
+                }
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def make_ctx(tmp_path, cfg=None, **kw) -> CollectCtx:
+    db = tmp_path / "state.db"
+    return CollectCtx(
+        now=dt("2026-03-10 08:00"),
+        todos=TodoStore(db),
+        jobs=JobStore(db),
+        usage=None,
+        rate_limits=None,
+        plan_file=None,
+        web=WebConfig(enabled=False),
+        cfg=cfg or RoutinesConfig(),
+        kv=KvStore(db),
+        **kw,
+    )
+
+
+# --- collectors -------------------------------------------------------------------------------
+
+
+async def test_weather_collector_maps_code_and_caches_geocode(tmp_path):
+    calls: list[str] = []
+    cfg = RoutinesConfig(weather={"city": "Testville"})
+    ctx = make_ctx(tmp_path, cfg, transport=weather_transport(calls))
+    facts = await collectors.weather(ctx, "briefing")
+    assert facts == {"city": "Testville", "min": 7, "max": 14, "rain_pct": 70, "sky": "rain"}
+    await collectors.weather(ctx, "briefing")
+    assert calls.count("geocoding-api.open-meteo.com") == 1  # cached in kv
+
+
+async def test_weather_failure_and_no_city_return_none(tmp_path):
+    def boom(req):
+        raise httpx.ConnectError("offline")
+
+    cfg = RoutinesConfig(weather={"city": "X"})
+    ctx = make_ctx(tmp_path, cfg, transport=httpx.MockTransport(boom))
+    assert await collectors.weather(ctx, "briefing") is None
+    assert await collectors.weather(make_ctx(tmp_path), "briefing") is None  # no city configured
+
+
+async def test_todo_collectors(tmp_path):
+    ctx = make_ctx(tmp_path)
+    t = ctx.todos
+    t.add("late", due="2026-03-09")
+    t.add("today", due="2026-03-10 17:00")
+    t.add("tomorrow", due="2026-03-11")
+    t.add("someday", horizon="long")
+    finished = t.add("finished")
+    t.update(finished.id, status="done")
+    ctx.now = datetime.now()  # done_at is stamped with the real clock
+    w = await collectors.todos(ctx, "weekly")
+    assert w["done_this_week"] == ["finished"] and w["long_term"] == ["someday"] and w["open"] == 4
+    e = await collectors.todos(ctx, "evening")
+    assert e["done_today"] == ["finished"]
+
+
+async def test_briefing_todo_buckets_and_empty_sections_dropped(tmp_path):
+    ctx = make_ctx(tmp_path)
+    ctx.todos.add("late", due="2026-03-09")
+    ctx.todos.add("today", due="2026-03-10 17:00")
+    facts = await collect("briefing", ctx)
+    assert facts["todos"] == {"overdue": ["late"], "today": ["today (17:00)"]}
+    assert set(facts) == {"todos"}  # weather/calendar/plan/tasks/news/mail all empty -> omitted
+
+
+async def test_tasks_waiting_and_calendar_hook(tmp_path):
+    ctx = make_ctx(tmp_path)
+    job = ctx.jobs.create("a", "needs input", "fake", "1")
+    ctx.jobs.update(job.id, status="waiting")
+    quiet = ctx.jobs.create("a", "routine", "fake", "1", quiet=True)
+    ctx.jobs.update(quiet.id, status="waiting")
+    facts = await collect("briefing", ctx)
+    assert [t["id"] for t in facts["tasks"]["waiting_for_you"]] == [job.id]
+    assert "calendar" not in facts
+
+    async def fake_calendar(c, kind):
+        return ["10:00 Dentist"]
+
+    old = collectors.REGISTRY["calendar"]
+    collectors.collector("calendar")(fake_calendar)
+    try:
+        assert (await collect("briefing", ctx))["calendar"] == ["10:00 Dentist"]
+    finally:
+        collectors.REGISTRY["calendar"] = old
+
+
+# --- compose ----------------------------------------------------------------------------------
+
+
+FACTS = {
+    "weather": {"city": "Testville", "min": 7, "max": 14, "rain_pct": 70, "sky": "rain"},
+    "todos": {"overdue": ["late"], "today": ["today (17:00)"]},
+    "plan": {"windows": [{"window": "5h", "percent": 40, "resets_in_min": 90}]},
+    "news": ["Headline one"],
+    "mail": {"note": "mail summary not ready"},
+}
+
+
+async def test_compose_uses_model_then_falls_back():
+    agent = FakeAgent()
+    assert await compose("briefing", FACTS, dt("2026-03-10 08:00"), agent, "haiku-x") == "phrased"
+    prompt, source, ref, model = agent.prompts[0]
+    assert (source, ref, model) == ("routine", "briefing", "haiku-x") and "Testville" in prompt
+    text = await compose("briefing", FACTS, dt("2026-03-10 08:00"), FakeAgent(fail=True), None)
+    assert "rain, 7–14°C" in text and "• late" in text and "Mail: mail summary not ready" in text
+    assert "Plan usage: 5h 40%" in text and "Headline one" in text
+
+
+def test_template_other_kinds():
+    now = dt("2026-03-10 21:00")
+    evening = render_template("evening", {"todos": {"done_today": ["a"], "tomorrow": ["b"]}}, now)
+    assert "Done today" in evening and "Tomorrow" in evening
+    weekly = render_template(
+        "weekly",
+        {
+            "todos": {"open": 3},
+            "tasks": {"runs": 2, "failed": 1, "by_agent": {"x": 2}},
+            "usage": [{"source": "jarvis", "runs": 5, "cost_usd": 0.5}],
+        },
+        now,
+    )
+    assert (
+        "Open todos: 3" in weekly and "Tasks this week: 2 (1 failed): x 2" in weekly and "jarvis 5×" in weekly
+    )
+
+
+# --- service ----------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self, s):
+        self.now = dt(s)
+
+    def __call__(self):
+        return self.now
+
+
+def make_service(tmp_path, clock, agent=None, chan=None, manager=None, cfg=None, store=None):
+    cfg = cfg or RoutinesConfig(news={"enabled": False})
+    store = store or RoutineStore(tmp_path / "state.db")
+    chan = chan or Chan()
+    svc = RoutineService(
+        cfg, store, chan, "MAIN", make_ctx(tmp_path, cfg), agent or FakeAgent(), manager,
+        compose_model="haiku-x", now_fn=clock, poll_seconds=0.01,
+    )  # fmt: skip
+    return svc, chan, store
+
+
+async def test_runs_once_per_slot_and_in_briefing_channel(tmp_path):
+    clock = Clock("2026-03-10 07:59")  # Tuesday
+    svc, chan, _ = make_service(tmp_path, clock)
+    svc.tick(clock.now)
+    await svc.drain()
+    assert chan.sent == []
+    clock.now = dt("2026-03-10 08:00")
+    for _ in range(3):
+        svc.tick(clock.now)
+        await svc.drain()
+    assert chan.sent == [("B", "phrased")]
+    clock.now = dt("2026-03-11 08:00")
+    svc.tick(clock.now)
+    await svc.drain()
+    assert len(chan.sent) == 2
+
+
+async def test_falls_back_to_main_channel(tmp_path):
+    clock = Clock("2026-03-10 08:00")
+    svc, chan, _ = make_service(tmp_path, clock, chan=Chan(found=False))
+    await svc.run_now("evening")
+    assert chan.sent[0][0] == "MAIN"
+
+
+async def test_missed_slot_rule_and_no_double_run_after_restart(tmp_path):
+    clock = Clock("2026-03-10 09:30")  # 1.5 h late: runs
+    svc, chan, store = make_service(tmp_path, clock)
+    svc.tick(clock.now)
+    await svc.drain()
+    assert len(chan.sent) == 1
+    restarted, chan2, _ = make_service(tmp_path, clock, store=store)  # same db, new process
+    restarted.tick(clock.now)
+    await restarted.drain()
+    assert chan2.sent == []
+    late = Clock("2026-03-11 10:30")  # 2.5 h late: skipped
+    svc3, chan3, _ = make_service(tmp_path, late, store=store)
+    svc3.tick(late.now)
+    await svc3.drain()
+    assert chan3.sent == []
+
+
+async def test_chat_routine_runs_fresh_turn_and_once_is_removed(tmp_path):
+    clock = Clock("2026-03-10 12:00")
+    agent = FakeAgent()
+    svc, chan, store = make_service(tmp_path, clock, agent=agent)
+    r = store.add("water", "daily 12:30", "remind me to drink", now=clock.now)
+    o = store.add("one", "once 2026-03-10 12:10", "single", now=clock.now)
+    clock.now = dt("2026-03-10 12:30")
+    svc.tick(clock.now)
+    await svc.drain()
+    assert (f"routine:{r.id}", 'Scheduled routine "water": remind me to drink') in agent.runs
+    assert agent.resets.count(f"routine:{r.id}") == 1
+    assert ("B", "chat reply") in chan.sent
+    assert store.get(o.id) is None  # once routine ran and was removed
+    svc.tick(clock.now)
+    await svc.drain()
+    assert len(agent.runs) == 2
+
+
+async def test_new_chat_routine_does_not_fire_for_past_slot(tmp_path):
+    clock = Clock("2026-03-10 12:40")
+    agent = FakeAgent()
+    svc, _, store = make_service(tmp_path, clock, agent=agent)
+    store.add("late", "daily 12:30", "x", now=clock.now)  # today's slot already passed
+    svc.tick(clock.now)
+    await svc.drain()
+    assert agent.runs == []
+
+
+def make_manager(tmp_path, chan, runner):
+    reg = {"email": AgentSpec(name="email", path=tmp_path, description="mail")}
+    bridge = ChatBridge({"fake": chan})
+    mgr = JobManager(reg, JobStore(tmp_path / "state.db"), DelegationLimits(), bridge, runner)
+    bridge.manager = mgr
+    return mgr
+
+
+async def test_briefing_waits_for_quiet_mail_job(tmp_path):
+    chan = Chan()
+    seen: list[str] = []
+
+    async def runner(job, spec, prompt, hooks):
+        seen.append(prompt)
+        await asyncio.sleep(0.05)
+        return RunOutcome("s", 1, 0.0, summary="3 personal, 12 newsletters")
+
+    mgr = make_manager(tmp_path, chan, runner)
+    cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "lead_minutes": 10})
+    clock = Clock("2026-03-10 07:50")
+    agent = FakeAgent()
+    svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
+    svc.tick(clock.now)  # prefetch slot
+    await svc.drain()
+    job = mgr.store.list()[0]
+    assert job.quiet and "since 2026-03-09 20:00" in job.task
+    clock.now = dt("2026-03-10 08:00")
+    svc.tick(clock.now)
+    await svc.drain()
+    assert "3 personal, 12 newsletters" in agent.prompts[0][0]
+    assert all("started" not in t and "[email" not in t for _, t in chan.sent)
+    assert len(mgr.store.list()) == 1  # reused, not started twice
+
+
+async def test_briefing_mail_timeout_note(tmp_path):
+    chan = Chan()
+    release = asyncio.Event()
+
+    async def runner(job, spec, prompt, hooks):
+        await release.wait()
+        return RunOutcome("s", 1, 0.0, summary="late")
+
+    mgr = make_manager(tmp_path, chan, runner)
+    cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "wait_minutes": 0})
+    clock = Clock("2026-03-10 08:00")
+    agent = FakeAgent(fail=True)  # template path shows the note
+    svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
+    await svc._report("briefing")
+    release.set()
+    await asyncio.sleep(0.05)
+    assert "Mail: mail summary not ready" in chan.sent[-1][1]
+
+
+async def test_mail_sort_is_a_normal_job_with_announcement(tmp_path):
+    chan = Chan()
+
+    async def runner(job, spec, prompt, hooks):
+        return RunOutcome("s", 1, 0.0, summary="sorted 5")
+
+    mgr = make_manager(tmp_path, chan, runner)
+    svc, _, _ = make_service(tmp_path, Clock("2026-03-14 10:00"), chan=chan, manager=mgr)
+    svc.tick(dt("2026-03-14 10:00"))  # Saturday
+    await svc.drain()
+    job = mgr.store.list()[0]
+    await mgr.wait(job.id)
+    assert not job.quiet and job.origin_chat_id == "B" and "ask_user" in job.task
+    texts = [t for _, t in chan.sent]
+    assert any("started" in t for t in texts) and any("sorted 5" in t for t in texts)
+
+
+# --- quiet jobs / store -----------------------------------------------------------------------
+
+
+async def test_quiet_jobs_post_no_started_or_finished(tmp_path):
+    chan = Chan()
+
+    async def runner(job, spec, prompt, hooks):
+        return RunOutcome("s", 1, 0.0, summary="done!")
+
+    mgr = make_manager(tmp_path, chan, runner)
+    bridge: ChatBridge = mgr.events  # type: ignore[assignment]
+    quiet = await mgr.start("email", "t", "fake", "1", quiet=True)
+    await bridge.on_started(quiet)
+    await mgr.wait(quiet.id)
+    assert chan.sent == [] and mgr.store.get(quiet.id).quiet is True
+    loud = await mgr.start("email", "t", "fake", "1")
+    await bridge.on_started(loud)
+    await mgr.wait(loud.id)
+    assert len(chan.sent) == 2 and mgr.store.get(loud.id).quiet is False
+
+
+def test_job_store_adds_quiet_column_to_old_db(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE jobs (id TEXT PRIMARY KEY, agent TEXT NOT NULL, task TEXT NOT NULL,"
+        " status TEXT NOT NULL,"
+        " sdk_session_id TEXT, origin_channel TEXT NOT NULL, origin_chat_id TEXT NOT NULL,"
+        " thread_chat_id TEXT,"
+        " summary TEXT, error TEXT, cost_usd REAL NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0,"
+        " input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,"
+        " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
+    con.commit()
+    con.close()
+    store = JobStore(db)
+    assert store.create("a", "t", "c", "1", quiet=True).quiet is True
+
+
+# --- chat tools -------------------------------------------------------------------------------
+
+
+def test_routine_tools_add_list_remove(tmp_path):
+    store = RoutineStore(tmp_path / "state.db")
+    assert list_routines(store) == "No routines."
+    out = add_routine(store, {"name": "stretch", "schedule": "daily 10:00", "instruction": "say hi"})
+    assert out.startswith("Added routine #1.")
+    assert add_routine(store, {"name": "x", "schedule": "sometimes", "instruction": "y"}).startswith("Error")
+    assert add_routine(
+        store, {"name": "x", "schedule": "once 2001-01-01 10:00", "instruction": "y"}
+    ).startswith("Error")
+    assert "#1 stretch — daily 10:00 — next" in list_routines(store)
+    assert remove_routine(store, {"id": 1}) == "Removed #1."
+    assert remove_routine(store, {"id": 1}).startswith("Error")
+
+
+# --- commands ---------------------------------------------------------------------------------
+
+
+async def test_routines_commands(tmp_path):
+    clock = Clock("2026-03-10 12:00")
+    svc, chan, store = make_service(tmp_path, clock)
+    store.add("water", "daily 12:30", "x", now=clock.now)
+    router = Router(FakeAgent(), {"fake": chan}, {"fake": {"u"}}, routines=svc)
+
+    async def say(text):
+        before = len(chan.sent)
+        await router.handle(IncomingMessage("fake", "C", "u", text))
+        return chan.sent[before:]
+
+    out = (await say("/routines"))[0][1]
+    assert "briefing: Morning briefing" in out and "next Wed 11.03. 08:00" in out and "#1 water" in out
+    assert "briefing_mail" not in out
+    assert (await say("/routine run evening"))[-1] == ("C", "Done.") and chan.sent[-2] == ("B", "phrased")
+    assert "Usage" in (await say("/routine run nope"))[0][1]
+    assert "Usage" in (await say("/routine"))[0][1]
+
+
+# --- model call -------------------------------------------------------------------------------
+
+
+async def test_master_oneshot_is_stateless_toolless_and_records_usage(tmp_path, monkeypatch):
+    from claude_agent_sdk import ResultMessage
+
+    captured = {}
+
+    class Client:
+        def __init__(self, options=None):
+            captured["options"] = options
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def query(self, prompt):
+            captured["prompt"] = prompt
+
+        async def receive_response(self):
+            yield ResultMessage(
+                subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
+                session_id="s", total_cost_usd=0.001, result=" hi ",
+                usage={"input_tokens": 3, "output_tokens": 4},
+            )  # fmt: skip
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Client)
+    from personal_claude_assistant.usage.events import UsageStore
+
+    db = tmp_path / "state.db"
+    usage = UsageStore(db)
+    agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), SessionStore(db), usage_store=usage)
+    assert await agent.oneshot("p", source="routine", ref="briefing", model="haiku-x") == "hi"
+    o = captured["options"]
+    assert o.max_turns == 1 and o.allowed_tools == [] and o.mcp_servers == {} and o.resume is None
+    assert o.model == "haiku-x" and "personal assistant" in o.system_prompt
+    row = usage.recent(1)[0]
+    assert row["source"] == "routine" and row["ref"] == "briefing"

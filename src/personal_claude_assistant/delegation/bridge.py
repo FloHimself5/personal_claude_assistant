@@ -68,6 +68,8 @@ class ChatBridge:
             log.exception("could not post for job %s", job.id)
 
     async def on_started(self, job: Job) -> None:
+        if job.quiet:
+            return
         await self.post(job, f"▶️ started: {short(job.task, 80)}")
 
     # ---- JobEvents ----------------------------------------------------------
@@ -112,6 +114,8 @@ class ChatBridge:
             return "deny"
 
     async def on_finished(self, job: Job) -> None:
+        if job.quiet:
+            return  # routines read the result themselves
         if job.status == "done":
             text = job.summary or "(no summary)"
         elif job.status == "cancelled":

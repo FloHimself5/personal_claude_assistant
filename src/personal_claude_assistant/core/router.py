@@ -13,6 +13,7 @@ from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessag
 
 if TYPE_CHECKING:
     from ..delegation.bridge import ChatBridge
+    from ..routines.service import RoutineService
     from ..todos.store import TodoStore
 
 log = logging.getLogger(__name__)
@@ -21,7 +22,8 @@ HELP = (
     "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
     "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
-    "`/cancel <id>` cancel a task\n`/help` this list"
+    "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
+    "`/help` this list"
 )
 
 
@@ -33,7 +35,9 @@ class Router:
         allowed_users: dict[str, set[str]],
         bridge: ChatBridge | None = None,
         todo_store: TodoStore | None = None,
+        routines: RoutineService | None = None,
     ) -> None:
+        self.routines = routines
         self.todo_store = todo_store
         self.bridge = bridge
         self.agent = agent
@@ -52,6 +56,9 @@ class Router:
         if todo_store is not None:
             self.commands["todos"] = self._cmd_todos
             self.commands["done"] = self._cmd_done
+        if routines is not None:
+            self.commands["routines"] = self._cmd_routines
+            self.commands["routine"] = self._cmd_routine
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -166,3 +173,14 @@ class Router:
         assert self.bridge and self.bridge.manager
         m = self.bridge.manager
         return format_rules(m.registry, m.default_action)
+
+    async def _cmd_routines(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.routines
+        return self.routines.overview()
+
+    async def _cmd_routine(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.routines
+        verb, _, name = arg.partition(" ")
+        if verb.lower() != "run" or not name.strip():
+            return "Usage: /routine run <id|briefing|evening|weekly|mailsort>"
+        return await self.routines.run_now(name)
