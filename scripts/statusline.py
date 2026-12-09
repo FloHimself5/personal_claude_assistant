@@ -36,6 +36,17 @@ def save(data: dict) -> dict | None:
     if not windows:
         return None
     record = {"updated_at": int(time.time()), **windows}
+    # Keep the raw object too: it may carry extra-usage / credit fields that are not parsed yet.
+    raw = data.get("rate_limits")
+    if isinstance(raw, dict):
+        record["raw_rate_limits"] = raw
+    extra = {
+        k: v
+        for k, v in data.items()
+        if any(w in k.lower() for w in ("overage", "credit", "extra", "billing"))
+    }
+    if extra:
+        record["raw_extra"] = extra
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=OUT.parent, prefix=".plan-usage-")
     with os.fdopen(fd, "w") as f:
