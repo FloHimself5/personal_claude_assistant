@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     ClaudeSDKClient,
     PermissionResultAllow,
     PermissionResultDeny,
+    RateLimitEvent,
     ResultMessage,
     ToolPermissionContext,
     create_sdk_mcp_server,
@@ -22,6 +23,7 @@ from claude_agent_sdk import (
 )
 
 from ..usage.events import UsageStore
+from ..usage.plan import RateLimitStore
 from .registry import Action, AgentSpec, decide, resolve_mcp_servers
 from .store import Job, JobStore
 
@@ -99,7 +101,9 @@ class JobManager:
         session_runner: SessionRunner | None = None,
         default_action: Action = "confirm",
         usage_store: UsageStore | None = None,
+        rate_limit_store: RateLimitStore | None = None,
     ) -> None:
+        self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
         self.default_action = default_action
         self._allow_rest: dict[str, set[str]] = {}
@@ -314,6 +318,11 @@ class JobManager:
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg
+                elif isinstance(msg, RateLimitEvent) and self.rate_limit_store is not None:
+                    try:
+                        self.rate_limit_store.record(msg.rate_limit_info)
+                    except Exception:
+                        log.exception("could not record rate limit")
         if result is None:
             return RunOutcome(is_error=True, error="no result from session")
         u = result.usage or {}

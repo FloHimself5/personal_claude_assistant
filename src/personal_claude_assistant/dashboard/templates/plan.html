@@ -1,0 +1,30 @@
+{% for w in p.warnings %}
+<p class="alert"><span class="pill bad">warning</span> <strong>{{ w }}</strong></p>
+{% endfor %}
+{% if p.has_data %}
+<div class="plan-bars">
+{% for w in p.windows %}
+  <div class="plan-row">
+    <div class="plan-head">
+      <span class="label">{{ w.label }}</span>
+      {% if w.percent is not none %}
+      <span class="big num">{{ w.percent | pct }}</span>
+      {% else %}<span class="big">–</span>{% endif %}
+      {% if w.level != 'ok' %}<span class="pill {{ w.level }}">{{ 'critical' if w.level == 'bad' else 'high' }}</span>{% endif %}
+    </div>
+    <div class="meter thick {{ w.level }}" role="meter" aria-label="{{ w.label }} plan usage"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ '%.0f' % w.width }}">
+      <span style="width: {{ '%.0f' % w.width }}%"></span>
+    </div>
+    {% if w.stale %}
+    <span class="muted">New window — waiting for a Claude Code session to refresh{% if w.resets %} · resets {{ w.resets }}{% endif %}</span>
+    {% else %}
+    <span class="muted num">{% if w.resets %}resets {{ w.resets }}{% endif %}{% if w.as_of %}{% if w.resets %} · {% endif %}{{ w.as_of }}{% endif %}</span>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>
+{% else %}
+<p class="muted">No plan usage yet. Numbers appear once a Claude Code session with the status line runs on this machine
+  (set it up with <code>scripts/statusline.py</code>, see its docstring) or after the bot has made a run.</p>
+{% endif %}

@@ -15,6 +15,7 @@ from ..delegation.store import JobStore
 from ..todos.store import TodoStore
 from ..usage.claude_code import CachedScanner
 from ..usage.events import UsageStore
+from ..usage.plan import RateLimitStore
 from .health import LogBuffer
 
 
@@ -31,6 +32,7 @@ class DashboardContext:
     started_at: datetime
     job_manager: JobManager | None = None
     agent: Any | None = None  # needs summarize_and_reset(session_key)
+    rate_limits: RateLimitStore | None = None
     claude_scanner: CachedScanner | None = None
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0

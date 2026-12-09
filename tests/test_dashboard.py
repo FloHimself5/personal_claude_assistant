@@ -102,7 +102,7 @@ def authed(client):
     return client
 
 
-PANELS = ["glance", "usage", "claudecode", "tasks", "todos", "health"]
+PANELS = ["plan", "glance", "usage", "claudecode", "tasks", "todos", "health"]
 
 
 def test_requires_cookie(client):

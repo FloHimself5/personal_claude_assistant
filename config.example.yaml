@@ -52,6 +52,7 @@ dashboard:
   enabled: true
   host: 127.0.0.1
   port: 8787
+  plan_usage_file: ~/.claude/plan-usage.json  # plan usage from scripts/statusline.py (see its docstring)
 
 # Later phases:
 plugins: {}

@@ -98,6 +98,13 @@ class DashboardConfig(BaseModel):
     enabled: bool = True
     host: str = "127.0.0.1"
     port: int = 8787
+    plan_usage_file: Path = Field(Path("~/.claude/plan-usage.json"), validate_default=True)
+    """Written by scripts/statusline.py; account-wide plan usage."""
+
+    @field_validator("plan_usage_file")
+    @classmethod
+    def _expand(cls, v: Path) -> Path:
+        return v.expanduser()
 
 
 class Settings(BaseModel):

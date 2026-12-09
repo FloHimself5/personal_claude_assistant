@@ -1,4 +1,17 @@
 <div class="tiles">
+  {% if g.plan_five %}
+  <div class="tile">
+    <span class="label">Plan 5h</span>
+    {% if g.plan_five.percent is not none %}
+    <span class="big num">{{ g.plan_five.percent | pct }}</span>
+    <div class="meter {{ g.plan_five.level }}"><span style="width: {{ '%.0f' % g.plan_five.width }}%"></span></div>
+    <span class="muted num">{% if g.plan_five.resets %}resets {{ g.plan_five.resets }}{% endif %}</span>
+    {% else %}
+    <span class="big">–</span>
+    <span class="muted">{{ "new window" if g.plan_five.stale else "no data" }}</span>
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="tile">
     <span class="label">Usage today</span>
     <span class="big num">{{ g.cost | usd }}</span>

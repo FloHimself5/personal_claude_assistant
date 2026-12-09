@@ -17,6 +17,7 @@ from .core.router import Router
 from .core.sessions import SessionStore
 from .todos.store import TodoStore
 from .usage.events import UsageStore
+from .usage.plan import RateLimitStore
 
 log = logging.getLogger("assistant")
 
@@ -43,6 +44,7 @@ async def amain(config_path: str) -> int:
     store = SessionStore(settings.data_dir / "state.db")
     todo_store = TodoStore(settings.data_dir / "state.db")
     usage_store = UsageStore(settings.data_dir / "state.db")
+    rate_limits = RateLimitStore(settings.data_dir / "state.db")
     bridge = manager = None
     registry: dict = {}
     fragments: list[str] = []
@@ -66,6 +68,7 @@ async def amain(config_path: str) -> int:
             bridge,
             default_action=d.default_action,
             usage_store=usage_store,
+            rate_limit_store=rate_limits,
         )
         bridge.manager = manager
         if registry:
@@ -76,7 +79,7 @@ async def amain(config_path: str) -> int:
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
-    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store, usage_store)
+    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store, usage_store, rate_limits)
     router = Router(agent, ctx.channels, allowed, bridge, todo_store)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
@@ -111,7 +114,7 @@ async def amain(config_path: str) -> int:
     dash_server = None
     if settings.dashboard.enabled:
         dash_server = await _start_dashboard(
-            settings, ctx, usage_store, manager, registry, todo_store, store, agent, background
+            settings, ctx, usage_store, manager, registry, todo_store, store, agent, background, rate_limits
         )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -143,7 +146,7 @@ async def amain(config_path: str) -> int:
 
 
 async def _start_dashboard(
-    settings, ctx, usage_store, manager, registry, todo_store, store, agent, background
+    settings, ctx, usage_store, manager, registry, todo_store, store, agent, background, rate_limits=None
 ):
     import uvicorn
 
@@ -174,6 +177,7 @@ async def _start_dashboard(
         started_at=datetime.now().astimezone(),
         job_manager=manager,
         agent=agent,
+        rate_limits=rate_limits,
         claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
         discord_connected=discord_connected,
     )

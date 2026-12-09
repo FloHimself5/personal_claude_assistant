@@ -11,10 +11,11 @@ from ..reminders.service import _morning
 from ..todos.format import group_todos
 from ..todos.store import Todo, parse_due
 from ..usage import claude_code
+from ..usage import plan as plan_usage
 from .charts import line_chart, stacked_bars
 from .context import DashboardContext
 
-PANELS = ("glance", "usage", "claudecode", "tasks", "todos", "health")
+PANELS = ("plan", "glance", "usage", "claudecode", "tasks", "todos", "health")
 SOURCE_LABELS = {"jarvis": "Jarvis", "agent": "Agents", "summary": "Summaries"}
 DAYS = 14
 
@@ -56,6 +57,48 @@ def _todo_view(t: Todo) -> dict[str, Any]:
     return {"id": t.id, "text": t.text, "due": t.due, "long": t.horizon == "long"}
 
 
+def _level(pct: float | None) -> str:
+    return "ok" if pct is None or pct < 70 else "warn" if pct <= 90 else "bad"
+
+
+def _ago(ts: int | None, now: float) -> str:
+    if ts is None:
+        return ""
+    secs = max(0, int(now - ts))
+    if secs < 90:
+        return "just now"
+    if secs < 5400:
+        return f"{round(secs / 60)} min ago"
+    if secs < 172800:
+        return f"{round(secs / 3600)} h ago"
+    return f"{round(secs / 86400)} d ago"
+
+
+def plan(ctx: DashboardContext) -> dict[str, Any]:
+    now = now_local().timestamp()
+    pf = plan_usage.read_plan_file(ctx.settings.dashboard.plan_usage_file)
+    limits = ctx.rate_limits.all() if ctx.rate_limits is not None else []
+    view = plan_usage.combine(pf, limits, now)
+    windows = []
+    for w in view.windows:
+        resets = (
+            datetime.fromtimestamp(w.resets_at).astimezone().strftime("%a %H:%M") if w.resets_at else None
+        )
+        src = "Claude Code status line" if w.source == "status line" else "bot"
+        windows.append(
+            {
+                "label": w.label,
+                "percent": w.percent,
+                "width": min(100.0, max(0.0, w.percent or 0.0)),
+                "level": _level(w.percent),
+                "resets": resets,
+                "stale": w.stale_window,
+                "as_of": f"as of {_ago(w.as_of, now)} · from {src}" if w.as_of and w.source else "",
+            }
+        )
+    return {"windows": windows, "warnings": view.warnings, "has_data": view.has_data}
+
+
 def glance(ctx: DashboardContext) -> dict[str, Any]:
     now = now_local()
     today = ctx.usage_store.daily(1)
@@ -82,7 +125,9 @@ def glance(ctx: DashboardContext) -> dict[str, Any]:
                 "updated": s.updated_at,
             }
         )
+    plan_five = next((w for w in plan(ctx)["windows"] if w["label"] == "5-hour"), None)
     return {
+        "plan_five": plan_five,
         "cost": cost,
         "budget": budget,
         "pct": min(100.0, 100.0 * cost / budget) if budget else 0.0,
@@ -243,6 +288,14 @@ def _usage_rev(ctx: DashboardContext) -> tuple:
 
 
 def fingerprint(ctx: DashboardContext, panel: str) -> str:
+    if panel == "plan":
+        rev = ctx.rate_limits.revision() if ctx.rate_limits is not None else ""
+        # time bucket: relative times ("3 min ago") are re-evaluated every 15 s
+        return _h(
+            plan_usage.file_mtime(ctx.settings.dashboard.plan_usage_file),
+            rev,
+            int(now_local().timestamp() // 15),
+        )
     if panel == "glance":
         sessions = [(s.session_key, s.updated_at) for s in ctx.session_store.list_sessions()]
         t = ctx.todo_store.list("open")
@@ -252,6 +305,7 @@ def fingerprint(ctx: DashboardContext, panel: str) -> str:
             [(x.id, x.due) for x in t],
             sessions,
             ctx.discord_connected(),
+            plan(ctx)["windows"][0]["percent"],
         )
     if panel == "usage":
         return _h(_usage_rev(ctx))

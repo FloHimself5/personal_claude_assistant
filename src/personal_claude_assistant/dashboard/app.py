@@ -120,6 +120,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         return templates.TemplateResponse(request, name, {"ctx": ctx, **data})
 
     async def panel_response(request: Request, panel: str) -> HTMLResponse:
+        if panel == "plan":
+            return render(request, "plan.html", p=panels.plan(ctx))
         if panel == "glance":
             return render(request, "glance.html", g=panels.glance(ctx))
         if panel == "usage":

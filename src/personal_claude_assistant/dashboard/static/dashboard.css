@@ -61,3 +61,8 @@ a:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 2px solid 
 .log li { padding: .15rem 0; overflow-wrap: anywhere; }
 details > summary { cursor: pointer; }
 .pre { white-space: pre-wrap; margin: .4rem 0 0; color: var(--muted); }
+.plan-bars { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.plan-row { display: flex; flex-direction: column; gap: .3rem; }
+.plan-head { display: flex; align-items: baseline; gap: .6rem; }
+.meter.thick { height: 14px; border-radius: 7px; }
+.alert { margin: 0 0 .75rem; padding: .5rem .75rem; border-radius: 8px; background: var(--bad-bg); color: var(--bad); }

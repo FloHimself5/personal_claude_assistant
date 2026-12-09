@@ -14,6 +14,7 @@ from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
     HookMatcher,
+    RateLimitEvent,
     ResultMessage,
     TextBlock,
 )
@@ -24,6 +25,7 @@ from ..tools.memory import append_daily_summary, create_memory_server
 from ..tools.todos import create_todo_server
 from ..tools.web import create_web_server
 from ..usage.events import UsageStore
+from ..usage.plan import RateLimitStore
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
 from .sessions import SessionStore
@@ -43,6 +45,14 @@ class AgentRunner(Protocol):
     async def run(self, session_key: str, prompt: str) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
+    def _record_rate_limit(self, msg: RateLimitEvent) -> None:
+        if self.rate_limit_store is None:
+            return
+        try:
+            self.rate_limit_store.record(msg.rate_limit_info)
+        except Exception:
+            log.exception("could not record rate limit")
+
     def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
         if self.usage_store is None:
             return
@@ -77,8 +87,10 @@ class MasterAgent:
         turn_servers: Callable[[str], tuple[dict[str, Any], list[str]]] | None = None,
         todo_store: TodoStore | None = None,
         usage_store: UsageStore | None = None,
+        rate_limit_store: RateLimitStore | None = None,
     ) -> None:
         self.cfg = cfg
+        self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
         self.store = store
         self.prompt_fragments = prompt_fragments or []
@@ -181,6 +193,8 @@ class MasterAgent:
                     texts.extend(b.text for b in msg.content if isinstance(b, TextBlock))
                 elif isinstance(msg, ResultMessage):
                     result = msg
+                elif isinstance(msg, RateLimitEvent):
+                    self._record_rate_limit(msg)
 
         if result is None:
             return AgentReply("Sorry, I got no answer back.", is_error=True)
@@ -231,6 +245,8 @@ class MasterAgent:
                 async for msg in client.receive_response():
                     if isinstance(msg, ResultMessage):
                         result = msg
+                    elif isinstance(msg, RateLimitEvent):
+                        self._record_rate_limit(msg)
             if result:
                 self._record_usage("summary", session_key, result)
             text = ((result.result if result else "") or "").strip()
