@@ -1,0 +1,232 @@
+"""FastAPI app: token-protected panels (HTML fragments for HTMX), SSE updates, light actions."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import secrets
+from collections.abc import AsyncIterator
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import panels
+from .context import DashboardContext
+
+log = logging.getLogger(__name__)
+
+HERE = Path(__file__).parent
+COOKIE = "dashboard_token"
+MONTH = 30 * 86400
+PING_EVERY = 15.0
+CHECK_EVERY = 5
+CLAUDE_EVERY = 60
+
+
+def resolve_token(data_dir: Path) -> str:
+    """DASHBOARD_TOKEN from the environment, else a generated one persisted in data/dashboard_token."""
+    env = os.environ.get("DASHBOARD_TOKEN", "").strip()
+    if env:
+        return env
+    path = data_dir / "dashboard_token"
+    try:
+        if path.exists() and (tok := path.read_text().strip()):
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_urlsafe(24)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(tok)
+    path.chmod(0o600)
+    return tok
+
+
+def _usd(v: float | None) -> str:
+    return "–" if v is None else (f"${v:.2f}" if v >= 0.01 or v == 0 else f"${v:.3f}")
+
+
+def _tok(v: float | None) -> str:
+    return panels._fmt_tok(v or 0)
+
+
+def _pct(v: float | None) -> str:
+    return "–" if v is None else f"{v:.0f}%"
+
+
+def _local_ts(iso: str | None) -> str:
+    if not iso:
+        return ""
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%d.%m. %H:%M")
+    except ValueError:
+        return iso
+
+
+def _dt(v: datetime | None, fmt: str = "%d.%m. %H:%M") -> str:
+    return v.strftime(fmt) if v else ""
+
+
+def _due(due: str | None) -> str:
+    if not due:
+        return ""
+    try:
+        dt = datetime.strptime(due, "%Y-%m-%d %H:%M" if " " in due else "%Y-%m-%d")
+    except ValueError:
+        return due
+    return dt.strftime("%a %d.%m. %H:%M" if " " in due else "%a %d.%m.")
+
+
+def _short(text: str, n: int = 90) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def create_app(ctx: DashboardContext) -> FastAPI:
+    app = FastAPI(title="Assistant dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+    templates = Jinja2Templates(directory=str(HERE / "templates"))
+    f = templates.env.filters
+    f.update(usd=_usd, tok=_tok, pct=_pct, local_ts=_local_ts, dt=_dt, due=_due, short=_short)
+    app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+
+    def authed(request: Request) -> bool:
+        cookie = request.cookies.get(COOKIE, "")
+        return bool(cookie) and secrets.compare_digest(cookie.encode(), ctx.token.encode())
+
+    def require_auth(request: Request) -> None:
+        if not authed(request):
+            raise HTTPException(401)
+
+    def require_action(request: Request) -> None:
+        require_auth(request)
+        if request.headers.get("hx-request") != "true":
+            raise HTTPException(403, "HX-Request header required")
+
+    @app.exception_handler(401)
+    async def _unauth(request: Request, exc: HTTPException) -> Response:
+        return HTMLResponse(
+            "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            "<title>Sign in</title><body style='font-family:system-ui;max-width:32rem;margin:3rem auto;"
+            "padding:0 1rem'><h1>Not signed in</h1><p>Open the login link from the bot's startup log: "
+            "<code>/login?token=…</code> (or <code>data/dashboard_token</code>).</p></body>",
+            status_code=401,
+        )
+
+    def render(request: Request, name: str, **data) -> HTMLResponse:
+        return templates.TemplateResponse(request, name, {"ctx": ctx, **data})
+
+    async def panel_response(request: Request, panel: str) -> HTMLResponse:
+        if panel == "glance":
+            return render(request, "glance.html", g=panels.glance(ctx))
+        if panel == "usage":
+            metric = request.query_params.get("metric", "cost")
+            return render(request, "usage.html", u=panels.usage(ctx, metric))
+        if panel == "claudecode":
+            return render(request, "claudecode.html", c=await panels.claudecode(ctx))
+        if panel == "tasks":
+            return render(request, "tasks.html", t=panels.tasks(ctx))
+        if panel == "todos":
+            return render(request, "todos.html", d=panels.todos(ctx))
+        if panel == "health":
+            return render(request, "health.html", h=panels.health(ctx))
+        raise HTTPException(404)
+
+    @app.get("/login")
+    async def login(request: Request, token: str = "") -> Response:
+        if not token or not secrets.compare_digest(token.encode(), ctx.token.encode()):
+            raise HTTPException(401)
+        resp = RedirectResponse("/", status_code=303)
+        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(
+            COOKIE, ctx.token, max_age=MONTH, httponly=True, samesite="strict", secure=https, path="/"
+        )
+        return resp
+
+    @app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def index(request: Request) -> HTMLResponse:
+        return render(request, "index.html", panel_names=panels.PANELS)
+
+    @app.get("/panel/{panel}", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def panel(request: Request, panel: str) -> HTMLResponse:
+        return await panel_response(request, panel)
+
+    # ---- actions (POST + cookie + HX-Request) --------------------------------------------
+
+    @app.post("/actions/cancel/{job_id}", dependencies=[Depends(require_action)])
+    async def cancel(request: Request, job_id: str) -> HTMLResponse:
+        if ctx.job_manager is None:
+            raise HTTPException(503, "delegation is not enabled")
+        if ctx.job_store.get(job_id) is None:
+            raise HTTPException(404)
+        await ctx.job_manager.cancel(job_id)
+        return await panel_response(request, "tasks")
+
+    @app.post("/actions/todo/{todo_id}/done", dependencies=[Depends(require_action)])
+    async def todo_done(request: Request, todo_id: int) -> HTMLResponse:
+        if ctx.todo_store.update(todo_id, status="done") is None:
+            raise HTTPException(404)
+        return await panel_response(request, "todos")
+
+    @app.post("/actions/session/{key}/fresh", dependencies=[Depends(require_action)])
+    async def session_fresh(request: Request, key: str) -> HTMLResponse:
+        if ctx.agent is None:
+            raise HTTPException(503, "agent not available")
+        if ctx.session_store.get(key) is None:
+            raise HTTPException(404)
+        await ctx.agent.summarize_and_reset(key)
+        return await panel_response(request, "glance")
+
+    # ---- live updates ---------------------------------------------------------------------
+
+    async def event_stream(request: Request) -> AsyncIterator[str]:
+        yield ": connected\n\n"
+        seen: dict[str, str] = {}
+        for p in panels.PANELS:
+            seen[p] = await _fingerprint(p)
+        tick = 0
+        last_ping = last_claude = asyncio.get_running_loop().time()
+        try:
+            while True:
+                await asyncio.sleep(ctx.sse_tick)
+                if await request.is_disconnected():
+                    return
+                tick += 1
+                now = asyncio.get_running_loop().time()
+                due = [p for p in panels.PANELS if p != "claudecode"] if tick % CHECK_EVERY == 0 else []
+                if now - last_claude >= CLAUDE_EVERY:
+                    last_claude = now
+                    due.append("claudecode")
+                for p in due:
+                    try:
+                        fp = await _fingerprint(p)
+                    except Exception:
+                        log.exception("dashboard fingerprint failed: %s", p)
+                        continue
+                    if fp != seen.get(p):
+                        seen[p] = fp
+                        yield f"event: {p}\ndata: changed\n\n"
+                        last_ping = now
+                if now - last_ping >= PING_EVERY:
+                    last_ping = now
+                    yield ": ping\n\n"
+        except asyncio.CancelledError:
+            return
+
+    async def _fingerprint(p: str) -> str:
+        if p == "claudecode":
+            return await panels.fingerprint_claudecode(ctx)
+        return panels.fingerprint(ctx, p)
+
+    @app.get("/events", dependencies=[Depends(require_auth)])
+    async def events(request: Request) -> StreamingResponse:
+        return StreamingResponse(
+            event_stream(request),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    return app

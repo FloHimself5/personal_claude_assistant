@@ -149,7 +149,7 @@ async def test_approval(tmp_path):
         assert text.startswith(f"[a · {job.id}] Allow Bash?") and len(text) < 280
         await cb(label)
         assert await task == expected
-    assert await bridge.request_approval(job, "Bash", {}) == "deny"  # timeout
+    assert await bridge.request_approval(job, "Bash", {}) == "timeout"
 
 
 async def test_reply_to_info_goes_to_manager(tmp_path):

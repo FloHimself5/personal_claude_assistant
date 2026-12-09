@@ -1,0 +1,37 @@
+{% if t.jobs %}
+<div class="scroll"><table>
+  <thead><tr><th>Agent</th><th>Task</th><th>Status</th><th class="r">Turns</th><th class="r">Tokens</th><th class="r">Cost</th><th>Started</th><th>Updated</th><th></th></tr></thead>
+  <tbody>
+  {% for j in t.jobs %}
+  <tr>
+    <td>{{ j.agent }}</td>
+    <td>
+      {% if j.summary or j.error %}
+      <details><summary>{{ j.task | short(70) }}</summary><p class="pre">{{ j.summary or j.error }}</p></details>
+      {% else %}{{ j.task | short(70) }}{% endif %}
+    </td>
+    {% set cls = {'running': 'info', 'queued': 'info', 'waiting': 'warn', 'done': 'ok', 'failed': 'bad', 'cancelled': 'muted'}.get(j.status, 'muted') %}
+    <td><span class="pill {{ cls }}">{{ j.status }}</span></td>
+    <td class="r num">{{ j.turns }}</td><td class="r num">{{ (j.input_tokens + j.output_tokens) | tok }}</td><td class="r num">{{ j.cost_usd | usd }}</td>
+    <td class="num">{{ j.created_at | local_ts }}</td><td class="num">{{ j.updated_at | local_ts }}</td>
+    <td class="r">{% if t.can_cancel and j.id in t.active_ids %}
+      <button class="btn danger" hx-post="/actions/cancel/{{ j.id }}" hx-target="#p-tasks" hx-swap="innerHTML"
+              hx-confirm="Cancel this task?" aria-label="Cancel task {{ j.id }}">Cancel</button>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No tasks yet.</p>{% endif %}
+
+<h3>Last approvals</h3>
+{% if t.approvals %}
+<div class="scroll"><table>
+  <thead><tr><th>When</th><th>Task</th><th>Tool</th><th>Decision</th></tr></thead>
+  <tbody>
+  {% for a in t.approvals %}
+  <tr><td class="num">{{ a.ts | local_ts }}</td><td class="num">{{ a.job_id }}</td><td>{{ a.tool_name }}</td>
+      <td><span class="pill {{ 'ok' if a.decision in ('allow', 'allow_rest') else 'bad' }}">{{ a.decision }}</span></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No approvals logged.</p>{% endif %}

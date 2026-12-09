@@ -1,0 +1,24 @@
+<div class="toolbar" role="group" aria-label="Chart metric">
+  <button class="btn {{ 'on' if u.metric == 'cost' }}" hx-get="/panel/usage?metric=cost" hx-target="#p-usage" hx-swap="innerHTML" aria-pressed="{{ 'true' if u.metric == 'cost' else 'false' }}">Cost</button>
+  <button class="btn {{ 'on' if u.metric == 'tokens' }}" hx-get="/panel/usage?metric=tokens" hx-target="#p-usage" hx-swap="innerHTML" aria-pressed="{{ 'true' if u.metric == 'tokens' else 'false' }}">Tokens</button>
+  <span class="muted">last 14 days{% if u.metric == 'cost' %}, API-equivalent{% else %}, incl. cache{% endif %}</span>
+</div>
+{{ u.chart }}
+<ul class="legend">{% for s in u.series %}<li><i class="sw c{{ loop.index0 % 6 }}"></i>{{ s }}</li>{% endfor %}</ul>
+
+<h3>Cache-read share per day</h3>
+{{ u.share_chart }}
+<p class="muted num">{% for d, v in u.shares %}{{ d[5:] }}: {{ v | pct }}{{ " · " if not loop.last }}{% endfor %}</p>
+
+<h3>By model, last 30 days</h3>
+{% if u.models %}
+<div class="scroll"><table>
+  <thead><tr><th>Model</th><th class="r">Input</th><th class="r">Cache write</th><th class="r">Cache read</th><th class="r">Output</th><th class="r">Cost</th></tr></thead>
+  <tbody>
+  {% for m in u.models %}
+  <tr><td>{{ m.model }}</td><td class="r num">{{ m.input_tokens | tok }}</td><td class="r num">{{ m.cache_creation_tokens | tok }}</td>
+      <td class="r num">{{ m.cache_read_tokens | tok }}</td><td class="r num">{{ m.output_tokens | tok }}</td><td class="r num">{{ m.cost_usd | usd }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No usage recorded yet.</p>{% endif %}

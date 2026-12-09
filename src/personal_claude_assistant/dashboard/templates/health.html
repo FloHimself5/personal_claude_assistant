@@ -1,0 +1,10 @@
+<p class="num">Uptime <strong>{{ h.uptime }}</strong> · since {{ h.started | dt }} · Discord:
+  {% if h.discord is none %}n/a{% elif h.discord %}<span class="pill ok">connected</span>{% else %}<span class="pill bad">disconnected</span>{% endif %}
+</p>
+<h3>Recent warnings and errors</h3>
+{% if h.warnings %}
+<ul class="log">{% for l in h.warnings %}<li><span class="num muted">{{ l.ts.strftime('%d.%m. %H:%M:%S') }}</span> <span class="pill {{ 'bad' if l.level >= 40 else 'warn' }}">{{ 'ERROR' if l.level >= 40 else 'WARN' }}</span> {{ l.text }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">None.</p>{% endif %}
+<details><summary>Last 30 log lines</summary>
+<ul class="log">{% for l in h.lines %}<li><span class="num muted">{{ l.ts.strftime('%H:%M:%S') }}</span> <span class="muted">{{ l.name }}</span> {{ l.text }}</li>{% endfor %}</ul>
+</details>

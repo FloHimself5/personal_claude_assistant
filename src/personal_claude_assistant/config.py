@@ -94,6 +94,12 @@ class RemindersConfig(BaseModel):
         return v.strip()
 
 
+class DashboardConfig(BaseModel):
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = 8787
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -101,6 +107,7 @@ class Settings(BaseModel):
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     reminders: RemindersConfig = Field(default_factory=RemindersConfig)
+    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

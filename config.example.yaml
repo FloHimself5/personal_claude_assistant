@@ -46,6 +46,13 @@ reminders:
   morning_time: "08:00"       # local; one message with today's + overdue todos
   check_interval_seconds: 60
 
+# Web dashboard (usage, tasks, todos, health). Token: DASHBOARD_TOKEN in .env, else generated in data/dashboard_token.
+# Keep it on localhost; for phone access use e.g. `tailscale serve 8787`.
+dashboard:
+  enabled: true
+  host: 127.0.0.1
+  port: 8787
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

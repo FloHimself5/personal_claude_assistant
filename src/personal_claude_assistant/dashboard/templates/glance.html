@@ -1,0 +1,58 @@
+<div class="tiles">
+  <div class="tile">
+    <span class="label">Usage today</span>
+    <span class="big num">{{ g.cost | usd }}</span>
+    <div class="meter {{ g.level }}" role="meter" aria-label="Usage today vs daily delegation budget"
+         aria-valuemin="0" aria-valuemax="{{ g.budget }}" aria-valuenow="{{ '%.2f' % g.cost }}">
+      <span style="width: {{ '%.0f' % g.pct }}%"></span>
+    </div>
+    <span class="muted num">of {{ g.budget | usd }} daily budget · API-equivalent</span>
+  </div>
+  <div class="tile">
+    <span class="label">Cache-read share today</span>
+    <span class="big num">{{ g.cache_share | pct }}</span>
+    <span class="muted">of all input tokens</span>
+  </div>
+  <div class="tile">
+    <span class="label">Tasks</span>
+    <span class="big num">{{ g.running }} <small>running</small></span>
+    <span class="muted num">{{ g.waiting }} waiting for you</span>
+  </div>
+  <div class="tile">
+    <span class="label">Next deadline</span>
+    {% if g.next_deadline %}
+      <span class="big small-text">{{ g.next_deadline.text | short(48) }}</span>
+      <span class="muted num">{{ g.next_deadline.due | due }}{% if g.overdue %} · <span class="pill bad">{{ g.overdue }} overdue</span>{% endif %}</span>
+    {% else %}
+      <span class="big small-text">None</span>
+      <span class="muted">{% if g.overdue %}<span class="pill bad">{{ g.overdue }} overdue</span>{% else %}nothing dated{% endif %}</span>
+    {% endif %}
+  </div>
+  <div class="tile">
+    <span class="label">Bot</span>
+    <span class="big"><span class="pill ok">online</span></span>
+    <span class="muted">Discord:
+      {% if g.discord is none %}n/a{% elif g.discord %}<span class="pill ok">connected</span>{% else %}<span class="pill bad">disconnected</span>{% endif %}
+    </span>
+  </div>
+</div>
+
+<h3>Chats</h3>
+{% if g.sessions %}
+<div class="scroll"><table>
+  <thead><tr><th>Chat</th><th>Model</th><th class="r">Turns</th><th class="r">Tokens</th><th>Started</th><th></th></tr></thead>
+  <tbody>
+  {% for s in g.sessions %}
+  <tr>
+    <td>{{ s.key }}</td><td>{{ s.model }}</td>
+    <td class="r num">{{ s.turns }}</td><td class="r num">{{ s.tokens | tok }}</td>
+    <td class="num">{{ s.started | local_ts }}</td>
+    <td class="r">{% if g.can_reset %}
+      <button class="btn" hx-post="/actions/session/{{ s.key | urlencode }}/fresh" hx-target="#p-glance" hx-swap="innerHTML"
+              hx-confirm="Summarize and start fresh?" aria-label="Fresh start for {{ s.key }}">Fresh start</button>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No active chats.</p>{% endif %}

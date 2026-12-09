@@ -1,0 +1,37 @@
+"""Shared state handed to the dashboard app."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from ..config import Settings
+from ..core.sessions import SessionStore
+from ..delegation.manager import JobManager
+from ..delegation.registry import AgentSpec
+from ..delegation.store import JobStore
+from ..todos.store import TodoStore
+from ..usage.claude_code import CachedScanner
+from ..usage.events import UsageStore
+from .health import LogBuffer
+
+
+@dataclass
+class DashboardContext:
+    settings: Settings
+    usage_store: UsageStore
+    job_store: JobStore
+    registry: dict[str, AgentSpec]
+    todo_store: TodoStore
+    session_store: SessionStore
+    health: LogBuffer
+    token: str
+    started_at: datetime
+    job_manager: JobManager | None = None
+    agent: Any | None = None  # needs summarize_and_reset(session_key)
+    claude_scanner: CachedScanner | None = None
+    discord_connected: Callable[[], bool | None] = field(default=lambda: None)
+    sse_tick: float = 1.0
+    """Seconds between SSE loop iterations (panels are checked every 5 ticks)."""

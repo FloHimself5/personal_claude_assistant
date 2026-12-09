@@ -63,7 +63,26 @@ class JobStore:
             "CREATE TABLE IF NOT EXISTS job_messages "
             "(message_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL)"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS approvals "
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, tool_name TEXT NOT NULL, "
+            "decision TEXT NOT NULL, ts TEXT NOT NULL)"
+        )
         self._db.commit()
+
+    def add_approval(self, job_id: str, tool_name: str, decision: str) -> None:
+        """Log a user decision: 'allow' | 'allow_rest' | 'deny' | 'timeout'."""
+        self._db.execute(
+            "INSERT INTO approvals (job_id, tool_name, decision, ts) VALUES (?, ?, ?, ?)",
+            (job_id, tool_name, decision, _ts()),
+        )
+        self._db.commit()
+
+    def list_approvals(self, limit: int = 10) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT job_id, tool_name, decision, ts FROM approvals ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [{"job_id": r[0], "tool_name": r[1], "decision": r[2], "ts": r[3]} for r in rows]
 
     def add_message(self, message_id: str, job_id: str, kind: str) -> None:
         """Remember a chat message posted for a job (kind: 'question' | 'info') for reply routing."""
@@ -132,6 +151,14 @@ class JobStore:
             (*args, limit),
         ).fetchall()
         return [Job(*r) for r in rows]
+
+    def revision(self) -> tuple[Any, ...]:
+        """Cheap change marker for live views."""
+        return tuple(
+            self._db.execute(
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), ''), (SELECT COUNT(*) FROM approvals) FROM jobs"
+            ).fetchone()
+        )
 
     def cost_since(self, since: datetime) -> float:
         row = self._db.execute(

@@ -7,6 +7,8 @@ import asyncio
 import logging
 import signal
 import sys
+from datetime import datetime
+from pathlib import Path
 
 from .config import load_settings
 from .core.agent import MasterAgent
@@ -42,6 +44,7 @@ async def amain(config_path: str) -> int:
     todo_store = TodoStore(settings.data_dir / "state.db")
     usage_store = UsageStore(settings.data_dir / "state.db")
     bridge = manager = None
+    registry: dict = {}
     fragments: list[str] = []
     turn_servers = None
     d = settings.delegation
@@ -105,6 +108,11 @@ async def amain(config_path: str) -> int:
         )
     elif rc.enabled:
         log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
+    dash_server = None
+    if settings.dashboard.enabled:
+        dash_server = await _start_dashboard(
+            settings, ctx, usage_store, manager, registry, todo_store, store, agent, background
+        )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -115,6 +123,8 @@ async def amain(config_path: str) -> int:
             exit_code = 1
 
     log.info("shutting down")
+    if dash_server is not None:
+        dash_server.should_exit = True
     if manager is not None:
         for job in manager.store.list(active_only=True):
             try:
@@ -130,6 +140,49 @@ async def amain(config_path: str) -> int:
     todo_store.close()
     usage_store.close()
     return exit_code
+
+
+async def _start_dashboard(
+    settings, ctx, usage_store, manager, registry, todo_store, store, agent, background
+):
+    import uvicorn
+
+    from .dashboard.app import create_app, resolve_token
+    from .dashboard.context import DashboardContext
+    from .dashboard.health import install_log_buffer
+    from .delegation.store import JobStore
+    from .usage.claude_code import CachedScanner, make_classifier
+
+    dcfg = settings.dashboard
+    token = resolve_token(settings.data_dir)
+    classify = make_classifier(settings.agent.workspace, {n: s.path for n, s in registry.items()})
+    discord_ch = ctx.channels.get("discord")
+
+    def discord_connected() -> bool | None:
+        client = getattr(discord_ch, "client", None)
+        return client.is_ready() if client is not None else None
+
+    dctx = DashboardContext(
+        settings=settings,
+        usage_store=usage_store,
+        job_store=manager.store if manager is not None else JobStore(settings.data_dir / "state.db"),
+        registry=registry,
+        todo_store=todo_store,
+        session_store=store,
+        health=install_log_buffer(),
+        token=token,
+        started_at=datetime.now().astimezone(),
+        job_manager=manager,
+        agent=agent,
+        claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
+        discord_connected=discord_connected,
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
+    )
+    background.append(asyncio.create_task(server.serve(), name="dashboard"))
+    log.info("Dashboard: http://%s:%s/login?token=%s", dcfg.host, dcfg.port, token)
+    return server
 
 
 async def _stop(ch: Channel) -> None:
@@ -150,6 +203,9 @@ def run() -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
     logging.getLogger("discord").setLevel(logging.WARNING)
+    from .dashboard.health import install_log_buffer
+
+    install_log_buffer()
     sys.exit(asyncio.run(amain(args.config)))
 
 

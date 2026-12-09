@@ -1,0 +1,27 @@
+<p class="muted">All Claude usage on this machine, read from local logs — tokens only, the logs contain no prices.</p>
+{% if not c.available %}
+<p class="muted">Log scanner is not configured.</p>
+{% else %}
+{{ c.chart }}
+<ul class="legend">{% for s in c.labels %}<li><i class="sw c{{ loop.index0 % 6 }}"></i>{{ s }}</li>{% endfor %}</ul>
+<h3>Current 5-hour block</h3>
+{% if c.block %}
+<p class="num">
+  {% if c.block.active %}<span class="pill info">active</span>{% else %}<span class="pill muted">ended</span>{% endif %}
+  {{ c.block.start | dt('%H:%M') }} – {{ c.block.end | dt('%H:%M') }} ({{ c.block.start | dt('%d.%m.') }}) ·
+  {{ c.block.tokens | tok }} tokens so far, {{ c.block.output | tok }} output
+</p>
+{% else %}<p class="muted">No activity in the last 14 days.</p>{% endif %}
+<h3>By model, last 14 days</h3>
+{% if c.models %}
+<div class="scroll"><table>
+  <thead><tr><th>Model</th><th class="r">Input</th><th class="r">Cache write</th><th class="r">Cache read</th><th class="r">Output</th></tr></thead>
+  <tbody>
+  {% for name, t in c.models.items() %}
+  <tr><td>{{ name }}</td><td class="r num">{{ t.input | tok }}</td><td class="r num">{{ t.cache_creation | tok }}</td>
+      <td class="r num">{{ t.cache_read | tok }}</td><td class="r num">{{ t.output | tok }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="muted">No data.</p>{% endif %}
+{% endif %}

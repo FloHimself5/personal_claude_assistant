@@ -1,0 +1,22 @@
+{% if d.groups %}
+{% for name, items in d.groups.items() %}
+<h3>{{ name }}</h3>
+<ul class="list">
+  {% for t in items %}
+  <li>
+    <span><span class="num muted">#{{ t.id }}</span> {{ t.text }}{% if t.long %} <span class="pill muted">long</span>{% endif %}
+      {% if t.due %}<span class="muted num"> · {{ t.due | due }}</span>{% endif %}</span>
+    <button class="btn" hx-post="/actions/todo/{{ t.id }}/done" hx-target="#p-todos" hx-swap="innerHTML" aria-label="Mark todo {{ t.id }} done">Done</button>
+  </li>
+  {% endfor %}
+</ul>
+{% endfor %}
+{% else %}<p class="muted">No open todos.</p>{% endif %}
+
+<h3>Upcoming reminders</h3>
+{% if d.morning_enabled %}
+<p class="num">Next morning bundle: {{ d.morning | dt('%a %d.%m. %H:%M') }} ({{ d.bundle }} date-only item{{ '' if d.bundle == 1 else 's' }} due by then)</p>
+{% else %}<p class="muted">Reminders are disabled.</p>{% endif %}
+{% if d.soon %}
+<ul class="list">{% for t in d.soon %}<li><span>{{ t.text }} <span class="muted num">· {{ t.due | due }}</span></span></li>{% endfor %}</ul>
+{% else %}<p class="muted">No timed todos within 24 h.</p>{% endif %}

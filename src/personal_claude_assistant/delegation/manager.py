@@ -269,6 +269,10 @@ class JobManager:
                 return PermissionResultDeny(message="Blocked by the user's rules.")
             if action == "confirm" and tool_name not in self._allow_rest.get(job.id, ()):
                 answer = await hooks.request_approval(tool_name, tool_input)
+                try:
+                    self.store.add_approval(job.id, tool_name, answer)
+                except Exception:
+                    log.exception("could not log approval")
                 if answer == "allow_rest":
                     self._allow_rest.setdefault(job.id, set()).add(tool_name)
                 elif answer != "allow":

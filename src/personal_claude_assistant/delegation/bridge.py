@@ -100,7 +100,7 @@ class ChatBridge:
             label = await asyncio.wait_for(fut, self.approval_timeout)
             return APPROVAL_OPTIONS.get(label, "deny")
         except TimeoutError:
-            return "deny"
+            return "timeout"
         except Exception:
             log.exception("approval request failed for job %s", job.id)
             return "deny"

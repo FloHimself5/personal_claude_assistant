@@ -28,16 +28,14 @@ def format_compact(todos: list[Todo]) -> str:
     return "\n".join(_line(t) for t in todos) if todos else "No todos."
 
 
-def format_overview(todos: list[Todo], now: datetime) -> str:
-    if not todos:
-        return "No open todos."
+GROUPS = ("Overdue", "Today", "Next 7 days", "Later", "No date — short-term", "No date — long-term")
+
+
+def group_todos(todos: list[Todo], now: datetime) -> dict[str, list[Todo]]:
     now = now.replace(tzinfo=None)
     today = now.date()
     horizon_end = today + timedelta(days=7)
-    groups: dict[str, list[Todo]] = {
-        k: []
-        for k in ("Overdue", "Today", "Next 7 days", "Later", "No date — short-term", "No date — long-term")
-    }
+    groups: dict[str, list[Todo]] = {k: [] for k in GROUPS}
     for t in todos:
         if not t.due:
             groups["No date — long-term" if t.horizon == "long" else "No date — short-term"].append(t)
@@ -52,6 +50,13 @@ def format_overview(todos: list[Todo], now: datetime) -> str:
             groups["Next 7 days"].append(t)
         else:
             groups["Later"].append(t)
+    return groups
+
+
+def format_overview(todos: list[Todo], now: datetime) -> str:
+    if not todos:
+        return "No open todos."
+    groups = group_todos(todos, now)
     return "\n\n".join(
         f"**{name}**\n" + "\n".join(_line(t) for t in items) for name, items in groups.items() if items
     )

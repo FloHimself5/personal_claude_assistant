@@ -66,6 +66,10 @@ class SessionStore:
         ).fetchone()
         return SessionInfo(*row) if row else None
 
+    def list_sessions(self) -> list[SessionInfo]:
+        keys = [r[0] for r in self._db.execute("SELECT session_key FROM sessions ORDER BY updated_at DESC")]
+        return [i for k in keys if (i := self.get(k))]
+
     def record_turn(
         self,
         key: str,

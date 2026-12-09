@@ -1,0 +1,271 @@
+"""View models for the dashboard panels, plus cheap change fingerprints for SSE."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from ..reminders.service import _morning
+from ..todos.format import group_todos
+from ..todos.store import Todo, parse_due
+from ..usage import claude_code
+from .charts import line_chart, stacked_bars
+from .context import DashboardContext
+
+PANELS = ("glance", "usage", "claudecode", "tasks", "todos", "health")
+SOURCE_LABELS = {"jarvis": "Jarvis", "agent": "Agents", "summary": "Summaries"}
+DAYS = 14
+
+
+def now_local() -> datetime:
+    return datetime.now().astimezone()
+
+
+def local_midnight(days_back: int = 0) -> datetime:
+    return (now_local() - timedelta(days=days_back)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _input_all(r: dict[str, Any]) -> int:
+    return int(r["input_tokens"] + r["cache_creation_tokens"] + r["cache_read_tokens"])
+
+
+def _cache_share(r: dict[str, Any]) -> float | None:
+    total = _input_all(r)
+    return 100.0 * r["cache_read_tokens"] / total if total else None
+
+
+def _day_list(n: int = DAYS) -> list[str]:
+    return [local_midnight(i).date().isoformat() for i in range(n - 1, -1, -1)]
+
+
+def _fmt_usd(v: float) -> str:
+    return f"${v:.2f}" if v >= 0.01 or v == 0 else f"${v:.3f}"
+
+
+def _fmt_tok(v: float) -> str:
+    v = float(v)
+    for unit, div in (("B", 1e9), ("M", 1e6), ("k", 1e3)):
+        if abs(v) >= div:
+            return f"{v / div:.1f}{unit}"
+    return f"{v:.0f}"
+
+
+def _todo_view(t: Todo) -> dict[str, Any]:
+    return {"id": t.id, "text": t.text, "due": t.due, "long": t.horizon == "long"}
+
+
+def glance(ctx: DashboardContext) -> dict[str, Any]:
+    now = now_local()
+    today = ctx.usage_store.daily(1)
+    own = [r for r in today if r["source"] in SOURCE_LABELS]
+    cost = sum(r["cost_usd"] for r in own)
+    total_in = sum(_input_all(r) for r in own)
+    cache_read = sum(r["cache_read_tokens"] for r in own)
+    budget = ctx.settings.delegation.daily_budget_usd
+    active = ctx.job_store.list(active_only=True, limit=100)
+    todos = ctx.todo_store.list("open")
+    naive = now.replace(tzinfo=None)
+    upcoming = [t for t in todos if t.due and parse_due(t.due) >= _due_floor(t, naive)]
+    upcoming.sort(key=lambda t: parse_due(t.due or ""))
+    overdue = len(group_todos(todos, now)["Overdue"])
+    sessions = []
+    for s in ctx.session_store.list_sessions():
+        sessions.append(
+            {
+                "key": s.session_key,
+                "model": ctx.session_store.get_model(s.session_key) or ctx.settings.agent.model or "default",
+                "turns": s.turns,
+                "tokens": s.input_tokens + s.output_tokens,
+                "started": s.created_at,
+                "updated": s.updated_at,
+            }
+        )
+    return {
+        "cost": cost,
+        "budget": budget,
+        "pct": min(100.0, 100.0 * cost / budget) if budget else 0.0,
+        "level": "bad" if budget and cost >= budget else "warn" if budget and cost >= 0.8 * budget else "ok",
+        "cache_share": 100.0 * cache_read / total_in if total_in else None,
+        "running": sum(1 for j in active if j.status in ("queued", "running")),
+        "waiting": sum(1 for j in active if j.status == "waiting"),
+        "next_deadline": _todo_view(upcoming[0]) if upcoming else None,
+        "overdue": overdue,
+        "discord": ctx.discord_connected(),
+        "sessions": sessions,
+        "can_reset": ctx.agent is not None,
+    }
+
+
+def _due_floor(t: Todo, now: datetime) -> datetime:
+    """Date-only todos stay upcoming until the end of their day."""
+    return now.replace(hour=0, minute=0, second=0, microsecond=0) if " " not in (t.due or "") else now
+
+
+def usage(ctx: DashboardContext, metric: str = "cost") -> dict[str, Any]:
+    metric = "tokens" if metric == "tokens" else "cost"
+    days = _day_list()
+    rows = ctx.usage_store.daily(DAYS)
+    series = list(SOURCE_LABELS.values())
+    values: dict[tuple[str, str], float] = {}
+    share_in: dict[str, list[int]] = {}
+    for r in rows:
+        label = SOURCE_LABELS.get(r["source"], r["source"])
+        if label not in series:
+            series.append(label)
+        v = (
+            r["cost_usd"]
+            if metric == "cost"
+            else r["input_tokens"] + r["cache_creation_tokens"] + r["cache_read_tokens"] + r["output_tokens"]
+        )
+        values[(r["date"], label)] = values.get((r["date"], label), 0.0) + v
+        acc = share_in.setdefault(r["date"], [0, 0])
+        acc[0] += r["cache_read_tokens"]
+        acc[1] += _input_all(r)
+    fmt = _fmt_usd if metric == "cost" else _fmt_tok
+    shares = {d: 100.0 * a / b for d, (a, b) in share_in.items() if b}
+    chart = stacked_bars(
+        days, series, values, fmt, f"{'Cost' if metric == 'cost' else 'Tokens'} per day by source"
+    )
+    models = ctx.usage_store.by_model(now_local() - timedelta(days=30))
+    return {
+        "metric": metric,
+        "chart": chart,
+        "series": series,
+        "share_chart": line_chart(days, shares, "Cache-read share per day"),
+        "shares": [(d, shares[d]) for d in days if d in shares][-7:],
+        "models": models,
+    }
+
+
+async def claudecode(ctx: DashboardContext) -> dict[str, Any]:
+    if ctx.claude_scanner is None:
+        return {"available": False}
+    now = now_local()
+    since = local_midnight(DAYS - 1)
+    entries = await ctx.claude_scanner.get(since)
+    days = _day_list()
+    daily = claude_code.daily(entries, now.tzinfo)  # type: ignore[arg-type]
+    labels: list[str] = []
+    values: dict[tuple[str, str], float] = {}
+    for day, per in daily.items():
+        for label, tot in per.items():
+            if label not in labels:
+                labels.append(label)
+            values[(day.isoformat(), label)] = float(sum(tot.values()))  # type: ignore[attr-defined]
+    labels.sort(key=lambda s: (s.startswith("Claude Code"), s))
+    blocks = claude_code.five_hour_blocks(entries, now)
+    block = blocks[-1] if blocks else None
+    cur = None
+    if block:
+        cur = {
+            "start": block.start.astimezone(now.tzinfo),
+            "end": block.end.astimezone(now.tzinfo),
+            "tokens": sum(block.totals.values()),
+            "output": block.totals["output"],
+            "active": block.is_active,
+        }
+    return {
+        "available": True,
+        "chart": stacked_bars(days, labels, values, _fmt_tok, "Claude tokens per day by origin"),
+        "labels": labels,
+        "block": cur,
+        "models": claude_code.by_model(entries),
+    }
+
+
+def tasks(ctx: DashboardContext) -> dict[str, Any]:
+    active = ctx.job_store.list(active_only=True, limit=100)
+    ids = {j.id for j in active}
+    recent = [j for j in ctx.job_store.list(limit=40) if j.id not in ids][:15]
+    return {
+        "jobs": [*active, *recent],
+        "active_ids": ids,
+        "can_cancel": ctx.job_manager is not None,
+        "approvals": ctx.job_store.list_approvals(10),
+    }
+
+
+def todos(ctx: DashboardContext) -> dict[str, Any]:
+    now = now_local()
+    open_todos = ctx.todo_store.list("open")
+    groups = {k: [_todo_view(t) for t in v] for k, v in group_todos(open_todos, now).items() if v}
+    naive = now.replace(tzinfo=None)
+    morning_t: time = _morning(ctx.settings.reminders)
+    morning = datetime.combine(naive.date(), morning_t)
+    if naive >= morning:
+        morning += timedelta(days=1)
+    bundle = sum(
+        1 for t in open_todos if t.due and " " not in t.due and parse_due(t.due).date() <= morning.date()
+    )
+    soon = [
+        _todo_view(t)
+        for t in open_todos
+        if t.due and " " in t.due and naive <= parse_due(t.due) <= naive + timedelta(hours=24)
+    ]
+    soon.sort(key=lambda v: v["due"])
+    return {
+        "groups": groups,
+        "morning": morning,
+        "morning_enabled": ctx.settings.reminders.enabled,
+        "bundle": bundle,
+        "soon": soon,
+        "total": len(open_todos),
+    }
+
+
+def health(ctx: DashboardContext) -> dict[str, Any]:
+    up = now_local() - ctx.started_at
+    secs = int(up.total_seconds())
+    d, rem = divmod(secs, 86400)
+    h, rem = divmod(rem, 3600)
+    uptime = (f"{d}d " if d else "") + f"{h}h {rem // 60}m"
+    return {
+        "uptime": uptime,
+        "started": ctx.started_at,
+        "discord": ctx.discord_connected(),
+        "warnings": ctx.health.recent(5, logging.WARNING),
+        "lines": ctx.health.recent(30, logging.INFO),
+    }
+
+
+# ---- fingerprints (cheap; for the SSE loop) ---------------------------------------------------
+
+
+def _h(*parts: object) -> str:
+    return hashlib.sha1(repr(parts).encode()).hexdigest()[:12]
+
+
+def _usage_rev(ctx: DashboardContext) -> tuple:
+    recent = ctx.usage_store.recent(1)
+    return (recent[0]["id"] if recent else 0, local_midnight().date().isoformat())
+
+
+def fingerprint(ctx: DashboardContext, panel: str) -> str:
+    if panel == "glance":
+        sessions = [(s.session_key, s.updated_at) for s in ctx.session_store.list_sessions()]
+        t = ctx.todo_store.list("open")
+        return _h(
+            _usage_rev(ctx),
+            ctx.job_store.revision(),
+            [(x.id, x.due) for x in t],
+            sessions,
+            ctx.discord_connected(),
+        )
+    if panel == "usage":
+        return _h(_usage_rev(ctx))
+    if panel == "tasks":
+        return _h(ctx.job_store.revision())
+    if panel == "todos":
+        return _h([(x.id, x.text, x.due, x.horizon) for x in ctx.todo_store.list("open")], now_local().hour)
+    if panel == "health":
+        return _h(ctx.health.seq, ctx.discord_connected())
+    raise KeyError(panel)
+
+
+async def fingerprint_claudecode(ctx: DashboardContext) -> str:
+    if ctx.claude_scanner is None:
+        return ""
+    entries = await ctx.claude_scanner.get(local_midnight(DAYS - 1))
+    return _h(len(entries), entries[-1].ts if entries else None, sum(e.total for e in entries))
