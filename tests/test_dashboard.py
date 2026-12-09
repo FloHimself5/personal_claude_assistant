@@ -118,7 +118,7 @@ def test_login_sets_cookie(client):
     r = client.get("/login", params={"token": TOKEN}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
     cookie = r.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie and "max-age=2592000" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=2592000" in cookie
     assert "secure" not in cookie
     assert client.get("/").status_code == 200
 

@@ -148,7 +148,7 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         resp = RedirectResponse("/", status_code=303)
         https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
         resp.set_cookie(
-            COOKIE, ctx.token, max_age=MONTH, httponly=True, samesite="strict", secure=https, path="/"
+            COOKIE, ctx.token, max_age=MONTH, httponly=True, samesite="lax", secure=https, path="/"
         )
         return resp
 
