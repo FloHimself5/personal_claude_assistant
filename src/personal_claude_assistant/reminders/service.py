@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 
 from ..config import RemindersConfig
 from ..todos.store import Todo, TodoStore, parse_due
@@ -125,7 +126,9 @@ class ReminderService:
         reminder_store: ReminderStore,
         send: Callable[[str], Awaitable[None]],
         cfg: RemindersConfig,
+        notifier: Any | None = None,
     ) -> None:
+        self.notifier = notifier
         self.todos = todo_store
         self.store = reminder_store
         self.send = send
@@ -139,6 +142,8 @@ class ReminderService:
             return
         for r in items:
             self.store.add(r.key, now)
+        if self.notifier is not None:
+            await self.notifier.notify("reminder", "Reminder", text)
 
     async def tick(self, now: datetime) -> None:
         sent = self.store.sent_keys()

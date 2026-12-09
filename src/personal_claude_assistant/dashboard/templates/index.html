@@ -2,25 +2,46 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/static/icons/icon-192.png">
 <title>Assistant dashboard</title>
 <link rel="stylesheet" href="/static/dashboard.css">
 <script src="/static/htmx.min.js"></script>
 <script src="/static/sse.js"></script>
+<script src="/static/pwa.js" defer></script>
 </head>
 <body>
-<header class="top"><h1>Assistant</h1><span class="muted">live</span></header>
+<header class="top">
+  <h1>Assistant</h1><span class="muted" id="live-state">live</span>
+  <button class="btn" id="install-btn" hidden>Install app</button>
+</header>
+<div id="offline-banner" class="banner" role="status" hidden>Offline — showing last data</div>
 <main hx-ext="sse" sse-connect="/events" class="grid">
 {% set titles = {"plan": "Claude plan usage", "glance": "At a glance", "usage": "Usage", "claudecode": "Claude on this machine", "tasks": "Tasks", "todos": "Todos", "health": "Health"} %}
 {% for p in panel_names %}
-<section class="card {{ 'wide' if p in ('plan', 'usage', 'claudecode', 'tasks') else '' }}" aria-labelledby="h-{{ p }}">
+<section {% if p == 'tasks' %}id="tasks" {% endif %}class="card {{ 'wide' if p in ('plan', 'usage', 'claudecode', 'tasks') else '' }}" aria-labelledby="h-{{ p }}">
   <h2 id="h-{{ p }}">{{ titles[p] }}</h2>
   <div id="p-{{ p }}" hx-get="/panel/{{ p }}" hx-trigger="load, sse:{{ p }}" hx-swap="innerHTML" aria-live="polite">
     <p class="muted">Loading…</p>
   </div>
 </section>
 {% endfor %}
+<section class="card" aria-labelledby="h-settings" id="settings">
+  <h2 id="h-settings">Settings</h2>
+  <div class="setting">
+    <div><strong>Notifications on this device</strong>
+      <div class="muted" id="push-status">Checking…</div></div>
+    <div class="toolbar">
+      <button class="btn" id="push-toggle" disabled>Enable</button>
+      <button class="btn" id="push-test" disabled>Send test</button>
+    </div>
+  </div>
+</section>
 </main>
 </body>
 </html>

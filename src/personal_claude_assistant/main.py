@@ -50,6 +50,19 @@ async def amain(config_path: str) -> int:
     todo_store = TodoStore(settings.data_dir / "state.db")
     usage_store = UsageStore(settings.data_dir / "state.db")
     rate_limits = RateLimitStore(settings.data_dir / "state.db")
+    notifier = None
+    if settings.dashboard.enabled:
+        from .notify import Notifier, PushStore
+        from .notify.vapid import load_or_create
+
+        vapid, vapid_public = load_or_create(settings.data_dir / "vapid.json")
+        notifier = Notifier(
+            PushStore(settings.data_dir / "state.db"),
+            vapid,
+            vapid_public,
+            settings.notifications.vapid_subject,
+            settings.notifications.push_kinds,
+        )
     bridge = manager = None
     registry: dict = {}
     fragments: list[str] = []
@@ -63,7 +76,7 @@ async def amain(config_path: str) -> int:
         from .tools.tasks import agents_prompt, create_task_tools
 
         registry = load_registry(d.registry)
-        bridge = ChatBridge(ctx.channels)
+        bridge = ChatBridge(ctx.channels, notifier=notifier)
         manager = JobManager(
             registry,
             JobStore(settings.data_dir / "state.db"),
@@ -108,7 +121,7 @@ async def amain(config_path: str) -> int:
             await reminder_channel.send(OutgoingMessage(chat_id=str(reminder_chat), text=text))
 
         reminders = ReminderService(
-            todo_store, ReminderStore(settings.data_dir / "state.db"), send_reminder, rc
+            todo_store, ReminderStore(settings.data_dir / "state.db"), send_reminder, rc, notifier
         )
         background.append(asyncio.create_task(reminders.run(stop), name="reminders"))
         log.info(
@@ -133,6 +146,7 @@ async def amain(config_path: str) -> int:
             todo_store,
             settings.dashboard.plan_usage_file,
             d.daily_budget_usd,
+            notifier=notifier,
         )
         background.append(asyncio.create_task(board.run(stop), name="board"))
         log.info("discord board on (#%s)", settings.discord_board.channel_name)
@@ -141,7 +155,17 @@ async def amain(config_path: str) -> int:
     dash_server = None
     if settings.dashboard.enabled:
         dash_server = await _start_dashboard(
-            settings, ctx, usage_store, manager, registry, todo_store, store, agent, background, rate_limits
+            settings,
+            ctx,
+            usage_store,
+            manager,
+            registry,
+            todo_store,
+            store,
+            agent,
+            background,
+            rate_limits,
+            notifier,
         )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -177,7 +201,17 @@ async def amain(config_path: str) -> int:
 
 
 async def _start_dashboard(
-    settings, ctx, usage_store, manager, registry, todo_store, store, agent, background, rate_limits=None
+    settings,
+    ctx,
+    usage_store,
+    manager,
+    registry,
+    todo_store,
+    store,
+    agent,
+    background,
+    rate_limits=None,
+    notifier=None,
 ):
     import uvicorn
 
@@ -211,6 +245,7 @@ async def _start_dashboard(
         rate_limits=rate_limits,
         claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
         discord_connected=discord_connected,
+        notifier=notifier,
     )
     server = uvicorn.Server(
         uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")

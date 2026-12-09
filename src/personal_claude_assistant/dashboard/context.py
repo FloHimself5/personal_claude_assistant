@@ -34,6 +34,8 @@ class DashboardContext:
     agent: Any | None = None  # needs summarize_and_reset(session_key)
     rate_limits: RateLimitStore | None = None
     claude_scanner: CachedScanner | None = None
+    notifier: Any | None = None
+    """notify.Notifier (Web Push); None disables the /api/push routes."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
     stopping: bool = False

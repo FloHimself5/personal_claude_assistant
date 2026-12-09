@@ -54,6 +54,11 @@ dashboard:
   port: 8787
   plan_usage_file: ~/.claude/plan-usage.json  # plan usage from scripts/statusline.py (see its docstring)
 
+# Web Push to phones that enabled notifications in the dashboard (in addition to Discord messages).
+notifications:
+  vapid_subject: "mailto:admin@localhost"   # contact sent to push services; use your own address if you like
+  push_kinds: [reminder, plan_alert, task_finished, task_question, approval]
+
 # Discord status board (no model calls): one auto-edited message + a daily chart in a text channel you create
 # (same server as the main channel), plus plan-usage alerts in the main channel. Needs Discord.
 discord_board:

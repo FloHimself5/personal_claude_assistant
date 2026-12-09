@@ -127,6 +127,14 @@ class DiscordBoardConfig(BaseModel):
         return v.strip()
 
 
+class NotificationsConfig(BaseModel):
+    vapid_subject: str = "mailto:admin@localhost"
+    """Contact URI sent to push services with each message (mailto: or https:)."""
+    push_kinds: list[str] = Field(
+        default_factory=lambda: ["reminder", "plan_alert", "task_finished", "task_question", "approval"]
+    )
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -136,6 +144,7 @@ class Settings(BaseModel):
     reminders: RemindersConfig = Field(default_factory=RemindersConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
+    notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

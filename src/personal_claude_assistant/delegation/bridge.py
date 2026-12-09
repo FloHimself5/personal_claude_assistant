@@ -42,7 +42,9 @@ class ChatBridge:
         channels: dict[str, Channel],
         ask_timeout: float = 1800,
         approval_timeout: float = 600,
+        notifier: Any | None = None,
     ) -> None:
+        self.notifier = notifier
         self.channels = channels
         self.manager: JobManager | None = None
         self.ask_timeout = ask_timeout
@@ -75,6 +77,7 @@ class ChatBridge:
         self._asks[job.id] = fut
         try:
             await self.post(job, f"❓ {question}", "question")
+            await self._push("task_question", f"{job.agent} asks", question, "/#tasks")
             return await asyncio.wait_for(fut, self.ask_timeout)
         except TimeoutError:
             return NO_ANSWER
@@ -90,6 +93,9 @@ class ChatBridge:
 
         try:
             detail = short(json.dumps(tool_input, ensure_ascii=False, default=str), 200)
+            await self._push(
+                "approval", f"{job.agent}: approval needed", f"Allow {tool_name}? {detail}", "/#tasks"
+            )
             await self.channels[job.origin_channel].ask_buttons(
                 job.origin_chat_id,
                 f"{self.prefix(job)}Allow {tool_name}? {detail}",
@@ -113,6 +119,11 @@ class ChatBridge:
         else:
             text = f"failed: {short(job.error or 'unknown error', 150)}"
         await self.post(job, text)
+        await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
+
+    async def _push(self, kind: str, title: str, body: str, url: str) -> None:
+        if self.notifier is not None:
+            await self.notifier.notify(kind, title, body, url)
 
     # ---- routing --------------------------------------------------------------
 

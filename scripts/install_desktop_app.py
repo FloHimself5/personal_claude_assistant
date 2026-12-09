@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from personal_claude_assistant.icon import draw_icon
+
 APP_NAME = "Jarvis"
 BUNDLE_ID = "local.personal-claude-assistant.jarvis"
 ICON_SIZES = [16, 32, 128, 256, 512]  # each also as @2x
@@ -39,40 +41,6 @@ def launcher_text(repo: Path, python: Path, uv_dir: str | None) -> str:
         f'cd "{repo}" || exit 1\n'
         f'exec "{python}" -m personal_claude_assistant.desktop\n'
     )
-
-
-def draw_icon(size: int = 1024):
-    from PIL import Image, ImageDraw, ImageFont
-
-    top, bottom = (88, 101, 242), (24, 28, 60)
-    grad = Image.new("RGB", (size, size))
-    px = grad.load()
-    for y in range(size):
-        t = y / (size - 1)
-        c = tuple(round(a + (b - a) * t) for a, b in zip(top, bottom, strict=True))
-        for x in range(size):
-            px[x, y] = c
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (size * 0.05, size * 0.05, size * 0.95, size * 0.95), radius=size * 0.22, fill=255
-    )
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    img.paste(grad, (0, 0), mask)
-    d = ImageDraw.Draw(img)
-    font = None
-    for cand in ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/SFNS.ttf"):
-        try:
-            font = ImageFont.truetype(cand, int(size * 0.62))
-            break
-        except OSError:
-            continue
-    font = font or ImageFont.load_default(int(size * 0.62))
-    try:
-        font.set_variation_by_name("Bold")
-    except Exception:  # noqa: BLE001 - not a variable font
-        pass
-    d.text((size / 2, size * 0.52), "J", font=font, fill=(255, 255, 255, 255), anchor="mm")
-    return img
 
 
 def build_icns(dest: Path) -> None:

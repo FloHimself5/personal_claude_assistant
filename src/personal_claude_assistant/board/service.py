@@ -56,7 +56,9 @@ class BoardService:
         daily_budget: float | None,
         started_at: datetime | None = None,
         now_fn: Callable[[], datetime] | None = None,
+        notifier: Any | None = None,
     ) -> None:
+        self.notifier = notifier
         self.channel, self.main_chat_id, self.cfg, self.kv = channel, main_chat_id, cfg, kv
         self.usage, self.rate_limits, self.jobs, self.todos = usage, rate_limits, jobs, todos
         self.plan_file, self.daily_budget = plan_file, daily_budget
@@ -187,3 +189,5 @@ class BoardService:
                 log.exception("could not send plan alert")
                 continue
             self.kv.set(f"alert:{key}", now.isoformat(timespec="seconds"))
+            if self.notifier is not None:
+                await self.notifier.notify("plan_alert", "Plan usage", text)

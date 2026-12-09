@@ -16,6 +16,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
+    "pywebpush>=2.5.0",
     "pyyaml>=6.0.4",
     "trafilatura>=2.4.0",
     "uvicorn>=0.56.0",

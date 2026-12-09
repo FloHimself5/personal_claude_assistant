@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import secrets
@@ -26,6 +28,38 @@ MONTH = 30 * 86400
 PING_EVERY = 15.0
 CHECK_EVERY = 5
 CLAUDE_EVERY = 60
+THEME_DARK, THEME_LIGHT = "#0f1218", "#f6f7f9"
+SHELL = (
+    "/static/dashboard.css",
+    "/static/htmx.min.js",
+    "/static/sse.js",
+    "/static/pwa.js",
+    "/static/icons/icon-192.png",
+    "/static/icons/icon-512.png",
+    "/static/icons/apple-touch-icon.png",
+    "/offline",
+)
+MANIFEST = {
+    "name": "Jarvis",
+    "short_name": "Jarvis",
+    "description": "Personal assistant dashboard",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": THEME_DARK,
+    "theme_color": THEME_DARK,
+    "icons": [
+        {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {
+            "src": "/static/icons/icon-512-maskable.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable",
+        },
+    ],
+}
+NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 
 def resolve_token(data_dir: Path) -> str:
@@ -137,6 +171,37 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return render(request, "health.html", h=panels.health(ctx))
         raise HTTPException(404)
 
+    # ---- PWA shell (public: the browser fetches these without our cookie) ---------------------
+
+    def sw_source() -> str:
+        src = (HERE / "static" / "sw.js").read_text()
+        h = hashlib.sha1(src.encode())
+        for path in SHELL:
+            f = HERE / path.lstrip("/")
+            if f.is_file():
+                h.update(f.read_bytes())
+        return src.replace("__VERSION__", h.hexdigest()[:10]).replace("__SHELL__", json.dumps(list(SHELL)))
+
+    @app.get("/manifest.webmanifest")
+    async def manifest() -> Response:
+        return Response(
+            json.dumps(MANIFEST),
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/sw.js")
+    async def service_worker() -> Response:
+        return Response(
+            sw_source(),
+            media_type="text/javascript",
+            headers={**NO_STORE, "Service-Worker-Allowed": "/"},
+        )
+
+    @app.get("/offline", response_class=HTMLResponse)
+    async def offline(request: Request) -> HTMLResponse:
+        return render(request, "offline.html")
+
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
@@ -185,6 +250,47 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             raise HTTPException(404)
         await ctx.agent.summarize_and_reset(key)
         return await panel_response(request, "glance")
+
+    # ---- Web Push -------------------------------------------------------------------------
+
+    def need_notifier():
+        if ctx.notifier is None:
+            raise HTTPException(503, "push notifications are not enabled")
+        return ctx.notifier
+
+    @app.get("/api/push/key", dependencies=[Depends(require_auth)])
+    async def push_key() -> dict[str, str]:
+        return {"key": need_notifier().public_key}
+
+    @app.post("/api/push/subscribe", dependencies=[Depends(require_auth)])
+    async def push_subscribe(request: Request) -> dict[str, bool]:
+        notifier = need_notifier()
+        try:
+            body = await request.json()
+            sub = body["subscription"]
+            endpoint = str(sub["endpoint"])
+            keys = {"p256dh": str(sub["keys"]["p256dh"]), "auth": str(sub["keys"]["auth"])}
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, "expected {subscription: {endpoint, keys: {p256dh, auth}}}") from None
+        if not endpoint.startswith("https://"):
+            raise HTTPException(422, "endpoint must be https")
+        label = str(body.get("label") or request.headers.get("user-agent", ""))[:80]
+        notifier.store.add(endpoint, keys, label)
+        return {"ok": True}
+
+    @app.post("/api/push/unsubscribe", dependencies=[Depends(require_auth)])
+    async def push_unsubscribe(request: Request) -> dict[str, bool]:
+        notifier = need_notifier()
+        try:
+            endpoint = str((await request.json())["endpoint"])
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(422, "expected {endpoint}") from None
+        return {"ok": notifier.store.remove(endpoint)}
+
+    @app.post("/api/push/test", dependencies=[Depends(require_auth)])
+    async def push_test() -> dict[str, int]:
+        sent = await need_notifier().notify("test", "Jarvis", "Test notification: push works.", "/")
+        return {"sent": sent}
 
     # ---- live updates ---------------------------------------------------------------------
 
