@@ -27,6 +27,15 @@ agent:
   max_budget_usd_per_message: 1.0
   timeout_seconds: 600
 
+# Delegate tasks to project agents (see agents.example.yaml); results and questions go to a Discord thread per task.
+delegation:
+  enabled: false
+  registry: agents.yaml       # relative to this file
+  max_concurrent: 2
+  default_max_turns: 40       # per task
+  default_max_budget_usd: 1.0 # per task
+  daily_budget_usd: 5.0       # all tasks together
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

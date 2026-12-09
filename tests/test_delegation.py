@@ -86,7 +86,8 @@ def test_store_crud(tmp_path):
 def test_store_cost_since(tmp_path):
     st = JobStore(tmp_path / "state.db")
     j = st.create("a", "t", "d", "1")
-    st.update(j.id, cost_usd=1.25)
+    st.add_run(j.id, 1.0)
+    st.add_run(j.id, 0.25)
     now = datetime.now(UTC)
     assert st.cost_since(now - timedelta(hours=1)) == 1.25
     assert st.cost_since(now + timedelta(hours=1)) == 0

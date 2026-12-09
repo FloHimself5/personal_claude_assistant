@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from claude_agent_sdk import (
     AssistantMessage,
@@ -56,11 +57,16 @@ class MasterAgent:
     """Runs the master agent. Sessions are persisted in a SessionStore (SQLite)."""
 
     def __init__(
-        self, cfg: AgentConfig, store: SessionStore, prompt_fragments: list[str] | None = None
+        self,
+        cfg: AgentConfig,
+        store: SessionStore,
+        prompt_fragments: list[str] | None = None,
+        turn_servers: Callable[[str], tuple[dict[str, Any], list[str]]] | None = None,
     ) -> None:
         self.cfg = cfg
         self.store = store
         self.prompt_fragments = prompt_fragments or []
+        self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
         cfg.workspace.mkdir(parents=True, exist_ok=True)
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace)
         self._servers: dict = {"memory": self._memory_server}
@@ -89,9 +95,15 @@ class MasterAgent:
         model: str | None,
         *,
         summary: bool = False,
+        session_key: str | None = None,
     ) -> ClaudeAgentOptions:
         builtin = [] if summary else list(self.cfg.builtin_tools)
-        allowed = [] if summary else builtin + self._server_tools
+        servers = self._servers
+        tools = self._server_tools
+        if self.turn_servers and session_key and not summary:
+            extra, extra_tools = self.turn_servers(session_key)
+            servers, tools = {**servers, **extra}, tools + extra_tools
+        allowed = [] if summary else builtin + tools
         guard = {}
         if not summary and any(t in FILE_TOOLS for t in builtin):
             guard = {
@@ -107,7 +119,7 @@ class MasterAgent:
             cwd=str(self.cfg.workspace),
             tools=builtin,
             allowed_tools=allowed,
-            mcp_servers={} if summary else self._servers,
+            mcp_servers={} if summary else servers,
             strict_mcp_config=True,
             skills=[],
             permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
@@ -141,7 +153,7 @@ class MasterAgent:
         texts: list[str] = []
         result: ResultMessage | None = None
 
-        options = self._options(resume, system_prompt, self._model(session_key))
+        options = self._options(resume, system_prompt, self._model(session_key), session_key=session_key)
         async with ClaudeSDKClient(options=options) as client:
             await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
             async for msg in client.receive_response():

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import discord
@@ -58,9 +59,64 @@ class DiscordChannel:
     async def create_thread(self, chat_id: str, title: str) -> str:
         channel = await self._get_channel(chat_id)
         if not isinstance(channel, discord.TextChannel):
-            raise ValueError("Threads can only be created in server text channels, not DMs.")
+            return chat_id  # DMs and threads can't hold threads: keep talking in the same chat
         thread = await channel.create_thread(name=title[:100], type=discord.ChannelType.public_thread)
         return str(thread.id)
+
+    async def ask_buttons(
+        self,
+        chat_id: str,
+        text: str,
+        options: list[str],
+        on_choice: Callable[[str], Awaitable[None]],
+        timeout: float = 600,
+    ) -> None:
+        channel = await self._get_channel(chat_id)
+        allowed = {int(u) for u in self.cfg.allowed_users}
+        view = discord.ui.View(timeout=timeout)
+        state: dict[str, discord.Message | None] = {"msg": None}
+        done = False
+
+        def disable() -> None:
+            for item in view.children:
+                item.disabled = True  # type: ignore[union-attr]
+
+        def make_cb(label: str):
+            async def cb(interaction: discord.Interaction) -> None:
+                nonlocal done
+                if interaction.user.id not in allowed:
+                    await interaction.response.send_message("Not for you.", ephemeral=True)
+                    return
+                if done:
+                    await interaction.response.defer()
+                    return
+                done = True
+                disable()
+                view.stop()
+                await interaction.response.edit_message(content=f"{text}\n→ {label}", view=view)
+                try:
+                    await on_choice(label)
+                except Exception:
+                    log.exception("button callback failed")
+
+            return cb
+
+        for label in options:
+            button: discord.ui.Button = discord.ui.Button(label=label[:80])
+            button.callback = make_cb(label)  # type: ignore[method-assign]
+            view.add_item(button)
+
+        async def on_timeout() -> None:
+            if done:
+                return
+            disable()
+            msg = state["msg"]
+            if msg is not None:
+                with contextlib.suppress(discord.HTTPException):
+                    await msg.edit(view=view)
+
+        view.on_timeout = on_timeout  # type: ignore[method-assign]
+        state["msg"] = await channel.send(text[:MAX_LEN], view=view)
 
     # --- discord.py events ------------------------------------------------------------------
 

@@ -55,6 +55,18 @@ class JobStore:
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )"""
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS job_runs "
+            "(job_id TEXT NOT NULL, cost_usd REAL NOT NULL, created_at TEXT NOT NULL)"
+        )
+        self._db.commit()
+
+    def add_run(self, job_id: str, cost_usd: float) -> None:
+        """Ledger row for one run (a job can have several: start + follow-ups)."""
+        self._db.execute(
+            "INSERT INTO job_runs (job_id, cost_usd, created_at) VALUES (?, ?, ?)",
+            (job_id, cost_usd, _ts()),
+        )
         self._db.commit()
 
     def create(
@@ -105,6 +117,6 @@ class JobStore:
 
     def cost_since(self, since: datetime) -> float:
         row = self._db.execute(
-            "SELECT COALESCE(SUM(cost_usd), 0) FROM jobs WHERE updated_at >= ?", (_ts(since),)
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM job_runs WHERE created_at >= ?", (_ts(since),)
         ).fetchone()
         return float(row[0])

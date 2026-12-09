@@ -37,8 +37,42 @@ async def amain(config_path: str) -> int:
         return 1
 
     store = SessionStore(settings.data_dir / "state.db")
-    agent = MasterAgent(settings.agent, store)
-    router = Router(agent, ctx.channels, allowed)
+    bridge = manager = None
+    fragments: list[str] = []
+    turn_servers = None
+    d = settings.delegation
+    if d.enabled:
+        from .delegation.bridge import ChatBridge
+        from .delegation.manager import DelegationLimits, JobManager
+        from .delegation.registry import load_registry
+        from .delegation.store import JobStore
+        from .tools.tasks import agents_prompt, create_task_tools
+
+        registry = load_registry(d.registry)
+        bridge = ChatBridge(ctx.channels)
+        manager = JobManager(
+            registry,
+            JobStore(settings.data_dir / "state.db"),
+            DelegationLimits(
+                d.max_concurrent, d.default_max_turns, d.default_max_budget_usd, d.daily_budget_usd
+            ),
+            bridge,
+        )
+        bridge.manager = manager
+        # Re-attach recent job threads so follow-ups in them still reach their job after a restart.
+        for job in manager.store.list(limit=50):
+            if job.thread_chat_id:
+                bridge.register(job)
+        if registry:
+            fragments.append(agents_prompt(registry))
+
+            def turn_servers(key: str):
+                channel, _, chat_id = key.partition(":")
+                server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
+                return {"tasks": server}, names
+
+    agent = MasterAgent(settings.agent, store, fragments, turn_servers)
+    router = Router(agent, ctx.channels, allowed, bridge)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
@@ -57,6 +91,12 @@ async def amain(config_path: str) -> int:
             exit_code = 1
 
     log.info("shutting down")
+    if manager is not None:
+        for job in manager.store.list(active_only=True):
+            try:
+                await manager.cancel(job.id)
+            except Exception:
+                log.exception("could not cancel job %s", job.id)
     await asyncio.gather(*(_stop(ch) for ch in ctx.channels.values()))
     for t in tasks:
         t.cancel()

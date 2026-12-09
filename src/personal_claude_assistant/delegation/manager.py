@@ -194,6 +194,8 @@ class JobManager:
             job = self.store.get(job_id)
             assert job is not None
             failed = out.is_error
+            if out.cost_usd:
+                self.store.add_run(job_id, out.cost_usd)
             job = self.store.update(
                 job_id,
                 status="failed" if failed else "done",

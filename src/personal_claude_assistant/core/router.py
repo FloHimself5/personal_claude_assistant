@@ -6,15 +6,20 @@ import asyncio
 import logging
 from collections import defaultdict
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from .agent import AgentRunner
 from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessage
+
+if TYPE_CHECKING:
+    from ..delegation.bridge import ChatBridge
 
 log = logging.getLogger(__name__)
 
 HELP = (
     "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
-    "`/status` model, session, tokens, cost\n`/help` this list"
+    "`/status` model, session, tokens, cost\n`/tasks` list delegated tasks\n"
+    "`/cancel <id>` cancel a task\n`/help` this list"
 )
 
 
@@ -24,7 +29,9 @@ class Router:
         agent: AgentRunner,
         channels: dict[str, Channel],
         allowed_users: dict[str, set[str]],
+        bridge: ChatBridge | None = None,
     ) -> None:
+        self.bridge = bridge
         self.agent = agent
         self.channels = channels
         self.allowed_users = allowed_users
@@ -38,6 +45,9 @@ class Router:
             "status": self._cmd_status,
             "help": self._cmd_help,
         }
+        if bridge is not None:
+            self.commands["tasks"] = self._cmd_tasks
+            self.commands["cancel"] = self._cmd_cancel
 
     def is_allowed(self, msg: IncomingMessage) -> bool:
         return msg.user_id in self.allowed_users.get(msg.channel, set())
@@ -48,8 +58,10 @@ class Router:
             return
 
         text = msg.text.strip()
+        name, _, arg = text[1:].partition(" ") if text.startswith("/") else ("", "", "")
+        if self.bridge and name.lower() not in ("tasks", "cancel") and await self.bridge.try_route(msg):
+            return
         if text.startswith("/"):
-            name, _, arg = text[1:].partition(" ")
             handler = self.commands.get(name.lower())
             if handler:
                 await self._reply(msg, await handler(msg, arg.strip()))
@@ -110,3 +122,18 @@ class Router:
 
     async def _cmd_help(self, msg: IncomingMessage, arg: str) -> str:
         return HELP
+
+    async def _cmd_tasks(self, msg: IncomingMessage, arg: str) -> str:
+        from ..delegation.bridge import format_jobs
+
+        assert self.bridge and self.bridge.manager
+        store = self.bridge.manager.store
+        active = store.list(active_only=True)
+        ids = {j.id for j in active}
+        return format_jobs(active + [j for j in store.list(limit=5) if j.id not in ids])
+
+    async def _cmd_cancel(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.bridge and self.bridge.manager
+        if not arg:
+            return "Usage: /cancel <id>"
+        return "Cancelled." if await self.bridge.manager.cancel(arg) else "No such active task."

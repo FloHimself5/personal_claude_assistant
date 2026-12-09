@@ -67,7 +67,19 @@ class Channel(Protocol):
         ...
 
     async def create_thread(self, chat_id: str, title: str) -> str:
-        """Create a thread under `chat_id`; returns the new thread's chat_id."""
+        """Create a thread under `chat_id`; returns the new thread's chat_id (same chat_id if no threads)."""
+        ...
+
+    async def ask_buttons(
+        self,
+        chat_id: str,
+        text: str,
+        options: list[str],
+        on_choice: Callable[[str], Awaitable[None]],
+        timeout: float = 600,
+    ) -> None:
+        """Post `text` with one button per option and return at once. When an allowed user clicks,
+        call `on_choice(label)` once and disable the buttons; on timeout just disable them."""
         ...
 
 
