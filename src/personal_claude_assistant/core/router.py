@@ -9,7 +9,14 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .agent import AgentRunner
-from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessage
+from .interfaces import (
+    ActionCallback,
+    Channel,
+    CommandHandler,
+    IncomingMessage,
+    OutgoingMessage,
+    send_with_actions,
+)
 
 if TYPE_CHECKING:
     from ..calendar_g.client import GoogleCalendarClient
@@ -56,7 +63,7 @@ class Router:
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
-        self._pending: defaultdict[str, list[str]] = defaultdict(list)
+        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback]]]] = defaultdict(list)
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
             "reset": self._cmd_new,
@@ -109,22 +116,43 @@ class Router:
         if not text:
             return
 
-        key = msg.session_key
+        await self._turns(msg.session_key, msg.channel, msg.chat_id, text, msg.message_id)
+
+    async def system_turn(
+        self, channel: str, chat_id: str, note: str, actions: dict[str, ActionCallback] | None = None
+    ) -> None:
+        """Run a master-agent turn for a system note (e.g. a finished task) in that chat's session.
+
+        Queued behind a running turn like a user message; `actions` become buttons on the reply."""
+        if channel not in self.channels:
+            raise KeyError(channel)
+        await self._turns(f"{channel}:{chat_id}", channel, chat_id, note, None, actions)
+
+    async def _turns(
+        self,
+        key: str,
+        channel_name: str,
+        chat_id: str,
+        text: str,
+        reply_to: str | None,
+        actions: dict[str, ActionCallback] | None = None,
+    ) -> None:
         if key in self._busy:
-            self._pending[key].append(text)  # batched into the next turn, no reply now
+            self._pending[key].append((text, actions or {}))  # batched into the next turn, no reply now
             return
         self._busy.add(key)
         try:
             async with self._locks[key]:
-                channel = self.channels[msg.channel]
-                batch = [text]
+                channel = self.channels[channel_name]
+                batch = [(text, actions or {})]
                 while batch:
-                    prompt = "\n\n".join(batch)
-                    async with channel.typing(msg.chat_id):
+                    prompt = "\n\n".join(t for t, _ in batch)
+                    acts = {k: v for _, a in batch for k, v in a.items()}
+                    async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
                             await self.agent.summarize_and_reset(key)
                         reply = await self.agent.run(key, prompt)
-                    await self._reply(msg, reply.text)
+                    await send_with_actions(channel, chat_id, reply.text, acts, reply_to)
                     batch = self._pending.pop(key, [])
         finally:
             self._busy.discard(key)

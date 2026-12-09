@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,6 +27,22 @@ class Rule(BaseModel):
     """Only match when the tool input's file_path/path/notebook_path is inside the agent folder."""
 
 
+class AgentCard(BaseModel):
+    """What Jarvis knows about an agent (rendered compactly into its prompt)."""
+
+    does: str = ""
+    typical_tasks: list[str] = Field(default_factory=list)
+    needs: list[str] = Field(default_factory=list)
+    """Context Jarvis should pass (e.g. "date range", "which labels")."""
+    report_keys: list[str] = Field(default_factory=list)
+    """Keys the agent should put in its REPORT counts line."""
+
+    @field_validator("typical_tasks", "needs", "report_keys", mode="before")
+    @classmethod
+    def _listify(cls, v: object) -> object:
+        return [v] if isinstance(v, str) else v
+
+
 class AgentSpec(BaseModel):
     name: str = ""
     path: Path
@@ -41,6 +58,7 @@ class AgentSpec(BaseModel):
     max_turns: int | None = None
     max_budget_usd: float | None = None
     skills: list[str] | Literal["all"] | None = Field(default_factory=list)
+    card: AgentCard | None = None
 
     @field_validator("path")
     @classmethod
@@ -70,6 +88,19 @@ def decide(
         if not rule.inside_folder or _inside(spec, tool_input):
             return rule.action
     return default
+
+
+def confirm_keywords(spec: AgentSpec) -> list[str]:
+    """Verb stems of the agent's `confirm` tools (``mcp__mail__move_messages`` -> ``mov``)."""
+    stems: list[str] = []
+    for r in spec.rules:
+        if r.action != "confirm":
+            continue
+        words = [w for w in re.split(r"[^a-z]+", r.tool.rsplit("__", 1)[-1].lower()) if len(w) >= 3]
+        if words:
+            verb = words[0]
+            stems.append(verb[:-1] if verb.endswith("e") and len(verb) > 3 else verb)
+    return stems
 
 
 def format_rules(registry: dict[str, AgentSpec], default: Action) -> str:

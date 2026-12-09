@@ -73,6 +73,8 @@ class DelegationConfig(BaseModel):
     daily_budget_usd: float = 5.0
     default_action: Literal["allow", "confirm", "deny"] = "confirm"
     """Tool calls matching no agent rule."""
+    auto_answer: bool = True
+    """Let Jarvis answer an agent's question when memory settles it (never approvals)."""
 
 
 class RemindersConfig(BaseModel):

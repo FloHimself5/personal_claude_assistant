@@ -35,6 +35,10 @@ class Job:
     """Routine jobs: no inline started/finished messages."""
     resumes: int = 0
     """Automatic resumes after a restart (capped to avoid crash loops)."""
+    report: str | None = None
+    """The agent's full final message (no cap)."""
+    report_json: str | None = None
+    """Parsed REPORT fields (see delegation.report)."""
 
 
 _COLS = [f.name for f in fields(Job)]
@@ -68,8 +72,12 @@ class JobStore:
         )
         if "quiet" not in {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}:
             self._db.execute("ALTER TABLE jobs ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
-        if "resumes" not in {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}:
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}
+        if "resumes" not in cols:
             self._db.execute("ALTER TABLE jobs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0")
+        for col in ("report", "report_json"):
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS job_runs "
             "(job_id TEXT NOT NULL, cost_usd REAL NOT NULL, created_at TEXT NOT NULL)"

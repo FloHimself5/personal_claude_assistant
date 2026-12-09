@@ -21,6 +21,11 @@ agents:
       - {tool: "Write", action: allow, inside_folder: true}
     max_turns: 30
     max_budget_usd: 0.5
+    card:                                # optional: what Jarvis knows about this agent
+      does: Sorts and labels mail by rules.md; can summarize the inbox.
+      typical_tasks: ["sort new INBOX mail", "summarize mail since yesterday"]
+      needs: ["time range", "folders/labels to touch"]   # context Jarvis should pass
+      report_keys: [moved, labelled, skipped]           # keys for the REPORT counts line
 
   research:
     path: ~/projects/research-notes

@@ -112,7 +112,7 @@ class Events:
         self.seen_status = None
         self.store = None
 
-    async def ask_user(self, job, question):
+    async def ask_user(self, job, question, options=None):
         self.seen_status = self.store.get(job.id).status
         return self.answer
 
@@ -146,7 +146,7 @@ async def test_start_done(tmp_path):
     await m.wait(job.id)
     got = store.get(job.id)
     assert got.status == "done" and got.sdk_session_id == "sid1" and got.turns == 3
-    assert len(got.summary) == 1500 and got.input_tokens == 100
+    assert got.report == "x" * 2000 and got.input_tokens == 100
     assert ev.finished[0].id == job.id
     with pytest.raises(DelegationError):
         await m.start("unknown", "t", "d", "1")
@@ -256,7 +256,10 @@ def test_sdk_options(tmp_path):
     job = store.create("a", "t", "d", "1")
     opts = m._build_options(job, spec, hooks=None)
     assert opts.strict_mcp_config and opts.setting_sources == ["project", "local"]
-    assert opts.allowed_tools == ["mcp__assistant__ask_user"] and opts.permission_mode == "default"
+    assert (
+        opts.allowed_tools == ["mcp__assistant__ask_user", "mcp__assistant__progress"]
+        and opts.permission_mode == "default"
+    )
     assert opts.disallowed_tools == ["Z", "Bash"]
     assert "assistant" in opts.mcp_servers and opts.skills == [] and opts.cwd == str(d)
     assert opts.max_turns == 40 and opts.max_budget_usd == 1.0

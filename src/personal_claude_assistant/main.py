@@ -168,6 +168,10 @@ async def amain(config_path: str) -> int:
         credit_store,
         extra_servers=_extra_servers(portfolio, health),
     )
+    if bridge is not None and d.auto_answer:
+        from .delegation.autoanswer import AutoAnswerer
+
+        bridge.auto_answer = AutoAnswerer(agent.oneshot, registry)
     routine_service = None
     if routine_store is not None:
         routine_service = _make_routines(
@@ -195,6 +199,8 @@ async def amain(config_path: str) -> int:
         portfolio,
         cal_client,
     )
+    if bridge is not None:
+        bridge.relay = router.system_turn
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()

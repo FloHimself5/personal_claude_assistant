@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from claude_agent_sdk import (
+    AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
     PermissionResultAllow,
@@ -19,6 +21,7 @@ from claude_agent_sdk import (
     ResultMessage,
     SystemMessage,
     ToolPermissionContext,
+    ToolUseBlock,
     create_sdk_mcp_server,
     tool,
 )
@@ -27,20 +30,23 @@ from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .registry import Action, AgentSpec, decide, resolve_mcp_servers
+from .report import REPORT_SPEC, parse_report, summary_text
 from .store import INTERRUPTED_ERROR, Job, JobStore
 
 log = logging.getLogger(__name__)
 
-SUMMARY_MAX = 1500
 ERROR_MAX = 300
 ASK_TOOL = "mcp__assistant__ask_user"
+PROGRESS_TOOL = "mcp__assistant__progress"
 
 TASK_PROMPT = (
     "You were started by the user's personal assistant (no terminal; the user reads your questions in a "
     "chat). Follow this folder's CLAUDE.md and session notes as in a normal session. Ask questions "
-    "only via the ask_user tool. Don't create artifact pages or open browsers unless the task says so. "
-    "When done, update your notes/logs as your rules require and end with a summary for the user: "
-    "max 10 short lines.\n\nTask: {task}"
+    "only via the ask_user tool (pass options when there are clear choices). Optional: call progress "
+    'with a few words at milestones (e.g. "3/5 folders"). Don\'t create artifact pages or open browsers '
+    "unless the task says so. When done, update your notes/logs as your rules require.\n"
+    + REPORT_SPEC.replace("{", "{{").replace("}", "}}")
+    + "\n\nTask: {task}"
 )
 
 
@@ -60,8 +66,18 @@ class DelegationLimits:
     daily_budget_usd: float = 5.0
 
 
+@dataclass
+class Progress:
+    """Live state of a running job (zero model tokens: fed from the SDK stream)."""
+
+    tools: int = 0
+    step: str = ""
+    note: str = ""
+    started: float = field(default_factory=time.monotonic)
+
+
 class JobEvents(Protocol):
-    async def ask_user(self, job: Job, question: str) -> str: ...
+    async def ask_user(self, job: Job, question: str, options: list[str] | None = None) -> str: ...
     async def request_approval(self, job: Job, tool_name: str, tool_input: dict[str, Any]) -> str:
         """Returns "allow", "allow_rest" or "deny"."""
         ...
@@ -89,10 +105,15 @@ class RunOutcome:
 class RunHooks:
     """What a session runner may call; they handle the waiting/running status around user interaction."""
 
-    ask_user: Callable[[str], Awaitable[str]]
+    ask_user: Callable[..., Awaitable[str]]
+    """(question, options=None) -> answer."""
     request_approval: Callable[[str, dict[str, Any]], Awaitable[str]]
     on_session: Callable[[str], None] | None = None
     """Report the SDK session id as soon as it is known (so an interrupted run can be resumed)."""
+    on_tool: Callable[[str], Awaitable[None]] | None = None
+    """A tool call started (name)."""
+    on_note: Callable[[str], Awaitable[None]] | None = None
+    """The agent called the progress tool."""
 
 
 SessionRunner = Callable[[Job, AgentSpec, str, RunHooks], Awaitable[RunOutcome]]
@@ -144,6 +165,7 @@ class JobManager:
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._clients: dict[str, ClaudeSDKClient] = {}
         self._stopping = False
+        self.progress: dict[str, Progress] = {}
 
     # ---- public API -------------------------------------------------------
 
@@ -286,15 +308,20 @@ class JobManager:
         assert job is not None
         spec = self.registry[job.agent]
         hooks = RunHooks(
-            ask_user=lambda q: self._interact(job_id, lambda j: self.events.ask_user(j, q)),
+            ask_user=lambda q, opts=None: self._interact(
+                job_id, lambda j: self.events.ask_user(j, q, opts) if opts else self.events.ask_user(j, q)
+            ),
             request_approval=lambda t, i: self._interact(
                 job_id, lambda j: self.events.request_approval(j, t, i)
             ),
             on_session=lambda sid: self._remember_session(job_id, sid),
+            on_tool=lambda name: self._progress(job_id, step=name),
+            on_note=lambda text: self._progress(job_id, note=text),
         )
         try:
             async with self._sem:
                 job = self._set_status(job_id, "running")
+                self.progress[job_id] = Progress()
                 out = await self._runner(job, spec, prompt, hooks)
             job = self.store.get(job_id)
             assert job is not None
@@ -316,8 +343,8 @@ class JobManager:
                 cost_usd=job.cost_usd + out.cost_usd,
                 input_tokens=job.input_tokens + out.input_tokens,
                 output_tokens=job.output_tokens + out.output_tokens,
-                summary=out.summary[:SUMMARY_MAX] if out.summary else None,
                 error=(out.error or "error")[:ERROR_MAX] if failed else None,
+                **self._report_fields(out.summary),
             )
         except asyncio.CancelledError:
             # A restart is not the user's /cancel: keep the job resumable.
@@ -329,11 +356,36 @@ class JobManager:
         finally:
             self._clients.pop(job_id, None)
             self._allow_rest.pop(job_id, None)
+            self.progress.pop(job_id, None)
         assert job is not None
         try:
             await self.events.on_finished(job)
         except Exception:
             log.exception("on_finished failed for job %s", job_id)
+
+    @staticmethod
+    def _report_fields(text: str) -> dict[str, Any]:
+        if not text:
+            return {"summary": None, "report": None, "report_json": None}
+        report = parse_report(text)
+        return {"summary": summary_text(report), "report": text, "report_json": report.to_json()}
+
+    async def _progress(self, job_id: str, step: str | None = None, note: str | None = None) -> None:
+        p = self.progress.get(job_id)
+        if p is None:
+            return
+        if step is not None:
+            p.tools += 1
+            p.step = step.rsplit("__", 1)[-1]
+        if note is not None:
+            p.note = " ".join(note.split())[:80]
+        call = getattr(self.events, "on_progress", None)
+        job = self.store.get(job_id)
+        if call is not None and job is not None:
+            try:
+                await call(job, p)
+            except Exception:
+                log.exception("on_progress failed for job %s", job_id)
 
     def _remember_session(self, job_id: str, sid: str) -> None:
         job = self.store.get(job_id)
@@ -355,13 +407,27 @@ class JobManager:
             "Ask the user a question and wait for the answer.",
             {
                 "type": "object",
-                "properties": {"question": {"type": "string"}},
+                "properties": {
+                    "question": {"type": "string"},
+                    "options": {"type": "array", "items": {"type": "string"}},
+                },
                 "required": ["question"],
             },
         )
         async def ask_user(args: dict[str, Any]) -> dict[str, Any]:
-            answer = await hooks.ask_user(str(args.get("question", "")))
+            opts = [str(o) for o in args.get("options") or [] if str(o).strip()][:5]
+            answer = await hooks.ask_user(str(args.get("question", "")), opts or None)
             return {"content": [{"type": "text", "text": answer}]}
+
+        @tool(
+            "progress",
+            "Optional: a few words of progress for the user's live status line.",
+            {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+        )
+        async def progress(args: dict[str, Any]) -> dict[str, Any]:
+            if hooks.on_note is not None:
+                await hooks.on_note(str(args.get("text", "")))
+            return {"content": [{"type": "text", "text": "ok"}]}
 
         async def can_use_tool(
             tool_name: str, tool_input: dict[str, Any], _ctx: ToolPermissionContext
@@ -388,12 +454,12 @@ class JobManager:
         ]
 
         servers: dict[str, Any] = dict(resolve_mcp_servers(spec))
-        servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user])
+        servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user, progress])
         return ClaudeAgentOptions(
             cwd=str(spec.path),
             model=spec.model,
             tools=list(spec.tools),
-            allowed_tools=[ASK_TOOL],  # everything else reaches can_use_tool
+            allowed_tools=[ASK_TOOL, PROGRESS_TOOL],  # everything else reaches can_use_tool
             disallowed_tools=[*spec.disallowed_tools, *denied],
             permission_mode="default",
             setting_sources=["project", "local"],
@@ -416,6 +482,10 @@ class JobManager:
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg
+                elif isinstance(msg, AssistantMessage) and hooks.on_tool is not None:
+                    for block in msg.content:
+                        if isinstance(block, ToolUseBlock) and block.name not in (ASK_TOOL, PROGRESS_TOOL):
+                            await hooks.on_tool(block.name)
                 elif isinstance(msg, SystemMessage) and msg.subtype == "init":
                     sid = msg.data.get("session_id")
                     if sid and hooks.on_session is not None:

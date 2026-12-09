@@ -82,6 +82,50 @@ class Channel(Protocol):
         call `on_choice(label)` once and disable the buttons; on timeout just disable them."""
         ...
 
+    async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
+        """Replace the text of a message this bot posted; False if it no longer exists."""
+        ...
+
+    async def send_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float = 86400,
+        once: bool = False,
+        reply_to: str | None = None,
+    ) -> list[str]:
+        """Like `send` (split if needed), with action buttons on the last chunk. Each click by an allowed
+        user calls `on_action(label)`; buttons stay usable until `timeout` (or the first click if
+        `once`). Returns the posted message IDs."""
+        ...
+
+
+ActionCallback = Callable[[], Awaitable[None]]
+
+
+async def send_with_actions(
+    channel: Channel,
+    chat_id: str,
+    text: str,
+    actions: dict[str, ActionCallback] | None = None,
+    reply_to: str | None = None,
+) -> list[str]:
+    """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
+    has no buttons."""
+    send_actions = getattr(channel, "send_actions", None)
+    if not actions or send_actions is None:
+        return await channel.send(OutgoingMessage(chat_id=chat_id, text=text, reply_to=reply_to)) or []
+    acts = dict(actions)
+
+    async def on_action(label: str) -> None:
+        cb = acts.get(label)
+        if cb is not None:
+            await cb()
+
+    return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to) or []
+
 
 CommandHandler = Callable[[IncomingMessage, str], Awaitable[str]]
 """(message, argument text) -> reply text."""

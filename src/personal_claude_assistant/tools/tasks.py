@@ -10,20 +10,51 @@ from ..core.interfaces import Channel
 from ..delegation.bridge import ChatBridge, format_jobs
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.registry import AgentSpec
+from ..delegation.report import format_result
 
-NAMES = [f"mcp__tasks__{n}" for n in ("delegate", "list_tasks", "cancel_task", "send_to_task")]
+NAMES = [f"mcp__tasks__{n}" for n in ("delegate", "list_tasks", "cancel_task", "send_to_task", "task_result")]
 
 
 def _text(s: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": s}]}
 
 
+def _agent_line(name: str, spec: AgentSpec) -> str:
+    c = spec.card
+    line = f"- {name}: {c.does if c and c.does else spec.description}"
+    if c is None:
+        return line
+    if c.typical_tasks:
+        line += f" | e.g. {'; '.join(c.typical_tasks)}"
+    if c.needs:
+        line += f" | pass: {', '.join(c.needs)}"
+    if c.report_keys:
+        line += f" | reports: {', '.join(c.report_keys)}"
+    return line
+
+
 def agents_prompt(registry: dict[str, AgentSpec]) -> str:
-    lines = "\n".join(f"- {n}: {s.description}" for n, s in registry.items())
+    lines = "\n".join(_agent_line(n, s) for n, s in registry.items())
     return (
         "Agents you can delegate work to (use delegate; don't do their work yourself):\n"
-        f"{lines}\nKeep the task self-contained: goal, constraints, what to report."
+        f"{lines}\nPass what they need from memory in `context`. Their results arrive later as "
+        "[task … finished] notes."
     )
+
+
+def build_task(args: dict[str, Any], spec: AgentSpec | None = None) -> str:
+    """Assemble delegate's structured args into the task text."""
+    goal = str(args.get("goal") or args.get("task") or "").strip()
+    if not goal:
+        return ""
+    parts = [goal]
+    for key, label in (("scope", "Scope"), ("constraints", "Constraints"), ("context", "Context")):
+        val = str(args.get(key) or "").strip()
+        if val:
+            parts.append(f"{label}: {val}")
+    if spec is not None and spec.card is not None and spec.card.report_keys:
+        parts.append(f"Report counts: {', '.join(spec.card.report_keys)}")
+    return "\n".join(parts)
 
 
 def create_task_tools(
@@ -36,19 +67,26 @@ def create_task_tools(
 ) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "delegate",
-        "Start a task with a registered agent (starts at once).",
+        "Start a task with a registered agent (starts at once; the result comes back as a note).",
         {
             "type": "object",
-            "properties": {"agent": {"type": "string"}, "task": {"type": "string"}},
-            "required": ["agent", "task"],
+            "properties": {
+                "agent": {"type": "string"},
+                "goal": {"type": "string", "description": "What to achieve"},
+                "scope": {"type": "string", "description": "What to cover, e.g. folders, dates"},
+                "constraints": {"type": "string", "description": "Limits, what not to do"},
+                "context": {"type": "string", "description": "Relevant facts from memory"},
+            },
+            "required": ["agent", "goal"],
         },
     )
     async def delegate(args: dict[str, Any]) -> dict[str, Any]:
-        name, task = str(args.get("agent", "")), str(args.get("task", "")).strip()
+        name = str(args.get("agent", ""))
         if name not in registry:
             return _text(f"Unknown agent '{name}'. Known: {', '.join(registry) or 'none'}.")
+        task = build_task(args, registry[name])
         if not task:
-            return _text("Empty task.")
+            return _text("Empty goal.")
         try:
             job = await manager.start(name, task, origin_channel, origin_chat_id)
         except DelegationError as e:
@@ -87,5 +125,28 @@ def create_task_tools(
         except DelegationError as e:
             return _text(str(e))
 
-    server = create_sdk_mcp_server(name="tasks", tools=[delegate, list_tasks, cancel_task, send_to_task])
+    @tool(
+        "task_result",
+        "Parsed result of a finished task; full=true adds the agent's whole report.",
+        {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "full": {"type": "boolean"}},
+            "required": ["id"],
+        },
+    )
+    async def task_result(args: dict[str, Any]) -> dict[str, Any]:
+        job = manager.store.get(str(args.get("id", "")).strip())
+        if job is None:
+            return _text("Unknown task.")
+        head = f"{job.id} {job.agent} {job.status}"
+        if job.status != "done":
+            return _text(head + (f": {job.error}" if job.error else ""))
+        text = f"{head}\n{format_result(bridge.report_of(job))}"
+        if args.get("full") and job.report:
+            text += f"\n--- full report ---\n{job.report}"
+        return _text(text)
+
+    server = create_sdk_mcp_server(
+        name="tasks", tools=[delegate, list_tasks, cancel_task, send_to_task, task_result]
+    )
     return server, list(NAMES)

@@ -116,6 +116,83 @@ class DiscordChannel:
         view.on_timeout = on_timeout  # type: ignore[method-assign]
         state["msg"] = await channel.send(text[:MAX_LEN], view=view)
 
+    async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
+        return await self.edit_message(chat_id, message_id, text)
+
+    async def send_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float = 86400,
+        once: bool = False,
+        reply_to: str | None = None,
+    ) -> list[str]:
+        channel = await self._get_channel(chat_id)
+        allowed = {int(u) for u in self.cfg.allowed_users}
+        view = discord.ui.View(timeout=timeout)
+        state: dict[str, discord.Message | None] = {"msg": None}
+        chunks = split_message(text, MAX_LEN)
+        last = chunks[-1] if chunks else ""
+        done = False
+
+        def disable() -> None:
+            for item in view.children:
+                item.disabled = True  # type: ignore[union-attr]
+
+        def make_cb(label: str):
+            async def cb(interaction: discord.Interaction) -> None:
+                nonlocal done
+                if interaction.user.id not in allowed:
+                    await interaction.response.send_message("Not for you.", ephemeral=True)
+                    return
+                if once:
+                    if done:
+                        await interaction.response.defer()
+                        return
+                    done = True
+                    disable()
+                    view.stop()
+                    await interaction.response.edit_message(content=f"{last}\n→ {label}"[:MAX_LEN], view=view)
+                else:
+                    await interaction.response.defer()
+                try:
+                    await on_action(label)
+                except Exception:
+                    log.exception("action callback failed")
+
+            return cb
+
+        for label in actions:
+            button: discord.ui.Button = discord.ui.Button(label=label[:80])
+            button.callback = make_cb(label)  # type: ignore[method-assign]
+            view.add_item(button)
+
+        async def on_timeout() -> None:
+            disable()
+            msg = state["msg"]
+            if msg is not None and not done:
+                with contextlib.suppress(discord.HTTPException):
+                    await msg.edit(view=view)
+
+        view.on_timeout = on_timeout  # type: ignore[method-assign]
+        reference = None
+        if reply_to and not isinstance(channel, discord.DMChannel):
+            reference = discord.MessageReference(
+                message_id=int(reply_to), channel_id=channel.id, fail_if_not_exists=False
+            )
+        ids: list[str] = []
+        for i, chunk in enumerate(chunks):
+            final = i == len(chunks) - 1
+            sent = await channel.send(
+                chunk, reference=reference if i == 0 else None, **({"view": view} if final else {})
+            )
+            ids.append(str(sent.id))
+            if final:
+                state["msg"] = sent
+        return ids
+
     # --- board helpers (Discord-specific, deliberately not part of the generic Channel protocol) ---
 
     async def wait_ready(self) -> None:

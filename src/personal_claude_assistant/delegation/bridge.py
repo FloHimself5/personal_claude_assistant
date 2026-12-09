@@ -9,13 +9,21 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..core.interfaces import Channel, IncomingMessage, OutgoingMessage
-from .store import INTERRUPTED_ERROR, Job
+from ..core.interfaces import ActionCallback, Channel, IncomingMessage, send_with_actions
+from .report import Report, parse_report, relay_note, summary_text
+from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
 if TYPE_CHECKING:
-    from .manager import JobManager
+    from .manager import JobManager, Progress
+
+Relay = Callable[[str, str, str, dict[str, ActionCallback]], Awaitable[None]]
+"""(channel, chat_id, note, actions): run a master-agent turn in that chat with `note`."""
+AutoAnswer = Callable[[Job, str, list[str] | None], Awaitable[str | None]]
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +34,21 @@ NO_ANSWER = "No answer from the user. Stop, don't change anything, and finish wi
 def short(text: str, n: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def elapsed(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+@dataclass
+class _Line:
+    """The live progress message of a job."""
+
+    message_id: str
+    started: float
+    last_edit: float = 0.0
+    closed: bool = False
 
 
 def format_jobs(jobs: list[Job]) -> str:
@@ -43,8 +66,15 @@ class ChatBridge:
         ask_timeout: float = 1800,
         approval_timeout: float = 600,
         notifier: Any | None = None,
+        progress_interval: float = 10.0,
     ) -> None:
         self.notifier = notifier
+        self.progress_interval = progress_interval
+        self.relay: Relay | None = None
+        """Set by the app: lets the master agent tell the user about finished jobs."""
+        self.auto_answer: AutoAnswer | None = None
+        self._lines: dict[str, _Line] = {}
+        self._overrides: dict[str, list[str]] = {}
         self.channels = channels
         self.manager: JobManager | None = None
         self.ask_timeout = ask_timeout
@@ -55,30 +85,98 @@ class ChatBridge:
     def prefix(job: Job) -> str:
         return f"[{job.agent} · {job.id}] "
 
-    async def post(self, job: Job, text: str, kind: str = "info", chat_id: str | None = None) -> None:
+    async def post(
+        self,
+        job: Job,
+        text: str,
+        kind: str = "info",
+        chat_id: str | None = None,
+        actions: dict[str, ActionCallback] | None = None,
+    ) -> list[str]:
         """Post `text` (prefixed) to the job's origin chat and remember the message ids for reply routing."""
         try:
-            ids = await self.channels[job.origin_channel].send(
-                OutgoingMessage(chat_id=chat_id or job.origin_chat_id, text=self.prefix(job) + text)
+            ids = await send_with_actions(
+                self.channels[job.origin_channel],
+                chat_id or job.origin_chat_id,
+                self.prefix(job) + text,
+                actions,
             )
             if self.manager is not None:
                 for mid in ids or []:
                     self.manager.store.add_message(mid, job.id, kind)
+            return list(ids or [])
         except Exception:
             log.exception("could not post for job %s", job.id)
+            return []
 
     async def on_started(self, job: Job) -> None:
         if job.quiet:
             return
-        await self.post(job, f"▶️ started: {short(job.task, 80)}")
+        ids = await self.post(job, f"▶️ started: {short(job.task, 80)}")
+        if ids:
+            self._lines[job.id] = _Line(ids[-1], time.monotonic())
+
+    # ---- live progress line ------------------------------------------------------
+
+    def _line_text(self, job: Job, state: str) -> str:
+        return f"{self.prefix(job)}{short(job.task, 60)} · {state}"
+
+    async def _edit_line(self, job: Job, line: _Line, state: str) -> None:
+        edit = getattr(self.channels.get(job.origin_channel), "edit", None)
+        if edit is None:
+            return
+        try:
+            await edit(job.origin_chat_id, line.message_id, self._line_text(job, state))
+        except Exception:
+            log.exception("could not edit progress line for job %s", job.id)
+
+    async def on_progress(self, job: Job, p: Progress) -> None:
+        if job.quiet:
+            return
+        line = self._lines.get(job.id)
+        now = time.monotonic()
+        if line is None:  # follow-up or resumed run: start a fresh line
+            ids = await self.post(job, f"▶️ {short(job.task, 60)}")
+            if not ids:
+                return
+            line = self._lines[job.id] = _Line(ids[-1], p.started)
+        if line.closed or now - line.last_edit < self.progress_interval:
+            return
+        line.last_edit = now
+        parts = [f"⏳ {p.tools} tool{'s' if p.tools != 1 else ''}"]
+        parts += [x for x in (p.step, p.note) if x]
+        parts.append(elapsed(now - line.started))
+        await self._edit_line(job, line, " · ".join(parts))
+
+    async def _close_line(self, job: Job) -> None:
+        line = self._lines.pop(job.id, None)
+        if line is None or line.closed:
+            return
+        line.closed = True
+        took = elapsed(time.monotonic() - line.started)
+        state = {"done": f"✓ done · {took}", "cancelled": "✗ cancelled"}.get(job.status, f"✗ failed · {took}")
+        await self._edit_line(job, line, state)
 
     # ---- JobEvents ----------------------------------------------------------
 
-    async def ask_user(self, job: Job, question: str) -> str:
+    async def ask_user(self, job: Job, question: str, options: list[str] | None = None) -> str:
+        if self.auto_answer is not None and not self._overrides.get(job.id):
+            answer = await self.auto_answer(job, question, options)
+            if answer:
+                await self.post(
+                    job, f"🤖 Jarvis answered the agent: {short(answer, 150)} — reply to override", "auto"
+                )
+                return answer
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._asks[job.id] = fut
+
+        async def on_choice(label: str) -> None:
+            if not fut.done():
+                fut.set_result(label)
+
+        actions = {o: (lambda o=o: on_choice(o)) for o in options or []}
         try:
-            await self.post(job, f"❓ {question}", "question")
+            await self.post(job, f"❓ {question}", "question", actions=actions)
             await self._push("task_question", f"{job.agent} asks", question, "/#tasks")
             return await asyncio.wait_for(fut, self.ask_timeout)
         except TimeoutError:
@@ -114,22 +212,60 @@ class ChatBridge:
             return "deny"
 
     async def on_resumed(self, job: Job) -> None:
-        await self.post(job, "resumed after restart")
+        ids = await self.post(job, "resumed after restart")
+        if ids:
+            self._lines[job.id] = _Line(ids[-1], time.monotonic())
+
+    @staticmethod
+    def report_of(job: Job) -> Report:
+        return Report.from_json(job.report_json) or parse_report(job.report or job.summary)
+
+    async def post_details(self, job_id: str) -> None:
+        """The full raw report (split by the channel)."""
+        job = self.manager.store.get(job_id) if self.manager is not None else None
+        if job is not None:
+            await self.post(job, "\n" + (job.report or job.summary or "(no report)"))
 
     async def on_finished(self, job: Job) -> None:
+        await self._close_line(job)
         if job.quiet:
             return  # routines read the result themselves
         if job.status == "failed" and job.error == INTERRUPTED_ERROR:
             await self.post(job, "stopped by a restart and could not be resumed; please ask again.")
             return
-        if job.status == "done":
-            text = job.summary or "(no summary)"
-        elif job.status == "cancelled":
-            text = "cancelled"
+        if job.status != "done":
+            text = "cancelled" if job.status == "cancelled" else f"failed: {short(job.error or '?', 150)}"
+            await self.post(job, text)
+            await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
+            return
+        report = self.report_of(job)
+        actions: dict[str, ActionCallback] = {}
+        if job.report:
+            actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
+        await self._push("task_finished", f"{job.agent} done", short(report.headline, 200), "/#tasks")
+        if self.relay is not None:
+            try:
+                await self.relay(
+                    job.origin_channel, job.origin_chat_id, relay_note(job.id, job.agent, report), actions
+                )
+                relayed = True
+            except Exception:
+                log.exception("relay failed for job %s", job.id)
+                relayed = False
         else:
-            text = f"failed: {short(job.error or 'unknown error', 150)}"
-        await self.post(job, text)
-        await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
+            relayed = False
+        if not relayed:
+            await self.post(job, summary_text(report) or "(no summary)", actions=actions)
+        if overrides := self._overrides.pop(job.id, None):
+            await self._send_followup(job, "\n".join(overrides))
+
+    async def _send_followup(self, job: Job, text: str) -> None:
+        if self.manager is None:
+            return
+        try:
+            await self.manager.send(job.id, text)
+        except Exception:
+            log.exception("could not send follow-up to job %s", job.id)
 
     async def _push(self, kind: str, title: str, body: str, url: str) -> None:
         if self.notifier is not None:
@@ -144,12 +280,20 @@ class ChatBridge:
         hit = self.manager.store.job_for_message(msg.reply_to_id)
         if hit is None:
             return False
-        job_id = hit[0]
+        job_id, kind = hit
         fut = self._asks.get(job_id)
         if fut is not None and not fut.done():
             fut.set_result(msg.text)
             return True
-        reply = await self.manager.send(job_id, msg.text)
+        text = msg.text
+        if kind == "auto":
+            text = f"The user overrides the answer Jarvis gave to your question: {msg.text}"
+            job = self.manager.store.get(job_id)
+            if job is not None and job.status in ACTIVE:
+                self._overrides.setdefault(job_id, []).append(text)
+                await self.post(job, "noted; passed to the agent when this run ends.", chat_id=msg.chat_id)
+                return True
+        reply = await self.manager.send(job_id, text)
         job = self.manager.store.get(job_id)
         if job is not None:
             await self.post(job, reply, chat_id=msg.chat_id)
