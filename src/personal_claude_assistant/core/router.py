@@ -5,13 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import defaultdict
+from datetime import datetime
 
 from .agent import AgentRunner
 from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessage
 
 log = logging.getLogger(__name__)
 
-HELP = "Commands:\n`/new` start a fresh conversation\n`/status` model, session, cost\n`/help` this list"
+HELP = (
+    "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
+    "`/status` model, session, tokens, cost\n`/help` this list"
+)
 
 
 class Router:
@@ -25,9 +29,12 @@ class Router:
         self.channels = channels
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._busy: set[str] = set()
+        self._pending: defaultdict[str, list[str]] = defaultdict(list)
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
             "reset": self._cmd_new,
+            "model": self._cmd_model,
             "status": self._cmd_status,
             "help": self._cmd_help,
         }
@@ -57,11 +64,26 @@ class Router:
         if not text:
             return
 
-        async with self._locks[msg.session_key]:
-            channel = self.channels[msg.channel]
-            async with channel.typing(msg.chat_id):
-                reply = await self.agent.run(msg.session_key, text)
-            await self._reply(msg, reply.text)
+        key = msg.session_key
+        if key in self._busy:
+            self._pending[key].append(text)  # batched into the next turn, no reply now
+            return
+        self._busy.add(key)
+        try:
+            async with self._locks[key]:
+                channel = self.channels[msg.channel]
+                batch = [text]
+                while batch:
+                    prompt = "\n\n".join(batch)
+                    async with channel.typing(msg.chat_id):
+                        if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
+                            await self.agent.summarize_and_reset(key)
+                        reply = await self.agent.run(key, prompt)
+                    await self._reply(msg, reply.text)
+                    batch = self._pending.pop(key, [])
+        finally:
+            self._busy.discard(key)
+            self._pending.pop(key, None)
 
     async def _reply(self, msg: IncomingMessage, text: str) -> None:
         await self.channels[msg.channel].send(
@@ -69,8 +91,19 @@ class Router:
         )
 
     async def _cmd_new(self, msg: IncomingMessage, arg: str) -> str:
-        self.agent.reset(msg.session_key)
-        return "Started a fresh conversation."
+        async with self._locks[msg.session_key]:  # wait for a running turn
+            summary = await self.agent.summarize_and_reset(msg.session_key)
+        return "Saved a summary to today's notes. Fresh start." if summary else "Fresh start."
+
+    async def _cmd_model(self, msg: IncomingMessage, arg: str) -> str:
+        if not arg:
+            aliases = ", ".join(f"{a} ({m})" for a, m in self.agent.model_aliases().items())
+            return f"Current model: {self.agent.current_model(msg.session_key)}\nAliases: {aliases}, default"
+        try:
+            model = self.agent.set_model(msg.session_key, arg)
+        except ValueError as e:
+            return str(e)
+        return f"Model set to {model}."
 
     async def _cmd_status(self, msg: IncomingMessage, arg: str) -> str:
         return self.agent.status(msg.session_key)

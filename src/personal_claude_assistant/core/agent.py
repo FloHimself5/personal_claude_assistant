@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from claude_agent_sdk import (
@@ -18,7 +18,8 @@ from claude_agent_sdk import (
 )
 
 from ..config import AgentConfig
-from .guard import FILE_TOOLS_MATCHER, make_workspace_guard
+from ..tools.memory import append_daily_summary, create_memory_server
+from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
 from .sessions import SessionStore
 
@@ -37,6 +38,17 @@ class AgentRunner(Protocol):
     async def run(self, session_key: str, prompt: str) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
+    async def summarize_and_reset(self, session_key: str) -> str | None: ...
+    def needs_daily_reset(self, session_key: str, now: datetime) -> bool: ...
+    def current_model(self, session_key: str) -> str: ...
+    def model_aliases(self) -> dict[str, str]: ...
+    def set_model(self, session_key: str, alias: str) -> str: ...
+
+
+SUMMARY_PROMPT = (
+    "Summarize this conversation for your daily notes: at most 5 short bullets (facts learned about "
+    "the user, decisions, open follow-ups). Output only the bullets; output NONE if nothing is worth keeping."
+)
 
 
 class MasterAgent:
@@ -49,30 +61,55 @@ class MasterAgent:
         self.store = store
         self.prompt_fragments = prompt_fragments or []
         cfg.workspace.mkdir(parents=True, exist_ok=True)
+        self._memory_server, self._memory_tools = create_memory_server(cfg.workspace)
 
-    def _options(self, resume: str | None) -> ClaudeAgentOptions:
-        tools = list(self.cfg.builtin_tools)
-        return ClaudeAgentOptions(
-            system_prompt=build_system_prompt(
-                self.cfg.workspace, self.cfg.prompt_files, self.prompt_fragments
-            ),
-            cwd=str(self.cfg.workspace),
-            tools=tools,
-            allowed_tools=tools,
-            permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
-            setting_sources=[],  # isolate from ~/.claude and project settings; we build the prompt
-            model=self.cfg.model,
-            max_turns=self.cfg.max_turns,
-            max_budget_usd=self.cfg.max_budget_usd_per_message,
-            resume=resume,
-            hooks={
+    def _model(self, key: str) -> str | None:
+        return self.store.get_model(key) or self.cfg.model
+
+    def _build_prompt(self, now: datetime) -> str:
+        return build_system_prompt(
+            self.cfg.workspace,
+            self.cfg.prompt_files,
+            self.prompt_fragments,
+            today=now.date(),
+            recent_days=self.cfg.recent_notes_days,
+        )
+
+    def _options(
+        self,
+        resume: str | None,
+        system_prompt: str,
+        model: str | None,
+        *,
+        summary: bool = False,
+    ) -> ClaudeAgentOptions:
+        builtin = [] if summary else list(self.cfg.builtin_tools)
+        allowed = [] if summary else builtin + self._memory_tools
+        guard = {}
+        if not summary and any(t in FILE_TOOLS for t in builtin):
+            guard = {
                 "PreToolUse": [
                     HookMatcher(
                         matcher=FILE_TOOLS_MATCHER,
                         hooks=[make_workspace_guard(self.cfg.workspace)],
                     )
                 ]
-            },
+            }
+        return ClaudeAgentOptions(
+            system_prompt=system_prompt,
+            cwd=str(self.cfg.workspace),
+            tools=builtin,
+            allowed_tools=allowed,
+            mcp_servers={} if summary else {"memory": self._memory_server},
+            strict_mcp_config=True,
+            skills=[],
+            permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
+            setting_sources=[],  # isolate from ~/.claude and project settings; we build the prompt
+            model=model,
+            max_turns=1 if summary else self.cfg.max_turns,
+            max_budget_usd=self.cfg.max_budget_usd_per_message,
+            resume=resume,
+            hooks=guard or None,
             stderr=lambda line: log.debug("claude: %s", line),
         )
 
@@ -91,11 +128,15 @@ class MasterAgent:
     async def _run(self, session_key: str, prompt: str) -> AgentReply:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
+        now = datetime.now().astimezone()
+        frozen = info.system_prompt if info and info.system_prompt else None
+        system_prompt = frozen or self._build_prompt(now)
         texts: list[str] = []
         result: ResultMessage | None = None
 
-        async with ClaudeSDKClient(options=self._options(resume)) as client:
-            await client.query(prompt)
+        options = self._options(resume, system_prompt, self._model(session_key))
+        async with ClaudeSDKClient(options=options) as client:
+            await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
             async for msg in client.receive_response():
                 if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
                     texts.extend(b.text for b in msg.content if isinstance(b, TextBlock))
@@ -105,15 +146,21 @@ class MasterAgent:
         if result is None:
             return AgentReply("Sorry, I got no answer back.", is_error=True)
 
-        self.store.record_turn(session_key, result.session_id, result.total_cost_usd)
+        usage = result.usage or {}
+        self.store.record_turn(session_key, result.session_id, result.total_cost_usd, usage, system_prompt)
 
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
         if result.is_error and not text:
             text = f"Sorry, I couldn't finish that ({result.subtype})."
+        cache_read = int(usage.get("cache_read_input_tokens") or 0)
+        total_in = int(usage.get("input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
         log.info(
-            "turn done key=%s turns=%s cost=%s error=%s",
+            "turn done key=%s turns=%s in=%s cache_read=%s out=%s cost=%s error=%s",
             session_key,
             result.num_turns,
+            total_in + cache_read,
+            cache_read,
+            usage.get("output_tokens") or 0,
             result.total_cost_usd,
             result.is_error,
         )
@@ -124,6 +171,67 @@ class MasterAgent:
             is_error=result.is_error,
         )
 
+    async def summarize_and_reset(self, session_key: str) -> str | None:
+        info = self.store.get(session_key)
+        if not info or not info.sdk_session_id:
+            self.reset(session_key)
+            return None
+        summary: str | None = None
+        try:
+            options = self._options(
+                info.sdk_session_id,
+                info.system_prompt or self._build_prompt(datetime.now().astimezone()),
+                self._model(session_key),
+                summary=True,
+            )
+            result: ResultMessage | None = None
+            async with ClaudeSDKClient(options=options) as client:
+                await client.query(SUMMARY_PROMPT)
+                async for msg in client.receive_response():
+                    if isinstance(msg, ResultMessage):
+                        result = msg
+            text = ((result.result if result else "") or "").strip()
+            if text and text.upper().strip(". ") != "NONE" and not (result and result.is_error):
+                append_daily_summary(self.cfg.workspace, text, datetime.now().astimezone())
+                summary = text
+        except Exception:
+            log.exception("summarize failed for %s", session_key)
+        finally:
+            self.reset(session_key)
+        return summary
+
+    def needs_daily_reset(self, session_key: str, now: datetime) -> bool:
+        hour = self.cfg.daily_reset_hour
+        info = self.store.get(session_key)
+        if hour is None or not info or not info.created_at:
+            return False
+        local = now.astimezone()
+        boundary = local.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if local < boundary:
+            boundary -= timedelta(days=1)
+        created = datetime.fromisoformat(info.created_at)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        return created < boundary
+
+    def current_model(self, session_key: str) -> str:
+        return self._model(session_key) or "default"
+
+    def model_aliases(self) -> dict[str, str]:
+        return dict(self.cfg.models)
+
+    def set_model(self, session_key: str, alias: str) -> str:
+        alias = alias.strip().lower()
+        if alias == "default":
+            self.store.set_model(session_key, None)
+            return self.cfg.model or "default"
+        model = self.cfg.models.get(alias)
+        if model is None:
+            options = ", ".join([*self.cfg.models, "default"])
+            raise ValueError(f"Unknown model '{alias}'. Available: {options}")
+        self.store.set_model(session_key, model)
+        return model
+
     def reset(self, session_key: str) -> None:
         self.store.reset(session_key)
 
@@ -131,11 +239,17 @@ class MasterAgent:
         info = self.store.get(session_key)
         sid = info.sdk_session_id if info else None
         lines = [
-            f"model: {self.cfg.model or 'default'}",
+            f"model: {self.current_model(session_key)}",
             f"session: {sid[:8] + '…' if sid else 'new'}",
             f"turns: {info.turns if info else 0}",
-            f"usage this session (API-equivalent): ${info.cost_usd if info else 0.0:.3f}",
         ]
+        if info:
+            pct = round(100 * info.cache_read_tokens / info.input_tokens) if info.input_tokens else 0
+            lines.append(
+                f"tokens: last turn {info.last_input_tokens} in, "
+                f"session {info.input_tokens} in / {info.output_tokens} out ({pct}% cached)"
+            )
+        lines.append(f"usage this session (API-equivalent): ${info.cost_usd if info else 0.0:.3f}")
         if info and info.created_at:
             started = datetime.fromisoformat(info.created_at).astimezone()
             lines.append(f"started {started:%H:%M, %d.%m.%Y}")

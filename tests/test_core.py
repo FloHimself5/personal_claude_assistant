@@ -1,5 +1,6 @@
+import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 
 from personal_claude_assistant.channels.text import split_message
@@ -70,12 +71,24 @@ def test_system_prompt_includes_existing_files_only(tmp_path: Path):
     (tmp_path / "SOUL.md").write_text("Be kind.")
     (tmp_path / "USER.md").write_text("   ")
     prompt = build_system_prompt(
-        tmp_path, ["SOUL.md", "USER.md", "MISSING.md"], ["extra"], now=datetime(2026, 1, 2, 9, 30)
+        tmp_path, ["SOUL.md", "USER.md", "MISSING.md"], ["extra"], today=date(2026, 1, 2), recent_days=2
     )
     assert '<workspace_file name="SOUL.md">\nBe kind.\n</workspace_file>' in prompt
     assert "USER.md" not in prompt and "MISSING.md" not in prompt
-    assert "2026-01-02 09:30" in prompt
+    assert "Current local time" not in prompt
     assert prompt.endswith("extra")
+
+
+def test_system_prompt_includes_recent_notes_oldest_first(tmp_path: Path):
+    mem = tmp_path / "memory"
+    mem.mkdir()
+    (mem / "2026-01-02.md").write_text("today note")
+    (mem / "2026-01-01.md").write_text("yesterday note")
+    (mem / "2025-12-31.md").write_text("too old")
+    prompt = build_system_prompt(tmp_path, [], None, today=date(2026, 1, 2), recent_days=2)
+    assert "too old" not in prompt
+    assert prompt.index("yesterday note") < prompt.index("today note")
+    assert '<workspace_file name="memory/2026-01-02.md">' in prompt
 
 
 # --- config ------------------------------------------------------------------------------------
@@ -119,9 +132,18 @@ class FakeAgent:
     def __init__(self):
         self.prompts: list[tuple[str, str]] = []
         self.resets: list[str] = []
+        self.summaries: list[str] = []
+        self.summary_text: str | None = "- a fact"
+        self.due = False
+        self.model = "claude-haiku-5-5"
+        self.gate: asyncio.Event | None = None
+        self.started = asyncio.Event()
 
     async def run(self, key, prompt):
         self.prompts.append((key, prompt))
+        if self.gate is not None and len(self.prompts) == 1:
+            self.started.set()
+            await self.gate.wait()
         return AgentReply(text=f"echo: {prompt}")
 
     def reset(self, key):
@@ -129,6 +151,26 @@ class FakeAgent:
 
     def status(self, key):
         return "status ok"
+
+    async def summarize_and_reset(self, key):
+        self.summaries.append(key)
+        self.due = False
+        return self.summary_text
+
+    def needs_daily_reset(self, key, now):
+        return self.due
+
+    def current_model(self, key):
+        return self.model
+
+    def model_aliases(self):
+        return {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
+
+    def set_model(self, key, alias):
+        if alias not in ("haiku", "sonnet"):
+            raise ValueError("Unknown model 'x'. Available: haiku, sonnet, default")
+        self.model = self.model_aliases()[alias]
+        return self.model
 
 
 def make_router():
@@ -157,8 +199,8 @@ async def test_router_commands():
     router, ch, agent = make_router()
     await router.handle(msg("/new"))
     await router.handle(msg("/status"))
-    assert agent.resets == ["fake:c1"]
-    assert [m.text for m in ch.sent] == ["Started a fresh conversation.", "status ok"]
+    assert agent.summaries == ["fake:c1"]
+    assert [m.text for m in ch.sent] == ["Saved a summary to today's notes. Fresh start.", "status ok"]
     assert agent.prompts == []
 
 
@@ -174,3 +216,43 @@ def test_main_channel_accepts_int_or_list():
     assert DiscordConfig(main_channel=5).main_channels == {5}
     assert DiscordConfig(main_channel=[5, 6]).main_channels == {5, 6}
     assert DiscordConfig().main_channels == set()
+
+
+async def test_router_new_without_summary():
+    router, ch, agent = make_router()
+    agent.summary_text = None
+    await router.handle(msg("/new"))
+    assert ch.sent[0].text == "Fresh start."
+
+
+async def test_router_model_command():
+    router, ch, agent = make_router()
+    await router.handle(msg("/model"))
+    assert "claude-haiku-5-5" in ch.sent[0].text and "sonnet" in ch.sent[0].text
+    await router.handle(msg("/model sonnet"))
+    assert "claude-sonnet-5-5" in ch.sent[1].text
+    await router.handle(msg("/model x"))
+    assert "Unknown model" in ch.sent[2].text
+
+
+async def test_router_batches_messages_while_busy():
+    router, ch, agent = make_router()
+    agent.gate = asyncio.Event()
+    first = asyncio.create_task(router.handle(msg("one")))
+    await agent.started.wait()
+    await router.handle(msg("two"))
+    await router.handle(msg("three"))
+    assert len(ch.sent) == 0
+    agent.gate.set()
+    await first
+    assert len(agent.prompts) == 2
+    assert agent.prompts[1][1] == "two\n\nthree"
+    assert len(ch.sent) == 2
+
+
+async def test_router_daily_reset_before_turn():
+    router, ch, agent = make_router()
+    agent.due = True
+    await router.handle(msg("hi"))
+    assert agent.summaries == ["fake:c1"]
+    assert [m.text for m in ch.sent] == ["echo: hi"]

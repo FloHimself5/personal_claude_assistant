@@ -10,7 +10,7 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-DEFAULT_TOOLS = ["WebSearch", "WebFetch", "Read", "Write", "Edit", "Glob", "Grep"]
+DEFAULT_TOOLS = ["WebSearch", "WebFetch"]
 DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
 
 
@@ -40,7 +40,15 @@ class AgentConfig(BaseModel):
     workspace: Path = Path("workspace")
     builtin_tools: list[str] = Field(default_factory=lambda: list(DEFAULT_TOOLS))
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
-    max_turns: int = 30
+    models: dict[str, str] = Field(
+        default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
+    )
+    """Aliases usable with /model."""
+    daily_reset_hour: int | None = 4
+    """Local hour after which an older session is summarized and restarted. None disables."""
+    recent_notes_days: int = 2
+    """Daily notes of today and the previous days are included in the system prompt."""
+    max_turns: int = 10
     max_budget_usd_per_message: float | None = 1.0
     timeout_seconds: float = 600
 

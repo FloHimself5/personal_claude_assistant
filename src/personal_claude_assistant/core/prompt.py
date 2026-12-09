@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, timedelta
 from pathlib import Path
 
 BASE_PROMPT = """\
@@ -12,8 +12,10 @@ How to behave:
 - Your identity, personality and what you know about the user are defined in the workspace files below.
 - Replies are chat messages: short and direct, Discord markdown, no headings unless needed.
 - Use web search / fetch when you need current or external information, and say where facts came from.
-- Your working directory is your workspace. You may read and edit files only inside it.
 - Follow the memory rules in AGENTS.md (if present) for what to write down and where.
+- Memory tools: remember (save a note), update_memory (edit MEMORY.md), read_notes (older daily notes).
+  MEMORY.md and the recent daily notes are already shown below; don't re-read them.
+- Keep replies short; no preamble, no recap of the question.
 """
 
 
@@ -21,10 +23,10 @@ def build_system_prompt(
     workspace: Path,
     prompt_files: list[str],
     extra_fragments: list[str] | None = None,
-    now: datetime | None = None,
+    today: date | None = None,
+    recent_days: int = 0,
 ) -> str:
-    now = now or datetime.now().astimezone()
-    parts = [BASE_PROMPT, f"Current local time: {now:%A, %Y-%m-%d %H:%M %Z}"]
+    parts = [BASE_PROMPT]
 
     for name in prompt_files:
         path = workspace / name
@@ -32,6 +34,15 @@ def build_system_prompt(
             content = path.read_text(encoding="utf-8").strip()
             if content:
                 parts.append(f'<workspace_file name="{name}">\n{content}\n</workspace_file>')
+
+    if today is not None:
+        for back in range(recent_days - 1, -1, -1):  # oldest first
+            name = f"memory/{today - timedelta(days=back):%Y-%m-%d}.md"
+            path = workspace / name
+            if path.is_file():
+                content = path.read_text(encoding="utf-8").strip()
+                if content:
+                    parts.append(f'<workspace_file name="{name}">\n{content}\n</workspace_file>')
 
     parts.extend(f for f in (extra_fragments or []) if f)
     return "\n\n".join(parts)
