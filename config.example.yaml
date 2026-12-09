@@ -102,6 +102,15 @@ credits:
   usd_rate_fallback: 0.92     # USD -> currency when the daily rate (api.frankfurter.app) can't be fetched
   # prices: per million tokens by model-id prefix (defaults built in; see config.py CreditsConfig)
 
+# Google Calendar: briefing/wrap-up agenda, /calendar, dashboard "Today" panel, calendar tools for Jarvis
+# (writes ask for confirmation). Setup: create an OAuth client of type "Desktop app" in Google Cloud
+# (Calendar API enabled), save its JSON as <credentials_dir>/client_secret.json, run `uv run calendar-auth`.
+calendar:
+  enabled: false
+  provider: google
+  calendars: []               # calendar IDs (calendar-auth prints them); empty = all selected in Google
+  credentials_dir: ./data/google   # client_secret.json + token.json (git-ignored)
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

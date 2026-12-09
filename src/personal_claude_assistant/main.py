@@ -116,6 +116,25 @@ async def amain(config_path: str) -> int:
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
+    cal_client = _make_calendar(settings)
+    if cal_client is not None:
+        from .tools.calendar import button_confirm, create_calendar_server
+
+        task_servers = turn_servers
+        main_chat = str(next(iter(sorted(dc.main_channels)), ""))
+
+        def calendar_turn_servers(key: str):
+            servers, names = task_servers(key) if task_servers else ({}, [])
+            channel, _, chat_id = key.partition(":")
+            if channel == "routine":
+                channel, chat_id = "discord", main_chat
+            ch = ctx.channels.get(channel)
+            confirm = button_confirm(ch, chat_id) if ch is not None and chat_id else None
+            server, cal_names = create_calendar_server(cal_client, confirm)
+            return {**servers, "calendar": server}, names + cal_names
+
+        turn_servers = calendar_turn_servers
+
     credit_service = None
     if credit_store is not None:
         credit_service = CreditService(
@@ -150,10 +169,28 @@ async def amain(config_path: str) -> int:
     routine_service = None
     if routine_store is not None:
         routine_service = _make_routines(
-            settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc, portfolio
+            settings,
+            ctx,
+            routine_store,
+            agent,
+            manager,
+            todo_store,
+            usage_store,
+            rate_limits,
+            dc,
+            portfolio,
+            cal_client,
         )
     router = Router(
-        agent, ctx.channels, allowed, bridge, todo_store, routine_service, credit_service, portfolio
+        agent,
+        ctx.channels,
+        allowed,
+        bridge,
+        todo_store,
+        routine_service,
+        credit_service,
+        portfolio,
+        cal_client,
     )
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
@@ -239,6 +276,7 @@ async def amain(config_path: str) -> int:
             notifier,
             credit_service,
             portfolio,
+            cal_client,
         )
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -276,8 +314,36 @@ async def amain(config_path: str) -> int:
     return exit_code
 
 
+def _make_calendar(settings):
+    """GoogleCalendarClient when calendar.enabled (works once `uv run calendar-auth` has run), else None."""
+    cc = settings.calendar
+    if not cc.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .calendar_g.auth import TokenProvider
+    from .calendar_g.client import GoogleCalendarClient
+
+    tokens = TokenProvider(cc.credentials_dir)
+    if not tokens.available():
+        log.warning("calendar enabled but not authorized yet: run `uv run calendar-auth`")
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    log.info("calendar on (%s)", ", ".join(cc.calendars) or "all selected calendars")
+    return GoogleCalendarClient(tokens, cc.calendars, tz)
+
+
 def _make_routines(
-    settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc, portfolio=None
+    settings,
+    ctx,
+    routine_store,
+    agent,
+    manager,
+    todo_store,
+    usage_store,
+    rate_limits,
+    dc,
+    portfolio=None,
+    calendar=None,
 ):
     from .board.store import KvStore
     from .delegation.store import JobStore
@@ -297,6 +363,7 @@ def _make_routines(
         cfg=rt,
         kv=KvStore(db),
         portfolio=portfolio,
+        calendar=calendar,
     )
     models = settings.agent.models
     return RoutineService(
@@ -325,6 +392,7 @@ async def _start_dashboard(
     notifier=None,
     credit_service=None,
     portfolio=None,
+    calendar=None,
 ):
     import uvicorn
 
@@ -361,6 +429,7 @@ async def _start_dashboard(
         notifier=notifier,
         credits=credit_service,
         portfolio=portfolio,
+        calendar=calendar,
     )
     server = uvicorn.Server(
         uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")

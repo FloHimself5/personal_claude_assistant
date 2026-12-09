@@ -12,13 +12,13 @@ log = logging.getLogger(__name__)
 INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord, at most 15 lines, lead with what needs attention; "
-        "omit empty sections. Show stocks lines verbatim. "
+        "omit empty sections. Show calendar and stocks lines verbatim. "
         "Show news as a short headline list (title, source, age). "
         "Use only the facts below."
     ),
     "evening": (
-        "Evening wrap-up for Discord, at most 12 lines: what got done, what is next tomorrow, "
-        "plan usage. Omit empty sections. Use only the facts below."
+        "Evening wrap-up for Discord, at most 12 lines: what got done, what is next tomorrow "
+        "(calendar = tomorrow's appointments), plan usage. Omit empty sections. Use only the facts below."
     ),
     "weekly": (
         "Weekly review for Discord, at most 18 lines: what got done, what is still open or overdue, "

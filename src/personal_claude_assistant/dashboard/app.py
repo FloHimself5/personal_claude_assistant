@@ -165,6 +165,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return render(request, "glance.html", g=panels.glance(ctx))
         if panel == "portfolio":
             return render(request, "portfolio.html", d=await panels.portfolio(ctx))
+        if panel == "calendar":
+            return render(request, "calendar.html", d=await panels.calendar(ctx))
         if panel == "usage":
             metric = request.query_params.get("metric", "cost")
             return render(request, "usage.html", u=panels.usage(ctx, metric))
@@ -350,6 +352,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return await panels.fingerprint_credits(ctx)
         if p == "portfolio":
             return await panels.fingerprint_portfolio(ctx)
+        if p == "calendar":
+            return await panels.fingerprint_calendar(ctx)
         return panels.fingerprint(ctx, p)
 
     @app.get("/events", dependencies=[Depends(require_auth)])

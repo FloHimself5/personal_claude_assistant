@@ -66,7 +66,7 @@ WEATHER_CODES = {
 # Which collectors feed which routine kind (order = order in the facts).
 KINDS: dict[str, list[str]] = {
     "briefing": ["calendar", "weather", "todos", "plan", "tasks", "stocks", "news", "mail"],
-    "evening": ["todos", "tasks", "plan"],
+    "evening": ["calendar", "todos", "tasks", "plan"],
     "weekly": ["todos", "tasks", "usage", "stocks"],
 }
 
@@ -88,6 +88,8 @@ class CollectCtx:
     mail: Callable[[], Awaitable[dict[str, Any] | None]] | None = None
     portfolio: Any | None = None
     """portfolio.service.PortfolioService; None = watch-only quotes for cfg.stocks."""
+    calendar: Any | None = None
+    """calendar_g.client.GoogleCalendarClient; None = no calendar section."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -129,12 +131,26 @@ async def collect(kind: str, ctx: CollectCtx) -> dict[str, Any]:
     return {n: r for n, r in zip(names, results, strict=True) if r}
 
 
-# --- calendar (hook; a real collector registers itself under this name) ---------------------
+# --- calendar ----------------------------------------------------------------------------------
 
 
 @collector("calendar")
 async def calendar(ctx: CollectCtx, kind: str) -> Any:
-    return None
+    """Agenda lines (final text): today's in the briefing, tomorrow's (prefixed) in the wrap-up."""
+    from ..calendar_g.format import day_lines
+
+    client = ctx.calendar
+    if client is None or not getattr(client.tokens, "available", lambda: True)():
+        return None
+    day = ctx.now.date() + timedelta(days=1 if kind == "evening" else 0)
+    try:
+        lines = day_lines(await client.day(day), day)
+    except Exception as e:  # auth, network: skip the section
+        log.warning("calendar unavailable: %s", e)
+        return None
+    if kind == "evening":
+        return [f"tomorrow {x}" for x in lines] or None
+    return lines or ["no appointments today"]
 
 
 # --- weather -----------------------------------------------------------------------------------

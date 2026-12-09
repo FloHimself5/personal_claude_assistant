@@ -333,7 +333,7 @@ def test_healthz_is_unauthenticated(ctx):
 def test_fingerprints_stable_across_time(ctx, monkeypatch):
     from personal_claude_assistant.dashboard import panels
 
-    async_panels = ("claudecode", "credits", "portfolio")
+    async_panels = ("claudecode", "credits", "portfolio", "calendar")
     before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p not in async_panels}
     real = panels.now_local
     monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))

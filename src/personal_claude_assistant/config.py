@@ -231,6 +231,17 @@ class RoutinesConfig(BaseModel):
     """None = agent.models["haiku"], else agent.model."""
 
 
+class CalendarConfig(BaseModel):
+    """Google Calendar (OAuth desktop client; run `uv run calendar-auth` once)."""
+
+    enabled: bool = False
+    provider: Literal["google"] = "google"
+    calendars: list[str] = Field(default_factory=list)
+    """Calendar IDs to read; empty = all calendars selected (visible) in Google Calendar."""
+    credentials_dir: Path = Path("data/google")
+    """Holds client_secret.json (you) and token.json (written by calendar-auth); relative to config dir."""
+
+
 class NotificationsConfig(BaseModel):
     vapid_subject: str = "mailto:admin@localhost"
     """Contact URI sent to push services with each message (mailto: or https:)."""
@@ -300,6 +311,7 @@ class Settings(BaseModel):
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
     credits: CreditsConfig = Field(default_factory=CreditsConfig)
+    calendar: CalendarConfig = Field(default_factory=CalendarConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -328,5 +340,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
     reg = settings.delegation.registry.expanduser()
     settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
+    cd = settings.calendar.credentials_dir.expanduser()
+    settings.calendar.credentials_dir = cd if cd.is_absolute() else (base_dir / cd).resolve()
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings

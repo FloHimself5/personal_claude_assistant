@@ -1,0 +1,11 @@
+{% if not d.available %}
+<p class="muted">Calendar is off.</p>
+{% elif d.error %}
+<p class="muted">Calendar unavailable: {{ d.error }}</p>
+{% elif d.lines %}
+<ul class="list">
+{% for l in d.lines %}<li class="num">{{ l }}</li>
+{% endfor %}</ul>
+{% else %}
+<p class="muted">No events today.</p>
+{% endif %}

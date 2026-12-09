@@ -16,7 +16,18 @@ from ..usage.credits import money
 from .charts import line_chart, stacked_bars
 from .context import DashboardContext
 
-PANELS = ("plan", "credits", "glance", "portfolio", "usage", "claudecode", "tasks", "todos", "health")
+PANELS = (
+    "plan",
+    "credits",
+    "glance",
+    "calendar",
+    "portfolio",
+    "usage",
+    "claudecode",
+    "tasks",
+    "todos",
+    "health",
+)
 CREDIT_SOURCES = (("claude_code", "Claude Code (you)"), ("jarvis", "Jarvis"), ("agents", "Agents"))
 CREDIT_NOTE = "Estimate at list prices; calibrate with /credits set."
 SOURCE_LABELS = {"jarvis": "Jarvis", "agent": "Agents", "summary": "Summaries"}
@@ -455,3 +466,25 @@ async def fingerprint_portfolio(ctx: DashboardContext) -> str:
         [(v.symbol, v.quantity, v.avg_cost, v.price, v.prev_close, v.watch_only) for v in snap.positions],
         [(t.currency, round(t.realized, 2)) for t in snap.totals],
     )
+
+
+async def calendar(ctx: DashboardContext) -> dict[str, Any]:
+    """Today's agenda (events are cached ~2 min by the client)."""
+    from ..calendar_g.format import day_lines
+
+    if ctx.calendar is None:
+        return {"available": False}
+    today = ctx.calendar.today()
+    try:
+        lines = day_lines(await ctx.calendar.day(today), today)
+    except Exception as e:
+        return {"available": True, "error": str(e), "lines": []}
+    return {"available": True, "error": None, "lines": lines}
+
+
+async def fingerprint_calendar(ctx: DashboardContext) -> str:
+    """Data only: the agenda lines (they change with the events and with the date)."""
+    if ctx.calendar is None:
+        return ""
+    d = await calendar(ctx)
+    return _h(d["error"], d["lines"])

@@ -2,6 +2,7 @@
 .env
 *.pem
 credentials*.json
+client_secret*.json
 token*.json
 .claude/settings.local.json
 

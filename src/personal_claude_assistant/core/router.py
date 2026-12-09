@@ -12,6 +12,7 @@ from .agent import AgentRunner
 from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessage
 
 if TYPE_CHECKING:
+    from ..calendar_g.client import GoogleCalendarClient
     from ..delegation.bridge import ChatBridge
     from ..portfolio.service import PortfolioService
     from ..routines.service import RoutineService
@@ -26,7 +27,8 @@ HELP = (
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
     "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n"
-    "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n`/help` this list"
+    "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
+    "`/calendar [today|tomorrow|week]` agenda\n`/help` this list"
 )
 
 
@@ -41,7 +43,9 @@ class Router:
         routines: RoutineService | None = None,
         credits: CreditService | None = None,
         portfolio: PortfolioService | None = None,
+        calendar: GoogleCalendarClient | None = None,
     ) -> None:
+        self.calendar = calendar
         self.portfolio = portfolio
         self.credits = credits
         self.routines = routines
@@ -70,6 +74,8 @@ class Router:
             self.commands["credits"] = self._cmd_credits
         if portfolio is not None:
             self.commands["portfolio"] = self._cmd_portfolio
+        if calendar is not None:
+            self.commands["calendar"] = self._cmd_calendar
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -238,3 +244,22 @@ class Router:
         if verb in ("set", "buy", "sell") and len(parts) == 4:
             return await self.portfolio.apply(verb, parts[1], parts[2], parts[3])
         return usage
+
+    async def _cmd_calendar(self, msg: IncomingMessage, arg: str) -> str:
+        from datetime import timedelta
+
+        from ..calendar_g.format import agenda
+
+        assert self.calendar
+        span = {"": (0, 1), "today": (0, 1), "tomorrow": (1, 1), "week": (0, 7)}.get(arg.lower())
+        if span is None:
+            return "Usage: /calendar [today|tomorrow|week]"
+        today = self.calendar.today()
+        first, days = today + timedelta(days=span[0]), span[1]
+        start = datetime(first.year, first.month, first.day, tzinfo=self.calendar.tz)
+        try:
+            events = await self.calendar.events(start, start + timedelta(days=days))
+        except Exception as e:
+            log.warning("calendar command failed: %s", e)
+            return f"Calendar unavailable: {e}"
+        return agenda(events, first, first + timedelta(days=days - 1))
