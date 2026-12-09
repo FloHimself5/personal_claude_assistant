@@ -1,0 +1,42 @@
+# Setup (Phase 0)
+
+## 1. Install
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node + Claude Code CLI (the Agent SDK drives it).
+
+```sh
+git clone git@github.com:<you>/personal_claude_assistant.git
+cd personal_claude_assistant
+uv sync
+cp config.example.yaml config.yaml
+cp .env.example .env
+cp -r workspace.example workspace
+```
+
+`config.yaml`, `.env` and `workspace/` are git-ignored — your personal data never gets committed.
+
+## 2. Discord bot
+1. https://discord.com/developers/applications → **New Application** (name = your assistant's name).
+2. **Bot** tab → **Reset Token** → copy it into `.env` as `DISCORD_TOKEN`.
+3. Same tab → **Privileged Gateway Intents** → enable **Message Content Intent**. Turn off **Public Bot**.
+4. **OAuth2 → URL Generator**: scopes `bot`; permissions `Send Messages`, `Send Messages in Threads`,
+   `Create Public Threads`, `Read Message History`, `View Channels`. Open the URL and add the bot to a private
+   server of yours.
+5. Discord **Settings → Advanced → Developer Mode** on. Right-click your name → **Copy User ID** → put it in
+   `config.yaml` under `channels.discord.allowed_users`.
+6. Optional: create a channel (e.g. `#assistant`), right-click → **Copy Channel ID** → `main_channel`.
+   The bot answers every message there; in other channels only when @mentioned; DMs always.
+
+## 3. Claude access
+Put an Anthropic API key in `.env` as `ANTHROPIC_API_KEY` (recommended for a bot that runs unattended).
+If left empty, the Agent SDK uses the Claude Code CLI's login — check Anthropic's terms before relying on that.
+
+## 4. Personality & memory
+Edit the files in `workspace/` (or copy in your existing ones, e.g. from an OpenClaw workspace:
+`IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, `TOOLS.md`, `MEMORY.md`, `memory/`).
+They are loaded into the system prompt on every message, so edits apply immediately.
+
+## 5. Run
+```sh
+uv run assistant          # -v for debug logs, --config path/to/config.yaml
+```
+DM the bot. Commands: `/new`, `/status`, `/help`.

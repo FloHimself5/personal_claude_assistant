@@ -1,0 +1,23 @@
+# Copy to config.yaml (git-ignored) and fill in. Secrets go in .env, not here.
+
+channels:
+  discord:
+    enabled: true
+    # Your Discord user ID(s). Discord: Settings → Advanced → Developer Mode, then right-click your name → Copy User ID.
+    # Empty list = the bot ignores everyone.
+    allowed_users: []
+    # Optional: a server channel where the bot answers every message (elsewhere only when @mentioned; DMs always).
+    main_channel: null
+
+agent:
+  model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
+  workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
+  builtin_tools: [WebSearch, WebFetch, Read, Write, Edit, Glob, Grep]
+  prompt_files: [IDENTITY.md, SOUL.md, USER.md, AGENTS.md, TOOLS.md, MEMORY.md]
+  max_turns: 30
+  max_budget_usd_per_message: 1.0
+  timeout_seconds: 600
+
+# Later phases:
+plugins: {}
+mcp_servers: {}

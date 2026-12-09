@@ -1,0 +1,69 @@
+"""Settings: config.yaml (structure) + .env (secrets)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+DEFAULT_TOOLS = ["WebSearch", "WebFetch", "Read", "Write", "Edit", "Glob", "Grep"]
+DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
+
+
+class DiscordConfig(BaseModel):
+    enabled: bool = True
+    allowed_users: list[int] = Field(default_factory=list)
+    """Discord user IDs allowed to talk to the bot. Empty = nobody (fail closed)."""
+    main_channel: int | None = None
+    """Server channel where the bot answers every message. Elsewhere it only answers when @mentioned."""
+
+
+class ChannelsConfig(BaseModel):
+    discord: DiscordConfig = Field(default_factory=DiscordConfig)
+
+
+class AgentConfig(BaseModel):
+    model: str | None = None
+    """Claude model ID. None = Claude Code's default."""
+    workspace: Path = Path("workspace")
+    builtin_tools: list[str] = Field(default_factory=lambda: list(DEFAULT_TOOLS))
+    prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
+    max_turns: int = 30
+    max_budget_usd_per_message: float | None = 1.0
+    timeout_seconds: float = 600
+
+
+class Settings(BaseModel):
+    channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
+    agent: AgentConfig = Field(default_factory=AgentConfig)
+    plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    base_dir: Path = Path(".")
+    discord_token: str | None = None
+
+
+def load_settings(config_path: str | Path = "config.yaml") -> Settings:
+    config_path = Path(config_path).expanduser().resolve()
+    base_dir = config_path.parent
+    load_dotenv(base_dir / ".env")
+    # An empty key in .env would override the Claude Code login with an invalid one.
+    if os.environ.get("ANTHROPIC_API_KEY", None) == "":
+        del os.environ["ANTHROPIC_API_KEY"]
+
+    if not config_path.exists():
+        raise FileNotFoundError(
+            f"{config_path} not found. Copy config.example.yaml to config.yaml and fill it in."
+        )
+    raw = yaml.safe_load(config_path.read_text()) or {}
+    settings = Settings.model_validate(raw)
+
+    settings.base_dir = base_dir
+    ws = settings.agent.workspace.expanduser()
+    settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
+    settings.discord_token = os.environ.get("DISCORD_TOKEN")
+    return settings

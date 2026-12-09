@@ -104,25 +104,28 @@ use their own subagents internally.
 | **Skill** | Markdown file in `workspace/.claude/skills/` | Know-how / procedures, no code |
 | **MCP server** | Entry in `config.yaml` | Existing integrations (e.g. calendar) |
 | **Project agent** | Entry in `agents.yaml` | A whole domain with its own folder/tools |
-| **Plugin** | Python package in `src/assistant/plugins/` | Custom code or deep hooks (delegation, calendar, voice, scheduler) |
+| **Plugin** | Python package in `src/personal_claude_assistant/plugins/` | Custom code or deep hooks (delegation, calendar, voice, scheduler) |
 
-### Core interfaces (`src/assistant/core/interfaces.py`)
+### Core interfaces (`src/personal_claude_assistant/core/interfaces.py`)
 
 ```python
 class Channel(Protocol):
     name: str
+
     async def start(self, on_message: Callable[[IncomingMessage], Awaitable[None]]) -> None: ...
-    async def send(self, msg: OutgoingMessage) -> None: ...          # msg.thread_id optional
+    async def send(self, msg: OutgoingMessage) -> None: ...  # msg.thread_id optional
     async def create_thread(self, chat_id: str, title: str) -> str: ...
     async def stop(self) -> None: ...
 
+
 class Plugin(Protocol):
     name: str
-    def setup(self, ctx: AppContext, config: dict) -> None: ...      # config, db, channels, job manager
-    def tools(self) -> list[SdkTool]: ...                             # exposed to the master agent
+
+    def setup(self, ctx: AppContext, config: dict) -> None: ...  # config, db, channels, job manager
+    def tools(self) -> list[SdkTool]: ...  # exposed to the master agent
     def prompt_fragment(self) -> str | None: ...
-    def commands(self) -> dict[str, CommandHandler]: ...              # e.g. /jobs
-    async def on_incoming(self, msg: IncomingMessage) -> IncomingMessage: ...   # e.g. voice → text
+    def commands(self) -> dict[str, CommandHandler]: ...  # e.g. /jobs
+    async def on_incoming(self, msg: IncomingMessage) -> IncomingMessage: ...  # e.g. voice → text
     async def on_outgoing(self, msg: OutgoingMessage) -> OutgoingMessage: ...
 ```
 
@@ -169,7 +172,7 @@ personal_claude_assistant/
   config.example.yaml       # → copy to config.yaml (ignored)
   agents.example.yaml       # → copy to agents.yaml (ignored)
   workspace.example/        # → copy to workspace/ (ignored): SOUL.md USER.md AGENTS.md MEMORY.md memory/ skills
-  src/assistant/
+  src/personal_claude_assistant/
     main.py
     config.py
     core/interfaces.py      # Channel, Plugin, message types, AppContext
@@ -199,7 +202,7 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
 - Discord app + bot (*Message Content* intent), private server with a main channel.
 - Anthropic API key; note how your calendar integration is started/called.
 
-**Phase 1 — Walking skeleton**
+**Phase 1 — Walking skeleton** _(implemented; pending first live Discord test)_
 - Scaffold, config, core interfaces, Discord adapter (incl. threads), allowlist, master agent with web search.
 - ✅ Done when: a DM to the bot gets an answer in the assistant's personality and it can look things up.
 

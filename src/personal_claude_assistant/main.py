@@ -1,0 +1,86 @@
+"""Entry point: `uv run assistant [--config config.yaml] [-v]`."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import signal
+import sys
+
+from .config import load_settings
+from .core.agent import MasterAgent
+from .core.interfaces import AppContext, Channel
+from .core.router import Router
+
+log = logging.getLogger("assistant")
+
+
+async def amain(config_path: str) -> int:
+    settings = load_settings(config_path)
+    ctx = AppContext(settings=settings)
+    allowed: dict[str, set[str]] = {}
+
+    dc = settings.channels.discord
+    if dc.enabled:
+        if not settings.discord_token:
+            log.error("DISCORD_TOKEN is missing (put it in .env).")
+            return 1
+        from .channels.discord_ch import DiscordChannel
+
+        ctx.channels["discord"] = DiscordChannel(settings.discord_token, dc)
+        allowed["discord"] = {str(u) for u in dc.allowed_users}
+
+    if not ctx.channels:
+        log.error("No channel enabled in config.yaml.")
+        return 1
+
+    agent = MasterAgent(settings.agent)
+    router = Router(agent, ctx.channels, allowed)
+    log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+
+    tasks = [asyncio.create_task(ch.start(router.handle), name=ch.name) for ch in ctx.channels.values()]
+    stopper = asyncio.create_task(stop.wait())
+    done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
+
+    exit_code = 0
+    for t in done:
+        if t is not stopper and t.exception():
+            log.error("channel %s crashed", t.get_name(), exc_info=t.exception())
+            exit_code = 1
+
+    log.info("shutting down")
+    await asyncio.gather(*(_stop(ch) for ch in ctx.channels.values()))
+    for t in tasks:
+        t.cancel()
+    return exit_code
+
+
+async def _stop(ch: Channel) -> None:
+    try:
+        await ch.stop()
+    except Exception:
+        log.exception("error stopping %s", ch.name)
+
+
+def run() -> None:
+    parser = argparse.ArgumentParser(description="Personal Claude assistant")
+    parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+    )
+    logging.getLogger("discord").setLevel(logging.WARNING)
+    sys.exit(asyncio.run(amain(args.config)))
+
+
+if __name__ == "__main__":
+    run()
