@@ -328,3 +328,40 @@ def test_healthz_is_unauthenticated(ctx):
     with TestClient(create_app(ctx)) as c:
         r = c.get("/healthz")
         assert r.status_code == 200 and r.json() == {"ok": True}
+
+
+def test_fingerprints_stable_across_time(ctx, monkeypatch):
+    from personal_claude_assistant.dashboard import panels
+
+    before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p != "claudecode"}
+    real = panels.now_local
+    monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
+    after = {p: panels.fingerprint(ctx, p) for p in before}
+    assert before == after
+
+
+def test_plan_fingerprint_ignores_as_of_time(ctx, monkeypatch):
+    from personal_claude_assistant.dashboard import panels
+
+    base = {"label": "5-hour", "percent": 12.0, "resets": "Mon 10:00", "stale": False, "src": "bot"}
+    assert panels._plan_key({**base, "as_of_ts": 1, "as_of_ago": "just now"}) == panels._plan_key(
+        {**base, "as_of_ts": 999, "as_of_ago": "3 min ago"}
+    )
+
+
+def test_no_scroll_triggered_hx(authed):
+    import re
+    from pathlib import Path
+
+    tpl = Path(__file__).parent.parent / "src/personal_claude_assistant/dashboard/templates"
+    for f in tpl.glob("*.html"):
+        for trig in re.findall(r'hx-trigger="([^"]*)"', f.read_text()):
+            assert not re.search(r"revealed|intersect|scroll", trig), (f.name, trig)
+    assert 'hx-trigger="load, sse:' in authed.get("/").text
+
+
+def test_chart_containers_fixed_size():
+    svg = str(stacked_bars(["2026-01-01"], ["a"], {}, str, "x"))
+    assert 'width="700"' in svg and 'height="230"' in svg and "viewBox" in svg
+    svg = str(line_chart(["2026-01-01"], {}, "x"))
+    assert 'width="700"' in svg and 'height="90"' in svg

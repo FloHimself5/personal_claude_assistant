@@ -81,3 +81,9 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
   .list li { min-height: 44px; }
   summary { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* ---- stable layout: swaps never animate and never collapse the panel ---- */
+.htmx-added, .htmx-settling, .htmx-swapping { transition: none !important; animation: none !important; opacity: 1 !important; }
+[id^="p-"] { min-height: 4rem; overflow-anchor: none; }
+.chart { aspect-ratio: 700 / 230; }
+.chart.line { aspect-ratio: 700 / 90; }

@@ -35,8 +35,8 @@ def stacked_bars(
     step = pw / max(len(days), 1)
     bw = step * 0.64
     parts = [
-        f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{escape(label)}" '
-        'preserveAspectRatio="xMidYMid meet">'
+        f'<svg class="chart" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
+        f'role="img" aria-label="{escape(label)}" preserveAspectRatio="xMidYMid meet">'
     ]
     for frac in (0, 0.5, 1):
         y = TOP + ph * (1 - frac)
@@ -79,8 +79,8 @@ def line_chart(days: Sequence[str], points: dict[str, float], label: str) -> Mar
         if d in points
     ]
     parts = [
-        f'<svg class="chart line" viewBox="0 0 {w} {h}" role="img" aria-label="{escape(label)}" '
-        'preserveAspectRatio="xMidYMid meet">',
+        f'<svg class="chart line" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+        f'role="img" aria-label="{escape(label)}" preserveAspectRatio="xMidYMid meet">',
         f'<line class="grid" x1="{pad}" x2="{w - pad}" y1="{h - pad}" y2="{h - pad}"/>',
     ]
     if len(xy) > 1:

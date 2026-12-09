@@ -3,6 +3,50 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
 
+  // ---- relative times: refreshed in place, never via a panel swap
+  function ago(ts) {
+    var s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (s < 90) return "just now";
+    if (s < 5400) return Math.round(s / 60) + " min ago";
+    if (s < 172800) return Math.round(s / 3600) + " h ago";
+    return Math.round(s / 86400) + " d ago";
+  }
+  function refreshTimes() {
+    var els = document.querySelectorAll("time[data-ago][data-ts]");
+    for (var i = 0; i < els.length; i++) {
+      var t = ago(Number(els[i].getAttribute("data-ts")));
+      if (els[i].textContent !== t) els[i].textContent = t;
+    }
+  }
+  setInterval(refreshTimes, 30000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshTimes(); });
+
+  // ---- scroll stability: hold a live panel refresh while the page is scrolling, keep panel height
+  var lastScroll = 0, deferred = {}, flushTimer = null;
+  window.addEventListener("scroll", function () {
+    lastScroll = Date.now();
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(function () {
+      var ids = Object.keys(deferred); deferred = {};
+      ids.forEach(function (id) { var el = $(id); if (el && window.htmx) window.htmx.trigger(el, "sse:" + id.slice(2)); });
+    }, 400);
+  }, { passive: true });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var el = e.detail && e.detail.elt;
+    if (el && /^p-/.test(el.id || "") && e.detail.requestConfig.verb === "get" && Date.now() - lastScroll < 400) {
+      deferred[el.id] = true;
+      e.preventDefault();
+    }
+  });
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var el = e.detail && e.detail.target;
+    if (el && /^p-/.test(el.id || "")) el.style.minHeight = el.offsetHeight + "px";
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var el = e.detail && e.detail.target;
+    if (el && /^p-/.test(el.id || "")) { el.style.minHeight = ""; refreshTimes(); }
+  });
+
   // ---- service worker
   var swReg = null;
   if ("serviceWorker" in navigator) {

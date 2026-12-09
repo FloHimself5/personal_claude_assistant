@@ -93,10 +93,16 @@ def plan(ctx: DashboardContext) -> dict[str, Any]:
                 "level": _level(w.percent),
                 "resets": resets,
                 "stale": w.stale_window,
-                "as_of": f"as of {_ago(w.as_of, now)} · from {src}" if w.as_of and w.source else "",
+                "as_of_ts": int(w.as_of) if w.as_of and w.source else None,
+                "as_of_ago": _ago(w.as_of, now) if w.as_of and w.source else "",
+                "src": src,
             }
         )
     return {"windows": windows, "warnings": view.warnings, "has_data": view.has_data}
+
+
+def _plan_key(w: dict[str, Any]) -> tuple:
+    return (w["label"], w["percent"], w["resets"], w["stale"], w["src"])
 
 
 def glance(ctx: DashboardContext) -> dict[str, Any]:
@@ -290,12 +296,9 @@ def _usage_rev(ctx: DashboardContext) -> tuple:
 def fingerprint(ctx: DashboardContext, panel: str) -> str:
     if panel == "plan":
         rev = ctx.rate_limits.revision() if ctx.rate_limits is not None else ""
-        # time bucket: relative times ("3 min ago") are re-evaluated every 15 s
-        return _h(
-            plan_usage.file_mtime(ctx.settings.dashboard.plan_usage_file),
-            rev,
-            int(now_local().timestamp() // 15),
-        )
+        # Data only: relative times ("3 min ago") are refreshed client-side (<time data-ago>), so
+        # neither the clock nor the as-of timestamp may influence the fingerprint.
+        return _h(rev, [_plan_key(w) for w in plan(ctx)["windows"]], plan(ctx)["warnings"])
     if panel == "glance":
         sessions = [(s.session_key, s.updated_at) for s in ctx.session_store.list_sessions()]
         t = ctx.todo_store.list("open")

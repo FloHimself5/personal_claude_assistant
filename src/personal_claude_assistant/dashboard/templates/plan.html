@@ -19,7 +19,7 @@
     {% if w.stale %}
     <span class="muted">New window — waiting for a Claude Code session to refresh{% if w.resets %} · resets {{ w.resets }}{% endif %}</span>
     {% else %}
-    <span class="muted num">{% if w.resets %}resets {{ w.resets }}{% endif %}{% if w.as_of %}{% if w.resets %} · {% endif %}{{ w.as_of }}{% endif %}</span>
+    <span class="muted num">{% if w.resets %}resets {{ w.resets }}{% endif %}{% if w.as_of_ts %}{% if w.resets %} · {% endif %}as of <time data-ago data-ts="{{ w.as_of_ts }}">{{ w.as_of_ago }}</time> · from {{ w.src }}{% endif %}</span>
     {% endif %}
   </div>
 {% endfor %}
