@@ -127,7 +127,11 @@ async def amain(config_path: str) -> int:
 
     log.info("shutting down")
     if dash_server is not None:
+        dash_server.ctx.stopping = True  # lets open live-update streams finish
         dash_server.should_exit = True
+        dash_tasks = [t for t in background if t.get_name() == "dashboard"]
+        if dash_tasks:
+            await asyncio.wait(dash_tasks, timeout=5)
     if manager is not None:
         for job in manager.store.list(active_only=True):
             try:
@@ -184,6 +188,7 @@ async def _start_dashboard(
     server = uvicorn.Server(
         uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
+    server.ctx = dctx  # type: ignore[attr-defined]  # used on shutdown to end live streams
     background.append(asyncio.create_task(server.serve(), name="dashboard"))
     log.info("Dashboard: http://%s:%s/login?token=%s", dcfg.host, dcfg.port, token)
     return server

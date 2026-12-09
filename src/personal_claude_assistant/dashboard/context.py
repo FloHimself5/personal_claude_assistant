@@ -36,4 +36,6 @@ class DashboardContext:
     claude_scanner: CachedScanner | None = None
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
+    stopping: bool = False
+    """Set on shutdown so open live-update streams end cleanly."""
     """Seconds between SSE loop iterations (panels are checked every 5 ticks)."""

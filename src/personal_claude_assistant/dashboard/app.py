@@ -194,7 +194,7 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         try:
             while True:
                 await asyncio.sleep(ctx.sse_tick)
-                if await request.is_disconnected():
+                if ctx.stopping or await request.is_disconnected():
                     return
                 tick += 1
                 now = asyncio.get_running_loop().time()
