@@ -13,12 +13,14 @@ from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessag
 
 if TYPE_CHECKING:
     from ..delegation.bridge import ChatBridge
+    from ..todos.store import TodoStore
 
 log = logging.getLogger(__name__)
 
 HELP = (
     "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
-    "`/status` model, session, tokens, cost\n`/tasks` list delegated tasks\n"
+    "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
+    "`/tasks` list delegated tasks\n"
     "`/cancel <id>` cancel a task\n`/help` this list"
 )
 
@@ -30,7 +32,9 @@ class Router:
         channels: dict[str, Channel],
         allowed_users: dict[str, set[str]],
         bridge: ChatBridge | None = None,
+        todo_store: TodoStore | None = None,
     ) -> None:
+        self.todo_store = todo_store
         self.bridge = bridge
         self.agent = agent
         self.channels = channels
@@ -45,6 +49,9 @@ class Router:
             "status": self._cmd_status,
             "help": self._cmd_help,
         }
+        if todo_store is not None:
+            self.commands["todos"] = self._cmd_todos
+            self.commands["done"] = self._cmd_done
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -122,6 +129,19 @@ class Router:
 
     async def _cmd_help(self, msg: IncomingMessage, arg: str) -> str:
         return HELP
+
+    async def _cmd_todos(self, msg: IncomingMessage, arg: str) -> str:
+        from ..todos.format import format_overview
+
+        assert self.todo_store
+        return format_overview(self.todo_store.list("open"), datetime.now())
+
+    async def _cmd_done(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.todo_store
+        if not arg.lstrip("#").isdigit():
+            return "Usage: /done <id>"
+        todo = self.todo_store.update(int(arg.lstrip("#")), status="done")
+        return f"Done: {todo.text}" if todo else "No such todo."
 
     async def _cmd_tasks(self, msg: IncomingMessage, arg: str) -> str:
         from ..delegation.bridge import format_jobs

@@ -19,7 +19,9 @@ from claude_agent_sdk import (
 )
 
 from ..config import AgentConfig
+from ..todos.store import TodoStore
 from ..tools.memory import append_daily_summary, create_memory_server
+from ..tools.todos import create_todo_server
 from ..tools.web import create_web_server
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .prompt import build_system_prompt
@@ -62,6 +64,7 @@ class MasterAgent:
         store: SessionStore,
         prompt_fragments: list[str] | None = None,
         turn_servers: Callable[[str], tuple[dict[str, Any], list[str]]] | None = None,
+        todo_store: TodoStore | None = None,
     ) -> None:
         self.cfg = cfg
         self.store = store
@@ -71,6 +74,10 @@ class MasterAgent:
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace)
         self._servers: dict = {"memory": self._memory_server}
         self._server_tools = list(self._memory_tools)
+        if todo_store is not None:
+            todo_server, todo_tools = create_todo_server(todo_store)
+            self._servers["todos"] = todo_server
+            self._server_tools += todo_tools
         if cfg.web.enabled:
             web_server, web_tools = create_web_server(cfg.web)
             self._servers["web"] = web_server

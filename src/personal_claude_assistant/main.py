@@ -13,6 +13,7 @@ from .core.agent import MasterAgent
 from .core.interfaces import AppContext, Channel
 from .core.router import Router
 from .core.sessions import SessionStore
+from .todos.store import TodoStore
 
 log = logging.getLogger("assistant")
 
@@ -37,6 +38,7 @@ async def amain(config_path: str) -> int:
         return 1
 
     store = SessionStore(settings.data_dir / "state.db")
+    todo_store = TodoStore(settings.data_dir / "state.db")
     bridge = manager = None
     fragments: list[str] = []
     turn_servers = None
@@ -71,8 +73,8 @@ async def amain(config_path: str) -> int:
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
-    agent = MasterAgent(settings.agent, store, fragments, turn_servers)
-    router = Router(agent, ctx.channels, allowed, bridge)
+    agent = MasterAgent(settings.agent, store, fragments, turn_servers, todo_store)
+    router = Router(agent, ctx.channels, allowed, bridge, todo_store)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
@@ -101,6 +103,7 @@ async def amain(config_path: str) -> int:
     for t in tasks:
         t.cancel()
     store.close()
+    todo_store.close()
     return exit_code
 
 
