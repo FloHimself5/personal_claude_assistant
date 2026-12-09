@@ -8,6 +8,27 @@ added as plugins. Intended as a lightweight, self-built alternative to framework
 > Personal configuration (your agents, personality files, memory, IDs, tokens) lives in git-ignored files —
 > see §10 "What stays private".
 
+## 0. Status (updated as work lands)
+
+Done:
+- Phase 1 + 2: Discord bot, personality/memory files, per-chat sessions in SQLite, busy batching, `/new` + daily
+  04:00 reset with summaries, `/model`, token-efficient setup (frozen per-session prompt, compact memory/web tools).
+- Phase 3: delegation to project agents (`agents.yaml`, strict per-agent MCP, allow/confirm/deny rules with
+  Discord buttons, task messages inline in the chat — reply to answer), `/tasks`, `/cancel`, `/rules`.
+- Extras: todo list with deadlines + zero-token reminders; usage tracking (per-turn events, ccusage-style
+  Claude Code log reader, account-wide plan usage via the Claude Code status line); dashboard (FastAPI + HTMX,
+  live) with desktop app (macOS), installable PWA for the phone (via Tailscale), Discord `#dashboard` board +
+  daily chart + plan alerts. App blueprints for Windows/Linux/Android: `docs/apps-blueprint.md`.
+
+Open to-dos:
+- **Push notifications (PWA / Web Push)** — implemented but not working on Android yet. Findings: sending works
+  (a desktop Chrome subscription was accepted by FCM); the Android PWA's subscriptions are reported by FCM as
+  "unsubscribed or expired" (410) right after subscribing, i.e. the phone side cancels them. Next steps: test in a
+  plain Chrome tab vs. the installed app, check Android-level notification permission for the installed app and
+  Chrome, check site notification settings; consider ntfy as fallback (`docs/apps-blueprint.md` §4 Stage A).
+  Until then Discord stays the notification channel.
+- Phase 4 calendar, Phase 5 service (launchd) & cutover, more agents (JobHunt, FotoOrganizer).
+
 ## 1. Scope
 
 **v1:**
@@ -202,15 +223,15 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
 - Discord app + bot (*Message Content* intent), private server with a main channel.
 - Anthropic API key; note how your calendar integration is started/called.
 
-**Phase 1 — Walking skeleton** _(implemented; pending first live Discord test)_
+**Phase 1 — Walking skeleton** _(done)_
 - Scaffold, config, core interfaces, Discord adapter (incl. threads), allowlist, master agent with web search.
 - ✅ Done when: a DM to the bot gets an answer in the assistant's personality and it can look things up.
 
-**Phase 2 — Sessions & memory**
+**Phase 2 — Sessions & memory** _(done)_
 - Per-chat session persistence + resume, `/new`, `/status`; per-chat queue; memory rules in `AGENTS.md`.
 - ✅ Done when: it remembers things across restarts.
 
-**Phase 3 — Delegation (the big one)**
+**Phase 3 — Delegation (the big one)** _(done; threads replaced by inline messages + reply routing)_
 - Spike first: run a one-off SDK session in one agent folder from a script; check `CLAUDE.md`, its MCP servers
   and keychain secrets all work headless.
 - Plugin system (loader, `AppContext`, hooks), `agents.yaml`, job manager (SQLite, asyncio, limits).
