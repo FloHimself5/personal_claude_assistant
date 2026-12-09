@@ -19,6 +19,9 @@ Done:
   Claude Code log reader, account-wide plan usage via the Claude Code status line); dashboard (FastAPI + HTMX,
   live) with desktop app (macOS), installable PWA for the phone (via Tailscale), Discord `#dashboard` board +
   daily chart + plan alerts. App blueprints for Windows/Linux/Android: `docs/apps-blueprint.md`.
+- Routines (morning briefing, evening wrap-up, weekly review, mail sort), credits tracking, portfolio tracker
+  (holdings, avg cost, P/L), Phase 4 calendar (Google Calendar, OAuth desktop flow), Phase 5 service
+  (`scripts/install_service.py`, launchd; interrupted jobs resume after a restart).
 
 Open to-dos:
 - **Push notifications (PWA / Web Push)** — implemented but not working on Android yet. Findings: sending works
@@ -27,7 +30,10 @@ Open to-dos:
   plain Chrome tab vs. the installed app, check Android-level notification permission for the installed app and
   Chrome, check site notification settings; consider ntfy as fallback (`docs/apps-blueprint.md` §4 Stage A).
   Until then Discord stays the notification channel.
-- Phase 4 calendar, Phase 5 service (launchd) & cutover, more agents (JobHunt, FotoOrganizer).
+- **Health data backup route (Health Connect):** the Zepp integration uses Zepp's unofficial cloud API, which may
+  break. Fallback: Zepp → Android Health Connect → a small companion app (part of the Android app,
+  `docs/apps-blueprint.md`) that reads Health Connect and POSTs daily summaries to the assistant over Tailscale.
+- OpenClaw cutover, more agents (JobHunt, FotoOrganizer).
 
 ## 1. Scope
 
