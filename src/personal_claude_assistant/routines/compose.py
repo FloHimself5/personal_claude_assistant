@@ -12,7 +12,8 @@ log = logging.getLogger(__name__)
 INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord, at most 15 lines, lead with what needs attention; "
-        "omit empty sections. Use only the facts below."
+        "omit empty sections. Show news as a short headline list (title, source, age). "
+        "Use only the facts below."
     ),
     "evening": (
         "Evening wrap-up for Discord, at most 12 lines: what got done, what is next tomorrow, "
@@ -66,6 +67,13 @@ def _task_line(t: dict[str, Any]) -> str:
     return f"{t['agent']} ({t['id']}): {t['task']}"
 
 
+def _headline(h: Any) -> str:
+    if not isinstance(h, dict):
+        return str(h)
+    meta = ", ".join(x for x in (h.get("source"), h.get("age")) if x)
+    return f"{h['title']} ({meta})" if meta else str(h["title"])
+
+
 def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     lines = [f"**{TITLES[kind]}** — {now:%a %d.%m.}"]
 
@@ -108,7 +116,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
         lines.append(
             "Usage this week: " + ", ".join(f"{r['source']} {r['runs']}× ${r['cost_usd']:.2f}" for r in u)
         )
-    section("Headlines", facts.get("news") or [])
+    section("Headlines", [_headline(h) for h in facts.get("news") or []])
     m = facts.get("mail")
     if m:
         lines.append(

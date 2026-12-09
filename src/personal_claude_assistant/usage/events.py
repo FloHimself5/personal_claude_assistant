@@ -76,6 +76,12 @@ class UsageStore:
         )
         self._db.commit()
 
+    def events_between(self, since: datetime, until: datetime) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT * FROM usage_events WHERE ts >= ? AND ts <= ? ORDER BY ts", (_iso(since), _iso(until))
+        )
+        return [dict(r) for r in rows]
+
     def totals_since(self, since: datetime) -> dict[str, Any]:
         row = self._db.execute(
             """SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens),0) AS input_tokens,

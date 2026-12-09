@@ -5,13 +5,14 @@ Add a collector with ``@collector("name")`` (e.g. a calendar) and list its name 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,6 @@ from ..config import RoutinesConfig, WebConfig
 from ..delegation.store import JobStore
 from ..todos.format import group_todos
 from ..todos.store import TodoStore
-from ..tools.web import run_search
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore, combine, read_plan_file
 
@@ -306,14 +306,84 @@ async def usage(ctx: CollectCtx, kind: str) -> Any:
 # --- news headlines ------------------------------------------------------------------------------
 
 
+OLD_DEFAULT_QUERY = "Top news Germany today"
+
+
+def _ddgs_class() -> Any:
+    from ddgs import DDGS
+
+    return DDGS
+
+
+def _age(date: Any, now: datetime) -> str | None:
+    try:
+        d = datetime.fromisoformat(str(date).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=UTC)
+    mins = max(0, int((now.astimezone(UTC) - d.astimezone(UTC)).total_seconds() // 60))
+    return f"{mins}m" if mins < 60 else f"{mins // 60}h" if mins < 2880 else f"{mins // 1440}d"
+
+
+def _title_key(title: str) -> str:
+    return " ".join(re.sub(r"[\W_]+", " ", title.lower()).split())
+
+
+def _same_story(a: str, b: str) -> bool:
+    return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+
+def _news_rows(keywords: str, region: str, n: int) -> list[dict[str, Any]]:
+    return list(_ddgs_class()().news(keywords, region=region, max_results=n, timelimit="d") or [])
+
+
+def _headlines(rows: list[dict[str, Any]], count: int) -> list[dict[str, str]]:
+    now = datetime.now(UTC)
+    dated = []
+    for r in rows:
+        title = " ".join(str(r.get("title") or "").split())
+        if not title:
+            continue
+        try:
+            d = datetime.fromisoformat(str(r.get("date")).replace("Z", "+00:00"))
+            d = d if d.tzinfo else d.replace(tzinfo=UTC)
+        except ValueError:
+            d = datetime.min.replace(tzinfo=UTC)
+        if now - d <= timedelta(days=3):  # backends sometimes ignore timelimit
+            dated.append((d, title, r))
+    dated.sort(key=lambda x: x[0], reverse=True)
+    out: list[dict[str, str]] = []
+    keys: list[str] = []
+    for _, title, r in dated:
+        k = _title_key(title)
+        if any(_same_story(k, o) for o in keys):
+            continue
+        keys.append(k)
+        item = {"title": title, "source": str(r.get("source") or "")}
+        if age := _age(r.get("date"), now):
+            item["age"] = age
+        out.append(item)
+        if len(out) >= count:
+            break
+    return out
+
+
 @collector("news")
 async def news(ctx: CollectCtx, kind: str) -> Any:
     n = ctx.cfg.news
     if not n.enabled or not ctx.web.enabled:
         return None
-    text = await run_search(ctx.web, n.query, n.count)
-    titles = [m[1].strip() for m in re.finditer(r"^\d+\. (.+)$", text, re.M)]
-    return titles[: n.count] or None
+    keywords = n.query if n.query and n.query != OLD_DEFAULT_QUERY else n.keywords  # query: deprecated alias
+    for _ in range(2):  # ddgs is flaky: retry once on error or empty result
+        try:
+            rows = await asyncio.to_thread(_news_rows, keywords, n.region, n.count * 3)
+        except Exception as e:
+            log.warning("news unavailable: %s", type(e).__name__)
+            continue
+        if items := _headlines(rows, n.count):
+            return items
+    return None
 
 
 # --- overnight mail (summary comes from a delegated agent, see service) ----------------------

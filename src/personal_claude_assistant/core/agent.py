@@ -26,6 +26,7 @@ from ..todos.store import TodoStore
 from ..tools.memory import append_daily_summary, create_memory_server
 from ..tools.todos import create_todo_server
 from ..tools.web import create_web_server
+from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
@@ -73,8 +74,10 @@ class MasterAgent:
         usage_store: UsageStore | None = None,
         rate_limit_store: RateLimitStore | None = None,
         routine_store: RoutineStore | None = None,
+        credit_store: CreditStore | None = None,
     ) -> None:
         self.cfg = cfg
+        self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
         self.store = store
@@ -98,12 +101,12 @@ class MasterAgent:
             self._server_tools += web_tools
 
     def _record_rate_limit(self, msg: RateLimitEvent) -> None:
-        if self.rate_limit_store is None:
-            return
-        try:
-            self.rate_limit_store.record(msg.rate_limit_info)
-        except Exception:
-            log.exception("could not record rate limit")
+        if self.rate_limit_store is not None:
+            try:
+                self.rate_limit_store.record(msg.rate_limit_info)
+            except Exception:
+                log.exception("could not record rate limit")
+        record_credit_state(self.credit_store, msg)
 
     def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
         if self.usage_store is None:

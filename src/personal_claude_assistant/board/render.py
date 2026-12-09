@@ -7,6 +7,7 @@ from datetime import datetime
 
 from ..todos.format import group_todos
 from ..todos.store import Todo, parse_due
+from ..usage.credits import money
 from ..usage.plan import PlanView, WindowView
 
 MAX_CHARS = 1800
@@ -33,6 +34,7 @@ class BoardData:
     active: list[TaskLine] = field(default_factory=list)
     last_finished: TaskLine | None = None
     todos: list[Todo] = field(default_factory=list)
+    credits: dict | None = None  # usage.credits.estimate() result
 
 
 def bar(percent: float | None, width: int = BAR_WIDTH) -> str:
@@ -92,7 +94,18 @@ def _plan_section(data: BoardData) -> list[str]:
 def _today_section(data: BoardData) -> list[str]:
     budget = f" / ${data.budget:.2f} budget" if data.budget else ""
     cache = f" · cache {data.cache_share * 100:.0f}%" if data.cache_share is not None else ""
-    return ["**💸 Today**", f"${data.cost_today:.2f} API-equiv{budget}{cache}"]
+    out = ["**💸 Today**", f"${data.cost_today:.2f} API-equiv{budget}{cache}"]
+    c = data.credits
+    if c and (c["topups_total"] > 0 or c["calibration"] or c["using_now"]):
+        cur = c["currency"]
+        left = (
+            f"≈ {money(c['remaining_estimate'], cur)} left"
+            if c["topups_total"] or c["calibration"]
+            else "in use"
+        )
+        used = f" (≈ {money(c['spent_estimate'], cur)} used this period)"
+        out.append(f"💳 Credits {left}{used}{' · in use now' if c['using_now'] and 'left' in left else ''}")
+    return out
 
 
 def _task_line(t: TaskLine) -> str:

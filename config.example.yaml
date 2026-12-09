@@ -85,8 +85,17 @@ routines:
     since: "20:00"            # mail since yesterday at this time
     wait_minutes: 10          # the briefing waits this long for it
   weather: {city: null, lat: null, lon: null}   # city is geocoded once (Open-Meteo, no key); or give lat/lon
-  news: {enabled: true, query: "Top news Germany today", count: 4}
+  news: {enabled: true, keywords: "Deutschland", region: "de-de", count: 4}   # ddgs news search; `query` = old alias
   compose_model: null         # null = agent.models.haiku
+
+# Claude "extra usage" credits: estimated from list prices while a plan window is exhausted (not exact).
+# /credits shows it, /credits add <amount> records a top-up, /credits set <remaining> calibrates to claude.ai.
+credits:
+  enabled: true
+  notice: true                # butler notice in the main channel when credits start/stop being used
+  currency: EUR               # currency of top-ups/calibration and shown amounts
+  usd_rate_fallback: 0.92     # USD -> currency when the daily rate (api.frankfurter.app) can't be fetched
+  # prices: per million tokens by model-id prefix (defaults built in; see config.py CreditsConfig)
 
 # Later phases:
 plugins: {}

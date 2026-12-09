@@ -55,6 +55,10 @@ async def amain(config_path: str) -> int:
     todo_store = TodoStore(settings.data_dir / "state.db")
     usage_store = UsageStore(settings.data_dir / "state.db")
     rate_limits = RateLimitStore(settings.data_dir / "state.db")
+    from .usage.claude_code import make_classifier
+    from .usage.credits import CreditService, CreditStore
+
+    credit_store = CreditStore(settings.data_dir / "state.db") if settings.credits.enabled else None
     notifier = None
     if settings.dashboard.enabled:
         from .notify import Notifier, PushStore
@@ -92,6 +96,7 @@ async def amain(config_path: str) -> int:
             default_action=d.default_action,
             usage_store=usage_store,
             rate_limit_store=rate_limits,
+            credit_store=credit_store,
         )
         bridge.manager = manager
         if registry:
@@ -104,6 +109,19 @@ async def amain(config_path: str) -> int:
                 server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
                 return {"tasks": server}, names
 
+    credit_service = None
+    if credit_store is not None:
+        credit_service = CreditService(
+            credit_store,
+            usage_store,
+            settings.credits.prices,
+            settings.dashboard.plan_usage_file,
+            Path.home() / ".claude" / "projects",
+            make_classifier(settings.agent.workspace, {n: s.path for n, s in registry.items()}),
+            notice=settings.credits.notice,
+            currency=settings.credits.currency,
+            rate_fallback=settings.credits.usd_rate_fallback,
+        )
     rt = settings.routines
     routine_store = None
     if rt.enabled and "discord" in ctx.channels and dc.main_channels:
@@ -111,14 +129,22 @@ async def amain(config_path: str) -> int:
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
     agent = MasterAgent(
-        settings.agent, store, fragments, turn_servers, todo_store, usage_store, rate_limits, routine_store
+        settings.agent,
+        store,
+        fragments,
+        turn_servers,
+        todo_store,
+        usage_store,
+        rate_limits,
+        routine_store,
+        credit_store,
     )
     routine_service = None
     if routine_store is not None:
         routine_service = _make_routines(
             settings, ctx, routine_store, agent, manager, todo_store, usage_store, rate_limits, dc
         )
-    router = Router(agent, ctx.channels, allowed, bridge, todo_store, routine_service)
+    router = Router(agent, ctx.channels, allowed, bridge, todo_store, routine_service, credit_service)
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
 
     stop = asyncio.Event()
@@ -153,6 +179,17 @@ async def amain(config_path: str) -> int:
         background.append(asyncio.create_task(routine_service.run(stop), name="routines"))
         log.info("routines on (#%s)", rt.channel_name)
     board_chat = next(iter(sorted(dc.main_channels)), None)
+    if credit_service is not None:
+        # Poll the status-line file every minute and post flip notices (no model call) to the main channel.
+        main_chat = board_chat
+
+        async def _credit_send(text: str) -> None:
+            from .core.interfaces import OutgoingMessage
+
+            if main_chat is not None and "discord" in ctx.channels:
+                await ctx.channels["discord"].send(OutgoingMessage(chat_id=str(main_chat), text=text))
+
+        background.append(asyncio.create_task(credit_service.run(stop, _credit_send), name="credits"))
     if settings.discord_board.enabled and "discord" in ctx.channels and board_chat is not None:
         from .board.service import BoardService
         from .board.store import KvStore
@@ -170,6 +207,7 @@ async def amain(config_path: str) -> int:
             settings.dashboard.plan_usage_file,
             d.daily_budget_usd,
             notifier=notifier,
+            credits=credit_service,
         )
         background.append(asyncio.create_task(board.run(stop), name="board"))
         log.info("discord board on (#%s)", settings.discord_board.channel_name)

@@ -259,15 +259,16 @@ class RoutineService:
         return job.id
 
     async def _mail_facts(self, manual: bool) -> dict[str, Any] | None:
-        """Summary of today's overnight-mail job; waits for it unless run manually."""
+        """Summary of today's overnight-mail job (started now if the scheduler has not); waits for it."""
+        unavailable = {"note": "mail summary unavailable"} if manual else None
         if self.manager is None or self._mail_agent() is None:
-            return None
+            return unavailable
         key = f"mailjob:{self._now().date().isoformat()}"
-        jid = self.base_ctx.kv.get(key) or (None if manual else await self._start_mail())
+        jid = self.base_ctx.kv.get(key) or await self._start_mail()
         if not jid:
-            return None
+            return unavailable
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + (0 if manual else self.cfg.mail_summary.wait_minutes * 60)
+        deadline = loop.time() + self.cfg.mail_summary.wait_minutes * 60
         while True:
             job = self.manager.store.get(jid)
             if job is None:

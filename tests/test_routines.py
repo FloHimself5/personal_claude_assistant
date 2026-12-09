@@ -531,3 +531,103 @@ async def test_master_oneshot_is_stateless_toolless_and_records_usage(tmp_path, 
     assert o.model == "haiku-x" and "personal assistant" in o.system_prompt
     row = usage.recent(1)[0]
     assert row["source"] == "routine" and row["ref"] == "briefing"
+
+
+# --- news (ddgs) and manual briefing mail ----------------------------------------------------
+
+
+def _news_ctx(tmp_path, **news):
+    cfg = RoutinesConfig(news={"count": 3, **news})
+    ctx = make_ctx(tmp_path, cfg)
+    ctx.web = WebConfig(enabled=True)
+    return ctx
+
+
+def _fake_ddgs(monkeypatch, results):
+    """results: list of per-call outcomes (list of rows or an Exception)."""
+    calls = []
+
+    class FakeDDGS:
+        def news(self, keywords, **kw):
+            calls.append((keywords, kw))
+            r = results[min(len(calls) - 1, len(results) - 1)]
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+    monkeypatch.setattr(collectors, "_ddgs_class", lambda: FakeDDGS)
+    return calls
+
+
+def _row(title, hours_ago, source="Src"):
+    from datetime import UTC, timedelta
+    from datetime import datetime as D
+
+    d = D.now(UTC) - timedelta(hours=hours_ago, minutes=5)
+    return {"title": title, "source": source, "date": d.isoformat()}
+
+
+async def test_news_dedupes_orders_newest_first_and_formats_age(tmp_path, monkeypatch):
+    calls = _fake_ddgs(
+        monkeypatch,
+        [
+            [
+                _row("Older story", 5),
+                _row("Big event happens today", 3, "A"),
+                _row("Big event happens today!", 2, "B"),
+                _row("Newest", 1),
+                _row("Fourth", 9),
+            ]
+        ],
+    )
+    items = await collectors.news(_news_ctx(tmp_path), "briefing")
+    assert [i["title"] for i in items] == ["Newest", "Big event happens today!", "Older story"]
+    assert items[0]["age"] == "1h" and items[0]["source"] == "Src"
+    assert calls[0][0] == "Deutschland"
+    assert calls[0][1]["region"] == "de-de" and calls[0][1]["timelimit"] == "d"
+
+
+async def test_news_retries_once_on_empty_or_error_then_none(tmp_path, monkeypatch):
+    calls = _fake_ddgs(monkeypatch, [[], [_row("Second try", 1)]])
+    assert [i["title"] for i in await collectors.news(_news_ctx(tmp_path), "briefing")] == ["Second try"]
+    assert len(calls) == 2
+    calls = _fake_ddgs(monkeypatch, [RuntimeError("flaky"), RuntimeError("flaky")])
+    assert await collectors.news(_news_ctx(tmp_path), "briefing") is None
+    assert len(calls) == 2
+
+
+async def test_news_query_is_deprecated_alias_for_keywords(tmp_path, monkeypatch):
+    calls = _fake_ddgs(monkeypatch, [[_row("x", 1)]])
+    await collectors.news(_news_ctx(tmp_path, query="Wetter Berlin", region="us-en"), "briefing")
+    assert calls[0][0] == "Wetter Berlin" and calls[0][1]["region"] == "us-en"
+
+
+def test_template_renders_headline_dicts():
+    facts = {"news": [{"title": "T", "source": "S", "age": "2h"}]}
+    text = render_template("briefing", facts, dt("2026-03-10 08:00"))
+    assert "• T (S, 2h)" in text
+
+
+async def test_manual_briefing_starts_and_waits_for_mail_job(tmp_path):
+    chan = Chan()
+
+    async def runner(job, spec, prompt, hooks):
+        await asyncio.sleep(0.05)
+        return RunOutcome("s", 1, 0.0, summary="2 personal")
+
+    mgr = make_manager(tmp_path, chan, runner)
+    cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email"})
+    agent = FakeAgent()
+    clock = Clock("2026-03-10 09:00")
+    svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
+    await svc.run_now("briefing")
+    job = mgr.store.list()[0]
+    assert job.quiet and "since 2026-03-09 20:00" in job.task
+    assert "2 personal" in agent.prompts[0][0]
+
+
+async def test_manual_briefing_without_mail_agent_notes_unavailable(tmp_path):
+    agent = FakeAgent(fail=True)
+    svc, chan, _ = make_service(tmp_path, Clock("2026-03-10 09:00"), agent=agent)
+    await svc.run_now("briefing")
+    assert "Mail: mail summary unavailable" in chan.sent[-1][1]

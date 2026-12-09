@@ -7,7 +7,7 @@ import json
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
@@ -25,6 +25,7 @@ class Entry:
     cache_creation: int
     cache_read: int
     output: int
+    cache_creation_1h: int = 0  # part of cache_creation written with the 1h TTL (priced higher)
 
     @property
     def total(self) -> int:
@@ -89,6 +90,11 @@ def scan(projects_dir: Path, since: datetime, classify: Callable[[str], str]) ->
                             cache_read=_int(usage.get("cache_read_input_tokens")),
                             output=_int(usage.get("output_tokens")),
                         )
+                        cc = usage.get("cache_creation")
+                        if isinstance(cc, dict):
+                            entry = replace(
+                                entry, cache_creation_1h=_int(cc.get("ephemeral_1h_input_tokens"))
+                            )
                         mid, rid = msg.get("id"), obj.get("requestId")
                         if mid and rid:
                             found[(mid, rid)] = entry

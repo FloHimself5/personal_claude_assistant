@@ -57,7 +57,9 @@ class BoardService:
         started_at: datetime | None = None,
         now_fn: Callable[[], datetime] | None = None,
         notifier: Any | None = None,
+        credits: Any | None = None,
     ) -> None:
+        self.credits = credits
         self.notifier = notifier
         self.channel, self.main_chat_id, self.cfg, self.kv = channel, main_chat_id, cfg, kv
         self.usage, self.rate_limits, self.jobs, self.todos = usage, rate_limits, jobs, todos
@@ -75,7 +77,7 @@ class BoardService:
     def plan_view(self, now: datetime) -> PlanView:
         return combine(read_plan_file(self.plan_file), self.rate_limits.all(), now.timestamp())
 
-    def collect(self, now: datetime, view: PlanView | None = None) -> BoardData:
+    def collect(self, now: datetime, view: PlanView | None = None, credits: dict | None = None) -> BoardData:
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         t = self.usage.totals_since(midnight)
         reads = t["cache_read_tokens"]
@@ -95,6 +97,7 @@ class BoardService:
             active=active,
             last_finished=last,
             todos=self.todos.list(),
+            credits=credits,
         )
 
     # --- loop ---------------------------------------------------------------------------------
@@ -115,7 +118,13 @@ class BoardService:
         await self._alerts(view, now)
         if not await self._ensure_board_chat():
             return
-        await self._update_board(self.collect(now, view), now)
+        est = None
+        if self.credits is not None:
+            try:
+                est = await self.credits.aestimate()
+            except Exception:
+                log.exception("credit estimate failed")
+        await self._update_board(self.collect(now, view, est), now)
         await self._maybe_chart(view, now)
         self._first_tick = False
 

@@ -195,7 +195,10 @@ class WeatherConfig(BaseModel):
 
 class NewsConfig(BaseModel):
     enabled: bool = True
-    query: str = "Top news Germany today"
+    keywords: str = "Deutschland"
+    region: str = "de-de"
+    query: str | None = None
+    """Deprecated alias for keywords."""
     count: int = Field(4, ge=1, le=8)
 
 
@@ -226,6 +229,55 @@ class NotificationsConfig(BaseModel):
     )
 
 
+class ModelPrice(BaseModel):
+    """USD per million tokens."""
+
+    input: float
+    cache_write_5m: float
+    cache_write_1h: float
+    cache_read: float
+    output: float
+    long_context_threshold: int | None = None
+    """Prompt tokens (input + cache) above this use `long_context` prices."""
+    long_context: ModelPrice | None = None
+
+
+def _default_prices() -> dict[str, ModelPrice]:
+    # https://platform.claude.com/docs/en/about-claude/pricing (matched by model-id prefix)
+    haiku_long = ModelPrice(input=0.5, cache_write_5m=0.625, cache_write_1h=1, cache_read=0.05, output=2.5)
+    return {
+        "claude-opus-5-5": ModelPrice(input=4, cache_write_5m=5, cache_write_1h=8, cache_read=0.2, output=20),
+        "claude-sonnet-5-5": ModelPrice(
+            input=2, cache_write_5m=2.5, cache_write_1h=4, cache_read=0.1, output=10
+        ),
+        "claude-haiku-5-5": ModelPrice(
+            input=0.1,
+            cache_write_5m=0.125,
+            cache_write_1h=0.2,
+            cache_read=0.01,
+            output=0.5,
+            long_context_threshold=100_000,
+            long_context=haiku_long,
+        ),
+        "claude-fable-5-2": ModelPrice(
+            input=8, cache_write_5m=10, cache_write_1h=16, cache_read=0.2, output=40
+        ),
+    }
+
+
+class CreditsConfig(BaseModel):
+    """Estimate of Claude 'extra usage' credits (not reported by Anthropic; list prices, see /credits)."""
+
+    enabled: bool = True
+    notice: bool = True
+    """Post a butler notice in the main channel when credits start/stop being used."""
+    prices: dict[str, ModelPrice] = Field(default_factory=_default_prices)
+    currency: str = "EUR"
+    """Currency of top-ups, calibration and all shown amounts (list prices are USD, converted daily)."""
+    usd_rate_fallback: float = 0.92
+    """USD -> `currency` rate used when the daily rate fetch (frankfurter.app) fails and none is cached."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -237,6 +289,7 @@ class Settings(BaseModel):
     discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
+    credits: CreditsConfig = Field(default_factory=CreditsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

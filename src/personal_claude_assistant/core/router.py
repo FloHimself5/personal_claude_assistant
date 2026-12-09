@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from ..delegation.bridge import ChatBridge
     from ..routines.service import RoutineService
     from ..todos.store import TodoStore
+    from ..usage.credits import CreditService
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ HELP = (
     "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
-    "`/help` this list"
+    "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n`/help` this list"
 )
 
 
@@ -36,7 +37,9 @@ class Router:
         bridge: ChatBridge | None = None,
         todo_store: TodoStore | None = None,
         routines: RoutineService | None = None,
+        credits: CreditService | None = None,
     ) -> None:
+        self.credits = credits
         self.routines = routines
         self.todo_store = todo_store
         self.bridge = bridge
@@ -59,6 +62,8 @@ class Router:
         if routines is not None:
             self.commands["routines"] = self._cmd_routines
             self.commands["routine"] = self._cmd_routine
+        if credits is not None:
+            self.commands["credits"] = self._cmd_credits
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -184,3 +189,31 @@ class Router:
         if verb.lower() != "run" or not name.strip():
             return "Usage: /routine run <id|briefing|evening|weekly|mailsort>"
         return await self.routines.run_now(name)
+
+    async def _cmd_credits(self, msg: IncomingMessage, arg: str) -> str:
+        from ..usage.credits import format_summary, money, parse_amount
+
+        assert self.credits
+        svc = self.credits
+        verb, _, rest = arg.partition(" ")
+        verb = verb.lower()
+        if verb in ("add", "set"):
+            amount_text, _, note = rest.strip().partition(" ")
+            amount = parse_amount(amount_text)
+            if amount is None or (verb == "add" and amount == 0):
+                return f"Usage: /credits {verb} <amount> [note]"
+            if verb == "add":
+                svc.store.add_topup(amount, note.strip())
+                reply = f"Top-up of {money(amount, svc.currency)} recorded."
+            else:
+                svc.store.add_calibration(amount, note.strip())
+                reply = f"Calibrated: {money(amount, svc.currency)} remaining right now."
+            svc.invalidate()
+            return reply
+        if verb == "undo":
+            row = svc.store.undo_topup()
+            svc.invalidate()
+            return f"Removed top-up of {money(row['amount_usd'], svc.currency)}." if row else "No top-ups."
+        if arg:
+            return "Usage: /credits [add <amount> [note] | set <remaining> [note] | undo]"
+        return format_summary(await svc.aestimate(fresh=True), datetime.now().astimezone().tzinfo)

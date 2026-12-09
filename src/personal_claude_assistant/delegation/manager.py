@@ -22,6 +22,7 @@ from claude_agent_sdk import (
     tool,
 )
 
+from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .registry import Action, AgentSpec, decide, resolve_mcp_servers
@@ -102,7 +103,9 @@ class JobManager:
         default_action: Action = "confirm",
         usage_store: UsageStore | None = None,
         rate_limit_store: RateLimitStore | None = None,
+        credit_store: CreditStore | None = None,
     ) -> None:
+        self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
         self.default_action = default_action
@@ -319,11 +322,13 @@ class JobManager:
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg
-                elif isinstance(msg, RateLimitEvent) and self.rate_limit_store is not None:
-                    try:
-                        self.rate_limit_store.record(msg.rate_limit_info)
-                    except Exception:
-                        log.exception("could not record rate limit")
+                elif isinstance(msg, RateLimitEvent):
+                    if self.rate_limit_store is not None:
+                        try:
+                            self.rate_limit_store.record(msg.rate_limit_info)
+                        except Exception:
+                            log.exception("could not record rate limit")
+                    record_credit_state(self.credit_store, msg)
         if result is None:
             return RunOutcome(is_error=True, error="no result from session")
         u = result.usage or {}
