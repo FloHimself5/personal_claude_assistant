@@ -1,0 +1,110 @@
+"""SQLite job store (table ``jobs`` in the shared state db)."""
+
+from __future__ import annotations
+
+import secrets
+import sqlite3
+from dataclasses import dataclass, fields
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ACTIVE = ("queued", "running", "waiting")
+
+
+@dataclass
+class Job:
+    id: str
+    agent: str
+    task: str
+    status: str
+    origin_channel: str
+    origin_chat_id: str
+    created_at: str
+    updated_at: str
+    sdk_session_id: str | None = None
+    thread_chat_id: str | None = None
+    summary: str | None = None
+    error: str | None = None
+    cost_usd: float = 0.0
+    turns: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+_COLS = [f.name for f in fields(Job)]
+
+
+def _ts(dt: datetime | None = None) -> str:
+    return (dt or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds")
+
+
+class JobStore:
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute(
+            """CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY, agent TEXT NOT NULL, task TEXT NOT NULL,
+                status TEXT NOT NULL, sdk_session_id TEXT,
+                origin_channel TEXT NOT NULL, origin_chat_id TEXT NOT NULL, thread_chat_id TEXT,
+                summary TEXT, error TEXT,
+                cost_usd REAL NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )"""
+        )
+        self._db.commit()
+
+    def create(
+        self,
+        agent: str,
+        task: str,
+        origin_channel: str,
+        origin_chat_id: str,
+        thread_chat_id: str | None = None,
+    ) -> Job:
+        now = _ts()
+        while True:
+            job_id = secrets.token_hex(3)
+            if not self._db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+                break
+        self._db.execute(
+            "INSERT INTO jobs (id, agent, task, status, origin_channel, origin_chat_id, thread_chat_id, "
+            "created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
+            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now),
+        )
+        self._db.commit()
+        job = self.get(job_id)
+        assert job is not None
+        return job
+
+    def update(self, job_id: str, **changes: Any) -> Job | None:
+        bad = set(changes) - set(_COLS) | ({"id"} & set(changes))
+        if bad:
+            raise ValueError(f"cannot update fields: {sorted(bad)}")
+        changes["updated_at"] = _ts()
+        sets = ", ".join(f"{k} = ?" for k in changes)
+        self._db.execute(f"UPDATE jobs SET {sets} WHERE id = ?", (*changes.values(), job_id))
+        self._db.commit()
+        return self.get(job_id)
+
+    def get(self, job_id: str) -> Job | None:
+        row = self._db.execute(f"SELECT {', '.join(_COLS)} FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return Job(*row) if row else None
+
+    def list(self, active_only: bool = False, limit: int = 20) -> list[Job]:
+        where = f"WHERE status IN ({', '.join('?' * len(ACTIVE))})" if active_only else ""
+        args = ACTIVE if active_only else ()
+        rows = self._db.execute(
+            f"SELECT {', '.join(_COLS)} FROM jobs {where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+        return [Job(*r) for r in rows]
+
+    def cost_since(self, since: datetime) -> float:
+        row = self._db.execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM jobs WHERE updated_at >= ?", (_ts(since),)
+        ).fetchone()
+        return float(row[0])

@@ -62,11 +62,22 @@ class AgentConfig(BaseModel):
     timeout_seconds: float = 600
 
 
+class DelegationConfig(BaseModel):
+    enabled: bool = False
+    registry: Path = Path("agents.yaml")
+    """Agent registry file; relative paths resolve against the config directory."""
+    max_concurrent: int = 2
+    default_max_turns: int = 40
+    default_max_budget_usd: float = 1.0
+    daily_budget_usd: float = 5.0
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    delegation: DelegationConfig = Field(default_factory=DelegationConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -93,5 +104,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
+    reg = settings.delegation.registry.expanduser()
+    settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings
