@@ -12,17 +12,18 @@ log = logging.getLogger(__name__)
 INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord, at most 15 lines, lead with what needs attention; "
-        "omit empty sections. Show calendar and stocks lines verbatim. "
+        "omit empty sections. Show calendar, health and stocks lines verbatim. "
         "Show news as a short headline list (title, source, age). "
         "Use only the facts below."
     ),
     "evening": (
         "Evening wrap-up for Discord, at most 12 lines: what got done, what is next tomorrow "
-        "(calendar = tomorrow's appointments), plan usage. Omit empty sections. Use only the facts below."
+        "(calendar = tomorrow's appointments), today's activity (health lines verbatim), plan usage. "
+        "Omit empty sections. Use only the facts below."
     ),
     "weekly": (
         "Weekly review for Discord, at most 18 lines: what got done, what is still open or overdue, "
-        "the long-term list, the week's usage and tasks, stocks lines verbatim. "
+        "the long-term list, the week's usage and tasks, health and stocks lines verbatim. "
         "Omit empty sections. Use only the facts below."
     ),
 }
@@ -89,6 +90,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
         city = f"{w['city']}: " if w.get("city") else ""
         lines.append(f"{city}{w['sky']}, {w['min']}–{w['max']}°C, rain {w['rain_pct']}%")
     section("Calendar", facts.get("calendar") or [])
+    section("Health", facts.get("health") or [])
     t = facts.get("todos") or {}
     section("Overdue", t.get("overdue", []))
     section("Today", t.get("today", []))

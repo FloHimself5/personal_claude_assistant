@@ -65,9 +65,9 @@ WEATHER_CODES = {
 
 # Which collectors feed which routine kind (order = order in the facts).
 KINDS: dict[str, list[str]] = {
-    "briefing": ["calendar", "weather", "todos", "plan", "tasks", "stocks", "news", "mail"],
-    "evening": ["calendar", "todos", "tasks", "plan"],
-    "weekly": ["todos", "tasks", "usage", "stocks"],
+    "briefing": ["calendar", "weather", "health", "todos", "plan", "tasks", "stocks", "news", "mail"],
+    "evening": ["calendar", "health", "todos", "tasks", "plan"],
+    "weekly": ["todos", "tasks", "health", "usage", "stocks"],
 }
 
 
@@ -90,6 +90,8 @@ class CollectCtx:
     """portfolio.service.PortfolioService; None = watch-only quotes for cfg.stocks."""
     calendar: Any | None = None
     """calendar_g.client.GoogleCalendarClient; None = no calendar section."""
+    health: Any | None = None
+    """health.store.HealthService; None = no health section."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -151,6 +153,32 @@ async def calendar(ctx: CollectCtx, kind: str) -> Any:
     if kind == "evening":
         return [f"tomorrow {x}" for x in lines] or None
     return lines or ["no appointments today"]
+
+
+# --- health (Zepp) ------------------------------------------------------------------------------
+
+
+@collector("health")
+async def health(ctx: CollectCtx, kind: str) -> Any:
+    """Lines (final text): last night's sleep + RHR / today's activity / 7-day averages vs last week."""
+    from ..health import format as hf
+
+    svc = ctx.health
+    if svc is None:
+        return None
+    today = ctx.now.date()
+    try:
+        days = await svc.days(14 if kind == "weekly" else 2)
+    except Exception as e:  # auth, network, API change: skip the section
+        log.warning("health unavailable: %s", type(e).__name__)
+        return None
+    if kind == "briefing":
+        lines = hf.briefing_lines(days, today, ctx.tz)
+    elif kind == "evening":
+        lines = hf.evening_lines(days, today)
+    else:
+        lines = hf.weekly_lines(days, today)
+    return lines or None
 
 
 # --- weather -----------------------------------------------------------------------------------

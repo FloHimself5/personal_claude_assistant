@@ -242,6 +242,17 @@ class CalendarConfig(BaseModel):
     """Holds client_secret.json (you) and token.json (written by calendar-auth); relative to config dir."""
 
 
+class HealthConfig(BaseModel):
+    """Zepp (Amazfit) health data via the unofficial cloud API; ZEPP_EMAIL / ZEPP_PASSWORD in .env."""
+
+    enabled: bool = False
+    provider: Literal["zepp"] = "zepp"
+    api_host: str | None = None
+    """Data host override, e.g. api-mifit-de2.huami.com; None = from the login response."""
+    refresh_minutes: int = 30
+    """Today and yesterday are re-fetched when the cache is older than this."""
+
+
 class NotificationsConfig(BaseModel):
     vapid_subject: str = "mailto:admin@localhost"
     """Contact URI sent to push services with each message (mailto: or https:)."""
@@ -312,6 +323,7 @@ class Settings(BaseModel):
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
     credits: CreditsConfig = Field(default_factory=CreditsConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)
+    health: HealthConfig = Field(default_factory=HealthConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

@@ -1404,6 +1404,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "claude-agent-sdk" },
+    { name = "cryptography" },
     { name = "ddgs" },
     { name = "discord-py" },
     { name = "fastapi" },
@@ -1436,6 +1437,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "claude-agent-sdk", specifier = ">=0.2.190" },
+    { name = "cryptography", specifier = ">=44" },
     { name = "ddgs", specifier = ">=9.16.1" },
     { name = "discord-py", specifier = ">=2.7.1" },
     { name = "fastapi", specifier = ">=0.166.0" },

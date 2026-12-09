@@ -58,10 +58,10 @@ async def amain(config_path: str) -> int:
     from .portfolio.quotes import QuoteService
     from .portfolio.service import PortfolioService
     from .portfolio.store import PortfolioStore
-    from .tools.portfolio import create_portfolio_server
 
     portfolio_store = PortfolioStore(settings.data_dir / "state.db")
     portfolio = PortfolioService(portfolio_store, QuoteService(), settings.routines.stocks)
+    health = _make_health(settings)
     from .usage.claude_code import make_classifier
     from .usage.credits import CreditService, CreditStore
 
@@ -166,7 +166,7 @@ async def amain(config_path: str) -> int:
         rate_limits,
         routine_store,
         credit_store,
-        extra_servers={"portfolio": create_portfolio_server(portfolio)},
+        extra_servers=_extra_servers(portfolio, health),
     )
     routine_service = None
     if routine_store is not None:
@@ -182,6 +182,7 @@ async def amain(config_path: str) -> int:
             dc,
             portfolio,
             cal_client,
+            health,
         )
     router = Router(
         agent,
@@ -314,6 +315,8 @@ async def amain(config_path: str) -> int:
         routine_store.close()
     todo_store.close()
     portfolio_store.close()
+    if health is not None:
+        health.store.close()
     usage_store.close()
     return exit_code
 
@@ -330,6 +333,34 @@ async def _resume_jobs(manager, channels) -> None:
             log.info("resumed %d interrupted job(s): %s", len(resumed), ", ".join(resumed))
     except Exception:
         log.exception("could not resume interrupted jobs")
+
+
+def _make_health(settings):
+    """HealthService when health.enabled and ZEPP_* credentials exist, else None."""
+    if not settings.health.enabled:
+        return None
+    from .health import make_health
+
+    tz = None
+    if settings.routines.timezone:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo(settings.routines.timezone)
+    svc = make_health(settings, tz)
+    if svc is not None:
+        log.info("health on (zepp)")
+    return svc
+
+
+def _extra_servers(portfolio, health=None) -> dict:
+    from .tools.portfolio import create_portfolio_server
+
+    servers = {"portfolio": create_portfolio_server(portfolio)}
+    if health is not None:
+        from .tools.health import create_health_server
+
+        servers["health"] = create_health_server(health)
+    return servers
 
 
 def _make_calendar(settings):
@@ -362,6 +393,7 @@ def _make_routines(
     dc,
     portfolio=None,
     calendar=None,
+    health=None,
 ):
     from .board.store import KvStore
     from .delegation.store import JobStore
@@ -382,6 +414,7 @@ def _make_routines(
         kv=KvStore(db),
         portfolio=portfolio,
         calendar=calendar,
+        health=health,
     )
     models = settings.agent.models
     return RoutineService(

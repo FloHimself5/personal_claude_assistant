@@ -111,6 +111,16 @@ calendar:
   calendars: []               # calendar IDs (calendar-auth prints them); empty = all selected in Google
   credentials_dir: ./data/google   # client_secret.json + token.json (git-ignored)
 
+# Health data from a Zepp (Amazfit) account via the unofficial Zepp cloud API: last night's sleep + resting HR
+# in the briefing, today's steps/workouts in the wrap-up, 7-day averages in the weekly review, health_summary tool.
+# Needs ZEPP_EMAIL / ZEPP_PASSWORD in .env (a Zepp email+password login; Google/Apple/Xiaomi sign-in won't work).
+# Check with `uv run zepp-check`. Token cache: data/zepp_token.json.
+health:
+  enabled: false
+  provider: zepp
+  api_host: null              # null = from the login response; e.g. a regional api-mifit-… host
+  refresh_minutes: 30         # today + yesterday are re-fetched when older than this
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

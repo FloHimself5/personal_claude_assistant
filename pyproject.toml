@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "claude-agent-sdk>=0.2.190",
+    "cryptography>=44",
     "ddgs>=9.16.1",
     "discord-py>=2.7.1",
     "fastapi>=0.166.0",
@@ -28,6 +29,7 @@ dependencies = [
 assistant = "personal_claude_assistant.main:run"
 jarvis-desktop = "personal_claude_assistant.desktop:main"
 calendar-auth = "personal_claude_assistant.calendar_g.auth:main"
+zepp-check = "personal_claude_assistant.health.cli:main"
 
 [project.optional-dependencies]
 desktop = [
