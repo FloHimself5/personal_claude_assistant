@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import ActionCallback, Channel, IncomingMessage, send_with_actions
-from .report import Report, parse_report, relay_note, summary_text
+from .preapprove import TrashDraft
+from .report import Report, draft_preview, parse_report, relay_note, summary_text
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
 if TYPE_CHECKING:
@@ -29,6 +30,22 @@ log = logging.getLogger(__name__)
 
 APPROVAL_OPTIONS = {"Allow": "allow", "Allow rest of this task": "allow_rest", "Deny": "deny"}
 NO_ANSWER = "No answer from the user. Stop, don't change anything, and finish with a summary."
+DRAFT_KINDS = ("draft", "revise")
+"""Message kinds whose replies are revision requests for the job's saved draft."""
+REVISE_TEXT = (
+    "Revise the draft {ref}: {changes}\nSave the new version with save_draft (same reply_to_uid), then "
+    "move the old draft from the Drafts folder to the Trash folder with one move_messages call. Report the "
+    "new draft in the REPORT draft: section."
+)
+DISCARD_TEXT = (
+    "The user discarded the draft {ref}. Move it from the Drafts folder to the Trash folder with one "
+    "move_messages call; change nothing else. Short REPORT."
+)
+
+
+def draft_ref(d: dict[str, str]) -> str:
+    uid = f"uid {d['uid']}, " if d.get("uid") else ""
+    return f"({uid}subject {d.get('subject', '?')!r})"
 
 
 def short(text: str, n: int) -> str:
@@ -256,8 +273,41 @@ class ChatBridge:
             relayed = False
         if not relayed:
             await self.post(job, summary_text(report) or "(no summary)", actions=actions)
+        if report.draft:
+            await self.post_draft(job, report.draft)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
+
+    # ---- email drafts ------------------------------------------------------------
+
+    async def post_draft(self, job: Job, draft: dict[str, str]) -> None:
+        """Draft preview with Done / Revise / Discard; replying to it asks for a revision."""
+        jid = job.id
+        actions: dict[str, ActionCallback] = {
+            "Done": lambda: self.post(job, "👍 kept in Drafts."),
+            "Revise": lambda: self._ask_revision(jid),
+            "Discard": lambda: self.draft_followup(jid, DISCARD_TEXT.format(ref=draft_ref(draft)), draft),
+        }
+        await self.post(job, draft_preview(draft), "draft", actions=actions)
+
+    async def _ask_revision(self, job_id: str) -> None:
+        job = self.manager.store.get(job_id) if self.manager is not None else None
+        if job is not None:
+            await self.post(job, "✏️ Reply to this message with your changes.", "revise")
+
+    async def draft_followup(self, job_id: str, text: str, draft: dict[str, str]) -> str:
+        """Send a Revise/Discard follow-up; the one Drafts->Trash move it needs is pre-approved."""
+        if self.manager is None:
+            return "No manager."
+        try:
+            reply = await self.manager.send(job_id, text, preapprove=TrashDraft(uid=draft.get("uid") or None))
+        except Exception as e:
+            log.exception("draft follow-up failed for job %s", job_id)
+            reply = f"could not send: {e}"
+        job = self.manager.store.get(job_id)
+        if job is not None and reply != "Sent.":
+            await self.post(job, reply)
+        return reply
 
     async def _send_followup(self, job: Job, text: str) -> None:
         if self.manager is None:
@@ -286,6 +336,14 @@ class ChatBridge:
             fut.set_result(msg.text)
             return True
         text = msg.text
+        if kind in DRAFT_KINDS:
+            job = self.manager.store.get(job_id)
+            draft = self.report_of(job).draft if job is not None else None
+            if draft:
+                await self.draft_followup(
+                    job_id, REVISE_TEXT.format(ref=draft_ref(draft), changes=msg.text), draft
+                )
+                return True
         if kind == "auto":
             text = f"The user overrides the answer Jarvis gave to your question: {msg.text}"
             job = self.manager.store.get(job_id)

@@ -29,8 +29,9 @@ from claude_agent_sdk import (
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
-from .registry import Action, AgentSpec, decide, resolve_mcp_servers
-from .report import REPORT_SPEC, parse_report, summary_text
+from .preapprove import TrashDraft
+from .registry import Action, AgentSpec, decide, model_for, resolve_mcp_servers
+from .report import MODE_NOTES, REPORT_SPEC, parse_report, summary_text
 from .store import INTERRUPTED_ERROR, Job, JobStore
 
 log = logging.getLogger(__name__)
@@ -156,6 +157,8 @@ class JobManager:
         self.usage_store = usage_store
         self.default_action = default_action
         self._allow_rest: dict[str, set[str]] = {}
+        self._preapproved: dict[str, list[TrashDraft]] = {}
+        """job_id -> one-shot approvals from a button click (cleared when the run ends)."""
         self.registry = registry
         self.store = store
         self.limits = limits
@@ -176,16 +179,25 @@ class JobManager:
         origin_channel: str,
         origin_chat_id: str,
         quiet: bool = False,
+        mode: str | None = None,
     ) -> Job:
         if agent_name not in self.registry:
             known = ", ".join(self.registry) or "none"
             raise DelegationError(f"Unknown agent '{agent_name}'. Known: {known}.")
+        models = self.registry[agent_name].models
+        if mode and mode not in models:
+            known = ", ".join(models) or "none"
+            raise DelegationError(f"Agent '{agent_name}' has no mode '{mode}'. Modes: {known}.")
         self._check_budget()
-        job = self.store.create(agent_name, task, origin_channel, origin_chat_id, quiet=quiet)
-        self._spawn(job.id, TASK_PROMPT.format(task=task))
+        job = self.store.create(
+            agent_name, task, origin_channel, origin_chat_id, quiet=quiet, mode=mode or None
+        )
+        note = MODE_NOTES.get(mode or "")
+        self._spawn(job.id, TASK_PROMPT.format(task=task + (f"\n{note}" if note else "")))
         return job
 
-    async def send(self, job_id: str, message: str) -> str:
+    async def send(self, job_id: str, message: str, preapprove: TrashDraft | None = None) -> str:
+        """Follow-up to a finished job. `preapprove`: one scoped tool call the user already approved."""
         job = self.store.get(job_id)
         if job is None:
             return "Unknown job."
@@ -195,6 +207,8 @@ class JobManager:
             return "Job has no session to resume."
         self._check_budget()
         self.store.update(job_id, status="queued", error=None)
+        if preapprove is not None:
+            self._preapproved.setdefault(job_id, []).append(preapprove)
         self._spawn(job_id, message)
         return "Sent."
 
@@ -329,7 +343,7 @@ class JobManager:
             if self.usage_store is not None:
                 try:
                     self.usage_store.record(
-                        "agent", job_id, spec.model, out.usage, out.cost_usd, agent=job.agent
+                        "agent", job_id, model_for(spec, job.mode), out.usage, out.cost_usd, agent=job.agent
                     )
                 except Exception:
                     log.exception("could not record usage")
@@ -356,6 +370,7 @@ class JobManager:
         finally:
             self._clients.pop(job_id, None)
             self._allow_rest.pop(job_id, None)
+            self._preapproved.pop(job_id, None)
             self.progress.pop(job_id, None)
         assert job is not None
         try:
@@ -399,6 +414,20 @@ class JobManager:
         finally:
             self._set_status(job_id, "running")
 
+    def use_preapproval(self, job_id: str, tool_name: str, tool_input: dict[str, Any]) -> bool:
+        """True (and consumed) when a pending one-shot approval of this job covers the call."""
+        pending = self._preapproved.get(job_id, [])
+        for p in pending:
+            if p.matches(tool_name, tool_input):
+                if p.consume(tool_input):
+                    pending.remove(p)
+                try:
+                    self.store.add_approval(job_id, tool_name, "preapproved")
+                except Exception:
+                    log.exception("could not log approval")
+                return True
+        return False
+
     # ---- real SDK runner ----------------------------------------------------
 
     def _build_options(self, job: Job, spec: AgentSpec, hooks: RunHooks) -> ClaudeAgentOptions:
@@ -435,6 +464,8 @@ class JobManager:
             action = decide(spec, tool_name, tool_input, self.default_action)
             if action == "deny":
                 return PermissionResultDeny(message="Blocked by the user's rules.")
+            if action == "confirm" and self.use_preapproval(job.id, tool_name, tool_input):
+                return PermissionResultAllow()
             if action == "confirm" and tool_name not in self._allow_rest.get(job.id, ()):
                 answer = await hooks.request_approval(tool_name, tool_input)
                 try:
@@ -457,7 +488,7 @@ class JobManager:
         servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user, progress])
         return ClaudeAgentOptions(
             cwd=str(spec.path),
-            model=spec.model,
+            model=model_for(spec, job.mode),
             tools=list(spec.tools),
             allowed_tools=[ASK_TOOL, PROGRESS_TOOL],  # everything else reaches can_use_tool
             disallowed_tools=[*spec.disallowed_tools, *denied],

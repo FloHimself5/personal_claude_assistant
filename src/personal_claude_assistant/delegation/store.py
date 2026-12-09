@@ -39,6 +39,8 @@ class Job:
     """The agent's full final message (no cap)."""
     report_json: str | None = None
     """Parsed REPORT fields (see delegation.report)."""
+    mode: str | None = None
+    """Task mode (key of the agent's `models`): picks the model for this job and its follow-ups."""
 
 
 _COLS = [f.name for f in fields(Job)]
@@ -75,7 +77,7 @@ class JobStore:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}
         if "resumes" not in cols:
             self._db.execute("ALTER TABLE jobs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0")
-        for col in ("report", "report_json"):
+        for col in ("report", "report_json", "mode"):
             if col not in cols:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
         self._db.execute(
@@ -137,6 +139,7 @@ class JobStore:
         origin_chat_id: str,
         thread_chat_id: str | None = None,
         quiet: bool = False,
+        mode: str | None = None,
     ) -> Job:
         now = _ts()
         while True:
@@ -145,8 +148,8 @@ class JobStore:
                 break
         self._db.execute(
             "INSERT INTO jobs (id, agent, task, status, origin_channel, origin_chat_id, thread_chat_id, "
-            "created_at, updated_at, quiet) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
-            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now, int(quiet)),
+            "created_at, updated_at, quiet, mode) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now, int(quiet), mode),
         )
         self._db.commit()
         job = self.get(job_id)

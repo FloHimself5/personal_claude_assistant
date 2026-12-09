@@ -9,6 +9,7 @@ agents:
     path: ~/projects/email-sorter
     description: Sorts and labels incoming mail with the mail-organize tools.
     model: haiku
+    models: {draft: sonnet}              # optional: per-task model (delegate mode -> model)
     tools: [Read, Grep, Glob, Edit, Write]   # built-in tools
     mcp_servers: [mail-organize]         # omit = all of the folder's own servers
     rules:

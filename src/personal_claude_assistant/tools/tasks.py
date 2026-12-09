@@ -22,6 +22,8 @@ def _text(s: str) -> dict[str, Any]:
 def _agent_line(name: str, spec: AgentSpec) -> str:
     c = spec.card
     line = f"- {name}: {c.does if c and c.does else spec.description}"
+    if spec.models:
+        line += f" | modes: {', '.join(f'{k}={v}' for k, v in spec.models.items())}"
     if c is None:
         return line
     if c.typical_tasks:
@@ -65,20 +67,25 @@ def create_task_tools(
     origin_channel: str,
     origin_chat_id: str,
 ) -> tuple[McpSdkServerConfig, list[str]]:
+    props: dict[str, Any] = {
+        "agent": {"type": "string"},
+        "goal": {"type": "string", "description": "What to achieve"},
+        "scope": {"type": "string", "description": "What to cover, e.g. folders, dates"},
+        "constraints": {"type": "string", "description": "Limits, what not to do"},
+        "context": {"type": "string", "description": "Relevant facts from memory"},
+    }
+    modes = sorted({m for spec in registry.values() for m in spec.models})
+    if modes:
+        props["mode"] = {
+            "type": "string",
+            "enum": modes,
+            "description": "Optional task mode (see the agent's modes), e.g. draft for an email draft",
+        }
+
     @tool(
         "delegate",
         "Start a task with a registered agent (starts at once; the result comes back as a note).",
-        {
-            "type": "object",
-            "properties": {
-                "agent": {"type": "string"},
-                "goal": {"type": "string", "description": "What to achieve"},
-                "scope": {"type": "string", "description": "What to cover, e.g. folders, dates"},
-                "constraints": {"type": "string", "description": "Limits, what not to do"},
-                "context": {"type": "string", "description": "Relevant facts from memory"},
-            },
-            "required": ["agent", "goal"],
-        },
+        {"type": "object", "properties": props, "required": ["agent", "goal"]},
     )
     async def delegate(args: dict[str, Any]) -> dict[str, Any]:
         name = str(args.get("agent", ""))
@@ -88,7 +95,8 @@ def create_task_tools(
         if not task:
             return _text("Empty goal.")
         try:
-            job = await manager.start(name, task, origin_channel, origin_chat_id)
+            mode = str(args.get("mode") or "").strip() or None
+            job = await manager.start(name, task, origin_channel, origin_chat_id, mode=mode)
         except DelegationError as e:
             return _text(str(e))
         await bridge.on_started(job)

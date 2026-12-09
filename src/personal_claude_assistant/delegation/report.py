@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from dataclasses import asdict, dataclass, field
 
 REPORT_SPEC = (
@@ -13,8 +14,23 @@ REPORT_SPEC = (
     "needs_user:\n- <decision/question for the user> (or none)\nnext:\n- <optional>\n```"
 )
 
-_KEYS = ("status", "headline", "counts", "actions", "needs_user", "next")
-_LISTS = ("actions", "needs_user", "next")
+DRAFT_SPEC = (
+    "If you saved an email draft, add this as the LAST section of the REPORT block:\n"
+    "draft:\n  uid: <uid of the saved draft in Drafts, or unknown>\n  to: <recipient>\n"
+    "  subject: <subject>\n  body: <the draft text, up to ~1200 chars; may span lines>"
+)
+NEEDS_REPLY_SPEC = (
+    "In the REPORT block, before `next:`, add `needs_reply:` with max 3 personal emails that need an "
+    "answer from the user (none if none), one per line:\n"
+    "- uid=<INBOX uid> | from=<sender name> | subject=<subject> | why=<one short line>"
+)
+MODE_NOTES = {"draft": DRAFT_SPEC}
+"""Extra task instructions per delegation mode."""
+
+_KEYS = ("status", "headline", "counts", "actions", "needs_user", "needs_reply", "next", "draft")
+_LISTS = ("actions", "needs_user", "needs_reply", "next")
+_DRAFT_KEYS = ("uid", "to", "cc", "subject", "body")
+PREVIEW_CHARS = 1200
 _FENCE = re.compile(r"```[a-zA-Z]*\s*\n\s*REPORT\s*\n(.*?)```", re.S)
 _NONE = {"", "none", "-", "n/a", "nothing", "keine"}
 STATUSES = ("done", "partial", "failed")
@@ -28,6 +44,10 @@ class Report:
     actions: list[str] = field(default_factory=list)
     needs_user: list[str] = field(default_factory=list)
     next: list[str] = field(default_factory=list)
+    needs_reply: list[dict[str, str]] = field(default_factory=list)
+    """Mail that needs an answer: uid, from, subject, why."""
+    draft: dict[str, str] | None = None
+    """A saved email draft: uid (may be empty), to, subject, body."""
     details: str = ""
     """Text outside the REPORT block (or the whole text when there is no block)."""
     structured: bool = False
@@ -62,12 +82,27 @@ def _counts(text: str) -> dict[str, str]:
 def _parse_block(body: str) -> dict[str, object]:
     fields: dict[str, object] = {}
     current: str | None = None
+    draft: dict[str, str] | None = None
+    in_body = False
     for line in body.splitlines():
         stripped = line.strip()
-        if not stripped:
-            continue
         key, sep, value = stripped.partition(":")
         key = key.strip().lower().replace(" ", "_")
+        top = bool(sep) and key in _KEYS and not stripped.startswith("-") and not line[:1].isspace()
+        if in_body and draft is not None and not top:
+            draft["body"] += "\n" + line.rstrip()
+            continue
+        if not stripped:
+            continue
+        if current == "draft" and draft is not None and sep and key in _DRAFT_KEYS and not top:
+            draft[key] = value.strip()
+            in_body = key == "body"
+            continue
+        if top and key == "draft":
+            current, in_body = "draft", False
+            draft = fields["draft"] = {}  # type: ignore[assignment]
+            continue
+        in_body = False
         if sep and key in _KEYS and not stripped.startswith("-"):
             current = key
             value = value.strip()
@@ -82,6 +117,30 @@ def _parse_block(body: str) -> dict[str, object]:
                 fields.setdefault(current, [])
                 fields[current].append(item)  # type: ignore[union-attr]
     return fields
+
+
+def _reply_item(text: str) -> dict[str, str] | None:
+    """``uid=1 | from=A | subject=S | why=W`` -> dict (None without a uid)."""
+    item: dict[str, str] = {}
+    for part in text.split("|"):
+        k, sep, v = part.partition("=")
+        if not sep:
+            k, sep, v = part.partition(":")
+        if sep and k.strip():
+            item[k.strip().lower()] = v.strip()
+    return item if item.get("uid") else None
+
+
+def _draft(raw: object) -> dict[str, str] | None:
+    if not isinstance(raw, dict):
+        return None
+    d = {k: str(raw.get(k, "")).strip() for k in _DRAFT_KEYS if raw.get(k)}
+    first, _, rest = str(raw.get("body", "")).partition("\n")
+    if body := (first.strip() + "\n" + textwrap.dedent(rest)).strip():
+        d["body"] = body
+    if d.get("uid", "").lower() in _NONE | {"unknown", "?"}:
+        d.pop("uid", None)
+    return d if d.get("subject") or d.get("body") else None
 
 
 def parse_report(text: str | None) -> Report:
@@ -107,6 +166,8 @@ def parse_report(text: str | None) -> Report:
         actions=list(f.get("actions", []))[:30],  # type: ignore[arg-type]
         needs_user=list(f.get("needs_user", [])),  # type: ignore[arg-type]
         next=list(f.get("next", [])),  # type: ignore[arg-type]
+        needs_reply=[i for x in f.get("needs_reply", []) if (i := _reply_item(x))][:3],  # type: ignore[attr-defined]
+        draft=_draft(f.get("draft")),
         details=details,
         structured=True,
     )
@@ -127,7 +188,25 @@ def summary_text(r: Report) -> str:
     if r.needs_user:
         lines.append("Needs you:")
         lines += [f"- {q}" for q in r.needs_user]
+    if r.needs_reply:
+        lines.append("Needs a reply:")
+        lines += [f"- {reply_label(i)}: {i.get('why', '')}".rstrip(": ") for i in r.needs_reply]
+    if r.draft:
+        lines.append(f"Draft saved: {r.draft.get('subject', '')}")
     return "\n".join(lines)
+
+
+def reply_label(item: dict[str, str]) -> str:
+    return " – ".join(x for x in (item.get("from", ""), item.get("subject", "")) if x) or item["uid"]
+
+
+def draft_preview(d: dict[str, str], limit: int = PREVIEW_CHARS) -> str:
+    """Draft card text: To/Subject + body (cut to `limit`; the full report is behind Details)."""
+    body = d.get("body", "").strip()
+    if len(body) > limit:
+        body = body[: limit - 1].rstrip() + "…"
+    head = [f"✉️ Draft saved — To: {d.get('to', '?')} · Subject: {d.get('subject', '?')}"]
+    return "\n".join([*head, body] if body else head)
 
 
 def relay_note(job_id: str, agent: str, r: Report) -> str:
@@ -137,6 +216,8 @@ def relay_note(job_id: str, agent: str, r: Report) -> str:
         parts.append(f"counts: {counts_text(r)}")
     if r.needs_user:
         parts.append("needs_user: " + "; ".join(r.needs_user))
+    if r.draft:
+        parts.append(f"draft saved: {r.draft.get('subject', '')} (preview with buttons is shown separately)")
     if not r.structured and r.details:
         parts.append("report: " + " ".join(r.details.split())[:400])
     return (
@@ -150,9 +231,15 @@ def format_result(r: Report) -> str:
     lines = [f"status: {r.status}", f"headline: {r.headline}"]
     if r.counts:
         lines.append(f"counts: {counts_text(r)}")
-    for key in _LISTS:
+    for key in ("actions", "needs_user", "next"):
         items = getattr(r, key)
         if items:
             lines.append(f"{key}:")
             lines += [f"- {i}" for i in items]
+    if r.needs_reply:
+        lines.append("needs_reply:")
+        lines += [f"- uid {i['uid']}: {reply_label(i)} ({i.get('why', '')})" for i in r.needs_reply]
+    if r.draft:
+        lines.append("draft: " + ", ".join(f"{k}={v}" for k, v in r.draft.items() if k != "body"))
+        lines.append(r.draft.get("body", ""))
     return "\n".join(lines)

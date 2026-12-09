@@ -48,6 +48,8 @@ class AgentSpec(BaseModel):
     path: Path
     description: str = ""
     model: str | None = None
+    models: dict[str, str] = Field(default_factory=dict)
+    """Per-task models: mode -> model (e.g. ``{draft: claude-sonnet-5-5}``); delegate picks a mode."""
     tools: list[str] = Field(default_factory=list)
     """Built-in tools available to the agent."""
     rules: list[Rule] = Field(default_factory=list)
@@ -64,6 +66,11 @@ class AgentSpec(BaseModel):
     @classmethod
     def _expand(cls, v: Path) -> Path:
         return v.expanduser()
+
+
+def model_for(spec: AgentSpec, mode: str | None) -> str | None:
+    """The model of a job: its mode's model, else the agent's default."""
+    return spec.models.get(mode, spec.model) if mode else spec.model
 
 
 def _inside(spec: AgentSpec, tool_input: dict[str, Any]) -> bool:

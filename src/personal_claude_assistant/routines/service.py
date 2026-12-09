@@ -15,11 +15,13 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from ..config import RoutinesConfig
-from ..core.interfaces import OutgoingMessage
+from ..core.interfaces import ActionCallback, OutgoingMessage, send_with_actions
 from ..delegation.manager import DelegationError, JobManager
+from ..delegation.report import NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
 from .collectors import CollectCtx, collect
 from .compose import OneShot, compose
+from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_task
 from .schedule import Schedule, parse_schedule
 from .store import Routine, RoutineStore
 from .tools import describe
@@ -32,11 +34,15 @@ TICK_SECONDS = 30
 MAIL_TASK = (
     "Read-only: summarize mail received in the INBOX since {since}. Group by kind (personal, "
     "money/accounts, shopping, jobs, newsletters…), name senders only for personal/important ones, "
-    "give counts. Do not move, flag or edit anything; do not update log.md/rules.md. Max 8 lines."
+    "give counts. Do not move, flag or edit anything; do not update log.md/rules.md. Max 8 lines.\n"
+    + NEEDS_REPLY_SPEC.replace("{", "{{").replace("}", "}}")
 )
 MAIL_SORT_TASK = (
     "Sort new INBOX mail using rules.md. Show your plan via ask_user before moving anything. "
-    "Summarize at the end."
+    "Summarize at the end.\n"
+    "Then learn from edits: compare this week's drafts (drafts.md) with the versions the user actually "
+    "sent (Sent folder) and update style.md with concrete differences; report what changed in style.md "
+    "(or that nothing did)."
 )
 
 
@@ -219,7 +225,54 @@ class RoutineService:
         )
         facts = await collect(kind, ctx)
         text = await compose(kind, facts, now, self.agent, self.compose_model)
-        await self._post(text)
+        actions = self._draft_actions() if kind == "briefing" else {}
+        chat = await self.target()
+        await send_with_actions(self.channel, chat, text, actions)  # type: ignore[arg-type]
+
+    # --- proactive drafts -----------------------------------------------------------------------
+
+    def _mail_report(self) -> Report | None:
+        jid = self.base_ctx.kv.get(f"mailjob:{self._now().date().isoformat()}")
+        job = self.manager.store.get(jid) if self.manager is not None and jid else None
+        if job is None or job.status != "done":
+            return None
+        return Report.from_json(job.report_json) or parse_report(job.report or job.summary)
+
+    def _draft_actions(self) -> dict[str, ActionCallback]:
+        """One "Draft reply" button per needs_reply item of today's mail summary (max 3)."""
+        report = self._mail_report()
+        if report is None:
+            return {}
+        actions: dict[str, ActionCallback] = {}
+        for item in report.needs_reply[:MAX_BUTTONS]:
+            label = button_label(item)
+            while label in actions:
+                label += "·"
+            actions[label] = lambda item=item: self.start_draft(item)
+        return actions
+
+    async def start_draft(self, item: dict[str, str]) -> str | None:
+        """Delegate a draft job for one needs_reply item (once per uid). Returns the job id."""
+        agent = self._mail_agent()
+        if agent is None or self.manager is None:
+            return None
+        key = f"draftjob:{item['uid']}"
+        if jid := self.base_ctx.kv.get(key):
+            return jid
+        busy = await busy_blocks(self.base_ctx.calendar, self._now())
+        mode = DRAFT_MODE if DRAFT_MODE in self.manager.registry[agent].models else None
+        try:
+            job = await self.manager.start(
+                agent, draft_task(item, busy), self.channel.name, await self.target(), mode=mode
+            )
+        except DelegationError as e:
+            await self._post(f"Draft not started: {e}")
+            return None
+        self.base_ctx.kv.set(key, job.id)
+        on_started = getattr(self.manager.events, "on_started", None)
+        if on_started:
+            await on_started(job)
+        return job.id
 
     async def _chat(self, r: Routine) -> None:
         key = f"routine:{r.id}"
