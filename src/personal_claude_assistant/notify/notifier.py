@@ -63,11 +63,14 @@ class Notifier:
                 self.store.mark_ok(ep)
                 ok += 1
             except Exception as e:
-                status = getattr(getattr(e, "response", None), "status_code", None)
+                resp = getattr(e, "response", None)
+                status = getattr(resp, "status_code", None)
+                detail = (getattr(resp, "text", "") or str(e))[:300].replace("\n", " ")
+                host = ep.split("/")[2] if "://" in ep else "?"
                 if status in (404, 410):
                     self.store.remove(ep)
-                    log.info("push subscription gone (%s); removed", status)
+                    log.warning("push subscription gone (%s from %s); removed: %s", status, host, detail)
                 else:
                     self.store.mark_failed(ep)
-                    log.warning("push to a device failed: %s", type(e).__name__)
+                    log.warning("push failed (%s from %s): %s", status, host, detail)
         return ok
