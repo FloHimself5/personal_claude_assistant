@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -46,7 +46,13 @@ class AgentReply:
 
 class AgentRunner(Protocol):
     async def run(
-        self, session_key: str, prompt: str, *, user_turn: bool = False, is_dm: bool = False
+        self,
+        session_key: str,
+        prompt: str,
+        *,
+        user_turn: bool = False,
+        is_dm: bool = False,
+        images: list[dict[str, Any]] | None = None,
     ) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
@@ -64,6 +70,18 @@ class ContextProvider(Protocol):
 
 
 CONTEXT_TIMEOUT = 10.0
+
+
+def user_content(text: str, images: list[dict[str, Any]] | None) -> str | list[dict[str, Any]]:
+    """Message content: plain text, or image blocks followed by a text block."""
+    if not images:
+        return text
+    return [*images, {"type": "text", "text": text}]
+
+
+async def _stream_one(content: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+    yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
+
 
 SUMMARY_PROMPT = (
     "Summarize this conversation for your daily notes: at most 5 short bullets (facts learned about "
@@ -195,12 +213,19 @@ class MasterAgent:
         )
 
     async def run(
-        self, session_key: str, prompt: str, *, user_turn: bool = False, is_dm: bool = False
+        self,
+        session_key: str,
+        prompt: str,
+        *,
+        user_turn: bool = False,
+        is_dm: bool = False,
+        images: list[dict[str, Any]] | None = None,
     ) -> AgentReply:
-        """user_turn: a message the user wrote (not a routine/system note); only those get day context."""
+        """user_turn: a message the user wrote (not a routine/system note); only those get day context.
+        images: Anthropic `image` content blocks (base64) sent before the text."""
         try:
             return await asyncio.wait_for(
-                self._run(session_key, prompt, user_turn, is_dm), timeout=self.cfg.timeout_seconds
+                self._run(session_key, prompt, user_turn, is_dm, images), timeout=self.cfg.timeout_seconds
             )
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
@@ -224,7 +249,12 @@ class MasterAgent:
         return line or None
 
     async def _run(
-        self, session_key: str, prompt: str, user_turn: bool = False, is_dm: bool = False
+        self,
+        session_key: str,
+        prompt: str,
+        user_turn: bool = False,
+        is_dm: bool = False,
+        images: list[dict[str, Any]] | None = None,
     ) -> AgentReply:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
@@ -238,7 +268,8 @@ class MasterAgent:
         line = await self._context_line(session_key, now, is_dm) if user_turn else None
         head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
         async with ClaudeSDKClient(options=options) as client:
-            await client.query(head + prompt)
+            content = user_content(head + prompt, images)
+            await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
                 if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
                     texts.extend(b.text for b in msg.content if isinstance(b, TextBlock))

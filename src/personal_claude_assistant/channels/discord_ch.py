@@ -256,7 +256,10 @@ class DiscordChannel:
             thread_id=str(message.channel.id) if is_thread else None,
             is_dm=isinstance(message.channel, discord.DMChannel),
             author_name=message.author.display_name,
-            attachments=[Attachment(a.filename, a.url, a.content_type, a.size) for a in message.attachments],
+            attachments=[
+                Attachment(a.filename, a.url, a.content_type, a.size, getattr(a, "duration", None))
+                for a in message.attachments
+            ],
             reply_to_id=str(message.reference.message_id)
             if message.reference and message.reference.message_id
             else None,

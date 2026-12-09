@@ -162,6 +162,12 @@ async def amain(config_path: str) -> int:
         from .core.prompt import CONTEXT_PROMPT
 
         fragments.append(CONTEXT_PROMPT)
+    media = _make_media(settings)
+    if media is not None:
+        from .core.prompt import MEDIA_PROMPT
+
+        fragments.append(MEDIA_PROMPT)
+    football = _make_football(settings)
     agent = MasterAgent(
         settings.agent,
         store,
@@ -172,7 +178,7 @@ async def amain(config_path: str) -> int:
         rate_limits,
         routine_store,
         credit_store,
-        extra_servers=_extra_servers(portfolio, health),
+        extra_servers=_extra_servers(portfolio, health, football),
         context_provider=context,
         memory_tools=[create_context_tool(context)] if context is not None else None,
     )
@@ -207,6 +213,8 @@ async def amain(config_path: str) -> int:
         portfolio,
         cal_client,
         context,
+        media,
+        football,
     )
     if bridge is not None:
         bridge.relay = router.system_turn
@@ -387,6 +395,26 @@ def _make_health(settings):
     return svc
 
 
+def _make_media(settings):
+    """Attachment handling (voice, photos, PDFs); purges old inbox files on startup."""
+    m = settings.media
+    if not m.enabled:
+        return None
+    import shutil
+
+    from .media.inbox import purge_inbox
+    from .media.processor import MediaProcessor
+    from .media.transcribe import WhisperTranscriber
+
+    inbox = settings.data_dir / "inbox"
+    removed = purge_inbox(inbox, m.retention_days)
+    if removed:
+        log.info("purged %d old inbox file(s)", removed)
+    if shutil.which("ffmpeg") is None:
+        log.warning("ffmpeg not found: voice memos can't be transcribed (brew install ffmpeg)")
+    return MediaProcessor(inbox, WhisperTranscriber(m.whisper_model, m.max_audio_min), m.max_mb)
+
+
 def _make_context(settings, health, calendar, todo_store, dc):
     """ContextService (day-context line for Jarvis) when context.enabled, else None."""
     if not settings.context.enabled:
@@ -419,7 +447,7 @@ def _make_context(settings, health, calendar, todo_store, dc):
     )
 
 
-def _extra_servers(portfolio, health=None) -> dict:
+def _extra_servers(portfolio, health=None, football=None) -> dict:
     from .tools.portfolio import create_portfolio_server
 
     servers = {"portfolio": create_portfolio_server(portfolio)}
@@ -427,7 +455,25 @@ def _extra_servers(portfolio, health=None) -> dict:
         from .tools.health import create_health_server
 
         servers["health"] = create_health_server(health)
+    if football is not None:
+        from .tools.football import create_football_server
+
+        servers["football"] = create_football_server(football)
     return servers
+
+
+def _make_football(settings):
+    """FootballService over routines.football (OpenLigaDB), else None."""
+    rt = settings.routines
+    if not rt.football:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .board.store import KvStore
+    from .football.service import FootballService
+
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    return FootballService(rt.football, KvStore(settings.data_dir / "state.db"), tz=tz)
 
 
 def _make_calendar(settings):

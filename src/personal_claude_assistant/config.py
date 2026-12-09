@@ -212,6 +212,13 @@ class StockConfig(BaseModel):
     wkn: str | None = None
 
 
+class FootballTeamConfig(BaseModel):
+    team: str
+    """Club name as OpenLigaDB knows it (team or short name; else a unique substring)."""
+    leagues: list[str] = Field(default_factory=lambda: ["bl1", "bl2", "bl3", "dfb"])
+    """OpenLigaDB league shortcuts to look in (current season)."""
+
+
 class RoutinesConfig(BaseModel):
     """Scheduled messages (briefing, wrap-ups, mail sort) and chat-defined routines."""
 
@@ -229,6 +236,8 @@ class RoutinesConfig(BaseModel):
     news: NewsConfig = Field(default_factory=NewsConfig)
     stocks: list[StockConfig] = Field(default_factory=list)
     """Quotes in the briefing (daily change) and weekly review (5-day change)."""
+    football: list[FootballTeamConfig] = Field(default_factory=list)
+    """Favourite clubs: last result (past week) + next match in the briefing (OpenLigaDB, no key)."""
     compose_model: str | None = None
     """None = agent.models["haiku"], else agent.model."""
 
@@ -290,6 +299,20 @@ class NotificationsConfig(BaseModel):
     push_kinds: list[str] = Field(
         default_factory=lambda: ["reminder", "plan_alert", "task_finished", "task_question", "approval"]
     )
+
+
+class MediaConfig(BaseModel):
+    """Attachments: voice memos (local mlx-whisper), photos and PDFs passed to the master agent."""
+
+    enabled: bool = True
+    whisper_model: str = "mlx-community/whisper-large-v3-turbo"
+    """Hugging Face repo of an MLX Whisper model (multilingual; downloaded on first use)."""
+    max_mb: float = 20
+    """Attachments larger than this are not downloaded."""
+    max_audio_min: float = 10
+    """Longer voice memos are rejected."""
+    retention_days: int = 7
+    """Files in data/inbox older than this are deleted on startup."""
 
 
 class ModelPrice(BaseModel):
@@ -357,6 +380,7 @@ class Settings(BaseModel):
     health: HealthConfig = Field(default_factory=HealthConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
+    media: MediaConfig = Field(default_factory=MediaConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from ..calendar_g.client import GoogleCalendarClient
     from ..context.service import ContextService
     from ..delegation.bridge import ChatBridge
+    from ..football.service import FootballService
+    from ..media.processor import MediaProcessor
     from ..portfolio.service import PortfolioService
     from ..routines.service import RoutineService
     from ..todos.store import TodoStore
@@ -36,7 +39,8 @@ HELP = (
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
     "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n"
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
-    "`/calendar [today|tomorrow|week]` agenda\n`/context on|off|status` day-context remarks\n"
+    "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
+    "`/context on|off|status` day-context remarks\n"
     "`/help` this list"
 )
 
@@ -54,7 +58,11 @@ class Router:
         portfolio: PortfolioService | None = None,
         calendar: GoogleCalendarClient | None = None,
         context: ContextService | None = None,
+        media: MediaProcessor | None = None,
+        football: FootballService | None = None,
     ) -> None:
+        self.football = football
+        self.media = media
         self.context = context
         self.calendar = calendar
         self.portfolio = portfolio
@@ -67,7 +75,9 @@ class Router:
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
-        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback], bool]]] = defaultdict(list)
+        self._pending: defaultdict[str, list[tuple[str, dict[str, ActionCallback], bool, list[dict]]]] = (
+            defaultdict(list)
+        )
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
             "reset": self._cmd_new,
@@ -85,6 +95,8 @@ class Router:
             self.commands["credits"] = self._cmd_credits
         if portfolio is not None:
             self.commands["portfolio"] = self._cmd_portfolio
+        if football is not None:
+            self.commands["football"] = self._cmd_football
         if calendar is not None:
             self.commands["calendar"] = self._cmd_calendar
         if context is not None:
@@ -101,6 +113,10 @@ class Router:
         if not self.is_allowed(msg):
             log.info("ignored message from non-allowed user %s on %s", msg.user_id, msg.channel)
             return
+        if self.media and msg.attachments:
+            msg = await self._transcribe_voice(msg)
+            if msg is None:
+                return
 
         text = msg.text.strip()
         name, _, arg = text[1:].partition(" ") if text.startswith("/") else ("", "", "")
@@ -113,18 +129,52 @@ class Router:
                 await self._reply(msg, await handler(msg, arg.strip()))
                 return
 
-        if msg.attachments and not text:
+        images: list[dict] = []
+        if msg.attachments and self.media:
+            async with self.channels[msg.channel].typing(msg.chat_id):
+                files = await self.media.files(msg.attachments)
+            for notice in files.notices:
+                await self._reply(msg, notice)
+            images = files.images
+            if not images and not files.text and not text:
+                return
+            text = "\n\n".join(
+                t for t in (text or "(No message text; see the attachments.)", files.text) if t
+            )
+        elif msg.attachments and not text:
             await self._reply(msg, "I can't read attachments yet, only text.")
             return
-        if msg.attachments:
+        elif msg.attachments:
             names = ", ".join(a.filename for a in msg.attachments)
             text += f"\n\n(The user also attached files you can't see yet: {names})"
         if not text:
             return
 
         await self._turns(
-            msg.session_key, msg.channel, msg.chat_id, text, msg.message_id, user=True, is_dm=msg.is_dm
+            msg.session_key,
+            msg.channel,
+            msg.chat_id,
+            text,
+            msg.message_id,
+            user=True,
+            is_dm=msg.is_dm,
+            images=images,
         )
+
+    async def _transcribe_voice(self, msg: IncomingMessage) -> IncomingMessage | None:
+        """Transcribe voice memos, echo each transcript, and return the message with the transcript as its
+        text (audio attachments removed); None when nothing is left to handle."""
+        assert self.media
+        async with self.channels[msg.channel].typing(msg.chat_id):
+            voice = await self.media.transcribe(msg.attachments)
+        for t in voice.transcripts:
+            await self._reply(msg, f'🎙️ "{t}"')
+        for err in voice.errors:
+            await self._reply(msg, err)
+        text = "\n\n".join(t for t in (msg.text.strip(), *voice.transcripts) if t)
+        if not text and not voice.rest:
+            return None
+        return replace(msg, text=text, attachments=voice.rest)
 
     async def system_turn(
         self, channel: str, chat_id: str, note: str, actions: dict[str, ActionCallback] | None = None
@@ -147,24 +197,29 @@ class Router:
         *,
         user: bool = False,
         is_dm: bool = False,
+        images: list[dict] | None = None,
     ) -> None:
-        """user: the text is the user's own message (enables day context); False for system notes."""
+        """user: the text is the user's own message (enables day context); False for system notes.
+        images: image content blocks sent along with the text."""
         if key in self._busy:
-            self._pending[key].append((text, actions or {}, user))  # batched into the next turn, no reply now
+            # batched into the next turn, no reply now
+            self._pending[key].append((text, actions or {}, user, images or []))
             return
         self._busy.add(key)
         try:
             async with self._locks[key]:
                 channel = self.channels[channel_name]
-                batch = [(text, actions or {}, user)]
+                batch = [(text, actions or {}, user, images or [])]
                 while batch:
-                    prompt = "\n\n".join(t for t, _, _ in batch)
-                    acts = {k: v for _, a, _ in batch for k, v in a.items()}
-                    user_turn = any(u for _, _, u in batch)
+                    prompt = "\n\n".join(t for t, _, _, _ in batch)
+                    acts = {k: v for _, a, _, _ in batch for k, v in a.items()}
+                    user_turn = any(u for _, _, u, _ in batch)
+                    imgs = [b for _, _, _, i in batch for b in i]
+                    extra = {"images": imgs} if imgs else {}
                     async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
                             await self.agent.summarize_and_reset(key)
-                        reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm)
+                        reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm, **extra)
                     await send_with_actions(channel, chat_id, reply.text, acts, reply_to)
                     batch = self._pending.pop(key, [])
         finally:
@@ -270,6 +325,11 @@ class Router:
         if arg:
             return "Usage: /credits [add <amount> [note] | set <remaining> [note] | undo]"
         return format_summary(await svc.aestimate(fresh=True), datetime.now().astimezone().tzinfo)
+
+    async def _cmd_football(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.football
+        lines = await self.football.lines()
+        return "\n".join(lines) if lines else "No recent or upcoming matches found."
 
     async def _cmd_portfolio(self, msg: IncomingMessage, arg: str) -> str:
         from ..portfolio.format import table

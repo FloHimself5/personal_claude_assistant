@@ -65,7 +65,18 @@ WEATHER_CODES = {
 
 # Which collectors feed which routine kind (order = order in the facts).
 KINDS: dict[str, list[str]] = {
-    "briefing": ["calendar", "weather", "health", "todos", "plan", "tasks", "stocks", "news", "mail"],
+    "briefing": [
+        "calendar",
+        "weather",
+        "health",
+        "todos",
+        "plan",
+        "tasks",
+        "stocks",
+        "football",
+        "news",
+        "mail",
+    ],
     "evening": ["calendar", "health", "todos", "tasks", "plan"],
     "weekly": ["todos", "tasks", "health", "usage", "stocks"],
 }
@@ -372,6 +383,21 @@ async def stocks(ctx: CollectCtx, kind: str) -> Any:
         return None
     lines = briefing_lines(await svc.snapshot(), weekly=kind == "weekly")
     return None if all(x.endswith(": unavailable") for x in lines) else lines
+
+
+# --- football (favourite clubs) -----------------------------------------------------------------
+
+
+@collector("football")
+async def football(ctx: CollectCtx, kind: str) -> Any:
+    """Last result (past week) + next match per configured club. Lines are final text."""
+    if not ctx.cfg.football:
+        return None
+    from ..football.service import FootballService
+
+    svc = FootballService(ctx.cfg.football, ctx.kv, ctx.transport, ctx.tz)
+    now = ctx.now.replace(tzinfo=ctx.tz) if ctx.tz else ctx.now.astimezone()
+    return await svc.lines(now) or None
 
 
 # --- news headlines ------------------------------------------------------------------------------

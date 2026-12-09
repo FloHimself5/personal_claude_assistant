@@ -17,6 +17,10 @@ class Attachment:
     url: str
     content_type: str | None = None
     size: int = 0
+    duration: float | None = None
+    """Seconds, for voice messages (if the channel reports it)."""
+    path: str | None = None
+    """Local copy once downloaded (set by the media processor)."""
 
 
 @dataclass

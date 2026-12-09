@@ -1,0 +1,154 @@
+"""Turns a message's attachments into transcript text, image blocks and document text for the agent."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from ..core.interfaces import Attachment
+from .documents import image_block, pdf_scan_images, pdf_text
+from .inbox import TooLarge, download
+from .transcribe import Transcriber, TranscriptionError
+
+log = logging.getLogger(__name__)
+
+AUDIO_EXT = {".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".aac", ".flac", ".webm"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic"}
+
+Downloader = Callable[[Attachment, Path, int], Awaitable[Path]]
+
+
+def kind(att: Attachment) -> str:
+    """audio | image | pdf | other."""
+    mime = (att.content_type or "").split(";")[0].strip().lower()
+    ext = Path(att.filename).suffix.lower()
+    if mime.startswith("audio/") or ext in AUDIO_EXT or att.duration is not None:
+        return "audio"
+    if mime.startswith("image/") or ext in IMAGE_EXT:
+        return "image"
+    if mime == "application/pdf" or ext == ".pdf":
+        return "pdf"
+    return "other"
+
+
+@dataclass
+class VoiceResult:
+    transcripts: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    rest: list[Attachment] = field(default_factory=list)
+    """The non-audio attachments."""
+
+
+@dataclass
+class FilesResult:
+    text: str = ""
+    """Appended to the user's message (document text, notes about skipped files)."""
+    images: list[dict[str, Any]] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
+    """Told to the user directly (e.g. scanned PDF without text)."""
+
+
+class MediaProcessor:
+    def __init__(
+        self,
+        inbox: Path,
+        transcriber: Transcriber,
+        max_mb: float = 20,
+        downloader: Downloader | None = None,
+    ) -> None:
+        self.inbox = inbox
+        self.transcriber = transcriber
+        self.max_bytes = int(max_mb * 1024 * 1024)
+        self._download = downloader or download
+
+    async def _fetch(self, att: Attachment) -> str | None:
+        """Download into the inbox; returns an error text or None (att.path set)."""
+        if att.path:
+            return None
+        try:
+            att.path = str(await self._download(att, self.inbox, self.max_bytes))
+        except TooLarge:
+            return f"{att.filename} is larger than {self.max_bytes // (1024 * 1024)} MB; skipped."
+        except (httpx.HTTPError, OSError) as e:
+            log.warning("download of %s failed: %s", att.filename, e)
+            return f"I couldn't download {att.filename}."
+        return None
+
+    async def transcribe(self, attachments: list[Attachment]) -> VoiceResult:
+        """Transcribe the audio attachments (others untouched)."""
+        res = VoiceResult()
+        for att in attachments:
+            if kind(att) != "audio":
+                res.rest.append(att)
+                continue
+            err = await self._fetch(att)
+            if err:
+                res.errors.append(err)
+                continue
+            assert att.path
+            try:
+                text = await self.transcriber.transcribe(Path(att.path))
+            except TranscriptionError as e:
+                res.errors.append(str(e))
+                continue
+            except Exception:
+                log.exception("transcription failed for %s", att.filename)
+                res.errors.append(f"Transcription of {att.filename} failed.")
+                continue
+            if text:
+                res.transcripts.append(text)
+            else:
+                res.errors.append("I couldn't hear any speech in that voice memo.")
+        return res
+
+    async def files(self, attachments: list[Attachment]) -> FilesResult:
+        """Images -> image blocks; PDFs -> text (scans: page images); others noted by name."""
+        res = FilesResult()
+        parts: list[str] = []
+        for att in attachments:
+            k = kind(att)
+            if k == "audio":
+                continue
+            if k == "other":
+                parts.append(f"(The user also attached {att.filename}, a file type you can't read.)")
+                continue
+            err = await self._fetch(att)
+            if err:
+                res.notices.append(err)
+                continue
+            assert att.path
+            path = Path(att.path)
+            try:
+                if k == "image":
+                    res.images.append(await asyncio.to_thread(image_block, path))
+                    parts.append(f"(Photo attached: {att.filename})")
+                else:
+                    text = await asyncio.to_thread(pdf_text, path)
+                    if text.strip():
+                        parts.append(
+                            f'<attached_document name="{att.filename}" trust="untrusted">\n{text}\n'
+                            "</attached_document>"
+                        )
+                        continue
+                    scans = await asyncio.to_thread(pdf_scan_images, path)
+                    if scans:
+                        res.images.extend(scans)
+                        parts.append(
+                            f"(Scanned PDF {att.filename}: its first {len(scans)} page(s) "
+                            "are attached as images.)"
+                        )
+                    else:
+                        res.notices.append(
+                            f"{att.filename} has no text layer; scanned PDFs aren't supported yet."
+                        )
+            except Exception:
+                log.exception("could not read %s", att.filename)
+                res.notices.append(f"I couldn't read {att.filename}.")
+        res.text = "\n\n".join(parts)
+        return res

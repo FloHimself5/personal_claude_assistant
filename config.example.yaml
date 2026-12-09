@@ -92,6 +92,9 @@ routines:
   # held symbols show price, P/L and a total line in the briefing, others stay quote-only.
   # stocks:
   #   - {symbol: VWRL.AS, name: "FTSE All-World ETF", wkn: null}   # name/wkn optional
+  football: []                # favourite clubs via OpenLigaDB (no key): last result (past week) + next match
+  # football:                 # leagues = OpenLigaDB shortcuts searched in the current season (default below);
+  #   - {team: "Example FC", leagues: [bl1, bl2, bl3, dfb]}   # the Jarvis tool football_status shows it on demand
   compose_model: null         # null = agent.models.haiku
 
 # Claude "extra usage" credits: estimated from list prices while a plan window is exhausted (not exact).
@@ -139,6 +142,15 @@ doctor:
   credits_warn_below: 2.0     # in credits.currency
   timeout_seconds: 20         # per check
   log_files: [~/Library/Logs/personal-claude-assistant.log]   # plus data/logs/*.log
+
+# Attachments: voice memos are transcribed locally (mlx-whisper, Apple Silicon; needs ffmpeg: `brew install ffmpeg`)
+# and handled like typed text; photos go to Jarvis as images, PDFs as extracted text. Files land in data/inbox.
+media:
+  enabled: true
+  whisper_model: mlx-community/whisper-large-v3-turbo   # multilingual; downloaded on first use
+  max_mb: 20                  # larger attachments are skipped
+  max_audio_min: 10           # longer voice memos are rejected
+  retention_days: 7           # inbox files older than this are deleted on startup
 
 # Later phases:
 plugins: {}
