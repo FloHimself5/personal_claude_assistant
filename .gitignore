@@ -1,0 +1,29 @@
+# secrets
+.env
+*.pem
+credentials*.json
+token*.json
+.claude/settings.local.json
+
+# runtime state
+data/
+logs/
+*.log
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# personal config & data (only *.example* templates are committed)
+private/
+workspace/
+config.yaml
+agents.yaml
