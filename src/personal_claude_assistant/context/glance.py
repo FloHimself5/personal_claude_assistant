@@ -77,11 +77,12 @@ def event_part(events: list[Any], now: datetime) -> str:
     return "next: " + "; ".join(items) if items else ""
 
 
-def format_glance(now: datetime, todos: list[Any], events: list[Any]) -> str | None:
-    """`[glance: todos: …; next: …]`, parts omitted when empty, None when nothing; ≤ MAX_CHARS."""
+def format_glance(now: datetime, todos: list[Any], events: list[Any], place: str | None = None) -> str | None:
+    """`[glance: at home | todos: …; next: …]`, parts omitted when empty, None when nothing; ≤ MAX_CHARS."""
     nxt = event_part(events, now)
+    at = f"at {_short(place, 25)}" if place else ""
     for limit in range(MAX_TODOS, -1, -1):  # drop todos (counted as "+n more") until it fits
-        body = " | ".join(p for p in (todo_part(todos, now, limit), nxt) if p)
+        body = " | ".join(p for p in (at, todo_part(todos, now, limit), nxt) if p)
         if len(body) + 10 <= MAX_CHARS:
             break
     return f"[glance: {body}]" if body else None

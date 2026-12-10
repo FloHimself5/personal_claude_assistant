@@ -45,6 +45,7 @@ HELP = (
     "`/context on|off|status` day-context remarks\n"
     "`/files [query] [category:<name>]` library files (send / open)\n"
     "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
+    "`/location [status|pause [hours]|resume|where]` phone location\n"
     "`/help` this list"
 )
 

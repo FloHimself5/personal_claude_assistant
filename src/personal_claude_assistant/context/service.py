@@ -46,6 +46,7 @@ class ContextService:
         cache_seconds: float = 900,
         budget_seconds: float = BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        place: Callable[[], str | None] | None = None,
     ) -> None:
         """health: HealthService (`days(n)`); calendar: GoogleCalendarClient (`day(d)`);
         private_chats: session keys of the configured main channels (DMs are always private).
@@ -63,6 +64,8 @@ class ContextService:
         self.cache_seconds = cache_seconds
         self.budget_seconds = budget_seconds
         self.clock = clock
+        self.place = place
+        """Current zone name (location service) for the glance's "at <zone>"; None = unknown."""
         self._cache: dict[str, tuple[float, Any]] = {}
         self._inflight: dict[str, asyncio.Task[Any]] = {}
 
@@ -208,7 +211,8 @@ class ContextService:
                     self._cached(f"calendar:{tomorrow}", lambda: self.calendar.day(tomorrow)),
                 )
                 events = [e for r in days if r is not _FAILED and r for e in r]
-            return format_glance(now, todos, events)
+            place = self.place() if self.place is not None else None
+            return format_glance(now, todos, events, place)
         except Exception:
             log.exception("glance failed")
             return None

@@ -30,6 +30,9 @@ RETRY = timedelta(minutes=60)
 OTHER = "Other connections"
 
 Send = Callable[[str, dict[str, ActionCallback] | None], Awaitable[None]]
+Here = Callable[[], tuple[float, float] | None]
+"""Fresh phone position when away from home (location service), else None."""
+HERE_NAME = "Current location"
 
 
 class TransitService:
@@ -42,8 +45,10 @@ class TransitService:
         send: Send | None = None,
         tz: tzinfo | None = None,
         now_fn: Callable[[], datetime] | None = None,
+        here: Here | None = None,
     ) -> None:
         self.cfg, self.client, self.kv, self.calendar, self.send = cfg, client, kv, calendar, send
+        self.here = here
         self.tz = tz or datetime.now().astimezone().tzinfo
         self._now = now_fn or (lambda: datetime.now(self.tz))
         self._failed: dict[str, datetime] = {}
@@ -65,6 +70,15 @@ class TransitService:
             return None
         self.kv.set(HOME_KEY, json.dumps({"query": self.cfg.home, "place": found[0].to_json()}))
         return found[0]
+
+    def current_place(self) -> Place | None:
+        """The phone's fresh position (not at home) as a journey origin, else None."""
+        pos = self.here() if self.here is not None else None
+        return Place(HERE_NAME, None, pos[0], pos[1], "location") if pos else None
+
+    async def origin(self) -> Place | None:
+        """Journey start: the current position when fresh and away from home, else home."""
+        return self.current_place() or await self.home()
 
     async def home_stop(self) -> Place | None:
         h = await self.home()
@@ -123,8 +137,9 @@ class TransitService:
         dest = await self.resolve(event.location)
         if dest is None or plan.same_place(home, dest):
             return None
+        start = self.current_place() or home
         target = event.start - timedelta(minutes=self.cfg.buffer_minutes)
-        j = plan.choose(await self.client.journeys(home, dest, arrival=target, results=3), target)
+        j = plan.choose(await self.client.journeys(start, dest, arrival=target, results=3), target)
         return Trip.from_journey(event, dest, target, j) if j else None
 
     async def _fresh(self, t: Trip) -> tuple[Journey | None, bool]:
@@ -139,19 +154,19 @@ class TransitService:
                 cancelled = True
             except TransitError as e:
                 log.info("journey refresh failed (%s); replanning", e)
-        home = await self.home()
-        if home is None:
+        start = await self.origin()
+        if start is None:
             return None, cancelled
         target = datetime.fromisoformat(t.target)
-        js = await self.client.journeys(home, Place.from_json(t.dest), arrival=target, results=3)
+        js = await self.client.journeys(start, Place.from_json(t.dest), arrival=target, results=3)
         return plan.choose(js, target), cancelled
 
     async def alternatives(self, t: Trip, n: int = 3) -> list[Journey]:
-        home = await self.home()
-        if home is None:
+        start = await self.origin()
+        if start is None:
             return []
         target = datetime.fromisoformat(t.target)
-        js = await self.client.journeys(home, Place.from_json(t.dest), arrival=target, results=n + 1)
+        js = await self.client.journeys(start, Place.from_json(t.dest), arrival=target, results=n + 1)
         js = [j for j in js if j.departure and j.departure.isoformat() != t.leave_by]
         return sorted(js, key=lambda j: j.departure, reverse=True)[:n]  # type: ignore[arg-type,return-value]
 
@@ -330,7 +345,12 @@ class TransitService:
 
     async def departures_text(self, stop: str = "", limit: int = 8) -> str:
         try:
-            place = await self.resolve(stop) if stop else await self.home_stop()
+            here = self.current_place() if not stop else None
+            if here is not None:
+                near = await self.client.nearby(here.lat, here.lon)  # type: ignore[arg-type]
+                place = near[0] if near else await self.home_stop()
+            else:
+                place = await self.resolve(stop) if stop else await self.home_stop()
             if place is None or place.kind != "stop" or not place.id:
                 if place is not None and place.lat is not None:
                     near = await self.client.nearby(place.lat, place.lon)  # type: ignore[arg-type]
@@ -367,7 +387,7 @@ class TransitService:
         except ValueError:
             return "Error: times must be HH:MM or ISO (YYYY-MM-DDTHH:MM)."
         try:
-            home = await self.home()
+            home = await self.origin()
             dest = await self.resolve(to)
             if home is None:
                 return "Home not set (transit.home in config.yaml)."

@@ -112,12 +112,17 @@ class WarningsService:
         tz: tzinfo | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         now_fn: Callable[[], datetime] | None = None,
+        here: Callable[[], tuple[float, float] | None] | None = None,
     ) -> None:
+        """here: the phone's fresh position (location service), preferred over the configured place."""
         self.cfg, self.kv, self._locate, self.send, self.tz = cfg, kv, locate, send, tz
+        self._here = here
         self.transport = transport
         self._now = now_fn or (lambda: datetime.now(tz).astimezone())
 
     async def where(self) -> tuple[float, float] | None:
+        if self._here is not None and (pos := self._here()) is not None:
+            return pos
         if self.cfg.lat is not None and self.cfg.lon is not None:
             return self.cfg.lat, self.cfg.lon
         return await self._locate() if self._locate else None

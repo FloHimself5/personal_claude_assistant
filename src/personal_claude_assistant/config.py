@@ -582,6 +582,43 @@ class TransitConfig(BaseModel):
     check_interval_seconds: int = Field(120, ge=30)
 
 
+class ZoneConfig(BaseModel):
+    name: str
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    radius_m: float = Field(150, gt=0)
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("zone name must not be empty")
+        return v
+
+
+class LocationConfig(BaseModel):
+    """Phone location via OwnTracks (HTTP mode) posted to the dashboard's ``/owntracks`` endpoint.
+    Credentials: OWNTRACKS_USER / OWNTRACKS_PASSWORD in .env (``uv run owntracks-setup``)."""
+
+    enabled: bool = False
+    history_days: float = Field(7, gt=0)
+    """Points and zone events older than this are deleted (checked hourly)."""
+    zones: list[ZoneConfig] = Field(default_factory=list)
+    """Named circles; ``home`` is used for "distance to home" and "not at home" checks."""
+    notify_zones: bool = False
+    """Post a short chat note on arrived/left zone events (they are always logged)."""
+    fresh_minutes: float = Field(15, gt=0)
+    """A position counts as current (transit origin, weather warnings) for this long ..."""
+    fresh_accuracy_m: float = Field(200, gt=0)
+    """... and only when at least this accurate."""
+    zone_accuracy_m: float = Field(500, gt=0)
+    """Points less accurate than this don't change the zone state (avoids flapping)."""
+    max_body_kb: int = Field(64, ge=1, le=1024)
+    rate_per_minute: int = Field(60, ge=1)
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -606,6 +643,7 @@ class Settings(BaseModel):
     debugger: DebuggerConfig = Field(default_factory=DebuggerConfig)
     warnings: WarningsConfig = Field(default_factory=WarningsConfig)
     transit: TransitConfig = Field(default_factory=TransitConfig)
+    location: LocationConfig = Field(default_factory=LocationConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

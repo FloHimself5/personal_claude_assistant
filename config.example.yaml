@@ -252,6 +252,20 @@ transit:
   buffer_minutes: 10          # arrive this long before the appointment
   lead_minutes: 15            # remind this long before leave-by
 
+# Phone location via the OwnTracks app (HTTP mode) -> POST <dashboard.public_url>/owntracks (needs the
+# dashboard reachable over https, e.g. Tailscale serve). Credentials: OWNTRACKS_USER / OWNTRACKS_PASSWORD in
+# .env — `uv run owntracks-setup` creates them and prints the app settings. Points are kept history_days.
+# Jarvis tools where_am_i / location_history / location_pause; /location status|pause [h]|resume|where.
+# Transit plans from the current position (fresh + away from home); weather warnings use it too.
+location:
+  enabled: false
+  history_days: 7
+  zones:                      # named circles -> arrived/left events and "at <zone>" in the glance
+    - {name: home, lat: 52.5200, lon: 13.4050, radius_m: 150}
+  notify_zones: false         # chat note on arrived/left (always logged)
+  fresh_minutes: 15           # a position counts as current this long ...
+  fresh_accuracy_m: 200       # ... and only when at least this accurate
+
 # Later phases:
 plugins: {}
 mcp_servers: {}

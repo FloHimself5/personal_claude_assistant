@@ -19,7 +19,7 @@ RunFn = Callable[[discord.Interaction, str, bool], Awaitable[None]]
 SuggestFn = Callable[[], Iterable[tuple[str, str]]]
 """Autocomplete source: (value, label) pairs."""
 
-EPHEMERAL = frozenset({"status", "doctor", "help", "credits", "errors"})
+EPHEMERAL = frozenset({"status", "doctor", "help", "credits", "errors", "location"})
 """Router commands whose slash replies only the caller sees."""
 
 AnyCommand = app_commands.Command | app_commands.Group
@@ -113,6 +113,22 @@ def build_commands(
             await send_errors(interaction, command_text("errors", str(hours) if hours else None))
 
         out.append(errors)
+
+    if "location" in names:
+        send_location = go("location")
+
+        @app_commands.command(name="location", description="Phone location: status, pause, resume, where")
+        @app_commands.describe(action="status (default), pause, resume or where", hours="Pause for hours")
+        @app_commands.choices(
+            action=[app_commands.Choice(name=a, value=a) for a in ("status", "pause", "resume", "where")]
+        )
+        async def location(
+            interaction: discord.Interaction, action: str | None = None, hours: float | None = None
+        ) -> None:
+            h = f"{hours:g}" if hours and action == "pause" else None
+            await send_location(interaction, command_text("location", action, h))
+
+        out.append(location)
 
     if "files" in names:
         send_files = go("files")

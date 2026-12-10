@@ -18,7 +18,8 @@ def _text(s: str) -> dict[str, Any]:
 def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "departures",
-        "Next public-transport departures (with delays) from a stop; default: the stop nearest home.",
+        "Next public-transport departures (with delays) from a stop; default: the stop nearest the "
+        "user's current position (when known and away from home), else nearest home.",
         {
             "type": "object",
             "properties": {
@@ -32,7 +33,8 @@ def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list
 
     @tool(
         "journey",
-        "Public-transport connections from home to a place. Give arrive_by OR depart_at "
+        "Public-transport connections to a place, from the user's current position when known and away "
+        "from home, else from home. Give arrive_by OR depart_at "
         "('HH:MM' or ISO); neither = leave now.",
         {
             "type": "object",
@@ -53,7 +55,8 @@ def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list
 
     @tool(
         "leave_by",
-        "When to leave home by public transport for an upcoming calendar appointment (today/tomorrow) "
+        "When to leave (from the current position when away, else home) by public transport for an "
+        "upcoming calendar appointment (today/tomorrow) "
         "with a location; event = part of its title or location, empty = the next one.",
         {"type": "object", "properties": {"event": {"type": "string"}}},
     )

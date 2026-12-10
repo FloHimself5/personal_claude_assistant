@@ -58,7 +58,7 @@ def test_only_enabled_router_commands_are_registered():
 
 
 def test_ephemeral_set():
-    assert {"status", "doctor", "help", "credits", "errors"} == EPHEMERAL
+    assert {"status", "doctor", "help", "credits", "errors", "location"} == EPHEMERAL
 
 
 async def test_errors_slash_maps_hours():

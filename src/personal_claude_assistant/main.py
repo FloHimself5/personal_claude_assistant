@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import signal
 import sys
 import warnings
@@ -260,7 +261,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .routines.store import RoutineStore
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
-    provider = _make_context(settings, health, cal_client, todo_store, dc)
+    location = _make_location(settings, ctx, dc)
+    provider = _make_context(settings, health, cal_client, todo_store, dc, location)
     context = provider if settings.context.enabled else None  # remark-style context features
     if context is not None:
         from .context.tools import create_context_tool
@@ -277,7 +279,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         fragments.append(MEDIA_PROMPT)
     football = _make_football(settings)
-    wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc)
+    wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc, location)
     agent = MasterAgent(
         settings.agent,
         store,
@@ -291,6 +293,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         extra_servers={
             **_extra_servers(portfolio, health, football),
             **_warnings_transit_servers(wx_warnings, transit),
+            **_location_servers(location),
         },
         context_provider=provider,
         memory_tools=[create_context_tool(context)] if context is not None else None,
@@ -345,6 +348,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         dash_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
         router.commands["files"] = files_command(library, ctx.channels, files_send, files_open, dash_url)
+    if location is not None:
+        router.commands["location"] = location.command
     if bridge is not None:
         bridge.relay = router.system_turn
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
@@ -388,6 +393,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         background.append(asyncio.create_task(wx_warnings.run(stop), name="weather-warnings"))
     if transit is not None and transit.send is not None:
         background.append(asyncio.create_task(transit.run(stop), name="transit"))
+    if location is not None:
+        background.append(asyncio.create_task(location.run(stop), name="location"))
     if routine_service is not None:
         background.append(asyncio.create_task(routine_service.run(stop), name="routines"))
         log.info("routines on (#%s)", rt.channel_name)
@@ -443,6 +450,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             credit_service,
             portfolio,
             cal_client,
+            location,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -524,6 +532,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         routine_store.close()
     todo_store.close()
     portfolio_store.close()
+    if location is not None:
+        location.store.close()
     if health is not None:
         health.store.close()
     usage_store.close()
@@ -749,7 +759,55 @@ def _make_media(settings):
     return MediaProcessor(inbox, WhisperTranscriber(m.whisper_model, m.max_audio_min), m.max_mb)
 
 
-def _make_context(settings, health, calendar, todo_store, dc):
+def _make_location(settings, ctx, dc):
+    """LocationService (OwnTracks) when location.enabled, else None; zone notes go to the reminder chat."""
+    lc = settings.location
+    if not lc.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .board.store import KvStore
+    from .core.interfaces import OutgoingMessage
+    from .location.geocode import ReverseGeocoder
+    from .location.service import LocationService
+    from .location.store import LocationStore
+
+    rt = settings.routines
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    db = settings.data_dir / "state.db"
+    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
+    channel = ctx.channels.get(settings.reminders.channel)
+
+    async def send(text: str) -> None:
+        if hasattr(channel, "wait_ready"):
+            await channel.wait_ready()
+        await channel.send(OutgoingMessage(chat_id=str(chat), text=text))
+
+    svc = LocationService(
+        lc,
+        LocationStore(db),
+        KvStore(db),
+        ReverseGeocoder(lc.nominatim_url),
+        send if channel is not None and chat is not None else None,
+        tz,
+    )
+    if not os.environ.get("OWNTRACKS_USER") or not os.environ.get("OWNTRACKS_PASSWORD"):
+        log.warning("location enabled but OwnTracks credentials missing: run `uv run owntracks-setup`")
+    if not settings.dashboard.enabled:
+        log.warning("location enabled but the dashboard is off: /owntracks is not served")
+    log.info("location on (%d zone(s), history %s days)", len(lc.zones), lc.history_days)
+    return svc
+
+
+def _location_servers(location) -> dict:
+    if location is None:
+        return {}
+    from .location.tools import create_location_server
+
+    return {"location": create_location_server(location)}
+
+
+def _make_context(settings, health, calendar, todo_store, dc, location=None):
     """ContextService (day-context line and/or glance block for Jarvis), None when both are off."""
     if not settings.context.enabled and not settings.agent.glance:
         return None
@@ -781,6 +839,7 @@ def _make_context(settings, health, calendar, todo_store, dc):
         remarks=settings.context.enabled,
         todos=todo_store,
         cache_seconds=settings.context.cache_minutes * 60,
+        place=location.zone_label if location is not None else None,
     )
     if calendar is not None:
         calendar.on_change.append(service.invalidate_calendar)  # Jarvis changed an event
@@ -802,7 +861,7 @@ def _extra_servers(portfolio, health=None, football=None) -> dict:
     return servers
 
 
-def _make_warnings_transit(settings, ctx, calendar, todo_store, dc):
+def _make_warnings_transit(settings, ctx, calendar, todo_store, dc, location=None):
     """(WarningsService | None, TransitService | None); notes go to reminders.chat_id or the main channel."""
     wc, tc = settings.warnings, settings.transit
     if not wc.enabled and not tc.enabled:
@@ -837,14 +896,16 @@ def _make_warnings_transit(settings, ctx, calendar, todo_store, dc):
         async def send_text(text: str) -> None:
             await send(text)
 
-        wx = WarningsService(wc, kv, locate, send_text if sender else None, tz)
+        here = location.fresh_position if location is not None else None
+        wx = WarningsService(wc, kv, locate, send_text if sender else None, tz, here=here)
         log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
     if tc.enabled:
         from .transit.client import RateLimiter, TransitClient
         from .transit.service import TransitService
 
         client = TransitClient(tc.api_url, tc.products, RateLimiter(tc.rate_per_minute))
-        tr = TransitService(tc, client, kv, calendar, sender, tz)
+        away = location.away_position if location is not None else None
+        tr = TransitService(tc, client, kv, calendar, sender, tz, here=away)
         if not tc.home and not tc.home_stop_id:
             log.warning("transit enabled but transit.home is empty: no leave-by reminders")
         log.info("transit on (buffer %s min, lead %s min)", tc.buffer_minutes, tc.lead_minutes)
@@ -962,6 +1023,7 @@ async def _start_dashboard(
     credit_service=None,
     portfolio=None,
     calendar=None,
+    location=None,
 ):
     import uvicorn
 
@@ -1000,13 +1062,32 @@ async def _start_dashboard(
         portfolio=portfolio,
         calendar=calendar,
     )
+    app = create_app(dctx)
+    if location is not None:
+        _mount_owntracks(app, location, settings.location)
     server = uvicorn.Server(
-        uvicorn.Config(create_app(dctx), host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
+        uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
     server.ctx = dctx  # type: ignore[attr-defined]  # used on shutdown to end live streams
     background.append(asyncio.create_task(server.serve(), name="dashboard"))
     log.info("Dashboard: http://%s:%s (login link: desktop app)", dcfg.host, dcfg.port)
     return server
+
+
+def _mount_owntracks(app, location, lc) -> None:
+    """POST /owntracks (HTTP Basic from .env, not the dashboard cookie); skipped without credentials."""
+    user = os.environ.get("OWNTRACKS_USER", "").strip()
+    password = os.environ.get("OWNTRACKS_PASSWORD", "").strip()
+    if not user or not password:
+        return
+    from .location.api import owntracks_router
+
+    app.include_router(
+        owntracks_router(
+            location, user, password, max_body=lc.max_body_kb * 1024, rate_per_minute=lc.rate_per_minute
+        )
+    )
+    log.info("OwnTracks endpoint on /owntracks")
 
 
 async def _stop(ch: Channel) -> None:
