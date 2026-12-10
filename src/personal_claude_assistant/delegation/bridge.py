@@ -65,6 +65,19 @@ def elapsed(seconds: float) -> str:
     return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s}s"
 
 
+BUFFER_HINT = "file too large to read at once; read it in parts (e.g. a few PDF pages or its .txt copy)"
+
+
+def failure_text(error: str | None) -> str:
+    """`failed: <short error>` plus a hint for errors we know; never a traceback."""
+    lines = (error or "").strip().splitlines()
+    err = lines[0] if lines else "unknown error"
+    text = f"failed: {short(err, 150)}"
+    if "buffer size" in (error or "").lower():
+        text += f" — hint: {BUFFER_HINT}"
+    return text
+
+
 @dataclass
 class _Line:
     """The live progress message of a job."""
@@ -265,10 +278,12 @@ class ChatBridge:
         if job.status == "failed" and job.error == INTERRUPTED_ERROR:
             await self.post(job, "stopped by a restart and could not be resumed; please ask again.")
             return
+        if job.status == "failed":
+            await self._report_failure(job)
+            return
         if job.status != "done":
-            text = "cancelled" if job.status == "cancelled" else f"failed: {short(job.error or '?', 150)}"
-            await self.post(job, text)
-            await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
+            await self.post(job, "cancelled")
+            await self._push("task_finished", f"{job.agent} {job.status}", "cancelled", "/#tasks")
             return
         report = self.report_of(job)
         groups = select_all(self._item_actions(job), report.items) if report.items else []
@@ -316,6 +331,12 @@ class ChatBridge:
             await self.post_item_groups(job, groups)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
+
+    async def _report_failure(self, job: Job) -> None:
+        """Template failure note posted directly (no master-agent turn, so it arrives even if that fails)."""
+        text = failure_text(job.error)
+        await self.post(job, text)
+        await self._push("task_finished", f"{job.agent} failed", short(text, 200), "/#tasks")
 
     # ---- result attachments and result actions -------------------------------------
 

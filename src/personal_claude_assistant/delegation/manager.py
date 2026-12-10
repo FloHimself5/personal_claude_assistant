@@ -65,6 +65,8 @@ class DelegationLimits:
     default_max_turns: int = 40
     default_max_budget_usd: float = 1.0
     daily_budget_usd: float = 5.0
+    max_buffer_mb: float = 20
+    """SDK reader limit for one message; the SDK default (1 MB) breaks on Read of large PDFs."""
 
 
 @dataclass
@@ -504,6 +506,7 @@ class JobManager:
             max_budget_usd=spec.max_budget_usd or self.limits.default_max_budget_usd,
             resume=job.sdk_session_id,
             can_use_tool=can_use_tool,
+            max_buffer_size=int(self.limits.max_buffer_mb * 1024 * 1024),
             stderr=lambda line: log.debug("claude[%s]: %s", job.id, line),
         )
 

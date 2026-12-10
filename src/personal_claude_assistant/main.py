@@ -100,7 +100,11 @@ async def amain(config_path: str) -> int:
             registry,
             JobStore(settings.data_dir / "state.db"),
             DelegationLimits(
-                d.max_concurrent, d.default_max_turns, d.default_max_budget_usd, d.daily_budget_usd
+                d.max_concurrent,
+                d.default_max_turns,
+                d.default_max_budget_usd,
+                d.daily_budget_usd,
+                d.max_buffer_mb,
             ),
             bridge,
             default_action=d.default_action,

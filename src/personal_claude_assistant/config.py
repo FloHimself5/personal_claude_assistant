@@ -67,6 +67,8 @@ class AgentConfig(BaseModel):
     """Add a compact `[glance: …]` block (open todos, next events) to user turns in private chats,
     so ordinary questions need no tool round trip. Independent of the /context switch."""
     stream_replies: bool = True
+    max_buffer_mb: float = 20
+    """Largest single SDK message (e.g. a tool result with rendered PDF pages) before the reader fails."""
     """Show replies to the user's own messages while they are written (channels that can edit)."""
 
 
@@ -92,6 +94,8 @@ class DelegationConfig(BaseModel):
     default_max_turns: int = 40
     default_max_budget_usd: float = 1.0
     daily_budget_usd: float = 5.0
+    max_buffer_mb: float = 20
+    """Largest single SDK message of a delegated job (large Read results, e.g. PDF pages)."""
     default_action: Literal["allow", "confirm", "deny"] = "confirm"
     """Tool calls matching no agent rule."""
     auto_answer: bool = True

@@ -233,6 +233,7 @@ class MasterAgent:
             max_budget_usd=self.cfg.max_budget_usd_per_message,
             resume=resume,
             hooks=guard or None,
+            max_buffer_size=int(self.cfg.max_buffer_mb * 1024 * 1024),
             stderr=lambda line: log.debug("claude: %s", line),
         )
 

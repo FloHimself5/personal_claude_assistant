@@ -247,3 +247,19 @@ async def test_instructions_in_brief(env):
     mgr._spawn = lambda job_id, prompt: prompts.append(prompt)
     await mgr.start("proof", "Proofread chapter 2", "fake", "D1")
     assert "Proofread chapter 2" in prompts[0] and "Criteria X" in prompts[0]
+
+
+async def test_created_agent_gets_pdf_text_and_note(env):
+    from test_pdf_text import make_pdf
+
+    _, _, data, lim = env
+    lim.max_file_mb = lim.max_total_mb = 5
+    make_pdf(data / "inbox" / "thesis.pdf", ["Intro text", "Results"])
+    make_pdf(data / "inbox" / "scan.pdf", [None])
+    dyn, reg = make(env)
+    req = dyn.validate({"name": "exam", "purpose": "p", "model": "opus", "files": ["thesis.pdf", "scan.pdf"]})
+    spec = dyn.create(req)
+    txt = (spec.path / "thesis.txt").read_text()
+    assert "--- page 2 ---\nResults" in txt and not (spec.path / "scan.txt").exists()
+    assert ".txt" in spec.instructions and "at most 5 pages" in spec.instructions
+    assert "scanned" in spec.instructions and "scan.pdf" in spec.instructions

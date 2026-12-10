@@ -86,3 +86,56 @@ def pdf_scan_images(path: Path, max_pages: int = 3) -> list[dict[str, Any]]:
             biggest = max(images, key=lambda im: im.width * im.height)
             blocks.append(image_to_block(biggest))
     return blocks
+
+
+def pdf_pages_text(path: Path) -> str:
+    """Full extracted text with `--- page N ---` markers; empty when no page has text (a scan)."""
+    from pypdf import PdfReader
+
+    parts: list[str] = []
+    has_text = False
+    for i, page in enumerate(PdfReader(path).pages, 1):
+        try:
+            text = (page.extract_text() or "").strip()
+        except Exception:
+            log.warning("could not extract text from page %d of %s", i, path.name)
+            text = ""
+        has_text = has_text or bool(text)
+        parts.append(f"--- page {i} ---\n{text}")
+    return "\n\n".join(parts) + "\n" if has_text else ""
+
+
+def write_pdf_texts(folder: Path) -> tuple[list[str], list[str]]:
+    """Write `<stem>.txt` next to each PDF in `folder` (top level). Returns (converted, scanned) names."""
+    converted: list[str] = []
+    scanned: list[str] = []
+    for pdf in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"):
+        try:
+            text = pdf_pages_text(pdf)
+        except Exception:
+            log.warning("could not read %s", pdf.name)
+            text = ""
+        if text:
+            pdf.with_suffix(".txt").write_text(text, encoding="utf-8")
+            converted.append(pdf.name)
+        else:
+            scanned.append(pdf.name)
+    return converted, scanned
+
+
+def pdf_reading_note(converted: list[str], scanned: list[str]) -> str:
+    """Instructions for an agent whose folder holds PDFs (empty when there are none)."""
+    lines: list[str] = []
+    if converted:
+        lines.append(
+            "PDFs have a text copy next to them (same name, .txt, with `--- page N ---` markers): "
+            f"{', '.join(converted)}. Read the .txt version and cite its page numbers. Open the PDF itself "
+            "only for specific pages when layout or figures matter (Read with the pages parameter, "
+            "at most 5 pages at once)."
+        )
+    if scanned:
+        lines.append(
+            f"No extractable text (scanned): {', '.join(scanned)}. Read these PDFs only a few pages at a "
+            "time (Read with the pages parameter, at most 5 pages at once)."
+        )
+    return "\n".join(lines)

@@ -119,6 +119,7 @@ def test_set_model(tmp_path):
 def test_options_tools_and_frozen_prompt(tmp_path):
     a = make_agent(tmp_path)
     o = a._options(None, "P", None)
+    assert o.max_buffer_size == 20 * 1024 * 1024
     assert o.tools == []
     assert "mcp__web__search" in o.allowed_tools
     assert "mcp__memory__remember" in o.allowed_tools

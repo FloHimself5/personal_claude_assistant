@@ -182,6 +182,11 @@ async def test_on_finished_variants(tmp_path):
     await bridge.on_finished(mgr.store.update(j.id, status="cancelled"))
     assert f"[a · {j.id}] failed: boom" in ch.texts("D1")
     assert f"[a · {j.id}] cancelled" in ch.texts("D1")
+    err = "CLIJSONDecodeError: Failed to decode JSON: JSON message exceeded maximum buffer size of 1048576"
+    await bridge.on_finished(mgr.store.update(j.id, status="failed", error=err + "\nTraceback ..."))
+    last = ch.texts("D1")[-1]
+    assert "failed: CLIJSONDecodeError" in last and "file too large to read at once" in last
+    assert "Traceback" not in last
 
 
 async def test_commands_and_no_bridge(tmp_path):

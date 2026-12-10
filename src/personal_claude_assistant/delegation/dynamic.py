@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 import yaml
 
+from ..media.documents import pdf_reading_note, write_pdf_texts
 from .registry import AgentSpec, Rule
 
 log = logging.getLogger(__name__)
@@ -265,8 +266,11 @@ class DynamicAgents:
                 if dest.exists():  # same name from inbox and library
                     dest = req.folder / f"{f.stem}-{len(list(req.folder.iterdir()))}{f.suffix}"
                 shutil.copy2(f, dest)
+        pdf_note = pdf_reading_note(*write_pdf_texts(req.folder)) if req.managed and req.files else ""
         tools, rules = preset(req.access, req.web)
         where = f"Work only inside {req.folder}; pass absolute paths in it."
+        if pdf_note:
+            where += "\n" + pdf_note
         spec = AgentSpec(
             name=req.name,
             path=req.folder,

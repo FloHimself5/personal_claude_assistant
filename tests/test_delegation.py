@@ -263,6 +263,7 @@ def test_sdk_options(tmp_path):
     assert opts.disallowed_tools == ["Z", "Bash"]
     assert "assistant" in opts.mcp_servers and opts.skills == [] and opts.cwd == str(d)
     assert opts.max_turns == 40 and opts.max_budget_usd == 1.0
+    assert opts.max_buffer_size == 20 * 1024 * 1024
 
 
 def test_decide(tmp_path):
