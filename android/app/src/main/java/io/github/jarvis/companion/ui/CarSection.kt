@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import io.github.jarvis.companion.car.CarFilter
 import io.github.jarvis.companion.car.CarSettings
 
 private fun hasBtPermission(ctx: Context) =
@@ -56,9 +57,15 @@ fun CarSection() {
     if (chosen != null) OutlinedButton(onClick = { settings.clear(); tick++ }) { Text("Forget car") }
     val devices = remember(tick, granted) { bonded(ctx) }
     if (devices.isEmpty()) Text("No paired Bluetooth devices. Pair the car in Android settings first.")
-    devices.forEach { (name, addr) ->
+    val suggested = CarFilter.suggested(devices)
+    val single = suggested.singleOrNull()
+    if (single != null && settings.address == null) {
+        Text("Found ${single.first}. Is this your car?")
+        OutlinedButton(onClick = { settings.choose(single.second, single.first); tick++ }) { Text("Use this car") }
+    }
+    CarFilter.ordered(devices).forEach { (name, addr) ->
         OutlinedButton(onClick = { settings.choose(addr, name); tick++ }) {
-            Text(if (addr == settings.address) "$name (selected)" else name)
+            Text(if (addr == settings.address) "$name (selected)" else if (name in suggested.map { it.first }) "$name (suggested)" else name)
         }
     }
 }

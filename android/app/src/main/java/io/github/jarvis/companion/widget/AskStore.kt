@@ -21,23 +21,34 @@ object AskStore {
         return AskState(
             phase, p.getString("transcript", "").orEmpty(), p.getString("answer", "").orEmpty(),
             p.getString("error", "").orEmpty(), p.getLong("since", 0L),
+            p.getLong("last_event", 0L), p.getString("notice", "").orEmpty(), p.getLong("notice_at", 0L),
         ).tidied(now)
     }
 
-    /** Saves [state], redraws the widget and schedules the reset to "Ask Jarvis anything…". */
-    suspend fun save(ctx: Context, state: AskState) {
+    /** Persists [state] right away (no suspend, safe in a dying service). */
+    fun write(ctx: Context, state: AskState) {
         prefs(ctx).edit()
             .putString("phase", state.phase.name).putString("transcript", state.transcript)
             .putString("answer", state.answer).putString("error", state.error).putLong("since", state.since)
+            .putLong("last_event", state.lastEvent).putString("notice", state.notice).putLong("notice_at", state.noticeAt)
             .apply()
-        schedule(ctx, state)
-        redraw(ctx)
+    }
+
+    /** Saves [state], redraws the widget (throttled while busy, the 1 s ticker catches up) and schedules the reset. */
+    suspend fun save(ctx: Context, state: AskState) {
+        write(ctx, state)
+        if (state.phase != scheduledPhase) {
+            scheduledPhase = state.phase
+            schedule(ctx, state)
+        }
+        if (throttle.tryAcquire(System.currentTimeMillis(), force = !state.busy)) redraw(ctx)
     }
 
     suspend fun update(ctx: Context, change: (AskState) -> AskState): AskState =
         change(load(ctx)).also { save(ctx, it) }
 
     suspend fun redraw(ctx: Context) {
+        throttle.tryAcquire(System.currentTimeMillis(), force = true)
         val m = GlanceAppWidgetManager(ctx)
         val now = System.currentTimeMillis()
         m.getGlanceIds(AskWidget::class.java).forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
@@ -53,6 +64,10 @@ object AskStore {
             wm.enqueueUniqueWork(TIDY, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<AskTidyWorker>().setInitialDelay(wait, TimeUnit.MILLISECONDS).build())
         }
     }
+
+    private val throttle = UpdateThrottle()
+
+    @Volatile private var scheduledPhase: AskPhase? = null
 
     private const val TIDY = "ask_widget_tidy"
 }

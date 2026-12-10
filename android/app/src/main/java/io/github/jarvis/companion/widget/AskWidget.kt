@@ -70,21 +70,20 @@ class AskWidget : GlanceAppWidget() {
         val bg = GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp).background(ImageProvider(R.drawable.bg_glass_pill))
         when (st.phase) {
             AskPhase.IDLE -> Bar(bg, ctx.getString(R.string.widget_ask_hint), Glass.muted, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent)
-            AskPhase.LISTENING -> Row(bg, verticalAlignment = Alignment.CenterVertically) {
+            AskPhase.LISTENING, AskPhase.SENDING, AskPhase.THINKING, AskPhase.STREAMING -> Row(bg, verticalAlignment = Alignment.CenterVertically) {
+                val now = System.currentTimeMillis()
+                val streaming = st.phase == AskPhase.STREAMING
                 Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
-                Text("Listening… tap to send", modifier = GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), style = TextStyle(fontSize = 16.sp, color = Glass.text), maxLines = 1)
-                Image(ImageProvider(R.drawable.ic_mic), "Send", GlanceModifier.size(44.dp).padding(10.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), colorFilter = ColorFilter.tint(Glass.warn))
-                Text("✕", modifier = GlanceModifier.padding(horizontal = 12.dp, vertical = 8.dp).clickable(service(ctx, AskService.ACTION_CANCEL)), style = TextStyle(fontSize = 18.sp, color = Glass.muted))
-            }
-            AskPhase.SENDING, AskPhase.THINKING -> Row(bg, verticalAlignment = Alignment.CenterVertically) {
-                Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
-                Column(GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(chat)) {
-                    Text(if (st.phase == AskPhase.SENDING) "Sending…" else "Thinking…", style = TextStyle(fontSize = 16.sp, color = Glass.text), maxLines = 1)
-                    if (tall && st.transcript.isNotBlank()) Text("You: ${st.transcript}", style = Glass.t(Glass.muted, 12), maxLines = 3)
+                Column(GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(if (st.phase == AskPhase.LISTENING) service(ctx, AskService.ACTION_TOGGLE) else chat)) {
+                    Text(st.progress(now), style = TextStyle(fontSize = 16.sp, color = Glass.text), maxLines = 1)
+                    if (streaming && st.answer.isNotBlank()) Text(st.answer, style = Glass.t(Glass.text, 13), maxLines = if (tall) 6 else 1)
+                    else if (st.transcript.isNotBlank()) Text("You: ${st.transcript}", style = Glass.t(Glass.muted, 12), maxLines = if (tall) 3 else 1)
                 }
+                // mic: listening → send now; later → "Still working…" (handled by the service), never ignored
+                Image(ImageProvider(R.drawable.ic_mic), if (st.phase == AskPhase.LISTENING) "Send" else "Talk to Jarvis", GlanceModifier.size(44.dp).padding(10.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), colorFilter = ColorFilter.tint(if (st.phase == AskPhase.LISTENING) Glass.warn else Glass.muted))
                 Text("✕", modifier = GlanceModifier.padding(horizontal = 12.dp, vertical = 8.dp).clickable(service(ctx, AskService.ACTION_CANCEL)), style = TextStyle(fontSize = 18.sp, color = Glass.muted))
             }
-            AskPhase.ERROR -> Bar(bg, st.error.ifBlank { "Something went wrong" }, Glass.warn, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent, lines = 2)
+            AskPhase.ERROR -> Bar(bg, st.error.ifBlank { "Something went wrong" } + " · Open chat ›", Glass.warn, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent, lines = 2)
             AskPhase.ANSWER -> if (tall) AnswerTall(bg, st, chat, mic) else Row(bg, verticalAlignment = Alignment.CenterVertically) {
                 Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
                 Text(st.answer, modifier = GlanceModifier.defaultWeight().padding(horizontal = 6.dp).clickable(chat), style = TextStyle(fontSize = 13.sp, color = Glass.text), maxLines = 2)

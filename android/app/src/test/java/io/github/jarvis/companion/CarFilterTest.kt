@@ -31,6 +31,16 @@ class CarFilterTest {
     }
 
     @Test
+    fun suggestsDevicesWithTheCarPrefixFirst() {
+        val devs = listOf("Buds" to "1", "KDC-1234" to "2", "kdc-other" to "3", "Watch" to "4")
+        assertEquals(listOf("KDC-1234" to "2", "kdc-other" to "3"), CarFilter.suggested(devs))
+        assertEquals(listOf("2", "3", "1", "4"), CarFilter.ordered(devs).map { it.second })
+        assertEquals(listOf("KDC-1234" to "2"), CarFilter.suggested(devs.take(2)))
+        assertEquals(devs, CarFilter.ordered(devs, ""))
+        assertEquals(emptyList<Pair<String, String>>(), CarFilter.suggested(listOf("Buds" to "1")))
+    }
+
+    @Test
     fun destinationOnlyRouteCardParses() {
         val r = parseRoute(JSONObject("""{"destination": "Parked car", "end": [52.5, 13.4], "maps_url": "https://maps/x"}"""))
         assertNotNull(r)

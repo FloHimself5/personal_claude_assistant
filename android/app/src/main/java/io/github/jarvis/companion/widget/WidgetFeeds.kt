@@ -145,12 +145,12 @@ object MessageLogic {
 
 // ---- Parked car (`GET /car/parking`) ----
 
-data class ParkedCar(val ts: Double, val address: String, val left: Boolean, val walkMin: Int?, val mapsUrl: String)
+data class ParkedCar(val ts: Double, val address: String, val left: Boolean, val walkMin: Int?, val mapsUrl: String, val by: String? = null)
 
 object ParkingLogic {
     fun parse(json: String): ParkedCar? =
         JSONObject(json).optJSONObject("spot")?.let {
-            ParkedCar(it.optDouble("ts"), it.str("address") ?: "", it.optBoolean("left"), if (it.isNull("walk_min")) null else it.optInt("walk_min"), it.str("maps_url") ?: "")
+            ParkedCar(it.optDouble("ts"), it.str("address") ?: "", it.optBoolean("left"), if (it.isNull("walk_min")) null else it.optInt("walk_min"), it.str("maps_url") ?: "", it.str("by"))
         }
 
     fun ago(tsSeconds: Double, nowMs: Long): String {
@@ -163,8 +163,9 @@ object ParkingLogic {
         }
     }
 
-    /** "Parked 2 h ago", "Last parked 2 h ago" while the car is in use. */
-    fun title(p: ParkedCar, nowMs: Long): String = (if (p.left) "Last parked " else "Parked ") + ago(p.ts, nowMs)
+    /** "Parked 2 h ago", "Last parked 2 h ago" while the car is in use; "Parked by Sam 2 h ago" (shared car). */
+    fun title(p: ParkedCar, nowMs: Long): String =
+        (if (p.left) "Last parked " else "Parked ") + (p.by?.let { "by $it " } ?: "") + ago(p.ts, nowMs)
 
     /** "Main St 1 · 6 min walk" (just the address when the position is unknown). */
     fun detail(p: ParkedCar): String =

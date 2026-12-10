@@ -26,6 +26,7 @@ import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.voice.SpeechPlayer
 import io.github.jarvis.companion.voice.SpokenSettings
 import io.github.jarvis.companion.voice.VoiceRecorder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,9 +51,10 @@ import java.util.UUID
  * writes every step into [AskStore] for the widget to draw.
  */
 class AskService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var recorder: VoiceRecorder? = null
     private var session: Job? = null
+    private var ticker: Job? = null
     private var stopRequested = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -60,7 +62,8 @@ class AskService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_TOGGLE
         // every startForegroundService() must be answered with startForeground() within seconds
-        val ok = goForeground(if (recorder?.recording == true) TEXT_LISTENING else TEXT_WORKING, microphone = session == null || recorder?.recording == true)
+        val cur = AskStore.load(this)
+        val ok = goForeground(if (cur.busy) cur.progress(now()) else TEXT_STARTING, microphone = session == null || recorder?.recording == true)
         if (!ok && session == null) {
             scope.launch { AskStore.update(this@AskService) { it.failed("Microphone not available, open Jarvis once to allow it", now()) } }
             stopSelf()
@@ -69,13 +72,15 @@ class AskService : Service() {
         when {
             action == ACTION_CANCEL -> cancelAll()
             session == null -> begin()
-            action == ACTION_TOGGLE || action == ACTION_STOP -> stopRequested = true // send what was said so far
+            recorder?.recording == true && (action == ACTION_TOGGLE || action == ACTION_STOP) -> stopRequested = true // send what was said so far
+            else -> scope.launch { AskStore.update(this@AskService) { it.busyTap(now()) } } // "Still working… ✕ to cancel"
         }
         return START_NOT_STICKY
     }
 
     private fun begin() {
         stopRequested = false
+        ticker = startTicker()
         session = scope.launch {
             try {
                 run()
@@ -88,6 +93,8 @@ class AskService : Service() {
                 recorder?.cancel()
                 recorder = null
                 SpeechPlayer.stop()
+                ticker?.cancel()
+                ticker = null
                 session = null
                 stopSelf()
             }
@@ -120,11 +127,13 @@ class AskService : Service() {
         val file = rec.stop()
         recorder = null
         if (file == null) return fail("Too short, tap the mic and speak")
-        goForeground(TEXT_WORKING, microphone = false)
         AskStore.update(ctx) { it.stopRecording(now()) }
+        goForeground("Sending…", microphone = false)
 
-        val events = Channel<Pair<String, Message>>(Channel.UNLIMITED)
-        val stream = openEvents(api, events)
+        val events = Channel<Pair<String, Message?>>(Channel.UNLIMITED)
+        // newest event id BEFORE sending: the stream resumes right after it, so the reply can't be missed or buried in a replay
+        val baseline = try { api.messages(limit = 1).second } catch (e: Exception) { null }
+        val stream = openEvents(api, events, ResumePoint(baseline))
         try {
             val sent = upload(api, file)
             val tracker = AskReplyTracker()
@@ -138,37 +147,58 @@ class AskService : Service() {
         }
     }
 
-    private suspend fun awaitAnswer(api: Api, events: Channel<Pair<String, Message>>, tracker: AskReplyTracker) {
+    private suspend fun awaitAnswer(api: Api, events: Channel<Pair<String, Message?>>, tracker: AskReplyTracker) {
         val ctx = applicationContext
         val wantAudio = SpokenSettings.get(ctx).autoPlay.value
         var answered = false
         var audio: String? = null
         var audioId = ""
-        // 1) the answer text (90 s), 2) when auto-play is on: its spoken version (it follows as an edit)
-        var deadline = SystemClock.elapsedRealtime() + AskState.REPLY_TIMEOUT_MS
+        // no frame for 90 s → give up; once the answer streams, a quiet gap ends it (or, with auto-play, its spoken edit)
+        var lastActivity = SystemClock.elapsedRealtime()
         while (true) {
-            val left = deadline - SystemClock.elapsedRealtime()
-            val next = withTimeoutOrNull(left.coerceAtLeast(1)) { events.receiveCatching().getOrNull() }
-            if (next == null) break
-            val r = tracker.onEvent(next.first, next.second) ?: continue
+            val limit = when {
+                !answered -> AskState.REPLY_TIMEOUT_MS
+                wantAudio -> AUDIO_WAIT_MS
+                else -> AskState.QUIET_MS
+            }
+            val left = lastActivity + limit - SystemClock.elapsedRealtime()
+            val next = withTimeoutOrNull(left.coerceAtLeast(1)) { events.receiveCatching().getOrNull() } ?: break
+            lastActivity = SystemClock.elapsedRealtime()
+            val m = next.second
+            if (m == null) { // typing etc.: the server is alive
+                AskStore.update(ctx) { it.touched(now()) }
+                continue
+            }
+            val r = tracker.onEvent(next.first, m) ?: continue
             handle(r)
             if (r is AskReply.Answer) {
-                if (!answered) deadline = SystemClock.elapsedRealtime() + AUDIO_WAIT_MS
                 answered = true
                 if (r.audioUrl != null) {
                     audio = r.audioUrl
                     audioId = r.id
                 }
             }
-            if (answered && (audio != null || !wantAudio)) break
+            if (answered && audio != null) break
         }
-        if (!answered) return fail("No answer in time, check the chat")
+        if (!answered) return fail("No answer in time. Open chat ›")
+        AskStore.update(ctx) { it.finished(now()) }
         if (wantAudio && audio != null) play(api.resolve(audio), audioId)
+    }
+
+    /** 1 Hz heartbeat while a round trip runs: fresh elapsed time on the widget and the notification. */
+    private fun startTicker() = scope.launch {
+        while (true) {
+            delay(1_000)
+            val st = AskStore.load(this@AskService)
+            if (!st.busy) continue
+            AskStore.redraw(this@AskService)
+            goForeground(st.progress(now()), microphone = recorder?.recording == true)
+        }
     }
 
     private suspend fun handle(r: AskReply) {
         when (r) {
-            is AskReply.Transcript -> AskStore.update(this) { it.transcribed(r.text) }
+            is AskReply.Transcript -> AskStore.update(this) { it.transcribed(r.text).touched(now()) }
             is AskReply.Answer -> if (r.text.isNotBlank()) AskStore.update(this) { it.answered(r.text, now()) }
         }
     }
@@ -203,18 +233,42 @@ class AskService : Service() {
         error("unreachable")
     }
 
-    private fun openEvents(api: Api, out: Channel<Pair<String, Message>>): EventSource =
-        api.events(null, object : EventSourceListener() {
-            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                if (type != "message.created" && type != "message.edited") return
-                val m = runCatching { parseMessage(JSONObject(data)) }.getOrNull() ?: return
-                out.trySend(type to m)
-            }
+    /** `/events` with automatic reconnect: a dropped stream resumes after the last event seen instead of staying silent. */
+    private fun openEvents(api: Api, out: Channel<Pair<String, Message?>>, resume: ResumePoint): Job = scope.launch {
+        var wait = 500L
+        while (true) {
+            val closed = CompletableDeferred<Unit>()
+            val source = api.events(resume.last, object : EventSourceListener() {
+                override fun onOpen(eventSource: EventSource, response: Response) {
+                    wait = 500L
+                }
 
-            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                Log.i(TAG, "event stream: ${response?.code ?: t?.message}")
+                override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                    id?.toLongOrNull()?.let { resume.seen(it) }
+                    if (type == "typing" || type == "job.updated") out.trySend(type to null)
+                    if (type != "message.created" && type != "message.edited") return
+                    val m = runCatching { parseMessage(JSONObject(data)) }.getOrNull() ?: return
+                    out.trySend(type to m)
+                }
+
+                override fun onClosed(eventSource: EventSource) {
+                    closed.complete(Unit)
+                }
+
+                override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
+                    Log.i(TAG, "event stream: ${response?.code ?: t?.message}")
+                    closed.complete(Unit)
+                }
+            })
+            try {
+                closed.await()
+            } finally {
+                source.cancel()
             }
-        })
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(5_000L)
+        }
+    }
 
     private fun describe(e: Exception): String = when {
         e is ApiException && e.code == 401 -> "Not paired, open Jarvis first"
@@ -225,12 +279,14 @@ class AskService : Service() {
     }
 
     private fun cancelAll() {
+        ticker?.cancel()
         session?.cancel()
         recorder?.cancel()
         recorder = null
         SpeechPlayer.stop()
-        scope.launch {
-            AskStore.save(this@AskService, AskState())
+        AskStore.write(this, AskState()) // synchronously: nothing can overwrite it after this
+        scope.launch(kotlinx.coroutines.NonCancellable) {
+            AskStore.redraw(this@AskService)
             stopSelf()
         }
     }
@@ -253,7 +309,7 @@ class AskService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (text == TEXT_LISTENING) b.addAction(0, "Send", pi(1, ACTION_STOP))
+        if (microphone) b.addAction(0, "Send", pi(1, ACTION_STOP))
         b.addAction(0, "Cancel", pi(2, ACTION_CANCEL))
         return try {
             ServiceCompat.startForeground(
@@ -273,8 +329,7 @@ class AskService : Service() {
         private const val CHANNEL = "ask_widget"
         private const val NOTIFICATION_ID = 9
         private const val AUDIO_WAIT_MS = 20_000L
-        private const val TEXT_LISTENING = "Jarvis is listening…"
-        private const val TEXT_WORKING = "Jarvis is working on it…"
+        private const val TEXT_STARTING = "Starting…"
 
         const val ACTION_TOGGLE = "io.github.jarvis.companion.ask.TOGGLE"
         const val ACTION_STOP = "io.github.jarvis.companion.ask.STOP"

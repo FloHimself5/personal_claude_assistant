@@ -6,11 +6,15 @@ import io.github.jarvis.companion.widget.AskReply
 import io.github.jarvis.companion.widget.AskReplyTracker
 import io.github.jarvis.companion.widget.AskState
 import io.github.jarvis.companion.widget.AskText
+import io.github.jarvis.companion.widget.ResumePoint
 import io.github.jarvis.companion.widget.SilenceDetector
+import io.github.jarvis.companion.widget.UpdateThrottle
 import io.github.jarvis.companion.widget.SilenceDetector.Verdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AskWidgetTest {
@@ -25,21 +29,23 @@ class AskWidgetTest {
         s = s.transcribed(" what time is it ")
         assertEquals("what time is it", s.transcript)
         s = s.answered(" It is noon. ", 4)
+        assertEquals(AskPhase.STREAMING, s.phase)
+        s = s.finished(5)
         assertEquals(AskPhase.ANSWER, s.phase)
         assertEquals("It is noon.", s.answer)
-        assertEquals(AskPhase.IDLE, s.tidied(4 + AskState.ANSWER_TTL_MS + 1).phase)
+        assertEquals(AskPhase.IDLE, s.tidied(5 + AskState.ANSWER_TTL_MS + 1).phase)
     }
 
     @Test fun answerStaysTenMinutes() {
-        val s = AskState().startRecording(0).stopRecording(0).uploaded("", 0).answered("x", 1_000)
+        val s = AskState().startRecording(0).stopRecording(0).uploaded("", 0).answered("x", 1_000).finished(1_000)
         assertEquals(AskPhase.ANSWER, s.tidied(1_000 + AskState.ANSWER_TTL_MS).phase)
         assertEquals(AskState.ANSWER_TTL_MS + 1, s.expiresIn(1_000))
     }
 
     @Test fun editedAnswerKeepsClock() {
-        val s = AskState().startRecording(0).stopRecording(0).uploaded("", 0).answered("a", 10).answered("b", 99)
+        val s = AskState().startRecording(0).stopRecording(0).uploaded("", 0).answered("a", 10).finished(20).answered("b", 99)
         assertEquals("b", s.answer)
-        assertEquals(10L, s.since)
+        assertEquals(20L, s.since)
     }
 
     @Test fun illegalTransitionsAreIgnored() {
@@ -47,6 +53,7 @@ class AskWidgetTest {
         assertEquals(s, s.stopRecording(1))
         assertEquals(s, s.uploaded("x", 1))
         assertEquals(s, s.answered("x", 1))
+        assertEquals(s, s.finished(1))
         val busy = AskState().startRecording(1)
         assertEquals(busy, busy.startRecording(5)) // second tap while listening does not restart
     }
@@ -107,7 +114,102 @@ class AskWidgetTest {
         assertNotNull(replay.firstOrNull { it is AskReply.Answer })
     }
 
+    @Test fun resumePointOnlyMovesForward() {
+        val r = ResumePoint(40)
+        r.seen(45)
+        r.seen(43) // stale frame
+        assertEquals(45L, r.last)
+        val fresh = ResumePoint(null) // no baseline: first frame sets it
+        fresh.seen(7)
+        assertEquals(7L, fresh.last)
+    }
+
+    @Test fun replyAfterReconnectStillAnswers() {
+        // upload returns id 20; the stream drops, the resumed one delivers transcript + reply in one burst
+        val t = AskReplyTracker()
+        val burst = listOf(
+            "message.created" to msg("20", "user", ""),
+            "message.edited" to msg("20", "user", "what time is it"),
+            "message.created" to msg("21", "assistant", "Noon."),
+        )
+        burst.forEach { (ty, m) -> assertNull(t.onEvent(ty, m)) } // not bound yet: buffered
+        val out = t.bind("20")
+        assertEquals(AskReply.Transcript("what time is it"), out.filterIsInstance<AskReply.Transcript>().last())
+        assertEquals("Noon.", out.filterIsInstance<AskReply.Answer>().single().text)
+    }
+
     @Test fun paragraphsSplitForScrolling() {
         assertEquals(listOf("a", "b", "c"), AskText.paragraphs("a\n\nb\n c "))
+    }
+
+    @Test fun progressTextWalksThroughTheSteps() {
+        var s = AskState().startRecording(0)
+        assertEquals("Listening… 0:03", s.progress(3_000))
+        assertEquals("Listening… 1:05", s.progress(65_000))
+        s = s.stopRecording(10_000)
+        assertEquals("Sending…", s.progress(10_500))
+        s = s.uploaded("", 11_000)
+        assertEquals("Transcribing…", s.progress(11_500))
+        s = s.transcribed("hi")
+        assertEquals("Thinking… 5 s", s.progress(16_000))
+        s = s.answered("Hel", 17_000)
+        assertEquals("Answering…", s.progress(17_500))
+    }
+
+    @Test fun stallAfterThirtySecondsWithoutEvents() {
+        val s = AskState().startRecording(0).stopRecording(0).uploaded("hi", 0)
+        assertFalse(s.stalled(29_999))
+        assertEquals("Still thinking… 30 s", s.progress(30_000))
+        assertEquals("Thinking… 40 s", s.touched(35_000).progress(40_000)) // a typing event revives it
+        assertTrue(s.touched(35_000).stalled(65_000))
+    }
+
+    @Test fun cancelFromEveryState() {
+        val states = listOf(
+            AskState().startRecording(0),
+            AskState().startRecording(0).stopRecording(1),
+            AskState().startRecording(0).stopRecording(1).uploaded("x", 2),
+            AskState().startRecording(0).stopRecording(1).uploaded("x", 2).answered("a", 3),
+            AskState().startRecording(0).stopRecording(1).uploaded("x", 2).answered("a", 3).finished(4),
+            AskState().failed("e", 1),
+        )
+        states.forEach { assertEquals(AskState(), it.cancelled()) }
+        assertTrue(states.take(4).all { it.busy })
+    }
+
+    @Test fun tapWhileBusyShowsNotice() {
+        val s = AskState().startRecording(0).stopRecording(1).uploaded("x", 2)
+        val t = s.busyTap(10_000)
+        assertEquals(AskPhase.THINKING, t.phase)
+        assertEquals("Still working… ✕ to cancel", t.progress(11_000))
+        assertEquals("Thinking… 15 s", t.progress(16_000)) // notice fades
+        val listening = AskState().startRecording(0)
+        assertEquals(listening, listening.busyTap(5)) // while listening the tap sends instead
+        assertEquals(AskState(), AskState().busyTap(5))
+    }
+
+    @Test fun streamingAccumulatesAndNeverShrinks() {
+        val t = AskReplyTracker()
+        t.bind("10")
+        var s = AskState().startRecording(0).stopRecording(1).uploaded("x", 2)
+        listOf("Hel", "Hello wor", "Hello world").forEach { part ->
+            val a = t.onEvent("message.edited", msg("11", "assistant", part)) as AskReply.Answer
+            s = s.answered(a.text, 5)
+        }
+        assertEquals("Hello world", s.answer)
+        assertNull(t.onEvent("message.edited", msg("11", "assistant", "Hello"))) // stale shorter frame
+        assertEquals(AskPhase.STREAMING, s.phase)
+        assertEquals(AskPhase.ANSWER, s.finished(9).phase)
+        // an audio-only edit still passes
+        assertNotNull(t.onEvent("message.edited", msg("11", "assistant", "", "/f/2")))
+    }
+
+    @Test fun throttleCoalescesUpdates() {
+        val t = UpdateThrottle(500)
+        assertTrue(t.tryAcquire(1_000))
+        assertFalse(t.tryAcquire(1_200))
+        assertFalse(t.tryAcquire(1_499))
+        assertTrue(t.tryAcquire(1_500))
+        assertTrue(t.tryAcquire(1_501, force = true))
     }
 }

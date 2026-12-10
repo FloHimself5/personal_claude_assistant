@@ -119,6 +119,8 @@ class WidgetFeedsTest {
         assertEquals("5 min ago", ParkingLogic.ago(1000.0, 1000_000L + 5 * 60_000))
         assertEquals("2 d ago", ParkingLogic.ago(1000.0, 1000_000L + 49 * 3600_000L))
         assertNull(ParkingLogic.parse("""{"spot":null}"""))
+        assertEquals("Parked by Sam 2 h ago", ParkingLogic.title(p.copy(by = "Sam"), now))
+        assertEquals("Sam", ParkingLogic.parse("""{"spot":{"ts":1.0,"by":"Sam"}}""")!!.by)
     }
 
     @Test
