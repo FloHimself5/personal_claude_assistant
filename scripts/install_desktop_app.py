@@ -5,6 +5,7 @@ Usage: uv run --extra desktop python scripts/install_desktop_app.py
 
 from __future__ import annotations
 
+import os
 import plistlib
 import shutil
 import subprocess
@@ -33,11 +34,14 @@ def plist_dict() -> dict:
     }
 
 
-def launcher_text(repo: Path, python: Path, uv_dir: str | None) -> str:
+def launcher_text(repo: Path, python: Path, uv_dir: str | None, home: Path | None = None) -> str:
+    """Shell launcher; `home` (an instance folder) is exported as JARVIS_HOME so the app opens it."""
     path = ":".join(p for p in (uv_dir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin") if p)
+    env = f'export JARVIS_HOME="{home}"\n' if home else ""
     return (
         "#!/bin/bash\n"
         f'export PATH="{path}:$PATH"\n'
+        f"{env}"
         f'cd "{repo}" || exit 1\n'
         f'exec "{python}" -m personal_claude_assistant.desktop\n'
     )
@@ -57,7 +61,9 @@ def build_icns(dest: Path) -> None:
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)], check=True)
 
 
-def build_app(app_dir: Path, repo: Path, python: Path, uv_dir: str | None, icon: bool = True) -> Path:
+def build_app(
+    app_dir: Path, repo: Path, python: Path, uv_dir: str | None, icon: bool = True, home: Path | None = None
+) -> Path:
     if app_dir.exists():
         shutil.rmtree(app_dir)
     macos, res = app_dir / "Contents" / "MacOS", app_dir / "Contents" / "Resources"
@@ -66,7 +72,7 @@ def build_app(app_dir: Path, repo: Path, python: Path, uv_dir: str | None, icon:
     with open(app_dir / "Contents" / "Info.plist", "wb") as f:
         plistlib.dump(plist_dict(), f)
     launcher = macos / APP_NAME
-    launcher.write_text(launcher_text(repo, python, uv_dir))
+    launcher.write_text(launcher_text(repo, python, uv_dir, home))
     launcher.chmod(0o755)
     if icon:
         build_icns(res / f"{APP_NAME}.icns")
@@ -100,9 +106,21 @@ def main() -> None:
         sys.exit(f"{python} not found: run `uv sync --extra desktop` first")
     uv = shutil.which("uv")
     uv_dir = str(Path(uv).parent) if uv else None
-    app = build_app(Path.home() / "Applications" / f"{APP_NAME}.app", repo, python, uv_dir)
+    # which Jarvis instance the app opens: --instance NAME|DIR, else $JARVIS_HOME, else the repo-root config
+    home = None
+    if "--instance" in sys.argv:
+        from personal_claude_assistant.instances.home import instance_dir
+
+        home = instance_dir(sys.argv[sys.argv.index("--instance") + 1])
+    elif os.environ.get("JARVIS_HOME"):
+        home = Path(os.environ["JARVIS_HOME"]).expanduser()
+    if home is not None and not (home / "config.yaml").exists():
+        sys.exit(f"{home} has no config.yaml")
+    app = build_app(Path.home() / "Applications" / f"{APP_NAME}.app", repo, python, uv_dir, home=home)
     alias = make_desktop_alias(app, Path.home() / "Desktop")
-    print(f"Installed app:  {app}\nDesktop alias:  {alias}\nRepo:           {repo}\nuv dir on PATH: {uv_dir}")
+    print(
+        f"Installed app:  {app}\nDesktop alias:  {alias}\nRepo:           {repo}\nInstance:       {home or '(repo root)'}\nuv dir on PATH: {uv_dir}"
+    )
 
 
 if __name__ == "__main__":
