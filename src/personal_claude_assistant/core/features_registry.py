@@ -18,7 +18,10 @@ log = logging.getLogger("assistant")
 
 ENTRY_POINT_GROUP = "personal_claude_assistant.features"
 
-BUILTIN: list[str] = []
+BUILTIN: list[str] = [
+    "parking.feature:ParkingFeature",
+    "learning.feature:LearningFeature",
+]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 
 _REGISTERED: list[Feature] = []

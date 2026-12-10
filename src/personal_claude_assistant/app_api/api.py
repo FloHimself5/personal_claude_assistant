@@ -155,7 +155,6 @@ def app_api_router(
     today: TodaySource | None = None,
     home: HomeControl | None = None,
     kitchen: Any | None = None,
-    parking: Any | None = None,
     jobs: JobControl | None = None,
     commute: Any | None = None,
     messages: Any | None = None,
@@ -253,7 +252,6 @@ def app_api_router(
                 "today": today is not None,
                 "home": home is not None,
                 "kitchen": kitchen is not None,
-                "parking": parking is not None,
                 "jobs": jobs is not None,
                 "commute": commute is not None,
                 "messages": messages is not None,
@@ -369,30 +367,6 @@ def app_api_router(
         await location.ingest(msg)
         return JSONResponse([])
 
-    @router.post("/car/event")
-    async def car_event(request: Request, device: Authed) -> dict[str, Any]:
-        """Car Bluetooth connected/disconnected (+ one fix on disconnect) -> parking spot."""
-        if parking is None:
-            raise HTTPException(404, "parking is disabled (parking.enabled)")
-        data = await read_json(request, SMALL_BODY)
-
-        def num(k: str, lo: float, hi: float) -> float | None:
-            v = data.get(k)
-            if v is None:
-                return None
-            if isinstance(v, bool) or not isinstance(v, int | float) or not lo <= v <= hi:
-                raise HTTPException(400, f"invalid {k}")
-            return float(v)
-
-        kind = data.get("kind")
-        if kind not in ("connected", "disconnected"):
-            raise HTTPException(400, "kind must be connected or disconnected")
-        lat, lon = num("lat", -90, 90), num("lon", -180, 180)
-        if (lat is None) != (lon is None):
-            raise HTTPException(400, "lat and lon go together")
-        result = await parking.event(kind, lat, lon, num("accuracy", 0, 1e6), num("ts", 0, 1e11))
-        return {"ok": True, "result": result}
-
     @router.post("/health")
     async def post_health(request: Request, device: Authed) -> dict[str, Any]:
         """Health Connect summaries + sessions/HR/SpO2 from the app; idempotent per date/timestamp."""
@@ -502,14 +476,6 @@ def app_api_router(
         if briefing is None:
             raise HTTPException(404, "routines are disabled (routines.enabled)")
         return briefing()
-
-    @router.get("/car/parking")
-    async def car_parking(device: Authed) -> dict[str, Any]:
-        """Current parking spot {ts, address, left, walk_min|null, maps_url} or {spot: null}."""
-        if parking is None:
-            raise HTTPException(404, "parking is disabled (parking.enabled)")
-        here = getattr(location, "fresh_position", None)
-        return {"spot": parking.current(here() if callable(here) else None)}
 
     def need_home() -> HomeControl:
         if home is None:

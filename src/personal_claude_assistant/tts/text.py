@@ -24,7 +24,19 @@ EN_WORDS = frozenset(
     "here today tomorrow please thanks no will was were have has had can could must should there just very "
     "more about after at from as this that your my be been do does".split()
 )
-_WORD = re.compile(r"[a-zäöüß]+")
+FR_WORDS = frozenset(
+    "le la les un une est et je tu il elle nous vous ils elles ce cette que qui pas ne pour dans avec sur "
+    "mais "
+    "ou où oui non bonjour merci très suis ai avons sommes comment pourquoi quand aujourd demain bien "
+    "salut au aux du ça fait être avoir j qu l d c n".split()
+) - {"du"}  # "du" is German too
+_WORD = re.compile(r"[a-zäöüßàâçéèêëîïôûùœ]+")
+
+
+def fr_score(text: str) -> int:
+    """How French the text looks: French stop words plus accented letters typical for French."""
+    low = text.lower()
+    return sum(w in FR_WORDS for w in _WORD.findall(low)) + len(re.findall(r"[àâçéèêëîïôûùœ]", low))
 
 
 def clean_for_speech(text: str, max_chars: int = 1500) -> str:
@@ -58,8 +70,8 @@ def clean_for_speech(text: str, max_chars: int = 1500) -> str:
 
 
 def pick_language(text: str, available: list[str]) -> str | None:
-    """Reply language among the configured voices: German vs English by stop words and umlauts
-    (ties go to German when it is available). None when no voice is configured."""
+    """Reply language among the configured voices: German vs English (vs French when a `fr` voice exists)
+    by stop words and umlauts (ties go to German when it is available). None when no voice is configured."""
     if not available:
         return None
     if len(available) == 1:
@@ -68,6 +80,8 @@ def pick_language(text: str, available: list[str]) -> str | None:
     de = sum(w in DE_WORDS for w in words) + 2 * len(re.findall(r"[äöüß]", text.lower()))
     en = sum(w in EN_WORDS for w in words)
     want = "en" if en > de else "de"
+    if "fr" in available and fr_score(text) > max(de, en):
+        return "fr"
     if want in available:
         return want
     return available[0]

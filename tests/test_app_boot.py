@@ -87,6 +87,7 @@ def home(tmp_path, monkeypatch):
         "driving": {"enabled": True},
         "parking": {"enabled": True},
         "location": {"enabled": True},
+        "learning": {"enabled": True},
         "messages": {"enabled": True},
         "tts": {"enabled": True},
         "doctor": {"enabled": False},
@@ -144,6 +145,9 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert {"tasks", "parking"} <= set(turn_servers)
     assert any(t.startswith("mcp__tasks__") for t in turn_tools)
     assert "mcp__parking__where_did_i_park" in turn_tools
+    assert "parking" in [a.feature.name for a in app.features]  # parking is wired as a Feature
+    assert "learning" in [a.feature.name for a in app.features]
+    assert "mcp__learning__learn_start" in tools and "learn" in app.router.commands
 
     # routines
     assert app.routine_service is not None
@@ -159,7 +163,15 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
         await asyncio.sleep(0.01)
     assert app.dash_server is not None
     paths = route_paths(app.dash_server.config.app)
-    for p in ("/api/v1/status", "/api/v1/car/event", "/api/v1/chat", "/api/v1/home", "/api/v1/today"):
+    for p in (
+        "/api/v1/status",
+        "/api/v1/car/event",
+        "/api/v1/car/parking",
+        "/api/v1/chat",
+        "/api/v1/home",
+        "/api/v1/today",
+        "/api/v1/learn/today",
+    ):
         assert p in paths, p
     assert any(p.startswith("/api/v1/kitchen") for p in paths)
     assert {"doctor", "errors"} & set(app.router.commands) == {"errors"}  # doctor is off in this config

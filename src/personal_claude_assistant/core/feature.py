@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -137,6 +137,10 @@ class Feature:
 
     def reply_hooks(self) -> list[ReplyHook]:
         return []
+
+    async def turn_context(self, chat_key: str, now: datetime) -> str | None:
+        """A line added to the user's turn (like the day context), e.g. `[immersion: ...]`; None = nothing."""
+        return None
 
     async def close(self) -> None:
         """Shutdown: release resources (called in reverse build order, errors are logged)."""

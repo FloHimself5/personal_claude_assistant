@@ -303,6 +303,25 @@ with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|lef
 "where did I park?" with a walking-route `route` card that has only a destination (`start == end`, `points: []`,
 `minutes: 0`) and the `/park [clear]` command.
 
+### Learning (`/learn/...`)
+
+`learning.enabled`; every route `404`s when off, flag `features.learning` in `/status`. Data lives per instance in
+`<data_dir>/learning.db`; only bare words and the level ever go to the model.
+
+- `GET /learn/today`: `{"streak": {"current", "best", "freezes"}, "due": n, "goal_min", "minutes_today",
+  "goal_progress": 0..1, "level": "A2", "cards": [{"id", "front", "back", "example", "tags"}] (due, max 20),
+  "new_item": {"kind": "lesson"|"card", "front", "back", "example", ["id"]} | null, "immersion": <settings>}`.
+- `POST /learn/review` `{"card_id", "rating": 1-4, "seconds": 20}`: schedules the card (FSRS) and counts the time
+  (capped at 120 s) toward goal, XP and streak (a day counts from 5 minutes). Answer: `{"card_id", "due", "xp",
+  "streak", "goal_progress", "due_left"}`; `404` unknown card, `422` bad rating.
+- `GET /learn/progress`: `{"streak", "activity": [{"day", "minutes", "intensity": 0-4}] (84 days, oldest first),
+  "levels": {"read", "listen", "speak", "write"} (CEFR), "due_forecast": [{"day", "due"}] (7 days, today = overdue
+  included), "week": {"minutes", "sessions", "xp", "new_words", "reviews", "recall_pct", "weak_tags", "levels"}}`.
+- `GET /learn/settings` / `POST /learn/settings`: `{"language", "daily_goal_min", "surfaces": [chat, briefing,
+  notifications, widgets, voice], "french_days": ["sat", ...], "full_switch", "rescue_switch", "rescue_active"}`;
+  POST takes any subset of `surfaces`, `french_days`, `full_switch`, `rescue_switch`, `daily_goal_min` and returns the
+  new settings (`400` for an unknown surface or weekday).
+
 ### Widget feeds: `GET /commute`, `GET /messages/latest`, `GET /briefing/today`, `GET /car/parking`
 
 Small read-only feeds for the home-screen widgets (each `404` when its feature is off; flags `features.commute`,
@@ -318,7 +337,8 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
 - `GET /briefing/today` (`routines.enabled`): `{"items": ["…"], "at": ISO|null, "next_at": "08:00"|null}`: the
   numbered "What matters today" items (max 3) of today's briefing, stored when it is composed; empty before it.
 - `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
-  "maps_url": "<Google Maps walking link>"} | null}`; `walk_min` is an estimate from the phone's last position.
+  "maps_url": "<Google Maps walking link>", "by": "<person>"?} | null}`; `walk_min` is an estimate from the phone's
+  last position; `by` is present only when someone else parked it (shared `car` share point, see instances.md).
 
 ### Kitchen (`/kitchen/...`)
 

@@ -9,6 +9,8 @@ every touched file to ``<root>/backups/`` first):
   other members' copies are renamed ``*.pre-share``.
 - messages: nothing to move; creates ``<root>/shared/messages/`` (``messages.db`` is made on first use).
   Members need not be stopped; they pick the share point up on their next start.
+- car: nothing to move (the spot is short-lived); creates ``<root>/shared/car/`` (``parking.db`` is made on
+  first use). Members need not be stopped; they pick it up on their next start.
 - ideas: the first member's real ``workspace/plans/ideas.md`` moves to ``<root>/shared/ideas/ideas.md``;
   the other members' files are appended (lines already there skipped) and renamed ``*.pre-share``; then
   every member's ``workspace/plans/ideas.md`` becomes a relative symlink to the shared file. Members need
@@ -36,11 +38,12 @@ PRE = ".pre-share"
 KITCHEN_DB = "kitchen.db"
 HUE_CREDS = Path("hue/credentials.json")
 MESSAGES_DB = "messages.db"
+PARKING_DB = "parking.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
-NO_DATA = ("messages",)
+NO_DATA = ("messages", "car")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
-NO_STOP = ("messages", "ideas")
+NO_STOP = ("messages", "ideas", "car")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
 
 
@@ -104,7 +107,8 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
         if find(n, root) is None or not instance_dir(n, root).is_dir():
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
     if feature in NO_DATA:
-        return SharePlan(feature, names, feature_dir(feature, root) / MESSAGES_DB, move=False)
+        db = PARKING_DB if feature == "car" else MESSAGES_DB
+        return SharePlan(feature, names, feature_dir(feature, root) / db, move=False)
     rel = {"kitchen": KITCHEN_DB, "ideas": IDEAS}.get(feature, HUE_CREDS)
     target = feature_dir(feature, root) / rel
     p = SharePlan(feature, names, target, move=feature in ("kitchen", "ideas"))

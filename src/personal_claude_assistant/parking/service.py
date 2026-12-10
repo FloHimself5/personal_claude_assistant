@@ -45,7 +45,10 @@ class ParkingService:
         calendar: Any = None,
         post: Post | None = None,
         clock: Callable[[], float] = time.time,
+        instance: str = "",
+        person: str = "",
     ) -> None:
+        self.instance, self.person = instance, person
         self.cfg, self.store = cfg, store
         self.zones, self.reverse = zones or (lambda: []), reverse
         self.driving, self.calendar, self.post, self.clock = driving, calendar, post, clock
@@ -77,7 +80,7 @@ class ParkingService:
         if zone := self.known_zone(lat, lon):
             log.info("parking: car disconnected at saved place %r; ignored", zone)
             return "ignored"
-        spot = self.store.add(ts, lat, lon, acc)
+        spot = self.store.add(ts, lat, lon, acc, self.instance, self.person)
         log.info("parking: spot stored")
         if self.reverse is not None:
             try:
@@ -105,6 +108,12 @@ class ParkingService:
         text = await self.driving.drive_time_text(nxt.location, "", nxt.start.strftime("%H:%M"))
         await self.post(f"🚗 Next up: {nxt.title}\n{text}")
 
+    def parked_by(self, s: Spot) -> str:
+        """Who parked it when that was not this instance (shared car), else ""."""
+        if s.by_instance and s.by_instance != self.instance:
+            return s.by_person or s.by_instance
+        return ""
+
     def address(self, s: Spot) -> str:
         return s.address or f"{s.lat:.5f}, {s.lon:.5f}"
 
@@ -120,12 +129,16 @@ class ParkingService:
             "ts": s.ts,
             "address": self.address(s),
             "left": s.left_ts is not None,
+            **({"by": by} if (by := self.parked_by(s)) else {}),
             "walk_min": walk,
             "maps_url": f"https://www.google.com/maps/dir/?api=1&destination={s.lat:.6f},{s.lon:.6f}&travelmode=walking",
         }
 
     def describe(self, s: Spot) -> str:
-        out = f"Parked {age_text(self.clock() - s.ts)} near {self.address(s)}"
+        by = self.parked_by(s)
+        out = (
+            f"{'Parked by ' + by if by else 'Parked'} {age_text(self.clock() - s.ts)} near {self.address(s)}"
+        )
         if s.acc is not None:
             out += f" (±{s.acc:.0f} m)"
         if s.left_ts is not None:

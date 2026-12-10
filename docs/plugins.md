@@ -19,6 +19,7 @@ same places the built-in features use. Override only what you need; everything d
 | `background()` | async tasks `run(stop: asyncio.Event)`; cancelled on shutdown |
 | `doctor_checks()` | `/doctor` checks |
 | `incoming_hooks()`, `reply_hooks()` | before routing / after a model reply was posted |
+| `turn_context(chat_key, now)` | a line prepended to each user turn (async; like the day-context line) |
 | `started(ctx)`, `close()` | the agent exists (`ctx.agent`) / shutdown (reverse build order) |
 | `share_point` | name used when instances share this feature's data |
 
@@ -83,3 +84,22 @@ plugins:
 
 Test a feature with a tiny fake registered the way `tests/test_features.py` and the boot variant in
 `tests/test_app_boot.py` do. Never use real network in tests.
+
+## First migrated feature: parking
+
+`parking/feature.py` (`ParkingFeature`, registered in `BUILTIN`) is the reference for a built-in with a service,
+a tool, a command, API routes and a share point. It replaced the hand wiring (`wiring/parking.py`,
+`App.parking`, the `parking=` kwargs through `web.py`/`api.py`):
+
+| Contribution point | What parking does |
+|---|---|
+| `config_section = "parking"`, `build()` | builds `ParkingService` + `ParkingStore` from `ctx.get("location"/"driving"/"calendar")`, `ctx.alert` |
+| `prompt()`, `turn_servers(chat)` | prompt fragment; `where_did_i_park` per turn (it posts a card to that chat) |
+| `commands()` | `/park` |
+| `api_routes(router, deps)` | `POST /car/event`, `GET /car/parking` with the device auth `deps.auth` |
+| `app_capability = "parking"` | `features.parking` in `/status` |
+| `share_point = "car"` | members of `shared.car` use `<root>/shared/car/parking.db` |
+| `close()` | closes the db |
+
+Routes use the real FastAPI types at module level (no `from __future__ import annotations` in that module),
+otherwise FastAPI cannot resolve the `Annotated[..., Depends(deps.auth)]` parameters of the nested handlers.

@@ -389,3 +389,17 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
 messages:                     # messages between Jarvis instances; only active for a member of the
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell
   poll_seconds: 5
+
+# Language learning (French): tools, /learn, immersion, quiz notifications, app screens. Data: <data_dir>/learning.db
+learning:
+  enabled: false
+  language: fr
+  daily_goal_min: 10
+  immersion:               # seeds the stored settings once; change later with /learn or the app
+    surfaces: []           # chat, briefing, notifications, widgets, voice
+    french_days: []        # e.g. [sat, sun]
+    full_switch: false
+    rescue: true           # no session by rescue_hour -> French replies until a 5-minute session
+    rescue_hour: 19
+  quiz_per_day: 2
+  train_offer: true        # "a 10-minute session fits this ride" (needs transit)

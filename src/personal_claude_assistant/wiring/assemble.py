@@ -9,6 +9,7 @@ from ..core.router import Router
 from .features import _location_servers, _make_context, _make_media, _make_tts
 from .features_loop import (
     build_features,
+    chain_context,
     chain_turn_servers,
     collector_extras,
     feature_servers,
@@ -84,13 +85,6 @@ def _features(app: App) -> None:
         settings, app.alert, app.cal_client, app.todo_store, location
     )
     app.driving = _make_driving(settings, location)
-    from .parking import _make_parking
-
-    app.parking = _make_parking(settings, location, app.driving, app.cal_client, app.alert)
-    if app.parking is not None:
-        from ..parking.tools import PARKING_PROMPT
-
-        fragments.append(PARKING_PROMPT)
     if app.transit is not None:
         app.transit.driving = app.driving  # car line in the transit briefing / leave-by reminder
     if settings.commute.enabled:
@@ -111,9 +105,6 @@ def _agent(app: App) -> None:
 
         memory_tools = [create_context_tool(app.context)]
     app.turn_servers = _driving_turn_servers(app.driving, app.turn_servers, app.ctx.channels, app.own_key)
-    from .parking import _parking_turn_servers
-
-    app.turn_servers = _parking_turn_servers(app.parking, app.turn_servers, app.ctx.channels, app.own_key)
     app.turn_servers = chain_turn_servers(app, app.turn_servers)
     app.agent = MasterAgent(
         settings.agent,
@@ -137,7 +128,7 @@ def _agent(app: App) -> None:
                 **_messages_servers(app.messages),
             },
         ),
-        context_provider=app.provider,
+        context_provider=chain_context(app, app.provider),
         memory_tools=memory_tools,
         run_slots=app.run_slots,
         budget=app.budget,
@@ -229,8 +220,6 @@ def _router(app: App) -> None:
         router.commands["files"] = files_command(
             app.library, ctx.channels, files_send, app.files_open, dash_url
         )
-    if app.parking is not None:
-        router.commands["park"] = app.parking.command
     if app.location is not None:
         router.commands["location"] = app.location.command
     if app.home is not None:

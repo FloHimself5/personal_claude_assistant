@@ -64,7 +64,6 @@ class App:
     transit: Any = None
     driving: Any = None
     commute: Any = None
-    parking: Any = None
     agent: Any = None
     routine_service: Any = None
     router: Any = None

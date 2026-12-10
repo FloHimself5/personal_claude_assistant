@@ -15,6 +15,7 @@ from personal_claude_assistant.commute.service import CommuteService
 from personal_claude_assistant.config import CommuteConfig, ParkingConfig, RoutinesConfig
 from personal_claude_assistant.messages.service import MessageService
 from personal_claude_assistant.messages.store import MessageStore
+from personal_claude_assistant.parking.feature import ParkingFeature
 from personal_claude_assistant.parking.service import ParkingService
 from personal_claude_assistant.parking.store import ParkingStore
 from personal_claude_assistant.routines.compose import top_items
@@ -168,6 +169,10 @@ def parts(tmp_path):
 def client(parts, **kw) -> httpx.AsyncClient:
     ch, devices, _ = parts
     app = FastAPI()
+    if (park := kw.pop("parking", None)) is not None:  # the parking feature contributes its routes
+        feat = ParkingFeature()
+        feat.svc, feat.location = park, kw.get("location")
+        kw["extra_routes"] = [feat.api_routes]
     app.include_router(app_api_router(ch, devices, **kw))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
 
@@ -175,7 +180,7 @@ def client(parts, **kw) -> httpx.AsyncClient:
 async def test_endpoints_are_404_when_off(parts):
     auth = parts[2]
     async with client(parts) as c:
-        for path in ("/commute", "/messages/latest", "/briefing/today", "/car/parking"):
+        for path in ("/commute", "/messages/latest", "/briefing/today"):
             assert (await c.get("/api/v1" + path)).status_code == 401
             assert (await c.get("/api/v1" + path, headers=auth)).status_code == 404
         feats = (await c.get("/api/v1/status", headers=auth)).json()["features"]

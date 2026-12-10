@@ -11,6 +11,7 @@ from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.config import ParkingConfig
 from personal_claude_assistant.driving.card import destination_card
 from personal_claude_assistant.location.zones import Zone
+from personal_claude_assistant.parking.feature import ParkingFeature
 from personal_claude_assistant.parking.service import ParkingService
 from personal_claude_assistant.parking.store import ParkingStore
 
@@ -116,7 +117,11 @@ def parts(tmp_path):
 def client(parts, svc) -> httpx.AsyncClient:
     ch, devices = parts
     app = FastAPI()
-    app.include_router(app_api_router(ch, devices, parking=svc))
+    feat = ParkingFeature()
+    feat.svc = svc
+    routes = [feat.api_routes] if svc is not None else []
+    flags = {"parking": True} if svc is not None else {}
+    app.include_router(app_api_router(ch, devices, features=flags, extra_routes=routes))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
 
 
@@ -141,3 +146,90 @@ async def test_api_auth_validation_and_flag(parts, tmp_path):
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["parking"] is True
     async with client(parts, None) as c:
         assert (await c.post("/api/v1/car/event", headers=auth, json=body)).status_code == 404
+
+
+# -- shared car (share point "car") ------------------------------------------------------------------
+def shared_pair(tmp_path, monkeypatch, members=("alice", "bob")):
+    from personal_claude_assistant.instances import registry
+    from personal_claude_assistant.instances.registry import Instance
+    from personal_claude_assistant.instances.shared import shared_dir
+
+    root = tmp_path / "root"
+    registry.save(
+        [Instance("alice", 8787, person="Alice"), Instance("bob", 8788), Instance("carol", 8789)],
+        root,
+        shared={"car": list(members)},
+    )
+    out = {}
+    for name, person in (("alice", "Alice"), ("bob", "Bob"), ("carol", "Carol")):
+        d = shared_dir("car", name, root)
+        db = (d / "parking.db") if d else tmp_path / name / "parking.db"
+        out[name] = ParkingService(
+            ParkingConfig(enabled=True, route_on_connect=False),
+            ParkingStore(db),
+            lambda: [HOME],
+            rev,
+            clock=lambda: NOW + 600,
+            instance=name,
+            person=person,
+        )
+    return out
+
+
+async def test_shared_car_by_person_and_connect_clears_for_all(tmp_path, monkeypatch):
+    s = shared_pair(tmp_path, monkeypatch)
+    a, b = s["alice"], s["bob"]
+    assert await a.event("disconnected", 52.01, 13.01, 10, NOW) == "stored"
+    text, _ = b.where_did_i_park()
+    assert text.startswith("Parked by Alice") and "Alice" not in a.where_did_i_park()[0]
+    assert b.current()["by"] == "Alice" and "by" not in a.current()
+    assert "Parked by Alice" in await b.command(None, "")
+    assert await b.event("disconnected", 52.02, 13.02, 10, NOW + 100) == "stored"  # last one sets the spot
+    assert a.current()["by"] == "Bob"
+    assert await b.event("connected", None, None, None, NOW + 200) == "left"
+    assert a.current()["left"] is True and b.current()["left"] is True
+    assert await a.event("connected", None, None, None, NOW + 300) == "noop"  # already cleared
+
+
+async def test_non_member_keeps_own_db(tmp_path, monkeypatch):
+    s = shared_pair(tmp_path, monkeypatch)
+    await s["alice"].event("disconnected", 52.01, 13.01, 10, NOW)
+    assert s["carol"].store.latest() is None
+    assert s["bob"].store.latest() is not None
+
+
+async def test_route_hint_only_for_the_connecting_instance(tmp_path, monkeypatch):
+    s = shared_pair(tmp_path, monkeypatch)
+    calls = []
+    for n in ("alice", "bob"):
+        s[n].cfg = ParkingConfig(enabled=True, route_on_connect=True)
+        s[n]._route_hint = lambda n=n: calls.append(n) or _noop()
+    await s["bob"].event("connected", None, None, None, NOW)
+    assert calls == ["bob"]
+
+
+async def _noop():
+    return None
+
+
+def test_old_db_gets_new_columns(tmp_path):
+    import sqlite3
+
+    p = tmp_path / "old.db"
+    con = sqlite3.connect(p)
+    con.execute(
+        "CREATE TABLE spots (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, lat REAL NOT NULL, "
+        "lon REAL NOT NULL, acc REAL, address TEXT NOT NULL DEFAULT '', left_ts REAL)"
+    )
+    con.execute("INSERT INTO spots (ts, lat, lon) VALUES (1, 2, 3)")
+    con.commit()
+    con.close()
+    st = ParkingStore(p)
+    assert st.latest().by_instance == ""
+
+
+def test_car_is_a_share_point():
+    from personal_claude_assistant.core.features_registry import load_features, share_points
+    from personal_claude_assistant.instances.shared import FEATURES
+
+    assert "car" in share_points(load_features()) and "car" in FEATURES

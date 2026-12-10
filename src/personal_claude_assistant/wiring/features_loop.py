@@ -153,3 +153,31 @@ async def close_features(app: App) -> None:
             await a.feature.close()
         except Exception:
             log.exception("feature %s: close failed", a.feature.name)
+
+
+class _ChainedContext:
+    """The context provider plus the features' `turn_context` lines (other attributes pass through)."""
+
+    def __init__(self, inner: Any, feats: list[Feature]) -> None:
+        self.inner, self.feats = inner, feats
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    async def line(self, chat_key: str, now: Any, *, is_dm: bool = False) -> str | None:
+        parts: list[str] = []
+        if self.inner is not None and (first := await self.inner.line(chat_key, now, is_dm=is_dm)):
+            parts.append(first)
+        for f in self.feats:
+            try:
+                if extra := await f.turn_context(chat_key, now):
+                    parts.append(extra)
+            except Exception:
+                log.exception("feature %s: turn_context failed", f.name)
+        return "\n".join(parts) or None
+
+
+def chain_context(app: App, provider: Any) -> Any:
+    """`provider` extended by the features' `turn_context` (unchanged when none has one)."""
+    feats = [a.feature for a in app.features if overrides(a.feature, "turn_context")]
+    return _ChainedContext(provider, feats) if feats else provider

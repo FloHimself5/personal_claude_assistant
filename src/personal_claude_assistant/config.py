@@ -467,12 +467,43 @@ class TtsConfig(BaseModel):
     """Spoken replies (local Piper voices): replies to voice messages also come as audio in the app."""
 
     enabled: bool = False
-    voices: dict[str, str] = {"de": "de_DE-thorsten-medium", "en": "en_GB-alan-medium"}
+    voices: dict[str, str] = {
+        "de": "de_DE-thorsten-medium",
+        "en": "en_GB-alan-medium",
+        "fr": "fr_FR-siwis-medium",
+    }
     """Piper voice per reply language (language code -> voice name); downloaded on first use."""
     speed: float = Field(default=1.0, gt=0.25, le=3)
     """Speaking speed (1.0 = normal, 1.2 = faster)."""
     max_chars: int = Field(default=1500, ge=50)
     """Longer replies are cut (with "…") before synthesis."""
+
+
+class LearningImmersionConfig(BaseModel):
+    surfaces: list[str] = []
+    """Surfaces that may switch to French: chat, briefing, notifications, widgets, voice."""
+    french_days: list[str | int] = []
+    """Planned French days: weekday names (mon..sun, mo..so) or numbers 0 (Monday) to 6."""
+    full_switch: bool = False
+    rescue: bool = True
+    """Streak rescue: no session by `rescue_hour` -> French replies until a 5-minute session."""
+    rescue_hour: int = Field(default=19, ge=0, le=23)
+
+
+class LearningConfig(BaseModel):
+    """Language learning (French): FSRS cards, lessons, stories, immersion. Data in <data_dir>/learning.db.
+    Immersion and goal values seed the stored settings once; later changes go through /learn or the app."""
+
+    enabled: bool = False
+    language: str = "fr"
+    daily_goal_min: int = Field(default=10, ge=1, le=240)
+    immersion: LearningImmersionConfig = Field(default_factory=LearningImmersionConfig)
+    quiz_per_day: int = Field(default=2, ge=0, le=6)
+    """Quiz notifications per day (0 = off)."""
+    quiz_from_hour: int = Field(default=9, ge=0, le=23)
+    quiz_until_hour: int = Field(default=20, ge=1, le=24)
+    train_offer: bool = True
+    """Offer a short session when a train ride starts soon (needs transit)."""
 
 
 class LibraryConfig(BaseModel):
@@ -897,6 +928,7 @@ class Settings(BaseModel):
     commute: CommuteConfig = Field(default_factory=CommuteConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
     parking: ParkingConfig = Field(default_factory=ParkingConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
