@@ -65,7 +65,21 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         """Scheduled routine turns ("routine:<id>") post (and ask) in the proactive chat."""
         if channel == "routine":
             return proactive or ("", "")
+        if shared_main_to_notify(channel, chat_id):
+            # app.session=shared runs app messages in the Discord main conversation; with notify.target
+            # app/both, its tasks must ask and report where the user is (not only in Discord)
+            return proactive or (channel, chat_id)
         return channel, chat_id
+
+    def shared_main_to_notify(channel: str, chat_id: str) -> bool:
+        dc = settings.channels.discord
+        return (
+            channel == "discord"
+            and settings.app.enabled
+            and settings.app.session == "shared"
+            and settings.notify.target != "discord"
+            and chat_id in {str(c) for c in dc.main_channels}
+        )
 
     def own_key(key: str) -> tuple[str, str]:
         channel, _, chat_id = key.partition(":")
