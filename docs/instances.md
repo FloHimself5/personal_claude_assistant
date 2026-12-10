@@ -1,11 +1,13 @@
 # Several Jarvis on one machine
 
-One repo (code + venv), one process per Jarvis, each with its own folder. Nothing is shared: memory,
-library, sessions, tokens and usage stay in that folder.
+One repo (code + venv), one process per Jarvis, each with its own folder. Memory, library, sessions,
+tokens and usage stay in that folder; only the Claude login and the run-slot limit below are shared.
 
 ```
 ~/Jarvis/                        root (override: JARVIS_ROOT)
   instances.yaml                 registry: name, port, color, enabled
+  limits.yaml                    shared limits for all instances (optional)
+  shared/locks/slot-<n>.lock     run slots (flock), see "Shared Claude login"
   instances/<name>/              config.yaml agents.yaml .env workspace/ data/
   backups/                       tar.gz made by the migration
   archive/                       removed instances (never deleted)
@@ -33,6 +35,28 @@ Per instance (defaults when running with `JARVIS_HOME`; explicit config values w
 | Finder link | `library.finder_link: "~/Jarvis Library ({instance})"` |
 | Debugger | fixes go to the code repo; worktrees under `<worktrees_dir>/<name>` |
 | App header | `instance.name` (default: folder name) and `instance.color` (`#rrggbb`) via `GET /api/v1/status` |
+
+## Shared Claude login
+
+All instances use one Claude subscription, so they share its rate limits.
+
+- **Simultaneous runs** (global): `<root>/limits.yaml`
+
+  ```yaml
+  limits:
+    max_concurrent_turns: 2   # default 2; re-read on every run
+  ```
+
+  Every Claude run (chat turn, routine phrasing, summary, sub-agent job) takes one of these slots, a
+  `flock` on `<root>/shared/locks/slot-<n>.lock`. A run without a free slot waits; after 20 s the chat
+  shows "Waiting for the other Jarvis…". A sub-agent job waits behind the instance's own
+  `delegation.max_concurrent` first and gives its slot back while it waits for a question/approval.
+  Classic mode (no `JARVIS_HOME`) has no slots.
+- **Daily soft cap** (per instance): `agent.daily_budget_usd` in the instance's `config.yaml` (default
+  off) counts all recorded usage since local midnight. Once reached: chat still answers (with a short
+  notice, once per chat and day), no new sub-agent jobs start, scheduled routines skip the model (one
+  notice per day; reports fall back to the plain template). It resets at local midnight. The usage page
+  of the dashboard shows the instance name and today's spend against the cap.
 
 ## jarvis-instances
 

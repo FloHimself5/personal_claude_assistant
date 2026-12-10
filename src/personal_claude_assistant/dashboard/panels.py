@@ -196,6 +196,7 @@ def usage(ctx: DashboardContext, metric: str = "cost") -> dict[str, Any]:
         days, series, values, fmt, f"{'Cost' if metric == 'cost' else 'Tokens'} per day by source"
     )
     models = ctx.usage_store.by_model(now_local() - timedelta(days=30))
+    inst = ctx.settings.instance
     return {
         "metric": metric,
         "chart": chart,
@@ -203,6 +204,9 @@ def usage(ctx: DashboardContext, metric: str = "cost") -> dict[str, Any]:
         "share_chart": line_chart(days, shares, "Cache-read share per day"),
         "shares": [(d, shares[d]) for d in days if d in shares][-7:],
         "models": models,
+        "instance": inst.name if inst.managed else "",
+        "today_usd": float(ctx.usage_store.totals_since(local_midnight(0))["cost_usd"] or 0.0),
+        "daily_budget": ctx.settings.agent.daily_budget_usd,
     }
 
 

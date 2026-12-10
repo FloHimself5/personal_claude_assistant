@@ -54,6 +54,8 @@ def _delegation(app: App) -> None:
         usage_store=app.usage_store,
         rate_limit_store=app.rate_limits,
         credit_store=app.credit_store,
+        run_slots=app.run_slots,
+        budget=app.budget,
     )
     bridge.manager = manager
     bridge.notify_route = app.notify.route  # re-posted task prompts go where the user is now

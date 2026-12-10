@@ -136,6 +136,8 @@ class RoutineService:
         self.poll_seconds = poll_seconds
         self._tasks: set[asyncio.Task[None]] = set()
         self._missing: set[str] = set()
+        self.budget: Any = None
+        """core.limits.DailyBudget (set by the wiring): once reached, model runs are skipped."""
 
     # --- definitions --------------------------------------------------------------------------
 
@@ -282,13 +284,24 @@ class RoutineService:
 
     # --- routines -----------------------------------------------------------------------------
 
+    async def _over_budget(self, name: str) -> bool:
+        """Daily budget reached: True (skip the model run); posts the notice once per day."""
+        b = self.budget
+        if b is None or not b.reached():
+            return False
+        log.info("routine %s: daily budget reached, skipping the model run", name)
+        if b.once("routines"):
+            await self._post(b.notice())
+        return True
+
     async def _report(self, kind: str, manual: bool = False) -> None:
         now = self._now()
+        agent = None if await self._over_budget(kind) else self.agent  # template text, no model
         ctx = replace(
             self.base_ctx, now=now, mail=(lambda: self._mail_facts(manual)) if kind == "briefing" else None
         )
         facts = await collect(kind, ctx)
-        raw = await compose(kind, facts, now, self.agent, self.compose_model)
+        raw = await compose(kind, facts, now, agent, self.compose_model)
         phrased = raw != render_template(kind, facts, now)
         body, prose = split_prose(raw) if phrased else (raw, {})
         text = join_prose(body, prose)
@@ -360,6 +373,10 @@ class RoutineService:
 
     async def _chat(self, r: Routine) -> None:
         key = f"routine:{r.id}"
+        if await self._over_budget(r.name):
+            if parse_schedule(r.schedule).once is not None:
+                self.store.remove(r.id)
+            return
         try:
             reply = await self.agent.run(key, f'Scheduled routine "{r.name}": {r.instruction}')
         finally:
@@ -425,6 +442,8 @@ class RoutineService:
 
     async def _mail_review(self) -> None:
         assert self.manager
+        if await self._over_budget("mailreview"):
+            return
         chat = await self.target()
         agent = self.cfg.mail_review.agent
         try:
@@ -439,6 +458,8 @@ class RoutineService:
     async def _delegate(self, d: DelegationRoutineConfig) -> None:
         """Start a scheduled delegation as a normal (announced, relayed) job."""
         assert self.manager
+        if await self._over_budget(d.name):
+            return
         spec = self.manager.registry[d.agent]
         mode = d.mode if d.mode in spec.models else None
         chat = await self.target()

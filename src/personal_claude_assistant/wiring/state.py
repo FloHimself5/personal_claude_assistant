@@ -28,6 +28,8 @@ class App:
     store: Any = None
     todo_store: Any = None
     usage_store: Any = None
+    run_slots: Any = None
+    budget: Any = None
     rate_limits: Any = None
     portfolio_store: Any = None
     portfolio: Any = None

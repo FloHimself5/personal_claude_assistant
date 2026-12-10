@@ -1,3 +1,4 @@
+{% if u.instance or u.daily_budget is not none %}<p class="muted">{% if u.instance %}Instance <b>{{ u.instance }}</b>{% endif %}{% if u.instance and u.daily_budget is not none %} · {% endif %}{% if u.daily_budget is not none %}today {{ u.today_usd | usd }} of {{ u.daily_budget | usd }} daily budget{% endif %}</p>{% endif %}
 <div class="toolbar" role="group" aria-label="Chart metric">
   <button class="btn {{ 'on' if u.metric == 'cost' }}" hx-get="/panel/usage?metric=cost" hx-target="#p-usage" hx-swap="innerHTML" aria-pressed="{{ 'true' if u.metric == 'cost' else 'false' }}">Cost</button>
   <button class="btn {{ 'on' if u.metric == 'tokens' }}" hx-get="/panel/usage?metric=tokens" hx-target="#p-usage" hx-swap="innerHTML" aria-pressed="{{ 'true' if u.metric == 'tokens' else 'false' }}">Tokens</button>

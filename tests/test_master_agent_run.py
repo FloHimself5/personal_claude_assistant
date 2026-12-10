@@ -87,3 +87,45 @@ async def test_frozen_prompt_rebuilt_when_fragments_change(tmp_path, monkeypatch
     agent2 = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), store, ["Agents: email, jobs"])
     await agent2.run("discord:1", "now?")
     assert "Agents: email, jobs" in seen[2]
+
+
+class _Reached:
+    def __init__(self):
+        self.seen: set[str] = set()
+
+    def reached(self):
+        return True
+
+    def once(self, key):
+        new = key not in self.seen
+        self.seen.add(key)
+        return new
+
+    def notice(self):
+        return "Daily budget reached."
+
+
+async def test_budget_notice_once_per_chat_and_slot_held_during_turn(tmp_path, monkeypatch):
+    from personal_claude_assistant.core.limits import RunSlots
+
+    slots = RunSlots(tmp_path / "root", max_concurrent=1)
+    busy: list[bool] = []
+
+    class Probe(FakeClient):
+        async def query(self, prompt):
+            busy.append(slots.try_acquire() is None)  # our own turn holds the only slot
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Probe)
+    db = tmp_path / "state.db"
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"), SessionStore(db), run_slots=slots, budget=_Reached()
+    )
+    first = await agent.run("discord:1", "hi", user_turn=True)
+    second = await agent.run("discord:1", "again", user_turn=True)
+    routine = await agent.run("routine:1", "x")
+    assert first.text.endswith("_Daily budget reached._") and first.text.startswith("hello")
+    assert second.text == "hello" and routine.text == "hello"
+    assert busy == [True, True, True]
+    free = slots.try_acquire()
+    assert free is not None
+    free.release()

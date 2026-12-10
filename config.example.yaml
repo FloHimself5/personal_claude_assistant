@@ -36,6 +36,10 @@ agent:
   summary_min_turns: 3        # shorter conversations are reset without a summary call
   max_turns: 10
   max_budget_usd_per_message: 1.0
+  # daily_budget_usd: 5.0     # soft cap per local day (this instance, all sources); reached: chat answers
+  #                           # with a notice, no new sub-agent jobs, scheduled model runs skipped. Off by default.
+  # Several instances on one login: <JARVIS_ROOT>/limits.yaml `limits: {max_concurrent_turns: 2}` caps
+  # simultaneous Claude runs across all of them (docs/instances.md).
   stream_replies: true        # replies to your messages appear while written (edited in place)
   timeout_seconds: 600
 

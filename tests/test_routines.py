@@ -855,3 +855,37 @@ async def test_briefing_gets_junk_count_from_nightly_sort(tmp_path):
     facts = await svc._mail_facts(manual=False)
     assert facts is not None and facts["junk_count"] == 9
     assert facts["important"] == [{"from": "Bank", "subject": "Statement", "why": "card expires"}]
+
+
+class _Budget:
+    def __init__(self):
+        self.days: set[str] = set()
+
+    def reached(self):
+        return True
+
+    def once(self, key):
+        new = key not in self.days
+        self.days.add(key)
+        return new
+
+    def notice(self):
+        return "Daily budget reached."
+
+
+async def test_budget_reached_skips_model_runs_with_one_notice(tmp_path):
+    clock = Clock("2026-03-10 12:00")
+    agent = FakeAgent()
+    svc, chan, store = make_service(tmp_path, clock, agent=agent)
+    svc.budget = _Budget()
+    store.add("water", "daily 12:30", "remind me to drink", now=clock.now)
+    o = store.add("one", "once 2026-03-10 12:30", "single", now=clock.now)
+    clock.now = dt("2026-03-10 12:30")
+    svc.tick(clock.now)
+    await svc.drain()
+    await svc.run_now("evening")
+    assert agent.runs == [] and agent.prompts == []  # no model: chat routines skipped, report = template
+    notices = [t for _, t in chan.sent if t == "Daily budget reached."]
+    assert len(notices) == 1
+    assert len(chan.sent) == 2  # the notice + the template evening report
+    assert store.get(o.id) is None

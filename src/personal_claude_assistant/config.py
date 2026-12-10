@@ -71,6 +71,9 @@ class AgentConfig(BaseModel):
     """Daily notes of today and the previous days are included in the system prompt."""
     max_turns: int = 10
     max_budget_usd_per_message: float | None = 1.0
+    daily_budget_usd: float | None = None
+    """Soft cap on this instance's recorded cost per local day (all sources). Reached: chat still answers
+    (with a short notice), no new sub-agent jobs, scheduled model runs skipped. None: off."""
     timeout_seconds: float = 600
     glance: bool = True
     """Add a compact `[glance: …]` block (open todos, next events) to user turns in private chats,

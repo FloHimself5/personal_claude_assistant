@@ -34,6 +34,7 @@ from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
+from .limits import WAITING_TEXT, DailyBudget, RunSlots, run_slot
 from .prompt import build_system_prompt
 from .sessions import SessionStore
 
@@ -127,11 +128,17 @@ class MasterAgent:
         extra_servers: dict[str, tuple[Any, list[str]]] | None = None,
         context_provider: ContextProvider | None = None,
         memory_tools: list[Any] | None = None,
+        run_slots: RunSlots | None = None,
+        budget: DailyBudget | None = None,
     ) -> None:
         """extra_servers: name -> (in-process MCP server, allowed tool names), always attached.
         context_provider: adds a day-context line to user turns (never to the system prompt).
-        memory_tools: extra SdkMcpTools on the memory server (e.g. context_mute)."""
+        memory_tools: extra SdkMcpTools on the memory server (e.g. context_mute).
+        run_slots: cross-process cap on simultaneous Claude runs (None: no cap).
+        budget: daily soft cap; once reached, user turns get a short notice (once per chat and day)."""
         self.cfg = cfg
+        self.run_slots = run_slots
+        self.budget = budget
         self.context_provider = context_provider
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
@@ -260,11 +267,17 @@ class MasterAgent:
         """user_turn: a message the user wrote (not a routine/system note); only those get day context.
         images: Anthropic `image` content blocks (base64) sent before the text.
         on_text: called with the partial reply text while it streams; the returned text is authoritative."""
+
+        async def waiting() -> None:
+            if on_text is not None:
+                await on_text(WAITING_TEXT)
+
         try:
-            return await asyncio.wait_for(
-                self._run(session_key, prompt, user_turn, is_dm, images, on_text),
-                timeout=self.cfg.timeout_seconds,
-            )
+            async with run_slot(self.run_slots, waiting, f"turn {session_key}"):
+                reply = await asyncio.wait_for(
+                    self._run(session_key, prompt, user_turn, is_dm, images, on_text),
+                    timeout=self.cfg.timeout_seconds,
+                )
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
             return AgentReply(
@@ -273,6 +286,10 @@ class MasterAgent:
         except Exception:
             log.exception("agent failed for %s", session_key)
             return AgentReply("Sorry, something went wrong on my side (see logs).", is_error=True)
+        b = self.budget
+        if user_turn and b is not None and b.reached() and b.once(f"chat:{session_key}"):
+            reply.text = f"{reply.text}\n\n_{b.notice()}_"
+        return reply
 
     async def _context_line(self, session_key: str, now: datetime, is_dm: bool) -> str | None:
         """Day-context line and glance block (fetched concurrently), joined; None when both empty."""
@@ -405,7 +422,10 @@ class MasterAgent:
             None, self._build_prompt(datetime.now().astimezone()), model or self.cfg.model, summary=True
         )
         result: ResultMessage | None = None
-        async with ClaudeSDKClient(options=options) as client:
+        async with (
+            run_slot(self.run_slots, label=f"{source} {ref}"),
+            ClaudeSDKClient(options=options) as client,
+        ):
             await client.query(prompt)
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
@@ -438,7 +458,10 @@ class MasterAgent:
                 summary=True,
             )
             result: ResultMessage | None = None
-            async with ClaudeSDKClient(options=options) as client:
+            async with (
+                run_slot(self.run_slots, label=f"summary {session_key}"),
+                ClaudeSDKClient(options=options) as client,
+            ):
                 await client.query(SUMMARY_PROMPT)
                 async for msg in client.receive_response():
                     if isinstance(msg, ResultMessage):

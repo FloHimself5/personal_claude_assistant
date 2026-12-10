@@ -98,6 +98,8 @@ def _agent(app: App) -> None:
         },
         context_provider=app.provider,
         memory_tools=memory_tools,
+        run_slots=app.run_slots,
+        budget=app.budget,
     )
     if app.bridge is not None and settings.delegation.auto_answer:
         from ..delegation.autoanswer import AutoAnswerer
@@ -124,6 +126,7 @@ def _routines(app: App) -> None:
         app.context,
     )
     if svc is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
+        svc.budget = app.budget  # daily soft cap: skip model runs once reached
         svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit)
         if app.kitchen is not None:
             svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")

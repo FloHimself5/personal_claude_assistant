@@ -28,6 +28,7 @@ from claude_agent_sdk import (
     tool,
 )
 
+from ..core.limits import DailyBudget, Hold, RunSlots, run_slot
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
@@ -172,7 +173,14 @@ class JobManager:
         usage_store: UsageStore | None = None,
         rate_limit_store: RateLimitStore | None = None,
         credit_store: CreditStore | None = None,
+        run_slots: RunSlots | None = None,
+        budget: DailyBudget | None = None,
     ) -> None:
+        """run_slots: cross-process cap on Claude runs shared with the other instances (None: none);
+        budget: this instance's daily soft cap; once reached no new jobs start."""
+        self.run_slots = run_slots
+        self.budget = budget
+        self._holds: dict[str, Hold] = {}
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
@@ -362,6 +370,8 @@ class JobManager:
     # ---- internals ----------------------------------------------------------
 
     def _check_budget(self) -> None:
+        if self.budget is not None and self.budget.reached():
+            raise DelegationError(self.budget.notice())
         spent = self.store.cost_since(_local_midnight())
         if spent >= self.limits.daily_budget_usd:
             raise DelegationError(
@@ -402,7 +412,9 @@ class JobManager:
             on_note=lambda text: self._progress(job_id, note=text),
         )
         try:
-            async with self._sem:
+            async with self._sem, run_slot(self.run_slots, label=f"job {job_id}") as hold:
+                if hold is not None:
+                    self._holds[job_id] = hold
                 job = self._set_status(job_id, "running")
                 self.progress[job_id] = Progress()
                 out = await self._runner(job, spec, prompt, hooks)
@@ -437,6 +449,7 @@ class JobManager:
             log.exception("job %s failed", job_id)
             job = self.store.update(job_id, status="failed", error=describe_error(e))
         finally:
+            self._holds.pop(job_id, None)
             self._clients.pop(job_id, None)
             self._allow_rest.pop(job_id, None)
             self._preapproved.pop(job_id, None)
@@ -496,9 +509,14 @@ class JobManager:
         if pending is not None:
             pending.since = self.live.clock()
             self.live.set_pending(job_id, pending)
+        hold = self._holds.get(job_id)
+        if hold is not None:
+            hold.pause()  # no model call while the user decides: let the other instances run
         try:
             return await call(job)
         finally:
+            if hold is not None:
+                await hold.resume()
             self._set_status(job_id, "running")
 
     def use_preapproval(self, job_id: str, tool_name: str, tool_input: dict[str, Any]) -> bool:

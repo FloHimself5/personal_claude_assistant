@@ -419,3 +419,62 @@ def test_describe_error_unwraps_groups():
 
     e = ExceptionGroup("unhandled errors in a TaskGroup", [ProcErr("exit 1")])
     assert describe_error(e) == "ProcErr: exit 1 (auth expired)"
+
+
+class _Budget:
+    def __init__(self, reached):
+        self.is_reached = reached
+
+    def reached(self):
+        return self.is_reached
+
+    def notice(self):
+        return "Daily budget for this Jarvis reached."
+
+
+async def test_instance_budget_refuses_new_jobs(tmp_path):
+    async def runner(job, spec, prompt, hooks):
+        return RunOutcome("sid1", 1, 0.1, 1, 1, "ok")
+
+    m, _, _ = build(tmp_path, runner)
+    m.budget = _Budget(True)
+    with pytest.raises(DelegationError, match="Daily budget"):
+        await m.start("a", "hello", "discord", "1")
+    m.budget.is_reached = False
+    job = await m.start("a", "hello", "discord", "1")
+    await m.wait(job.id)
+
+
+async def test_job_waits_for_global_slot_and_frees_it_while_asking(tmp_path):
+    from personal_claude_assistant.core.limits import RunSlots
+
+    slots = RunSlots(tmp_path / "root", max_concurrent=1, poll=0.01)
+    during_question: list[bool] = []
+
+    async def runner(job, spec, prompt, hooks):
+        assert slots.try_acquire() is None  # the job holds the slot
+        during_question.append(True)
+        await hooks.ask_user("ok?")
+        return RunOutcome("sid1", 1, 0.1, 1, 1, "done")
+
+    class Probe(Events):
+        async def ask_user(self, job, question, options=None):
+            other = slots.try_acquire()  # paused while the user decides
+            assert other is not None
+            other.release()
+            return "yes"
+
+    m, store, _ = build(tmp_path, runner)
+    m.events = ev = Probe()
+    ev.store = store
+    m.run_slots = slots
+    blocker = slots.try_acquire()
+    job = await m.start("a", "hello", "discord", "1")
+    await asyncio.sleep(0.05)
+    assert during_question == [] and store.get(job.id).status == "queued"
+    blocker.release()
+    await asyncio.wait_for(m.wait(job.id), 5)
+    assert during_question == [True] and store.get(job.id).status == "done"
+    free = slots.try_acquire()
+    assert free is not None
+    free.release()

@@ -74,6 +74,10 @@ def build_core(settings) -> App | None:
     app.store = SessionStore(db)
     app.todo_store = TodoStore(db)
     app.usage_store = UsageStore(db)
+    from ..core.limits import DailyBudget, RunSlots
+
+    app.run_slots = RunSlots.for_instance()  # None outside instance mode: no cross-process cap
+    app.budget = DailyBudget.create(app.usage_store, settings.agent.daily_budget_usd)
     app.rate_limits = RateLimitStore(db)
     from ..portfolio.quotes import QuoteService
     from ..portfolio.service import PortfolioService

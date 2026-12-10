@@ -5,7 +5,8 @@ Roadmap and design: `PLAN.md` (read only the section your task needs).
 ## Map (src/personal_claude_assistant/ — open only what your task needs)
 **Core:** `config.py` (pydantic settings from `config.yaml` + `.env`; one `*Config` class per feature) · `main.py` (entry: `amain`
 → `wiring/` phases core/tools/assemble/run + `_make_<feature>` builders in ops/features/services/web) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
-`router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `prompt.py`, `guard.py`
+`router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `limits.py`
+(cross-instance run slots, daily budget), `prompt.py`, `guard.py`
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
 **Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
 launchd (stdlib), migrate (`scripts/migrate_to_instance.py`), cli (`jarvis-instances`) · `docs/instances.md`
