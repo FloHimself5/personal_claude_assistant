@@ -174,7 +174,7 @@ def _kitchen_servers(kitchen) -> dict:
     return {"kitchen": create_kitchen_server(kitchen)}
 
 
-def _make_messages(settings, notify, root=None):
+def _make_messages(settings, notify, root=None, todos=None):
     """MessageService over the shared messages.db when this instance is a member of the ``messages``
     share point (``settings.messages.db`` set at load time) and it is enabled, else None."""
     mc = settings.messages
@@ -209,6 +209,7 @@ def _make_messages(settings, notify, root=None):
         post,
         mc.poll_seconds,
         tz,
+        todos,
     )
     log.info("messages on (%s)", svc.others_text())
     return svc

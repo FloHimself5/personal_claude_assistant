@@ -3,7 +3,10 @@ delivery/read receipts for the sender as quiet lines.
 
 Each member instance runs `run()`: every `poll_seconds` it posts its due incoming messages (via `post`, the
 proactive notify path) and the receipt lines for messages it sent. A message counts as read when a quick
-reply button is pressed or the recipient writes their next chat message after delivery (`seen`)."""
+reply button is pressed or the recipient writes their next chat message after delivery (`seen`).
+
+A ``todo`` message is not shown as a card: the recipient's poller adds it to its own todo store (marked
+"(from <person>)"), posts one quiet line, and the sender gets "✓ on <person>'s todo list"."""
 
 from __future__ import annotations
 
@@ -11,10 +14,15 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timedelta, tzinfo
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import Card, CardButton
+from ..todos.store import MAX_TEXT as TODO_MAX_TEXT
+from ..todos.store import parse_due
 from .store import Message, MessageStore, now_iso
+
+if TYPE_CHECKING:
+    from ..todos.store import TodoStore
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +47,7 @@ class MessageService:
         post: Post | None = None,
         poll_seconds: float = 5.0,
         tz: tzinfo | None = None,
+        todos: TodoStore | None = None,
     ) -> None:
         self.store = store
         self.me = me
@@ -47,6 +56,8 @@ class MessageService:
         self.post = post
         self.poll_seconds = poll_seconds
         self.tz = tz
+        self.todos = todos
+        """This instance's own todo store: incoming ``todo`` messages are added here."""
 
     # ---- people ------------------------------------------------------------------------------
 
@@ -115,6 +126,38 @@ class MessageService:
             return msg, f"Sent to {who}."
         return msg, f"Scheduled for {who} at {when.astimezone(self.tz).strftime('%a %d.%m. %H:%M')}."
 
+    def add_todo_for(self, to: str, text: str, due: str | None = None) -> tuple[Message, str]:
+        """Queue a todo for another member's list; their poller adds it (never their DB directly)."""
+        name = self.resolve(to)
+        text = " ".join(text.split())
+        if not text:
+            raise ValueError("empty todo")
+        limit = TODO_MAX_TEXT - 40  # room for the "(from <person>)" marker
+        if len(text) > limit:
+            raise ValueError(f"todo too long (max {limit} characters)")
+        due = (due or "").strip() or None
+        if due is not None:
+            parse_due(due)
+        msg = self.store.add(self.me, name, text, kind="todo", due=due)
+        return msg, f"Sent to {self.person(name)}'s todo list."
+
+    def _todo_marker(self, m: Message) -> str:
+        return f"{m.text} (from {self.person(m.from_instance)})"
+
+    async def _apply_todo(self, m: Message) -> bool:
+        if self.todos is None:
+            return False  # no todo store here: leave it pending
+        try:
+            self.todos.add(self._todo_marker(m), due=m.due)
+        except ValueError:
+            log.warning("messages: bad todo #%s, adding without due date", m.id)
+            self.todos.add(self._todo_marker(m))
+        self.store.mark_delivered(m.id)
+        self.store.mark_read(m.id)  # nothing to read: no "read by" line for todos
+        due = f" (due {m.due})" if m.due else ""
+        await self._note(f"📝 {self.person(m.from_instance)} added: {m.text}{due}")
+        return True
+
     async def quick_reply(self, mid: int, text: str) -> None:
         """A quick-reply button: send `text` back (no receipts for it) and mark the message read."""
         original = self.store.get(mid)
@@ -171,14 +214,22 @@ class MessageService:
 
     async def poll_once(self, now: str | None = None) -> None:
         for m in self.store.due(self.me, now or now_iso()):
+            if m.kind == "todo":
+                await self._apply_todo(m)
+                continue
             if not await self._deliver(m):
                 break  # no channel right now: retry on the next poll
         delivered, read = self.store.receipts(self.me)
         for m in delivered:
             self.store.note(m.id, "delivered")
-            await self._note(f"✓ delivered to {self.person(m.to_instance)} · {snippet(m.text)}")
+            if m.kind == "todo":
+                await self._note(f"✓ on {self.person(m.to_instance)}'s todo list · {snippet(m.text)}")
+            else:
+                await self._note(f"✓ delivered to {self.person(m.to_instance)} · {snippet(m.text)}")
         for m in read:
             self.store.note(m.id, "read")
+            if m.kind == "todo":
+                continue
             await self._note(f"👁 read by {self.person(m.to_instance)} · {snippet(m.text)}")
 
     async def seen(self, _msg: Any = None) -> None:
@@ -211,5 +262,6 @@ class MessageService:
             else:
                 head = f"#{m.id} from {self.person(m.from_instance)}"
             re_ = f" ↩#{m.reply_to}" if m.reply_to else ""
-            out.append(f"{head}{re_}: {m.text}")
+            todo = " [todo]" if m.kind == "todo" else ""
+            out.append(f"{head}{re_}{todo}: {m.text}")
         return "\n".join(out)

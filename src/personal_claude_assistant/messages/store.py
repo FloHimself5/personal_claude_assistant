@@ -2,7 +2,9 @@
 
 Every member instance opens the same file (WAL, 5 s busy timeout). Times are UTC ISO strings
 (``YYYY-MM-DDTHH:MM:SS+00:00``) so they compare as text. The sender's own receipt lines are tracked with
-``delivered_noted``/``read_noted``."""
+``delivered_noted``/``read_noted``.
+
+``kind`` is ``text`` (a message card) or ``todo`` (added to the recipient's todo list, optional ``due``)."""
 
 from __future__ import annotations
 
@@ -15,7 +17,8 @@ from pathlib import Path
 BUSY_TIMEOUT_MS = 5000
 MAX_TEXT = 4000
 
-_SCHEMA = """
+_TABLE, _INDEXES = (
+    """
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     from_instance TEXT NOT NULL,
@@ -27,11 +30,18 @@ CREATE TABLE IF NOT EXISTS messages (
     read_at TEXT,
     reply_to INTEGER,
     delivered_noted INTEGER NOT NULL DEFAULT 0,
-    read_noted INTEGER NOT NULL DEFAULT 0
+    read_noted INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'text',
+    due TEXT
 );
+""",
+    """
 CREATE INDEX IF NOT EXISTS messages_to ON messages(to_instance, delivered_at);
 CREATE INDEX IF NOT EXISTS messages_from ON messages(from_instance, delivered_noted, read_noted);
-"""
+""",
+)
+_MIGRATIONS = {"kind": "TEXT NOT NULL DEFAULT 'text'", "due": "TEXT"}
+KINDS = ("text", "todo")
 
 
 def iso(dt: datetime) -> str:
@@ -53,9 +63,13 @@ class Message:
     delivered_at: str | None = None
     read_at: str | None = None
     reply_to: int | None = None
+    kind: str = "text"
+    due: str | None = None
 
 
-_COLS = "id, from_instance, to_instance, text, created, deliver_at, delivered_at, read_at, reply_to"
+_COLS = (
+    "id, from_instance, to_instance, text, created, deliver_at, delivered_at, read_at, reply_to, kind, due"
+)
 
 
 class MessageStore:
@@ -65,8 +79,21 @@ class MessageStore:
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.executescript(_SCHEMA)
+        self._db.executescript(_TABLE)
+        self._migrate()
+        self._db.executescript(_INDEXES)
         self._db.commit()
+
+    def _migrate(self) -> None:
+        """Add columns newer than an existing messages.db (another member may race us: ignore dups)."""
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(messages)")}
+        for col, decl in _MIGRATIONS.items():
+            if col not in have:
+                try:
+                    self._db.execute(f"ALTER TABLE messages ADD COLUMN {col} {decl}")
+                except sqlite3.OperationalError as e:
+                    if "duplicate column" not in str(e):
+                        raise
 
     def close(self) -> None:
         self._db.close()
@@ -88,17 +115,22 @@ class MessageStore:
         text: str,
         deliver_at: datetime | None = None,
         reply_to: int | None = None,
+        kind: str = "text",
+        due: str | None = None,
     ) -> Message:
         text = text.strip()
         if not text:
             raise ValueError("empty message")
         if len(text) > MAX_TEXT:
             raise ValueError(f"message too long (max {MAX_TEXT} characters)")
+        if kind not in KINDS:
+            raise ValueError(f"unknown kind {kind!r}")
         at = iso(deliver_at) if deliver_at is not None else None
         mid = self._write(
-            "INSERT INTO messages (from_instance, to_instance, text, created, deliver_at, reply_to) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (from_instance, to_instance, text, now_iso(), at, reply_to),
+            "INSERT INTO messages (from_instance, to_instance, text, created, deliver_at, reply_to, kind, "
+            "due) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (from_instance, to_instance, text, now_iso(), at, reply_to, kind, due),
         )
         got = self.get(mid)
         assert got is not None

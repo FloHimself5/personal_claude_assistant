@@ -53,7 +53,8 @@ HELP = (
     "`/shop [add 2 l Milch, Eier|done <name>]` shopping list · `/stock [location|query]` · `/cook` "
     "what to cook (if kitchen enabled)\n"
     "`/app pair|devices|revoke <name>` companion app devices (if enabled)\n"
-    "`/tell [name text]` message another Jarvis (if the messages share point is on)\n"
+    "`/tell [name text]` message another Jarvis · `/todo-for <name> <text>` add to their todos "
+    "(if the messages share point is on)\n"
     "`/help` this list"
 )
 

@@ -248,3 +248,99 @@ async def test_router_tell_and_read_hook(pair):
     assert b.store.get(first.id).read_at is not None
     assert a.store.due("alice")[0].text == "pong"
     await router.handle(msg("hi", user="2"))  # not allowed: no hook
+
+
+# --- todos for another member --------------------------------------------------------------------
+
+
+@pytest.fixture
+def todo_pair(tmp_path):
+    from personal_claude_assistant.todos.store import TodoStore
+
+    db = tmp_path / "shared" / "messages" / "messages.db"
+    pa, pb = Posts(), Posts()
+    ta, tb = TodoStore(tmp_path / "a" / "state.db"), TodoStore(tmp_path / "b" / "state.db")
+    a = MessageService(MessageStore(db), "alice", MEMBERS, pa, todos=ta)
+    b = MessageService(MessageStore(db), "bob", MEMBERS, pb, todos=tb)
+    yield a, b, pa, pb
+    for x in (a.store, b.store, ta, tb):
+        x.close()
+
+
+async def test_todo_for_member(todo_pair):
+    from personal_claude_assistant.todos.format import format_compact
+
+    a, b, pa, pb = todo_pair
+    _, conf = a.add_todo_for("Robert", "Buy milk", due="2026-12-12")
+    assert conf == "Sent to Robert's todo list."
+    assert b.todos.list() == []  # only the recipient's poller writes its store
+
+    await b.poll_once()
+    (todo,) = b.todos.list()
+    assert todo.text == "Buy milk (from Alice)" and todo.due == "2026-12-12"
+    assert "(from Alice)" in format_compact(b.todos.list())
+    assert a.todos.list() == []
+    (note,) = pb.posts
+    assert note["text"] == "📝 Alice added: Buy milk (due 2026-12-12)"
+    assert note["importance"] == "low" and note["card"].kind == "quiet" and not note["card"].buttons
+    await b.poll_once()
+    assert len(b.todos.list()) == 1 and len(pb.posts) == 1  # applied once
+
+    await a.poll_once()
+    assert pa.texts() == ["✓ on Robert's todo list · Buy milk"]
+    await b.seen()
+    await a.poll_once()
+    assert len(pa.posts) == 1  # no "read by" line for todos
+    assert "[todo]" in a.recent_text()
+
+
+async def test_todo_for_command_and_errors(todo_pair):
+    from personal_claude_assistant.messages.commands import run_todo_for
+    from personal_claude_assistant.messages.tools import NAMES
+
+    a, b, _pa, _pb = todo_pair
+    assert "mcp__messages__add_todo_for" in NAMES
+    assert run_todo_for(a, "bob Call the plumber") == "Sent to Robert's todo list."
+    assert run_todo_for(a, "carol hi").startswith("Error: unknown recipient")  # non-member
+    assert run_todo_for(a, "alice hi").startswith("Error: that's this Jarvis")
+    assert run_todo_for(a, "bob").startswith("Usage")
+    assert run_todo_for(a, "").startswith("Members: Robert (bob)")
+    with pytest.raises(ValueError):
+        a.add_todo_for("bob", "x", due="tomorrow")
+    await b.poll_once()
+    assert [t.text for t in b.todos.list()] == ["Call the plumber (from Alice)"]
+
+
+async def test_todo_without_store_stays_pending(tmp_path):
+    db = tmp_path / "m.db"
+    a = MessageService(MessageStore(db), "alice", MEMBERS)
+    b = MessageService(MessageStore(db), "bob", MEMBERS, Posts())
+    msg, _ = a.add_todo_for("bob", "Later")
+    a.send("bob", "and a text")
+    await b.poll_once()
+    assert b.store.get(msg.id).delivered_at is None
+    assert [m.kind for m in b.store.due("bob")] == ["todo"]  # the text was still delivered
+
+
+def test_migrates_old_messages_db(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, from_instance TEXT NOT NULL, "
+        "to_instance TEXT NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL, deliver_at TEXT, "
+        "delivered_at TEXT, read_at TEXT, reply_to INTEGER, delivered_noted INTEGER NOT NULL DEFAULT 0, "
+        "read_noted INTEGER NOT NULL DEFAULT 0);"
+        "INSERT INTO messages (from_instance, to_instance, text, created) "
+        "VALUES ('alice', 'bob', 'old', '2026-01-01T00:00:00+00:00');"
+    )
+    con.commit()
+    con.close()
+    store = MessageStore(db)
+    old = store.get(1)
+    assert old.kind == "text" and old.due is None and old.text == "old"
+    new = store.add("alice", "bob", "Milk", kind="todo", due="2026-12-12")
+    assert (new.kind, new.due) == ("todo", "2026-12-12")
+    store.close()
+    MessageStore(db).close()  # re-opening an already migrated db is a no-op

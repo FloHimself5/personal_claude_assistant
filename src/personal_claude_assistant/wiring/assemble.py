@@ -65,7 +65,7 @@ def _features(app: App) -> None:
         from ..kitchen.tools import KITCHEN_PROMPT
 
         fragments.append(KITCHEN_PROMPT)
-    app.messages = _make_messages(settings, app.notify)
+    app.messages = _make_messages(settings, app.notify, todos=app.todo_store)
     if app.messages is not None:
         from ..messages.tools import messages_prompt
 
@@ -184,9 +184,10 @@ def _router(app: App) -> None:
         router.commands["stock"] = stock_command(app.kitchen)
         router.commands["cook"] = cook_command(app.kitchen)
     if app.messages is not None:
-        from ..messages.commands import tell_command
+        from ..messages.commands import tell_command, todo_for_command
 
         router.commands["tell"] = tell_command(app.messages)
+        router.commands["todo-for"] = todo_for_command(app.messages)
         router.incoming_hooks.append(app.messages.seen)  # the recipient's next message = read
     if app.app_parts is not None:
         from ..app_api.pairing import app_command

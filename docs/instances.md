@@ -125,7 +125,13 @@ instances:
   and marks the message read. Writing to your Jarvis after delivery also counts as read. Answer in words
   ("tell her …"): Jarvis finds the message (`recent_messages`) and replies with `reply_to`.
 - Sender: "Sent to Robert." at once, then quiet lines (no push) "✓ delivered to Robert" and "👁 read by Robert".
+- Todos for someone else: "put milk on Robert's todo list" (tool `add_todo_for`, optional `due` =
+  `YYYY-MM-DD[ HH:MM]`) or `/todo-for <name> <text>`. The todo travels through the shared mailbox (kind
+  `todo`); the recipient's poller adds it to its own todo list as "… (from Alice)" (never another
+  instance's `state.db` directly) and posts one quiet line "📝 Alice added: …". The sender gets "Sent to
+  Robert's todo list." at once, then the quiet line "✓ on Robert's todo list".
 - `messages.enabled: false` in a member's `config.yaml` turns it off there.
+- Older `messages.db` files get the `kind`/`due` columns added on start (ALTER TABLE, no data moves).
 
 ## Moving an existing repo-root Jarvis
 
