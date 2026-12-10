@@ -136,7 +136,12 @@ fun TodayScreen(
                     }
                 }
             } else if (items == null && ui.error == null) {
-                item { MonoLabel("Loading…", Modifier.padding(16.dp)) }
+                item {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        BreathSpinner()
+                        MonoLabel("Loading…")
+                    }
+                }
             }
             itemsIndexed(items.orEmpty(), key = { i, it -> "$i:${it.kind}:${it.title}" }) { i, item ->
                 TimelineRow(item, last = i == items!!.lastIndex) {

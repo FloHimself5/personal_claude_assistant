@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs>
+<radialGradient id="orb" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffe3ef"/><stop offset=".45" stop-color="#e879a6"/><stop offset="1" stop-color="#7a2a50"/></radialGradient>
+<radialGradient id="plate" cx=".5" cy=".28" r=".95"><stop offset="0" stop-color="#3d1b2f"/><stop offset="1" stop-color="#0a0508"/></radialGradient>
+<filter id="blur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3.6"/></filter>
+</defs>
+<rect id="plate-bg" width="100" height="100" rx="22" fill="url(#plate)"/>
+<g id="art" transform="translate(5 5) scale(.9)">
+<circle cx="50" cy="50" r="32" fill="none" stroke="#e879a6" stroke-width="7" opacity=".08"/>
+<path d="M81.30 43.35A32 32 0 0 1 81.83 46.69" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.10"/>
+<path d="M81.82 46.61A32 32 0 0 1 82.00 49.99" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.10"/>
+<path d="M82.00 49.91A32 32 0 0 1 81.83 53.29" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.11"/>
+<path d="M81.84 53.21A32 32 0 0 1 81.32 56.55" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.12"/>
+<path d="M81.34 56.47A32 32 0 0 1 80.48 59.75" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.13"/>
+<path d="M80.50 59.67A32 32 0 0 1 79.31 62.84" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.14"/>
+<path d="M79.35 62.76A32 32 0 0 1 77.83 65.79" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.16"/>
+<path d="M77.87 65.72A32 32 0 0 1 76.06 68.57" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.17"/>
+<path d="M76.11 68.51A32 32 0 0 1 74.00 71.16" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.18"/>
+<path d="M74.06 71.10A32 32 0 0 1 71.69 73.52" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.20"/>
+<path d="M71.76 73.47A32 32 0 0 1 69.15 75.63" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.21"/>
+<path d="M69.22 75.58A32 32 0 0 1 66.41 77.47" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.23"/>
+<path d="M66.48 77.43A32 32 0 0 1 63.49 79.02" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.24"/>
+<path d="M63.57 78.98A32 32 0 0 1 60.43 80.25" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.26"/>
+<path d="M60.51 80.23A32 32 0 0 1 57.25 81.17" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.28"/>
+<path d="M57.33 81.15A32 32 0 0 1 54.00 81.75" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.29"/>
+<path d="M54.08 81.74A32 32 0 0 1 50.71 81.99" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.31"/>
+<path d="M50.79 81.99A32 32 0 0 1 47.41 81.89" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.33"/>
+<path d="M47.49 81.90A32 32 0 0 1 44.13 81.46" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.35"/>
+<path d="M44.21 81.47A32 32 0 0 1 40.92 80.68" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.36"/>
+<path d="M41.00 80.71A32 32 0 0 1 37.81 79.59" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.38"/>
+<path d="M37.88 79.62A32 32 0 0 1 34.82 78.17" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.40"/>
+<path d="M34.89 78.21A32 32 0 0 1 32.00 76.46" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.42"/>
+<path d="M32.07 76.50A32 32 0 0 1 29.37 74.46" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.44"/>
+<path d="M29.43 74.51A32 32 0 0 1 26.96 72.20" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.46"/>
+<path d="M27.01 72.26A32 32 0 0 1 24.79 69.71" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.48"/>
+<path d="M24.84 69.77A32 32 0 0 1 22.89 67.00" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.50"/>
+<path d="M22.94 67.08A32 32 0 0 1 21.28 64.12" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.53"/>
+<path d="M21.32 64.19A32 32 0 0 1 19.98 61.08" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.55"/>
+<path d="M20.01 61.16A32 32 0 0 1 19.00 57.93" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.57"/>
+<path d="M19.02 58.01A32 32 0 0 1 18.35 54.69" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.59"/>
+<path d="M18.36 54.78A32 32 0 0 1 18.03 51.41" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.61"/>
+<path d="M18.03 51.49A32 32 0 0 1 18.06 48.10" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.64"/>
+<path d="M18.05 48.19A32 32 0 0 1 18.42 44.82" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.66"/>
+<path d="M18.41 44.90A32 32 0 0 1 19.12 41.59" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.68"/>
+<path d="M19.10 41.67A32 32 0 0 1 20.16 38.45" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.70"/>
+<path d="M20.13 38.53A32 32 0 0 1 21.50 35.44" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.73"/>
+<path d="M21.47 35.51A32 32 0 0 1 23.16 32.58" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.75"/>
+<path d="M23.11 32.65A32 32 0 0 1 25.10 29.91" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.78"/>
+<path d="M25.04 29.97A32 32 0 0 1 27.30 27.45" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.80"/>
+<path d="M27.24 27.50A32 32 0 0 1 29.75 25.23" fill="none" stroke="#e879a6" stroke-width="7" opacity="0.82"/>
+<path d="M29.68 25.28A32 32 0 0 1 32.41 23.27" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.85"/>
+<path d="M32.34 23.32A32 32 0 0 1 35.26 21.60" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.87"/>
+<path d="M35.18 21.64A32 32 0 0 1 38.26 20.23" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.90"/>
+<path d="M38.19 20.26A32 32 0 0 1 41.39 19.18" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.92"/>
+<path d="M41.31 19.20A32 32 0 0 1 44.62 18.46" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.95"/>
+<path d="M44.53 18.47A32 32 0 0 1 47.90 18.07" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="0.97"/>
+<path d="M47.81 18.07A32 32 0 0 1 51.20 18.02" fill="none" stroke="#ffe3ef" stroke-width="7" opacity="1.00"/>
+<circle cx="70.6" cy="27.5" r="8.8" fill="#e879a6" opacity=".7" filter="url(#blur)"/>
+<circle cx="70.6" cy="25.5" r="8" fill="url(#orb)"/>
+</g>
+</svg>

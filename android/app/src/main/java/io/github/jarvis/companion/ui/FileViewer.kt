@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -89,7 +88,7 @@ fun FileViewer(v: ViewerState, vm: AppViewModel) {
                 val f = v.file
                 when {
                     v.error != null -> Text("Can't open: ${v.error}", Modifier.padding(24.dp))
-                    f == null -> CircularProgressIndicator()
+                    f == null -> BreathSpinner()
                     v.kind == FileKind.IMAGE -> ImageView(f)
                     v.kind == FileKind.PDF -> PdfView(f)
                     else -> TextView(f, markdown = v.kind == FileKind.MARKDOWN)
@@ -102,7 +101,7 @@ fun FileViewer(v: ViewerState, vm: AppViewModel) {
 @Composable
 private fun ImageView(f: File) {
     val bmp by produceState<Bitmap?>(null, f) { value = withContext(Dispatchers.IO) { decodeSampled(f) } }
-    bmp?.let { ZoomableImage(it) } ?: CircularProgressIndicator()
+    bmp?.let { ZoomableImage(it) } ?: BreathSpinner()
 }
 
 /** Pinch to zoom (1–6×), drag to pan while zoomed. */
@@ -174,7 +173,7 @@ private fun PdfView(f: File) {
         BackHandler { zoomed = null }
         val bmp by produceState<Bitmap?>(null, z) { value = runCatching { doc.render(z, width * 2) }.getOrNull() }
         Box(Modifier.fillMaxSize().background(Color.White).clickable { zoomed = null }, contentAlignment = Alignment.Center) {
-            bmp?.let { ZoomableImage(it) } ?: CircularProgressIndicator()
+            bmp?.let { ZoomableImage(it) } ?: BreathSpinner()
         }
         return
     }
@@ -189,7 +188,7 @@ private fun PdfView(f: File) {
                 contentAlignment = Alignment.Center,
             ) {
                 val b = bmp
-                if (b != null) Image(b.asImageBitmap(), "Page ${i + 1} (tap to zoom)", Modifier.fillMaxSize()) else CircularProgressIndicator()
+                if (b != null) Image(b.asImageBitmap(), "Page ${i + 1} (tap to zoom)", Modifier.fillMaxSize()) else BreathSpinner()
             }
         }
     }
@@ -203,7 +202,7 @@ private fun TextView(f: File, markdown: Boolean) {
             String(bytes, Charsets.UTF_8) + if (f.length() > MAX_TEXT) "\n\n… (truncated, use Open with…)" else ""
         }
     }
-    val t = text ?: return CircularProgressIndicator()
+    val t = text ?: return BreathSpinner()
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SelectionContainer {
