@@ -263,6 +263,10 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   reply-to or `#job` prefixes.
 - `scheduler` plugin: reminders + scheduled delegations.
 - New agents just by adding a folder with `CLAUDE.md` + an `agents.yaml` entry.
+- Dev tooling trial: [graphify](https://github.com/Graphify-Labs/graphify) (code → local knowledge graph, `/graphify`
+  skill) to cut subagent exploration tokens. Install as a uv tool (not a project dependency), graph `src/` only,
+  git-ignore `graphify-out/`, never scan config/.env/data/workspace/private. Compare one feature's subagent tokens
+  (baseline ~70–120k) with and without; keep only if clearly cheaper.
 
 ## 9. Security
 - Allowlist by Discord user ID; ignore everyone else; job threads only accept the owner's messages.
