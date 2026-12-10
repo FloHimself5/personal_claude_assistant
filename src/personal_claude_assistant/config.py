@@ -168,10 +168,12 @@ class WeeklyReviewConfig(_Timed):
     time: str = "18:00"
 
 
-class MailSortConfig(_Timed):
+class MailReviewConfig(_Timed):
+    """Weekly review of the auto-sorted Trash folder (rescues mail, learns style from Sent)."""
+
     enabled: bool = True
-    day: str = "sat"
-    time: str = "10:00"
+    day: str = "fri"
+    time: str = "18:00"
     agent: str = "email"
 
 
@@ -203,7 +205,7 @@ class DelegationRoutineConfig(_Timed):
 
 
 class MailSummaryConfig(BaseModel):
-    """Read-only overnight mail summary by a delegated agent, started shortly before the briefing."""
+    """Nightly automatic mail sort + summary by a delegated agent, started shortly before the briefing."""
 
     agent: str | None = "email"
     lead_minutes: int = 10
@@ -250,7 +252,7 @@ class FootballTeamConfig(BaseModel):
 
 
 class RoutinesConfig(BaseModel):
-    """Scheduled messages (briefing, wrap-ups, mail sort) and chat-defined routines."""
+    """Scheduled messages (briefing, wrap-ups, mail review) and chat-defined routines."""
 
     enabled: bool = True
     channel_name: str = "briefing"
@@ -260,7 +262,7 @@ class RoutinesConfig(BaseModel):
     briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     evening: EveningConfig = Field(default_factory=EveningConfig)
     weekly_review: WeeklyReviewConfig = Field(default_factory=WeeklyReviewConfig)
-    mail_sort: MailSortConfig = Field(default_factory=MailSortConfig)
+    mail_review: MailReviewConfig = Field(default_factory=MailReviewConfig)
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
     delegations: list[DelegationRoutineConfig] = Field(default_factory=list)
     """Scheduled delegations, e.g. a daily job search (run now: /routine run <name>)."""

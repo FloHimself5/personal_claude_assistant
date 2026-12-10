@@ -184,7 +184,7 @@ async def test_scheduled_delegation_fires_once_and_run_now(tmp_path):
         briefing={"enabled": False},
         evening={"enabled": False},
         weekly_review={"enabled": False},
-        mail_sort={"enabled": False},
+        mail_review={"enabled": False},
         delegations=[
             {"name": "job_search", "agent": "jobs", "mode": "search", "goal": "Search.", "time": "07:00"}
         ],

@@ -306,7 +306,7 @@ async def test_busy_blocks_and_labels():
     assert "Context" not in draft_task({"uid": "1"}, None)
 
 
-def test_mail_sort_task_learns_from_edits():
-    from personal_claude_assistant.routines.service import MAIL_SORT_TASK
+def test_trash_review_task_learns_from_edits():
+    from personal_claude_assistant.routines.service import MAIL_REVIEW_TASK
 
-    assert "style.md" in MAIL_SORT_TASK and "Sent" in MAIL_SORT_TASK
+    assert "style.md" in MAIL_REVIEW_TASK and "Sent" in MAIL_REVIEW_TASK

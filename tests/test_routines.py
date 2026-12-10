@@ -399,21 +399,27 @@ async def test_briefing_mail_timeout_note(tmp_path):
     assert "Mail: mail summary not ready" in chan.sent[-1][1]
 
 
-async def test_mail_sort_is_a_normal_job_with_announcement(tmp_path):
+async def test_trash_review_is_a_friday_job_with_items(tmp_path):
     chan = Chan()
 
     async def runner(job, spec, prompt, hooks):
-        return RunOutcome("s", 1, 0.0, summary="sorted 5")
+        return RunOutcome("s", 1, 0.0, summary="rescued 1")
 
     mgr = make_manager(tmp_path, chan, runner)
-    svc, _, _ = make_service(tmp_path, Clock("2026-03-14 10:00"), chan=chan, manager=mgr)
-    svc.tick(dt("2026-03-14 10:00"))  # Saturday
+    svc, _, _ = make_service(tmp_path, Clock("2026-03-13 18:00"), chan=chan, manager=mgr)
+    svc.tick(dt("2026-03-14 10:00"))  # Saturday 10:00: the old weekly sort slot is gone
     await svc.drain()
-    job = mgr.store.list()[0]
+    assert not any("Trash review" in j.task for j in mgr.store.list())
+    svc.tick(dt("2026-03-13 18:00"))  # Friday
+    await svc.drain()
+    job = next(j for j in mgr.store.list() if "Trash review" in j.task)
     await mgr.wait(job.id)
-    assert not job.quiet and job.origin_chat_id == "B" and "ask_user" in job.task
+    assert not job.quiet and job.origin_chat_id == "B"
+    assert "Trash" in job.task and "items:" in job.task and "id=" in job.task
+    assert "ask_user" not in job.task and "style.md" in job.task
     texts = [t for _, t in chan.sent]
-    assert any("started" in t for t in texts) and any("sorted 5" in t for t in texts)
+    assert any("started" in t for t in texts) and any("rescued 1" in t for t in texts)
+    assert await svc.run_now("mailreview") == "Done."
 
 
 # --- quiet jobs / store -----------------------------------------------------------------------
@@ -756,9 +762,9 @@ def test_markets_prose_rounded_relative():
 
 def test_report_important_and_junk_count_parsed_backward_compatible():
     from personal_claude_assistant.delegation.report import Report, parse_report
-    from personal_claude_assistant.routines.service import MAIL_SORT_TASK, MAIL_TASK, mail_facts
+    from personal_claude_assistant.routines.service import MAIL_TASK, mail_facts
 
-    assert "important:" in MAIL_TASK and "junk_count" in MAIL_TASK and "junk_count" in MAIL_SORT_TASK
+    assert "important:" in MAIL_TASK and "junk_count" in MAIL_TASK
     r = parse_report(
         "Overnight mail.\n```\nREPORT\nstatus: done\nheadline: 2 important\n"
         "counts: personal=2, junk_count=12\n"
@@ -808,3 +814,44 @@ async def test_briefing_card_uses_model_prose_and_falls_back(tmp_path):
     card = chan.cards[-1]
     assert card.subtitle.startswith("Calm morning ahead.")
     assert "[MAIL]" not in chan.sent[-1][1] and "**Mail**\nJust 3 ads." in chan.sent[-1][1]
+
+
+def test_nightly_mail_task_sorts_without_approval_and_ages_out_trash():
+    from personal_claude_assistant.routines.service import MAIL_TASK
+
+    task = MAIL_TASK.format(since="2026-03-09 20:00")
+    assert "since 2026-03-09 20:00" in task and "Trash" in task and "Gelöscht" in task
+    assert "14 days" in task and "aged_out" in task and "junk_count" in task
+    assert "ask_user" not in task and "Read-only" not in task and "do not ask for approval" in task
+    assert "{since}" not in task and "uid=<INBOX uid>" in task
+
+
+async def test_briefing_gets_junk_count_from_nightly_sort(tmp_path):
+    chan = Chan()
+    seen: list[str] = []
+    text = (
+        "Sorted overnight mail.\n```\nREPORT\nstatus: done\nheadline: 9 to Trash\n"
+        "counts: junk_count=9, aged_out=4\nactions:\n- moved 9 to Trash\n"
+        "important:\n- from=Bank | subject=Statement | why=card expires\nnext:\n- none\n```"
+    )
+
+    async def runner(job, spec, prompt, hooks):
+        seen.append(prompt)
+        return RunOutcome("s", 1, 0.0, summary=text)
+
+    mgr = make_manager(tmp_path, chan, runner)
+    cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "lead_minutes": 10})
+    clock = Clock("2026-03-10 07:50")
+    agent = FakeAgent()
+    svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
+    svc.tick(clock.now)
+    await svc.drain()
+    job = mgr.store.list()[0]
+    await mgr.wait(job.id)
+    assert job.quiet and "Gelöscht" in job.task and "ask_user" not in job.task
+    clock.now = dt("2026-03-10 08:00")
+    svc.tick(clock.now)
+    await svc.drain()
+    facts = await svc._mail_facts(manual=False)
+    assert facts is not None and facts["junk_count"] == 9
+    assert facts["important"] == [{"from": "Bank", "subject": "Statement", "why": "card expires"}]

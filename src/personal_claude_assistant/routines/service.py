@@ -1,4 +1,4 @@
-"""Routine loop: built-in messages (briefing, evening, weekly, mail sort) and chat-defined routines.
+"""Routine loop: built-in messages (briefing, evening, weekly, Trash review) and chat-defined routines.
 
 Each routine runs at most once per scheduled slot (last slot is stored before running); a slot missed
 while the bot was down still runs if it is at most MAX_LATE old."""
@@ -39,20 +39,33 @@ log = logging.getLogger(__name__)
 MAX_LATE = timedelta(hours=2)
 TICK_SECONDS = 30
 
+
+def _esc(text: str) -> str:
+    return text.replace("{", "{{").replace("}", "}}")
+
+
 MAIL_TASK = (
-    "Read-only: summarize mail received in the INBOX since {since}. Group by kind (personal, "
-    "money/accounts, shopping, jobs, newsletters…), name senders only for personal/important ones, "
-    "give counts. Do not move, flag or edit anything; do not update log.md/rules.md. Max 8 lines.\n"
-    + NEEDS_REPLY_SPEC.replace("{", "{{").replace("}", "}}")
+    'Nightly automatic sort (rules: CLAUDE.md "Automatic sorting & Trash" + rules.md). The user '
+    "approved fully automatic moves: do not ask for approval.\n"
+    "1. Sort INBOX mail received since {since}: ads, promotions and unimportant mail -> Trash; "
+    "important or unclear mail stays in INBOX. Log moves in log.md.\n"
+    "2. Move mails in Trash dated more than 14 days ago to Gelöscht.\n"
+    "Then summarize what stayed in INBOX by kind (max 8 lines, senders only for personal/important).\n"
+    + _esc(NEEDS_REPLY_SPEC)
     + "\n"
-    + IMPORTANT_SPEC.replace("{", "{{").replace("}", "}}")
+    + _esc(IMPORTANT_SPEC)
+    + "\nHere junk_count = mails moved to Trash; also add aged_out=<mails moved Trash -> Gelöscht>."
 )
-MAIL_SORT_TASK = (
-    "Sort new INBOX mail using rules.md. Show your plan via ask_user before moving anything. "
-    "Summarize at the end.\n"
+MAIL_REVIEW_TASK = (
+    'Weekly Trash review (CLAUDE.md "Automatic sorting & Trash"). Check Trash by sender + subject '
+    "only (open a body only if truly ambiguous). Move anything possibly important (a real person, "
+    "bills, appointments, account/security, job applications, replies to the user) back to INBOX. "
+    "In the REPORT, before `next:`, list each under `items:` (none if none):\n"
+    "- id=<its INBOX uid> | from=<sender> | subject=<subject> | why=<max 12 words>\n"
+    "In `counts:` include reviewed=<n>, rescued=<n>.\n"
     "Then learn from edits: compare this week's drafts (drafts.md) with the versions the user actually "
     "sent (Sent folder) and update style.md with concrete differences; report what changed in style.md "
-    "(or that nothing did).\n" + IMPORTANT_SPEC
+    "(or that nothing did)."
 )
 
 
@@ -162,15 +175,15 @@ class RoutineService:
                     lambda: self._report("weekly"),
                 )
             )
-        if c.mail_sort.enabled and self.manager and c.mail_sort.agent in self.manager.registry:
-            m = c.mail_sort
+        if c.mail_review.enabled and self.manager and c.mail_review.agent in self.manager.registry:
+            m = c.mail_review
             out.append(
                 Builtin(
-                    "mailsort",
-                    "Mail sort",
+                    "mailreview",
+                    "Trash review",
                     f"{m.day} {m.time}",
                     parse_schedule(f"{m.day} {m.time}"),
-                    self._mail_sort,
+                    self._mail_review,
                 )
             )
         for d in c.delegations:
@@ -357,7 +370,7 @@ class RoutineService:
         return job.id
 
     async def _mail_facts(self, manual: bool) -> dict[str, Any] | None:
-        """Summary of today's overnight-mail job (started now if the scheduler has not); waits for it."""
+        """Report of today's nightly mail-sort job (started now if the scheduler has not); waits for it."""
         unavailable = {"note": "mail summary unavailable"} if manual else None
         if self.manager is None or self._mail_agent() is None:
             return unavailable
@@ -380,13 +393,14 @@ class RoutineService:
             return mail_facts(job.summary, Report.from_json(job.report_json) or parse_report(job.report))
         return {"note": "mail summary failed"}
 
-    async def _mail_sort(self) -> None:
+    async def _mail_review(self) -> None:
         assert self.manager
         chat = await self.target()
+        agent = self.cfg.mail_review.agent
         try:
-            job = await self.manager.start(self.cfg.mail_sort.agent, MAIL_SORT_TASK, self.channel.name, chat)
+            job = await self.manager.start(agent, MAIL_REVIEW_TASK, self.channel.name, chat)
         except DelegationError as e:
-            await self._post(f"Mail sort not started: {e}")
+            await self._post(f"Trash review not started: {e}")
             return
         on_started = getattr(self.manager.events, "on_started", None)
         if on_started:
@@ -430,10 +444,10 @@ class RoutineService:
             await self._report("briefing", manual=True)
         elif name in ("evening", "weekly"):
             await self._report(name)
-        elif name == "mailsort":
-            if not any(b.key == "mailsort" for b in self.builtins()):
-                return "Mail sort is not available (needs delegation and the configured agent)."
-            await self._mail_sort()
+        elif name == "mailreview":
+            if not any(b.key == "mailreview" for b in self.builtins()):
+                return "Trash review is not available (needs delegation and the configured agent)."
+            await self._mail_review()
         elif d := next((d for d in self.cfg.delegations if d.name == name), None):
             if not any(b.key == d.name for b in self.builtins()):
                 return f"{d.name} is not available (needs delegation and agent '{d.agent}')."
@@ -441,5 +455,5 @@ class RoutineService:
         elif name.isdigit() and (r := self.store.get(int(name))):
             await self._chat(r)
         else:
-            return "Usage: /routine run <id|briefing|evening|weekly|mailsort>"
+            return "Usage: /routine run <id|briefing|evening|weekly|mailreview>"
         return "Done."

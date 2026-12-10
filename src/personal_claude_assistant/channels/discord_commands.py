@@ -150,7 +150,7 @@ def build_commands(
         routine = app_commands.Group(name="routine", description="Run a routine now")
 
         @routine.command(name="run", description="Run a routine now")
-        @app_commands.describe(name="Routine id or briefing|evening|weekly|mailsort")
+        @app_commands.describe(name="Routine id or briefing|evening|weekly|mailreview")
         async def routine_run(interaction: discord.Interaction, name: str) -> None:
             await send_routine(interaction, command_text("routine", "run", name))
 

@@ -305,7 +305,7 @@ class Router:
         assert self.routines
         verb, _, name = arg.partition(" ")
         if verb.lower() != "run" or not name.strip():
-            return "Usage: /routine run <id|briefing|evening|weekly|mailsort>"
+            return "Usage: /routine run <id|briefing|evening|weekly|mailreview>"
         return await self.routines.run_now(name)
 
     async def _cmd_credits(self, msg: IncomingMessage, arg: str) -> str:

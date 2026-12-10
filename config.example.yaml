@@ -74,7 +74,7 @@ discord_board:
 
 # Routines: scheduled messages in a text channel of the main channel's server (falls back to the main channel).
 # One small Haiku call phrases each message in the assistant's persona; collecting the facts costs no tokens.
-# Chat-defined routines (add_routine tool) and /routines, /routine run <id|briefing|evening|weekly|mailsort>.
+# Chat-defined routines (add_routine tool) and /routines, /routine run <id|briefing|evening|weekly|mailreview>.
 routines:
   enabled: true
   channel_name: briefing      # create this channel (placeholder name)
@@ -82,8 +82,8 @@ routines:
   briefing: {enabled: true, weekdays: "08:00", weekends: "10:00"}
   evening: {enabled: true, time: "21:00"}
   weekly_review: {enabled: true, day: sun, time: "18:00"}
-  mail_sort: {enabled: true, day: sat, time: "10:00", agent: email}   # asks for approval in the channel
-  mail_summary:               # read-only overnight mail summary by a delegated agent (needs delegation)
+  mail_review: {enabled: true, day: fri, time: "18:00", agent: email}   # Trash review: rescued mails as cards (Keep/Trash)
+  mail_summary:               # nightly automatic sort (junk -> Trash, old Trash -> provider trash) + summary (needs delegation)
     agent: null               # e.g. email (a name from agents.yaml); null = no mail section
     lead_minutes: 10          # started this long before the briefing
     since: "20:00"            # mail since yesterday at this time
