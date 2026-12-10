@@ -117,7 +117,7 @@ class SpotifyAuth:
         """The callback: exchange the code (state must be one we issued)."""
         entry = self._pending.pop(state, None)
         if entry is None or self.clock() - entry[1] > PENDING_TTL:
-            raise AuthError("unknown or expired login: run /spotify login again")
+            raise AuthError("unknown or expired login: run /music login again")
         body = await self._token_request(
             {
                 "grant_type": "authorization_code",
