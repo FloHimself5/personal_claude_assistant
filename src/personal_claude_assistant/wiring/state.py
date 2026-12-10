@@ -55,7 +55,6 @@ class App:
     provider: Any = None
     context: Any = None
     media: Any = None
-    speaker: Any = None
     football: Any = None
     home: Any = None
     kitchen: Any = None

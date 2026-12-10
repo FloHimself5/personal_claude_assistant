@@ -103,3 +103,20 @@ a tool, a command, API routes and a share point. It replaced the hand wiring (`w
 
 Routes use the real FastAPI types at module level (no `from __future__ import annotations` in that module),
 otherwise FastAPI cannot resolve the `Annotated[..., Depends(deps.auth)]` parameters of the nested handlers.
+
+## Second migrated feature: tts
+
+`tts/feature.py` (`TtsFeature`) shows the hook points parking does not use. It removed the `speaker=` router
+kwarg, `App.speaker`, `_make_tts` and the hard-coded `tts` status flag; `core/` no longer imports `tts`
+(`tests/test_features.py` enforces it):
+
+| Contribution point | What tts does |
+|---|---|
+| `config_section = "tts"`, `build()` | `TtsService` (Piper, cache, per-chat mode) under `data/tts` |
+| `commands()` | `/speak on\|off\|voice` |
+| `incoming_hooks()` | marks the chat when the (transcribed) message has `voice=True`; the router runs hooks after voice transcription |
+| `reply_hooks()` | synthesizes in the background and calls the channel's generic `attach_audio` on the posted message |
+| `app_capability = "tts"` | `features.tts` in `/status` |
+| `close()` | waits for pending synthesis |
+
+The learning feature keeps using `tts.text` helpers (`pick_language`, word lists) directly.

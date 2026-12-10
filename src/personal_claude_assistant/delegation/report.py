@@ -47,6 +47,17 @@ PREVIEW_CHARS = 1200
 _FENCE = re.compile(r"```[a-zA-Z]*\s*\n\s*REPORT\s*\n(.*?)```", re.S)
 _NONE = {"", "none", "-", "n/a", "nothing", "keine"}
 STATUSES = ("done", "partial", "failed")
+# common synonyms agents write; anything else unknown counts as "partial" (never silently "done")
+STATUS_ALIASES = {
+    "ok": "done",
+    "success": "done",
+    "complete": "done",
+    "completed": "done",
+    "error": "failed",
+    "fail": "failed",
+    "needs_user": "partial",
+    "blocked": "partial",
+}
 
 
 @dataclass
@@ -193,7 +204,7 @@ def parse_report(text: str | None) -> Report:
     status = str(f.get("status", "done")).split("|")[0].strip().lower()
     counts_raw = str(f.get("counts", ""))
     return Report(
-        status=status if status in STATUSES else "done",
+        status=status if status in STATUSES else STATUS_ALIASES.get(status, "partial"),
         headline=str(f.get("headline", "")).strip()[:300] or details.split("\n", 1)[0][:200],
         counts={} if counts_raw.lower() in _NONE else _counts(counts_raw),
         actions=list(f.get("actions", []))[:30],  # type: ignore[arg-type]

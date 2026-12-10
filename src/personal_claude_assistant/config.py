@@ -484,6 +484,8 @@ class LearningImmersionConfig(BaseModel):
     """Surfaces that may switch to French: chat, briefing, notifications, widgets, voice."""
     french_days: list[str | int] = []
     """Planned French days: weekday names (mon..sun, mo..so) or numbers 0 (Monday) to 6."""
+    french_days_random_per_week: int = Field(default=0, ge=0, le=7)
+    """Random French days per week (0 = off), picked deterministically per day; adds to `french_days`."""
     full_switch: bool = False
     rescue: bool = True
     """Streak rescue: no session by `rescue_hour` -> French replies until a 5-minute session."""

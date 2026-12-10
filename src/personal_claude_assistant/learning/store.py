@@ -69,14 +69,22 @@ class Settings:
     full_switch: bool = False
     rescue_switch: bool = False
     rescue_active_until: datetime | None = None
+    french_days_random_per_week: int = 0
+    paused_until: datetime | None = None
+    enabled_on: str | None = None  # ISO date learning was first enabled
 
-    def immersion(self) -> ImmersionState:
+    def immersion(self, recent_session: bool = True) -> ImmersionState:
         return ImmersionState(
             frozenset(self.surfaces),
             frozenset(self.french_days),
             self.full_switch,
             self.rescue_switch,
             self.rescue_active_until,
+            self.french_days_random_per_week,
+            self.paused_until,
+            date.fromisoformat(self.enabled_on) if self.enabled_on else None,
+            recent_session,
+            self.language,
         )
 
 
@@ -93,8 +101,8 @@ class LearningStore:
         raw = {k: json.loads(v) for k, v in self.db.execute("SELECT key, value FROM settings")}
         s = Settings()
         for key, val in raw.items():
-            if key == "rescue_active_until":
-                s.rescue_active_until = datetime.fromisoformat(val) if val else None
+            if key in ("rescue_active_until", "paused_until"):
+                setattr(s, key, datetime.fromisoformat(val) if val else None)
             elif hasattr(s, key):
                 setattr(s, key, val)
         return s
@@ -110,6 +118,8 @@ class LearningStore:
                     raise ValueError(f"unknown surfaces: {sorted(bad)}")
             if key == "french_days" and any(not 0 <= d <= 6 for d in val):  # type: ignore[attr-defined]
                 raise ValueError("french_days must be 0-6")
+            if key == "french_days_random_per_week" and not 0 <= int(val) <= 7:  # type: ignore[call-overload]
+                raise ValueError("french_days_random_per_week must be 0-7")
             store_val = val.isoformat() if isinstance(val, datetime) else val
             with self.db:
                 self.db.execute(
@@ -249,6 +259,10 @@ class LearningStore:
                 " freezes=excluded.freezes, last_day=excluded.last_day",
                 (st.current, st.best, st.freezes, st.last_day.isoformat() if st.last_day else None),
             )
+
+    def has_levels(self) -> bool:
+        """True once a placement (or any level) has been saved."""
+        return self.db.execute("SELECT 1 FROM levels LIMIT 1").fetchone() is not None
 
     def get_levels(self) -> dict[str, str]:
         out = dict.fromkeys(SKILLS, "A1")

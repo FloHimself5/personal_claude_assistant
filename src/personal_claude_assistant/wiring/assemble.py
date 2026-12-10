@@ -6,7 +6,7 @@ import logging
 
 from ..core.agent import MasterAgent
 from ..core.router import Router
-from .features import _location_servers, _make_context, _make_media, _make_tts
+from .features import _location_servers, _make_context, _make_media
 from .features_loop import (
     build_features,
     chain_context,
@@ -60,7 +60,6 @@ def _features(app: App) -> None:
 
         fragments.append(GLANCE_PROMPT)
     app.media = _make_media(settings)
-    app.speaker = _make_tts(settings)
     if app.media is not None:
         from ..core.prompt import MEDIA_PROMPT
 
@@ -203,7 +202,6 @@ def _router(app: App) -> None:
         app.context,
         app.media,
         app.football,
-        speaker=app.speaker,
         stream_replies=settings.agent.stream_replies,
     )
     if app.library is not None and app.file_roots is not None:

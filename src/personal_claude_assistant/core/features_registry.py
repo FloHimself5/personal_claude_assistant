@@ -21,6 +21,7 @@ ENTRY_POINT_GROUP = "personal_claude_assistant.features"
 BUILTIN: list[str] = [
     "parking.feature:ParkingFeature",
     "learning.feature:LearningFeature",
+    "tts.feature:TtsFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

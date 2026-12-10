@@ -31,6 +31,8 @@ class ReviewBody(BaseModel):
 class SettingsBody(BaseModel):
     surfaces: list[str] | None = None
     french_days: list[str] | None = None
+    french_days_random_per_week: int | None = Field(default=None, ge=0, le=7)
+    pause_today: bool | None = None
     full_switch: bool | None = None
     rescue_switch: bool | None = None
     daily_goal_min: int | None = Field(default=None, ge=1, le=240)
@@ -88,13 +90,18 @@ class LearningFeature(Feature):
                     return "Sag „Französisch üben“, dann führe ich dich durch die Session." + hint
                 if sub == "fr" and len(parts) > 1 and parts[1].lower() in ("on", "off"):
                     return svc.update_settings(full_switch=parts[1].lower() == "on")
+                if sub in ("on", "off"):
+                    return svc.pause_today(sub == "off")
                 if sub == "days":
                     return svc.update_settings(french_days=parts[1] if len(parts) > 1 else [])
                 if sub == "week":
                     return svc.week_text()
             except ValueError as e:
                 return f"Error: {e}"
-            return svc.status_text() + "\n/learn start · /learn fr on|off · /learn days sat,sun · /learn week"
+            return (
+                svc.status_text() + "\n/learn start · /learn fr on|off · /learn off today · /learn on · "
+                "/learn days sat,sun · /learn week"
+            )
 
         return {"learn": learn}
 

@@ -13,6 +13,7 @@ from personal_claude_assistant.core.interfaces import Attachment, IncomingMessag
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.media.processor import MediaProcessor
 from personal_claude_assistant.tts import service as svc
+from personal_claude_assistant.tts.feature import TtsFeature
 from personal_claude_assistant.tts.service import TtsError, TtsService, voice_urls
 from personal_claude_assistant.tts.text import clean_for_speech, pick_language
 
@@ -153,7 +154,14 @@ def rig(tmp_path, monkeypatch):
     media = MediaProcessor(tmp_path / "inbox", Transcriber(), 1)
     agent = FakeAgent()
     agent.reply = "Das ist nicht gut, aber ich habe es gesehen."
-    router = Router(agent, {"fake": ch}, {"fake": {"1"}}, media=media, speaker=s)
+    router = Router(agent, {"fake": ch}, {"fake": {"1"}}, media=media)
+    feat = TtsFeature()
+    feat.svc, feat.channels = s, {"fake": ch}
+    router.commands.update(feat.commands())
+    router.incoming_hooks.extend(feat.incoming_hooks())
+    router.reply_hooks.extend(feat.reply_hooks())
+    router.drain_speech = feat.drain  # type: ignore[attr-defined]
+    router.speaker = s  # type: ignore[attr-defined]
     return router, ch, synth
 
 

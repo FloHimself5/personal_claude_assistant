@@ -158,14 +158,84 @@ async def test_turn_context_uses_voice_surface():
 
 async def test_rescue_sets_french_once_and_session_clears_it():
     svc, clock, sent = make({"immersion": {"surfaces": ["chat"], "rescue": True, "rescue_hour": 19}})
-    clock.now = MON.replace(hour=15)
+    svc.store.add_session(MON.date(), 10)  # practised on the first day
+    clock.now = MON.replace(hour=15) + timedelta(days=1)
     assert not await rescue_check(svc) and not sent
-    clock.now = MON.replace(hour=19, minute=30)
+    clock.now = MON.replace(hour=19, minute=30) + timedelta(days=1)
     assert await rescue_check(svc) and len(sent) == 1
     assert svc.immersion_line("chat", clock.now)  # French now
     assert not await rescue_check(svc) and len(sent) == 1  # one notice only
     summary = svc.finish(6)
     assert "rescue ended" in summary and svc.immersion_line("chat", clock.now) is None
+
+
+async def test_rescue_never_on_first_day_or_without_recent_session():
+    svc, clock, sent = make({"immersion": {"surfaces": ["chat"], "rescue": True, "rescue_hour": 19}})
+    clock.now = MON.replace(hour=20)  # enabled today, no session: no rescue
+    assert not await rescue_check(svc) and not sent
+    clock.now = MON.replace(hour=20) + timedelta(days=1)  # next evening but never practised: nagging
+    assert not await rescue_check(svc) and not sent
+    svc.store.add_session(MON.date(), 10)
+    assert await rescue_check(svc)
+    svc.store.update_settings(rescue_active_until=None)
+    clock.now = MON.replace(hour=20) + timedelta(days=5)  # last session older than 3 days
+    assert not await rescue_check(svc)
+
+
+def test_random_french_days_deterministic_spaced_and_counted():
+    from personal_claude_assistant.learning.immersion import random_french_days
+
+    for week in range(1, 53):
+        d = random_french_days(2026, week, 2)
+        assert d == random_french_days(2026, week, 2) and len(d) == 2
+        assert all(abs(a - b) != 1 for a in d for b in d) and 6 not in d
+        assert len(random_french_days(2026, week, 5)) == 5
+    assert random_french_days(2026, 3, 0) == frozenset()
+    assert len({random_french_days(2026, w, 2) for w in range(1, 53)}) > 3
+    svc, clock, _ = make({"immersion": {"surfaces": ["chat"], "french_days_random_per_week": 2}})
+    n = 0
+    for i in range(14):
+        clock.now = MON + timedelta(days=i)
+        fr = svc.immersion_line("chat") is not None
+        assert fr == svc.french_day() == svc.today_dict()["french_day"]
+        n += fr
+    assert n == 4  # two weeks, two each
+
+
+async def test_random_day_announced_in_briefing_and_fixed_days_still_work():
+    svc, clock, _ = make({"immersion": {"surfaces": ["chat"], "french_days": ["mon"]}})
+    assert any("jour français" in ln for ln in await briefing_lines(svc, MON))
+    clock.now = MON + timedelta(days=1)
+    assert not any("jour français" in ln for ln in await briefing_lines(svc, clock.now))
+
+
+async def test_pause_today_skips_french_until_midnight_and_blocks_rescue():
+    svc, clock, sent = make({"immersion": {"surfaces": ["chat"], "french_days": ["mon"], "rescue_hour": 19}})
+    svc.store.add_session(MON.date() - timedelta(days=1), 10)
+    assert svc.immersion_line("chat") is not None
+    out = await tools_of(svc)["learn_pause_today"]({})
+    assert "kein Französisch" in out["content"][0]["text"]
+    assert svc.immersion_line("chat") is None and svc.paused() and not svc.french_day()
+    today = svc.today_dict()
+    assert today["paused"] and not today["french_day"] and svc.settings_dict()["paused_until"]
+    clock.now = MON.replace(hour=20)  # evening: rescue must stay quiet
+    svc.store.update_settings(french_days=[])
+    assert not await rescue_check(svc) and not sent
+    clock.now = MON + timedelta(days=1)  # next day: pause over
+    assert not svc.paused() and svc.settings_dict()["paused_until"] is None
+    svc.pause_today(True)
+    svc.pause_today(False)  # /learn on
+    assert not svc.paused()
+
+
+async def test_learn_command_off_today_and_on():
+    f = LearningFeature()
+    f.svc, _, _ = make({"immersion": {"surfaces": ["chat"], "french_days": ["mon"]}})
+    learn = f.commands()["learn"]
+    assert "kein Französisch" in await learn(None, "off today")
+    assert f.svc.paused()
+    assert "wieder an" in await learn(None, "on")
+    assert not f.svc.paused()
 
 
 async def test_briefing_collector_phrase_cards_streak():
@@ -313,18 +383,30 @@ async def test_api_today_review_progress_settings(client):
     svc.store.add_card("a", "b", now=MON - timedelta(days=3))
     today = (await c.get("/api/v1/learn/today")).json()
     assert today["level"] == "A1" and today["goal_min"] == 10 and "streak" in today
+    assert today["placed"] is False
     card = svc.store.all_cards()[0]
     r = (await c.post("/api/v1/learn/review", json={"card_id": card.id, "rating": 3, "seconds": 300})).json()
     assert r["xp"] >= 2 and r["streak"] == 0 and 0 < r["goal_progress"] < 1  # 2 min of 5 so far
     assert (await c.post("/api/v1/learn/review", json={"card_id": 999, "rating": 3})).status_code == 404
     assert (await c.post("/api/v1/learn/review", json={"card_id": card.id, "rating": 7})).status_code == 422
     p = (await c.get("/api/v1/learn/progress")).json()
+    svc.store.set_level("read", "B1")
+    assert (await c.get("/api/v1/learn/today")).json()["placed"] is True
     assert len(p["activity"]) == 84 and len(p["due_forecast"]) == 7 and p["levels"]["read"] == "A1"
     assert p["streak"]["current"] == 0 and "minutes" in p["week"]
     s = (await c.post("/api/v1/learn/settings", json={"french_days": ["sat"], "full_switch": True})).json()
     assert s["french_days"] == ["sat"] and s["full_switch"] is True
     assert (await c.post("/api/v1/learn/settings", json={"french_days": ["nope"]})).status_code == 400
     assert (await c.get("/api/v1/learn/settings")).json()["surfaces"] == ["chat"]
+    s = (
+        await c.post("/api/v1/learn/settings", json={"french_days_random_per_week": 2, "pause_today": True})
+    ).json()
+    assert s["french_days_random_per_week"] == 2 and s["paused_until"]
+    t = (await c.get("/api/v1/learn/today")).json()
+    assert t["paused"] is True and t["french_day"] is False
+    assert (await c.post("/api/v1/learn/settings", json={"pause_today": False})).json()[
+        "paused_until"
+    ] is None
 
 
 def test_feature_contract(tmp_path):

@@ -232,7 +232,6 @@ def _mount_app_api(
             rate_per_minute=settings.app.rate_per_minute,
             features={
                 "streaming": settings.agent.stream_replies,
-                "tts": settings.tts.enabled,
                 **{a.feature.app_capability: True for a in features if a.feature.app_capability},
             },
             dashboard=dctx.web_sessions,

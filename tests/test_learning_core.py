@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -186,8 +187,11 @@ def test_immersion_safety_always_german_bilingual(surface, full):
 
 def test_rescue_due():
     evening = datetime(2026, 12, 9, 19, 30, tzinfo=UTC)
-    st = ImmersionState(rescue_switch=True)
+    st = ImmersionState(rescue_switch=True, enabled_on=date(2026, 12, 1))
     assert rescue_due(evening, st, 0)
+    assert not rescue_due(evening, replace(st, enabled_on=evening.date()), 0)  # first day
+    assert not rescue_due(evening, replace(st, recent_session=False), 0)
+    assert not rescue_due(evening, replace(st, paused_until=evening + timedelta(hours=4)), 0)
     assert not rescue_due(evening, st, 5)
     assert not rescue_due(evening.replace(hour=15), st, 0)
     assert not rescue_due(evening, ImmersionState(), 0)

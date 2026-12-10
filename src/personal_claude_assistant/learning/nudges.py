@@ -29,9 +29,8 @@ TICK_SECONDS = 300
 async def rescue_check(svc: LearningService, now: datetime | None = None) -> bool:
     """In the evening without a real session: switch to French until one happens, tell the user once."""
     now = now or svc.now()
-    s = svc.store.get_settings()
     hour = svc.rescue_hour
-    if not rescue_due(now, s.immersion(), svc.store.minutes_on(svc.today(now)), hour):
+    if not rescue_due(now, svc.immersion_state(now), svc.store.minutes_on(svc.today(now)), hour):
         return False
     svc.store.update_settings(rescue_active_until=now + timedelta(hours=24))
     if svc.alert is not None:
@@ -188,6 +187,8 @@ async def briefing_lines(svc: LearningService, now: datetime, calendar: Any = No
     due = svc.store.count_due(now)
     st = svc.streak_dict()
     lines = []
+    if svc.french_day(now):
+        lines.append("🇫🇷 Aujourd'hui, c'est un jour français ! (Heute ist Französisch-Tag.)")
     if hint := svc.immersion_line("briefing", now):
         lines.append(hint.replace("answer in", "write this briefing in", 1))
     lines.append(f"Französisch: {fr} ({de})")

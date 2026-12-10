@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from ..portfolio.service import PortfolioService
     from ..routines.service import RoutineService
     from ..todos.store import TodoStore
-    from ..tts.service import TtsService
     from ..usage.credits import CreditService
 
 log = logging.getLogger(__name__)
@@ -46,7 +45,6 @@ HELP = (
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
     "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
     "`/context on|off|status` day-context remarks\n"
-    "`/speak on|off|voice` spoken replies: always, never, or only after voice messages (if TTS is on)\n"
     "`/files [query] [category:<name>]` library files (send / open)\n"
     "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
     "`/location [status|pause [hours]|resume|where]` phone location\n"
@@ -84,13 +82,8 @@ class Router:
         media: MediaProcessor | None = None,
         football: FootballService | None = None,
         *,
-        speaker: TtsService | None = None,
         stream_replies: bool = False,
     ) -> None:
-        self.speaker = speaker
-        self._voiced: set[str] = set()
-        """Conversations with a voice message waiting for its reply."""
-        self._speech: set[asyncio.Task] = set()
         self.stream_replies = stream_replies
         self.football = football
         self.media = media
@@ -136,8 +129,6 @@ class Router:
             self.commands["calendar"] = self._cmd_calendar
         if context is not None:
             self.commands["context"] = self._cmd_context
-        if speaker is not None:
-            self.commands["speak"] = self._cmd_speak
         if bridge is not None:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
@@ -150,17 +141,17 @@ class Router:
         if not self.is_allowed(msg):
             log.info("ignored message from non-allowed user %s on %s", msg.user_id, msg.channel)
             return
+        routed: IncomingMessage | None = msg
+        if self.media and msg.attachments:
+            routed = await self._transcribe_voice(msg)  # hooks see the transcript (`voice` flag set)
         for hook in self.incoming_hooks:
             try:
-                await hook(msg)
+                await hook(routed or msg)
             except Exception:
                 log.exception("incoming hook failed")
-        if self.media and msg.attachments:
-            msg = await self._transcribe_voice(msg)
-            if msg is None:
-                return
-            if msg.voice:
-                self._voiced.add(msg.session_key)
+        if routed is None:
+            return
+        msg = routed
 
         text = msg.text.strip()
         name, _, arg = text[1:].partition(" ") if text.startswith("/") else ("", "", "")
@@ -274,8 +265,6 @@ class Router:
                     imgs = [b for _, _, _, i, *_ in batch for b in i]
                     one_card = batch[0][4] if len(batch) == 1 else None
                     extra: dict = {"images": imgs} if imgs else {}
-                    speak = user_turn and self.speaker is not None and key in self._voiced
-                    self._voiced.discard(key)
                     writer = None
                     plain = not acts and not one_card
                     if self.stream_replies and user_turn and plain and can_stream(channel):
@@ -292,10 +281,6 @@ class Router:
                         )
                     else:
                         ids, out_card = writer.message_ids, None
-                    if user_turn and self.speaker is not None:
-                        self._speak_later(
-                            channel, chat_id, f"{channel_name}:{chat_id}", reply.text, ids, speak
-                        )
                     for hook in self.reply_hooks:
                         try:
                             await hook(channel_name, chat_id, reply.text, ids, user_turn)
@@ -308,46 +293,6 @@ class Router:
         finally:
             self._busy.discard(key)
             self._pending.pop(key, None)
-
-    def _speak_later(
-        self, channel: Channel, chat_id: str, chat: str, text: str, ids: list[str], voiced: bool
-    ) -> None:
-        """Synthesize the reply in the background and attach it to the posted message (app channel)."""
-        attach = getattr(channel, "attach_audio", None)
-        if attach is None or not ids or not text.strip() or not self.speaker.should_speak(chat, voiced):
-            return
-
-        async def run() -> None:
-            try:
-                path = await self.speaker.speak(text)
-                if path is not None:
-                    await attach(chat_id, ids[0], path)
-            except Exception as e:
-                log.warning("spoken reply failed: %s", e)
-
-        task = asyncio.create_task(run())
-        self._speech.add(task)
-        task.add_done_callback(self._speech.discard)
-
-    async def drain_speech(self) -> None:
-        """Wait for pending spoken replies (tests, shutdown)."""
-        if self._speech:
-            await asyncio.gather(*list(self._speech), return_exceptions=True)
-
-    async def _cmd_speak(self, msg: IncomingMessage, arg: str) -> str:
-        assert self.speaker
-        chat = f"{msg.channel}:{msg.chat_id}"
-        mode = arg.strip().lower()
-        if mode in ("on", "off", "voice"):
-            self.speaker.set_mode(chat, mode)
-            return {
-                "on": "I'll read every reply aloud (in the app).",
-                "off": "Spoken replies are off.",
-                "voice": "I'll speak my reply when you talk to me by voice.",
-            }[mode]
-        if mode in ("", "status"):
-            return f"Spoken replies: {self.speaker.mode(chat)}. Usage: /speak on|off|voice"
-        return "Usage: /speak on|off|voice"
 
     async def _reply(self, msg: IncomingMessage, text: str) -> None:
         await self.channels[msg.channel].send(

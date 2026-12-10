@@ -147,6 +147,8 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert "mcp__parking__where_did_i_park" in turn_tools
     assert "parking" in [a.feature.name for a in app.features]  # parking is wired as a Feature
     assert "learning" in [a.feature.name for a in app.features]
+    assert "tts" in [a.feature.name for a in app.features]  # spoken replies are wired as a Feature
+    assert "speak" in app.router.commands and "learn" in app.router.commands
     assert "mcp__learning__learn_start" in tools and "learn" in app.router.commands
 
     # routines

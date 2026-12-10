@@ -397,7 +397,8 @@ learning:
   daily_goal_min: 10
   immersion:               # seeds the stored settings once; change later with /learn or the app
     surfaces: []           # chat, briefing, notifications, widgets, voice
-    french_days: []        # e.g. [sat, sun]
+    french_days: []        # fixed weekdays, e.g. [sat, sun]
+    french_days_random_per_week: 0   # random French days per week (e.g. 2; 0 = off); "/learn off today" skips one
     full_switch: false
     rescue: true           # no session by rescue_hour -> French replies until a 5-minute session
     rescue_hour: 19

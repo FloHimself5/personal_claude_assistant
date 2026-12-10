@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from . import fsrs
-from .immersion import SURFACES, Decision, language_for
+from .immersion import SURFACES, Decision, is_french_day, language_for
 from .session import (
     STREAK_MIN_MINUTES,
     SessionResult,
@@ -119,6 +119,8 @@ class LearningService:
         self.live: Live | None = None
         self.voice_sessions: set[str] = set()
         self._seed()
+        if not self.store.get_settings().enabled_on:  # first start (or a database from before this setting)
+            self.store.update_settings(enabled_on=self.today().isoformat())
 
     # -- small helpers -------------------------------------------------------------------
     def now(self) -> datetime:
@@ -150,6 +152,7 @@ class LearningService:
             french_days=parse_days(imm.french_days),
             full_switch=imm.full_switch,
             rescue_switch=imm.rescue,
+            french_days_random_per_week=getattr(imm, "french_days_random_per_week", 0),
         )
         self.set_kv("seeded", True)
 
@@ -157,8 +160,34 @@ class LearningService:
         return self.store.get_levels()["read"]
 
     # -- immersion -----------------------------------------------------------------------
+    def immersion_state(self, now: datetime | None = None):  # noqa: ANN201
+        now = now or self.now()
+        day = self.today(now)
+        recent = bool(self.store.sessions_between(day - timedelta(days=3), day))
+        return self.store.get_settings().immersion(recent)
+
     def decision(self, surface: str, now: datetime | None = None) -> Decision:
-        return language_for(surface, now or self.now(), self.store.get_settings().immersion())
+        now = now or self.now()
+        return language_for(surface, now, self.immersion_state(now))
+
+    def paused(self, now: datetime | None = None) -> bool:
+        p = self.store.get_settings().paused_until
+        return bool(p and p > (now or self.now()))
+
+    def french_day(self, now: datetime | None = None) -> bool:
+        """Today is a scheduled French day and not skipped."""
+        now = now or self.now()
+        return not self.paused(now) and is_french_day(self.today(now), self.immersion_state(now))
+
+    def pause_today(self, on: bool = True) -> str:
+        """Skip French for the rest of the local day (on) or end the pause (off)."""
+        now = self.now()
+        if on:
+            midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            self.store.update_settings(paused_until=midnight, rescue_active_until=None)
+            return "Okay, heute kein Französisch mehr. Morgen geht es weiter."
+        self.store.update_settings(paused_until=None)
+        return "Französisch ist wieder an."
 
     def immersion_line(self, surface: str, now: datetime | None = None) -> str | None:
         """The instruction to answer in French on `surface` right now, None when German applies."""
@@ -410,11 +439,15 @@ class LearningService:
             changes["surfaces"] = list(ch["surfaces"])
         if ch.get("french_days") is not None:
             changes["french_days"] = parse_days(ch["french_days"])
+        if ch.get("french_days_random_per_week") is not None:
+            changes["french_days_random_per_week"] = int(ch["french_days_random_per_week"])
         for k in ("full_switch", "rescue_switch", "daily_goal_min", "language"):
             if ch.get(k) is not None:
                 changes[k] = ch[k]
         if changes:
             self.store.update_settings(**changes)
+        if ch.get("pause_today") is not None:
+            return self.pause_today(bool(ch["pause_today"]))
         return self.settings_text()
 
     def settings_dict(self) -> dict[str, Any]:
@@ -424,6 +457,8 @@ class LearningService:
             "daily_goal_min": s.daily_goal_min,
             "surfaces": s.surfaces,
             "french_days": [DAY_NAMES[d] for d in s.french_days],
+            "french_days_random_per_week": s.french_days_random_per_week,
+            "paused_until": s.paused_until.isoformat() if self.paused() else None,
             "full_switch": s.full_switch,
             "rescue_switch": s.rescue_switch,
             "rescue_active": bool(s.rescue_active_until and s.rescue_active_until > self.now()),
@@ -431,9 +466,12 @@ class LearningService:
 
     def settings_text(self) -> str:
         d = self.settings_dict()
+        rnd = d["french_days_random_per_week"]
+        extra = f" + {rnd} random/week" if rnd else ""
         return (
             f"Immersion: surfaces {', '.join(d['surfaces']) or 'none'}; French days "
-            f"{', '.join(d['french_days']) or 'none'}; full switch {'on' if d['full_switch'] else 'off'}; "
+            f"{', '.join(d['french_days']) or 'none'}{extra}; "
+            f"full switch {'on' if d['full_switch'] else 'off'}; "
             f"streak rescue {'on' if d['rescue_switch'] else 'off'}; goal {d['daily_goal_min']} min."
         )
 
@@ -521,12 +559,15 @@ class LearningService:
             "minutes_today": self.store.minutes_on(self.today(now)),
             "goal_progress": goal_progress(self.store, self.today(now)),
             "level": self.level(),
+            "placed": self.store.has_levels(),
             "cards": [
                 {"id": c.id, "front": c.front, "back": c.back, "example": c.example, "tags": c.tags}
                 for c in plan.due
             ],
             "new_item": item,
             "immersion": self.settings_dict(),
+            "french_day": self.french_day(now),
+            "paused": self.paused(now),
         }
 
     def review(self, card_id: int, rating: int, seconds: float = 20.0) -> dict[str, Any]:

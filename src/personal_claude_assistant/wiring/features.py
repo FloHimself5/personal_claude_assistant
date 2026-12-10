@@ -88,15 +88,6 @@ def _make_media(settings):
     return MediaProcessor(inbox, WhisperTranscriber(m.whisper_model, m.max_audio_min), m.max_mb)
 
 
-def _make_tts(settings):
-    """Spoken replies (Piper) when tts.enabled, else None."""
-    if not settings.tts.enabled:
-        return None
-    from ..tts.service import TtsService
-
-    return TtsService(settings.tts, settings.data_dir / "tts")
-
-
 def _make_location(settings, alert):
     """LocationService (OwnTracks) when location.enabled, else None; zone notes are alerts (`alert`)."""
     lc = settings.location

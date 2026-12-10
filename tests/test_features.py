@@ -328,3 +328,16 @@ async def test_api_routes_mount_with_auth(tmp_path):
 
 def test_feature_context_get():
     assert FeatureContext(None, {}, None, services={"a": 1}).get("a") == 1
+
+
+def test_core_does_not_import_tts_package():
+    """Core is feature-agnostic: no module under core/ may import a feature package such as tts."""
+    import pathlib
+    import re
+
+    core = pathlib.Path(__file__).parents[1] / "src" / "personal_claude_assistant" / "core"
+    pat = re.compile(
+        r"^\s*(from\s+(\.\.|personal_claude_assistant\.)tts\b|import\s+personal_claude_assistant\.tts)", re.M
+    )
+    bad = [p.name for p in core.glob("*.py") if pat.search(p.read_text())]
+    assert not bad, bad

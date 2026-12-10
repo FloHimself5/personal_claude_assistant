@@ -117,7 +117,7 @@ def test_parse_report_tolerant():
     r = parse_report("All done.\nNothing else.")
     assert not r.structured and r.headline == "All done." and summary_text(r) == "All done.\nNothing else."
     r = parse_report("text\nREPORT\nstatus: weird\nheadline: h\ncounts: none\nactions: one thing")
-    assert r.structured and r.status == "done" and r.counts == {} and r.actions == ["one thing"]
+    assert r.structured and r.status == "partial" and r.counts == {} and r.actions == ["one thing"]
     assert parse_report("").headline == ""
 
 

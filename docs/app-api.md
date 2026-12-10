@@ -309,8 +309,8 @@ with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|lef
 `<data_dir>/learning.db`; only bare words and the level ever go to the model.
 
 - `GET /learn/today`: `{"streak": {"current", "best", "freezes"}, "due": n, "goal_min", "minutes_today",
-  "goal_progress": 0..1, "level": "A2", "cards": [{"id", "front", "back", "example", "tags"}] (due, max 20),
-  "new_item": {"kind": "lesson"|"card", "front", "back", "example", ["id"]} | null, "immersion": <settings>}`.
+  "goal_progress": 0..1, "level": "A2", "placed": bool (false until a placement saved levels), "cards": [{"id", "front", "back", "example", "tags"}] (due, max 20; no audio URLs, the app speaks `front` with Android TTS fr-FR),
+  "new_item": {"kind": "lesson"|"card", "front", "back", "example", ["id"]} | null, "immersion": <settings>, "french_day": bool (scheduled French day, not skipped), "paused": bool (French switched off until midnight)}`.
 - `POST /learn/review` `{"card_id", "rating": 1-4, "seconds": 20}`: schedules the card (FSRS) and counts the time
   (capped at 120 s) toward goal, XP and streak (a day counts from 5 minutes). Answer: `{"card_id", "due", "xp",
   "streak", "goal_progress", "due_left"}`; `404` unknown card, `422` bad rating.
@@ -318,8 +318,10 @@ with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|lef
   "levels": {"read", "listen", "speak", "write"} (CEFR), "due_forecast": [{"day", "due"}] (7 days, today = overdue
   included), "week": {"minutes", "sessions", "xp", "new_words", "reviews", "recall_pct", "weak_tags", "levels"}}`.
 - `GET /learn/settings` / `POST /learn/settings`: `{"language", "daily_goal_min", "surfaces": [chat, briefing,
-  notifications, widgets, voice], "french_days": ["sat", ...], "full_switch", "rescue_switch", "rescue_active"}`;
-  POST takes any subset of `surfaces`, `french_days`, `full_switch`, `rescue_switch`, `daily_goal_min` and returns the
+  notifications, widgets, voice], "french_days": ["sat", ...], "french_days_random_per_week": 0-7, "paused_until": ISO | null, "full_switch",
+  "rescue_switch", "rescue_active"}`; POST takes any subset of `surfaces`, `french_days`,
+  `french_days_random_per_week`, `pause_today` (bool: true = German until local midnight, false = resume),
+  `full_switch`, `rescue_switch`, `daily_goal_min` and returns the
   new settings (`400` for an unknown surface or weekday).
 
 ### Widget feeds: `GET /commute`, `GET /messages/latest`, `GET /briefing/today`, `GET /car/parking`

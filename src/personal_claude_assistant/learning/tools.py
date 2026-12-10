@@ -12,7 +12,7 @@ NAMES = [
     f"mcp__learning__{n}"
     for n in (
         "learn_start", "learn_answer", "learn_finish", "learn_placement",
-        "learn_story", "learn_settings", "learn_add", "learn_progress",
+        "learn_story", "learn_settings", "learn_pause_today", "learn_add", "learn_progress",
     )
 ]  # fmt: skip
 
@@ -26,7 +26,8 @@ one short reason), never a lecture. End with learn_finish and show its summary (
 cards). learn_placement: a short placement chat once, then store the levels. learn_story writes a
 story at the user's level (you write it, the tool sets the rules and saves it). learn_add saves a
 word or phrase the user wants to keep. learn_settings changes immersion (which surfaces, French
-days, full switch). learn_progress: streak and week. Only bare words and the level leave the
+days, random French days per week, full switch). learn_pause_today: "heute kein Französisch" / "not today" 
+turns French off until midnight. learn_progress: streak and week. Only bare words and the level leave the
 machine; never put names, addresses or mail text into lessons. When an [immersion: ...] line is
 present, answer in French as it says (warnings, approvals, money, health stay German)."""
 
@@ -125,12 +126,14 @@ def build_tools(svc: LearningService) -> list[Any]:
     @tool(
         "learn_settings",
         "Show or change immersion: surfaces (chat, briefing, notifications, widgets, voice), french_days "
-        "(mon..sun), full_switch, rescue_switch (streak rescue), daily_goal_min. No arguments = show.",
+        "(mon..sun), french_days_random_per_week (0 = off), full_switch, rescue_switch (streak rescue), "
+        "daily_goal_min. No arguments = show.",
         {
             "type": "object",
             "properties": {
                 "surfaces": {"type": "array", "items": {"type": "string"}},
                 "french_days": {"type": "array", "items": {"type": "string"}},
+                "french_days_random_per_week": {"type": "integer"},
                 "full_switch": {"type": "boolean"},
                 "rescue_switch": {"type": "boolean"},
                 "daily_goal_min": {"type": "integer"},
@@ -142,6 +145,15 @@ def build_tools(svc: LearningService) -> list[Any]:
             return _text(svc.update_settings(**args))
         except (ValueError, KeyError) as e:
             return _err(e)
+
+    @tool(
+        "learn_pause_today",
+        'Switch French off for the rest of today ("heute kein Französisch", "not today"); '
+        "resume=true ends the pause. Confirm in one short German sentence.",
+        {"type": "object", "properties": {"resume": {"type": "boolean"}}},
+    )
+    async def learn_pause_today(args: dict[str, Any]) -> dict[str, Any]:
+        return _text(svc.pause_today(not args.get("resume")))
 
     @tool(
         "learn_add",
@@ -171,6 +183,7 @@ def build_tools(svc: LearningService) -> list[Any]:
         learn_placement,
         learn_story,
         learn_settings,
+        learn_pause_today,
         learn_add,
         learn_progress,
     ]
