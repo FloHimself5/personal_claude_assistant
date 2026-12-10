@@ -35,6 +35,8 @@ data class KitchenUi(
     val candidate: ScanCandidate? = null,
     val purchases: List<PurchaseItem> = emptyList(),
     val sending: Boolean = false,
+    /** This instance's name (`/status`), to mark rows another instance added. */
+    val me: String = "",
 )
 
 /** Kitchen page state: loads `/kitchen/...` and runs the scan-purchases session. */
@@ -42,6 +44,7 @@ class KitchenController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
     private val onError: (Exception) -> Unit,
+    private val me: () -> String = { "" },
 ) {
     private val _state = MutableStateFlow(KitchenUi())
     val state: StateFlow<KitchenUi> = _state
@@ -68,6 +71,7 @@ class KitchenController(
                         loaded = true,
                         loading = false,
                         error = null,
+                        me = me(),
                     )
                 }
             } catch (e: Exception) {

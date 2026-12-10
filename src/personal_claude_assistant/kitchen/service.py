@@ -25,15 +25,21 @@ def when(bb: str, today: date) -> str:
     return {0: "today", 1: "tomorrow"}.get(days, f"in {days} days")
 
 
-def shop_line(i: ShopItem) -> str:
+def by_tag(added_by_instance: str | None, me: str | None) -> str:
+    """ " (added by bob)" for a row another instance created (shared kitchen), else ""."""
+    return f" (added by {added_by_instance})" if added_by_instance and added_by_instance != me else ""
+
+
+def shop_line(i: ShopItem, me: str | None = None) -> str:
+    """``me``: this instance's name (rows by another instance get "added by <name>")."""
     qty = fmt_qty(i.qty, i.unit or "pcs") if i.qty is not None else ""
     tag = " (auto)" if i.added_by == "auto" else ""
-    return f"#{i.id} {i.text}" + (f" — {qty}" if qty else "") + tag
+    return f"#{i.id} {i.text}" + (f" — {qty}" if qty else "") + tag + by_tag(i.added_by_instance, me)
 
 
-def stock_line(s: StockItem, today: date) -> str:
+def stock_line(s: StockItem, today: date, me: str | None = None) -> str:
     bb = f" · bb {s.best_before} ({when(s.best_before, today)})" if s.best_before else ""
-    return f"{s.name} {fmt_qty(s.qty, s.unit)}{bb}"
+    return f"{s.name} {fmt_qty(s.qty, s.unit)}{bb}" + by_tag(s.added_by_instance, me)
 
 
 def missing_text(c: Cookable) -> str:
@@ -50,7 +56,7 @@ class KitchenService:
         items = self.store.shopping()
         if not items:
             return "Shopping list is empty."
-        return "Shopping list:\n" + "\n".join(f"• {shop_line(i)}" for i in items)
+        return "Shopping list:\n" + "\n".join(f"• {shop_line(i, self.store.instance)}" for i in items)
 
     def stock_text(self, arg: str = "") -> str:
         """Stock grouped by location; `arg` is a location (storage/fridge/... or German) or a name query."""
@@ -68,7 +74,7 @@ class KitchenService:
         out: list[str] = []
         for location in dict.fromkeys(i.location for i in items):
             out.append(f"**{loc_label(location)}**")
-            out += [f"• {stock_line(i, today)}" for i in items if i.location == location]
+            out += [f"• {stock_line(i, today, self.store.instance)}" for i in items if i.location == location]
         return "\n".join(out)
 
     def cookable_text(self, items: Iterable[Cookable]) -> str:

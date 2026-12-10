@@ -51,6 +51,18 @@ class KitchenTest {
     }
 
     @Test
+    fun byOtherInstance() {
+        val shop = KitchenParse.shopping(JSONObject("""{"items":[{"id":1,"text":"Milch","added_by":"user","added_by_instance":"bob"},{"id":2,"text":"Eier","added_by":"user","added_by_instance":null}]}"""))
+        assertEquals("bob", shop[0].addedByInstance)
+        assertNull(shop[1].addedByInstance)
+        assertEquals("by bob", KitchenFormat.byOther(shop[0].addedByInstance, "alice"))
+        assertNull(KitchenFormat.byOther(shop[0].addedByInstance, "bob"))
+        assertNull(KitchenFormat.byOther(null, "alice"))
+        val stock = KitchenParse.stock(JSONObject("""{"items":[{"id":1,"name":"Reis","location":"storage","qty":1,"unit":"g","added_by_instance":"alice"}]}"""))
+        assertEquals("alice", stock[0].addedByInstance)
+    }
+
+    @Test
     fun parsesResponses() {
         val shop = KitchenParse.shopping(JSONObject("""{"items":[{"id":3,"product_id":null,"text":"Milch","qty":null,"unit":null,"added_by":"auto","checked":false,"created":"x"}]}"""))
         assertEquals(3, shop[0].id)

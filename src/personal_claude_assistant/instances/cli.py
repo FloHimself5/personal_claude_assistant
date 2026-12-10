@@ -198,6 +198,16 @@ def cmd_remove(args, root: Path) -> int:
     return 0
 
 
+def cmd_share(args, root: Path) -> int:
+    from .share import run as share_run
+
+    def svc(name: str) -> Service:
+        inst = find(name, root) or Instance(name=name, port=0)
+        return service(inst, root)
+
+    return share_run(args.feature, args.names, root, do_apply=args.apply, restart=args.restart, service=svc)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jarvis-instances", description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, help="default: $JARVIS_ROOT or ~/Jarvis")
@@ -216,13 +226,20 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--force", action="store_true", help="don't wait for running jobs")
     p = sub.add_parser("remove", help="stop, unload and archive an instance (never deletes)")
     p.add_argument("name")
+    p = sub.add_parser("share", help="share kitchen/home storage between instances (dry run by default)")
+    p.add_argument("feature", choices=("kitchen", "home"))
+    p.add_argument("names", nargs="+", help="member instances; the first one's data becomes the shared data")
+    p.add_argument("--apply", action="store_true", help="do it (default: show the plan)")
+    p.add_argument("--restart", action="store_true", help="stop running members, migrate, start them again")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = (args.root or jarvis_root()).expanduser().resolve()
-    handler = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove}.get(args.cmd, cmd_start_stop)
+    handler = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove, "share": cmd_share}.get(
+        args.cmd, cmd_start_stop
+    )
     return handler(args, root)
 
 

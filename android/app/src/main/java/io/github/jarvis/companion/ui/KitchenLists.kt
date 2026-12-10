@@ -1,8 +1,11 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -35,11 +38,11 @@ import io.github.jarvis.companion.data.StockRow
 fun LazyListScope.shoppingTab(ui: KitchenUi, kitchen: KitchenController) {
     item { AddItemRow("Add") { n, q, u -> kitchen.addShopping(n, q, u) } }
     if (ui.shopping.isEmpty()) emptyHint(if (ui.loaded) "The shopping list is empty." else "Pull down to load.")
-    items(ui.shopping, key = { "s${it.id}" }) { ShopRow(it, kitchen) }
+    items(ui.shopping, key = { "s${it.id}" }) { ShopRow(it, ui.me, kitchen) }
 }
 
 @Composable
-private fun ShopRow(e: ShopEntry, kitchen: KitchenController) {
+private fun ShopRow(e: ShopEntry, me: String, kitchen: KitchenController) {
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
@@ -48,7 +51,7 @@ private fun ShopRow(e: ShopEntry, kitchen: KitchenController) {
                 colors = CheckboxDefaults.colors(uncheckedColor = Jarvis.Accent),
             )
             Column(Modifier.weight(1f)) {
-                Text(e.text, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NameWithBy(e.text, KitchenFormat.byOther(e.addedByInstance, me))
                 val q = KitchenFormat.qty(e.qty, e.unit)
                 val by = if (e.addedBy == "user" || e.addedBy.isEmpty()) "" else e.addedBy
                 if (q.isNotEmpty() || by.isNotEmpty()) {
@@ -60,6 +63,22 @@ private fun ShopRow(e: ShopEntry, kitchen: KitchenController) {
     }
 }
 
+/** Item name plus a small "by <name>" chip when another Jarvis instance added it (shared kitchen). */
+@Composable
+private fun NameWithBy(name: String, by: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (by != null) {
+            Box(
+                Modifier
+                    .padding(start = 6.dp)
+                    .border(1.dp, Jarvis.BorderSoft, Jarvis.Pill)
+                    .padding(horizontal = 7.dp, vertical = 1.dp),
+            ) { Text(by, style = Jarvis.Label, color = Jarvis.TextMuted, maxLines = 1) }
+        }
+    }
+}
+
 // ---- Stock tab ----
 
 fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
@@ -67,17 +86,17 @@ fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
     if (ui.stock.isEmpty()) emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
     // Expiring first, then by location and name.
     val sorted = ui.stock.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
-    items(sorted, key = { "k${it.id}" }) { StockCard(it, it.id in ui.expiringIds, kitchen) }
+    items(sorted, key = { "k${it.id}" }) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen) }
 }
 
 @Composable
-private fun StockCard(row: StockRow, expiring: Boolean, kitchen: KitchenController) {
+private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController) {
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     val step = KitchenFormat.step(row.unit)
     GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (expiring) Jarvis.Warn else Jarvis.BorderSoft, onClick = { editing = true }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(row.name, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me))
                 val bb = row.bestBefore?.let { " · best before $it" }.orEmpty()
                 Text(
                     "${KitchenFormat.qty(row.qty, row.unit)} · ${row.location}$bb",

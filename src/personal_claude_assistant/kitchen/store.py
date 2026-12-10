@@ -18,6 +18,8 @@ from typing import Any
 from .units import name_key, normalize, stem
 
 LOCATIONS = ("storage", "fridge", "freezer")
+BUSY_TIMEOUT_MS = 5000
+"""Several instances may share one kitchen.db (share points): a writer waits instead of failing."""
 LOCATION_ALIASES = {
     "vorrat": "storage",
     "speisekammer": "storage",
@@ -103,7 +105,11 @@ CREATE INDEX IF NOT EXISTS ingredients_recipe ON recipe_ingredients(recipe_id);
 # Columns added after the first schema (idempotent ALTERs): table -> [(column, declaration)].
 _COLUMNS: dict[str, list[tuple[str, str]]] = {
     "products": [("brand", "TEXT"), ("pack_qty", "REAL"), ("pack_unit", "TEXT"), ("created", "TEXT")],
-    "shopping": [("checked_at", "TEXT")],
+    # added_by_instance: the Jarvis instance that created the row (share points; NULL: classic mode or
+    # older rows). Not "added_by", which on shopping is the source (user|auto|recipe).
+    "shopping": [("checked_at", "TEXT"), ("added_by_instance", "TEXT")],
+    "stock": [("added_by_instance", "TEXT")],
+    "cook_log": [("added_by_instance", "TEXT")],
     "recipe_ingredients": [("note", "TEXT")],
     "recipes": [("created", "TEXT")],
 }
@@ -136,6 +142,7 @@ class StockItem:
     unit: str
     best_before: str | None
     updated: str | None
+    added_by_instance: str | None = None
 
     def json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -151,6 +158,7 @@ class ShopItem:
     added_by: str
     checked: bool
     created: str | None
+    added_by_instance: str | None = None
 
     def json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -271,10 +279,15 @@ def _qty(value: Any) -> float | None:
 
 
 class KitchenStore:
-    def __init__(self, path: Path, today: Callable[[], date] = date.today) -> None:
+    def __init__(
+        self, path: Path, today: Callable[[], date] = date.today, instance: str | None = None
+    ) -> None:
+        """``instance``: this Jarvis's name, stored as ``added_by_instance`` on new rows (None: classic)."""
         path.parent.mkdir(parents=True, exist_ok=True)
         self.today = today
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self.instance = instance
+        self._db = sqlite3.connect(path, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
+        self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._migrate()
@@ -405,7 +418,9 @@ class KitchenStore:
 
     # ---- stock ---------------------------------------------------------------------------------
 
-    _SCOLS = "s.id, s.product_id, p.name, s.location, s.qty, s.unit, s.best_before, s.updated"
+    _SCOLS = (
+        "s.id, s.product_id, p.name, s.location, s.qty, s.unit, s.best_before, s.updated, s.added_by_instance"
+    )
 
     def stock(self, location: str | None = None, query: str | None = None) -> list[StockItem]:
         sql = f"SELECT {self._SCOLS} FROM stock s JOIN products p ON p.id=s.product_id"
@@ -474,9 +489,9 @@ class KitchenStore:
             sid = row[0]
         else:
             cur = self._db.execute(
-                "INSERT INTO stock (product_id, location, qty, unit, best_before, updated) "
-                "VALUES (?,?,?,?,?,?)",
-                (p.id, loc, q, base, bb, _now()),
+                "INSERT INTO stock (product_id, location, qty, unit, best_before, updated, "
+                "added_by_instance) VALUES (?,?,?,?,?,?,?)",
+                (p.id, loc, q, base, bb, _now(), self.instance),
             )
             sid = cur.lastrowid
         self._db.commit()
@@ -586,7 +601,7 @@ class KitchenStore:
 
     # ---- shopping ------------------------------------------------------------------------------
 
-    _HCOLS = "id, product_id, text, qty, unit, added_by, checked, created"
+    _HCOLS = "id, product_id, text, qty, unit, added_by, checked, created, added_by_instance"
 
     def _shop(self, row: Any) -> ShopItem:
         item = ShopItem(*row)
@@ -631,8 +646,9 @@ class KitchenStore:
                 self._db.commit()
             return self.shop_item(existing.id) or existing
         cur = self._db.execute(
-            "INSERT INTO shopping (product_id, text, qty, unit, added_by, created) VALUES (?,?,?,?,?,?)",
-            (p.id if p else None, p.name if p else name, q, base, added_by, _now()),
+            "INSERT INTO shopping (product_id, text, qty, unit, added_by, created, added_by_instance) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (p.id if p else None, p.name if p else name, q, base, added_by, _now(), self.instance),
         )
         self._db.commit()
         out = self.shop_item(cur.lastrowid or 0)
@@ -879,7 +895,10 @@ class KitchenStore:
                 used.append((ing.name, took, ing.unit))
                 touched.append(ing.product_id)
         today = self.today().isoformat()
-        self._db.execute("INSERT INTO cook_log (recipe_id, date, servings) VALUES (?,?,?)", (r.id, today, n))
+        self._db.execute(
+            "INSERT INTO cook_log (recipe_id, date, servings, added_by_instance) VALUES (?,?,?,?)",
+            (r.id, today, n, self.instance),
+        )
         self._db.execute("UPDATE recipes SET last_cooked=? WHERE id=?", (today, r.id))
         self._db.commit()
         for pid in touched:
@@ -889,8 +908,9 @@ class KitchenStore:
 
     def cook_log(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self._db.execute(
-            "SELECT c.recipe_id, r.title, c.date, c.servings FROM cook_log c "
+            "SELECT c.recipe_id, r.title, c.date, c.servings, c.added_by_instance FROM cook_log c "
             "JOIN recipes r ON r.id=c.recipe_id ORDER BY c.date DESC, c.id DESC LIMIT ?",
             (limit,),
         )
-        return [{"recipe_id": a, "title": b, "date": c, "servings": d} for a, b, c, d in rows]
+        keys = ("recipe_id", "title", "date", "servings", "added_by_instance")
+        return [dict(zip(keys, row, strict=True)) for row in rows]

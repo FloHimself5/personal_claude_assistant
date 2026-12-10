@@ -140,7 +140,8 @@ def _make_smarthome(settings):
     from ..smarthome.hue import HueClient, load_credentials
     from ..smarthome.service import HomeService
 
-    path = sc.hue.credentials if sc.hue.credentials.is_absolute() else settings.data_dir / sc.hue.credentials
+    path = sc.hue.credentials  # load_settings: absolute (data_dir or the shared home folder)
+    path = path if path.is_absolute() else settings.data_dir / path
     creds = load_credentials(path)
     if creds is None:
         log.warning("smarthome: no Hue credentials at %s; lights disabled", path.name)
@@ -150,7 +151,7 @@ def _make_smarthome(settings):
 
 
 def _make_kitchen(settings):
-    """KitchenService over data/kitchen.db (kitchen.enabled), else None."""
+    """KitchenService over kitchen.db (data/ or the shared kitchen folder; kitchen.enabled), else None."""
     kc = settings.kitchen
     if not kc.enabled:
         return None
@@ -160,7 +161,9 @@ def _make_kitchen(settings):
 
     log.info("kitchen on (shopping, stock, recipes)")
     off = OpenFoodFacts() if kc.open_food_facts else None
-    return KitchenService(KitchenStore(settings.data_dir / "kitchen.db"), off, kc.expiring_days)
+    by = settings.instance.name if settings.instance.managed else None
+    db = kc.db if kc.db.is_absolute() else settings.data_dir / kc.db  # load_settings makes it absolute
+    return KitchenService(KitchenStore(db, instance=by), off, kc.expiring_days)
 
 
 def _kitchen_servers(kitchen) -> dict:

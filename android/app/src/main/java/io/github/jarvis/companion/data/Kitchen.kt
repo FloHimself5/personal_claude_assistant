@@ -4,8 +4,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-/** Open shopping-list entry (`GET /kitchen/shopping`). */
-data class ShopEntry(val id: Int, val text: String, val qty: Double?, val unit: String?, val addedBy: String)
+/** Open shopping-list entry (`GET /kitchen/shopping`); [addedByInstance]: the Jarvis that added it (shared kitchen). */
+data class ShopEntry(
+    val id: Int,
+    val text: String,
+    val qty: Double?,
+    val unit: String?,
+    val addedBy: String,
+    val addedByInstance: String? = null,
+)
 
 /** Stock row (`GET /kitchen/stock`); qty is in base units (g, ml, pcs or custom). */
 data class StockRow(
@@ -15,6 +22,7 @@ data class StockRow(
     val qty: Double,
     val unit: String,
     val bestBefore: String?,
+    val addedByInstance: String? = null,
 )
 
 data class RecipeSummary(val id: Int, val title: String, val servings: Int, val timeMin: Int?, val tags: List<String>)
@@ -54,6 +62,10 @@ data class PurchaseItem(val name: String, val barcode: String?, val qty: Double?
 }
 
 object KitchenFormat {
+    /** "by bob" for a row another Jarvis instance added (shared kitchen), else null. */
+    fun byOther(addedByInstance: String?, me: String): String? =
+        addedByInstance?.takeIf { it.isNotBlank() && it != me }?.let { "by $it" }
+
     /** Human quantity: `1500 g` → "1.5 kg", `2 pcs` → "2 Stk", `null` → just the unit (or ""). */
     fun qty(qty: Double?, unit: String?): String {
         val u = unit.orEmpty().trim()
@@ -104,11 +116,11 @@ private fun JSONArray?.strings(): List<String> =
 
 object KitchenParse {
     fun shopping(o: JSONObject): List<ShopEntry> = o.optJSONArray("items").objs {
-        ShopEntry(it.optInt("id"), it.str("text"), it.dbl("qty"), it.strOrNull("unit"), it.str("added_by"))
+        ShopEntry(it.optInt("id"), it.str("text"), it.dbl("qty"), it.strOrNull("unit"), it.str("added_by"), it.strOrNull("added_by_instance"))
     }
 
     fun stock(o: JSONObject): List<StockRow> = o.optJSONArray("items").objs {
-        StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"))
+        StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"))
     }
 
     fun locations(o: JSONObject): List<String> = o.optJSONArray("locations").strings()

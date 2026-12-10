@@ -554,3 +554,52 @@ async def test_slash_commands():
     await cmds["stock"].callback(None, filter="fridge")
     await cmds["cook"].callback(None)
     assert [t for t, _ in calls] == ["/shop add 2 l Milch, Eier", "/shop", "/stock fridge", "/cook"]
+
+
+# --- shared kitchen (share points) ----------------------------------------------------------------
+
+
+def test_busy_timeout_and_added_by_instance(tmp_path):
+    db = tmp_path / "shared" / "kitchen.db"
+    alice = KitchenStore(db, today=lambda: TODAY, instance="alice")
+    bob = KitchenStore(db, today=lambda: TODAY, instance="bob")
+    assert alice._db.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    alice.shopping_add("Milch")
+    bob.shopping_add("Eier")
+    assert [(i.text, i.added_by_instance) for i in bob.shopping()] == [("Milch", "alice"), ("Eier", "bob")]
+    bob.stock_add("Reis", 500, "g")
+    rice = alice.stock()[0]
+    assert rice.added_by_instance == "bob" and rice.json()["added_by_instance"] == "bob"
+    from personal_claude_assistant.kitchen.service import shop_line, stock_line
+
+    milk, eggs = alice.shopping()
+    assert shop_line(milk, "bob").endswith("(added by alice)") and "added by" not in shop_line(milk, "alice")
+    assert shop_line(eggs, "bob") == f"#{eggs.id} Eier"
+    assert stock_line(alice.stock()[0], TODAY, "alice").endswith("(added by bob)")
+    assert "Milch (added by alice)" in KitchenService(bob).shopping_text()
+    alice.close()
+    bob.close()
+
+
+def test_added_by_instance_migrates_old_db(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "kitchen.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        "CREATE TABLE shopping (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, text TEXT NOT NULL,"
+        " qty REAL, unit TEXT, added_by TEXT NOT NULL DEFAULT 'user', checked INTEGER NOT NULL DEFAULT 0,"
+        " created TEXT); INSERT INTO shopping (text) VALUES ('Brot');"
+    )
+    con.commit()
+    con.close()
+    s = KitchenStore(db, today=lambda: TODAY)
+    item = s.shopping()[0]
+    assert item.text == "Brot" and item.added_by_instance is None and item.json()["added_by_instance"] is None
+    for table in ("shopping", "stock", "cook_log"):
+        assert "added_by_instance" in {r[1] for r in s._db.execute(f"PRAGMA table_info({table})")}
+    s.close()
+
+
+def test_classic_store_has_no_instance(store):
+    assert store.shopping_add("Milch").added_by_instance is None

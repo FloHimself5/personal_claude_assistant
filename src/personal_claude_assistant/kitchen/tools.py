@@ -91,7 +91,11 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         name = str(args.get("name") or "")
         if args.get("set"):
             item = st.stock_set(name, args.get("qty") or 0, _str(args, "unit"), _str(args, "location"))
-            msg = f"Set: {stock_line(item, st.today())} ({item.location})." if item else f"{name}: none left."
+            msg = (
+                f"Set: {stock_line(item, st.today(), st.instance)} ({item.location})."
+                if item
+                else f"{name}: none left."
+            )
         else:
             item = st.stock_add(
                 name,
@@ -101,7 +105,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 _str(args, "best_before"),
                 _str(args, "category"),
             )
-            msg = f"Added: {stock_line(item, st.today())} ({item.location})."
+            msg = f"Added: {stock_line(item, st.today(), st.instance)} ({item.location})."
         if args.get("min_qty") is not None:
             p = st.set_min(name, args.get("min_qty"), _str(args, "unit"))
             msg += f" Minimum {fmt_qty(p.min_qty, p.default_unit) or 'cleared'}."
@@ -119,13 +123,13 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             items = st.expiring(int(args["expiring_days"]))
             if not items:
                 return "Nothing expires in that window."
-            return "\n".join(f"• {stock_line(i, st.today())} ({i.location})" for i in items)
+            return "\n".join(f"• {stock_line(i, st.today(), st.instance)} ({i.location})" for i in items)
         return svc.stock_text(str(args.get("location") or args.get("query") or ""))
 
     async def _shopping_add(args: dict[str, Any]) -> str:
         items = _list(args.get("items")) or [args]
         added = [st.shopping_add(str(i.get("name") or ""), i.get("qty"), i.get("unit")) for i in items]
-        return "On the list: " + ", ".join(shop_line(i) for i in added)
+        return "On the list: " + ", ".join(shop_line(i, st.instance) for i in added)
 
     async def _shopping_list(args: dict[str, Any]) -> str:
         return svc.shopping_text()
@@ -140,7 +144,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         )
         if stock is None:
             return f"{item.text} was already ticked off."
-        return f"Bought {item.text}: {stock_line(stock, st.today())} in {stock.location}."
+        return f"Bought {item.text}: {stock_line(stock, st.today(), st.instance)} in {stock.location}."
 
     async def _recipe_add(args: dict[str, Any]) -> str:
         r = st.recipe_add(

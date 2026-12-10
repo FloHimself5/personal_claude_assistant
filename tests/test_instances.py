@@ -354,3 +354,127 @@ def test_rewrite_stored_paths(tmp_path):
     assert f"{dest}/data/agents/x" in (dest / "data" / "agents_dynamic.yaml").read_text()
     rows = dict(sqlite3.connect(dest / "data" / "app.db").execute("SELECT id, path FROM app_files"))
     assert rows == {"1": f"{dest}/data/library/r.md", "2": "/elsewhere/r.md"}
+
+
+# --- share points ----------------------------------------------------------------------------------
+
+
+def _settings_for(home: Path, monkeypatch):
+    monkeypatch.setenv("JARVIS_HOME", str(home))
+    return load_settings("config.yaml")
+
+
+def test_shared_paths_for_members_only(tmp_path, monkeypatch):
+    from personal_claude_assistant.instances.shared import shared_dir
+
+    root = tmp_path / "root"
+    registry.save([Instance("alice", 8787), Instance("bob", 8788), Instance("carol", 8789)], root)
+    registry.save(registry.load(root), root, shared={"kitchen": ["alice", "bob"], "home": ["alice"]})
+    registry.upsert(Instance("dave", 8790), root)  # a later save keeps the shared block
+    assert registry.load_shared(root) == {"kitchen": ["alice", "bob"], "home": ["alice"]}
+    homes = {n: make_instance(root, n) for n in ("alice", "bob", "carol")}
+    sa, sb, sc = (_settings_for(homes[n], monkeypatch) for n in ("alice", "bob", "carol"))
+    shared = root.resolve() / "shared"
+    assert sa.kitchen.db == sb.kitchen.db == shared / "kitchen" / "kitchen.db"
+    assert sc.kitchen.db == homes["carol"].resolve() / "data" / "kitchen.db"
+    assert sa.smarthome.hue.credentials == shared / "home" / "hue" / "credentials.json"
+    assert sb.smarthome.hue.credentials == homes["bob"].resolve() / "data" / "hue" / "credentials.json"
+    assert shared_dir("kitchen", "carol", root) is None
+
+    from personal_claude_assistant.wiring.services import _make_kitchen
+
+    for s in (sa, sb, sc):
+        s.kitchen.enabled = True
+    ka, kb, kc = _make_kitchen(sa), _make_kitchen(sb), _make_kitchen(sc)
+    ka.store.shopping_add("Milch")
+    assert [(i.text, i.added_by_instance) for i in kb.store.shopping()] == [("Milch", "alice")]
+    assert kc.store.shopping() == []  # non-member keeps its own list
+    for k in (ka, kb, kc):
+        k.store.close()
+
+
+def test_classic_mode_kitchen_and_hue_paths(tmp_path):
+    (tmp_path / "config.yaml").write_text("{}\n")
+    s = load_settings("config.yaml")
+    assert s.kitchen.db == tmp_path.resolve() / "data" / "kitchen.db"
+    assert s.smarthome.hue.credentials == tmp_path.resolve() / "data" / "hue" / "credentials.json"
+
+    from personal_claude_assistant.wiring.services import _make_kitchen
+
+    s.kitchen.enabled = True
+    k = _make_kitchen(s)
+    assert k.store.instance is None
+    k.store.close()
+
+
+def _kitchen_db(path: Path, item: str) -> None:
+    from personal_claude_assistant.kitchen.store import KitchenStore
+
+    st = KitchenStore(path)
+    st.shopping_add(item)
+    st.close()
+
+
+def test_share_kitchen_dry_run_and_apply(tmp_path, fake_lc, capsys):
+    from personal_claude_assistant.kitchen.store import KitchenStore
+
+    root = tmp_path / "root"
+    for n in ("alice", "bob", "carol"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    a, b = root / "instances/alice/data", root / "instances/bob/data"
+    _kitchen_db(a / "kitchen.db", "Milch")
+    _kitchen_db(b / "kitchen.db", "Eier")
+    capsys.readouterr()
+    assert cli.main(["share", "kitchen", "alice", "bob"]) == 0
+    out = capsys.readouterr().out
+    assert "dry run" in out and "move" in out and "rename" in out
+    assert (a / "kitchen.db").exists() and registry.load_shared(root) == {}
+    assert not (root / "backups").exists()
+
+    assert cli.main(["share", "kitchen", "alice", "bob", "--apply"]) == 0
+    target = root / "shared/kitchen/kitchen.db"
+    assert target.exists() and not (a / "kitchen.db").exists()
+    assert not (a / "kitchen.db-wal").exists()
+    assert (b / "kitchen.db.pre-share").exists() and not (b / "kitchen.db").exists()
+    assert registry.load_shared(root) == {"kitchen": ["alice", "bob"]}
+    backups = list((root / "backups").glob("share-kitchen-*.tar.gz"))
+    assert len(backups) == 1
+    with tarfile.open(backups[0]) as tar:
+        names = tar.getnames()
+    assert "instances/alice/data/kitchen.db" in names and "instances/bob/data/kitchen.db" in names
+    st = KitchenStore(target)
+    assert [i.text for i in st.shopping()] == ["Milch"]
+    st.close()
+    assert [i.name for i in registry.load(root)] == ["alice", "bob", "carol"]
+
+
+def test_share_home_copies_credentials(tmp_path, fake_lc):
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    for n, key in (("alice", "a"), ("bob", "b")):
+        f = root / f"instances/{n}/data/hue/credentials.json"
+        f.parent.mkdir(parents=True)
+        f.write_text(f'{{"username": "{key}"}}')
+    assert cli.main(["share", "home", "alice", "bob", "--apply"]) == 0
+    assert (root / "shared/home/hue/credentials.json").read_text() == '{"username": "a"}'
+    assert (root / "instances/alice/data/hue/credentials.json").exists()  # copied, not moved
+    assert (root / "instances/bob/data/hue/credentials.json.pre-share").exists()
+    assert list((root / "backups").glob("share-home-*.tar.gz"))
+
+
+def test_share_requires_stopped_or_restart(tmp_path, fake_lc, capsys):
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n]) == 0  # service installed -> loaded in the fake launchctl
+    _kitchen_db(root / "instances/alice/data/kitchen.db", "Milch")
+    capsys.readouterr()
+    assert cli.main(["share", "kitchen", "alice", "bob", "--apply"]) == 1
+    assert "--restart" in capsys.readouterr().out
+    assert (root / "instances/alice/data/kitchen.db").exists()
+    assert cli.main(["share", "kitchen", "alice", "nobody"]) == 2
+    fake_lc.calls.clear()
+    assert cli.main(["share", "kitchen", "alice", "bob", "--apply", "--restart"]) == 0
+    assert (root / "shared/kitchen/kitchen.db").exists()
+    verbs = [c[0] for c in fake_lc.calls if c[0] in ("bootout", "bootstrap")]
+    assert verbs.count("bootout") == 2 and verbs.count("bootstrap") == 2

@@ -126,7 +126,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val home = HomeController(viewModelScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(viewModelScope, { api }, ::handleError)
+    val kitchen = KitchenController(viewModelScope, { api }, ::handleError) { _state.value.status?.instanceName.orEmpty() }
 
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }

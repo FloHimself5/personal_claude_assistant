@@ -38,7 +38,7 @@ def run_shop(svc: KitchenService, arg: str) -> str:
             for part in _split(rest):
                 name, qty, unit = parse_item(part)
                 added.append(st.shopping_add(name, qty, unit))
-            return "On the list: " + ", ".join(shop_line(i) for i in added)
+            return "On the list: " + ", ".join(shop_line(i, st.instance) for i in added)
         if verb in ("done", "check", "bought", "erledigt"):
             if not rest.strip():
                 return SHOP_USAGE

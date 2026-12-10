@@ -8,6 +8,7 @@ tokens and usage stay in that folder; only the Claude login and the run-slot lim
   instances.yaml                 registry: name, port, color, enabled
   limits.yaml                    shared limits for all instances (optional)
   shared/locks/slot-<n>.lock     run slots (flock), see "Shared Claude login"
+  shared/kitchen/ shared/home/   share points (see "Share points")
   instances/<name>/              config.yaml agents.yaml .env workspace/ data/
   backups/                       tar.gz made by the migration
   archive/                       removed instances (never deleted)
@@ -65,12 +66,41 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
+uv run jarvis-instances share kitchen|home alice bob [--apply] [--restart]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
   launchd job installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
+
+## Share points
+
+Some features can be shared by several instances; everything else (memory, library, chats, usage) never is.
+`instances.yaml` lists the members per feature:
+
+```yaml
+shared:
+  kitchen: [alice, bob]   # one <root>/shared/kitchen/kitchen.db
+  home: [alice, bob]      # one Hue bridge key: <root>/shared/home/hue/credentials.json
+```
+
+For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
+`<root>/shared/<feature>/` instead of its own `data/`; non-members keep their own. The kitchen db uses SQLite
+WAL with a 5 s busy timeout, so both processes can write. Shopping, stock and cook-log rows record
+`added_by_instance`; Jarvis says "(added by bob)" and the app shows a "by bob" chip for rows another instance
+added. No notifications when the other instance changes something.
+
+`jarvis-instances share <feature> <names…>` writes the `shared:` entry and moves the data once (dry run
+unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first):
+
+- `kitchen`: the first listed instance's `data/kitchen.db` (+ `-wal`/`-shm`, checkpointed first) moves to
+  `shared/kitchen/`; the other members' `kitchen.db` files are renamed `*.pre-share`.
+- `home`: the first member's `data/hue/credentials.json` is copied to `shared/home/hue/`; the others' are
+  renamed `*.pre-share`.
+
+An existing shared file is kept (all members' own copies are then renamed). Members must be stopped
+(`jarvis-instances stop <name>`), or `--restart` stops the running ones, migrates and starts them again.
 
 ## Moving an existing repo-root Jarvis
 

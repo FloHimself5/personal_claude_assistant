@@ -720,7 +720,8 @@ class HueConfig(BaseModel):
     host: str | None = None
     """Bridge host/IP; null: discover via mDNS (`_hue._tcp`, macOS dns-sd) or Philips' discovery service."""
     credentials: Path = Path("hue/credentials.json")
-    """``{"username", "clientkey"}`` from pairing; relative to data_dir."""
+    """``{"username", "clientkey"}`` from pairing; relative to data_dir (or to ``<root>/shared/home/`` for a
+    member of the ``home`` share point); made absolute at load time."""
     cache_seconds: float = Field(30, ge=0)
 
 
@@ -741,6 +742,9 @@ class KitchenConfig(BaseModel):
     """Briefing line for stock whose best-before is within this many days."""
     open_food_facts: bool = True
     """Barcode lookups on world.openfoodfacts.org (results cached in the products table)."""
+    db: Path = Path("kitchen.db")
+    """Relative to data_dir (or to ``<root>/shared/kitchen/`` for a member of the ``kitchen`` share
+    point); made absolute at load time."""
 
 
 class InstanceConfig(BaseModel):
@@ -844,8 +848,24 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
         if (p := getattr(ml, attr)) is not None:
             p = p.expanduser()
             setattr(ml, attr, p if p.is_absolute() else (base_dir / p).resolve())
+    _apply_shared(settings)
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings
+
+
+def _apply_shared(settings: Settings) -> None:
+    """Kitchen db and Hue credentials: absolute; under ``<root>/shared/<feature>/`` for a managed instance
+    that is a member of that share point (``instances.yaml`` ``shared:``), else under data_dir."""
+    shared: dict[str, Path | None] = {"kitchen": None, "home": None}
+    if settings.instance.managed:
+        from .instances.shared import shared_dir
+
+        shared = {f: shared_dir(f, settings.base_dir.name) for f in shared}
+    kc, hue = settings.kitchen, settings.smarthome.hue
+    db = kc.db.expanduser()
+    kc.db = db if db.is_absolute() else (shared["kitchen"] or settings.data_dir) / db
+    cred = hue.credentials.expanduser()
+    hue.credentials = cred if cred.is_absolute() else (shared["home"] or settings.data_dir) / cred
 
 
 def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -> None:

@@ -277,8 +277,10 @@ Locations are `storage`, `fridge`, `freezer` or a custom lowercase name. Errors:
 product/entry/recipe, `502` Open Food Facts unreachable. Bodies up to 64 KB.
 
 Objects: shopping entry `{"id", "product_id", "text", "qty", "unit", "added_by": "user|auto|recipe",
-"checked", "created"}`; stock row `{"id", "product_id", "name", "location", "qty", "unit", "best_before",
-"updated"}`; recipe `{"id", "title", "servings", "time_min", "tags", "source_url", "notes", "rating",
+"checked", "created", "added_by_instance"}`; stock row `{"id", "product_id", "name", "location", "qty", "unit",
+"best_before", "updated", "added_by_instance"}`. `added_by_instance` is the Jarvis instance that created the
+row (`null` outside instance mode and for older rows); when several instances share one kitchen
+(`docs/instances.md`) the app shows "by <name>" for rows whose value differs from `/status` `instance.name`; recipe `{"id", "title", "servings", "time_min", "tags", "source_url", "notes", "rating",
 "last_cooked"}` (+ `ingredients: [{"product_id", "name", "qty", "unit", "optional", "note"}]`, `steps: [str]`
 in full form); product `{"id", "name", "default_unit", "category", "barcode", "min_qty", "aliases", "brand",
 "pack_qty", "pack_unit"}`.

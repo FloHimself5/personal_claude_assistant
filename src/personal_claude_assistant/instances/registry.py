@@ -1,4 +1,5 @@
-"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled), single source of truth."""
+"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled), single source of truth, and
+the ``shared:`` block (``{feature: [instance names]}``, see ``instances.shared``)."""
 
 from __future__ import annotations
 
@@ -26,11 +27,16 @@ def registry_path(root: Path | None = None) -> Path:
     return (root or jarvis_root()) / FILE_NAME
 
 
-def load(root: Path | None = None) -> list[Instance]:
+def _raw(root: Path | None) -> dict:
     path = registry_path(root)
     if not path.exists():
-        return []
+        return {}
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def load(root: Path | None = None) -> list[Instance]:
+    raw = _raw(root)
     out: list[Instance] = []
     for item in raw.get("instances") or []:
         if not isinstance(item, dict) or not valid_name(str(item.get("name", ""))):
@@ -46,11 +52,31 @@ def load(root: Path | None = None) -> list[Instance]:
     return out
 
 
-def save(instances: list[Instance], root: Path | None = None) -> Path:
+def load_shared(root: Path | None = None) -> dict[str, list[str]]:
+    """``shared:`` block: feature -> member instance names (invalid entries dropped)."""
+    block = _raw(root).get("shared") or {}
+    if not isinstance(block, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for feature, names in block.items():
+        if isinstance(names, list):
+            out[str(feature)] = [str(n) for n in names if valid_name(str(n))]
+    return out
+
+
+def save(
+    instances: list[Instance], root: Path | None = None, shared: dict[str, list[str]] | None = None
+) -> Path:
+    """Write the registry; ``shared=None`` keeps the existing ``shared:`` block."""
+    if shared is None:
+        shared = load_shared(root)
     path = registry_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict = {"instances": [asdict(i) for i in instances]}
+    if shared:
+        data["shared"] = {k: list(v) for k, v in shared.items() if v}
     body = "# Jarvis instances (jarvis-instances); one folder each under instances/<name>/\n"
-    body += yaml.safe_dump({"instances": [asdict(i) for i in instances]}, sort_keys=False)
+    body += yaml.safe_dump(data, sort_keys=False)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(body, encoding="utf-8")
     os.replace(tmp, path)
