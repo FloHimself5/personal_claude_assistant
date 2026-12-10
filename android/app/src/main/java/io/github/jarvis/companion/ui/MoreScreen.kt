@@ -32,12 +32,14 @@ object MorePage {
     const val NOTIFICATIONS = "notifications"
     const val CAR = "car"
     const val CONNECTION = "connection"
+    const val LEARN = "learn"
 
     fun title(page: String) = when (page) {
         TOOLS -> "Tools"
         DASHBOARD -> "Dashboard"
         HEALTH -> "Health"
         KITCHEN -> "Kitchen"
+        LEARN -> "Learn"
         LOCATION -> "Location"
         CAR -> "Car"
         NOTIFICATIONS -> "Notifications"

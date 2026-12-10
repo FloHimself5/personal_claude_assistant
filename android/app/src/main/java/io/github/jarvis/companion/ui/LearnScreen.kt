@@ -1,0 +1,317 @@
+package io.github.jarvis.companion.ui
+
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.LearnCard
+import io.github.jarvis.companion.data.LearnLogic
+import io.github.jarvis.companion.data.LearnProgress
+import io.github.jarvis.companion.data.LearnSession
+import io.github.jarvis.companion.data.LearnSettings
+import io.github.jarvis.companion.data.LearnToday
+import io.github.jarvis.companion.data.Rating
+import io.github.jarvis.companion.data.SessionPhase
+import java.util.Locale
+
+private val TABS = listOf("Today", "Progress", "Settings")
+
+/** Speaks French locally with Android's TextToSpeech (the API provides no audio URLs). */
+@Composable
+private fun rememberFrenchSpeaker(): (String) -> Unit {
+    val ctx = LocalContext.current
+    var tts by remember { androidx.compose.runtime.mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(Unit) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(ctx.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = Locale.FRANCE
+                tts = engine
+            }
+        }
+        onDispose { engine?.stop(); engine?.shutdown(); tts = null }
+    }
+    return { text -> tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "learn") }
+}
+
+@Composable
+fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modifier = Modifier) {
+    val ui by learn.state.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val speak = rememberFrenchSpeaker()
+    LaunchedEffect(Unit) { learn.refresh() }
+    LaunchedEffect(tab) { if (tab == 1) learn.loadProgress() }
+    val session = ui.session
+    BackHandler(enabled = session != null) { learn.endSession() }
+    Column(modifier.fillMaxSize()) {
+        when {
+            ui.off -> Note("Learning is off on this server (learning.enabled).")
+            session != null -> SessionView(session, learn, speak, onChat)
+            else -> {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TABS.forEachIndexed { i, t -> Pill(t, strong = tab == i) { tab = i } }
+                }
+                ui.error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (tab) {
+                        0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel("Loading…")
+                        1 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel("Loading…")
+                        else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel("Loading…")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) = Text(text, Modifier.padding(16.dp), color = Jarvis.TextMuted)
+
+@Composable
+private fun GoalRing(pct: Int, label: String, modifier: Modifier = Modifier) {
+    Box(modifier.size(96.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = 9.dp.toPx()
+            val inset = w / 2
+            val sz = Size(size.width - w, size.height - w)
+            drawArc(Jarvis.BorderSoft, 0f, 360f, false, Offset(inset, inset), sz, style = Stroke(w))
+            drawArc(Jarvis.Accent, -90f, 360f * pct / 100f, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$pct%", style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            Text(label, style = Jarvis.Label, color = Jarvis.TextMuted)
+        }
+    }
+}
+
+@Composable
+private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) -> Unit) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                MonoLabel("Streak")
+                Text(LearnLogic.streakLine(t.streak), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
+                Text("Best ${t.streak.best} days · level ${t.level}", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                if (LearnLogic.streakAtRisk(t)) Text("Learn 5 min today to keep it", style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn)
+            }
+            GoalRing(LearnLogic.goalPct(t), LearnLogic.goalLabel(t))
+        }
+    }
+    Pill(LearnLogic.startLabel(t), Modifier.fillMaxWidth(), strong = true, enabled = LearnLogic.canStart(t)) { learn.startSession() }
+    if (!t.placed) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Not placed yet", style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+            Text("A short chat with Jarvis finds your level.", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            Pill("Find my level", Modifier.padding(top = 8.dp)) { onChat(LearnLogic.PLACEMENT_PROMPT) }
+        }
+    }
+}
+
+@Composable
+fun LearnTodayCard(t: LearnToday, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    GlassCard(modifier, onClick = onOpen) {
+        MonoLabel("Learn", color = Jarvis.Accent)
+        Text(LearnLogic.cardText(t), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+    }
+}
+
+@Composable
+private fun SessionView(s: LearnSession, learn: LearnController, speak: (String) -> Unit, onChat: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth(), color = Jarvis.Accent, trackColor = Jarvis.BorderSoft)
+        when (s.phase) {
+            SessionPhase.REVIEW -> s.current?.let { ReviewCard(it, s.flipped, learn, speak) }
+            SessionPhase.NEW_ITEM -> {
+                val n = s.newItem!!
+                GlassCard(Modifier.fillMaxWidth().weight(1f)) {
+                    MonoLabel("New", color = Jarvis.Accent)
+                    Text(n.front, style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
+                    Text(n.back, style = MaterialTheme.typography.titleMedium, color = Jarvis.TextMuted)
+                    if (n.example.isNotEmpty()) Text(n.example, Modifier.padding(top = 12.dp), color = Jarvis.Text)
+                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("🔊") { speak(n.front) }
+                        // The API sends no word glosses: ask Jarvis about the word instead.
+                        Pill("Ask Jarvis") { learn.endSession(); onChat(LearnLogic.askAboutWord(n.front)) }
+                    }
+                }
+                Pill("Got it", Modifier.fillMaxWidth(), strong = true) { learn.finishNew() }
+            }
+            SessionPhase.DONE -> Summary(s, learn)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.ReviewCard(c: LearnCard, flipped: Boolean, learn: LearnController, speak: (String) -> Unit) {
+    GlassCard(Modifier.fillMaxWidth().weight(1f), onClick = { if (!flipped) learn.flip() }) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(c.front, style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text, textAlign = TextAlign.Center)
+                if (flipped) {
+                    Text(c.back, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Accent, textAlign = TextAlign.Center)
+                    if (c.example.isNotEmpty()) Text(c.example, Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, textAlign = TextAlign.Center)
+                } else {
+                    MonoLabel("Tap to flip", Modifier.padding(top = 16.dp))
+                }
+            }
+            Pill("🔊", Modifier.align(Alignment.TopEnd)) { speak(c.front) }
+        }
+    }
+    if (flipped) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Rating.ALL.forEach { (r, label) -> Pill(label, Modifier.weight(1f), strong = r >= Rating.GOOD) { learn.rate(r) } }
+        }
+    } else {
+        Pill("Show answer", Modifier.fillMaxWidth(), strong = true) { learn.flip() }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.Summary(s: LearnSession, learn: LearnController) {
+    GlassCard(Modifier.fillMaxWidth().weight(1f)) {
+        MonoLabel("Session done", color = Jarvis.Ok)
+        Text("+${s.xp} XP", style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
+        Text("${s.rated.size} cards reviewed", color = Jarvis.TextMuted)
+        Text(
+            "Streak 🔥 ${s.streak}" + if (s.streakGain > 0) " (+${s.streakGain})" else "",
+            Modifier.padding(top = 8.dp),
+            color = Jarvis.Text,
+        )
+        if (s.mistakes.isNotEmpty()) {
+            MonoLabel("Mistakes → cards", Modifier.padding(top = 16.dp, bottom = 4.dp), color = Jarvis.Warn)
+            s.mistakes.forEach { Text("${it.front} → ${it.back}", color = Jarvis.Text) }
+        }
+    }
+    Pill("Done", Modifier.fillMaxWidth(), strong = true) { learn.endSession() }
+}
+
+@Composable
+private fun ProgressPane(p: LearnProgress) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("Activity · 12 weeks")
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            LearnLogic.activityWeeks(p.activity).forEach { week ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    week.forEach { d ->
+                        Box(
+                            Modifier.size(15.dp).background(
+                                if (d == null) Color.Transparent else Jarvis.Accent.copy(alpha = 0.08f + 0.23f * d.intensity.coerceIn(0, 4)),
+                                androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("Level per skill")
+        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LearnLogic.SKILLS.forEach { sk -> Pill("$sk ${p.levels[sk] ?: "–"}", strong = true) {} }
+        }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("This week")
+        val w = p.week
+        Text(
+            "${w.minutes.toInt()} min · ${w.newWords} new words · recall ${w.recallPct?.let { "$it%" } ?: "–"}",
+            Modifier.padding(top = 6.dp),
+            color = Jarvis.Text,
+        )
+        Text("${w.sessions} sessions · ${w.reviews} reviews · ${w.xp} XP", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("Due · next 7 days")
+        val fr = LearnLogic.barFractions(p.forecast.map { it.second })
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            p.forecast.forEachIndexed { i, (day, n) ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$n", style = Jarvis.Label, color = Jarvis.TextMuted)
+                    Box(Modifier.width(22.dp).height((4 + 56 * fr[i]).dp).background(Jarvis.Accent.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+                    Text(if (i == 0) "Now" else LearnLogic.weekday(day), style = Jarvis.Label, color = Jarvis.TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Jarvis.Text)
+        Switch(
+            checked, onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Jarvis.Accent, uncheckedTrackColor = Jarvis.SurfaceStrong),
+        )
+    }
+}
+
+@Composable
+private fun SettingsPane(s: LearnSettings, learn: LearnController) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("French surfaces")
+        LearnLogic.SURFACES.forEach { sf ->
+            SwitchRow(sf.replaceFirstChar { it.uppercase() }, sf in s.surfaces) { learn.saveSettings(s.copy(surfaces = LearnLogic.toggle(s.surfaces, sf))) }
+        }
+        SwitchRow("Full switch (everything in French)", s.fullSwitch) { learn.saveSettings(s.copy(fullSwitch = it)) }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        MonoLabel("French days")
+        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LearnLogic.DAYS.forEach { d ->
+                Pill(d.replaceFirstChar { it.uppercase() }, strong = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
+            }
+        }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        SwitchRow("Streak rescue (French until a 5-min session)", s.rescueSwitch) { learn.saveSettings(s.copy(rescueSwitch = it)) }
+        MonoLabel("Daily goal (minutes)", Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LearnLogic.GOALS.forEach { g -> Pill("$g", strong = s.dailyGoalMin == g) { learn.saveSettings(s.copy(dailyGoalMin = g)) } }
+        }
+        Text(
+            "Rescue hour and quizzes per day are set in config.yaml on the server.",
+            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
+        )
+    }
+}

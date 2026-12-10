@@ -6,6 +6,7 @@ import io.github.jarvis.companion.widget.AskReply
 import io.github.jarvis.companion.widget.AskReplyTracker
 import io.github.jarvis.companion.widget.AskState
 import io.github.jarvis.companion.widget.AskText
+import io.github.jarvis.companion.widget.AskWait
 import io.github.jarvis.companion.widget.ResumePoint
 import io.github.jarvis.companion.widget.SilenceDetector
 import io.github.jarvis.companion.widget.UpdateThrottle
@@ -101,9 +102,12 @@ class AskWidgetTest {
         assertNull(t.onEvent("message.created", msg("7", "assistant", "older")))
         val a = t.onEvent("message.created", msg("11", "assistant", "Hi!")) as AskReply.Answer
         assertEquals("Hi!", a.text)
-        assertNull(t.onEvent("message.created", msg("12", "assistant", "someone else"))) // only the first reply
         val spoken = t.onEvent("message.edited", msg("11", "assistant", "Hi!", "/f/1")) as AskReply.Answer
         assertEquals("/f/1", spoken.audioUrl)
+        val more = t.onEvent("message.created", msg("12", "assistant", "Part two")) as AskReply.Answer // long replies span messages
+        assertEquals("Hi!\n\nPart two", more.text)
+        assertEquals("Hi!", (t.onDeleted("12") as AskReply.Answer).text)
+        assertNull(t.onDeleted("99"))
         assertNull(t.onEvent("job.updated", msg("13", "assistant", "x")))
     }
 
@@ -211,5 +215,87 @@ class AskWidgetTest {
         assertFalse(t.tryAcquire(1_499))
         assertTrue(t.tryAcquire(1_500))
         assertTrue(t.tryAcquire(1_501, force = true))
+    }
+
+    // The server echoes the transcript as an ASSISTANT message before the real reply: it must never be the answer.
+    @Test fun transcriptEchoIsNotTheAnswer() {
+        val t = AskReplyTracker()
+        t.bind("30")
+        assertNull(t.onEvent("message.created", msg("30", "user", "")))
+        val echo = t.onEvent("message.created", msg("31", "assistant", "\uD83C\uDF99\uFE0F \"Find me two job offerings.\""))
+        assertEquals(AskReply.Transcript("Find me two job offerings."), echo)
+        val a = t.onEvent("message.created", msg("32", "assistant", "Here are two")) as AskReply.Answer
+        assertEquals("Here are two", a.text)
+        assertEquals("Here are two offers.", (t.onEvent("message.edited", msg("32", "assistant", "Here are two offers.")) as AskReply.Answer).text)
+    }
+
+    @Test fun echoParsing() {
+        assertEquals("hi there", AskText.echo("\uD83C\uDF99\uFE0F \"hi there\""))
+        assertEquals("a \"quoted\" word", AskText.echo("\uD83C\uDF99 \"a \"quoted\" word\""))
+        assertNull(AskText.echo("He said \"hi\""))
+        assertNull(AskText.echo("\uD83C\uDF99\uFE0F \"\""))
+    }
+
+    @Test fun waitSurvivesLongSilentAgentTurn() {
+        val w = AskWait(wantAudio = false, now = 0)
+        w.typing(true, 1_000) // transcribing
+        w.typing(false, 3_000)
+        assertFalse(w.done(3_000 + AskState.REPLY_TIMEOUT_MS - 1))
+        w.typing(true, 4_000) // the agent turn: silent for minutes
+        assertFalse(w.done(4_000 + AskState.WORKING_MS - 1))
+        assertTrue(w.done(4_000 + AskState.WORKING_MS))
+        assertFalse(w.answered)
+    }
+
+    @Test fun waitEndsWhenTheTurnEnds() {
+        val w = AskWait(wantAudio = false, now = 0)
+        w.typing(true, 1_000)
+        w.answer(false, 5_000) // first streamed text, then a quiet tool call
+        assertFalse(w.complete(60_000))
+        assertFalse(w.done(60_000))
+        w.answer(false, 61_000)
+        w.typing(false, 61_500)
+        assertTrue(w.complete(61_500))
+        assertTrue(w.done(61_500))
+    }
+
+    @Test fun waitForSpokenVersion() {
+        val w = AskWait(wantAudio = true, now = 0)
+        w.typing(true, 1_000)
+        w.answer(false, 2_000)
+        w.typing(false, 2_100)
+        assertTrue(w.complete(2_100)) // shown as the answer right away
+        assertFalse(w.done(2_100 + AskState.AUDIO_WAIT_MS - 1))
+        assertEquals(AskState.AUDIO_WAIT_MS, w.nextWake(2_100))
+        w.answer(true, 9_000)
+        assertTrue(w.done(9_000))
+        val never = AskWait(wantAudio = true, now = 0)
+        never.answer(false, 10)
+        never.typing(false, 20)
+        assertTrue(never.done(20 + AskState.AUDIO_WAIT_MS))
+    }
+
+    @Test fun waitSettlesWithoutTypingSignal() {
+        val w = AskWait(wantAudio = false, now = 0)
+        w.typing(true, 100)
+        w.typing(false, 200) // non-streamed reply: typing ends before the message is posted
+        w.answer(false, 300)
+        assertFalse(w.complete(300))
+        assertEquals(AskState.SETTLE_MS, w.nextWake(300))
+        assertTrue(w.complete(300 + AskState.SETTLE_MS))
+        assertTrue(w.done(300 + AskState.SETTLE_MS))
+        val lost = AskWait(wantAudio = false, now = 0)
+        lost.typing(true, 100)
+        lost.answer(false, 200)
+        lost.reconnected() // the typing-off frame may be gone with the dropped stream
+        assertTrue(lost.done(200 + AskState.SETTLE_MS))
+        assertFalse(AskWait(false, 0).done(AskState.REPLY_TIMEOUT_MS - 1))
+        assertTrue(AskWait(false, 0).done(AskState.REPLY_TIMEOUT_MS))
+    }
+
+    @Test fun thinkingStateOutlivesALongTurn() {
+        val s = AskState().startRecording(0).stopRecording(0).uploaded("hi", 0).touched(100_000)
+        assertEquals(AskPhase.THINKING, s.tidied(100_000 + AskState.WORKING_MS).phase)
+        assertEquals(AskPhase.IDLE, s.tidied(100_000 + AskState.WORKING_MS + AskState.GRACE_MS + 1).phase)
     }
 }

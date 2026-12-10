@@ -68,6 +68,7 @@ class WidgetStore private constructor(ctx: Context) {
         const val FEED_MESSAGE = "message"
         const val FEED_PARKING = "parking"
         const val FEED_BRIEFING = "briefing"
+        const val FEED_LEARN = "learn"
         private const val KEY_JSON = "json"
         private const val KEY_AT = "at"
         private const val KEY_ERROR = "error"
@@ -104,6 +105,7 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (MessagesWidget::class.java in placed) feed(store, WidgetStore.FEED_MESSAGE) { api.rawFeed("/messages/latest") }
         if (ParkingWidget::class.java in placed) feed(store, WidgetStore.FEED_PARKING) { api.rawFeed("/car/parking") }
         if (BriefingWidget::class.java in placed) feed(store, WidgetStore.FEED_BRIEFING) { api.rawFeed("/briefing/today") }
+        if (LearnWidget::class.java in placed) feed(store, WidgetStore.FEED_LEARN) { api.rawFeed("/learn/today") }
         WidgetWork.redraw(ctx)
         return Result.success()
     }
@@ -135,7 +137,7 @@ object WidgetWork {
         NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
         ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
         RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
-        ParkingWidget::class.java, BriefingWidget::class.java,
+        ParkingWidget::class.java, BriefingWidget::class.java, LearnWidget::class.java,
     )
 
     /** Widget classes with at least one instance on a home screen. */
@@ -183,6 +185,7 @@ object WidgetWork {
         MessagesWidget().updateAll(ctx)
         ParkingWidget().updateAll(ctx)
         BriefingWidget().updateAll(ctx)
+        LearnWidget().updateAll(ctx)
     }
 
     fun cancelAll(ctx: Context) {

@@ -155,7 +155,7 @@ internal suspend fun bumpAll(ctx: Context) {
         NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
         ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
         RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
-        ParkingWidget::class.java, BriefingWidget::class.java,
+        ParkingWidget::class.java, BriefingWidget::class.java, LearnWidget::class.java,
     ).forEach { cls ->
         m.getGlanceIds(cls).forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
     }

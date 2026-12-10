@@ -93,6 +93,8 @@ fun TodayScreen(
     modifier: Modifier = Modifier,
     jobs: List<LiveJob> = emptyList(),
     onCancelJob: (String) -> Unit = {},
+    learn: LearnController? = null,
+    onOpenLearn: () -> Unit = {},
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -100,6 +102,8 @@ fun TodayScreen(
     val now = rememberTicker(running.isNotEmpty())
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { today.refresh(force = false) }
+    LaunchedEffect(learn) { learn?.refresh() }
+    val learnToday = learn?.state?.collectAsStateWithLifecycle()?.value?.today
     sheetId?.let { id ->
         val job = jobs.firstOrNull { it.id == id }
         if (job == null) sheetId = null else JobSheet(job, onCancel = { onCancelJob(id) }, onDismiss = { sheetId = null })
@@ -116,6 +120,9 @@ fun TodayScreen(
                     AgentPill(job, now, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { sheetId = job.id }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
+            }
+            if (io.github.jarvis.companion.data.LearnLogic.showCard(learnToday)) {
+                item { LearnTodayCard(learnToday!!, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), onOpenLearn) }
             }
             ui.error?.let { err ->
                 item { Text(err, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }

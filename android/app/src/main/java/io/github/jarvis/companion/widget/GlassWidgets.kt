@@ -43,6 +43,7 @@ import androidx.glance.unit.ColorProvider
 import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.parseHome
+import io.github.jarvis.companion.data.LearnWidgetLogic
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.ui.Jarvis
 import org.json.JSONObject
@@ -314,4 +315,33 @@ class RoomToggleAction : ActionCallback {
 
 class RoomsReceiver : JarvisWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RoomsWidget()
+}
+
+// ---- Learn (4x1): streak, cards due, "▶ 5 min" starts the session ----
+
+class LearnWidget : FeedWidget() {
+    @Composable
+    override fun Content() {
+        currentState(STAMP)
+        val ctx = LocalContext.current
+        val (raw, off) = feedModel(ctx, WidgetStore.FEED_LEARN)
+        val t = raw?.let { runCatching { LearnWidgetLogic.parse(it) }.getOrNull() }
+        GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "learn")))) {
+            when {
+                off -> Hint("Learning is off on the server")
+                t == null -> Hint("Open Jarvis to load")
+                else -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(GlanceModifier.defaultWeight()) {
+                        Text(LearnWidgetLogic.title(t), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
+                        Text(LearnWidgetLogic.detail(t), style = Glass.t(Glass.muted, 11), maxLines = 1)
+                    }
+                    Chip(LearnWidgetLogic.ACTION, modifier = GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "learn_session"))))
+                }
+            }
+        }
+    }
+}
+
+class LearnReceiver : JarvisWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = LearnWidget()
 }

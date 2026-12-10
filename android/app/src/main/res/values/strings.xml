@@ -32,6 +32,8 @@
     <string name="widget_messages_desc">The latest message from another Jarvis</string>
     <string name="widget_parking">Jarvis: Parked car</string>
     <string name="widget_parking_desc">Where and how long ago you parked; tap to walk there</string>
+    <string name="widget_learn">Jarvis: Learn</string>
+    <string name="widget_learn_desc">French streak, cards due and a 5-minute session</string>
     <string name="widget_briefing">Jarvis: Briefing</string>
     <string name="widget_briefing_desc">What matters today: the top items of the morning briefing</string>
     <string name="widget_scenes">Jarvis: Home scenes</string>

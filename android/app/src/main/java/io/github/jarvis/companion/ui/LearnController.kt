@@ -1,0 +1,141 @@
+package io.github.jarvis.companion.ui
+
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.LearnLogic
+import io.github.jarvis.companion.data.LearnProgress
+import io.github.jarvis.companion.data.LearnSession
+import io.github.jarvis.companion.data.LearnSettings
+import io.github.jarvis.companion.data.LearnToday
+import io.github.jarvis.companion.data.ReviewResult
+import io.github.jarvis.companion.data.SessionPhase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LearnUi(
+    val today: LearnToday? = null,
+    val progress: LearnProgress? = null,
+    val settings: LearnSettings? = null,
+    val session: LearnSession? = null,
+    val loading: Boolean = false,
+    /** The server answered 404: learning is off there. */
+    val off: Boolean = false,
+    val error: String? = null,
+    /** A widget asked to start right away; consumed once today's data is there. */
+    val autoStart: Boolean = false,
+)
+
+/** Learn screen state: today, session flow, progress, settings (`/learn/...`). */
+class LearnController(
+    private val scope: CoroutineScope,
+    private val api: () -> Api?,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val _state = MutableStateFlow(LearnUi())
+    val state: StateFlow<LearnUi> = _state
+    private var shownAt = 0L
+
+    private fun fail(e: Exception) = _state.update {
+        if (e is ApiException && e.code == 404) it.copy(loading = false, off = true, error = null) else it.copy(loading = false, error = e.message ?: "$e")
+    }
+
+    fun refresh() {
+        val a = api() ?: return
+        _state.update { it.copy(loading = true) }
+        scope.launch {
+            try {
+                val t = a.learnToday()
+                _state.update { it.copy(today = t, settings = t.settings ?: it.settings, loading = false, off = false, error = null) }
+                if (_state.value.autoStart) startSession()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun loadProgress() {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                val p = a.learnProgress()
+                _state.update { it.copy(progress = p, off = false) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    /** A widget tapped "▶ 5 min": start as soon as the data is loaded. */
+    fun requestStart() = _state.update { it.copy(autoStart = true) }
+
+    fun startSession() {
+        val t = _state.value.today ?: return
+        _state.update { it.copy(autoStart = false) }
+        if (!LearnLogic.canStart(t)) return
+        shownAt = now()
+        _state.update { it.copy(session = LearnSession.start(t)) }
+    }
+
+    fun flip() = _state.update { it.copy(session = it.session?.flip()) }
+
+    fun rate(rating: Int) {
+        val s = _state.value.session ?: return
+        val card = s.current ?: return
+        if (!s.flipped) return
+        val seconds = LearnLogic.seconds(shownAt, now())
+        val a = api()
+        scope.launch {
+            val result: ReviewResult? = try {
+                a?.learnReview(card.id, rating, seconds)
+            } catch (e: Exception) {
+                fail(e)
+                null
+            }
+            shownAt = now()
+            _state.update { it.copy(session = it.session?.rate(rating, result)) }
+            if (_state.value.session?.phase == SessionPhase.DONE) refresh()
+        }
+    }
+
+    /** "Got it" on the new item; a deck card (with an id) is scheduled as a first Good review. */
+    fun finishNew() {
+        val s = _state.value.session ?: return
+        val id = s.newItem?.id
+        val a = api()
+        scope.launch {
+            val result = if (id != null) runCatching { a?.learnReview(id, 3, LearnLogic.seconds(shownAt, now())) }.getOrNull() else null
+            _state.update { it.copy(session = it.session?.finishNew(result)) }
+            refresh()
+        }
+    }
+
+    fun endSession() {
+        _state.update { it.copy(session = null) }
+        refresh()
+    }
+
+    /** Sends only the changed fields; the server's answer becomes the new settings. */
+    fun saveSettings(new: LearnSettings) {
+        val a = api() ?: return
+        val old = _state.value.settings ?: return
+        val patch = LearnLogic.settingsPatch(old, new)
+        if (patch.length() == 0) return
+        _state.update { it.copy(settings = new) } // optimistic
+        scope.launch {
+            try {
+                val saved = a.learnSettings(patch)
+                _state.update { it.copy(settings = saved) }
+            } catch (e: Exception) {
+                _state.update { it.copy(settings = old) }
+                fail(e)
+            }
+        }
+    }
+
+    fun dismissError() = _state.update { it.copy(error = null) }
+
+    fun clear() = _state.update { LearnUi() }
+}

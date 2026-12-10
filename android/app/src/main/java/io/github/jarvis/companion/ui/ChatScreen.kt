@@ -168,6 +168,7 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
     DisposableEffect(Unit) { onDispose { speech.stop() } }
     var afterMicGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
         if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, "Microphone permission needed", Toast.LENGTH_SHORT).show()
         afterMicGrant = null
     }
@@ -332,6 +333,7 @@ private fun OrbHeader(
         }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
         vm.voiceHint(if (granted) "Hold the orb to talk" else "Microphone permission needed")
     }
     val label = when (mode) {

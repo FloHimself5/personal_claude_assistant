@@ -78,27 +78,19 @@ data class AskState(
     }
 
     /** Back to the resting bar once an answer/error is old, or a half-finished round trip was orphaned (process died). */
-    fun tidied(now: Long): AskState {
-        val ttl = when (phase) {
-            AskPhase.IDLE -> return this
-            AskPhase.ANSWER -> ANSWER_TTL_MS
-            AskPhase.ERROR -> ERROR_TTL_MS
-            AskPhase.LISTENING -> MAX_RECORD_MS + GRACE_MS
-            AskPhase.SENDING, AskPhase.THINKING, AskPhase.STREAMING -> REPLY_TIMEOUT_MS + GRACE_MS
-        }
-        return if (now - since > ttl) AskState() else this
-    }
+    fun tidied(now: Long): AskState = if (phase != AskPhase.IDLE && now > deadline()) AskState() else this
 
     /** Milliseconds until [tidied] resets this state (null when resting). */
-    fun expiresIn(now: Long): Long? {
-        if (phase == AskPhase.IDLE) return null
-        val ttl = when (phase) {
-            AskPhase.ANSWER -> ANSWER_TTL_MS
-            AskPhase.ERROR -> ERROR_TTL_MS
-            AskPhase.LISTENING -> MAX_RECORD_MS + GRACE_MS
-            else -> REPLY_TIMEOUT_MS + GRACE_MS
-        }
-        return (since + ttl + 1 - now).coerceAtLeast(0)
+    fun expiresIn(now: Long): Long? = if (phase == AskPhase.IDLE) null else (deadline() + 1 - now).coerceAtLeast(0)
+
+    /** A waiting round trip counts from its last sign of life (a long agent turn must not be wiped mid-flight). */
+    private fun deadline(): Long = when (phase) {
+        AskPhase.IDLE -> Long.MAX_VALUE
+        AskPhase.ANSWER -> since + ANSWER_TTL_MS
+        AskPhase.ERROR -> since + ERROR_TTL_MS
+        AskPhase.LISTENING -> since + MAX_RECORD_MS + GRACE_MS
+        AskPhase.SENDING -> since + REPLY_TIMEOUT_MS + GRACE_MS
+        AskPhase.THINKING, AskPhase.STREAMING -> maxOf(since, lastEvent) + WORKING_MS + GRACE_MS
     }
 
     companion object {
@@ -108,7 +100,12 @@ data class AskState(
         const val REPLY_TIMEOUT_MS = 90_000L
         const val STALL_MS = 30_000L
         const val NOTICE_MS = 3_000L
-        const val QUIET_MS = 2_500L
+        /** The agent is visibly working (`typing` on): how long it may stay silent before the widget gives up. */
+        const val WORKING_MS = 5 * 60_000L
+        /** Answer there but no end-of-turn signal seen: this much silence completes it. */
+        const val SETTLE_MS = 8_000L
+        /** After the answer is complete: how long to wait for its spoken version (auto-play). */
+        const val AUDIO_WAIT_MS = 20_000L
         const val GRACE_MS = 30_000L
     }
 }
@@ -166,6 +163,17 @@ class ResumePoint(start: Long?) {
     }
 }
 
+/** One `/events` frame, reduced to what the widget's round trip needs. */
+sealed interface AskEvent {
+    data class Msg(val type: String, val message: Message) : AskEvent
+    data class Typing(val active: Boolean) : AskEvent
+    data class Deleted(val id: String) : AskEvent
+    /** Any other frame: the server is alive. */
+    data object Alive : AskEvent
+    /** The stream was re-established: `typing` frames may have been missed (they are not replayed). */
+    data object Reconnected : AskEvent
+}
+
 /** What an `/events` message means for the pending voice request. */
 sealed interface AskReply {
     data class Transcript(val text: String) : AskReply
@@ -173,14 +181,14 @@ sealed interface AskReply {
 }
 
 /**
- * Picks the answer to one uploaded memo out of the event stream: the transcript is the memo message (edited), the
- * answer the first assistant message after it (later edits add its spoken version). Events arriving before
- * [bind] (upload still in flight) are buffered and replayed.
+ * Picks the answer to one uploaded memo out of the event stream. The server first echoes the transcript as an
+ * assistant message (`🎙️ "…"`): that is the [AskReply.Transcript], never the answer. The answer is every other
+ * assistant message after the memo (streamed as edits carrying the whole text so far; long replies span several
+ * messages), joined in order. Events arriving before [bind] (upload still in flight) are buffered and replayed.
  */
 class AskReplyTracker {
     private var userId: Long? = null
-    private var replyId: String? = null
-    private var replyText = ""
+    private val parts = sortedMapOf<Long, String>()
     private val early = mutableListOf<Pair<String, Message>>()
 
     fun bind(id: String): List<AskReply> {
@@ -198,13 +206,78 @@ class AskReplyTracker {
             return null
         }
         if (m.isUser) return if (m.order == uid && m.text.isNotBlank()) AskReply.Transcript(m.text) else null
-        if (m.order <= uid || (replyId != null && m.id != replyId)) return null
+        if (m.order <= uid) return null
+        AskText.echo(m.text)?.let { return AskReply.Transcript(it) }
         val text = m.text.ifBlank { m.card?.title.orEmpty() }
         if (text.isBlank() && m.audioUrl == null) return null
         // streaming = edits carrying the whole text so far; an older, shorter frame must not shrink the answer
-        if (text.isNotBlank() && text.length < replyText.length && replyText.startsWith(text)) return null
-        replyId = m.id
-        if (text.isNotBlank()) replyText = text
-        return AskReply.Answer(m.id, text, m.audioUrl)
+        val shown = parts[m.order].orEmpty()
+        if (text.isNotBlank() && text.length < shown.length && shown.startsWith(text)) return null
+        if (text.isNotBlank()) parts[m.order] = text
+        return AskReply.Answer(m.id, answer(), m.audioUrl)
+    }
+
+    /** A partial message was withdrawn (the server re-sends the reply): the answer without it, null if untouched. */
+    fun onDeleted(id: String): AskReply? {
+        val key = id.toLongOrNull() ?: return null
+        parts.remove(key) ?: return null
+        return AskReply.Answer(id, answer(), null)
+    }
+
+    private fun answer() = parts.values.joinToString("\n\n")
+}
+
+/**
+ * When the wait for the answer is over (pure, times in any monotonic ms). The turn ends with `typing` off after the
+ * answer arrived; while `typing` is on the agent may work silently for [AskState.WORKING_MS] (tools, sub-agents).
+ * Without that signal [AskState.SETTLE_MS] of silence completes the answer; a spoken version ends the wait at once,
+ * otherwise auto-play waits [AskState.AUDIO_WAIT_MS] for it.
+ */
+class AskWait(private val wantAudio: Boolean, now: Long) {
+    var answered = false
+        private set
+    private var audio = false
+    private var typing = false
+    private var ended = false
+    private var last = now
+
+    fun frame(now: Long) {
+        last = now
+    }
+
+    fun typing(active: Boolean, now: Long) {
+        last = now
+        typing = active
+        ended = !active && answered
+    }
+
+    fun answer(hasAudio: Boolean, now: Long) {
+        last = now
+        answered = true
+        if (hasAudio) audio = true
+    }
+
+    fun reconnected() {
+        typing = false
+    }
+
+    /** The answer text is final: show it as the answer (the spoken version may still follow). */
+    fun complete(now: Long) = answered && !typing && (ended || audio || now - last >= AskState.SETTLE_MS)
+
+    fun done(now: Long) = now >= deadline()
+
+    /** Milliseconds until the next decision ([complete] or [done]) without a new frame. */
+    fun nextWake(now: Long): Long {
+        val settle = if (answered && !typing && !ended && !audio) last + AskState.SETTLE_MS else Long.MAX_VALUE
+        return (minOf(deadline(), settle.takeIf { it > now } ?: Long.MAX_VALUE) - now).coerceAtLeast(0)
+    }
+
+    private fun deadline(): Long = last + when {
+        typing -> AskState.WORKING_MS
+        !answered -> AskState.REPLY_TIMEOUT_MS
+        audio -> 0L
+        wantAudio -> AskState.AUDIO_WAIT_MS
+        ended -> 0L
+        else -> AskState.SETTLE_MS
     }
 }

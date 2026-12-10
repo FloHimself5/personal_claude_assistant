@@ -237,6 +237,16 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/jobs/$id/cancel", JSONObject()))
     }
 
+    // --- Learning (`/learn/...`, `features.learning`) ---
+    suspend fun learnToday(): LearnToday = LearnParse.today(call(request("/learn/today").build()))
+
+    suspend fun learnProgress(): LearnProgress = LearnParse.progress(call(request("/learn/progress").build()))
+
+    suspend fun learnReview(cardId: Int, rating: Int, seconds: Int): ReviewResult =
+        LearnParse.review(call(post("/learn/review", JSONObject().put("card_id", cardId).put("rating", rating).put("seconds", seconds))))
+
+    suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
+
     /** A one-time `/app-login?t=…` path (valid 60 s) that signs the dashboard WebView in. */
     suspend fun dashboardSession(): String = call(post("/dashboard-session", JSONObject())).getString("path")
 

@@ -1,0 +1,45 @@
+package io.github.jarvis.companion.widget
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Re-renders every widget. After an app update the launcher keeps the OLD RemoteViews (e.g. the Ask widget's mic
+ * would still open the app), so this runs on MY_PACKAGE_REPLACED, on app start and after the microphone grant.
+ */
+object WidgetRefresh {
+    private fun widgets(): List<GlanceAppWidget> = listOf(
+        AskWidget(), NextUpWidget(), TodosWidget(), JobHuntWidget(), ShoppingWidget(), TodayWidget(), ScenesWidget(),
+        RoomsWidget(), AgentsWidget(), MessagesWidget(), ParkingWidget(), BriefingWidget(), LearnWidget(),
+    )
+
+    suspend fun allNow(ctx: Context) {
+        widgets().forEach { w -> runCatching { w.updateAll(ctx) } }
+    }
+
+    /** Fire and forget (off the main thread). */
+    fun all(ctx: Context) {
+        val app = ctx.applicationContext
+        CoroutineScope(Dispatchers.Default).launch { allNow(app) }
+    }
+}
+
+class WidgetRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                WidgetRefresh.allNow(context.applicationContext)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

@@ -125,6 +125,11 @@ class AskWidget : GlanceAppWidget() {
 object AskText {
     fun paragraphs(text: String): List<String> =
         text.split(Regex("\n\\s*\n|\n")).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
+
+    /** The transcript inside the server's voice-memo echo (`🎙️ "…"`, an assistant message), null for anything else. */
+    fun echo(text: String): String? = ECHO.matchEntire(text.trim())?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+
+    private val ECHO = Regex("^\uD83C\uDF99\uFE0F?\\s*\"(.*)\"$", RegexOption.DOT_MATCHES_ALL)
 }
 
 class AskReceiver : GlanceAppWidgetReceiver() {

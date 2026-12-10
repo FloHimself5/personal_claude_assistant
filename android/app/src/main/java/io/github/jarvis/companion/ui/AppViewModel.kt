@@ -134,6 +134,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
     val kitchen = KitchenController(viewModelScope, { api }, ::handleError) { _state.value.status?.instanceName.orEmpty() }
 
+    /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
+    val learn = LearnController(viewModelScope, { api })
+
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }
 
@@ -181,6 +184,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         home.clear()
         kitchen.clear()
         today.clear()
+        learn.clear()
         _state.value = UiState()
     }
 

@@ -80,7 +80,6 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Send -> { tab = Tab.JARVIS; vm.send(a.text) }
             is ToolAction.Prefill -> { tab = Tab.JARVIS; vm.prefill(a.text) }
             is ToolAction.Start -> vm.launch(a.launch)
-            ToolAction.ComingSoon -> Unit
         }
     }
     val openTools = { kitchenTab = 0; page = MorePage.TOOLS; tab = Tab.MORE }
@@ -109,6 +108,10 @@ fun CompanionApp(vm: AppViewModel) {
             "home" -> tab = Tab.HOME
             "jarvis" -> tab = Tab.JARVIS
             "shopping" -> { page = MorePage.KITCHEN; tab = Tab.MORE }
+            "learn", "learn_session" -> {
+                if (state.goTo == "learn_session") vm.learn.requestStart()
+                page = MorePage.LEARN; tab = Tab.MORE
+            }
             else -> return@LaunchedEffect
         }
         vm.wentTo()
@@ -149,7 +152,7 @@ fun CompanionApp(vm: AppViewModel) {
                                 else -> tab
                             }
                         }, pins = pins, onTool = openTool, onAllTools = openTools)
-                        Tab.TODAY -> TodayScreen(vm.today, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
+                        Tab.TODAY -> TodayScreen(vm.today, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { page = MorePage.LEARN; tab = Tab.MORE }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
                         Tab.HOME -> if (homeOn) {
                             HomeScreen(vm.home)
                         } else {
@@ -202,6 +205,13 @@ private fun MorePane(
         }
         MorePage.KITCHEN -> if (state.status?.features?.get("kitchen") == true) {
             MoreSubPage(MorePage.title(page), back, scroll = false) { KitchenScreen(vm.kitchen, initialTab = kitchenTab) }
+        } else {
+            MoreScreen(state, setPage, openDashboard)
+        }
+        MorePage.LEARN -> if (state.status?.features?.get("learning") == true) {
+            MoreSubPage(MorePage.title(page), back, scroll = false) {
+                LearnScreen(vm.learn, onChat = { vm.prefill(it) })
+            }
         } else {
             MoreScreen(state, setPage, openDashboard)
         }

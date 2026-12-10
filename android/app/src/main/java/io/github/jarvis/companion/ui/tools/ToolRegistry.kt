@@ -20,7 +20,6 @@ sealed interface ToolAction {
     data class Send(val text: String) : ToolAction
     data class Prefill(val text: String) : ToolAction
     data class Start(val launch: Launch) : ToolAction
-    data object ComingSoon : ToolAction
 }
 
 /**
@@ -49,7 +48,7 @@ object ToolRegistry {
         Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
         Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
         Tool("photo", "Photo / document", "📷", ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),
-        Tool("learn", "Learn", "🎓", ToolGroup.DAILY, "Coming soon", ToolAction.ComingSoon, "learning", hiddenUnlessKnown = true),
+        Tool("learn", "Learn", "🎓", ToolGroup.DAILY, "Daily French: cards, stories, progress", ToolAction.Page(MorePage.LEARN), "learning", hiddenUnlessKnown = true),
 
         Tool("shopping", "Shopping", "🛒", ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),
         Tool("stock", "Stock", "🥫", ToolGroup.HOME_KITCHEN, "What is in the pantry", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),

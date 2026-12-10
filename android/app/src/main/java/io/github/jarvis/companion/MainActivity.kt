@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         // dark only: light status/navigation bar icons on the navy background
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) handleIntent(intent)
+        io.github.jarvis.companion.widget.WidgetRefresh.all(applicationContext)
         setContent { CompanionTheme { CompanionApp(vm) } }
     }
 
