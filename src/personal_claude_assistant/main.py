@@ -173,6 +173,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         public_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
         files_inner = turn_servers
         files_chat = str(next(iter(sorted(dc.main_channels)), ""))
+        open_buttons = settings.files.open_buttons
+        if bridge is not None and open_buttons:
+            from .tools.mac_open import open_actions
+
+            bridge.file_actions = lambda paths, notify: open_actions(roots.resolve_open, paths, notify)
 
         def files_turn_servers(key: str):
             servers, names = files_inner(key) if files_inner else ({}, [])
@@ -180,7 +185,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             if channel == "routine":
                 channel, chat_id = "discord", files_chat
             ch = ctx.channels.get(channel)
-            server, f_names = create_files_server(roots, ch, chat_id, saver, public_url)
+            server, f_names = create_files_server(roots, ch, chat_id, saver, public_url, open_buttons)
             return {**servers, "files": server}, names + f_names
 
         turn_servers = files_turn_servers

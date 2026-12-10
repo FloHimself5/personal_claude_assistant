@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -417,6 +418,13 @@ class LibraryConfig(BaseModel):
     """Deleted files stay in <dir>/.trash this long (purged on startup)."""
 
 
+class FilesConfig(BaseModel):
+    """Files posted to the chat (send_file, attached reports, result attachments)."""
+
+    open_buttons: bool = Field(default_factory=lambda: sys.platform == "darwin")
+    """Add "Open on Mac" / "Show in Finder" buttons to posted files (default on when running on macOS)."""
+
+
 class ModelPrice(BaseModel):
     """USD per million tokens."""
 
@@ -531,6 +539,7 @@ class Settings(BaseModel):
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
+    files: FilesConfig = Field(default_factory=FilesConfig)
     mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 

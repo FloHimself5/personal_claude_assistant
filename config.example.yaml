@@ -194,6 +194,10 @@ library:
   # dir: data/library         # default <data_dir>/library
   trash_days: 30              # deleted files stay in <dir>/.trash this long
 
+# Files posted to the chat (send_file, attached reports, result attachments).
+files:
+  open_buttons: true          # "Open on Mac" / "Show in Finder" buttons (default: on when running on macOS)
+
 # IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
 # agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
 mail_listener:

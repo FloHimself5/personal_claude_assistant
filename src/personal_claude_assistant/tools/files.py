@@ -2,27 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
-from ..core.interfaces import Channel, OutgoingMessage
+from ..core.interfaces import Channel, OutgoingMessage, send_with_actions
 from ..delegation.registry import AgentSpec
 from ..delegation.reports import ReportSaver, report_of, report_url
 from ..delegation.store import JobStore
 from ..library.store import TRASH, LibraryError, LibraryStore, looks_secret
+from .mac_open import open_actions, open_denied, open_on_mac
 
 FILES_PROMPT = """\
 - send_file(ref) uploads a library file (#id) or a report / agent output file into this chat. For long
   task reports, or when the user wants a task result as a file, link or copy, call task_save(id) and then
   send_file with the returned library id; give the dashboard link too when task_save returns one. Never
   claim you can't produce a file for a finished task.
+- When the user wants to open or see a file on the laptop/Mac, use open_on_mac(ref) (reveal=true to show it
+  in Finder) instead of uploading it.
 """
 
-TOOL_NAMES = ["send_file", "task_save"]
+TOOL_NAMES = ["send_file", "task_save", "open_on_mac"]
 SEND_EXTENSIONS = frozenset({"pdf", "md", "txt", "csv", "png", "jpg", "jpeg", "docx", "html"})
 SEND_MAX_MB = 8.0
 REPORT_JOBS = 100
@@ -87,8 +90,9 @@ class SendRoots:
             return True
         return real in self._report_files()
 
-    def resolve(self, ref: str) -> Path:
-        """The sendable file for `ref` (library id/#id or a path in an allowed root); else LibraryError."""
+    def locate(self, ref: str) -> Path:
+        """Containment only: the existing regular file `ref` names (library id/#id or a path, symlinks
+        resolved) inside an allowed root; else LibraryError. Shared by send_file and open_on_mac."""
         ref = ref.strip()
         if not ref:
             raise LibraryError("Give a library id or a file path.")
@@ -119,10 +123,22 @@ class SendRoots:
             raise LibraryError(f"{real.name}: not a file.")
         if real.suffix.lower().lstrip(".") not in set(self.extensions):
             raise LibraryError(f"{real.name}: file type not allowed ({', '.join(sorted(self.extensions))}).")
-        if real.stat().st_size > self.max_mb * 1024 * 1024:
-            raise LibraryError(f"{real.name}: larger than {self.max_mb:g} MB.")
         if looks_secret(real):
             raise LibraryError(f"{real.name}: looks like a secret (key, token or .env); not sent.")
+        return real
+
+    def resolve(self, ref: str) -> Path:
+        """The sendable file for `ref` (contained, allowed type, size cap, no secret); else LibraryError."""
+        real = self.locate(ref)
+        if real.stat().st_size > self.max_mb * 1024 * 1024:
+            raise LibraryError(f"{real.name}: larger than {self.max_mb:g} MB.")
+        return real
+
+    def resolve_open(self, ref: str) -> Path:
+        """The file open_on_mac may open: contained like send_file (no size cap), never a program/script."""
+        real = self.locate(ref)
+        if open_denied(real):
+            raise LibraryError(f"{real.name}: I don't open programs or scripts.")
         return real
 
 
@@ -132,6 +148,7 @@ def file_tools(
     chat_id: str,
     saver: ReportSaver | None = None,
     public_url: str = "",
+    open_buttons: bool = False,
 ) -> list[SdkMcpTool[Any]]:
     @tool(
         "send_file",
@@ -146,8 +163,14 @@ def file_tools(
             return _text(str(err))
         if channel is None or not chat_id:
             return _text("Can't send files in this chat.")
+        text = f"📎 {path.name}"
         try:
-            await channel.send(OutgoingMessage(chat_id, f"📎 {path.name}", files=[path]))
+            if open_buttons:
+                notify = _notifier(channel, chat_id)
+                acts = open_actions(roots.resolve_open, [path], notify)
+                await send_with_actions(channel, chat_id, text, acts, files=[path])
+            else:
+                await channel.send(OutgoingMessage(chat_id, text, files=[path]))
         except Exception as err:  # channel errors are reported to the agent, not raised
             return _text(f"Could not send {path.name}: {err}")
         return _text(f"Sent {path.name} to the chat (already visible; don't repeat its content).")
@@ -180,7 +203,28 @@ def file_tools(
             text += f" Dashboard: {link}"
         return _text(text)
 
-    return [send_file, task_save]
+    @tool(
+        "open_on_mac",
+        "Open a file on the user's Mac with its default app (reveal=true: show it in Finder). Same refs as "
+        "send_file; programs and scripts are never opened.",
+        {
+            "type": "object",
+            "properties": {"ref": {"type": "string"}, "reveal": {"type": "boolean"}},
+            "required": ["ref"],
+        },
+    )
+    async def open_on_mac_tool(args: dict[str, Any]) -> dict[str, Any]:
+        reveal = args.get("reveal") is True or str(args.get("reveal")).lower() == "true"
+        return _text(await open_on_mac(roots.resolve_open, str(args.get("ref") or ""), reveal))
+
+    return [send_file, task_save, open_on_mac_tool]
+
+
+def _notifier(channel: Channel, chat_id: str) -> Callable[[str], Awaitable[None]]:
+    async def notify(text: str) -> None:
+        await channel.send(OutgoingMessage(chat_id, text))
+
+    return notify
 
 
 def create_files_server(
@@ -189,6 +233,8 @@ def create_files_server(
     chat_id: str,
     saver: ReportSaver | None = None,
     public_url: str = "",
+    open_buttons: bool = False,
 ) -> tuple[McpSdkServerConfig, list[str]]:
-    server = create_sdk_mcp_server(name="files", tools=file_tools(roots, channel, chat_id, saver, public_url))
+    tools = file_tools(roots, channel, chat_id, saver, public_url, open_buttons)
+    server = create_sdk_mcp_server(name="files", tools=tools)
     return server, [f"mcp__files__{n}" for n in TOOL_NAMES]

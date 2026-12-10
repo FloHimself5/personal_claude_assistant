@@ -115,6 +115,10 @@ class ChatBridge:
         """Reachable dashboard base URL: result cards link to `<base>/tasks/<id>` ("" = no link)."""
         self.report_file: Callable[[Job], Path] | None = None
         """Writes a job's full report as a file (library); long reports are attached to the result."""
+        self.file_actions: (
+            Callable[[list[Path], Callable[[str], Awaitable[None]]], dict[str, ActionCallback]] | None
+        ) = None
+        """Buttons for posted files (e.g. "Open on Mac"): (paths, notify-on-error) -> label -> callback."""
         self._lines: dict[str, _Line] = {}
         self._overrides: dict[str, list[str]] = {}
         self.channels = channels
@@ -337,7 +341,7 @@ class ChatBridge:
                 picked.files.append(full)
             await self.post_result_actions(job, report, res_actions, picked)
         elif full is not None:
-            await self.post(job, f"📎 full report: {full.name}", "result", files=[full])
+            await self.post_files(job, f"📎 full report: {full.name}", [full])
         if report.draft:
             await self.post_draft(job, report.draft)
         if groups:
@@ -387,7 +391,21 @@ class ChatBridge:
         ids += await self.post(job, text, "result", actions=acts, card=card)
         if picked.files:
             names = ", ".join(p.name for p in picked.files)
-            await self.post(job, f"📎 {names}", "result", files=picked.files)
+            await self.post_files(job, f"📎 {names}", picked.files)
+
+    async def post_files(self, job: Job, text: str, files: list[Path]) -> list[str]:
+        """Upload `files` with `text`, plus the file buttons (`file_actions`) when set."""
+        acts = None
+        if self.file_actions is not None:
+
+            async def notify(msg: str) -> None:
+                await self.post(job, msg)
+
+            try:
+                acts = self.file_actions(files, notify) or None
+            except Exception:
+                log.exception("file buttons failed for job %s", job.id)
+        return await self.post(job, text, "result", actions=acts, files=files)
 
     async def _result_choice(
         self, job: Job, report: Report, action: ItemAction, picked: Picked, footer: str, ids: list[str]
