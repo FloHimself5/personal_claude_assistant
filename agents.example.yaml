@@ -66,3 +66,13 @@ agents:
           - {label: Follow up, mode: follow_up, goal: "Follow up on lead {id} as described in followup.md."}
           - {label: Skip, goal: "Mark lead {id} as skipped by the user."}
           - {label: Later}               # no goal: only marks the card "Saved for later"
+      # REPORT items `- file=<path>` are attached to the result (only files inside this agent's folder,
+      # symlinks resolved; max 4). Default: extensions [pdf], max_mb 10.
+      attach: {extensions: [pdf, md], max_mb: 10}
+      # Buttons on the result card of a finished job, per mode (`default` = jobs without a mode).
+      # Goals are filled from {headline}, {status} and item keys (e.g. an item `- lead=lead-42 | …`).
+      # No goal = the click only acknowledges on the card. Replying to the card sends changes to the job.
+      result_actions:
+        follow_up:
+          - {label: "Looks good"}
+          - {label: Done, mode: follow_up, goal: "Lead {lead} was handled by the user. Mark it done."}

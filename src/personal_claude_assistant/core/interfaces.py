@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -87,6 +88,8 @@ class OutgoingMessage:
     reply_to: str | None = None
     card: Card | None = None
     """Rich rendering of `text` for channels that support it; `text` stays the full fallback."""
+    files: list[Path] = field(default_factory=list)
+    """Local files to upload with the message (channels without uploads ignore them)."""
 
 
 MessageHandler = Callable[[IncomingMessage], Awaitable[None]]
@@ -136,11 +139,13 @@ class Channel(Protocol):
         once: bool = False,
         reply_to: str | None = None,
         card: Card | None = None,
+        files: list[Path] | None = None,
     ) -> list[str]:
         """Like `send` (split if needed), with action buttons on the last chunk. Each click by an allowed
         user calls `on_action(label)`; buttons stay usable until `timeout` (or the first click if
         `once`). With `card`, channels that can render it post the card instead (actions not placed by
-        its buttons are appended). Returns the posted message IDs."""
+        its buttons are appended). `files` are uploaded along (ignored by channels without uploads).
+        Returns the posted message IDs."""
         ...
 
 
@@ -154,12 +159,13 @@ async def send_with_actions(
     actions: dict[str, ActionCallback] | None = None,
     reply_to: str | None = None,
     card: Card | None = None,
+    files: list[Path] | None = None,
 ) -> list[str]:
     """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
-    has no buttons. `card` is passed along for channels that render cards."""
+    has no buttons. `card` is passed along for channels that render cards, `files` for uploads."""
     send_actions = getattr(channel, "send_actions", None)
     if not actions or send_actions is None:
-        msg = OutgoingMessage(chat_id=chat_id, text=text, reply_to=reply_to, card=card)
+        msg = OutgoingMessage(chat_id, text, reply_to=reply_to, card=card, files=list(files or []))
         return await channel.send(msg) or []
     acts = dict(actions)
 
@@ -168,7 +174,9 @@ async def send_with_actions(
         if cb is not None:
             await cb()
 
-    extra = {"card": card} if card is not None else {}
+    extra: dict[str, Any] = {"card": card} if card is not None else {}
+    if files:
+        extra["files"] = list(files)
     return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []
 
 

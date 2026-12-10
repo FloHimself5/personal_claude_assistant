@@ -29,6 +29,7 @@ from .text import split_message
 log = logging.getLogger(__name__)
 
 MAX_LEN = 2000
+MAX_FILES = 10
 
 
 class DiscordChannel:
@@ -60,6 +61,40 @@ class DiscordChannel:
         await self.client.close()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
+        if msg.files and msg.card is None and msg.text.strip() and msg.reply_to not in self._interactions:
+            return await self._send_text_with_files(msg)
+        ids = await self._send(msg)
+        return ids + await self._send_files(msg.chat_id, msg.files)
+
+    async def _send_text_with_files(self, msg: OutgoingMessage) -> list[str]:
+        """Plain text with the files uploaded on its last chunk (falls back to text only)."""
+        channel = await self._get_channel(msg.chat_id)
+        paths = [Path(f) for f in msg.files][:MAX_FILES]
+        chunks = split_message(msg.text, MAX_LEN)
+        ids = [str((await channel.send(c)).id) for c in chunks[:-1]]
+        try:
+            files = [discord.File(str(p), filename=p.name) for p in paths]
+            sent = await channel.send(chunks[-1], files=files)
+        except (OSError, discord.HTTPException):
+            log.exception("could not upload %d file(s)", len(paths))
+            sent = await channel.send(chunks[-1])
+        return [*ids, str(sent.id)]
+
+    async def _send_files(self, chat_id: str, files: Iterable[Path] | None) -> list[str]:
+        """Upload `files` in one message right after a post (also after Components V2 cards, which
+        are edited later and would lose inline file components)."""
+        paths = [Path(f) for f in files or []][:MAX_FILES]
+        if not paths:
+            return []
+        channel = await self._get_channel(chat_id)
+        try:
+            sent = await channel.send(files=[discord.File(str(p), filename=p.name) for p in paths])
+        except (OSError, discord.HTTPException):
+            log.exception("could not upload %d file(s)", len(paths))
+            return []
+        return [str(sent.id)]
+
+    async def _send(self, msg: OutgoingMessage) -> list[str]:
         if msg.card is not None:
             ids = await self._send_card(msg.chat_id, msg.card, [], None, msg.reply_to)
             if ids is not None:
@@ -152,6 +187,21 @@ class DiscordChannel:
         once: bool = False,
         reply_to: str | None = None,
         card: Card | None = None,
+        files: list[Path] | None = None,
+    ) -> list[str]:
+        ids = await self._send_actions(chat_id, text, actions, on_action, timeout, once, reply_to, card)
+        return ids + await self._send_files(chat_id, files)
+
+    async def _send_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float,
+        once: bool,
+        reply_to: str | None,
+        card: Card | None,
     ) -> list[str]:
         if card is not None and not once:
             ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout)

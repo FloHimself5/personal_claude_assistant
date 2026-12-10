@@ -63,6 +63,20 @@ class ItemActions(BaseModel):
         return [v] if isinstance(v, str) else v
 
 
+class Attach(BaseModel):
+    """Which REPORT ``file=`` items are attached to the result (always only files inside the agent folder)."""
+
+    extensions: list[str] = Field(default_factory=lambda: ["pdf"])
+    max_mb: float = Field(10, gt=0, le=25)
+    max_files: int = Field(4, ge=1, le=4)
+
+    @field_validator("extensions", mode="before")
+    @classmethod
+    def _norm(cls, v: object) -> object:
+        v = [v] if isinstance(v, str) else v
+        return [str(x).lower().lstrip(".") for x in v] if isinstance(v, list) else v
+
+
 class AgentCard(BaseModel):
     """What Jarvis knows about an agent (rendered compactly into its prompt)."""
 
@@ -73,6 +87,10 @@ class AgentCard(BaseModel):
     report_keys: list[str] = Field(default_factory=list)
     """Keys the agent should put in its REPORT counts line."""
     item_actions: ItemActions | None = None
+    attach: Attach = Field(default_factory=Attach)
+    result_actions: dict[str, list[ItemAction]] = Field(default_factory=dict)
+    """Mode (``default`` = jobs without mode) -> buttons on the finished job's result card. Goals are
+    formatted with the report's ``headline``/``status`` and item keys (first item that has the key)."""
 
     @field_validator("typical_tasks", "needs", "report_keys", mode="before")
     @classmethod

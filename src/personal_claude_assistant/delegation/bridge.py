@@ -12,14 +12,16 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import ActionCallback, Card, Channel, IncomingMessage, send_with_actions
 from .items import Selection, ack_text, available, goal_for, item_card, item_note, select
 from .manager import DelegationError
 from .preapprove import TrashDraft
-from .registry import ItemAction, ItemActions
+from .registry import AgentSpec, ItemAction, ItemActions
 from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
+from .results import Picked, actions_for, pick_files, report_fields, result_actions_card, usable
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
 if TYPE_CHECKING:
@@ -116,15 +118,18 @@ class ChatBridge:
         chat_id: str | None = None,
         actions: dict[str, ActionCallback] | None = None,
         card: Card | None = None,
+        files: list[Path] | None = None,
     ) -> list[str]:
         """Post `text` (prefixed) to the job's origin chat and remember the message ids for reply routing."""
         try:
+            extra: dict[str, Any] = {"files": files} if files else {}
             ids = await send_with_actions(
                 self.channels[job.origin_channel],
                 chat_id or job.origin_chat_id,
                 self.prefix(job) + text,
                 actions,
                 card=card,
+                **extra,
             )
             if self.manager is not None:
                 for mid in ids or []:
@@ -266,6 +271,15 @@ class ChatBridge:
         report = self.report_of(job)
         items_cfg = self._item_actions(job)
         sel = select(items_cfg, report.items) if items_cfg and report.items else None
+        spec = self.manager.registry.get(job.agent) if self.manager is not None else None
+        picked, res_actions = self._result_extras(spec, job, report)
+        res_note = ""
+        if res_actions or picked.files:
+            res_note = (
+                f"\nA result card with {len(picked.files)} attached file(s) and buttons "
+                f"({', '.join(a.label for a in res_actions) or 'none'}) is shown below your reply; "
+                "replying to it requests changes. Do not list the files."
+            )
         actions: dict[str, ActionCallback] = {}
         if job.report:
             actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
@@ -276,7 +290,8 @@ class ChatBridge:
                     job.origin_channel,
                     job.origin_chat_id,
                     relay_note(job.id, job.agent, report)
-                    + (f"\n{item_note(items_cfg, sel)}" if items_cfg and sel and sel.shown else ""),
+                    + (f"\n{item_note(items_cfg, sel)}" if items_cfg and sel and sel.shown else "")
+                    + res_note,
                     actions,
                     result_card(job.id, job.agent, report),
                 )
@@ -291,12 +306,68 @@ class ChatBridge:
             body = "\n".join(f"- {a}" for a in report.actions) if report.structured else text
             card = result_card(job.id, job.agent, report, body=body)
             await self.post(job, text, actions=actions, card=card)
+        if res_actions or picked.files or picked.skipped:
+            await self.post_result_actions(job, report, res_actions, picked)
         if report.draft:
             await self.post_draft(job, report.draft)
         if items_cfg and sel:
             await self.post_items(job, items_cfg, sel)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
+
+    # ---- result attachments and result actions -------------------------------------
+
+    @staticmethod
+    def _result_extras(spec: AgentSpec | None, job: Job, report: Report) -> tuple[Picked, list[ItemAction]]:
+        if spec is None or spec.card is None:
+            return Picked(), []
+        picked = pick_files(report.items, spec.path, spec.card.attach) if report.items else Picked()
+        if report.status == "failed":
+            return picked, []
+        acts = usable(actions_for(spec.card.result_actions, job.mode), report_fields(report))
+        return picked, acts
+
+    async def post_result_actions(
+        self, job: Job, report: Report, actions: list[ItemAction], picked: Picked
+    ) -> None:
+        """Result card with the mode's buttons (replying to it = follow-up with changes), then the files."""
+        footer = f"{job.agent} · {job.id} · result"
+        card = result_actions_card(report, actions, footer, picked)
+        ids: list[str] = []
+        acts: dict[str, ActionCallback] = {
+            a.label: (lambda a=a: self._result_choice(job, report, a, picked, footer, ids)) for a in actions
+        }
+        text = "\n".join(x for x in (card.title, card.subtitle) if x)
+        ids += await self.post(job, text, "result", actions=acts, card=card)
+        if picked.files:
+            names = ", ".join(p.name for p in picked.files)
+            await self.post(job, f"📎 {names}", "result", files=picked.files)
+
+    async def _result_choice(
+        self, job: Job, report: Report, action: ItemAction, picked: Picked, footer: str, ids: list[str]
+    ) -> None:
+        key = (job.id, -1)
+        if key in self._item_choices:
+            return
+        self._item_choices[key] = action.label
+        chosen = ack_text(action) if action.goal or action.ack else f"✓ {action.label}"
+        goal = goal_for(action, report_fields(report))
+        if goal is not None and self.manager is not None:
+            spec = self.manager.registry.get(job.agent)
+            mode = action.mode if spec is not None and action.mode in spec.models else None
+            try:
+                new = await self.manager.start(
+                    job.agent, goal, job.origin_channel, job.origin_chat_id, mode=mode
+                )
+            except DelegationError as e:
+                del self._item_choices[key]
+                await self.post(job, f"could not start: {e}")
+                return
+            chosen += f" — task {new.id} started"
+            await self._edit_item(job, ids, result_actions_card(report, [], footer, picked, chosen))
+            await self.on_started(new)
+            return
+        await self._edit_item(job, ids, result_actions_card(report, [], footer, picked, chosen))
 
     # ---- report items with decision buttons ----------------------------------------
 
