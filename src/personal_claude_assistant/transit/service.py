@@ -62,6 +62,11 @@ class TransitService:
 
     # --- places --------------------------------------------------------------------------------
 
+    def _ns(self, key: str) -> str:
+        """Cached places hold provider-specific stop ids: keep EFA's apart from HAFAS's (old keys)."""
+        provider = getattr(self.cfg, "provider", "hafas")
+        return key if provider == "hafas" else f"{key.rstrip(':')}@{provider}:"
+
     async def home(self) -> Place | None:
         """Saved home zone (location service) first, then transit.home_stop_id / transit.home."""
         pos = self.home_pos() if self.home_pos is not None else None
@@ -71,7 +76,7 @@ class TransitService:
             return Place(self.cfg.home or "home", self.cfg.home_stop_id, kind="stop")
         if not self.cfg.home:
             return None
-        raw = self.kv.get(HOME_KEY)
+        raw = self.kv.get(self._ns(HOME_KEY))
         if raw:
             d = json.loads(raw)
             if d.get("query") == self.cfg.home:
@@ -79,7 +84,7 @@ class TransitService:
         found = await self.client.locations(self.cfg.home)
         if not found:
             return None
-        self.kv.set(HOME_KEY, json.dumps({"query": self.cfg.home, "place": found[0].to_json()}))
+        self.kv.set(self._ns(HOME_KEY), json.dumps({"query": self.cfg.home, "place": found[0].to_json()}))
         return found[0]
 
     def current_place(self) -> Place | None:
@@ -99,7 +104,7 @@ class TransitService:
         return near[0] if near else None
 
     async def resolve(self, query: str) -> Place | None:
-        key = LOC_KEY + plan._norm(query)
+        key = self._ns(LOC_KEY) + plan._norm(query)
         if raw := self.kv.get(key):
             return Place.from_json(json.loads(raw))
         found = await self.client.locations(query)

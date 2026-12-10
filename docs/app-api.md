@@ -56,12 +56,12 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true, "health": true, "widgets": true}, "max_upload_bytes": 20971520}
+ "dashboard": true, "health": true, "widgets": true, "home": true}, "max_upload_bytes": 20971520}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
 `location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`. `widgets` says whether
-`GET /widgets` exists. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
+`GET /widgets` exists, `home` whether `/home` (Hue, `smarthome.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
 app checks shared files against it before sending.
 
 ### `POST /chat`
@@ -177,6 +177,37 @@ Compact data for the home-screen widgets, cached on the server for 5 minutes (`r
   configured or nothing to say.
 
 `404` on servers without the feed.
+
+### `GET /home?refresh=0|1`
+
+Philips Hue state (cached ~30 s on the server, `refresh=1` asks the bridge). Rooms come first, then zones; a
+light can be in a room and a zone. `brightness` is 0–100 (`null` when unknown).
+
+```json
+{"groups": [{"id": "<room id>", "kind": "room", "name": "…", "grouped_light": "<id>", "on": true,
+   "brightness": 60,
+   "lights": [{"id": "<light id>", "name": "…", "on": true, "brightness": 60, "dimmable": true,
+               "color": true, "color_temperature": true}],
+   "scenes": [{"id": "<scene id>", "name": "…", "active": false}]}],
+ "other_lights": [],
+ "all": {"grouped_light": "<id>", "on": true},
+ "any_on": true}
+```
+
+`404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
+
+### `POST /home`
+
+```json
+{"action": "light", "type": "light|grouped_light", "id": "<light or grouped_light id>",
+ "on": true, "brightness": 40, "color": "red|warm|#ff8800", "ct": 2700}
+{"action": "scene", "id": "<scene id>"}
+```
+
+Light actions: send only what changes (`type` defaults to `light`; rooms, zones and "all" use their
+`grouped_light` id). `brightness` 0 switches off; `color`/`ct` switch on; nothing at all toggles. `ct` is Kelvin
+(≥ 1000), mirek or `warm|neutral|cold`. Reply: `{"ok": true, "text": "<short confirmation>", "home": {…}}` with the
+fresh state as in `GET /home`. `400` bad input (unknown color, wrong `type`), `404` unknown id, `502` bridge error.
 
 ### `POST /location`
 

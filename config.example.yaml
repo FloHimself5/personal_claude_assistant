@@ -244,13 +244,15 @@ warnings:
   notify_severity: severe
   check_minutes: 30
 
-# Public transport via transport.rest HAFAS (https://v6.db.transport.rest, no key, ~100 req/min).
+# Public transport, no key: VRR EFA by default (NRW incl. DB trains); provider: hafas = transport.rest.
 # Leave-by reminders for today's/tomorrow's calendar events with a location (online/all-day skipped),
 # a briefing line, and Jarvis tools departures / journey / leave_by.
 transit:
   enabled: false
   home: "Example Street 1, 12345 Example City"   # address or stop name (resolved once, cached)
-  home_stop_id: null          # optional HAFAS stop id; overrides home
+  provider: efa               # efa (VRR EFA, NRW incl. DB regional/long-distance trains) | hafas (transport.rest)
+  efa_url: https://efa.vrr.de/standard
+  home_stop_id: null          # optional stop id of the provider (EFA e.g. de:05315:18235); overrides home
   products: []                # e.g. [suburban, regional, bus, tram, subway]; empty = all
   buffer_minutes: 10          # arrive this long before the appointment
   lead_minutes: 15            # remind this long before leave-by
@@ -307,3 +309,13 @@ app:
   rate_per_minute: 120        # per device
   max_upload_mb: 20
   keep_events: 200            # events kept for Last-Event-ID resume
+
+# Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
+# for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,
+# POST /api with generateclientkey) and save {"username", "clientkey"} to data/hue/credentials.json.
+smarthome:
+  enabled: false
+  hue:
+    host: null                # bridge IP/hostname; null = discover (mDNS _hue._tcp, then discovery.meethue.com)
+    credentials: hue/credentials.json   # relative to data_dir
+    cache_seconds: 30

@@ -1,0 +1,179 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.HomeGroup
+import io.github.jarvis.companion.data.HomeLight
+import io.github.jarvis.companion.data.HomeModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
+    val ui by home.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { home.refresh(force = false) }
+    PullToRefreshBox(
+        isRefreshing = ui.loading,
+        onRefresh = { home.refresh(force = true) },
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val state = ui.home
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (state == null) {
+                item {
+                    Text(
+                        ui.error ?: if (ui.loading) "Loading lights…" else "Pull down to load the lights.",
+                        Modifier.padding(16.dp),
+                        color = if (ui.error != null) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    )
+                }
+                return@LazyColumn
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lights", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    state.allGroupedLight?.let { all ->
+                        OutlinedButton(onClick = { home.setGroup(all, on = !state.anyOn) }) {
+                            Text(if (state.anyOn) "All off" else "All on")
+                        }
+                    }
+                }
+                ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            items(state.groups, key = { it.id }) { g -> GroupCard(g, home) }
+            if (state.otherLights.isNotEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Other lights", style = MaterialTheme.typography.titleMedium)
+                            state.otherLights.forEach { LightRow(it, home) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCard(g: HomeGroup, home: HomeController) {
+    var expanded by rememberSaveable(g.id) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val lit = g.lights.count { it.on }
+                    val kind = if (g.kind == "zone") "Zone · " else ""
+                    Text("$kind$lit of ${g.lights.size} on", style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, "Lamps")
+                }
+                Switch(checked = g.on, onCheckedChange = { home.setGroup(g.groupedLight, on = it) })
+            }
+            BrightnessSlider(g.brightness, g.on) { home.setGroup(g.groupedLight, brightness = it) }
+            if (g.scenes.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    g.scenes.forEach { s ->
+                        FilterChip(selected = s.active, onClick = { home.scene(s.id) }, label = { Text(s.name) })
+                    }
+                }
+            }
+            if (expanded) g.lights.forEach { LightRow(it, home) }
+        }
+    }
+}
+
+@Composable
+private fun LightRow(l: HomeLight, home: HomeController) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(l.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Switch(checked = l.on, onCheckedChange = { home.setLight(l.id, on = it) })
+        }
+        if (l.dimmable) BrightnessSlider(l.brightness, l.on) { home.setLight(l.id, brightness = it) }
+        val presets = HomeModel.presetsFor(l)
+        if (presets.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                presets.forEach { p ->
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(p.argb))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            .clickable { home.setLight(l.id, color = p.value) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Sends once the finger lifts (not on every step); shows the local value while dragging. */
+@Composable
+private fun BrightnessSlider(brightness: Int?, on: Boolean, onSet: (Int) -> Unit) {
+    val server = if (on) (brightness ?: 100).toFloat() else 0f
+    var dragging by remember { mutableStateOf(false) }
+    var value by remember { mutableFloatStateOf(server) }
+    if (!dragging) value = server
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Slider(
+            value = value,
+            onValueChange = { dragging = true; value = it },
+            onValueChangeFinished = { dragging = false; onSet(value.toInt().coerceIn(0, 100)) },
+            valueRange = 0f..100f,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("${value.toInt()}%", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(40.dp))
+    }
+}

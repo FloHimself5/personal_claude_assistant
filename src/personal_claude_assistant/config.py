@@ -568,13 +568,16 @@ class WarningsConfig(BaseModel):
 
 
 class TransitConfig(BaseModel):
-    """Public transport (transport.rest HAFAS, no key): leave-by reminders for located appointments."""
+    """Public transport (no key): leave-by reminders for located appointments. Backend `efa` (VRR EFA,
+    default, NRW incl. DB trains) or `hafas` (transport.rest)."""
 
     enabled: bool = False
+    provider: Literal["efa", "hafas"] = "efa"
+    efa_url: str = "https://efa.vrr.de/standard"
     home: str = ""
     """Home address or stop name (resolved once and cached)."""
     home_stop_id: str | None = None
-    """HAFAS stop id; overrides the resolved home."""
+    """Stop id of the chosen provider (EFA e.g. de:05315:18235); overrides the resolved home."""
     products: list[str] = Field(default_factory=list)
     """Allowed products (e.g. [suburban, regional, bus]); empty = all."""
     buffer_minutes: int = Field(10, ge=0)
@@ -680,6 +683,22 @@ class AppConfig(BaseModel):
     """Events kept for ``Last-Event-ID`` resume."""
 
 
+class HueConfig(BaseModel):
+    host: str | None = None
+    """Bridge host/IP; null: discover via mDNS (`_hue._tcp`, macOS dns-sd) or Philips' discovery service."""
+    credentials: Path = Path("hue/credentials.json")
+    """``{"username", "clientkey"}`` from pairing; relative to data_dir."""
+    cache_seconds: float = Field(30, ge=0)
+
+
+class SmarthomeConfig(BaseModel):
+    """Philips Hue lights: Jarvis tools (home_status, light_set, scene_activate), `/light` and
+    ``/api/v1/home`` for the app."""
+
+    enabled: bool = False
+    hue: HueConfig = Field(default_factory=HueConfig)
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -708,6 +727,7 @@ class Settings(BaseModel):
     location: LocationConfig = Field(default_factory=LocationConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)
+    smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

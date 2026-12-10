@@ -105,6 +105,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var backoffMs = 1_000L
     private var active = false
 
+    /** Smart-home tab (Hue), shown when the server reports `features.home`. */
+    val home = HomeController(viewModelScope, { api }, ::handleError)
+
     // ---- pairing ----
 
     fun pair(link: PairLink) = pair(link.url, link.code)
@@ -146,6 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         CookieManager.getInstance().removeAllCookies(null)
         api = null
         lastEventId = null
+        home.clear()
         _state.value = UiState()
     }
 

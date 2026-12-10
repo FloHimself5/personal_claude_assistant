@@ -56,6 +56,24 @@ class WidgetSource(Protocol):
     async def get(self, *, force: bool = False) -> dict[str, Any]: ...
 
 
+class HomeControl(Protocol):
+    """``smarthome.service.HomeService``: Hue state and actions (raise HueError/ValueError/LookupError)."""
+
+    async def status_json(self, force: bool = False) -> dict[str, Any]: ...
+
+    async def set_by_id(
+        self,
+        rtype: str,
+        rid: str,
+        on: bool | None = None,
+        brightness: float | None = None,
+        color: str | None = None,
+        ct: Any = None,
+    ) -> str: ...
+
+    async def scene_by_id(self, sid: str) -> str: ...
+
+
 class LocationIngest(Protocol):
     """The parts of ``LocationService`` the app API uses (zones/pause endpoints need the full service)."""
 
@@ -117,6 +135,7 @@ def app_api_router(
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
     widgets: WidgetSource | None = None,
+    home: HomeControl | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -203,6 +222,7 @@ def app_api_router(
                 "dashboard": dashboard is not None,
                 "health": health is not None,
                 "widgets": widgets is not None,
+                "home": home is not None,
                 **(features or {}),
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
@@ -389,6 +409,66 @@ def app_api_router(
         if widgets is None:
             raise HTTPException(404, "widgets are not available")
         return await widgets.get(force=bool(refresh))
+
+    def need_home() -> HomeControl:
+        if home is None:
+            raise HTTPException(404, "smart home is disabled (smarthome.enabled)")
+        return home
+
+    async def home_state(svc: HomeControl, force: bool) -> dict[str, Any]:
+        from ..smarthome.hue import HueError
+
+        try:
+            return await svc.status_json(force)
+        except HueError as e:
+            raise HTTPException(502, str(e)) from None
+
+    @router.get("/home")
+    async def get_home(device: Authed, refresh: int = 0) -> dict[str, Any]:
+        """Hue rooms/zones with lights and scenes (cached ~30 s; refresh=1: fresh)."""
+        return await home_state(need_home(), bool(refresh))
+
+    @router.post("/home")
+    async def post_home(request: Request, device: Authed) -> dict[str, Any]:
+        """{"action": "light", "type": "light"|"grouped_light", "id", on?, brightness?, color?, ct?}
+        or {"action": "scene", "id"}; returns the confirmation and the new state."""
+        from ..smarthome.hue import HueError
+
+        svc = need_home()
+        data = await read_json(request, SMALL_BODY)
+        action, rid = data.get("action"), data.get("id")
+        if not isinstance(rid, str) or not rid:
+            raise HTTPException(400, "id required")
+        on = data.get("on")
+        if on is not None and not isinstance(on, bool):
+            raise HTTPException(400, "on must be a boolean")
+        color, ct = data.get("color"), data.get("ct")
+        if color is not None and not isinstance(color, str):
+            raise HTTPException(400, "color must be a string")
+        if ct is not None and (isinstance(ct, bool) or not isinstance(ct, int | float | str)):
+            raise HTTPException(400, "ct must be a number or string")
+        try:
+            if action == "scene":
+                text = await svc.scene_by_id(rid)
+            elif action == "light":
+                text = await svc.set_by_id(
+                    str(data.get("type") or "light"),
+                    rid,
+                    on=on,
+                    brightness=_opt_float(data, "brightness"),
+                    color=color or None,
+                    ct=ct,
+                )
+            else:
+                raise HTTPException(400, "action must be light or scene")
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        except HueError as e:
+            raise HTTPException(502, str(e)) from None
+        log.info("app: home %s from %r", action, device.name)
+        return {"ok": True, "text": text, "home": await home_state(svc, True)}
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

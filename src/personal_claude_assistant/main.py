@@ -302,6 +302,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         fragments.append(MEDIA_PROMPT)
     football = _make_football(settings)
+    home = _make_smarthome(settings)
+    if home is not None:
+        from .smarthome.tools import HOME_PROMPT
+
+        fragments.append(HOME_PROMPT)
     wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc, location)
     driving = _make_driving(settings, location)
     if transit is not None:
@@ -321,6 +326,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             **_warnings_transit_servers(wx_warnings, transit),
             **_driving_servers(driving),
             **_location_servers(location),
+            **_home_servers(home),
         },
         context_provider=provider,
         memory_tools=[create_context_tool(context)] if context is not None else None,
@@ -377,6 +383,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         router.commands["files"] = files_command(library, ctx.channels, files_send, files_open, dash_url)
     if location is not None:
         router.commands["location"] = location.command
+    if home is not None:
+        from .smarthome.commands import light_command
+
+        router.commands["light"] = router.commands["licht"] = light_command(home, ctx.channels)
     if app_parts is not None:
         from .app_api.pairing import app_command
 
@@ -498,6 +508,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             media_on=media is not None,
             health=health,
             transit=transit,
+            home=home,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -548,7 +559,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     if (discord_ch := ctx.channels.get("discord")) is not None and hasattr(
         discord_ch, "setup_slash_commands"
     ):
-        discord_ch.setup_slash_commands(router.commands, slash_suggestions(router, library))
+        suggestions = slash_suggestions(router, library)
+        if home is not None:
+            suggestions["light"] = home.names
+        discord_ch.setup_slash_commands(router.commands, suggestions)
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -1004,15 +1018,22 @@ def _make_warnings_transit(settings, ctx, calendar, todo_store, dc, location=Non
         log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
     if tc.enabled:
         from .transit.client import RateLimiter, TransitClient
+        from .transit.efa import EfaClient
         from .transit.service import TransitService
 
-        client = TransitClient(tc.api_url, tc.products, RateLimiter(tc.rate_per_minute))
+        limiter = RateLimiter(tc.rate_per_minute)
+        if tc.provider == "hafas":
+            client = TransitClient(tc.api_url, tc.products, limiter)
+        else:
+            client = EfaClient(tc.efa_url, tc.products, limiter)
         away = location.away_position if location is not None else None
         home_pos = location.home_position if location is not None else None
         tr = TransitService(tc, client, kv, calendar, sender, tz, here=away, home_pos=home_pos)
         if not tc.home and not tc.home_stop_id and location is None:
             log.warning("transit enabled but transit.home is empty: no leave-by reminders")
-        log.info("transit on (buffer %s min, lead %s min)", tc.buffer_minutes, tc.lead_minutes)
+        log.info(
+            "transit on (%s, buffer %s min, lead %s min)", tc.provider, tc.buffer_minutes, tc.lead_minutes
+        )
     return wx, tr
 
 
@@ -1067,6 +1088,31 @@ def _driving_servers(driving) -> dict:
     from .driving.tools import create_driving_server
 
     return {"driving": create_driving_server(driving)}
+
+
+def _make_smarthome(settings):
+    """HomeService over the Hue bridge (smarthome.enabled + paired credentials), else None."""
+    sc = settings.smarthome
+    if not sc.enabled:
+        return None
+    from .smarthome.hue import HueClient, load_credentials
+    from .smarthome.service import HomeService
+
+    path = sc.hue.credentials if sc.hue.credentials.is_absolute() else settings.data_dir / sc.hue.credentials
+    creds = load_credentials(path)
+    if creds is None:
+        log.warning("smarthome: no Hue credentials at %s; lights disabled", path.name)
+        return None
+    log.info("smarthome on (Hue%s)", "" if sc.hue.host else ", bridge discovery")
+    return HomeService(HueClient(creds, sc.hue.host, ttl=sc.hue.cache_seconds))
+
+
+def _home_servers(home) -> dict:
+    if home is None:
+        return {}
+    from .smarthome.tools import create_home_server
+
+    return {"home": create_home_server(home)}
 
 
 def _make_football(settings):
@@ -1173,6 +1219,7 @@ async def _start_dashboard(
     media_on: bool = False,
     health=None,
     transit=None,
+    home=None,
 ):
     import uvicorn
 
@@ -1216,7 +1263,7 @@ async def _start_dashboard(
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
-        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health, transit)
+        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health, transit, home)
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1290,7 +1337,9 @@ def _widget_feed(settings, dctx, transit=None):
     )
 
 
-def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, health=None, transit=None):
+def _mount_app_api(
+    app, settings, app_parts, location, media_on: bool, dctx, health=None, transit=None, home=None
+):
     from importlib.metadata import PackageNotFoundError, version
 
     from .app_api.api import app_api_router
@@ -1316,6 +1365,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, hea
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
+            home=home,
         )
     )
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

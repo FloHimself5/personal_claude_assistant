@@ -1,0 +1,345 @@
+"""Home control on top of HueClient: fuzzy targets (German names fine), colors, scenes, short replies."""
+
+from __future__ import annotations
+
+import difflib
+import logging
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import Any
+
+from .hue import HueClient, HueError
+from .model import MIREK_MAX, MIREK_MIN, Group, Home, Light, Scene, build_home, home_json
+
+log = logging.getLogger(__name__)
+
+ALL_WORDS = {"all", "alle", "alles", "everything", "ueberall", "everywhere", "home", "haus", "wohnung"}
+
+# name -> (r, g, b) or ("ct", mirek)
+_COLORS: dict[str, tuple[int, int, int] | tuple[str, int]] = {
+    "red": (255, 0, 0),
+    "rot": (255, 0, 0),
+    "green": (0, 255, 0),
+    "gruen": (0, 255, 0),
+    "blue": (0, 0, 255),
+    "blau": (0, 0, 255),
+    "yellow": (255, 220, 0),
+    "gelb": (255, 220, 0),
+    "orange": (255, 120, 0),
+    "purple": (140, 0, 255),
+    "lila": (140, 0, 255),
+    "violett": (140, 0, 255),
+    "violet": (140, 0, 255),
+    "pink": (255, 60, 160),
+    "rosa": (255, 120, 180),
+    "magenta": (255, 0, 255),
+    "cyan": (0, 255, 255),
+    "tuerkis": (0, 220, 200),
+    "turquoise": (0, 220, 200),
+    "white": ("ct", 250),
+    "weiss": ("ct", 250),
+    "warm": ("ct", 454),
+    "warmweiss": ("ct", 454),
+    "warm white": ("ct", 454),
+    "neutral": ("ct", 250),
+    "cold": ("ct", 175),
+    "cool": ("ct", 175),
+    "kalt": ("ct", 175),
+    "kaltweiss": ("ct", 175),
+    "daylight": ("ct", 175),
+    "tageslicht": ("ct", 175),
+}
+COLOR_PRESETS = ["warm", "neutral", "cold", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
+
+
+def norm(s: str) -> str:
+    s = s.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def rgb_to_xy(r: int, g: int, b: int) -> tuple[float, float]:
+    """sRGB -> CIE xy (Philips' recommended conversion, wide gamut)."""
+
+    def lin(c: float) -> float:
+        c /= 255
+        return ((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92
+
+    rl, gl, bl = lin(r), lin(g), lin(b)
+    x = rl * 0.649926 + gl * 0.103455 + bl * 0.197109
+    y = rl * 0.234327 + gl * 0.743075 + bl * 0.022598
+    z = rl * 0.0 + gl * 0.053077 + bl * 1.035763
+    total = x + y + z
+    if total == 0:
+        return 0.3227, 0.329  # white point
+    return round(x / total, 4), round(y / total, 4)
+
+
+def parse_color(value: str) -> tuple[tuple[float, float] | None, int | None]:
+    """Name (German/English) or #rrggbb -> (xy, mirek); raises ValueError."""
+    v = value.strip()
+    if m := re.fullmatch(r"#?([0-9a-fA-F]{6})", v):
+        h = m.group(1)
+        return rgb_to_xy(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)), None
+    spec = _COLORS.get(norm(v)) or _COLORS.get(norm(v).replace(" ", ""))
+    if spec is None:
+        raise ValueError(f"Unknown color '{value}' (try a name like red/rot, warm, or #ff8800)")
+    if spec[0] == "ct":
+        return None, int(spec[1])
+    r, g, b = spec  # type: ignore[misc]
+    return rgb_to_xy(int(r), int(g), int(b)), None
+
+
+def parse_ct(value: Any) -> int:
+    """Kelvin (>= 1000), mirek (153–500) or warm/neutral/cold -> mirek; raises ValueError."""
+    if isinstance(value, str) and not re.fullmatch(r"\s*\d+(\.\d+)?\s*k?\s*", value, re.I):
+        xy, mirek = parse_color(value)
+        if mirek is None:
+            raise ValueError(f"'{value}' is not a color temperature")
+        return mirek
+    try:
+        n = float(str(value).lower().rstrip("k ").strip())
+    except ValueError:
+        raise ValueError(f"Invalid color temperature '{value}'") from None
+    mirek = 1_000_000 / n if n >= 1000 else n
+    return int(min(MIREK_MAX, max(MIREK_MIN, round(mirek))))
+
+
+def _score(query: str, name: str) -> float:
+    q, n = norm(query), norm(name)
+    if not q or not n:
+        return 0.0
+    if q == n:
+        return 3.0
+    if q.replace(" ", "") == n.replace(" ", ""):
+        return 2.9
+    if n.startswith(q) or q.startswith(n):
+        return 2.5
+    if q in n or n in q:
+        return 2.0
+    ratio = difflib.SequenceMatcher(None, q, n).ratio()
+    return ratio if ratio >= 0.72 else 0.0
+
+
+@dataclass
+class Target:
+    kind: str
+    """light | group"""
+    name: str
+    rtype: str
+    """Hue resource type to PUT: light | grouped_light"""
+    rid: str
+    light: Light | None = None
+    group: Group | None = None
+
+
+def resolve(home: Home, query: str) -> Target | None:
+    """Best light/room/zone (or "all") for a free-text name; rooms win ties over lights."""
+    if norm(query) in ALL_WORDS or not norm(query):
+        g = home.all
+        return Target("group", "all lights", "grouped_light", g.grouped_light, group=g) if g else None
+    best: tuple[float, int, Target] | None = None
+    for g in home.groups:
+        s = _score(query, g.name)
+        if s and g.grouped_light and (best is None or (s, 1) > best[:2]):
+            best = (s, 1, Target("group", g.name, "grouped_light", g.grouped_light, group=g))
+    for lt in home.lights.values():
+        s = _score(query, lt.name)
+        if s and (best is None or (s, 0) > best[:2]):
+            best = (s, 0, Target("light", lt.name, "light", lt.id, light=lt))
+    return best[2] if best else None
+
+
+def action_body(
+    on: bool | None = None,
+    brightness: float | None = None,
+    xy: tuple[float, float] | None = None,
+    mirek: int | None = None,
+    mirek_range: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {}
+    if on is not None:
+        body["on"] = {"on": on}
+    if brightness is not None:
+        b = max(0.0, min(100.0, float(brightness)))
+        if b <= 0:
+            body["on"] = {"on": False}
+        else:
+            body["dimming"] = {"brightness": round(b, 1)}
+            body.setdefault("on", {"on": True})
+    if xy is not None:
+        body["color"] = {"xy": {"x": xy[0], "y": xy[1]}}
+    if mirek is not None:
+        lo, hi = mirek_range or (MIREK_MIN, MIREK_MAX)
+        body["color_temperature"] = {"mirek": int(min(hi, max(lo, mirek)))}
+    if (xy is not None or mirek is not None) and "on" not in body:
+        body["on"] = {"on": True}
+    return body
+
+
+def _light_line(lt: Light) -> str:
+    state = f"on {lt.brightness}%" if lt.on and lt.brightness is not None else ("on" if lt.on else "off")
+    return f"{lt.name}: {state}"
+
+
+def status_text(home: Home) -> str:
+    if not home.lights:
+        return "No Hue lights found."
+    lines = []
+    for g in home.groups:
+        state = "off"
+        if g.on:
+            state = f"on {g.brightness}%" if g.brightness is not None else "on"
+        lights = ", ".join(_light_line(home.lights[x]) for x in g.lights if x in home.lights)
+        scene = next((s.name for s in home.scenes_of(g.id) if s.active), "")
+        extra = f" · scene {scene}" if scene else ""
+        lines.append(f"{g.name} ({g.kind}): {state}{extra}" + (f" — {lights}" if lights else ""))
+    for lt in home.loose_lights():
+        lines.append(_light_line(lt))
+    return "\n".join(lines)
+
+
+class HomeService:
+    def __init__(self, client: HueClient) -> None:
+        self.client = client
+
+    async def home(self, force: bool = False) -> Home:
+        return build_home(await self.client.resources(force))
+
+    async def status_text(self) -> str:
+        try:
+            return status_text(await self.home())
+        except HueError as e:
+            return str(e)
+
+    async def status_json(self, force: bool = False) -> dict[str, Any]:
+        return home_json(await self.home(force))
+
+    def names(self) -> list[tuple[str, str]]:
+        """(value, label) from the last snapshot, for autocomplete (no network)."""
+        res = self.client.cached()
+        if not res:
+            return []
+        home = build_home(res)
+        out = [(g.name, f"{g.name} ({g.kind})") for g in home.groups]
+        out += [(lt.name, f"{lt.name} (light)") for lt in home.lights.values()]
+        out += [(s.name, f"{s.name} (scene)") for s in home.scenes]
+        return out
+
+    async def set(
+        self,
+        target: str,
+        on: bool | None = None,
+        brightness: float | None = None,
+        color: str | None = None,
+        ct: Any = None,
+    ) -> str:
+        """Free-text target; returns a short confirmation or an error sentence."""
+        try:
+            home = await self.home()
+            t = resolve(home, target or "all")
+            if t is None:
+                return f"No light, room or zone matches '{target}'."
+            return await self._apply(t, on, brightness, color, ct)
+        except (HueError, ValueError) as e:
+            return str(e)
+
+    async def set_by_id(
+        self,
+        rtype: str,
+        rid: str,
+        on: bool | None = None,
+        brightness: float | None = None,
+        color: str | None = None,
+        ct: Any = None,
+    ) -> str:
+        """For the app API: rtype light | grouped_light. Raises HueError/ValueError/LookupError."""
+        home = await self.home()
+        if rtype == "light":
+            lt = home.lights.get(rid)
+            if lt is None:
+                raise LookupError("no such light")
+            t = Target("light", lt.name, "light", lt.id, light=lt)
+        elif rtype == "grouped_light":
+            groups = [*home.groups, *([home.all] if home.all else [])]
+            g = next((g for g in groups if g.grouped_light == rid), None)
+            if g is None:
+                raise LookupError("no such room or zone")
+            t = Target("group", "all lights" if g.kind == "all" else g.name, "grouped_light", rid, group=g)
+        else:
+            raise ValueError("type must be light or grouped_light")
+        return await self._apply(t, on, brightness, color, ct)
+
+    async def _apply(
+        self, t: Target, on: bool | None, brightness: float | None, color: str | None, ct: Any
+    ) -> str:
+        xy, mirek = parse_color(color) if color else (None, None)
+        if ct is not None and ct != "":
+            mirek = parse_ct(ct)
+        lt = t.light
+        if lt is not None:
+            if xy is not None and not lt.color:
+                return f"{lt.name} can't show colors."
+            if mirek is not None and lt.mirek_range is None:
+                return f"{lt.name} has no adjustable white."
+        rng = lt.mirek_range if lt else None
+        body = action_body(on, brightness, xy, mirek, rng)
+        if not body:
+            body = {"on": {"on": not self._is_on(t)}}  # nothing given: toggle
+        await self.client.put(t.rtype, t.rid, body)
+        return self._confirm(t, body, color, mirek)
+
+    @staticmethod
+    def _is_on(t: Target) -> bool:
+        return bool(t.light.on if t.light else t.group.on if t.group else False)
+
+    @staticmethod
+    def _confirm(t: Target, body: dict[str, Any], color: str | None, mirek: int | None) -> str:
+        if body.get("on") == {"on": False}:
+            return f"{t.name}: off."
+        parts = ["on"]
+        if "dimming" in body:
+            parts.append(f"{round(body['dimming']['brightness'])}%")
+        if color:
+            parts.append(color)
+        elif mirek is not None:
+            parts.append(f"{round(1_000_000 / mirek / 100) * 100} K")
+        return f"{t.name}: {' '.join(parts)}."
+
+    def find_scenes(self, home: Home, name: str, room: str | None = None) -> list[Scene]:
+        scenes = home.scenes
+        if room:
+            g = resolve(home, room)
+            if g is None or g.group is None:
+                return []
+            scenes = home.scenes_of(g.group.id) if g.group.kind != "all" else scenes
+        scored = [(_score(name, s.name), s) for s in scenes]
+        top = max((sc for sc, _ in scored), default=0.0)
+        return [s for sc, s in scored if sc and sc == top]
+
+    async def scene(self, name: str, room: str | None = None) -> str:
+        try:
+            home = await self.home()
+            found = self.find_scenes(home, name, room)
+            if not found:
+                where = f" in {room}" if room else ""
+                return f"No scene '{name}'{where}."
+            if len(found) > 1:
+                rooms = ", ".join(sorted({(home.group(s.group) or Group("", "", "?")).name for s in found}))
+                return f"Scene '{found[0].name}' exists in several rooms ({rooms}) — which one?"
+            return await self._recall(home, found[0])
+        except HueError as e:
+            return str(e)
+
+    async def scene_by_id(self, sid: str) -> str:
+        home = await self.home()
+        s = next((s for s in home.scenes if s.id == sid), None)
+        if s is None:
+            raise LookupError("no such scene")
+        return await self._recall(home, s)
+
+    async def _recall(self, home: Home, s: Scene) -> str:
+        await self.client.put("scene", s.id, {"recall": {"action": "active"}})
+        g = home.group(s.group)
+        return f"Scene {s.name}" + (f" in {g.name}" if g else "") + " on."

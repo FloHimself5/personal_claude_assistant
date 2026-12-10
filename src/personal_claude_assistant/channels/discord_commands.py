@@ -50,7 +50,7 @@ def build_commands(
 ) -> list[AnyCommand]:
     """Slash commands for the router commands in `enabled` (e.g. `router.commands` keys).
 
-    `suggest` keys: "done", "cancel", "portfolio", "routine", "files" — autocomplete is skipped for
+    `suggest` keys: "done", "cancel", "portfolio", "routine", "files", "light" — autocomplete is skipped for
     missing keys."""
     names = set(enabled)
     suggest = suggest or {}
@@ -150,6 +150,21 @@ def build_commands(
             await send_files(interaction, command_text("files", query, cat))
 
         out.append(maybe_ac(files, "category", "files"))
+
+    if "light" in names:
+        send_light = go("light")
+
+        @app_commands.command(name="light", description="Hue lights: status, on/off, %, color, scene")
+        @app_commands.describe(
+            action="on, off, 50%, a color or a scene (empty = status card)",
+            target="Light, room or zone (default: all)",
+        )
+        async def light(
+            interaction: discord.Interaction, action: str | None = None, target: str | None = None
+        ) -> None:
+            await send_light(interaction, command_text("light", action, target))
+
+        out.append(maybe_ac(light, "target", "light"))
 
     if "model" in names:
         send_model = go("model")
