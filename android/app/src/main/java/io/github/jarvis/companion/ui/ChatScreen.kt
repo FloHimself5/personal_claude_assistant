@@ -625,13 +625,20 @@ private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Uni
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown()
-                    val up = withTimeoutOrNull(400) { waitForUpOrCancellation() }
-                    if (up != null) {
-                        tap()
-                    } else {
-                        start()
-                        waitForUpOrCancellation()
-                        end()
+                    var cancelled = false
+                    val up = withTimeoutOrNull(400) { waitForUpOrCancellation().also { if (it == null) cancelled = true } }
+                    when {
+                        cancelled -> Unit // a parent (e.g. the tab pager) took the gesture: neither tap nor hold
+                        up != null -> tap()
+                        else -> {
+                            start()
+                            // Hold: keep the gesture (consume moves) so a sideways drift doesn't swipe tabs mid-memo.
+                            do {
+                                val ev = awaitPointerEvent()
+                                ev.changes.forEach { it.consume() }
+                            } while (ev.changes.any { it.pressed })
+                            end()
+                        }
                     }
                 }
             }

@@ -1,15 +1,12 @@
 package io.github.jarvis.companion.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -38,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.QuickActions
 
+private const val TAB_COUNT = 4
+
 private object Tab {
     const val JARVIS = 0
     const val TODAY = 1
@@ -51,6 +50,10 @@ fun CompanionApp(vm: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(Tab.JARVIS) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    val pager = rememberPagerState(initialPage = tab) { TAB_COUNT }
+    // Bottom bar / code → pager (animated); a finished swipe → tab.
+    LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
+    LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }
     val server = state.serverUrl
     val homeOn = state.status?.features?.get("home") == true
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
@@ -83,20 +86,21 @@ fun CompanionApp(vm: AppViewModel) {
             containerColor = Color.Transparent,
             contentColor = Jarvis.Text,
             snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = { if (state.paired) BottomBar(tab) { if (it == Tab.MORE && tab == Tab.MORE) page = null; tab = it } },
+            bottomBar = { if (state.paired) BottomBar(pager.targetPage) { if (it == Tab.MORE && tab == Tab.MORE) page = null; tab = it } },
         ) { padding ->
             val mod = Modifier.padding(padding)
             if (!state.paired) {
                 PairScreen(state, vm, mod)
             } else {
-                val fadeInMs = motionMs(220)
-                val fadeOutMs = motionMs(120)
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = { fadeIn(tween(fadeInMs)) togetherWith fadeOut(tween(fadeOutMs)) },
-                    label = "tab",
+                // Swipe between bottom-bar tabs; an open More sub-page (Kitchen, Dashboard, …) or file viewer pins the pager.
+                HorizontalPager(
+                    state = pager,
                     modifier = mod,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = state.viewer == null && !(tab == Tab.MORE && page != null),
+                    key = { it },
                 ) { t ->
+                    Box(Modifier.fillMaxSize()) {
                     when (t) {
                         Tab.JARVIS -> ChatScreen(state, vm, onTab = { name ->
                             tab = when (name) {
@@ -119,6 +123,7 @@ fun CompanionApp(vm: AppViewModel) {
                             }
                         }
                         else -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard)
+                    }
                     }
                 }
             }

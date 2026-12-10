@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +44,9 @@ private val TABS = listOf("Shopping", "Stock", "Recipes")
 fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier) {
     val ui by kitchen.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val pager = rememberPagerState(initialPage = tab) { TABS.size }
+    LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
+    LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }
     val scan = rememberBarcodeScanner(onCode = kitchen::lookup)
     LaunchedEffect(Unit) { if (!ui.loaded) kitchen.refresh() }
 
@@ -55,24 +60,28 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier) {
         }
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }
         if (ui.purchases.isNotEmpty()) PurchasesCard(ui, kitchen, scan)
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, contentColor = Jarvis.Accent) {
+        PrimaryTabRow(selectedTabIndex = pager.targetPage, containerColor = Color.Transparent, contentColor = Jarvis.Accent) {
             TABS.forEachIndexed { i, t ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, color = if (tab == i) Jarvis.Accent else Jarvis.TextMuted) })
+                val sel = pager.targetPage == i
+                Tab(selected = sel, onClick = { tab = i }, text = { Text(t, color = if (sel) Jarvis.Accent else Jarvis.TextMuted) })
             }
         }
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = kitchen::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ui.error?.let { e ->
-                    item { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-                when (tab) {
-                    0 -> shoppingTab(ui, kitchen)
-                    1 -> stockTab(ui, kitchen)
-                    else -> recipesTab(ui, kitchen)
+            // Swipe between Shopping / Stock / Recipes; each page keeps its own list scroll and inputs.
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = TABS.size - 1, key = { it }) { page ->
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ui.error?.let { e ->
+                        item { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    when (page) {
+                        0 -> shoppingTab(ui, kitchen)
+                        1 -> stockTab(ui, kitchen)
+                        else -> recipesTab(ui, kitchen)
+                    }
                 }
             }
         }
