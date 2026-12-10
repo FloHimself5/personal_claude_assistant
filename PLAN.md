@@ -272,6 +272,11 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   4. Email bridge: email agent tags mail by tracked counterpart; Jarvis matches it to the agent's tracker,
      informs, drafts a reply with context passed in the brief, proposes calendar entries for invitations.
   5. Briefing sentence, dashboard pipeline panel, weekly review numbers; interview prep pack; daily search.
+- **Smart home**: start with Philips Hue via the bridge's local CLIP API v2 (HTTPS on the LAN, one-time link-button
+  pairing → app key in `.env`; `aiohue` library; event stream for live state). Tools: lights/rooms/scenes on/off,
+  brightness, colour; routines (e.g. wake-up light with the briefing, "lights off" at bedtime); confirm only for
+  bulk actions. Later: Home Assistant as the hub (its MCP server exposes all devices) instead of one integration
+  per brand; Matter devices through it.
 - Spoken briefing: once Jarvis has full text-to-speech, the whole briefing becomes free-flowing prose (no
   sections or lists), written to be listened to; the card stays as the visual version.
 - Dev tooling trial: [graphify](https://github.com/Graphify-Labs/graphify) (code → local knowledge graph, `/graphify`
