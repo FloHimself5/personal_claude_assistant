@@ -41,6 +41,8 @@ class Job:
     """Parsed REPORT fields (see delegation.report)."""
     mode: str | None = None
     """Task mode (key of the agent's `models`): picks the model for this job and its follow-ups."""
+    workdir: str | None = None
+    """Folder the job runs in instead of the agent's path (e.g. a git worktree); rules apply to it."""
 
 
 _COLS = [f.name for f in fields(Job)]
@@ -77,7 +79,7 @@ class JobStore:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(jobs)")}
         if "resumes" not in cols:
             self._db.execute("ALTER TABLE jobs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0")
-        for col in ("report", "report_json", "mode"):
+        for col in ("report", "report_json", "mode", "workdir"):
             if col not in cols:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
         self._db.execute(
@@ -140,6 +142,7 @@ class JobStore:
         thread_chat_id: str | None = None,
         quiet: bool = False,
         mode: str | None = None,
+        workdir: str | None = None,
     ) -> Job:
         now = _ts()
         while True:
@@ -148,8 +151,21 @@ class JobStore:
                 break
         self._db.execute(
             "INSERT INTO jobs (id, agent, task, status, origin_channel, origin_chat_id, thread_chat_id, "
-            "created_at, updated_at, quiet, mode) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
-            (job_id, agent, task, origin_channel, origin_chat_id, thread_chat_id, now, now, int(quiet), mode),
+            "created_at, updated_at, quiet, mode, workdir) "
+            "VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                job_id,
+                agent,
+                task,
+                origin_channel,
+                origin_chat_id,
+                thread_chat_id,
+                now,
+                now,
+                int(quiet),
+                mode,
+                workdir,
+            ),
         )
         self._db.commit()
         job = self.get(job_id)

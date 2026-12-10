@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Protocol
 
 from claude_agent_sdk import (
@@ -137,6 +138,20 @@ def describe_error(e: BaseException) -> str:
     return text[:ERROR_MAX]
 
 
+def job_spec(spec: AgentSpec, job: Job) -> AgentSpec:
+    """The spec a job runs with: its workdir (if any) as path, its mode's limits as caps."""
+    update: dict[str, Any] = {}
+    if job.workdir:
+        update["path"] = Path(job.workdir)
+    lim = spec.mode_limits.get(job.mode or "")
+    if lim is not None:
+        if lim.max_budget_usd is not None:
+            update["max_budget_usd"] = lim.max_budget_usd
+        if lim.max_turns is not None:
+            update["max_turns"] = lim.max_turns
+    return spec.model_copy(update=update) if update else spec
+
+
 def _local_midnight() -> datetime:
     return datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -182,7 +197,9 @@ class JobManager:
         origin_chat_id: str,
         quiet: bool = False,
         mode: str | None = None,
+        workdir: str | None = None,
     ) -> Job:
+        """Start a job; `workdir` runs it in that folder instead of the agent path (rules apply there)."""
         if agent_name not in self.registry:
             known = ", ".join(self.registry) or "none"
             raise DelegationError(f"Unknown agent '{agent_name}'. Known: {known}.")
@@ -192,7 +209,7 @@ class JobManager:
             raise DelegationError(f"Agent '{agent_name}' has no mode '{mode}'. Modes: {known}.")
         self._check_budget()
         job = self.store.create(
-            agent_name, task, origin_channel, origin_chat_id, quiet=quiet, mode=mode or None
+            agent_name, task, origin_channel, origin_chat_id, quiet=quiet, mode=mode or None, workdir=workdir
         )
         note = MODE_NOTES.get(mode or "")
         brief = task + (f"\n{note}" if note else "")
@@ -325,7 +342,7 @@ class JobManager:
     async def _run_job(self, job_id: str, prompt: str) -> None:
         job = self.store.get(job_id)
         assert job is not None
-        spec = self.registry[job.agent]
+        spec = job_spec(self.registry[job.agent], job)
         hooks = RunHooks(
             ask_user=lambda q, opts=None: self._interact(
                 job_id, lambda j: self.events.ask_user(j, q, opts) if opts else self.events.ask_user(j, q)
@@ -466,7 +483,7 @@ class JobManager:
         async def can_use_tool(
             tool_name: str, tool_input: dict[str, Any], _ctx: ToolPermissionContext
         ) -> PermissionResultAllow | PermissionResultDeny:
-            action = decide(spec, tool_name, tool_input, self.default_action)
+            action = decide(spec, tool_name, tool_input, self.default_action, mode=job.mode)
             if action == "deny":
                 return PermissionResultDeny(message="Blocked by the user's rules.")
             if action == "confirm" and self.use_preapproval(job.id, tool_name, tool_input):
@@ -486,7 +503,7 @@ class JobManager:
         denied = [
             r.tool
             for r in spec.rules
-            if r.action == "deny" and not r.inside_folder and not any(c in r.tool for c in "*?[")
+            if r.action == "deny" and not r.conditional and not any(c in r.tool for c in "*?[")
         ]
 
         servers: dict[str, Any] = dict(resolve_mcp_servers(spec))

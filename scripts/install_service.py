@@ -48,7 +48,10 @@ def build_plist(uv: str, repo: Path = REPO) -> dict:
         "ProgramArguments": [
             str(repo / ".venv/bin/python"),
             "-c",
-            f"import os; os.chdir({str(repo)!r}); from personal_claude_assistant.main import run; run()",
+            # bootguard first (stdlib only): rolls back a just-applied debugger fix that keeps failing,
+            # even when the new code crashes on import.
+            f"import os; os.chdir({str(repo)!r}); from personal_claude_assistant import bootguard; "
+            "bootguard.run(); from personal_claude_assistant.main import run; run()",
         ],
         "EnvironmentVariables": {"PATH": path, "PYTHONUNBUFFERED": "1"},
         "RunAtLoad": True,

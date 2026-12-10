@@ -69,6 +69,8 @@ KINDS: dict[str, list[str]] = {
     "briefing": [
         "calendar",
         "weather",
+        "warnings",
+        "transit",
         "health",
         "todos",
         "plan",
@@ -256,6 +258,23 @@ async def weather(ctx: CollectCtx, kind: str) -> Any:
     except Exception as e:  # network, bad payload: skip the section
         log.warning("weather unavailable: %s", type(e).__name__)
         return None
+
+
+# --- weather warnings + transit leave-by (services in ctx.extra, set up in main) ----------------
+
+
+@collector("warnings")
+async def warnings(ctx: CollectCtx, kind: str) -> Any:
+    """One final-text line with active DWD warnings (warnings.service.WarningsService)."""
+    svc = ctx.extra.get("warnings")
+    return await svc.briefing() if svc is not None else None
+
+
+@collector("transit")
+async def transit(ctx: CollectCtx, kind: str) -> Any:
+    """One final-text leave-by line for today's first located appointment (transit.service)."""
+    svc = ctx.extra.get("transit")
+    return await svc.briefing() if svc is not None else None
 
 
 # --- todos -------------------------------------------------------------------------------------

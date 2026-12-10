@@ -524,6 +524,64 @@ class LoggingConfig(BaseModel):
     """A known error is announced again only after this many quiet hours."""
 
 
+class DebuggerConfig(BaseModel):
+    """Debugging agent (agents.yaml entry `agent`): Investigate button on error notes, investigate tool,
+    fixes in a git worktree outside the repo, Apply = merge + restart + readiness check (auto revert)."""
+
+    enabled: bool = False
+    agent: str = "debugger"
+    repo: Path | None = None
+    """Git repo the fixes are merged into (default: the config directory; should be the agent path)."""
+    worktrees_dir: Path = Path("~/.cache/personal-claude-assistant/worktrees")
+    budgets: dict[str, float] = Field(default_factory=lambda: {"diagnose": 1.0, "fix": 2.0, "deep": 3.0})
+    """USD cap per run and mode (applied to the agent's mode_limits)."""
+    max_turns: dict[str, int] = Field(default_factory=lambda: {"diagnose": 40, "fix": 60, "deep": 50})
+    test_timeout_s: int = Field(600, ge=30)
+    """Jarvis re-runs `uv run pytest -q` in the worktree before committing a fix."""
+    service_label: str = "com.personal-claude-assistant.bot"
+    """launchd label restarted after Apply (launchctl kickstart -k gui/<uid>/<label>)."""
+    ready_timeout_s: int = Field(180, ge=10)
+    """After an applied fix: the chat channel must be connected within this time, else rollback."""
+    max_boots: int = Field(3, ge=2)
+    """Starts without a successful readiness check before an applied fix is rolled back."""
+
+
+Severity = Literal["minor", "moderate", "severe", "extreme"]
+
+
+class WarningsConfig(BaseModel):
+    """DWD weather warnings via Bright Sky (no key): briefing line + push note for severe ones."""
+
+    enabled: bool = False
+    lat: float | None = None
+    lon: float | None = None
+    """None = the location of routines.weather (city or lat/lon)."""
+    min_severity: Severity = "moderate"
+    """Lowest severity shown in the briefing."""
+    notify_severity: Severity = "severe"
+    """Lowest severity that triggers a one-off Discord note."""
+    check_minutes: int = Field(30, ge=5)
+
+
+class TransitConfig(BaseModel):
+    """Public transport (transport.rest HAFAS, no key): leave-by reminders for located appointments."""
+
+    enabled: bool = False
+    home: str = ""
+    """Home address or stop name (resolved once and cached)."""
+    home_stop_id: str | None = None
+    """HAFAS stop id; overrides the resolved home."""
+    products: list[str] = Field(default_factory=list)
+    """Allowed products (e.g. [suburban, regional, bus]); empty = all."""
+    buffer_minutes: int = Field(10, ge=0)
+    """Arrive at least this long before the appointment."""
+    lead_minutes: int = Field(15, ge=0)
+    """Remind this long before the leave-by time."""
+    api_url: str = "https://v6.db.transport.rest"
+    rate_per_minute: int = Field(90, ge=1, le=100)
+    check_interval_seconds: int = Field(120, ge=30)
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -545,6 +603,9 @@ class Settings(BaseModel):
     files: FilesConfig = Field(default_factory=FilesConfig)
     mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    debugger: DebuggerConfig = Field(default_factory=DebuggerConfig)
+    warnings: WarningsConfig = Field(default_factory=WarningsConfig)
+    transit: TransitConfig = Field(default_factory=TransitConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -577,6 +638,10 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.logging.dir = ld if ld.is_absolute() else (base_dir / ld).resolve()
     reg = settings.delegation.registry.expanduser()
     settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
+    settings.debugger.worktrees_dir = settings.debugger.worktrees_dir.expanduser()
+    if (repo := settings.debugger.repo) is not None:
+        repo = repo.expanduser()
+        settings.debugger.repo = repo if repo.is_absolute() else (base_dir / repo).resolve()
     cd = settings.calendar.credentials_dir.expanduser()
     settings.calendar.credentials_dir = cd if cd.is_absolute() else (base_dir / cd).resolve()
     ml = settings.mail_listener

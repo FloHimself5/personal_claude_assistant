@@ -178,6 +178,22 @@ logging:
   notify_errors: true         # new error kinds -> short note in the main channel (/errors lists them)
   notify_per_hour: 5
 
+# Debugging agent (needs delegation + an agents.yaml entry `debugger`, see agents.example.yaml and
+# docs/debugger.md). "Investigate" button on error notes and Jarvis' investigate tool -> masked debug
+# bundle + diagnosis. "Prepare fix" works in a git worktree outside the repo; Jarvis commits only when
+# its own pytest run passes. "Apply" merges, restarts the service and rolls back if it doesn't come up.
+# Never pushes. One debugger job at a time.
+debugger:
+  enabled: false
+  agent: debugger
+  # repo: .                   # repo fixes are merged into (default: this config file's folder)
+  worktrees_dir: ~/.cache/personal-claude-assistant/worktrees
+  budgets: {diagnose: 1.0, fix: 2.0, deep: 3.0}   # USD per run
+  max_turns: {diagnose: 40, fix: 60, deep: 50}
+  test_timeout_s: 600
+  service_label: com.personal-claude-assistant.bot
+  ready_timeout_s: 180        # after Apply: channel must connect in time, else `git revert` + restart
+
 # Attachments: voice memos are transcribed locally (mlx-whisper, Apple Silicon; needs ffmpeg: `brew install ffmpeg`)
 # and handled like typed text; photos go to Jarvis as images, PDFs as extracted text. Files land in data/inbox.
 media:
@@ -213,6 +229,28 @@ mail_listener:
   rules_file: ~/path/to/email-agent/rules.md   # log.md next to it gets the move log
   agent: email
   context_exports: []         # e.g. [jobhunt.applications]
+
+# DWD weather warnings via Bright Sky (https://brightsky.dev, no key). Briefing line for warnings at or above
+# min_severity; a new warning at or above notify_severity gets one note (reminders chat / main channel).
+# Jarvis tool: weather_warnings.
+warnings:
+  enabled: false
+  lat: null                   # null = location of routines.weather
+  lon: null
+  min_severity: moderate      # minor | moderate | severe | extreme
+  notify_severity: severe
+  check_minutes: 30
+
+# Public transport via transport.rest HAFAS (https://v6.db.transport.rest, no key, ~100 req/min).
+# Leave-by reminders for today's/tomorrow's calendar events with a location (online/all-day skipped),
+# a briefing line, and Jarvis tools departures / journey / leave_by.
+transit:
+  enabled: false
+  home: "Example Street 1, 12345 Example City"   # address or stop name (resolved once, cached)
+  home_stop_id: null          # optional HAFAS stop id; overrides home
+  products: []                # e.g. [suburban, regional, bus, tram, subway]; empty = all
+  buffer_minutes: 10          # arrive this long before the appointment
+  lead_minutes: 15            # remind this long before leave-by
 
 # Later phases:
 plugins: {}

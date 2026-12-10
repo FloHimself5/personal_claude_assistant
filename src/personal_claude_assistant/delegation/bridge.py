@@ -119,6 +119,8 @@ class ChatBridge:
             Callable[[list[Path], Callable[[str], Awaitable[None]]], dict[str, ActionCallback]] | None
         ) = None
         """Buttons for posted files (e.g. "Open on Mac"): (paths, notify-on-error) -> label -> callback."""
+        self.finish_hooks: list[Callable[[Job], Awaitable[None]]] = []
+        """Called after a (non-quiet) job's normal result handling, e.g. by the debugger."""
         self._lines: dict[str, _Line] = {}
         self._overrides: dict[str, list[str]] = {}
         self.channels = channels
@@ -280,6 +282,16 @@ class ChatBridge:
             await self.post(job, "\n" + (job.report or job.summary or "(no report)"))
 
     async def on_finished(self, job: Job) -> None:
+        await self._on_finished(job)
+        if job.quiet:
+            return
+        for hook in list(self.finish_hooks):
+            try:
+                await hook(job)
+            except Exception:
+                log.exception("finish hook failed for job %s", job.id)
+
+    async def _on_finished(self, job: Job) -> None:
         await self._close_line(job)
         if job.quiet:
             await self._quiet_items(job)  # routines read the result themselves; typed items still get cards

@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -17,6 +18,8 @@ log = logging.getLogger(__name__)
 
 Action = Literal["allow", "confirm", "deny"]
 _PATH_KEYS = ("file_path", "path", "notebook_path")
+_SEARCH_TOOLS = ("Glob", "Grep")
+"""Without a path they search the working folder (the agent folder)."""
 
 
 class Rule(BaseModel):
@@ -28,11 +31,29 @@ class Rule(BaseModel):
     commands: list[str] = Field(default_factory=list)
     """fnmatch globs on the input's ``command`` (Bash), e.g. ``./scripts/*``. A command with shell
     operators (``; & | ` $ < >``, newline) or ``..`` never matches, so it falls through to later rules."""
+    paths: list[str] = Field(default_factory=list)
+    """Globs on the resolved target path (input file_path/path/notebook_path; Glob: path + pattern).
+    Relative globs are relative to the agent folder, ``~`` = home, ``**`` any depth, case-insensitive;
+    ``dir/**`` also matches ``dir``. A call without a path never matches (falls through)."""
+    modes: list[str] = Field(default_factory=list)
+    """Only for jobs in one of these modes (empty = all jobs)."""
 
-    @field_validator("commands", mode="before")
+    @field_validator("commands", "paths", "modes", mode="before")
     @classmethod
     def _listify(cls, v: object) -> object:
         return [v] if isinstance(v, str) else v
+
+    @property
+    def conditional(self) -> bool:
+        """True when the rule depends on the call (folder, command, path or mode)."""
+        return bool(self.inside_folder or self.commands or self.paths or self.modes)
+
+
+class ModeLimit(BaseModel):
+    """Per-mode caps (override the agent's max_turns / max_budget_usd)."""
+
+    max_budget_usd: float | None = Field(None, gt=0)
+    max_turns: int | None = Field(None, ge=1)
 
 
 class ItemAction(BaseModel):
@@ -148,6 +169,8 @@ class AgentSpec(BaseModel):
     """Names of the folder's own MCP servers to load. None = all of them."""
     max_turns: int | None = None
     max_budget_usd: float | None = None
+    mode_limits: dict[str, ModeLimit] = Field(default_factory=dict)
+    """Per-mode caps, e.g. ``{fix: {max_budget_usd: 2.0, max_turns: 60}}``."""
     skills: list[str] | Literal["all"] | None = Field(default_factory=list)
     card: AgentCard | None = None
     instructions: str = ""
@@ -172,16 +195,60 @@ def model_for(spec: AgentSpec, mode: str | None) -> str | None:
     return spec.models.get(mode, spec.model) if mode else spec.model
 
 
-def _inside(spec: AgentSpec, tool_input: dict[str, Any]) -> bool:
+def _inside(spec: AgentSpec, tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """The call's target (absolute path wins over the folder; Glob without path = the folder) lies inside."""
+    target = _target(spec, tool_name, tool_input)
+    return target is not None and Path(target).is_relative_to(spec.path.expanduser().resolve())
+
+
+def _target(spec: AgentSpec, tool_name: str, tool_input: dict[str, Any]) -> str | None:
+    """Resolved path a call touches (Glob: its directory joined with its pattern; Glob/Grep without
+    path: the agent folder), or None."""
     root = spec.path.expanduser().resolve()
+    base: str | None = None
     for key in _PATH_KEYS:
         val = tool_input.get(key)
         if isinstance(val, str) and val:
-            try:
-                return (root / val).resolve().is_relative_to(root)  # absolute val wins over root
-            except (OSError, ValueError):
-                return False
-    return False
+            base = val
+            break
+    pattern = tool_input.get("pattern") if tool_name == "Glob" else None
+    if base is None and tool_name not in _SEARCH_TOOLS:
+        return None
+    try:
+        path = (root / os.path.expanduser(base or ".")).resolve()
+        if isinstance(pattern, str) and pattern:
+            path = path / os.path.expanduser(pattern)
+        return os.path.normpath(str(path))
+    except (OSError, ValueError):
+        return None
+
+
+def _abs_glob(spec: AgentSpec, pattern: str) -> str:
+    """Absolute form of a rule glob; its literal prefix is resolved like targets (symlinks)."""
+    p = Path(os.path.expanduser(pattern))
+    if not p.is_absolute():
+        p = spec.path.expanduser().resolve() / p
+    parts = p.parts
+    cut = next((i for i, part in enumerate(parts) if any(c in part for c in "*?[")), len(parts))
+    try:
+        prefix = Path(*parts[:cut]).resolve()
+    except (OSError, ValueError):
+        prefix = Path(*parts[:cut])
+    return str(prefix.joinpath(*parts[cut:]))
+
+
+def _glob_hit(target: str, pattern: str) -> bool:
+    t, p = target.lower(), pattern.lower()
+    if fnmatch.fnmatchcase(t, p):
+        return True
+    if p.endswith("/**") and fnmatch.fnmatchcase(t, p[:-3]):
+        return True
+    return "/**/" in p and fnmatch.fnmatchcase(t, p.replace("/**/", "/", 1))
+
+
+def _path_ok(spec: AgentSpec, rule: Rule, tool_name: str, tool_input: dict[str, Any]) -> bool:
+    target = _target(spec, tool_name, tool_input)
+    return target is not None and any(_glob_hit(target, _abs_glob(spec, g)) for g in rule.paths)
 
 
 _SHELL_OPS = re.compile(r"[;&|`$<>\n\r]|\.\.")
@@ -196,15 +263,23 @@ def _command_ok(rule: Rule, tool_input: dict[str, Any]) -> bool:
 
 
 def decide(
-    spec: AgentSpec, tool_name: str, tool_input: dict[str, Any], default: Action = "confirm"
+    spec: AgentSpec,
+    tool_name: str,
+    tool_input: dict[str, Any],
+    default: Action = "confirm",
+    mode: str | None = None,
 ) -> Action:
     """Action for one tool call: the first matching rule, else ``default``."""
     for rule in spec.rules:
         if not fnmatch.fnmatchcase(tool_name, rule.tool):
             continue
+        if rule.modes and (mode or "") not in rule.modes:
+            continue
         if rule.commands and not _command_ok(rule, tool_input):
             continue
-        if not rule.inside_folder or _inside(spec, tool_input):
+        if rule.paths and not _path_ok(spec, rule, tool_name, tool_input):
+            continue
+        if not rule.inside_folder or _inside(spec, tool_name, tool_input):
             return rule.action
     return default
 
@@ -227,8 +302,11 @@ def format_rules(registry: dict[str, AgentSpec], default: Action) -> str:
     for name, spec in registry.items():
         lines.append(f"{name}:")
         for r in spec.rules:
-            extra = (" (inside folder)" if r.inside_folder else "") + (
-                f" (commands: {', '.join(r.commands)})" if r.commands else ""
+            extra = (
+                (" (inside folder)" if r.inside_folder else "")
+                + (f" (commands: {', '.join(r.commands)})" if r.commands else "")
+                + (f" (paths: {', '.join(r.paths)})" if r.paths else "")
+                + (f" (modes: {', '.join(r.modes)})" if r.modes else "")
             )
             lines.append(f"  {r.action} {r.tool}{extra}")
         if not spec.rules:

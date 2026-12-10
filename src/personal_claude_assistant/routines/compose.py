@@ -15,8 +15,9 @@ log = logging.getLogger(__name__)
 INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord: short and warm, at most 12 lines, lead with what needs attention; "
-        "omit empty sections. Show calendar, health and football lines verbatim (keep **TODAY** "
-        "highlights). Do not mention mail, markets or the job hunt in this part. Use only the facts below.\n"
+        "omit empty sections. Show warnings, transit, calendar, health and football lines verbatim "
+        "(keep **TODAY** highlights). Do not mention mail, markets or the job hunt in this part. "
+        "Use only the facts below.\n"
         "Then add these delimited paragraphs, each only if its fact exists, as flowing prose (no lists):\n"
         "[MAIL]\n1-3 sentences on the important emails only (who, what, why it matters; say if one "
         'needs a reply), then the rest in one sentence, e.g. "Besides that just 12 newsletters/ads — '
@@ -99,6 +100,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     if w:
         city = f"{w['city']}: " if w.get("city") else ""
         lines.append(f"{city}{w['sky']}, {w['min']}–{w['max']}°C, rain {w['rain_pct']}%")
+    lines.extend(x for x in (facts.get("warnings"), facts.get("transit")) if x)
     section("Calendar", facts.get("calendar") or [])
     section("Health", facts.get("health") or [])
     t = facts.get("todos") or {}
@@ -379,7 +381,11 @@ def build_card(
     t = facts.get("todos") or {}
     k = facts.get("tasks") or {}
     raw = [
-        ("Today" if kind == "briefing" else "Calendar", list(facts.get("calendar") or [])),
+        (
+            "Today" if kind == "briefing" else "Calendar",
+            [str(x) for x in (facts.get("warnings"), facts.get("transit")) if x]
+            + list(facts.get("calendar") or []),
+        ),
         ("Todos", _todo_lines(t)),
         ("Tasks", _task_lines(k)),
         ("Mail", _mail_lines(facts.get("mail"), prose.get("mail", ""))),

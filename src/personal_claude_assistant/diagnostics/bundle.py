@@ -81,6 +81,38 @@ def mask(text: str, home: str | None = None) -> str:
     return text.replace(home, "~") if home else text
 
 
+def focus_section(
+    group: ErrorGroup | None = None, job: Any | None = None, description: str = ""
+) -> list[str]:
+    """`## Focus` lines: what the investigation is about (an error group, a job, a description)."""
+    if group is None and job is None and not description.strip():
+        return []
+    parts = ["## Focus", ""]
+    if description.strip():
+        parts += ["Problem described by the user:", description.strip()[:2000], ""]
+    if group is not None:
+        parts += [
+            f"### Error #{group.id} {group.component} ×{group.count}",
+            f"first {group.first_seen} · last {group.last_seen} · fp {group.fingerprint}",
+            "",
+            group.message,
+        ]
+        if group.last_traceback:
+            parts += ["```", group.last_traceback.rstrip(), "```"]
+        parts.append("")
+    if job is not None:
+        parts += [
+            f"### Job `{job.id}` {job.agent} · mode {job.mode or '-'} · {job.status} · {job.updated_at}",
+            f"task: {' '.join((job.task or '').split())[:600]}",
+            f"error: {(job.error or '-').strip()[:1000]}",
+        ]
+        report = (job.report or job.summary or "").strip()
+        if report:
+            parts += ["report (end):", "```", report[-2000:], "```"]
+        parts.append("")
+    return parts
+
+
 def build_bundle(
     *,
     errors_log: list[str],
@@ -92,10 +124,11 @@ def build_bundle(
     head: str,
     now: datetime | None = None,
     home: str | None = None,
+    focus: list[str] | None = None,
 ) -> str:
     """The whole bundle as Markdown; every part passes `redact` (plus Discord ids and $HOME masked)."""
     now = now or datetime.now().astimezone()
-    parts = [f"# Debug bundle {now.isoformat(timespec='seconds')}", "", "## Versions"]
+    parts = [f"# Debug bundle {now.isoformat(timespec='seconds')}", "", *(focus or []), "## Versions"]
     parts += [f"- {k}: {v}" for k, v in vers.items()] + [f"- git HEAD: {head}", ""]
     parts += ["## Error groups (top 10)"]
     groups = list(groups)
@@ -131,7 +164,14 @@ def build_bundle(
     return mask(text, home)
 
 
-def write_bundle(settings: Any, now: datetime | None = None) -> Path:
+def write_bundle(
+    settings: Any,
+    now: datetime | None = None,
+    error_id: int | None = None,
+    job_id: str | None = None,
+    description: str = "",
+) -> Path:
+    """Write the bundle; with `error_id` / `job_id` / `description` it starts with a Focus section."""
     from ..delegation.store import JobStore
     from .tracker import ErrorStore
 
@@ -140,6 +180,9 @@ def write_bundle(settings: Any, now: datetime | None = None) -> Path:
     store = ErrorStore(db)
     jobs = JobStore(db)
     try:
+        group = store.get(error_id) if error_id is not None else None
+        job = jobs.get(job_id) if job_id else None
+        focus = focus_section(group, job, description)
         failed = list(reversed(jobs.list_status("failed")))[:10]
         cfg = mask_config(settings.model_dump(mode="json"))
         text = build_bundle(
@@ -152,10 +195,11 @@ def write_bundle(settings: Any, now: datetime | None = None) -> Path:
             head=git_head(settings.base_dir),
             now=now,
             home=str(Path.home()),
+            focus=focus,
         )
     finally:
         store.close()
-    out = settings.data_dir / "debug" / f"bundle-{now.strftime('%Y%m%d-%H%M%S')}.md"
+    out = settings.data_dir / "debug" / f"bundle-{now.strftime('%Y%m%d-%H%M%S-%f')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     return out

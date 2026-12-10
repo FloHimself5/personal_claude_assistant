@@ -84,3 +84,37 @@ agents:
         follow_up:
           - {label: "Looks good"}
           - {label: Done, mode: follow_up, goal: "Lead {lead} was handled by the user. Mark it done."}
+
+  # Debugging agent for this assistant's own repo (see docs/debugger.md; enable `debugger:` in
+  # config.yaml). Started by the "Investigate" button on error notes or Jarvis' investigate tool.
+  # Runs unattended: everything outside these rules is denied. In mode `fix` the job runs in a git
+  # Each job runs in a git worktree outside the repo (diagnose/deep: detached HEAD, fix: branch fix/<id>);
+  # relative path rules apply to that worktree. The bundle is copied to .debug/bundle.md in it.
+  debugger:
+    path: ~/projects/personal-claude-assistant
+    description: Diagnoses errors of the assistant itself and prepares small, tested fixes.
+    model: sonnet
+    models: {diagnose: sonnet, fix: sonnet, deep: opus}   # budgets/max_turns per mode: config.yaml debugger
+    tools: [Read, Glob, Grep, Bash, Edit, Write]
+    mcp_servers: []
+    rules:
+      # `paths`: globs on the resolved target (relative = agent folder, ~ = home); first match wins
+      - {tool: "Read", action: allow, paths: ["data/debug/**"]}
+      - {tool: "Glob", action: allow, paths: ["data/debug/**"]}
+      - {tool: "Grep", action: allow, paths: ["data/debug/**"]}
+      - {tool: "Read", action: deny, paths: &private [".env*", "**/.env*", "config.yaml", "agents.yaml", "data/**",
+          "workspace/**", "private/**", "**/*token*", "**/*secret*", "~/.ssh/**", "~/Library/**"]}
+      - {tool: "Glob", action: deny, paths: *private}
+      - {tool: "Grep", action: deny, paths: *private}
+      - {tool: "Edit", action: deny, paths: *private}
+      - {tool: "Write", action: deny, paths: *private}
+      - {tool: "Read", action: allow, inside_folder: true}
+      - {tool: "Glob", action: allow, inside_folder: true}
+      - {tool: "Grep", action: allow, inside_folder: true}
+      - {tool: "Edit", action: allow, inside_folder: true, modes: [fix]}    # `modes`: only for these job modes
+      - {tool: "Write", action: allow, inside_folder: true, modes: [fix]}
+      - tool: Bash
+        action: allow
+        commands: ["uv run pytest*", "uv run ruff*", "git status*", "git diff*", "git log*", "git show*"]
+      - {tool: "*", action: deny}          # unattended: no confirm buttons
+    instructions: Follow docs/debugger.md in this folder.

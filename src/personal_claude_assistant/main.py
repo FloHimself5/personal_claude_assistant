@@ -55,6 +55,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         log.error("No channel enabled in config.yaml.")
         return 1
     error_store, error_tracker = _make_error_tracking(settings, ctx.channels)
+    apply_guard = _make_apply_guard(settings)
 
     store = SessionStore(settings.data_dir / "state.db")
     todo_store = TodoStore(settings.data_dir / "state.db")
@@ -140,6 +141,28 @@ async def amain(config_path: str, verbose: bool = False) -> int:
                     manager, bridge, ctx.channels, registry, channel, chat_id, dynamic, choose
                 )
                 return {"tasks": server}, names
+
+    debugger = None
+    if manager is not None and bridge is not None and apply_guard is not None:
+        debugger = _make_debugger(settings, manager, bridge, apply_guard)
+    if debugger is not None:
+        from .debugger.tools import DEBUG_PROMPT, create_debug_server
+
+        fragments.append(DEBUG_PROMPT)
+        dbg_inner = turn_servers
+        dbg_chat = str(next(iter(sorted(dc.main_channels)), ""))
+        dbg = debugger
+
+        def debug_turn_servers(key: str):
+            servers, names = dbg_inner(key) if dbg_inner else ({}, [])
+            channel, _, chat_id = key.partition(":")
+            if channel == "routine":
+                channel, chat_id = "discord", dbg_chat
+            server, d_names = create_debug_server(dbg, channel, chat_id)
+            return {**servers, "debug": server}, names + d_names
+
+        turn_servers = debug_turn_servers
+        _wire_investigate(error_tracker, debugger, ctx.channels, dbg_chat)
 
     if library is not None:
         from .tools.agents import button_choose
@@ -254,6 +277,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         fragments.append(MEDIA_PROMPT)
     football = _make_football(settings)
+    wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc)
     agent = MasterAgent(
         settings.agent,
         store,
@@ -264,7 +288,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         rate_limits,
         routine_store,
         credit_store,
-        extra_servers=_extra_servers(portfolio, health, football),
+        extra_servers={
+            **_extra_servers(portfolio, health, football),
+            **_warnings_transit_servers(wx_warnings, transit),
+        },
         context_provider=provider,
         memory_tools=[create_context_tool(context)] if context is not None else None,
     )
@@ -289,6 +316,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             health,
             context,
         )
+    if routine_service is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
+        routine_service.base_ctx.extra.update(warnings=wx_warnings, transit=transit)
     router = Router(
         agent,
         ctx.channels,
@@ -330,6 +359,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
     if manager is not None:
         background.append(asyncio.create_task(_resume_jobs(manager, ctx.channels), name="resume-jobs"))
+    if apply_guard is not None and apply_guard.load() is not None:
+        background.append(
+            asyncio.create_task(_check_applied_fix(apply_guard, ctx.channels), name="applied-fix-check")
+        )
 
     rc = settings.reminders
     reminder_chat = rc.chat_id or next(iter(sorted(dc.main_channels)), None)
@@ -351,6 +384,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         )
     elif rc.enabled:
         log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
+    if wx_warnings is not None and wx_warnings.send is not None:
+        background.append(asyncio.create_task(wx_warnings.run(stop), name="weather-warnings"))
+    if transit is not None and transit.send is not None:
+        background.append(asyncio.create_task(transit.run(stop), name="transit"))
     if routine_service is not None:
         background.append(asyncio.create_task(routine_service.run(stop), name="routines"))
         log.info("routines on (#%s)", rt.channel_name)
@@ -517,6 +554,85 @@ def _make_error_tracking(settings, channels):
     logging.getLogger().addHandler(tracker)
     apply_redaction()
     return store, tracker
+
+
+def _make_apply_guard(settings):
+    """ApplyGuard for applied debugger fixes (None when the debugger is off)."""
+    if not settings.debugger.enabled:
+        return None
+    from .debugger.service import ApplyGuard, launchd_restart
+
+    cfg = settings.debugger
+    label = cfg.service_label
+
+    async def restart() -> None:
+        await launchd_restart(label)
+
+    repo = cfg.repo or settings.base_dir
+    return ApplyGuard(repo, restart, cfg.max_boots, cfg.ready_timeout_s)
+
+
+def _make_debugger(settings, manager, bridge, guard):
+    """DebuggerService when the debugger agent is registered (else a warning and None)."""
+    cfg = settings.debugger
+    if cfg.agent not in manager.registry:
+        log.warning("debugger enabled but agents.yaml has no '%s' entry", cfg.agent)
+        return None
+    from functools import partial
+
+    from .debugger.service import DebuggerService
+    from .diagnostics.bundle import write_bundle
+
+    svc = DebuggerService(
+        cfg,
+        manager,
+        bridge,
+        guard,
+        guard.repo,
+        partial(write_bundle, settings),
+        settings.data_dir / "debug",
+    )
+    log.info("debugger on (agent %s, worktrees in %s)", cfg.agent, cfg.worktrees_dir)
+    return svc
+
+
+def _wire_investigate(tracker, debugger, channels, chat_id: str) -> None:
+    """Error notes get an "Investigate" button that starts the debugger in the main channel."""
+    channel = channels.get("discord")
+    if channel is None or not chat_id or tracker.send is None:
+        return
+    from .core.interfaces import send_with_actions
+
+    async def send_actions(text: str, actions) -> None:
+        await send_with_actions(channel, chat_id, text, actions)
+
+    async def investigate(error_id: int) -> None:
+        await debugger.investigate_error("discord", chat_id, error_id)
+
+    tracker.send_actions = send_actions
+    tracker.investigate = investigate
+
+
+async def _check_applied_fix(guard, channels) -> None:
+    """After a restart for an applied fix: confirm once the chat is connected, else roll back."""
+    from .core.interfaces import OutgoingMessage
+
+    async def ready() -> None:
+        for ch in channels.values():
+            wait_ready = getattr(ch, "wait_ready", None)
+            if wait_ready is not None:
+                await wait_ready()
+
+    async def send(channel: str, chat_id: str, text: str) -> None:
+        ch = channels.get(channel)
+        if ch is not None:
+            await ch.send(OutgoingMessage(chat_id=chat_id, text=text))
+
+    try:
+        outcome = await guard.after_start(ready, send)
+        log.info("applied fix check: %s", outcome)
+    except Exception:
+        log.exception("applied fix check failed")
 
 
 def slash_suggestions(router: Router, library=None) -> dict[str, Callable[[], list[tuple[str, str]]]]:
@@ -686,6 +802,68 @@ def _extra_servers(portfolio, health=None, football=None) -> dict:
     return servers
 
 
+def _make_warnings_transit(settings, ctx, calendar, todo_store, dc):
+    """(WarningsService | None, TransitService | None); notes go to reminders.chat_id or the main channel."""
+    wc, tc = settings.warnings, settings.transit
+    if not wc.enabled and not tc.enabled:
+        return None, None
+    from zoneinfo import ZoneInfo
+
+    from .board.store import KvStore
+    from .core.interfaces import send_with_actions
+
+    rt = settings.routines
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    kv = KvStore(settings.data_dir / "state.db")
+    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
+    channel = ctx.channels.get(settings.reminders.channel)
+
+    async def send(text: str, actions=None) -> None:
+        if hasattr(channel, "wait_ready"):
+            await channel.wait_ready()
+        await send_with_actions(channel, str(chat), text, actions)
+
+    sender = send if channel is not None and chat is not None else None
+    wx = tr = None
+    if wc.enabled:
+        from .routines.collectors import CollectCtx, _locate
+        from .warnings.service import WarningsService
+
+        async def locate():
+            c = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+            loc = await _locate(c)
+            return (loc[0], loc[1]) if loc else None
+
+        async def send_text(text: str) -> None:
+            await send(text)
+
+        wx = WarningsService(wc, kv, locate, send_text if sender else None, tz)
+        log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
+    if tc.enabled:
+        from .transit.client import RateLimiter, TransitClient
+        from .transit.service import TransitService
+
+        client = TransitClient(tc.api_url, tc.products, RateLimiter(tc.rate_per_minute))
+        tr = TransitService(tc, client, kv, calendar, sender, tz)
+        if not tc.home and not tc.home_stop_id:
+            log.warning("transit enabled but transit.home is empty: no leave-by reminders")
+        log.info("transit on (buffer %s min, lead %s min)", tc.buffer_minutes, tc.lead_minutes)
+    return wx, tr
+
+
+def _warnings_transit_servers(wx, transit) -> dict:
+    servers: dict = {}
+    if wx is not None:
+        from .warnings.tools import create_warnings_server
+
+        servers["warnings"] = create_warnings_server(wx)
+    if transit is not None:
+        from .transit.tools import create_transit_server
+
+        servers["transit"] = create_transit_server(transit)
+    return servers
+
+
 def _make_football(settings):
     """FootballService over routines.football (OpenLigaDB), else None."""
     rt = settings.routines
@@ -839,6 +1017,9 @@ async def _stop(ch: Channel) -> None:
 
 
 def run() -> None:
+    from . import bootguard
+
+    bootguard.run()  # no-op when the launchd entry already ran it before importing the app
     parser = argparse.ArgumentParser(description="Personal Claude assistant")
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("-v", "--verbose", action="store_true")

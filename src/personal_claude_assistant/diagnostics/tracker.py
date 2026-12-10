@@ -209,6 +209,12 @@ class ErrorTracker(logging.Handler):
         self.loop: asyncio.AbstractEventLoop | None = None
         self.tasks: set[asyncio.Task] = set()
         self._local = threading.local()
+        self.investigate: Callable[[int], Awaitable[None]] | None = None
+        """Set by the app (debugger): adds an "Investigate" button to each note (arg: error id)."""
+        self.send_actions: (
+            Callable[[str, dict[str, Callable[[], Awaitable[None]]]], Awaitable[None]] | None
+        ) = None
+        """Posts a note with buttons (label -> callback); used together with `investigate`."""
 
     def start(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
         self.loop = loop or asyncio.get_running_loop()
@@ -250,7 +256,7 @@ class ErrorTracker(logging.Handler):
         text = note_text(group, muted)
 
         def create() -> None:
-            task = self.loop.create_task(self._notify(text))  # type: ignore[union-attr]
+            task = self.loop.create_task(self._notify(text, group.id))  # type: ignore[union-attr]
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
 
@@ -263,11 +269,21 @@ class ErrorTracker(logging.Handler):
         else:
             self.loop.call_soon_threadsafe(create)
 
-    async def _notify(self, text: str) -> None:
-        # TODO: attach an "Investigate" button referencing the error id (error #<id> in the text).
+    def note_actions(self, error_id: int) -> dict[str, Callable[[], Awaitable[None]]]:
+        """Buttons for an error note: "Investigate" when a debugger is wired."""
+        inv = self.investigate
+        if inv is None or self.send_actions is None:
+            return {}
+        return {"Investigate": lambda: inv(error_id)}
+
+    async def _notify(self, text: str, error_id: int | None = None) -> None:
         _NOTIFYING.set(True)  # task-local copy of the context
         assert self.send is not None
         try:
-            await self.send(text)
+            actions = self.note_actions(error_id) if error_id is not None else {}
+            if actions and self.send_actions is not None:
+                await self.send_actions(text, actions)
+            else:
+                await self.send(text)
         except Exception:
             log.warning("could not post error note", exc_info=True)
