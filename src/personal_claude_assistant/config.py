@@ -160,6 +160,11 @@ class RemindersConfig(BaseModel):
         return v.strip()
 
 
+class DesktopConfig(BaseModel):
+    menu_bar: bool = True
+    """macOS menu-bar item for the desktop app; closing the window then keeps Jarvis running there."""
+
+
 class DashboardConfig(BaseModel):
     enabled: bool = True
     host: str = "127.0.0.1"
@@ -582,6 +587,44 @@ class KeychainItem(BaseModel):
     account: str
 
 
+class JobAlertsConfig(BaseModel):
+    """Job-alert mails are written raw as .eml to ``drop_dir`` (0600) and skip sorting and the agent."""
+
+    enabled: bool = False
+    senders: list[str] = Field(default_factory=list)
+    """Sender suffixes, e.g. ``@jobs.example``."""
+    subject_hints: list[str] = Field(
+        default_factory=lambda: [
+            "job",
+            "stelle",
+            "vacanc",
+            "position",
+            "karriere",
+            "career",
+            "passend",
+            "empfehl",
+            "recommend",
+            "neue",
+            "new",
+        ]  # fmt: skip
+    )
+    """The subject must contain one (skips account/notification mails)."""
+    drop_dir: Path | None = None
+    mark_read: bool = False
+
+
+class JobRepliesConfig(BaseModel):
+    """Replies from companies in the application tracker: local classification + one card per reply."""
+
+    enabled: bool = False
+    tracker_csv: Path | None = None
+    """Read-only; company column + URL/careers/domain columns give the sender domains."""
+    company_aliases: dict[str, list[str]] = Field(default_factory=dict)
+    """Extra sender domains per company (recruiting platforms), e.g. ``{"Acme": ["ats.example"]}``."""
+    agent: str = "jobhunt"
+    mode: str = "status"
+
+
 class MailListenerConfig(BaseModel):
     """IMAP IDLE listener: sorts new mail shortly after it arrives (rules.md shortcut + email agent)."""
 
@@ -611,6 +654,8 @@ class MailListenerConfig(BaseModel):
     """``system_python``: run IMAP in ``imap_bridge.py`` on ``system_python`` (for servers that reject the
     venv's OpenSSL TLS but accept macOS' LibreSSL Python)."""
     system_python: str = "/usr/bin/python3"
+    job_alerts: JobAlertsConfig = Field(default_factory=JobAlertsConfig)
+    replies: JobRepliesConfig = Field(default_factory=JobRepliesConfig)
 
 
 class LoggingConfig(BaseModel):
@@ -909,6 +954,7 @@ class Settings(BaseModel):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     reminders: RemindersConfig = Field(default_factory=RemindersConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
+    desktop: DesktopConfig = Field(default_factory=DesktopConfig)
     discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)

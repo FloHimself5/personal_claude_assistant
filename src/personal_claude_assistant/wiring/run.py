@@ -182,7 +182,12 @@ def _start_mail_doctor(app: App) -> None:
 
         ml_channel, ml_chat = app.proactive or ("", "")
         app.mail_listener = make_listener(
-            settings, KvStore(settings.data_dir / "state.db"), app.manager, ml_channel, ml_chat
+            settings,
+            KvStore(settings.data_dir / "state.db"),
+            app.manager,
+            ml_channel,
+            ml_chat,
+            notify=app.notify,
         )
         if app.mail_listener is not None:
             _bg(app, app.mail_listener.run(stop), "mail-listener")

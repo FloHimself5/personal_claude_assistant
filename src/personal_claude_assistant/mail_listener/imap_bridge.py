@@ -7,6 +7,7 @@ Protocol: one JSON object per line on stdin -> one JSON object per line on stdou
   {"op": "uids_above", "uid": 41} / {"op": "max_uid"}
   {"op": "idle_start"} / {"op": "idle_check", "timeout": 5} / {"op": "idle_done"}
   {"op": "envelopes", "uids": [..]}                             -> result: {"uid": [sender, subject]}
+  {"op": "raw", "uid": n} -> base64 message / {"op": "mark_seen", "uids": [..]}
   {"op": "folders"} / {"op": "move", "uids": [..], "folder": ...} / {"op": "logout"}
 Replies: {"ok": true, "result": ...} or {"ok": false, "error": "...", "auth": bool}.
 The password only ever arrives on stdin; errors never contain it or the user name.
@@ -277,6 +278,16 @@ class Bridge:
             *self.conn.uid("FETCH", uid_set(uids), "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])"), "FETCH"
         )
         return {str(k): v for k, v in parse_headers(data).items()}
+
+    def op_raw(self, cmd):
+        data = _check(*self.conn.uid("FETCH", str(int(cmd["uid"])), "(BODY.PEEK[])"), "FETCH")
+        for item in data:
+            if isinstance(item, tuple):
+                return base64.b64encode(item[1]).decode("ascii")
+        return ""
+
+    def op_mark_seen(self, cmd):
+        _check(*self.conn.uid("STORE", uid_set(cmd["uids"]), "+FLAGS.SILENT", "(\\Seen)"), "STORE")
 
     def op_folders(self, cmd):
         return parse_list(_check(*self.conn.list(), "LIST"))

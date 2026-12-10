@@ -521,3 +521,162 @@ def test_threading_event_is_accepted() -> None:
     w, _ = _watcher(s, FakeKv(), stop)
     w.run()
     assert w.high == 1
+
+
+# --- job alerts and replies ---------------------------------------------------------------------------
+
+ALERT_RAW = b"From: Jobs <noreply@jobs.example>\nSubject: 5 neue Jobs fuer dich\n\nBody 1\n"
+OFFER_RAW = (
+    b"From: HR <hr@careers.acme.example>\nSubject: Ihre Bewerbung\n\nLeider muessen wir Ihnen absagen.\n"
+)
+
+
+class RawSession(FakeSession):
+    def __init__(self, mailbox: dict[int, tuple[str, str]], raws: dict[int, bytes]) -> None:
+        super().__init__(mailbox)
+        self.raws = raws
+
+    def fetch_raw(self, uid: int) -> bytes:
+        return self.raws[uid]
+
+    def mark_seen(self, uids: list[int]) -> None:
+        self.calls.append(("seen", tuple(uids)))
+
+
+class FakeNotify:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any], Any]] = []
+
+    async def send(self, text: str, actions: Any = None, *, card: Any = None, **_: Any) -> list[str]:
+        self.sent.append((text, actions, card))
+        return ["1"]
+
+
+class FakeJobManager:
+    def __init__(self) -> None:
+        self.registry = {"jobhunt": object(), "email": object()}
+        self.events = SimpleNamespace()
+        self.started: list[tuple] = []
+
+    async def start(self, agent: str, goal: str, ch: str, chat: str, **kw: Any) -> Any:
+        self.started.append((agent, goal, kw))
+        return SimpleNamespace(id="j1")
+
+
+def _job_cfg(tmp_path: Path, **kw: Any) -> MailListenerConfig:
+    tracker = tmp_path / "tracker.csv"
+    tracker.write_text(
+        "Company,Role,Careers URL\nAcme,Dev,https://careers.acme.example/jobs\nOther,Dev,\n",
+        encoding="utf-8",
+    )
+    cfg = _cfg(
+        tmp_path,
+        job_alerts={
+            "enabled": True,
+            "senders": ["@jobs.example"],
+            "drop_dir": tmp_path / "alerts",
+            "mark_read": True,
+        },
+        replies={"enabled": True, "tracker_csv": tracker, "company_aliases": {"Other": ["ats.example"]}},
+        **kw,
+    )
+    return cfg
+
+
+def _job_listener(
+    tmp_path: Path, sess: FakeSession, cfg: MailListenerConfig | None = None, **kw: Any
+) -> MailListener:
+    return MailListener(
+        cfg or _job_cfg(tmp_path), lambda: sess, FakeKv(), now=lambda: datetime(2026, 3, 4), **kw
+    )
+
+
+def test_is_alert_cases() -> None:
+    from personal_claude_assistant.mail_listener.jobmail import is_alert
+
+    s, h = ["@jobs.example"], ["job", "neue"]
+    assert is_alert("noreply@jobs.example", "5 neue Jobs fuer dich", s, h)
+    assert is_alert("a@mail.jobs.example", "Your job alert", s, h)
+    assert not is_alert("noreply@jobs.example", "Passwort zuruecksetzen: neue Jobs", s, h)  # account mail
+    assert not is_alert("noreply@jobs.example", "Willkommen", s, h)  # no hint
+    assert not is_alert("noreply@other.example", "5 neue Jobs", s, h)  # wrong sender
+    assert not is_alert("x@notjobs.example", "5 neue Jobs", s, h)  # suffix must be a domain boundary
+
+
+async def test_alert_dropped_0600_and_excluded(tmp_path: Path) -> None:
+    sess = RawSession({1: ("noreply@jobs.example", "5 neue Jobs fuer dich")}, {1: ALERT_RAW})
+    ml = _job_listener(tmp_path, sess)
+    assert await asyncio.to_thread(ml._sort, [1]) == []
+    files = list((tmp_path / "alerts").glob("*.eml"))
+    assert len(files) == 1 and files[0].name.startswith("2026-03-04_noreply-jobs-example_")
+    assert files[0].read_bytes() == ALERT_RAW
+    assert files[0].stat().st_mode & 0o777 == 0o600
+    assert ("seen", (1,)) in sess.calls
+    assert not any(c[0] == "move" for c in sess.calls)
+
+
+def test_alert_not_marked_read_by_default(tmp_path: Path) -> None:
+    cfg = _job_cfg(tmp_path)
+    cfg.job_alerts.mark_read = False
+    sess = RawSession({1: ("noreply@jobs.example", "5 neue Jobs")}, {1: ALERT_RAW})
+    _job_listener(tmp_path, sess, cfg)._sort([1])
+    assert not any(c[0] == "seen" for c in sess.calls)
+
+
+def test_account_mail_goes_on_to_normal_flow(tmp_path: Path) -> None:
+    sess = RawSession({1: ("noreply@jobs.example", "Bitte bestätige dein Konto")}, {})
+    assert _job_listener(tmp_path, sess)._sort([1]) == [1]
+    assert not (tmp_path / "alerts").exists()
+
+
+@pytest.mark.parametrize(
+    ("subject", "body", "kind"),
+    [
+        ("Eingangsbestätigung Ihrer Bewerbung", "", "confirmation"),
+        ("Application received", "Thank you for applying", "confirmation"),
+        ("Einladung zum Vorstellungsgespräch", "", "interview invitation"),
+        ("Re: Role", "We would like to invite you to an interview", "interview invitation"),
+        ("Ihre Bewerbung", "Leider müssen wir Ihnen absagen", "rejection"),
+        ("Update", "Unfortunately we will not be moving forward", "rejection"),
+        ("Newsletter", "Hello", ""),
+    ],
+)
+def test_classify_table(subject: str, body: str, kind: str) -> None:
+    from personal_claude_assistant.mail_listener.jobmail import classify
+
+    assert classify(subject, body) == kind
+
+
+def test_tracker_domains(tmp_path: Path) -> None:
+    from personal_claude_assistant.mail_listener.jobmail import company_for, load_tracker_domains
+
+    cfg = _job_cfg(tmp_path)
+    d = load_tracker_domains(cfg.replies.tracker_csv, cfg.replies.company_aliases)
+    assert company_for("hr@mail.acme.example", d) == "Acme"
+    assert company_for("x@ats.example", d) == "Other"
+    assert company_for("x@evilacme.example", d) == ""
+
+
+async def test_reply_card_and_update_goal(tmp_path: Path) -> None:
+    sess = RawSession({1: ("hr@careers.acme.example", "Ihre Bewerbung")}, {1: OFFER_RAW})
+    notify, mgr = FakeNotify(), FakeJobManager()
+    ml = _job_listener(tmp_path, sess, notify=notify, manager=mgr, channel="app", chat_id="c")
+    await ml.process([1])
+    assert not mgr.started  # nothing delegated for the reply, not even the email agent
+    text, actions, card = notify.sent[0]
+    assert text == "📬 Reply from Acme: looks like rejection"
+    assert [b.label for b in card.buttons] == ["Update tracker", "Ignore"]
+    await actions["Ignore"]()
+    assert not mgr.started
+    await actions["Update tracker"]()
+    agent, goal, kw = mgr.started[0]
+    assert agent == "jobhunt" and kw == {"mode": "status"}
+    assert goal.startswith("The user got a rejection from Acme on 2026-03-04. Follow instructions/status.md.")
+    assert "Ihre Bewerbung" in goal and "absagen" in goal
+
+
+async def test_job_features_disabled_is_noop(tmp_path: Path) -> None:
+    sess = FakeSession({1: ("noreply@jobs.example", "5 neue Jobs"), 2: ("hr@careers.acme.example", "Absage")})
+    ml = MailListener(_cfg(tmp_path), lambda: sess, FakeKv(), now=lambda: datetime(2026, 3, 4))
+    assert await asyncio.to_thread(ml._sort, [1, 2]) == [1, 2]  # FakeSession has no fetch_raw: never called
+    assert not (tmp_path / "alerts").exists()

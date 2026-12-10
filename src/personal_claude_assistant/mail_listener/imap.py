@@ -28,6 +28,11 @@ class MailSession(Protocol):
     def idle_done(self) -> None: ...
     def envelopes(self, uids: list[int]) -> dict[int, Envelope]: ...
     def folders(self) -> set[str]: ...
+    def fetch_raw(self, uid: int) -> bytes:
+        """Full RFC 822 message, without setting \\Seen."""
+        ...
+
+    def mark_seen(self, uids: list[int]) -> None: ...
     def move(self, uids: list[int], folder: str) -> None: ...
     def logout(self) -> None: ...
 
@@ -115,6 +120,15 @@ class ImapSession:
                 sender = f"{_text(a.mailbox)}@{_text(a.host)}".lower()
             out[uid] = (sender, _text(env.subject))
         return out
+
+    def fetch_raw(self, uid: int) -> bytes:
+        data = self.client.fetch([uid], ["BODY.PEEK[]"]).get(uid, {})
+        return bytes(data.get(b"BODY[]", b""))
+
+    def mark_seen(self, uids: list[int]) -> None:
+        from imapclient import SEEN
+
+        self.client.add_flags(uids, [SEEN])
 
     def folders(self) -> set[str]:
         return {name for _flags, _delim, name in self.client.list_folders()}

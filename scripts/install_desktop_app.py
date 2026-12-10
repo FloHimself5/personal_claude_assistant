@@ -70,6 +70,9 @@ def build_app(app_dir: Path, repo: Path, python: Path, uv_dir: str | None, icon:
     launcher.chmod(0o755)
     if icon:
         build_icns(res / f"{APP_NAME}.icns")
+        icons = repo / "assets" / "icons"
+        for f in icons.glob("jarvisMenu*Template*.png"):  # menu-bar templates
+            shutil.copyfile(f, res / f.name)
     return app_dir
 
 

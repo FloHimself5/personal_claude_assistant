@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import httpx
 
+from . import desktop_menu
 from .config import load_settings
 from .dashboard.app import resolve_token
 
@@ -132,7 +133,63 @@ def main() -> None:
             return
         window.load_url(url + login_path(token))
 
-    webview.start(boot)
+    use_bar = desktop_menu.should_enable(settings.desktop.menu_bar)
+    if use_bar:
+        _keep_alive_on_close(window)
+
+    def started() -> None:
+        boot()
+        if use_bar:
+            _attach_menu_bar(window, url, settings)
+
+    webview.start(started)
+
+
+def _keep_alive_on_close(window) -> None:
+    """Closing the window hides it (app stays in the menu bar) instead of ending the process."""
+
+    def on_closing() -> bool:
+        window.hide()
+        return False  # cancel the close
+
+    window.events.closing += on_closing
+
+
+def _attach_menu_bar(window, url: str, settings) -> None:
+    token = resolve_token(settings.data_dir)
+
+    def show() -> None:
+        window.show()
+        try:
+            from AppKit import NSApplication
+
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        except ImportError:
+            pass
+
+    def ask() -> None:
+        show()
+        window.evaluate_js(
+            "(document.querySelector('#chat-input, textarea, input[type=text]')||{focus(){}}).focus()"
+        )
+
+    def approvals() -> None:
+        show()
+        window.load_url(url + "/#tasks")
+
+    def quit_app() -> None:
+        window.events.closing.clear()
+        window.destroy()
+
+    bar = desktop_menu.MenuBar(
+        url, token, {"open": show, "ask": ask, "approvals": approvals, "quit": quit_app}
+    )
+    try:
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(bar.start)  # status items must be created on the main thread
+    except ImportError:
+        return
 
 
 def _no_token(data_dir: Path) -> bool:

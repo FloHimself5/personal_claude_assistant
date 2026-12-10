@@ -84,6 +84,9 @@ def mac() -> None:
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(SRC / "jarvis.icns")], check=True)
     for px, name in ((18, "jarvisMenuTemplate.png"), (36, "jarvisMenuTemplate@2x.png")):
         render(source("n02_mono"), px).save(SRC / name)
+    dot = source("n02_mono").replace("</svg>", '<circle cx="19" cy="5" r="4.2" fill="#000"/></svg>')
+    for px, name in ((18, "jarvisMenuBusyTemplate.png"), (36, "jarvisMenuBusyTemplate@2x.png")):
+        render(dot, px).save(SRC / name)
 
 
 if __name__ == "__main__":

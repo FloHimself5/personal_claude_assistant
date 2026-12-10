@@ -15,12 +15,20 @@ __all__ = ["MailListener", "SenderRule", "make_listener", "match", "parse_rules"
 log = logging.getLogger(__name__)
 
 
-def make_listener(settings: Any, kv: Any, manager: Any, channel: str, chat_id: str) -> MailListener | None:
+def make_listener(
+    settings: Any, kv: Any, manager: Any, channel: str, chat_id: str, notify: Any = None
+) -> MailListener | None:
     cfg = settings.mail_listener
     user = os.environ.get(cfg.user_env, "")
     if not cfg.host or not user:
         log.warning("mail_listener enabled but host or $%s is missing", cfg.user_env)
         return None
     return MailListener(
-        cfg, make_connect(cfg, user, lambda: resolve_password(cfg)), kv, manager, channel, chat_id
+        cfg,
+        make_connect(cfg, user, lambda: resolve_password(cfg)),
+        kv,
+        manager,
+        channel,
+        chat_id,
+        notify=notify,
     )

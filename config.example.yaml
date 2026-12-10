@@ -271,6 +271,18 @@ mail_listener:
   # (mail_listener/imap_bridge.py) on that interpreter; the password is passed on its stdin only.
   imap_via: native            # native | system_python
   system_python: /usr/bin/python3
+  # Job mail, handled locally before sorting (off by default; see docs/mail-job.md).
+  job_alerts:                 # alert mails -> raw .eml files in drop_dir (0600), skip sorting and the agent
+    enabled: false
+    senders: ["@jobs.example", "@alerts.example"]
+    drop_dir: ~/path/to/JobHunt/search/inbox/alerts
+    mark_read: false
+  replies:                    # replies from tracker companies -> one card with "Update tracker" / "Ignore"
+    enabled: false
+    tracker_csv: ~/path/to/JobHunt/applications/tracker.csv   # read-only; company + URL/careers columns
+    company_aliases: {}       # e.g. {Acme: [ats.example]} for recruiting platforms
+    agent: jobhunt
+    mode: status
 
 # DWD weather warnings via Bright Sky (https://brightsky.dev, no key). Briefing line for warnings at or above
 # min_severity; a new warning at or above notify_severity gets one note (reminders chat / main channel).

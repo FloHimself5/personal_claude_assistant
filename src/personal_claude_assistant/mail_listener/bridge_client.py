@@ -8,6 +8,7 @@ bridge over a plain subprocess pipe. One bridge process per session; if it dies,
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 from collections.abc import Callable
@@ -111,6 +112,12 @@ class BridgeSession:
     def envelopes(self, uids: list[int]) -> dict[int, Envelope]:
         raw = self._call("envelopes", uids=list(uids)) or {}
         return {int(k): (str(v[0]), str(v[1])) for k, v in raw.items()}
+
+    def fetch_raw(self, uid: int) -> bytes:
+        return base64.b64decode(self._call("raw", uid=uid) or "")
+
+    def mark_seen(self, uids: list[int]) -> None:
+        self._call("mark_seen", uids=list(uids))
 
     def folders(self) -> set[str]:
         return set(self._call("folders"))

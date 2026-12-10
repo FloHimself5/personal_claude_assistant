@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC
+from . import jobmail
 from .imap import AuthError, Envelope, MailSession, PasswordError
 from .rules import SenderRule, match, parse_rules
 
@@ -199,6 +200,7 @@ class MailListener:
         channel: str = "",
         chat_id: str = "",
         now: Callable[[], datetime] = datetime.now,
+        notify: Any = None,
     ) -> None:
         self.cfg = cfg
         self.connect = connect
@@ -206,6 +208,9 @@ class MailListener:
         self.channel = channel
         self.chat_id = chat_id
         self.now = now
+        self.notify = notify
+        self.replies: list[jobmail.Reply] = []
+        self.alerts_saved = 0
         self.state = UidState(kv, cfg.folder)
         self.stop_flag = threading.Event()
         self.watcher = Watcher(connect, cfg.folder, self.state, self._from_thread, self.stop_flag)
@@ -262,6 +267,9 @@ class MailListener:
                 self.add(retry)
             return
         self.batches += 1
+        replies, self.replies = self.replies, []
+        for r in replies:
+            await self._post_reply(r)
         for u in uids:
             self.retries.pop(u, None)
         if rest:
@@ -284,6 +292,7 @@ class MailListener:
             existing = s.folders() if rules else set()
             by_folder: dict[str, list[tuple[int, Envelope, SenderRule, str]]] = {}
             rest: list[int] = []
+            envs = self._job_mail(s, envs)
             for uid in sorted(envs):
                 hit = match(rules, envs[uid][0])
                 if hit is not None and hit[0].folder in existing and hit[0].folder != self.cfg.folder:
@@ -306,6 +315,82 @@ class MailListener:
         if moved:
             log.info("mail listener: moved %d mail(s) by rules.md", len(moved))
         return sorted(rest)
+
+    def _job_mail(self, s: MailSession, envs: dict[int, Envelope]) -> dict[int, Envelope]:
+        """Handles job alerts (drop dir) and tracked-company replies; returns the mails left for sorting."""
+        self.replies = []  # a retried batch must not post twice
+        al, rp = self.cfg.job_alerts, self.cfg.replies
+        if not (al.enabled and al.drop_dir) and not (rp.enabled and rp.tracker_csv):
+            return envs
+        domains = (
+            jobmail.load_tracker_domains(rp.tracker_csv, rp.company_aliases)
+            if rp.enabled and rp.tracker_csv
+            else {}
+        )
+        today = self.now().strftime("%Y-%m-%d")
+        left: dict[int, Envelope] = {}
+        seen: list[int] = []
+        for uid, env in envs.items():
+            sender, subject = env
+            if al.enabled and al.drop_dir and jobmail.is_alert(sender, subject, al.senders, al.subject_hints):
+                raw = s.fetch_raw(uid)
+                name = jobmail.drop_name(raw, sender, today)
+                jobmail.write_drop(al.drop_dir.expanduser(), name, raw)
+                self.alerts_saved += 1
+                log.info("mail listener: job alert saved (%s)", name)
+                seen.append(uid)
+                continue
+            if domains and (company := jobmail.company_for(sender, domains)):
+                body = jobmail.body_text(s.fetch_raw(uid))
+                if kind := jobmail.classify(subject, body):
+                    self.replies.append(
+                        jobmail.Reply(company, kind, subject, body[: jobmail.SNIPPET_CHARS], today)
+                    )
+                    continue  # stays in INBOX, not sorted, not sent to the agent
+            left[uid] = env
+        if seen and al.mark_read:
+            try:
+                s.mark_seen(seen)
+            except Exception as e:
+                log.warning("mail listener: mark read failed (%s)", type(e).__name__)
+        return left
+
+    async def _post_reply(self, r: jobmail.Reply) -> None:
+        if self.notify is None:
+            return
+        from ..core.interfaces import Card, CardButton
+
+        update, ignore = "Update tracker", "Ignore"
+        title = f"📬 Reply from {r.company}: looks like {r.kind}"
+
+        async def on_update() -> None:
+            await self._start_status(r)
+
+        async def on_ignore() -> None:
+            return None
+
+        card = Card(
+            title=title,
+            subtitle=r.subject,
+            accent="attention" if r.kind == "rejection" else "ok",
+            buttons=[CardButton(update), CardButton(ignore)],
+        )
+        await self.notify.send(title, {update: on_update, ignore: on_ignore}, card=card, once=True)
+
+    async def _start_status(self, r: jobmail.Reply) -> None:
+        m, rp = self.manager, self.cfg.replies
+        if m is None or rp.agent not in getattr(m, "registry", {}):
+            log.warning("mail listener: agent %s unavailable for tracker update", rp.agent)
+            return
+        from ..delegation.manager import DelegationError
+
+        try:
+            job = await m.start(rp.agent, jobmail.reply_goal(r), self.channel, self.chat_id, mode=rp.mode)
+        except DelegationError as e:
+            log.warning("mail listener: tracker update not started: %s", e)
+            return
+        if on_started := getattr(m.events, "on_started", None):
+            await on_started(job)
 
     async def _delegate(self, uids: list[int]) -> None:
         m = self.manager

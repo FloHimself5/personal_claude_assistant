@@ -82,3 +82,34 @@ def test_icon_asset_exists_and_dock_icon_is_safe(tmp_path):
 
     assert desktop.ICON_PATH.exists()
     desktop.set_dock_icon(tmp_path / "missing.icns")  # no-op, must not raise
+
+
+def test_menu_status_text_and_dot():
+    from personal_claude_assistant import desktop_menu as m
+
+    assert m.parse_status({"running": 2, "waiting": 1}) == (2, 1)
+    assert m.parse_status({"running": "x", "waiting": True}) == (0, 0)
+    assert m.parse_status(None) == (0, 0)
+    assert m.status_text(2, 1) == "Running: 2 helpers · 1 approval waiting"
+    assert m.status_text(1, 0) == "Running: 1 helper"
+    assert m.status_text(0, 0) == "Idle"
+    assert m.is_busy(0, 1) and m.is_busy(1, 0) and not m.is_busy(0, 0)
+    assert m.icon_name(True) == "jarvisMenuBusyTemplate.png"
+    assert (m.ICONS / m.icon_name(False)).exists()
+
+
+def test_menu_bar_switch(monkeypatch):
+    from personal_claude_assistant import desktop_menu as m
+    from personal_claude_assistant.config import DesktopConfig
+
+    assert DesktopConfig().menu_bar is True
+    assert m.should_enable(True, "darwin")
+    assert not m.should_enable(False, "darwin")
+    assert not m.should_enable(True, "linux")
+
+
+def test_menu_start_without_appkit(monkeypatch):
+    from personal_claude_assistant import desktop_menu as m
+
+    monkeypatch.setitem(sys.modules, "AppKit", None)
+    assert m.MenuBar("http://x", "t", {}).start() is False

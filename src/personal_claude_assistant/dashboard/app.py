@@ -273,6 +273,14 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
 
+    @app.get("/api/menubar", dependencies=[Depends(require_auth)])
+    async def menubar() -> dict[str, int]:
+        """Cheap counts for the desktop menu-bar item: running helpers and ones waiting on the user."""
+        if ctx.job_manager is not None:
+            jobs = ctx.job_manager.live.snapshot(active_only=True)
+            return {"running": len(jobs), "waiting": sum(1 for j in jobs if j.get("needs_you"))}
+        return {"running": len(ctx.job_store.list(active_only=True, limit=100)), "waiting": 0}
+
     @app.get("/login")
     async def login(request: Request, token: str = "", next: str = "/") -> Response:
         if login_throttled():
