@@ -296,14 +296,22 @@ def app_api_router(
         from ..health.app import BODY_CAP, PayloadError, parse_upload
 
         if health is None:
+            log.info("app: health upload from %r refused: health sync is disabled", device.name)
             raise HTTPException(404, "health sync is disabled (health.enabled, provider app|auto)")
         data = await read_json(request, BODY_CAP)
         try:
             up = parse_upload(data)
         except PayloadError as e:
+            log.warning("app: health upload from %r rejected: %s", device.name, e)
             raise HTTPException(400, str(e)) from None
+        received = {
+            "days": len(up.days),
+            "sleep_sessions": len(up.sleep),
+            "heart_rate_5min": len(up.hr),
+            "spo2": len(up.spo2),
+        }
         counts = health.ingest(up)
-        log.info("app: health sync from %r: %s", device.name, counts)
+        log.info("app: health sync from %r: received %s, stored %s", device.name, received, counts)
         return {"ok": True, "stored": counts}
 
     def need_location() -> Any:

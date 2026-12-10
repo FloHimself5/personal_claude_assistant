@@ -333,13 +333,15 @@ def _client(ch, devices, clock, **kw):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
 
 
-async def test_post_health(api, clock, archive):
+async def test_post_health(api, clock, archive, caplog):
+    caplog.set_level("INFO")
     ch, devices, auth = api
     body = {"days": [app_day()], "heart_rate_5min": [{"ts": 1_800_000_000, "avg": 60, "min": 50, "max": 70}]}
     async with _client(ch, devices, clock, health=HealthIngest(archive)) as c:
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["health"] is True
         r = await c.post("/api/v1/health", headers=auth, json=body)
         assert r.status_code == 200 and r.json()["stored"]["days"] == 1
+        assert "received {'days': 1, 'sleep_sessions': 0, 'heart_rate_5min': 1, 'spo2': 0}" in caplog.text
         assert (await c.post("/api/v1/health", headers=auth, json=body)).status_code == 200  # idempotent
         assert (await c.post("/api/v1/health", headers=auth, json={"days": []})).status_code == 400
         assert (await c.post("/api/v1/health", json=body)).status_code == 401

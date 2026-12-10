@@ -19,7 +19,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,12 +47,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.AuthDecision
+import io.github.jarvis.companion.data.AuthGuard
 import io.github.jarvis.companion.data.DashboardLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val COOKIE = "dashboard_token="
-private const val LOGIN_RETRY_MS = 10_000L
 
 /**
  * The dashboard WebView plus its pull-to-refresh wrapper. Created once per paired server and kept while the
@@ -60,10 +65,12 @@ class DashboardHost(private val context: Context, val base: String) {
     val refresh = SwipeRefreshLayout(context)
     var canGoBack by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** Silent re-sign-in gave up (too many in a short time): show a "Sign in again" button. */
+    var signedOut by mutableStateOf(false)
     /** Fetches a one-time login URL landing on `next` and loads it (set by [rememberDashboardHost]). */
     var login: (next: String) -> Unit = {}
     private var started = false
-    private var lastLogin = 0L
+    private val guard = AuthGuard()
     private var clearHistoryAfterLogin = false
 
     init {
@@ -100,9 +107,25 @@ class DashboardHost(private val context: Context, val base: String) {
         if (hasCookie && !force) web.loadUrl(DashboardLinks.home(base)) else needLogin("/")
     }
 
+    /** Open a dashboard page (`/health-data`, `/#h-jobs`, …), signing in first when needed. */
+    fun open(path: String) {
+        error = null
+        if (!started) {
+            started = true
+            val hasCookie = CookieManager.getInstance().getCookie(DashboardLinks.home(base))?.contains(COOKIE) == true
+            if (!hasCookie) {
+                needLogin(path)
+                return
+            }
+        }
+        web.loadUrl(base.trimEnd('/') + path)
+    }
+
+    /** "Retry" / "Sign in again": a fresh sign-in for the current page, with a fresh attempt budget. */
     fun retry() {
         error = null
-        lastLogin = 0
+        signedOut = false
+        guard.reset()
         needLogin(DashboardLinks.nextPath(base, web.url))
     }
 
@@ -117,15 +140,21 @@ class DashboardHost(private val context: Context, val base: String) {
         error = message
     }
 
-    /** Session missing or expired: get a new one, but not in a loop when the server keeps refusing. */
+    /**
+     * Session missing or expired (server restart, expiry, 401 on the page or an HTMX panel): sign in again
+     * silently and land back on `next`; debounced, max 3 per 5 min, then a "Sign in again" button.
+     */
     private fun needLogin(next: String) {
-        val now = SystemClock.elapsedRealtime()
-        if (lastLogin != 0L && now - lastLogin < LOGIN_RETRY_MS) {
-            failed("Couldn't sign in to the dashboard.")
-            return
+        when (guard.onAuthLoss(SystemClock.elapsedRealtime())) {
+            AuthDecision.IGNORE -> Unit
+            AuthDecision.SIGN_IN -> login(next)
+            AuthDecision.GIVE_UP -> giveUp()
         }
-        lastLogin = now
-        login(next)
+    }
+
+    private fun giveUp() {
+        refresh.isRefreshing = false
+        signedOut = true
     }
 
     private fun openExternally(uri: Uri) {
@@ -175,9 +204,14 @@ class DashboardHost(private val context: Context, val base: String) {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (response.statusCode != 401 || !DashboardLinks.sameOrigin(base, request.url.toString())) return
-            // main page or an HTMX/SSE request: the session is gone (expired, server restarted) → sign in again
-            val page = if (request.isForMainFrame) request.url.toString() else view.url
+            val url = request.url.toString()
+            if (!AuthGuard.isAuthLoss(base, url, response.statusCode, response.responseHeaders)) return
+            if (request.url.path == "/app-login") {
+                giveUp() // the one-time login link itself was refused
+                return
+            }
+            // main page or an HTMX/XHR/SSE request: the session is gone → sign in again, back to this page
+            val page = if (request.isForMainFrame) url else view.url
             needLogin(DashboardLinks.nextPath(base, page))
         }
 
@@ -187,6 +221,14 @@ class DashboardHost(private val context: Context, val base: String) {
 
         override fun onPageFinished(view: WebView, url: String?) {
             refresh.isRefreshing = false
+            if (url != null && DashboardLinks.sameOrigin(base, url)) {
+                // the server's sign-in page (e.g. served from cache or without a 401 callback) → sign in again
+                view.evaluateJavascript(AuthGuard.MARKER_JS) { result ->
+                    if (AuthGuard.isSignInMarker(result) && Uri.parse(url).path != "/app-login") {
+                        needLogin(DashboardLinks.nextPath(base, url))
+                    }
+                }
+            }
             if (clearHistoryAfterLogin && url != null && !url.contains("/app-login")) {
                 clearHistoryAfterLogin = false
                 view.clearHistory()
@@ -238,6 +280,21 @@ fun DashboardScreen(host: DashboardHost, modifier: Modifier = Modifier) {
             CookieManager.getInstance().flush()
         }
     }
+    Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DashboardLinks.QUICK.forEach { (label, path) ->
+                AssistChip(onClick = { host.open(path) }, label = { Text(label) })
+            }
+        }
+        DashboardBody(host, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun DashboardBody(host: DashboardHost, modifier: Modifier) {
     Box(modifier.fillMaxSize()) {
         AndroidView(
             factory = {
@@ -246,6 +303,14 @@ fun DashboardScreen(host: DashboardHost, modifier: Modifier = Modifier) {
             },
             modifier = Modifier.fillMaxSize(),
         )
+        if (host.signedOut && host.error == null) {
+            Card(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Signed out of the dashboard.")
+                    Button(onClick = { host.retry() }) { Text("Sign in again") }
+                }
+            }
+        }
         host.error?.let { msg ->
             Card(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

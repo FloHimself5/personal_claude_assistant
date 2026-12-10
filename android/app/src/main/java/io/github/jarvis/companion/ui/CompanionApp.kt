@@ -60,7 +60,10 @@ fun CompanionApp(vm: AppViewModel) {
             !state.paired -> PairScreen(state, vm, mod)
             tab == 0 -> ChatScreen(state, vm, mod)
             tab == 1 && dashboard != null -> DashboardScreen(dashboard, mod)
-            else -> StatusScreen(state, vm, mod)
+            else -> StatusScreen(
+                state, vm, mod,
+                onViewTrends = dashboard?.let { host -> { host.open("/health-data"); tab = 1 } },
+            )
         }
     }
 }

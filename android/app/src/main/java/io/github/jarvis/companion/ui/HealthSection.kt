@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -16,6 +17,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
@@ -27,7 +30,7 @@ import io.github.jarvis.companion.health.HealthAccess
 import io.github.jarvis.companion.health.HealthSync
 
 @Composable
-fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?) {
+fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
@@ -48,7 +51,12 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?) {
         if (got.any { it in HealthAccess.DATA }) vm.healthSyncNow()
     }
 
-    Text("Health", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Health", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (onViewTrends != null && serverEnabled != false) {
+            FilledTonalButton(onClick = onViewTrends) { Text("View trends") }
+        }
+    }
     if (serverEnabled == false) {
         Text(
             "Health sync is off on the server (set health.enabled and health.provider: app or auto).",
@@ -97,6 +105,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?) {
                                 else "Last sync: " + (health.lastSyncMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() } ?: "never"),
                             )
                             health.lastError?.let { append(" · $it") }
+                            health.report?.let { append("\nLast result: $it") }
                             append(
                                 when {
                                     health.backfillDone -> " · history imported"

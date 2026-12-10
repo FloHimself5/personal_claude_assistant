@@ -11,7 +11,7 @@
 </head>
 <body>
 <header class="top">
-  <h1>Health</h1><nav class="nav"><a href="/">Dashboard</a> <a href="/files">Files</a></nav>
+  <h1>Health</h1>{% with current = "health" %}{% include "_nav.html" %}{% endwith %}
 </header>
 <main class="grid">
 {% if not d.available %}

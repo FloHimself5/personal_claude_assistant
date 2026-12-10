@@ -185,11 +185,13 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def _unauth(request: Request, exc: HTTPException) -> Response:
         return HTMLResponse(
             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+            "<meta name=jarvis-auth content=required>"
             "<link rel=icon href=/favicon.ico><title>Sign in</title>"
             "<body style='font-family:system-ui;max-width:32rem;margin:3rem auto;"
             "padding:0 1rem'><h1>Not signed in</h1><p>Open the login link from the bot's startup log: "
             "<code>/login?token=…</code> (or <code>data/dashboard_token</code>).</p></body>",
             status_code=401,
+            headers={"X-Auth-Required": "dashboard"},
         )
 
     def render(request: Request, name: str, **data) -> HTMLResponse:

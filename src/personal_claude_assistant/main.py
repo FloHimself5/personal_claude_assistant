@@ -1243,6 +1243,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, hea
         ver = "0"
     channel, devices = app_parts
     dctx.web_sessions.is_active = devices.is_active
+    dctx.web_sessions.persist_to(settings.data_dir / "app.db")
     app.include_router(
         app_api_router(
             channel,

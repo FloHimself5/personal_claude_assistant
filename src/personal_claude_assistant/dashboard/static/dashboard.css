@@ -89,7 +89,10 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .chart { aspect-ratio: 700 / 230; }
 .chart.line { aspect-ratio: 700 / 90; }
 .md pre { overflow-x: auto; white-space: pre-wrap; } .md h2, .md h3 { margin-top: 1.2rem; }
-.nav { display: flex; gap: .75rem; font-size: .9rem; }
+.nav { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .9rem; }
+.nav a { padding: .2rem .65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--fg); text-decoration: none; }
+.nav a:hover { border-color: var(--accent); }
+.nav a[aria-current=page] { background: var(--info-bg); border-color: var(--accent); color: var(--accent); }
 .input { font: inherit; font-size: .9rem; padding: .3rem .6rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); min-height: 32px; }
 input.input[type=search] { flex: 1 1 14rem; min-width: 0; }
 .files .toolbar { margin: 0; flex-wrap: nowrap; }
@@ -100,6 +103,7 @@ pre.pre { overflow-wrap: anywhere; color: var(--fg); }
 @media (max-width: 899px) {
   html, body { overflow-x: clip; }
   .top { flex-wrap: wrap; row-gap: .25rem; }
+  .top .nav { order: 10; flex: 1 0 100%; }
   .card { overflow-wrap: break-word; }
   .scroll { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
   .md table { display: block; max-width: 100%; overflow-x: auto; }
@@ -111,3 +115,4 @@ pre.pre { overflow-wrap: anywhere; color: var(--fg); }
   .nav a, .report > p a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .chart.trendc { aspect-ratio: 700 / 160; }
+.card h2[id^="h-"] { scroll-margin-top: 7rem; }

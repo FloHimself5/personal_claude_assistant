@@ -192,3 +192,56 @@ def test_without_dashboard_endpoint_is_404(tmp_path):
         assert r.status_code == 404
     log.close()
     devices.close()
+
+
+def test_unauth_page_has_marker(env):
+    c, _, _, _ = env
+    r = c.get("/health-data")
+    assert r.status_code == 401
+    assert "<meta name=jarvis-auth content=required>" in r.text
+    assert r.headers["x-auth-required"] == "dashboard"
+
+
+def test_sessions_persist_across_instances(tmp_path):
+    clock = Clock()
+    devices = DeviceStore(tmp_path / "app.db", clock=clock)
+    code, _ = devices.new_code(USER)
+    _, dev = devices.redeem(code, "Phone")
+    dev_id = dev.id
+    a = WebSessions(clock=clock, is_active=devices.is_active)
+    a.persist_to(tmp_path / "app.db")
+    token = a.redeem(a.issue_nonce(dev_id))
+    assert token and a.check(token)
+    a.close()
+    raw = (tmp_path / "app.db").read_bytes()
+    assert token.encode() not in raw  # only the hash is stored
+
+    b = WebSessions(clock=clock, is_active=devices.is_active)  # "server restart"
+    b.persist_to(tmp_path / "app.db")
+    assert b.check(token)
+    assert not b.check("forged")
+    b.close()
+
+    devices.revoke("Phone")  # revoke still ends it, and drops the row
+    c = WebSessions(clock=clock, is_active=devices.is_active)
+    c.persist_to(tmp_path / "app.db")
+    assert not c.check(token)
+    c.close()
+    d = WebSessions(clock=clock, is_active=lambda _: True)
+    d.persist_to(tmp_path / "app.db")
+    assert not d.check(token)
+    d.close()
+    devices.close()
+
+
+def test_persisted_session_expires(tmp_path):
+    clock = Clock()
+    a = WebSessions(clock=clock, is_active=lambda _: True)
+    a.persist_to(tmp_path / "app.db")
+    token = a.redeem(a.issue_nonce(1))
+    a.close()
+    clock.t += SESSION_TTL + 1
+    b = WebSessions(clock=clock, is_active=lambda _: True)
+    b.persist_to(tmp_path / "app.db")  # expired rows are purged on load
+    assert not b.sessions and not b.check(token)
+    b.close()

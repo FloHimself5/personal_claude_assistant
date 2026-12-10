@@ -20,7 +20,7 @@
 <body>
 <header class="top">
   <h1>Assistant</h1><span class="muted" id="live-state">live</span>
-  <nav class="nav"><a href="/files">Files</a>{% if ctx.health_archive %} <a href="/health-data">Health</a>{% endif %}</nav>
+  {% with current = "home" %}{% include "_nav.html" %}{% endwith %}
   <button class="btn" id="install-btn" hidden>Install app</button>
 </header>
 <div id="offline-banner" class="banner" role="status" hidden>Offline — showing last data</div>

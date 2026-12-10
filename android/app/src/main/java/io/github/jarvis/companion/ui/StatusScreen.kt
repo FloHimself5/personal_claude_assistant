@@ -51,7 +51,7 @@ private fun openTailscale(ctx: Context) {
 }
 
 @Composable
-fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
+fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier, onViewTrends: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var vpn by remember { mutableStateOf(vpnActive(ctx)) }
     var confirmUnpair by remember { mutableStateOf(false) }
@@ -96,7 +96,7 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
         NotificationsSection(vm)
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        HealthSection(vm, st?.features?.get("health"))
+        HealthSection(vm, st?.features?.get("health"), onViewTrends)
 
         if (st?.features?.get("location") != false) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
