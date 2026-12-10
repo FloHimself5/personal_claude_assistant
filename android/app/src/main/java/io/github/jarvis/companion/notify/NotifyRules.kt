@@ -8,6 +8,8 @@ object NotifyRules {
     const val MESSAGES = "messages"
     const val ALERTS = "alerts"
     const val JOBS = "jobs"
+    /** Importance of quiet lines: shown in the chat, never notified. */
+    const val LOW = "low"
     private const val STREAMING_MARK = "▌"
     /** Edits of older messages (buttons closed etc.) never notify unless already shown. */
     const val EDIT_WINDOW_S = 600.0
@@ -27,6 +29,7 @@ object NotifyRules {
      */
     fun shouldPost(type: String, m: Message, shown: Boolean, nowS: Double): Boolean {
         if (m.isUser || m.role.isEmpty()) return false
+        if (m.importance == LOW || m.card?.isQuiet == true) return false
         if (streaming(m)) return false
         return when (type) {
             "message.created" -> true

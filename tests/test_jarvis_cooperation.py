@@ -158,7 +158,8 @@ async def test_finished_job_is_relayed_through_jarvis(tmp_path):
     text, labels, on_action = ch.actions[-1]
     assert text.startswith("jarvis:") and labels == [f"Details · {job.id}"]
     card = ch.cards[-1]
-    assert card.subtitle == text and card.accent == "attention" and job.id in card.footer
+    assert card.subtitle == text and card.accent == "attention" and card.footer == ""
+    assert card.kind == "report" and card.header.startswith("🤖 A · ") and card.chip == "needs you"
     await on_action(labels[0])
     assert ch.sent[-1][1] == f"[a · {job.id}] \n{REPORT}"
     # reply to the details message is a follow-up for the agent, not Jarvis

@@ -7,7 +7,7 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass, field
 
-from ..core.interfaces import Card, CardAccent, CardButton, CardSection
+from ..core.interfaces import Card, CardAccent, CardButton, CardRow, CardSection, CardStat
 
 REPORT_SPEC = (
     "End your final message with this block (keys in this order; lists max ~15 lines):\n"
@@ -302,4 +302,131 @@ def result_card(job_id: str, agent: str, r: Report, body: str = "", url: str = "
         sections=sections,
         buttons=[CardButton(OPEN_REPORT, url=url)] if url else [],
         footer=f"{agent} · {job_id} · {r.status}",
+    )
+
+
+# ---- tiered report cards: quiet line or full card ------------------------------------------
+
+DEFAULT_ICONS = (("mail", "📬"), ("job", "💼"), ("debug", "🐞"))
+DEFAULT_ICON = "🤖"
+TITLE_MAX = 60
+QUIET_MAX = 80
+MAX_STATS = 6
+_CLAUSE = re.compile(r"(?<=[.;:!?])\s+|\s+[—–]\s+|\s+-\s+")
+CHIP_DONE, CHIP_NEEDS, CHIP_FAILED = "done", "needs you", "failed"
+
+
+def agent_icon(name: str, icon: str = "") -> str:
+    """The configured icon, else one by name (mail 📬, job 💼, debug 🐞), else 🤖."""
+    if icon:
+        return icon
+    low = name.lower()
+    return next((i for key, i in DEFAULT_ICONS if key in low), DEFAULT_ICON)
+
+
+def agent_label(name: str, label: str = "") -> str:
+    return label or name.replace("_", " ").replace("-", " ").strip().capitalize() or "Agent"
+
+
+def duration_text(seconds: float) -> str:
+    s = max(0, int(seconds))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min"
+    return f"{s // 3600} h {s % 3600 // 60} min"
+
+
+def short_title(text: str, n: int = TITLE_MAX) -> str:
+    """First line; if too long its first clause; still too long: cut at a word with "…"."""
+    line = next((ln.strip(" #*") for ln in (text or "").splitlines() if ln.strip(" #*")), "")
+    line = " ".join(line.split())
+    if len(line) > n:
+        line = _CLAUSE.split(line, 1)[0].strip()
+    if len(line) > n:
+        cut = line[: n - 1].rsplit(" ", 1)[0] if " " in line[: n - 1] else line[: n - 1]
+        line = cut.rstrip(" ,;:—–-") + "…"
+    line = line.rstrip(" ;:,")
+    return line[:-1] if line.endswith(".") and not line.endswith("..") else line
+
+
+def report_title(r: Report, n: int = TITLE_MAX) -> str:
+    return short_title(r.headline or r.details, n) or "Task finished"
+
+
+def _num(v: str) -> float | None:
+    try:
+        return float(str(v).strip().replace(",", "."))
+    except ValueError:
+        return None
+
+
+def label_for(key: str, labels: dict[str, str] | None = None) -> str:
+    return (labels or {}).get(key) or key.replace("_", " ")
+
+
+def report_stats(
+    r: Report, keys: list[str] | None = None, labels: dict[str, str] | None = None
+) -> list[CardStat]:
+    """Count tiles: `keys` first (those present), then the other counts; none when all are zero."""
+    order = [k for k in keys or [] if k in r.counts] + [k for k in r.counts if k not in (keys or [])]
+    stats = [CardStat(label_for(k, labels), r.counts[k]) for k in order if r.counts[k] != ""]
+    if all(_num(s.value) == 0 for s in stats):
+        return []
+    return stats[:MAX_STATS]
+
+
+def is_quiet(r: Report, decisions: bool = False) -> bool:
+    """A routine result: structured, status done, nothing for the user (questions, replies, important
+    mail, drafts, item decisions or result buttons — `decisions`)."""
+    return (
+        r.structured
+        and r.status == "done"
+        and not (r.needs_user or r.needs_reply or r.important or r.draft or decisions)
+    )
+
+
+def quiet_card(icon: str, r: Report, url: str = "") -> Card:
+    """One muted line, e.g. "📬 1 LinkedIn mail → Netzwerke"; tapping it opens the full report."""
+    return Card(title=f"{icon} {report_title(r, QUIET_MAX)}", accent="ok", kind="quiet", url=url)
+
+
+def fallback_body(r: Report, limit: int = 600) -> str:
+    """The card's paragraph when Jarvis does not write it: what the agent did, or its free text."""
+    text = " ".join(a.rstrip(".") + "." for a in r.actions) if r.structured else r.details
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def needs_rows(r: Report) -> list[CardRow]:
+    """Open questions and mails needing a reply as rows (answered by replying to the card)."""
+    rows = [CardRow(q, "reply to this card to answer") for q in r.needs_user]
+    rows += [CardRow(reply_label(i), i.get("why", "") or "needs a reply") for i in r.needs_reply]
+    return rows
+
+
+def report_card(
+    header: str,
+    r: Report,
+    rows: list[CardRow] | None = None,
+    stats: list[CardStat] | None = None,
+    body: str = "",
+    url: str = "",
+) -> Card:
+    """Full task card: header (icon · agent · duration), status chip, short title, one prose paragraph
+    (`body`; the relay puts Jarvis' reply there), stats tiles, decision rows, "Full report" link."""
+    rows = list(rows or [])
+    failed = r.status == "failed"
+    chip = CHIP_FAILED if failed else CHIP_NEEDS if rows or r.status == "partial" else CHIP_DONE
+    return Card(
+        title=report_title(r),
+        subtitle=body,
+        accent="error" if failed else "attention",
+        buttons=[CardButton(OPEN_REPORT, url=url)] if url else [],
+        kind="report",
+        header=header,
+        chip=chip,
+        stats=list(stats or []),
+        rows=rows,
+        url=url,
     )

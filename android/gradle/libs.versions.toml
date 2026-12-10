@@ -29,6 +29,7 @@ health-connect = { module = "androidx.health.connect:connect-client", version.re
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 junit = { module = "junit:junit", version = "4.13.2" }
+org-json = { module = "org.json:json", version = "20240303" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

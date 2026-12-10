@@ -34,6 +34,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -102,13 +104,18 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
+import io.github.jarvis.companion.data.CardRow
+import io.github.jarvis.companion.data.CardStat
 import io.github.jarvis.companion.data.FileRef
 import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
@@ -655,6 +662,7 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.isUser) Alignment.End else Alignment.Start) {
         val card = m.card
         when {
+            card != null && card.isQuiet -> QuietLine(card, m)
             card != null -> CardView(card, m, vm)
             m.isUser -> Column(
                 Modifier
@@ -696,18 +704,124 @@ private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
         "error" -> Jarvis.Error
         else -> Jarvis.Border
     }
+    val report = card.kind == "report"
     GlassCard(Modifier.fillMaxWidth(), border = accent) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (report) 10.dp else 6.dp)) {
+            if (card.header.isNotEmpty() || card.chip.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MonoLabel(card.header, Modifier.weight(1f))
+                    if (card.chip.isNotEmpty()) StatusChip(card.chip)
+                }
+            }
             if (card.title.isNotEmpty()) Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-            if (card.subtitle.isNotEmpty()) MonoLabel(card.subtitle)
+            if (card.subtitle.isNotEmpty()) {
+                if (report) MarkdownText(card.subtitle) else MonoLabel(card.subtitle)
+            }
+            if (card.stats.isNotEmpty()) StatTiles(card.stats)
             card.sections.forEach { s ->
                 if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold, color = accent.takeIf { it != Jarvis.Border } ?: Jarvis.Accent)
                 s.lines.forEach { MarkdownText(it) }
             }
+            if (card.rows.isNotEmpty()) DecisionRows(card.rows, m, vm)
             m.files.forEach { FileLink(it, vm) }
             val buttons = card.buttons.filter { it.url.isNotEmpty() || m.actionsOpen }
             if (buttons.isNotEmpty()) ButtonRow(buttons, m, vm, Modifier.padding(top = 4.dp))
             if (card.footer.isNotEmpty()) Text(card.footer, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
+        }
+    }
+}
+
+/** Routine task result: one muted line with a green rule; tap opens the full report. */
+@Composable
+private fun QuietLine(card: MsgCard, m: Message) {
+    val ctx = LocalContext.current
+    val url = card.url.ifEmpty { card.buttons.firstOrNull { it.url.isNotEmpty() }?.url.orEmpty() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Jarvis.Ok.copy(alpha = 0.05f), AssistantShape)
+            .drawBehind { drawRect(Jarvis.Ok, size = Size(2.dp.toPx(), size.height)) }
+            .then(if (url.isNotEmpty()) Modifier.clickable { openUrl(ctx, url) } else Modifier)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { contentDescription = card.title + if (url.isNotEmpty()) ", opens the full report" else "" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            card.title.ifEmpty { m.text },
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Jarvis.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (url.isNotEmpty()) Text(" ↗", style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
+    }
+}
+
+@Composable
+private fun StatusChip(chip: String) {
+    val color = when (chip) {
+        "done" -> Jarvis.Ok
+        "failed" -> Jarvis.Error
+        else -> Jarvis.Warn
+    }
+    Box(
+        Modifier
+            .border(1.dp, color.copy(alpha = 0.45f), Jarvis.Pill)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    ) { Text(chip, style = Jarvis.Label.copy(letterSpacing = 0.04.em), color = color, maxLines = 1) }
+}
+
+@Composable
+private fun StatTiles(stats: List<CardStat>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        stats.chunked(3).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.forEach { st ->
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .background(Jarvis.Surface, RoundedCornerShape(12.dp))
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(st.value, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text, maxLines = 1)
+                        Text(
+                            st.label.uppercase(),
+                            style = Jarvis.Label.copy(fontSize = 10.sp, letterSpacing = 0.06.em),
+                            color = Jarvis.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** One row per decision: text + meta, its buttons inline; answered (or closed) rows are greyed out. */
+@Composable
+private fun DecisionRows(rows: List<CardRow>, m: Message, vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Jarvis.BorderSoft))
+        rows.forEach { r ->
+            val answered = r.done.isNotEmpty()
+            val open = !answered && m.actionsOpen
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    r.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = if (answered) Jarvis.TextMuted else Jarvis.Text,
+                )
+                val meta = if (answered) r.done else r.meta
+                if (meta.isNotEmpty()) {
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = if (answered) Jarvis.Ok else Jarvis.TextMuted)
+                }
+                val buttons = r.buttons.filter { it.url.isNotEmpty() || open }
+                if (buttons.isNotEmpty()) ButtonRow(buttons, m, vm)
+            }
         }
     }
 }

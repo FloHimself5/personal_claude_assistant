@@ -139,6 +139,8 @@ class AgentCard(BaseModel):
     """Context Jarvis should pass (e.g. "date range", "which labels")."""
     report_keys: list[str] = Field(default_factory=list)
     """Keys the agent should put in its REPORT counts line."""
+    report_labels: dict[str, str] = Field(default_factory=dict)
+    """Human labels for count keys on report cards, e.g. ``{junk_count: to trash}`` (default: key)."""
     item_actions: ItemActions | list[ItemActions] | None = None
     """One set, or several selected per item by their filter (e.g. ``type==job_mail``)."""
     exports: dict[str, Export] = Field(default_factory=dict)
@@ -157,6 +159,10 @@ class AgentSpec(BaseModel):
     name: str = ""
     path: Path
     description: str = ""
+    icon: str = ""
+    """Emoji on report cards (default by name: mail 📬, job 💼, debug 🐞, else 🤖)."""
+    label: str = ""
+    """Display name on report cards (default: the name, capitalized)."""
     model: str | None = None
     models: dict[str, str] = Field(default_factory=dict)
     """Per-task models: mode -> model (e.g. ``{draft: claude-sonnet-5-5}``); delegate picks a mode."""

@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable
 import discord
 from discord import ui
 
-from ..core.interfaces import SAY_PREFIX, Card, CardButton
+from ..core.interfaces import SAY_PREFIX, Card, CardButton, CardRow
 
 ACCENTS = {"default": 0x5865F2, "attention": 0xF0B232, "ok": 0x23A55A, "error": 0xF23F43}
 MAX_COMPONENTS = 40
@@ -26,25 +26,50 @@ def card_buttons(card: Card, actions: Iterable[str] = ()) -> list[CardButton]:
     the sent actions the card does not place itself."""
     available = list(actions)
     placed = [b for b in card.buttons if b.url or b.key.startswith(SAY_PREFIX) or b.key in available]
-    keys = {b.key for b in placed}
+    keys = {b.key for b in card.all_buttons()}
     return placed + [CardButton(a) for a in available if a not in keys]
 
 
+def quiet_text(card: Card) -> str:
+    """A quiet card as one plain line (link to the full report without an embed preview)."""
+    return card.title + (f" · [full report](<{card.url}>)" if card.url else "")
+
+
+def _head(card: Card) -> str:
+    top = " · ".join(x for x in (card.header, card.chip.upper()) if x)
+    head = (f"-# {top}\n" if top else "") + f"## {card.title}"
+    return head + (f"\n{card.subtitle}" if card.subtitle else "")
+
+
+def _row_text(row: CardRow) -> str:
+    if row.done:
+        return f"~~{row.text}~~ — {row.done}"
+    return f"**{row.text}**" + (f"\n-# {row.meta}" if row.meta else "")
+
+
 def _texts(card: Card) -> list[str]:
-    head = f"## {card.title}" + (f"\n{card.subtitle}" if card.subtitle else "")
-    out = [head]
+    out = [_head(card)]
+    if card.stats:
+        out.append("  ·  ".join(f"**{s.value}** {s.label}" for s in card.stats))
     out += [f"-# {s.heading.upper()}\n" + "\n".join(s.lines) for s in card.sections if s.lines]
+    out += [_row_text(r) for r in card.rows]
     if card.footer:
         out.append(f"-# {card.footer}")
     return out
 
 
+def _row_buttons(row: CardRow) -> list[CardButton]:
+    return [] if row.done else row.buttons[:ROW_SIZE]
+
+
 def component_count(card: Card, buttons: list[CardButton]) -> int:
     texts = _texts(card)
-    sections = len([s for s in card.sections if s.lines])
+    sections = len([s for s in card.sections if s.lines]) + (1 if card.stats else 0)
     rows = -(-len(buttons) // ROW_SIZE)
+    row_btns = [_row_buttons(r) for r in card.rows]
+    decisions = (1 if card.rows else 0) + sum(1 + len(b) for b in row_btns if b)
     # container + texts + a separator before each section and before the buttons + rows + buttons
-    return 1 + len(texts) + sections + (1 if buttons else 0) + rows + len(buttons)
+    return 1 + len(texts) + sections + decisions + (1 if buttons else 0) + rows + len(buttons)
 
 
 def fits(card: Card, buttons: list[CardButton]) -> bool:
@@ -63,10 +88,16 @@ def build_view(
     texts = _texts(card)
     container: ui.Container = ui.Container(accent_colour=ACCENTS.get(card.accent, ACCENTS["default"]))
     container.add_item(ui.TextDisplay(texts[0]))
-    body = texts[1 : len(texts) - (1 if card.footer else 0)]
+    body = texts[1 : len(texts) - len(card.rows) - (1 if card.footer else 0)]
     for text in body:
         container.add_item(ui.Separator())
         container.add_item(ui.TextDisplay(text))
+    if card.rows:
+        container.add_item(ui.Separator())
+    for row in card.rows:
+        container.add_item(ui.TextDisplay(_row_text(row)))
+        if row_buttons := _row_buttons(row):
+            container.add_item(ui.ActionRow(*(_button(b, on_click) for b in row_buttons)))
     if buttons:
         container.add_item(ui.Separator())
         for i in range(0, len(buttons), ROW_SIZE):

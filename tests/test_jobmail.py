@@ -174,8 +174,11 @@ def build(tmp_path, summaries):
     bridge.manager = mgr
     relays: list[str] = []
 
-    async def relay(channel, chat, note, actions, card):
+    async def relay(channel, chat, note, actions, card, on_sent=None):
         relays.append(note)
+        ch.relayed.append((card, actions))
+        if on_sent is not None:
+            await on_sent(["r1"], card)
 
     bridge.relay = relay
     return ch, mgr, tasks, relays
@@ -191,19 +194,16 @@ async def test_typed_sets_auto_cross_agent_and_say(tmp_path):
     job = await mgr.start("email", "sort", "fake", "C")
     await mgr.wait(job.id)
     await finish_all(mgr)
-    cards = [s[2] for _, s in ch.item_cards()]
-    assert [c.title for c in cards] == ["Acme: invite", "Beta: rejection", "Shop — Bill"]
-    acme, beta, review = cards
+    card, acts = ch.relayed[0]
+    assert [r.text for r in card.rows] == ["Acme: invite", "Beta: rejection", "Shop — Bill"]
+    acme, beta, review = card.rows
     # invite: status + draft started automatically; only the say-button remains
-    assert (
-        "started automatically: Update status — task" in acme.subtitle
-        and "Draft reply — task" in acme.subtitle
-    )
+    assert "started automatically: Update status — task" in acme.meta and "Draft reply — task" in acme.meta
     assert [(b.label, b.action) for b in acme.buttons] == [
         ("Add to calendar", SAY_PREFIX + "Propose a calendar entry from Acme: Call on Monday")
     ]
     # rejection: status auto, draft only as a button
-    assert "Update status" in beta.subtitle and "Draft reply —" not in beta.subtitle
+    assert "Update status" in beta.meta and "Draft reply —" not in beta.meta
     assert [b.label for b in beta.buttons] == ["Draft reply"]
     assert [b.label for b in review.buttons] == ["Keep"]
     started = sorted((a, m) for a, p, m in tasks[1:])
@@ -213,11 +213,11 @@ async def test_typed_sets_auto_cross_agent_and_say(tmp_path):
     assert "Active applications:" in status_prompt and "Gamma — Ops" in status_prompt
     assert "3 item(s) are shown" in relays[0]
     # clicking the rejection's button starts a draft job for the email agent
-    beta_acts = ch.item_cards()[1][1][3]
-    await beta_acts["Draft reply"]("Draft reply")
+    await acts["Draft reply · 2"]()
     new = mgr.store.list()[0]
     assert new.agent == "email" and new.mode == "draft" and "uid 12" in new.task
-    assert "started automatically" in ch.edits[-1][1].subtitle and "task" in ch.edits[-1][1].subtitle
+    edited = ch.edits[-1][1].rows[1]
+    assert "started automatically" in edited.meta and "task" in edited.done
 
 
 async def test_quiet_job_posts_only_typed_item_cards(tmp_path):

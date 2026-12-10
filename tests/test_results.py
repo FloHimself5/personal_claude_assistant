@@ -200,7 +200,10 @@ async def test_no_result_card_for_other_mode(tmp_path):
     ch, bridge, mgr, _, relays, _, _ = build(tmp_path, [report_text([])])
     job = await mgr.start("jobs", "search", "fake", "C")
     await mgr.wait(job.id)
-    assert ch.result_cards() == [] and "result card" not in relays[0]
+    assert ch.result_cards() == [] and relays == []  # nothing to decide: a quiet line, no Jarvis turn
+    (text, card, acts, _) = ch.sent[-1]
+    assert card.kind == "quiet" and card.title == "💼 Acme application ready"
+    assert list(acts) == [f"Details · {job.id}"]  # no dashboard link: the details button instead
 
 
 async def test_reply_to_result_card_is_followup(tmp_path):

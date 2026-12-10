@@ -51,7 +51,8 @@ class IncomingMessage:
 
 
 CardAccent = Literal["default", "attention", "ok", "error"]
-Importance = Literal["alert", "job", "normal"]
+Importance = Literal["alert", "job", "normal", "low"]
+"""low = shown in the chat but never notifies (e.g. quiet task lines)."""
 SAY_PREFIX = "say:"
 """Card button action prefix: clicking feeds the rest to the chat as the clicking user's own message."""
 
@@ -76,8 +77,32 @@ class CardButton:
 
 
 @dataclass
+class CardStat:
+    """A number tile (e.g. ``3`` / ``moved``)."""
+
+    label: str
+    value: str
+
+
+@dataclass
+class CardRow:
+    """A decision row: text, a small meta line and its own buttons; `done` = the answer (row greyed)."""
+
+    text: str
+    meta: str = ""
+    buttons: list[CardButton] = field(default_factory=list)
+    done: str = ""
+
+
+CardKind = Literal["", "quiet", "report"]
+
+
+@dataclass
 class Card:
-    """Optional structured layout of a message. Channels that can render it do; others use the text."""
+    """Optional structured layout of a message. Channels that can render it do; others use the text.
+
+    Report extensions (all optional): `kind` ``quiet`` = one muted line (tap opens `url`), ``report`` =
+    task report card; `header` small mono line, `chip` status chip, `stats` tiles, `rows` decisions."""
 
     title: str
     subtitle: str = ""
@@ -85,6 +110,17 @@ class Card:
     sections: list[CardSection] = field(default_factory=list)
     buttons: list[CardButton] = field(default_factory=list)
     footer: str = ""
+    kind: CardKind = ""
+    header: str = ""
+    chip: str = ""
+    stats: list[CardStat] = field(default_factory=list)
+    rows: list[CardRow] = field(default_factory=list)
+    url: str = ""
+    """Link the whole card opens (quiet lines: the full report)."""
+
+    def all_buttons(self) -> list[CardButton]:
+        """The card's own buttons plus those of its open (not done) rows."""
+        return list(self.buttons) + [b for r in self.rows if not r.done for b in r.buttons]
 
 
 @dataclass
@@ -158,6 +194,8 @@ class Channel(Protocol):
 
 
 ActionCallback = Callable[[], Awaitable[None]]
+CardSent = Callable[[list[str] | None, Card | None], Awaitable[None]]
+"""(message ids, the card as posted) after a card went out; (None, None) when it was not shown."""
 
 
 async def send_with_actions(

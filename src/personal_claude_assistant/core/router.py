@@ -13,6 +13,7 @@ from .agent import AgentRunner
 from .interfaces import (
     ActionCallback,
     Card,
+    CardSent,
     Channel,
     CommandHandler,
     IncomingMessage,
@@ -55,6 +56,13 @@ HELP = (
 )
 
 
+async def _notify_sent(cb: CardSent, ids: list[str] | None, card: Card | None) -> None:
+    try:
+        await cb(ids, card)
+    except Exception:
+        log.exception("card-sent callback failed")
+
+
 class Router:
     def __init__(
         self,
@@ -89,7 +97,7 @@ class Router:
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
         self._pending: defaultdict[
-            str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None]]
+            str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None, CardSent | None]]
         ] = defaultdict(list)
         self.commands: dict[str, CommandHandler] = {
             "new": self._cmd_new,
@@ -197,16 +205,18 @@ class Router:
         note: str,
         actions: dict[str, ActionCallback] | None = None,
         card: Card | None = None,
+        on_sent: CardSent | None = None,
     ) -> None:
         """Run a master-agent turn for a system note (e.g. a finished task) in that chat's session.
 
         Queued behind a running turn like a user message; `actions` become buttons on the reply; with
-        `card` the reply is shown as its subtitle (unless the turn was batched with other notes)."""
+        `card` the reply is shown as its subtitle (unless the turn was batched with other notes).
+        `on_sent(ids, card)` reports the posted card, or `(None, None)` when it was not shown."""
         if channel not in self.channels:
             raise KeyError(channel)
         session_key = getattr(self.channels[channel], "session_key", None)  # channel-defined conversation
         key = session_key(chat_id) if callable(session_key) else f"{channel}:{chat_id}"
-        await self._turns(key, channel, chat_id, note, None, actions, card=card)
+        await self._turns(key, channel, chat_id, note, None, actions, card=card, on_sent=on_sent)
 
     async def _turns(
         self,
@@ -221,23 +231,24 @@ class Router:
         is_dm: bool = False,
         images: list[dict] | None = None,
         card: Card | None = None,
+        on_sent: CardSent | None = None,
     ) -> None:
         """user: the text is the user's own message (enables day context); False for system notes.
         images: image content blocks sent along with the text."""
         if key in self._busy:
             # batched into the next turn, no reply now
-            self._pending[key].append((text, actions or {}, user, images or [], card))
+            self._pending[key].append((text, actions or {}, user, images or [], card, on_sent))
             return
         self._busy.add(key)
         try:
             async with self._locks[key]:
                 channel = self.channels[channel_name]
-                batch = [(text, actions or {}, user, images or [], card)]
+                batch = [(text, actions or {}, user, images or [], card, on_sent)]
                 while batch:
-                    prompt = "\n\n".join(t for t, _, _, _, _ in batch)
-                    acts = {k: v for _, a, _, _, _ in batch for k, v in a.items()}
-                    user_turn = any(u for _, _, u, _, _ in batch)
-                    imgs = [b for _, _, _, i, _ in batch for b in i]
+                    prompt = "\n\n".join(t for t, *_ in batch)
+                    acts = {k: v for _, a, *_ in batch for k, v in a.items()}
+                    user_turn = any(u for _, _, u, *_ in batch)
+                    imgs = [b for _, _, _, i, *_ in batch for b in i]
                     one_card = batch[0][4] if len(batch) == 1 else None
                     extra: dict = {"images": imgs} if imgs else {}
                     writer = None
@@ -251,7 +262,14 @@ class Router:
                         reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm, **extra)
                     if writer is None or not await writer.finish(reply.text):
                         out_card = replace(one_card, subtitle=reply.text) if one_card and reply.text else None
-                        await send_with_actions(channel, chat_id, reply.text, acts, reply_to, card=out_card)
+                        ids = await send_with_actions(
+                            channel, chat_id, reply.text, acts, reply_to, card=out_card
+                        )
+                    else:
+                        ids, out_card = [], None
+                    for *_, sent_cb in batch:
+                        if sent_cb is not None:
+                            await _notify_sent(sent_cb, ids if out_card else None, out_card)
                     batch = self._pending.pop(key, [])
         finally:
             self._busy.discard(key)

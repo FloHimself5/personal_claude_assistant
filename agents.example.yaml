@@ -8,6 +8,8 @@ agents:
   email-sorter:
     path: ~/projects/email-sorter
     description: Sorts and labels incoming mail with the mail-organize tools.
+    icon: "📬"                           # report cards (default by name: mail 📬, job 💼, debug 🐞, else 🤖)
+    label: Mail                          # report card header (default: the name, capitalized)
     model: haiku
     models: {draft: sonnet}              # optional: per-task model (delegate mode -> model)
     tools: [Read, Grep, Glob, Edit, Write]   # built-in tools
@@ -27,6 +29,9 @@ agents:
       typical_tasks: ["sort new INBOX mail", "summarize mail since yesterday"]
       needs: ["time range", "folders/labels to touch"]   # context Jarvis should pass
       report_keys: [moved, labelled, skipped]           # keys for the REPORT counts line
+      # Labels for the number tiles on report cards (default: key with _ as space). A finished task with
+      # nothing to decide (status done, no questions/items/drafts) is posted as one quiet line, no push.
+      report_labels: {moved: moved, labelled: labelled, skipped: skipped, junk_count: to trash}
 
   research:
     path: ~/projects/research-notes
@@ -43,6 +48,8 @@ agents:
   leads:                                 # example: report items with decision buttons
     path: ~/projects/lead-tracker
     description: Finds new leads and follows up on the ones the user picks.
+    icon: "💼"
+    label: Lead search
     models: {follow_up: sonnet}
     tools: [Read, Grep, Glob, Edit, Write, Bash]
     rules:
@@ -54,9 +61,10 @@ agents:
     card:
       does: Searches sources for new leads and keeps leads.csv.
       report_keys: [found, new]
+      report_labels: {found: found, new: new}
       # The agent ends its REPORT with `items:` lines like
       #   - id=lead-42 | name=Example Ltd | topic=… | score=8 | why=<short>
-      # Matching items (max 5) are posted as one card each with these buttons.
+      # Matching items (max 5) become decision rows with these buttons in the task's report card.
       # Several sets: a list, each item goes to the first set whose filter matches (e.g. type==job_mail).
       # Per action: `filter` (only for matching items), `agent` (delegate to another agent), `auto: true`
       # (starts when the result arrives, no button), `say` (button sends the text to Jarvis instead),

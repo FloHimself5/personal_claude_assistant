@@ -6,7 +6,7 @@ import re
 import string
 from dataclasses import dataclass, field
 
-from ..core.interfaces import SAY_PREFIX, Card, CardButton
+from ..core.interfaces import SAY_PREFIX, Card, CardButton, CardRow
 from .registry import ItemAction, ItemActions
 
 _COND = re.compile(r"\s*([\w-]+)\s*(>=|<=|!=|==|!~|~|=|>|<)\s*(.*?)\s*$")
@@ -189,14 +189,25 @@ def item_card(
     )
 
 
+def item_row(
+    cfg: ItemActions, item: dict[str, str], buttons: list[CardButton], started: list[str] | None = None
+) -> CardRow:
+    """One item as a decision row of a report card: title, its lines as the meta line, buttons."""
+    lines = [x for t in cfg.item_lines if (x := render(t, item))]
+    if started:
+        lines.append("started automatically: " + "; ".join(started))
+    return CardRow(render(cfg.item_title, item) or "Item", " · ".join(lines), buttons)
+
+
+SHOWN = "shown as decision rows with buttons in the card under your reply"
+
+
 def item_note(cfg: ItemActions, sel: Selection) -> str:
     """Addition to the relay note for Jarvis."""
-    parts = [f"{len(sel.shown)} item(s) are shown as separate cards with decision buttons below your reply"]
+    parts = [f"{len(sel.shown)} item(s) are {SHOWN}"]
     if sel.extra:
         names = "; ".join(render(cfg.item_title, i) for i in sel.extra[:10])
-        parts.append(
-            f"{len(sel.extra)} more matching not shown as cards: {names} — mention them in one sentence"
-        )
+        parts.append(f"{len(sel.extra)} more matching not shown: {names} — mention them in one sentence")
     if sel.filtered_out:
         parts.append(f"{sel.filtered_out} below the filter ({cfg.item_filter}), only counted")
     return "items: " + "; ".join(parts) + ". Do not repeat the shown items."
@@ -207,9 +218,9 @@ def items_note(groups: list[tuple[ItemActions, Selection]]) -> str:
     if len(groups) == 1:
         return item_note(*groups[0])
     shown = sum(len(s.shown) for _, s in groups)
-    parts = [f"{shown} item(s) are shown as separate cards with decision buttons below your reply"]
+    parts = [f"{shown} item(s) are {SHOWN}"]
     extra = [i for cfg, s in groups for i in ((cfg, x) for x in s.extra)]
     if extra:
         names = "; ".join(render(cfg.item_title, i) for cfg, i in extra[:10])
-        parts.append(f"{len(extra)} more matching not shown as cards: {names} — mention them in one sentence")
+        parts.append(f"{len(extra)} more matching not shown: {names} — mention them in one sentence")
     return "items: " + "; ".join(parts) + ". Do not repeat the shown items."

@@ -20,6 +20,7 @@ from ..core.interfaces import (
     SAY_PREFIX,
     Attachment,
     Card,
+    CardButton,
     IncomingMessage,
     MessageHandler,
     OutgoingMessage,
@@ -45,10 +46,13 @@ _JOB_FOOTER = re.compile(r"^\S.* · [\w-]+ · \S")
 
 
 def importance(role: str, text: str, card: dict[str, Any] | None) -> str:
-    """Notification hint for the app: alert (errors, warnings, leave-by) | job (task cards) | normal."""
+    """Notification hint for the app: alert (errors, warnings, leave-by) | job (task cards) | normal |
+    low (quiet task lines: never notify)."""
     if role != "assistant":
         return "normal"
     card = card or {}
+    if card.get("kind") == "quiet":
+        return "low"
     if card.get("accent") in ("error", "attention"):
         return "alert"
     first = (text or "").lstrip().split("\n", 1)[0]
@@ -63,10 +67,14 @@ def card_json(card: Card | None) -> dict[str, Any] | None:
     if card is None:
         return None
     d = asdict(card)
-    d["buttons"] = [
-        {"label": b.label, "action_id": b.key if not b.url else "", "url": b.url} for b in card.buttons
-    ]
+    d["buttons"] = [_button_json(b) for b in card.buttons]
+    for row, raw in zip(card.rows, d["rows"], strict=True):
+        raw["buttons"] = [_button_json(b) for b in row.buttons]
     return d
+
+
+def _button_json(b: CardButton) -> dict[str, str]:
+    return {"label": b.label, "action_id": b.key if not b.url else "", "url": b.url}
 
 
 class AppChannel:
@@ -166,20 +174,24 @@ class AppChannel:
         files: list[Path] | None = None,
         importance: str | None = None,
     ) -> list[str]:
-        placed = {b.key for b in card.buttons} if card else set()
+        placed = {b.key for b in card.all_buttons()} if card else set()
         extra = [a for a in actions if a not in placed]
         mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance)
         keys = set(actions) | {k for k in placed if not k.startswith(SAY_PREFIX)}
         self._pending[(chat_id, int(mid))] = _Pending(on_action, keys, once, self.clock() + timeout)
         return [mid]
 
-    async def edit_card(self, chat_id: str, message_id: str, card: Card) -> bool:
-        """Replace a message's card (e.g. to show the choice made); its buttons close."""
+    async def edit_card(self, chat_id: str, message_id: str, card: Card, keep_open: bool = False) -> bool:
+        """Replace a message's card (e.g. to show the choice made); its buttons close unless
+        `keep_open` (decision rows: the other rows stay usable)."""
         m = self.log.message(chat_id, message_id)
         if m is None:
             return False
-        self._pending.pop((chat_id, m["id"]), None)
-        body = {**m["body"], "card": card_json(card), "actions_open": False}
+        if keep_open and (chat_id, m["id"]) in self._pending:
+            body = {**m["body"], "card": card_json(card)}
+        else:
+            self._pending.pop((chat_id, m["id"]), None)
+            body = {**m["body"], "card": card_json(card), "actions_open": False}
         self.log.update_message(chat_id, m["id"], body=body)
         self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, m["id"])))
         return True
@@ -288,7 +300,7 @@ class AppChannel:
             "files": refs,
             "reply_to": reply_to,
         }
-        if importance_ in ("alert", "job", "normal"):
+        if importance_ in ("alert", "job", "normal", "low"):
             body["importance"] = importance_
         mid = self.log.add_message(chat_id, "assistant", text, body)
         self._event(chat_id, "message.created", self._present(self.log.message(chat_id, mid)))
@@ -357,4 +369,6 @@ def _button_keys(body: dict[str, Any]) -> set[str]:
     keys = {a["action_id"] for a in body.get("actions", [])}
     card = body.get("card") or {}
     keys |= {b["action_id"] for b in card.get("buttons", []) if b.get("action_id")}
+    rows = [r for r in card.get("rows") or [] if not r.get("done")]
+    keys |= {b["action_id"] for r in rows for b in r.get("buttons", []) if b.get("action_id")}
     return keys

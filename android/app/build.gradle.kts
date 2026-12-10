@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.3"
     }
 
     buildTypes {
@@ -50,4 +50,5 @@ dependencies {
     // home-screen widgets (Next up, Todos, Job hunt) written in Compose style
     implementation(libs.glance.appwidget)
     testImplementation(libs.junit)
+    testImplementation(libs.org.json) // real org.json for JVM unit tests (android.jar only has stubs)
 }

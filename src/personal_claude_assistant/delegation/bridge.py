@@ -11,17 +11,57 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..core.interfaces import ActionCallback, Card, Channel, IncomingMessage, send_with_actions
+from ..core.interfaces import (
+    ActionCallback,
+    Card,
+    CardButton,
+    CardRow,
+    Channel,
+    Importance,
+    IncomingMessage,
+    send_with_actions,
+    takes_kwarg,
+)
 from .exports import with_context
-from .items import Selection, ack_text, auto_actions, available, goal_for, item_card, items_note, select_all
+from .items import (
+    Selection,
+    ack_text,
+    auto_actions,
+    available,
+    button_for,
+    goal_for,
+    item_card,
+    item_row,
+    items_note,
+    select_all,
+)
 from .manager import DelegationError
 from .preapprove import TrashDraft
 from .registry import AgentSpec, ItemAction, ItemActions, item_action_sets
-from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
+from .report import (
+    CHIP_DONE,
+    CHIP_FAILED,
+    Report,
+    agent_icon,
+    agent_label,
+    draft_preview,
+    duration_text,
+    fallback_body,
+    is_quiet,
+    needs_rows,
+    parse_report,
+    quiet_card,
+    relay_note,
+    report_card,
+    report_stats,
+    report_title,
+    summary_text,
+)
 from .reports import ATTACH_CHARS, report_text, report_url
 from .results import Picked, actions_for, pick_files, report_fields, result_actions_card, usable
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
@@ -89,6 +129,14 @@ class _Line:
     closed: bool = False
 
 
+@dataclass
+class _Posted:
+    """A posted report card (as shown, incl. Jarvis' paragraph) and its message ids, for row edits."""
+
+    card: Card
+    ids: list[str] = field(default_factory=list)
+
+
 def format_jobs(jobs: list[Job]) -> str:
     if not jobs:
         return "No tasks."
@@ -130,6 +178,8 @@ class ChatBridge:
         self._asks: dict[str, asyncio.Future[str]] = {}  # job_id -> pending question
         self.notify_route: Callable[[], tuple[str, str] | None] | None = None
         """Where proactive posts go now (notify target); re-posted prompts go there."""
+        self._cards: dict[str, _Posted] = {}
+        """job id -> its report card (decision rows edit it)."""
         self._item_choices: dict[tuple[str, int], str] = {}
         """(job_id, item index) -> chosen label (guards double clicks; in memory like the buttons)."""
 
@@ -146,10 +196,13 @@ class ChatBridge:
         actions: dict[str, ActionCallback] | None = None,
         card: Card | None = None,
         files: list[Path] | None = None,
+        importance: Importance | None = None,
     ) -> list[str]:
         """Post `text` (prefixed) to the job's origin chat and remember the message ids for reply routing."""
         try:
             extra: dict[str, Any] = {"files": files} if files else {}
+            if importance is not None:
+                extra["importance"] = importance
             ids = await send_with_actions(
                 self.channels[job.origin_channel],
                 chat_id or job.origin_chat_id,
@@ -421,6 +474,47 @@ class ChatBridge:
         shown = [g for g in groups if g[1].shown]
         spec = self.manager.registry.get(job.agent) if self.manager is not None else None
         picked, res_actions = self._result_extras(spec, job, report)
+        url = report_url(self.report_base_url, job.id)
+        full = self._full_report_file(job)
+        actions: dict[str, ActionCallback] = {}
+        if job.report and not url:
+            actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
+        extras = bool(shown or res_actions or picked.files or picked.skipped)
+        if is_quiet(report, extras):
+            await self._post_quiet(job, spec, report, url, actions, full)
+        else:
+            await self._post_full(job, spec, report, shown, url, actions, full, (picked, res_actions))
+        if overrides := self._overrides.pop(job.id, None):
+            await self._send_followup(job, "\n".join(overrides))
+
+    async def _post_quiet(
+        self,
+        job: Job,
+        spec: AgentSpec | None,
+        report: Report,
+        url: str,
+        actions: dict[str, ActionCallback],
+        full: Path | None,
+    ) -> None:
+        """Routine result: one muted line (no notification, no Jarvis turn); tap opens the full report."""
+        card = quiet_card(agent_icon(job.agent, spec.icon if spec else ""), report, url)
+        await self.post(job, card.title, actions=actions or None, card=card, importance="low")
+        if full is not None and not url:
+            await self.post_files(job, f"📎 full report: {full.name}", [full])
+
+    async def _post_full(
+        self,
+        job: Job,
+        spec: AgentSpec | None,
+        report: Report,
+        shown: list[tuple[ItemActions, Selection]],
+        url: str,
+        actions: dict[str, ActionCallback],
+        full: Path | None,
+        extras: tuple[Picked, list[ItemAction]],
+    ) -> None:
+        """Full card through Jarvis (his reply is its one paragraph), with decision rows."""
+        picked, res_actions = extras
         res_note = ""
         if res_actions or picked.files:
             res_note = (
@@ -428,36 +522,44 @@ class ChatBridge:
                 f"({', '.join(a.label for a in res_actions) or 'none'}) is shown below your reply; "
                 "replying to it requests changes. Do not list the files."
             )
-        full = self._full_report_file(job)
         if full is not None:
             res_note += f"\nThe full report is attached below your reply as {full.name}; be brief."
-        url = report_url(self.report_base_url, job.id)
-        actions: dict[str, ActionCallback] = {}
-        if job.report:
-            actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
+        item_rows, row_acts, new_jobs = await self._decision_rows(job, shown)
+        actions = {**row_acts, **actions}
+        card = report_card(
+            self._header(job, spec),
+            report,
+            item_rows + needs_rows(report),
+            report_stats(report, *self._labels(spec)),
+            url=url,
+        )
+        posted = self._cards[job.id] = _Posted(card)
+        body = fallback_body(report)
+
+        async def on_sent(ids: list[str] | None, sent: Card | None) -> None:
+            if ids is None or sent is None:  # batched with other notes: post the card ourselves
+                sent = replace(card, subtitle=body)
+                ids = await self.post(job, report_title(report), actions=actions, card=sent)
+            posted.ids, posted.card = list(ids), sent
+
         await self._push("task_finished", f"{job.agent} done", short(report.headline, 200), "/#tasks")
+        relayed = False
         if self.relay is not None:
+            note = (
+                relay_note(job.id, job.agent, report) + (f"\n{items_note(shown)}" if shown else "") + res_note
+            )
+            extra: dict[str, Any] = {"on_sent": on_sent} if takes_kwarg(self.relay, "on_sent") else {}
             try:
-                await self.relay(
-                    job.origin_channel,
-                    job.origin_chat_id,
-                    relay_note(job.id, job.agent, report)
-                    + (f"\n{items_note(shown)}" if shown else "")
-                    + res_note,
-                    actions,
-                    result_card(job.id, job.agent, report, url=url),
-                )
+                await self.relay(job.origin_channel, job.origin_chat_id, note, actions, card, **extra)
                 relayed = True
             except Exception:
                 log.exception("relay failed for job %s", job.id)
-                relayed = False
-        else:
-            relayed = False
         if not relayed:
             text = summary_text(report) or "(no summary)"
-            body = "\n".join(f"- {a}" for a in report.actions) if report.structured else text
-            card = result_card(job.id, job.agent, report, body=body, url=url)
-            await self.post(job, text, actions=actions, card=card)
+            posted.card = replace(card, subtitle=body)
+            posted.ids = await self.post(job, text, actions=actions, card=posted.card)
+        for new in new_jobs:
+            await self.on_started(new)
         if res_actions or picked.files or picked.skipped:
             if full is not None:
                 picked.files.append(full)
@@ -466,10 +568,81 @@ class ChatBridge:
             await self.post_files(job, f"📎 full report: {full.name}", [full])
         if report.draft:
             await self.post_draft(job, report.draft)
-        if groups:
-            await self.post_item_groups(job, groups)
-        if overrides := self._overrides.pop(job.id, None):
-            await self._send_followup(job, "\n".join(overrides))
+
+    @staticmethod
+    def _header(job: Job, spec: AgentSpec | None) -> str:
+        icon = agent_icon(job.agent, spec.icon if spec else "")
+        head = f"{icon} {agent_label(job.agent, spec.label if spec else '')}"
+        try:
+            end, start = datetime.fromisoformat(job.updated_at), datetime.fromisoformat(job.created_at)
+            secs = (end - start).total_seconds()
+        except (TypeError, ValueError):
+            return head
+        return f"{head} · {duration_text(secs)}"
+
+    @staticmethod
+    def _labels(spec: AgentSpec | None) -> tuple[list[str], dict[str, str]]:
+        if spec is None or spec.card is None:
+            return [], {}
+        return spec.card.report_keys, spec.card.report_labels
+
+    async def _decision_rows(
+        self, job: Job, groups: list[tuple[ItemActions, Selection]]
+    ) -> tuple[list[CardRow], dict[str, ActionCallback], list[Job]]:
+        """One row per shown item (auto actions start now; the others become its buttons)."""
+        rows: list[CardRow] = []
+        acts: dict[str, ActionCallback] = {}
+        new_jobs: list[Job] = []
+        entries = [(cfg, item) for cfg, sel in groups for item in sel.shown]
+        for idx, (cfg, item) in enumerate(entries):
+            started, jobs = await self._run_auto(job, cfg, item)
+            new_jobs += jobs
+            buttons = []
+            for a in available(cfg, item):
+                if a.auto:
+                    continue
+                b = button_for(a, item)
+                if not b.action:  # a callback: unique key per row
+                    b = CardButton(a.label, f"{a.label} · {idx + 1}")
+                    acts[b.action] = lambda a=a, i=idx, c=cfg, it=item: self._row_choice(job, c, i, it, a)
+                buttons.append(b)
+            rows.append(item_row(cfg, item, buttons, started))
+        return rows, acts, new_jobs
+
+    async def _row_choice(
+        self, job: Job, cfg: ItemActions, idx: int, item: dict[str, str], action: ItemAction
+    ) -> None:
+        key = (job.id, idx)
+        if key in self._item_choices:
+            return
+        self._item_choices[key] = action.label
+        chosen = ack_text(action)
+        goal = goal_for(action, item)
+        new: Job | None = None
+        if goal is not None and self.manager is not None:
+            try:
+                new = await self._start_action(job, action, goal)
+            except DelegationError as e:
+                del self._item_choices[key]
+                await self.post(job, f"could not start: {e}")
+                return
+            chosen += f" — task {new.id} started"
+        await self._mark_row(job, idx, chosen)
+        if new is not None:
+            await self.on_started(new)
+
+    async def _mark_row(self, job: Job, idx: int, chosen: str) -> None:
+        """Grey out the answered row; the card's other rows stay usable."""
+        posted = self._cards.get(job.id)
+        if posted is None or not posted.ids or idx >= len(posted.card.rows):
+            await self.post(job, chosen)
+            return
+        rows = list(posted.card.rows)
+        rows[idx] = replace(rows[idx], done=chosen, buttons=[])
+        open_rows = any(r.buttons for r in rows if not r.done)
+        chip = posted.card.chip if open_rows or posted.card.chip == CHIP_FAILED else CHIP_DONE
+        posted.card = replace(posted.card, rows=rows, chip=chip)
+        await self._edit_card(job, posted.ids, posted.card, keep_open=open_rows)
 
     def _full_report_file(self, job: Job) -> Path | None:
         """The report as a file when it is long (> ATTACH_CHARS) and a writer is set; errors are logged."""
@@ -650,14 +823,19 @@ class ChatBridge:
         await self._edit_item(job, ids, item_card(cfg, item, footer, chosen, started))
 
     async def _edit_item(self, job: Job, ids: list[str], card: Card) -> None:
-        """Show the choice on the card (buttons gone); plain-text edit for channels without cards."""
+        await self._edit_card(job, ids, card)
+
+    async def _edit_card(self, job: Job, ids: list[str], card: Card, keep_open: bool = False) -> None:
+        """Show the choice on the card (buttons gone, or with `keep_open` only the answered row's);
+        plain-text edit for channels without cards."""
         if not ids:
             return
         channel = self.channels.get(job.origin_channel)
         try:
             edit_card = getattr(channel, "edit_card", None)
             if edit_card is not None:
-                await edit_card(job.origin_chat_id, ids[-1], card)
+                extra = {"keep_open": True} if keep_open and takes_kwarg(edit_card, "keep_open") else {}
+                await edit_card(job.origin_chat_id, ids[-1], card, **extra)
                 return
             edit = getattr(channel, "edit", None)
             if edit is not None:

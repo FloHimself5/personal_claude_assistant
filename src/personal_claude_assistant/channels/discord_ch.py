@@ -8,7 +8,9 @@ import io
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import discord
 
@@ -22,7 +24,7 @@ from ..core.interfaces import (
     MessageHandler,
     OutgoingMessage,
 )
-from .discord_cards import build_view, card_buttons, disable_buttons
+from .discord_cards import build_view, card_buttons, disable_buttons, quiet_text
 from .discord_commands import SuggestFn, build_commands
 from .text import split_message
 
@@ -30,6 +32,8 @@ log = logging.getLogger(__name__)
 
 MAX_LEN = 2000
 MAX_FILES = 10
+CARD_CLICKS_MAX = 200
+"""Card messages with decision rows whose click handler is kept for row edits."""
 
 
 class DiscordChannel:
@@ -49,6 +53,7 @@ class DiscordChannel:
         self._slash_task: asyncio.Task | None = None
         self._interactions: dict[str, tuple[discord.Interaction, bool]] = {}
         self._answered: set[str] = set()
+        self._card_clicks: dict[str, tuple[Any, list[CardButton], float]] = {}
         self.client.event(self.on_ready)
         self.client.event(self.on_message)
 
@@ -96,6 +101,8 @@ class DiscordChannel:
         return [str(sent.id)]
 
     async def _send(self, msg: OutgoingMessage) -> list[str]:
+        if msg.card is not None and msg.card.kind == "quiet":
+            msg = replace(msg, text=quiet_text(msg.card), card=None)
         if msg.card is not None:
             ids = await self._send_card(msg.chat_id, msg.card, [], None, msg.reply_to)
             if ids is not None:
@@ -205,6 +212,8 @@ class DiscordChannel:
         reply_to: str | None,
         card: Card | None,
     ) -> list[str]:
+        if card is not None and card.kind == "quiet":
+            text, card = quiet_text(card), None
         if card is not None and not once:
             ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout)
             if ids is not None:
@@ -301,7 +310,8 @@ class DiscordChannel:
             except Exception:
                 log.exception("card action failed")
 
-        view = build_view(card, card_buttons(card, actions), on_click, timeout)
+        buttons = card_buttons(card, actions)
+        view = build_view(card, buttons, on_click, timeout)
         if view is None:
             log.info("card too large for one message; sending text")
             return None
@@ -324,6 +334,10 @@ class DiscordChannel:
                 await sent.edit(view=view)
 
         view.on_timeout = on_timeout  # type: ignore[method-assign]
+        if card.rows:  # decision rows: an edit may keep the other rows clickable
+            self._card_clicks[str(sent.id)] = (on_click, buttons, timeout)
+            while len(self._card_clicks) > CARD_CLICKS_MAX:
+                self._card_clicks.pop(next(iter(self._card_clicks)))
         return [str(sent.id)]
 
     # --- board helpers (Discord-specific, deliberately not part of the generic Channel protocol) ---
@@ -352,12 +366,20 @@ class DiscordChannel:
             return False
         return True
 
-    async def edit_card(self, chat_id: str, message_id: str, card: Card) -> bool:
-        """Replace a card message with `card` (its buttons shown disabled); False if gone or too large."""
-        view = build_view(card, list(card.buttons), None, timeout=None)
+    async def edit_card(self, chat_id: str, message_id: str, card: Card, keep_open: bool = False) -> bool:
+        """Replace a card message with `card` (its buttons shown disabled; with `keep_open` the open
+        decision rows stay clickable); False if gone or too large."""
+        handler = self._card_clicks.get(message_id) if keep_open else None
+        if handler is not None:
+            on_click, buttons, timeout = handler
+            view = build_view(card, buttons, on_click, timeout)
+        else:
+            self._card_clicks.pop(message_id, None)
+            view = build_view(card, list(card.buttons), None, timeout=None)
+            if view is not None:
+                disable_buttons(view)
         if view is None:
             return False
-        disable_buttons(view)
         await self.client.wait_until_ready()
         channel = await self._get_channel(chat_id)
         try:
