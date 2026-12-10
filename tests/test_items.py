@@ -1,0 +1,233 @@
+"""Report items with decision buttons, and scheduled delegations."""
+
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from personal_claude_assistant.config import RoutinesConfig
+from personal_claude_assistant.delegation.bridge import ChatBridge
+from personal_claude_assistant.delegation.items import matches, render, select
+from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
+from personal_claude_assistant.delegation.registry import AgentCard, AgentSpec, ItemActions
+from personal_claude_assistant.delegation.report import Report, parse_report
+from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.routines.service import RoutineService
+from personal_claude_assistant.routines.store import RoutineStore
+
+REPORT = """Saved the report.
+```
+REPORT
+status: ok
+headline: 7 ads assessed
+counts: found=7 new=3 good=2
+items:
+- id=acme-dev | company=Acme | role=Developer | location=Berlin | salary=- | fit=8 | why=Good match | url=https://x.example/a?b=1
+- id=beta-qa | company=Beta | role=QA | location=Remote | salary=50k | fit=5 | why=Meh
+- id=- | company=Gamma | role=Ops | location=Munich | salary=60k | fit=9 | why=Strong
+needs_user: -
+END
+```"""
+
+ITEM_ACTIONS = {
+    "item_filter": "fit>=7",
+    "item_title": "{company} — {role}",
+    "item_lines": ["{location} · {salary}", "{why}"],
+    "actions": [
+        {"label": "Interested", "mode": "apply", "goal": "Apply for ads/{id}.md."},
+        {"label": "Not for me", "mode": "status", "goal": "Mark lead {id} as rejected."},
+        {"label": "Later"},
+    ],
+}
+
+
+def test_items_parsed_and_backward_compatible():
+    r = parse_report(REPORT)
+    assert r.counts == {"found": "7", "new": "3", "good": "2"}
+    assert r.needs_user == []
+    assert [i["company"] for i in r.items] == ["Acme", "Beta", "Gamma"]
+    assert r.items[0]["url"] == "https://x.example/a?b=1" and r.items[0]["fit"] == "8"
+    assert Report.from_json(r.to_json()).items == r.items
+    old = Report.from_json('{"status": "done", "headline": "h"}')
+    assert old is not None and old.items == []
+    assert parse_report("```\nREPORT\nstatus: done\nheadline: h\n```").items == []
+
+
+def test_filter_and_templates():
+    assert matches({"fit": "8"}, "fit>=7") and not matches({"fit": "6"}, "fit>=7")
+    assert not matches({}, "fit>=7") and matches({"remote": "Yes"}, "remote=yes")
+    assert matches({"fit": "7", "remote": "no"}, "fit>=7 and remote!=yes")
+    assert render("{location} · {salary}", {"location": "Berlin", "salary": "-"}) == "Berlin"
+    assert render("{company} — {role}", {"company": "Acme", "role": "Dev"}) == "Acme — Dev"
+    cfg = ItemActions(**{**ITEM_ACTIONS, "max_cards": 1})
+    sel = select(cfg, parse_report(REPORT).items)
+    assert [i["company"] for i in sel.shown] == ["Acme"]
+    assert [i["company"] for i in sel.extra] == ["Gamma"] and sel.filtered_out == 1
+
+
+class CardChan:
+    name = "fake"
+
+    def __init__(self):
+        self.sent: list[tuple[str, str, object, dict]] = []
+        self.edits: list[tuple[str, object]] = []
+
+    async def send(self, msg):
+        self.sent.append((msg.chat_id, msg.text, msg.card, {}))
+        return [f"m{len(self.sent)}"]
+
+    async def send_actions(self, chat_id, text, actions, on_action, reply_to=None, card=None, **kw):
+        self.sent.append((chat_id, text, card, {a: on_action for a in actions}))
+        return [f"m{len(self.sent)}"]
+
+    async def edit_card(self, chat_id, message_id, card):
+        self.edits.append((message_id, card))
+        return True
+
+    async def wait_ready(self):
+        return None
+
+    async def find_text_channel(self, chat_id, name):
+        return "B"
+
+    @asynccontextmanager
+    async def typing(self, chat_id):
+        yield
+
+    def item_cards(self):
+        return [(i, s) for i, s in enumerate(self.sent) if s[2] is not None and "/" in s[2].footer]
+
+
+def build(tmp_path, summaries, max_cards=5):
+    ch = CardChan()
+    bridge = ChatBridge({"fake": ch})
+    folder = tmp_path / "jobs"
+    folder.mkdir(exist_ok=True)
+    card = AgentCard(item_actions={**ITEM_ACTIONS, "max_cards": max_cards})
+    reg = {"jobs": AgentSpec(name="jobs", path=folder, models={"apply": "m-big"}, card=card)}
+    tasks: list[tuple[str, str | None]] = []
+
+    async def runner(job, spec, prompt, hooks):
+        tasks.append((prompt, job.mode))
+        return RunOutcome("s", 1, 0.0, summary=summaries.pop(0) if summaries else "ok")
+
+    mgr = JobManager(reg, JobStore(tmp_path / "s.db"), DelegationLimits(), bridge, runner)
+    bridge.manager = mgr
+    relays: list[str] = []
+
+    async def relay(channel, chat, note, actions, card):
+        relays.append(note)
+
+    bridge.relay = relay
+    return ch, bridge, mgr, tasks, relays
+
+
+async def test_card_per_item_with_cap_and_relay_note(tmp_path):
+    ch, bridge, mgr, _, relays = build(tmp_path, [REPORT], max_cards=1)
+    job = await mgr.start("jobs", "search", "fake", "C")
+    await mgr.wait(job.id)
+    cards = ch.item_cards()
+    assert len(cards) == 1
+    _, (_, _, card, acts) = cards[0]
+    assert card.title == "Acme — Developer" and card.subtitle == "Berlin\nGood match"
+    assert [b.label for b in card.buttons] == ["Interested", "Not for me", "Later"] and set(acts) == {
+        "Interested",
+        "Not for me",
+        "Later",
+    }
+    assert "1 item(s) are shown" in relays[0] and "1 more matching" in relays[0] and "Gamma" in relays[0]
+    assert "1 below the filter" in relays[0]
+
+
+async def test_item_without_id_gets_only_ack_button(tmp_path):
+    ch, bridge, mgr, _, _ = build(tmp_path, [REPORT])
+    job = await mgr.start("jobs", "search", "fake", "C")
+    await mgr.wait(job.id)
+    cards = [s[2] for _, s in ch.item_cards()]
+    assert [c.title for c in cards] == ["Acme — Developer", "Gamma — Ops"]
+    assert [b.label for b in cards[1].buttons] == ["Later"]
+
+
+async def test_action_starts_delegation_with_formatted_goal(tmp_path):
+    ch, bridge, mgr, tasks, _ = build(tmp_path, [REPORT, "applied"])
+    job = await mgr.start("jobs", "search", "fake", "C")
+    await mgr.wait(job.id)
+    idx, (_, _, _, acts) = ch.item_cards()[0]
+    await acts["Interested"]("Interested")
+    await acts["Interested"]("Interested")  # double click: one job only
+    jobs = [j for j in mgr.store.list() if j.id != job.id]
+    assert len(jobs) == 1 and jobs[0].mode == "apply" and jobs[0].agent == "jobs"
+    await mgr.wait(jobs[0].id)
+    assert "Apply for ads/acme-dev.md." in tasks[-1][0] and tasks[-1][1] == "apply"
+    mid, card = ch.edits[0]
+    assert mid == f"m{idx + 1}" and card.buttons == [] and f"task {jobs[0].id} started" in card.subtitle
+    await acts["Not for me"]("Not for me")  # already decided on this card
+    assert len(mgr.store.list()) == 2
+
+
+async def test_action_without_mode_model_and_later_ack(tmp_path):
+    ch, bridge, mgr, tasks, _ = build(tmp_path, [REPORT])
+    job = await mgr.start("jobs", "search", "fake", "C")
+    await mgr.wait(job.id)
+    cards = ch.item_cards()
+    await cards[1][1][3]["Later"]("Later")
+    assert ch.edits[-1][1].buttons == [] and "Saved for later" in ch.edits[-1][1].subtitle
+    assert len(mgr.store.list()) == 1
+    await cards[0][1][3]["Not for me"]("Not for me")
+    new = [j for j in mgr.store.list() if j.id != job.id][0]
+    await mgr.wait(new.id)
+    assert new.mode is None and "Mark lead acme-dev as rejected." in tasks[-1][0]
+
+
+async def test_scheduled_delegation_fires_once_and_run_now(tmp_path):
+    ch, bridge, mgr, tasks, relays = build(tmp_path, [REPORT, "again"])
+    cfg = RoutinesConfig(
+        news={"enabled": False},
+        briefing={"enabled": False},
+        evening={"enabled": False},
+        weekly_review={"enabled": False},
+        mail_sort={"enabled": False},
+        delegations=[
+            {"name": "job_search", "agent": "jobs", "mode": "search", "goal": "Search.", "time": "07:00"}
+        ],
+    )
+    now = datetime(2026, 3, 10, 7, 0)
+    svc = RoutineService(
+        cfg,
+        RoutineStore(tmp_path / "r.db"),
+        ch,
+        "MAIN",
+        None,
+        None,
+        mgr,
+        now_fn=lambda: now,  # type: ignore[arg-type]
+    )
+    assert "job_search" in svc.overview()
+    svc.tick(now)
+    svc.tick(now)
+    await svc.drain()
+    jobs = mgr.store.list()
+    assert len(jobs) == 1 and jobs[0].task == "Search." and jobs[0].origin_chat_id == "B"
+    assert not jobs[0].quiet and jobs[0].mode is None  # "search" is no model mode of this agent
+    await mgr.wait(jobs[0].id)
+    assert relays and ch.item_cards()  # result relayed, item cards posted
+    assert await svc.run_now("job_search") == "Done."
+    assert len(mgr.store.list()) == 2
+
+
+def test_bash_command_rules(tmp_path):
+    from personal_claude_assistant.delegation.registry import Rule, decide
+
+    spec = AgentSpec(
+        name="j",
+        path=tmp_path,
+        rules=[
+            Rule(tool="Bash", action="allow", commands=["./scripts/*", "curl -s https://example.org*"]),
+            Rule(tool="Read", action="allow"),
+        ],
+    )
+    assert decide(spec, "Bash", {"command": "./scripts/scan.sh --new"}) == "allow"
+    assert decide(spec, "Bash", {"command": "curl -s https://example.org/api?q=1"}) == "allow"
+    bad_cmds = ["./scripts/x; rm -rf /", "./scripts/../../bin/x", "./scripts/x | sh"]
+    bad_cmds += ["rm x", "./scripts/$(id)"]
+    for bad in bad_cmds:
+        assert decide(spec, "Bash", {"command": bad}) == "confirm", bad
+    assert decide(spec, "Read", {"file_path": "x"}) == "allow"

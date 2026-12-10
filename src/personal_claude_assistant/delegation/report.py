@@ -36,8 +36,12 @@ IMPORTANT_SPEC = (
 MODE_NOTES = {"draft": DRAFT_SPEC}
 """Extra task instructions per delegation mode."""
 
-_KEYS = ("status", "headline", "counts", "actions", "needs_user", "needs_reply", "important", "next", "draft")
-_LISTS = ("actions", "needs_user", "needs_reply", "important", "next")
+_KEYS = (
+    "status", "headline", "counts", "actions", "needs_user", "needs_reply", "important", "items", "next",
+    "draft",
+)  # fmt: skip
+_LISTS = ("actions", "needs_user", "needs_reply", "important", "items", "next")
+MAX_ITEMS = 50
 _DRAFT_KEYS = ("uid", "to", "cc", "subject", "body")
 PREVIEW_CHARS = 1200
 _FENCE = re.compile(r"```[a-zA-Z]*\s*\n\s*REPORT\s*\n(.*?)```", re.S)
@@ -59,6 +63,8 @@ class Report:
     """Mail worth the user's attention: from, subject, why (uid optional)."""
     draft: dict[str, str] | None = None
     """A saved email draft: uid (may be empty), to, subject, body."""
+    items: list[dict[str, str]] = field(default_factory=list)
+    """Generic report items (``- key=val | key=val``), e.g. job leads; see registry ItemActions."""
     details: str = ""
     """Text outside the REPORT block (or the whole text when there is no block)."""
     structured: bool = False
@@ -81,7 +87,7 @@ class Report:
 
 def _counts(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
-    for part in re.split(r"[,;]", text):
+    for part in re.split(r"[,;]|\s+(?=[\w-]+\s*=)", text):
         k, sep, v = part.partition("=")
         if not sep:
             k, sep, v = part.partition(":")
@@ -97,6 +103,8 @@ def _parse_block(body: str) -> dict[str, object]:
     in_body = False
     for line in body.splitlines():
         stripped = line.strip()
+        if stripped == "END":  # optional end marker
+            break
         key, sep, value = stripped.partition(":")
         key = key.strip().lower().replace(" ", "_")
         top = bool(sep) and key in _KEYS and not stripped.startswith("-") and not line[:1].isspace()
@@ -194,6 +202,7 @@ def parse_report(text: str | None) -> Report:
         needs_reply=[i for x in f.get("needs_reply", []) if (i := _reply_item(x))][:3],  # type: ignore[attr-defined]
         important=[i for x in f.get("important", []) if (i := _important_item(x))][:5],  # type: ignore[attr-defined]
         draft=_draft(f.get("draft")),
+        items=[i for x in f.get("items", []) if (i := _fields(x))][:MAX_ITEMS],  # type: ignore[attr-defined]
         details=details,
         structured=True,
     )

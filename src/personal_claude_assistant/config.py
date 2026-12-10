@@ -175,6 +175,33 @@ class MailSortConfig(_Timed):
     agent: str = "email"
 
 
+class DelegationRoutineConfig(_Timed):
+    """A delegation started on a schedule; its result goes through the normal relay (cards, buttons)."""
+
+    name: str
+    agent: str
+    goal: str
+    mode: str | None = None
+    days: str = "daily"
+    """daily | weekdays | weekends | mon,wed,…"""
+
+    @field_validator("name")
+    @classmethod
+    def _n(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not v or not all(c.isalnum() or c in "_-" for c in v):
+            raise ValueError("delegation routine name: letters, digits, _ or -")
+        return v
+
+    @field_validator("days")
+    @classmethod
+    def _d(cls, v: str) -> str:
+        from .routines.schedule import parse_schedule
+
+        parse_schedule(f"{v} 00:00")  # raises on unknown days
+        return v.strip().lower()
+
+
 class MailSummaryConfig(BaseModel):
     """Read-only overnight mail summary by a delegated agent, started shortly before the briefing."""
 
@@ -235,6 +262,8 @@ class RoutinesConfig(BaseModel):
     weekly_review: WeeklyReviewConfig = Field(default_factory=WeeklyReviewConfig)
     mail_sort: MailSortConfig = Field(default_factory=MailSortConfig)
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
+    delegations: list[DelegationRoutineConfig] = Field(default_factory=list)
+    """Scheduled delegations, e.g. a daily job search (run now: /routine run <name>)."""
     weather: WeatherConfig = Field(default_factory=WeatherConfig)
     news: NewsConfig = Field(default_factory=NewsConfig)
     stocks: list[StockConfig] = Field(default_factory=list)

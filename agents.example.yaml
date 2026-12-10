@@ -39,3 +39,30 @@ agents:
     disallowed_tools: [Bash, Write, Edit]
     mcp_servers: []                      # no MCP servers at all
     # skills: all                        # default is none
+
+  leads:                                 # example: report items with decision buttons
+    path: ~/projects/lead-tracker
+    description: Finds new leads and follows up on the ones the user picks.
+    models: {follow_up: sonnet}
+    tools: [Read, Grep, Glob, Edit, Write, Bash]
+    rules:
+      # Bash only for these command globs; commands with ; & | $ ` < > or .. never match (-> later rules)
+      - {tool: "Bash", action: allow, commands: ["./scripts/*", "python3 scripts/*"]}
+      - {tool: "Read", action: allow}
+      - {tool: "Edit", action: allow, inside_folder: true}
+      - {tool: "Write", action: allow, inside_folder: true}
+    card:
+      does: Searches sources for new leads and keeps leads.csv.
+      report_keys: [found, new]
+      # The agent ends its REPORT with `items:` lines like
+      #   - id=lead-42 | name=Example Ltd | topic=… | score=8 | why=<short>
+      # Matching items (max 5) are posted as one card each with these buttons.
+      item_actions:
+        item_filter: "score>=7"          # key>=N, key<N, key=value, key!=value; joined with "and" or ","
+        item_title: "{name} — {topic}"
+        item_lines: ["{why}"]
+        max_cards: 5
+        actions:
+          - {label: Follow up, mode: follow_up, goal: "Follow up on lead {id} as described in followup.md."}
+          - {label: Skip, goal: "Mark lead {id} as skipped by the user."}
+          - {label: Later}               # no goal: only marks the card "Saved for later"

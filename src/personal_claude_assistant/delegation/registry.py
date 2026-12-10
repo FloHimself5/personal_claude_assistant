@@ -25,6 +25,42 @@ class Rule(BaseModel):
     action: Action
     inside_folder: bool = False
     """Only match when the tool input's file_path/path/notebook_path is inside the agent folder."""
+    commands: list[str] = Field(default_factory=list)
+    """fnmatch globs on the input's ``command`` (Bash), e.g. ``./scripts/*``. A command with shell
+    operators (``; & | ` $ < >``, newline) or ``..`` never matches, so it falls through to later rules."""
+
+    @field_validator("commands", mode="before")
+    @classmethod
+    def _listify(cls, v: object) -> object:
+        return [v] if isinstance(v, str) else v
+
+
+class ItemAction(BaseModel):
+    """A decision button on a report item card."""
+
+    label: str
+    mode: str | None = None
+    goal: str | None = None
+    """Task for a new delegation to the same agent, formatted with the item's keys (``{id}``).
+    None = the click only acknowledges ("Saved for later")."""
+    ack: str = ""
+    """Text shown on the card after the click (default: label, or "Saved for later" without goal)."""
+
+
+class ItemActions(BaseModel):
+    """Turns REPORT ``items:`` into one card per item with decision buttons."""
+
+    item_filter: str | None = None
+    """E.g. ``fit>=7`` or ``fit>=7 and remote=yes``; items failing it are only counted."""
+    item_title: str = "{title}"
+    item_lines: list[str] = Field(default_factory=list)
+    actions: list[ItemAction] = Field(default_factory=list)
+    max_cards: int = Field(5, ge=1, le=10)
+
+    @field_validator("item_lines", mode="before")
+    @classmethod
+    def _listify(cls, v: object) -> object:
+        return [v] if isinstance(v, str) else v
 
 
 class AgentCard(BaseModel):
@@ -36,6 +72,7 @@ class AgentCard(BaseModel):
     """Context Jarvis should pass (e.g. "date range", "which labels")."""
     report_keys: list[str] = Field(default_factory=list)
     """Keys the agent should put in its REPORT counts line."""
+    item_actions: ItemActions | None = None
 
     @field_validator("typical_tasks", "needs", "report_keys", mode="before")
     @classmethod
@@ -85,12 +122,25 @@ def _inside(spec: AgentSpec, tool_input: dict[str, Any]) -> bool:
     return False
 
 
+_SHELL_OPS = re.compile(r"[;&|`$<>\n\r]|\.\.")
+
+
+def _command_ok(rule: Rule, tool_input: dict[str, Any]) -> bool:
+    cmd = tool_input.get("command")
+    if not isinstance(cmd, str) or _SHELL_OPS.search(cmd):
+        return False
+    cmd = cmd.strip()
+    return any(fnmatch.fnmatchcase(cmd, p) for p in rule.commands)
+
+
 def decide(
     spec: AgentSpec, tool_name: str, tool_input: dict[str, Any], default: Action = "confirm"
 ) -> Action:
     """Action for one tool call: the first matching rule, else ``default``."""
     for rule in spec.rules:
         if not fnmatch.fnmatchcase(tool_name, rule.tool):
+            continue
+        if rule.commands and not _command_ok(rule, tool_input):
             continue
         if not rule.inside_folder or _inside(spec, tool_input):
             return rule.action
@@ -115,7 +165,10 @@ def format_rules(registry: dict[str, AgentSpec], default: Action) -> str:
     for name, spec in registry.items():
         lines.append(f"{name}:")
         for r in spec.rules:
-            lines.append(f"  {r.action} {r.tool}" + (" (inside folder)" if r.inside_folder else ""))
+            extra = (" (inside folder)" if r.inside_folder else "") + (
+                f" (commands: {', '.join(r.commands)})" if r.commands else ""
+            )
+            lines.append(f"  {r.action} {r.tool}{extra}")
         if not spec.rules:
             lines.append("  (no rules)")
     return "\n".join(lines)

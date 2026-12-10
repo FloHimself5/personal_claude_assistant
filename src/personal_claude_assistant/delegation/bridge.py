@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import ActionCallback, Card, Channel, IncomingMessage, send_with_actions
+from .items import Selection, ack_text, available, goal_for, item_card, item_note, select
+from .manager import DelegationError
 from .preapprove import TrashDraft
+from .registry import ItemAction, ItemActions
 from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
@@ -98,6 +101,8 @@ class ChatBridge:
         self.ask_timeout = ask_timeout
         self.approval_timeout = approval_timeout
         self._asks: dict[str, asyncio.Future[str]] = {}  # job_id -> pending question
+        self._item_choices: dict[tuple[str, int], str] = {}
+        """(job_id, item index) -> chosen label (guards double clicks; in memory like the buttons)."""
 
     @staticmethod
     def prefix(job: Job) -> str:
@@ -259,6 +264,8 @@ class ChatBridge:
             await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
             return
         report = self.report_of(job)
+        items_cfg = self._item_actions(job)
+        sel = select(items_cfg, report.items) if items_cfg and report.items else None
         actions: dict[str, ActionCallback] = {}
         if job.report:
             actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
@@ -268,7 +275,8 @@ class ChatBridge:
                 await self.relay(
                     job.origin_channel,
                     job.origin_chat_id,
-                    relay_note(job.id, job.agent, report),
+                    relay_note(job.id, job.agent, report)
+                    + (f"\n{item_note(items_cfg, sel)}" if items_cfg and sel and sel.shown else ""),
                     actions,
                     result_card(job.id, job.agent, report),
                 )
@@ -285,8 +293,80 @@ class ChatBridge:
             await self.post(job, text, actions=actions, card=card)
         if report.draft:
             await self.post_draft(job, report.draft)
+        if items_cfg and sel:
+            await self.post_items(job, items_cfg, sel)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
+
+    # ---- report items with decision buttons ----------------------------------------
+
+    def _item_actions(self, job: Job) -> ItemActions | None:
+        spec = self.manager.registry.get(job.agent) if self.manager is not None else None
+        return spec.card.item_actions if spec is not None and spec.card is not None else None
+
+    async def post_items(self, job: Job, cfg: ItemActions, sel: Selection) -> None:
+        """One card per shown item; a click starts the action's delegation or just acknowledges."""
+        for idx, item in enumerate(sel.shown):
+            footer = f"{job.agent} · {job.id} · {idx + 1}/{len(sel.shown)}"
+            card = item_card(cfg, item, footer)
+            ids: list[str] = []
+            acts: dict[str, ActionCallback] = {
+                a.label: (lambda a=a, idx=idx, item=item, footer=footer, ids=ids: self._item_choice(
+                    job, cfg, idx, item, a, footer, ids
+                ))
+                for a in available(cfg, item)
+            }  # fmt: skip
+            text = "\n".join(x for x in (card.title, card.subtitle) if x)
+            ids += await self.post(job, text, "item", actions=acts, card=card)
+
+    async def _item_choice(
+        self,
+        job: Job,
+        cfg: ItemActions,
+        idx: int,
+        item: dict[str, str],
+        action: ItemAction,
+        footer: str,
+        ids: list[str],
+    ) -> None:
+        key = (job.id, idx)
+        if key in self._item_choices:
+            return
+        self._item_choices[key] = action.label
+        chosen = ack_text(action)
+        goal = goal_for(action, item)
+        if goal is not None and self.manager is not None:
+            spec = self.manager.registry.get(job.agent)
+            mode = action.mode if spec is not None and action.mode in spec.models else None
+            try:
+                new = await self.manager.start(
+                    job.agent, goal, job.origin_channel, job.origin_chat_id, mode=mode
+                )
+                chosen += f" — task {new.id} started"
+            except DelegationError as e:
+                del self._item_choices[key]
+                await self.post(job, f"could not start: {e}")
+                return
+            await self._edit_item(job, ids, item_card(cfg, item, footer, chosen))
+            await self.on_started(new)
+            return
+        await self._edit_item(job, ids, item_card(cfg, item, footer, chosen))
+
+    async def _edit_item(self, job: Job, ids: list[str], card: Card) -> None:
+        """Show the choice on the card (buttons gone); plain-text edit for channels without cards."""
+        if not ids:
+            return
+        channel = self.channels.get(job.origin_channel)
+        try:
+            edit_card = getattr(channel, "edit_card", None)
+            if edit_card is not None:
+                await edit_card(job.origin_chat_id, ids[-1], card)
+                return
+            edit = getattr(channel, "edit", None)
+            if edit is not None:
+                await edit(job.origin_chat_id, ids[-1], f"{self.prefix(job)}{card.title}\n{card.subtitle}")
+        except Exception:
+            log.exception("could not update item card of job %s", job.id)
 
     # ---- email drafts ------------------------------------------------------------
 

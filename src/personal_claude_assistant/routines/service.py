@@ -14,7 +14,7 @@ from datetime import datetime, time, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from ..config import RoutinesConfig
+from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
@@ -173,6 +173,11 @@ class RoutineService:
                     self._mail_sort,
                 )
             )
+        for d in c.delegations:
+            if d.enabled and self.manager and d.agent in self.manager.registry:
+                sched = f"{d.days} {d.time}"
+                run = lambda d=d: self._delegate(d)  # noqa: E731
+                out.append(Builtin(d.name, f"Task: {d.agent}", sched, parse_schedule(sched), run))
         return out
 
     # --- loop ---------------------------------------------------------------------------------
@@ -387,6 +392,21 @@ class RoutineService:
         if on_started:
             await on_started(job)
 
+    async def _delegate(self, d: DelegationRoutineConfig) -> None:
+        """Start a scheduled delegation as a normal (announced, relayed) job."""
+        assert self.manager
+        spec = self.manager.registry[d.agent]
+        mode = d.mode if d.mode in spec.models else None
+        chat = await self.target()
+        try:
+            job = await self.manager.start(d.agent, d.goal, self.channel.name, chat, mode=mode)
+        except DelegationError as e:
+            await self._post(f"{d.name} not started: {e}")
+            return
+        on_started = getattr(self.manager.events, "on_started", None)
+        if on_started:
+            await on_started(job)
+
     # --- commands -----------------------------------------------------------------------------
 
     def overview(self) -> str:
@@ -414,6 +434,10 @@ class RoutineService:
             if not any(b.key == "mailsort" for b in self.builtins()):
                 return "Mail sort is not available (needs delegation and the configured agent)."
             await self._mail_sort()
+        elif d := next((d for d in self.cfg.delegations if d.name == name), None):
+            if not any(b.key == d.name for b in self.builtins()):
+                return f"{d.name} is not available (needs delegation and agent '{d.agent}')."
+            await self._delegate(d)
         elif name.isdigit() and (r := self.store.get(int(name))):
             await self._chat(r)
         else:

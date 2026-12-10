@@ -300,6 +300,20 @@ class DiscordChannel:
             return False
         return True
 
+    async def edit_card(self, chat_id: str, message_id: str, card: Card) -> bool:
+        """Replace a card message with `card` (its buttons shown disabled); False if gone or too large."""
+        view = build_view(card, list(card.buttons), None, timeout=None)
+        if view is None:
+            return False
+        disable_buttons(view)
+        await self.client.wait_until_ready()
+        channel = await self._get_channel(chat_id)
+        try:
+            await channel.get_partial_message(int(message_id)).edit(view=view)
+        except discord.NotFound:
+            return False
+        return True
+
     async def send_file(self, chat_id: str, data: bytes | str | Path, filename: str, text: str = "") -> str:
         """Upload a file (bytes or a path); returns the new message id."""
         await self.client.wait_until_ready()
