@@ -92,6 +92,12 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
         )
         Button(onClick = { vpn = vpnActive(ctx); vm.refreshStatus() }) { Text("Refresh") }
 
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        NotificationsSection(vm)
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        HealthSection(vm, st?.features?.get("health"))
+
         if (st?.features?.get("location") != false) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             LocationSection(vm)

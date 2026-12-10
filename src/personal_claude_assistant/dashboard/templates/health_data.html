@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>Health</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<header class="top">
+  <h1>Health</h1><nav class="nav"><a href="/">Dashboard</a> <a href="/files">Files</a></nav>
+</header>
+<main class="grid">
+{% if not d.available %}
+  <section class="card wide"><p class="muted">The health archive is off (<code>health.enabled</code>).</p></section>
+{% else %}
+  <section class="card wide" aria-label="Range">
+    <nav class="toolbar">
+      {% for n in (30, 90, 180, 365) %}<a class="btn{% if n == d.days %} active{% endif %}" href="?days={{ n }}">{{ n }} days</a>{% endfor %}
+    </nav>
+    <p class="muted">{{ d.start }} – {{ d.end }}{% if d.first %} · archive since {{ d.first }}{% endif %}</p>
+  </section>
+  {% for c in d.charts %}
+  <section class="card wide" aria-labelledby="h-{{ c.key }}">
+    <h2 id="h-{{ c.key }}">{{ c.title }}</h2>
+    {{ c.svg }}
+    <p class="muted num">{{ c.note }}</p>
+  </section>
+  {% endfor %}
+{% endif %}
+</main>
+</body>
+</html>

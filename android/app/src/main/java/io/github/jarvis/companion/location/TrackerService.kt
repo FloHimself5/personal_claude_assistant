@@ -20,6 +20,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.data.TokenStore
+import io.github.jarvis.companion.notify.ConnectionController
+import io.github.jarvis.companion.notify.EventStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +61,7 @@ class TrackerService : Service() {
         }
         settings.setRunning(true)
         val tracking = LocationController.shouldRun(this)
+        if (tracking && ConnectionController.wanted(this)) EventStream.acquire(this, ConnectionController.LOCATION_HOLDER)
         when (intent?.action) {
             ACTION_SEND_NOW -> {
                 stopAfterSend = !tracking
@@ -237,6 +240,8 @@ class TrackerService : Service() {
         registeredMode = null
         settings.setRunning(false)
         scope.cancel()
+        EventStream.release(ConnectionController.LOCATION_HOLDER)
+        ConnectionController.apply(this, locationRunning = false) // hand the event connection to the dedicated service if wanted
         super.onDestroy()
     }
 

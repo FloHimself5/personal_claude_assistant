@@ -343,10 +343,14 @@ class CalendarConfig(BaseModel):
 
 
 class HealthConfig(BaseModel):
-    """Zepp (Amazfit) health data via the unofficial cloud API; ZEPP_EMAIL / ZEPP_PASSWORD in .env."""
+    """Health data: Zepp (Amazfit) via the unofficial cloud API (ZEPP_EMAIL / ZEPP_PASSWORD in .env) and/or
+    the companion app's Health Connect sync (``POST /api/v1/health``, needs app.enabled)."""
 
     enabled: bool = False
-    provider: Literal["zepp"] = "zepp"
+    provider: Literal["zepp", "app", "auto"] = "zepp"
+    """zepp | app (companion app only) | auto (app data while its last sync is < app_fresh_hours old,
+    else Zepp)."""
+    app_fresh_hours: float = 36.0
     api_host: str | None = None
     """Data host override, e.g. api-mifit-de2.huami.com; None = from the login response."""
     refresh_minutes: int = 30

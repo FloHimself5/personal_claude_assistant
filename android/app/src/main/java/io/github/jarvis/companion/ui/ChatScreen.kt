@@ -49,6 +49,9 @@ import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.FileRef
 import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.notify.AppVisibility
+import io.github.jarvis.companion.notify.Notifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
 fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
@@ -56,8 +59,25 @@ fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
     val list = rememberLazyListState()
     val last = state.messages.lastOrNull()
 
-    // Follow new messages and streaming edits.
-    LaunchedEffect(state.messages.size, last?.text) {
+    val ctx = LocalContext.current
+    // No notifications while the chat is on screen; clear the ones already shown.
+    LifecycleResumeEffect(Unit) {
+        AppVisibility.chatVisible = true
+        Notifier.clearMessages(ctx)
+        onPauseOrDispose { AppVisibility.chatVisible = false }
+    }
+
+    // Follow new messages and streaming edits, unless a notification asked for a specific message.
+    LaunchedEffect(state.messages.size, last?.text, state.openMessageId) {
+        val target = state.openMessageId
+        if (target != null) {
+            val i = state.messages.indexOfFirst { it.id == target }
+            if (i >= 0) {
+                list.scrollToItem(i + 1) // +1: the "load earlier" header item
+                vm.messageOpened()
+                return@LaunchedEffect
+            } // not loaded yet: show the newest until it arrives
+        }
         if (state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.size)
     }
 

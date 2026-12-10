@@ -1,8 +1,8 @@
 # Jarvis companion app (Android)
 
 Kotlin + Jetpack Compose client for the server's app API (`../docs/app-api.md`): pairing, chat with live
-updates (SSE), cards and buttons, the web dashboard, status screen, a share target for text/links and location sharing. No Google Play services,
-no analytics. minSdk 29.
+updates (SSE), cards and buttons, the web dashboard, status screen, a share target for text/links, location sharing,
+notifications (own background connection) and a Health Connect sync. No Google Play services, no analytics. minSdk 29.
 
 ## Build
 
@@ -84,3 +84,46 @@ location" notification) and the battery-optimisation exemption (so Android doesn
 3. Uninstall OwnTracks. Places defined as OwnTracks regions stay known on the server (as `owntracks`
    zones); save new ones via chat or "Set this place as home". The server keeps accepting both, so you
    can switch back at any time.
+
+## Notifications
+
+Without Google push (FCM) the app keeps the `/events` stream open in the background itself and shows Android
+notifications for new Jarvis messages while the chat is not on screen.
+
+- **Who holds the connection**: the location foreground service when location sharing runs (one ongoing
+  notification), otherwise a small "Connected to Jarvis" foreground service. It reconnects with backoff
+  (2 s doubling to 5 min) and resumes with `Last-Event-ID`, so nothing is missed or shown twice; history from
+  before the first connection never turns into notifications.
+- **Channels**: *Messages*, *Alerts* (errors, warnings, leave-by reminders; high priority) and *Jobs* (task
+  cards), picked from the server's `importance` field. Tune or mute each in Android's notification settings.
+- Streaming replies notify once, when finished. Tapping opens the chat at that message. **Reply** sends an
+  inline answer (`POST /chat`); up to two card buttons appear as actions (`POST /actions`; `say:` buttons send
+  their text). Link buttons stay in the app.
+- **Status → Notifications**: switch the background connection off (then you only see messages in the app),
+  grant the notification permission (Android 13+). Battery: the socket idles between messages (a ping every
+  15 s); grant the battery-optimisation exemption (Location section) so Android doesn't stop it.
+
+## Health (Health Connect)
+
+The app reads Health Connect (on-device, no Google account or Play services needed) and syncs it to the
+server (`POST /api/v1/health`, server: `health.enabled: true`, `health.provider: app` or `auto`).
+
+- **Read permissions**: sleep (with stages), heart rate, resting heart rate, steps, exercise, blood oxygen,
+  weight and active calories, plus *history* (import data older than 30 days) and *background* reads (sync
+  without opening the app) where Health Connect supports them. Nothing is ever written to Health Connect.
+  Tapping "why" in the permission dialog shows the app's rationale screen.
+- **Sync**: every ~3 h (WorkManager, needs network), when the app opens and with **Sync now**: per-day
+  summaries for the last 7 days (sleep total/deep/REM/light/awake + bed/wake time, resting/avg/max HR, steps,
+  active kcal, workouts, SpO2 average, weight), the sleep sessions with stages, 5-minute heart-rate averages
+  and SpO2 samples since the last sync. Uploads are split into batches; the server stores them idempotently.
+- **History import**: once, in 14-day chunks going back (up to 10 years with the history permission, else the
+  30 days Health Connect allows); resumable, it continues on the next run after an interruption and stops after
+  ~3 months without any data.
+- **Status → Health** shows availability (Android 14+ has Health Connect built in; older phones get an install
+  link), granted permissions, the last sync and today's summary.
+- **Zepp / Amazfit**: in the Zepp app enable Health Connect sync (Profile → Health Connect / third-party
+  access) so the watch data reaches Health Connect.
+
+On the server all of it goes into the long-term archive `data/health/health.db` (see `../docs/app-api.md`):
+export with `uv run health-export --from 2026-01-01 --format csv` (lands in the library under `health`), ask
+Jarvis about trends (`health_query`), or open the dashboard's **Health** page for charts.

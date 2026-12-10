@@ -51,8 +51,10 @@ def build_checks(
             getattr(calendar.tokens, "available", lambda: True),
             lambda: calendar._req("GET", "/users/me/calendarList", params={"maxResults": 1}),
         )
-    if health is not None:
-        client = health.provider
+    from ..health import zepp_of
+
+    client = zepp_of(health) if health is not None else None
+    if client is not None:
         token_path = getattr(client, "token_path", None)
 
         async def zepp_today() -> list[Any]:

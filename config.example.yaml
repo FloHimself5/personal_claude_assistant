@@ -146,7 +146,10 @@ calendar:
 # Check with `uv run zepp-check`. Token cache: data/zepp_token.json.
 health:
   enabled: false
-  provider: zepp
+  provider: zepp              # zepp | app (companion app Health Connect sync) | auto (app while fresh, else zepp)
+  app_fresh_hours: 36         # auto: app data counts as fresh this long after its last sync
+  # All data also goes into the never-pruned archive <data_dir>/health/health.db (uv run health-export,
+  # Jarvis tool health_query, dashboard /health-data).
   api_host: null              # null = from the login response; e.g. a regional api-mifit-… host
   refresh_minutes: 30         # today + yesterday are re-fetched when older than this
 

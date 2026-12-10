@@ -3,12 +3,14 @@ package io.github.jarvis.companion.location
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import io.github.jarvis.companion.notify.ConnectionController
 
-/** Restarts tracking after a reboot or an app update, when "Start on boot" is on. */
+/** Restarts tracking (when "Start on boot" is on) and the background event connection after a reboot or update. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        if (!LocationSettings.get(context).state.value.startOnBoot) return
-        if (LocationController.shouldRun(context)) LocationController.apply(context)
+        val track = LocationSettings.get(context).state.value.startOnBoot && LocationController.shouldRun(context)
+        if (track) LocationController.apply(context)
+        ConnectionController.apply(context, locationRunning = track)
     }
 }

@@ -110,3 +110,4 @@ pre.pre { overflow-wrap: anywhere; color: var(--fg); }
   .input { min-height: 44px; }
   .nav a, .report > p a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+.chart.trendc { aspect-ratio: 700 / 160; }

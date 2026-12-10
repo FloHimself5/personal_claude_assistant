@@ -44,5 +44,8 @@ dependencies {
     implementation(libs.zxing.embedded)
     // pull-to-refresh for the dashboard WebView (Compose's PullToRefreshBox gets no nested scroll from a WebView)
     implementation(libs.androidx.swiperefreshlayout)
+    // Health Connect (on-device health store, no Play services) + WorkManager for the periodic sync
+    implementation(libs.health.connect)
+    implementation(libs.androidx.work)
     testImplementation(libs.junit)
 }

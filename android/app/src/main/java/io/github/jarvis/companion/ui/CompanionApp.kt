@@ -32,6 +32,10 @@ fun CompanionApp(vm: AppViewModel) {
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
     BackHandler(enabled = tab == 1 && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
 
+    LaunchedEffect(state.openMessageId) {
+        if (state.openMessageId != null) tab = 0
+    }
+
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)

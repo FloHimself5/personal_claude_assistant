@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from .models import DaySummary
 
@@ -42,6 +42,11 @@ class HealthStore:
         ).fetchall()
         return {d: (DaySummary.from_dict(json.loads(js)), ts) for d, js, ts in rows}
 
+    def invalidate(self, dates: list[str]) -> None:
+        """Drop cached rows so the service re-reads them from the provider."""
+        self._db.executemany("DELETE FROM health_days WHERE date = ?", [(d,) for d in dates])
+        self._db.commit()
+
     def close(self) -> None:
         self._db.close()
 
@@ -58,8 +63,11 @@ class HealthService:
         tz: tzinfo | None = None,
         refresh_minutes: int = 30,
         clock: Callable[[], float] = time.time,
+        archive: Any = None,
     ) -> None:
         self.store = store
+        self.archive = archive
+        """health.archive.HealthArchive (long-term data, export, health_query, dashboard); may be None."""
         self.provider = provider
         self.tz = tz
         self.refresh_s = refresh_minutes * 60

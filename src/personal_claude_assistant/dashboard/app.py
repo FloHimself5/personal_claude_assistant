@@ -345,6 +345,10 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         can_open = ctx.open_file is not None
         return {"rows": rows, "q": q, "category": cat, "categories": cats, "can_open": can_open}
 
+    @app.get("/health-data", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def health_data(request: Request, days: int = 90) -> HTMLResponse:
+        return render(request, "health_data.html", d=panels.health_data(ctx, days))
+
     @app.get("/files", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
     async def files_page(request: Request, q: str = "", category: str = "") -> HTMLResponse:
         return render(request, "files.html", d=file_rows(q, category))

@@ -42,6 +42,12 @@ class DashboardLogin(Protocol):
     def issue_nonce(self, device_id: int) -> str: ...
 
 
+class HealthSink(Protocol):
+    """``health.app.HealthIngest``: stores days/sessions/HR/SpO2 pushed from Health Connect."""
+
+    def ingest(self, up: Any) -> dict[str, int]: ...
+
+
 class LocationIngest(Protocol):
     """The parts of ``LocationService`` the app API uses (zones/pause endpoints need the full service)."""
 
@@ -101,6 +107,7 @@ def app_api_router(
     rate_per_minute: int = 120,
     features: dict[str, bool] | None = None,
     dashboard: DashboardLogin | None = None,
+    health: HealthSink | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -185,6 +192,7 @@ def app_api_router(
                 "upload": inbox is not None,
                 "location": location is not None,
                 "dashboard": dashboard is not None,
+                "health": health is not None,
                 **(features or {}),
             },
         }
@@ -281,6 +289,22 @@ def app_api_router(
             return JSONResponse({"error": "invalid payload"}, status_code=400)
         await location.ingest(msg)
         return JSONResponse([])
+
+    @router.post("/health")
+    async def post_health(request: Request, device: Authed) -> dict[str, Any]:
+        """Health Connect summaries + sessions/HR/SpO2 from the app; idempotent per date/timestamp."""
+        from ..health.app import BODY_CAP, PayloadError, parse_upload
+
+        if health is None:
+            raise HTTPException(404, "health sync is disabled (health.enabled, provider app|auto)")
+        data = await read_json(request, BODY_CAP)
+        try:
+            up = parse_upload(data)
+        except PayloadError as e:
+            raise HTTPException(400, str(e)) from None
+        counts = health.ingest(up)
+        log.info("app: health sync from %r: %s", device.name, counts)
+        return {"ok": True, "stored": counts}
 
     def need_location() -> Any:
         if location is None:

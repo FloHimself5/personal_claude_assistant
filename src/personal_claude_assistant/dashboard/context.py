@@ -48,6 +48,8 @@ class DashboardContext:
     errors: Any | None = None
     """diagnostics.tracker.ErrorStore (needs `since()`); None hides the errors panel's data."""
     library: Any | None = None
+    health_archive: Any | None = None
+    """health.archive.HealthArchive for the Health page; None hides it."""
     """library.store.LibraryStore; None hides the Files page's data."""
     open_file: Callable[[str, bool], Awaitable[str]] | None = None
     """(ref, reveal) -> status: `open_on_mac` bound to the containment check; None hides "Open on Mac"."""

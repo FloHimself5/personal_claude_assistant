@@ -95,3 +95,49 @@ def line_chart(days: Sequence[str], points: dict[str, float], label: str) -> Mar
         parts.append(f'<text class="axis" x="{w / 2}" y="{h / 2}" text-anchor="middle">No data</text>')
     parts.append("</svg>")
     return Markup("".join(parts))
+
+
+def trend_chart(
+    days: Sequence[str], points: dict[str, float], label: str, fmt: Callable[[float], str]
+) -> Markup:
+    """Value line over days on an auto-scaled axis (min..max of the data); missing days leave no dot."""
+    w, h, left, pad = 700, 160, 52, 10
+    vals = [points[d] for d in days if d in points]
+    parts = [
+        f'<svg class="chart trendc" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+        f'role="img" aria-label="{escape(label)}" preserveAspectRatio="xMidYMid meet">'
+    ]
+    if not vals:
+        parts.append(f'<text class="axis" x="{w / 2}" y="{h / 2}" text-anchor="middle">No data</text></svg>')
+        return Markup("".join(parts))
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or max(abs(hi) * 0.1, 1.0)
+    lo, hi = lo - span * 0.1, hi + span * 0.1
+    n = max(len(days) - 1, 1)
+
+    def y_of(v: float) -> float:
+        return pad + (h - 2 * pad) * (1 - (v - lo) / (hi - lo))
+
+    for v in (lo + (hi - lo) * f for f in (0.1, 0.5, 0.9)):
+        y = y_of(v)
+        parts.append(f'<line class="grid" x1="{left}" x2="{w - pad}" y1="{y:.1f}" y2="{y:.1f}"/>')
+        parts.append(
+            f'<text class="axis" x="{left - 6}" y="{y + 4:.1f}" text-anchor="end">{escape(fmt(v))}</text>'
+        )
+    xy = [(left + (w - left - pad) * i / n, y_of(points[d]), d) for i, d in enumerate(days) if d in points]
+    if len(xy) > 1:
+        parts.append(f'<polyline class="trend" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y, _ in xy)}"/>')
+    for x, y, d in xy:
+        parts.append(
+            f'<circle class="dot" cx="{x:.1f}" cy="{y:.1f}" r="2.5">'
+            f"<title>{escape(d)}: {escape(fmt(points[d]))}"
+            "</title></circle>"
+        )
+    for i in (0, len(days) - 1):
+        x = left + (w - left - pad) * i / n
+        anchor = "start" if i == 0 else "end"
+        parts.append(
+            f'<text class="axis" x="{x:.1f}" y="{h - 1}" text-anchor="{anchor}">{escape(days[i])}</text>'
+        )
+    parts.append("</svg>")
+    return Markup("".join(parts))

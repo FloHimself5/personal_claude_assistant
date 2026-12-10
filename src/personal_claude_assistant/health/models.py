@@ -36,6 +36,9 @@ class DaySummary:
     stress_avg: int | None = None
     spo2: int | None = None
     pai: int | None = None
+    avg_hr: int | None = None
+    max_hr: int | None = None
+    weight_kg: float | None = None
     workouts: list[Workout] = field(default_factory=list)
 
     @property

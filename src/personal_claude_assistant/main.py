@@ -492,6 +492,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             location,
             app_parts=app_parts,
             media_on=media is not None,
+            health=health,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -726,7 +727,7 @@ async def _resume_jobs(manager, channels) -> None:
 
 
 def _make_health(settings):
-    """HealthService when health.enabled and ZEPP_* credentials exist, else None."""
+    """HealthService when health.enabled and its provider can work (see health.make_health), else None."""
     if not settings.health.enabled:
         return None
     from .health import make_health
@@ -738,7 +739,7 @@ def _make_health(settings):
         tz = ZoneInfo(settings.routines.timezone)
     svc = make_health(settings, tz)
     if svc is not None:
-        log.info("health on (zepp)")
+        log.info("health on (%s)", settings.health.provider)
     return svc
 
 
@@ -1125,6 +1126,7 @@ async def _start_dashboard(
     *,
     app_parts=None,
     media_on: bool = False,
+    health=None,
 ):
     import uvicorn
 
@@ -1162,12 +1164,13 @@ async def _start_dashboard(
         credits=credit_service,
         portfolio=portfolio,
         calendar=calendar,
+        health_archive=getattr(health, "archive", None),
     )
     app = create_app(dctx)
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
-        _mount_app_api(app, settings, app_parts, location, media_on, dctx)
+        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health)
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1220,7 +1223,16 @@ def _make_app_channel(settings, ctx, allowed):
     return channel, DeviceStore(db)
 
 
-def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx) -> None:
+def _health_sink(settings, health):
+    """HealthIngest for POST /api/v1/health when the health provider is app or auto."""
+    if health is None or getattr(health, "archive", None) is None or settings.health.provider == "zepp":
+        return None
+    from .health.app import HealthIngest
+
+    return HealthIngest(health.archive, health.store)
+
+
+def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, health=None) -> None:
     from importlib.metadata import PackageNotFoundError, version
 
     from .app_api.api import app_api_router
@@ -1243,6 +1255,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx) -> 
             rate_per_minute=settings.app.rate_per_minute,
             features={"streaming": settings.agent.stream_replies},
             dashboard=dctx.web_sessions,
+            health=_health_sink(settings, health),
         )
     )
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

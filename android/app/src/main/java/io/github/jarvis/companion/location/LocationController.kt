@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import io.github.jarvis.companion.notify.ConnectionController
 
 /** Starts/stops the tracking service and answers permission questions for the UI. */
 object LocationController {
@@ -32,7 +33,9 @@ object LocationController {
 
     /** Starts (or re-configures) the service when tracking should run, otherwise stops it. */
     fun apply(ctx: Context) {
-        if (shouldRun(ctx)) send(ctx, TrackerService.ACTION_START) else stop(ctx)
+        val run = shouldRun(ctx)
+        if (run) send(ctx, TrackerService.ACTION_START) else stop(ctx)
+        ConnectionController.apply(ctx, run)
     }
 
     fun sendNow(ctx: Context) {

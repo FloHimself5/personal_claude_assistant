@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -36,6 +37,26 @@ class _Pending:
     keys: set[str]
     once: bool
     expires: float
+
+
+_ALERT_START = ("⚠", "❌", "🚨", "⏱", "🚆 leave by")
+_ALERT_WORDS = re.compile(r"\bleave[- ]by\b|something went wrong|\bfailed\b", re.I)
+_JOB_FOOTER = re.compile(r"^\S.* · [\w-]+ · \S")
+
+
+def importance(role: str, text: str, card: dict[str, Any] | None) -> str:
+    """Notification hint for the app: alert (errors, warnings, leave-by) | job (task cards) | normal."""
+    if role != "assistant":
+        return "normal"
+    card = card or {}
+    if card.get("accent") in ("error", "attention"):
+        return "alert"
+    first = (text or "").lstrip().split("\n", 1)[0]
+    if first.lower().startswith(_ALERT_START) or _ALERT_WORDS.search(first):
+        return "alert"
+    if _JOB_FOOTER.match(card.get("footer") or ""):
+        return "job"
+    return "normal"
 
 
 def card_json(card: Card | None) -> dict[str, Any] | None:
@@ -267,6 +288,7 @@ class AppChannel:
             "actions": b.get("actions", []),
             "actions_open": bool(b.get("actions_open", False)),
             "files": b.get("files", []),
+            "importance": importance(m["role"], m["text"], b.get("card")),
         }
 
     def _event(self, chat_id: str, type_: str, data: dict[str, Any]) -> None:

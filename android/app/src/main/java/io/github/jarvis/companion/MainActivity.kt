@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import io.github.jarvis.companion.data.PairLink
+import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.ui.AppViewModel
 import io.github.jarvis.companion.ui.CompanionApp
 import io.github.jarvis.companion.ui.CompanionTheme
@@ -39,6 +40,10 @@ class MainActivity : ComponentActivity() {
 
     /** `jarvis://pair?…` deep links and text shared from other apps. */
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(Notifier.EXTRA_MESSAGE_ID)?.let {
+            vm.openMessage(it)
+            return
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let(PairLink::parse)?.let(vm::pair)
             Intent.ACTION_SEND -> {

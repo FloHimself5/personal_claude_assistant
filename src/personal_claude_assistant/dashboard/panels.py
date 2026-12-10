@@ -524,3 +524,36 @@ async def fingerprint_calendar(ctx: DashboardContext) -> str:
         return ""
     d = await calendar(ctx)
     return _h(d["error"], d["lines"])
+
+
+def health_data(ctx: DashboardContext, days: int = 90) -> dict[str, Any]:
+    """Trend charts (sleep, resting HR, steps) from the long-term health archive."""
+    from ..health.query import day_list, fmt, trend_series
+    from .charts import trend_chart
+
+    if ctx.health_archive is None:
+        return {"available": False}
+    days = max(7, min(days, 3660))
+    end = now_local().date()
+    start = end - timedelta(days=days - 1)
+    series = trend_series(ctx.health_archive, start, end)
+    axis = day_list(start, end)
+    specs = (
+        ("sleep", "Sleep", lambda v: fmt(v * 60, "min")),
+        ("resting_hr", "Resting heart rate", lambda v: f"{v:.0f}"),
+        ("steps", "Steps", lambda v: fmt(v, "steps")),
+    )
+    charts = []
+    for key, title, f in specs:
+        pts = series[key]
+        avg = sum(pts.values()) / len(pts) if pts else None
+        note = f"avg {f(avg)} over {len(pts)} days" if avg is not None else "no data in this range"
+        charts.append({"key": key, "title": title, "svg": trend_chart(axis, pts, title, f), "note": note})
+    return {
+        "available": True,
+        "days": days,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "first": ctx.health_archive.first_date(),
+        "charts": charts,
+    }

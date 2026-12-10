@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.ui
 
 import android.app.Application
+import android.content.Intent
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,13 @@ import io.github.jarvis.companion.data.parseMessage
 import io.github.jarvis.companion.location.LocationController
 import io.github.jarvis.companion.location.LocationSettings
 import io.github.jarvis.companion.location.Uploader
+import io.github.jarvis.companion.health.HealthAccess
+import io.github.jarvis.companion.health.HealthSync
+import io.github.jarvis.companion.health.HealthWork
+import io.github.jarvis.companion.notify.ConnectionController
+import io.github.jarvis.companion.notify.EventService
+import io.github.jarvis.companion.notify.EventStream
+import io.github.jarvis.companion.notify.NotifySettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +48,8 @@ data class UiState(
     val statusError: String? = null,
     val error: String? = null,
     val busy: Boolean = false,
+    /** A notification was tapped: show the chat at this message. */
+    val openMessageId: String? = null,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -80,8 +90,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun unpair() {
-        LocationController.stop(getApplication())
-        LocationSettings.get(getApplication()).reset()
+        val ctx = getApplication<Application>()
+        LocationController.stop(ctx)
+        LocationSettings.get(ctx).reset()
+        ctx.stopService(Intent(ctx, EventService::class.java))
+        EventStream.releaseAll()
+        NotifySettings.get(ctx).reset()
+        HealthWork.cancelAll(ctx)
+        HealthSync.reset(ctx)
         stopEvents()
         store.clear()
         CookieManager.getInstance().removeAllCookies(null)
@@ -94,8 +110,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         active = true
-        if (api != null) LocationController.apply(getApplication())
+        if (api != null) {
+            val ctx = getApplication<Application>()
+            LocationController.apply(ctx) // also starts/stops the background event connection
+            if (HealthAccess.client(ctx) != null) {
+                HealthWork.schedule(ctx)
+                HealthWork.syncNow(ctx)
+            }
+        }
         start()
+    }
+
+    // ---- notifications / health ----
+
+    fun openMessage(id: String) = _state.update { it.copy(openMessageId = id) }
+
+    fun messageOpened() = _state.update { it.copy(openMessageId = null) }
+
+    fun setBackgroundConnection(on: Boolean) {
+        val ctx = getApplication<Application>()
+        NotifySettings.get(ctx).setEnabled(on)
+        ConnectionController.apply(ctx)
+    }
+
+    /** Sync now (and start the periodic sync + backfill after permissions were granted). */
+    fun healthSyncNow() {
+        val ctx = getApplication<Application>()
+        HealthWork.schedule(ctx)
+        viewModelScope.launch {
+            when (val r = HealthSync.sync(ctx)) {
+                is HealthSync.Outcome.Failed -> setError("Health sync: ${r.message}")
+                HealthSync.Outcome.Ok -> if (!HealthSync.backfillDone(ctx)) HealthWork.backfill(ctx)
+            }
+        }
     }
 
     fun pause() {

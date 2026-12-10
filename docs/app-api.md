@@ -56,11 +56,11 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true}}
+ "dashboard": true, "health": true}}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
-`location.enabled`.
+`location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`.
 
 ### `POST /chat`
 
@@ -105,9 +105,14 @@ Polling alternative: `GET /events?stream=0` (with `Last-Event-ID` / `last_event_
   "card": null,
   "actions": [{"label": "Later", "action_id": "Later"}],
   "actions_open": true,
-  "files": [{"id": "abc", "name": "report.pdf", "size": 12345, "url": "/api/v1/files/abc?exp=…&sig=…"}]
+  "files": [{"id": "abc", "name": "report.pdf", "size": 12345, "url": "/api/v1/files/abc?exp=…&sig=…"}],
+  "importance": "normal"
 }
 ```
+
+`importance` is a hint for phone notifications: `alert` (card accent `error`/`attention`, or the first line
+starts with ⚠/❌/🚨/⏱, mentions leave-by or "something went wrong"/"failed"), `job` (task cards: footer
+`<agent> · <job id> · <status>`), else `normal`. User messages are always `normal`.
 
 `card` (optional rich layout; `text` is always the full fallback):
 
@@ -150,6 +155,36 @@ false. This lets the app replace OwnTracks; the companion app sends `location` (
 `vel`, `batt`, `tst`, `conn`, `tid`, `t`, `inregions`) and `transition` (`event` enter/leave, `desc` = zone name,
 `tst`, `wtst`) messages, one per request, queued on the phone while offline. The server keeps accepting
 OwnTracks itself (`POST /owntracks`) as well.
+
+### `POST /health`
+
+Health Connect data from the app (needs `health.enabled` and `health.provider: app | auto`; else `404`).
+Idempotent: days are replaced per date, sessions per start, HR buckets / SpO2 samples per timestamp. Body cap
+1 MB; every list is optional but at least one must be non-empty (`400` otherwise or on invalid values).
+
+```json
+{"days": [{"date": "2026-12-09", "steps": 8432, "active_kcal": 320, "resting_hr": 54, "avg_hr": 71,
+           "max_hr": 150, "spo2_avg": 96.5, "weight_kg": 72.3,
+           "sleep": {"total_min": 430, "deep_min": 80, "rem_min": 95, "light_min": 230, "awake_min": 25,
+                     "start": 1765321800, "end": 1765348200},
+           "exercises": [{"start": 1765386000, "end": 1765388700, "type": "running", "kcal": 400,
+                          "avg_hr": 150, "distance_m": 7000}]}],
+ "sleep_sessions": [{"start": 1765321800, "end": 1765348200, "date": "2026-12-09",
+                     "stages": [{"start": 1765321800, "end": 1765323600, "stage": "light"}]}],
+ "heart_rate_5min": [{"ts": 1765321800, "avg": 61.5, "min": 55, "max": 70, "n": 12}],
+ "heart_rate": [{"ts": 1765321812, "bpm": 61}],
+ "spo2": [{"ts": 1765330000, "value": 96}]}
+```
+
+Times are epoch seconds; `date` is the phone's local date. A night belongs to the day it ended (as with Zepp).
+`heart_rate` (raw samples) is downsampled to 5-minute buckets on the server. Limits per request: 31 days
+(≤ 30 exercises each), 100 sleep sessions (≤ 300 stages), 12 000 HR buckets, 20 000 raw HR samples, 5 000
+SpO2 samples. Returns `{"ok": true, "stored": {"days": 1, "sleep_sessions": 1, "heart_rate_5min": 1,
+"spo2": 1}}`.
+
+Everything lands in the never-pruned archive `<data_dir>/health/health.db` (source `app`; the Zepp provider
+writes source `zepp`). Briefing/context read it through `health.provider`: `app` uses only app data, `auto`
+prefers app data while the last sync is < `health.app_fresh_hours` (36) old and falls back to Zepp.
 
 ### `GET /zones`
 

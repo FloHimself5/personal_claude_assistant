@@ -1,10 +1,12 @@
-"""In-process MCP server "health": compact daily health summaries (sleep, RHR, steps, workouts)."""
+"""In-process MCP server "health": compact daily summaries and long-term trends from the archive."""
 
+from datetime import date, timedelta
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..health.format import compact
+from ..health.query import AGGS, METRICS, parse_date, query_text
 
 
 async def health_summary(svc: Any, args: dict[str, Any]) -> str:
@@ -16,6 +18,21 @@ async def health_summary(svc: Any, args: dict[str, Any]) -> str:
         return compact(await svc.days(n), svc.tz)
     except Exception as e:  # auth, network: tell the model, don't raise
         return f"Health data unavailable ({type(e).__name__})."
+
+
+async def health_query(svc: Any, args: dict[str, Any]) -> str:
+    archive = getattr(svc, "archive", None)
+    if archive is None:
+        return "The long-term health archive is not available."
+    today = svc.today() if hasattr(svc, "today") else date.today()
+    try:
+        end = parse_date(args.get("to"), today)
+        start = parse_date(args.get("from"), end - timedelta(days=89))
+    except ValueError:
+        return "from/to must be YYYY-MM-DD."
+    metric = str(args.get("metric") or "sleep")
+    agg = str(args.get("agg") or "week")
+    return query_text(archive, metric, start, end, agg)
 
 
 def create_health_server(svc: Any) -> tuple[McpSdkServerConfig, list[str]]:
@@ -32,5 +49,24 @@ def create_health_server(svc: Any) -> tuple[McpSdkServerConfig, list[str]]:
     async def summary(args: dict[str, Any]) -> dict[str, Any]:
         return {"content": [{"type": "text", "text": await health_summary(svc, args)}]}
 
-    server = create_sdk_mcp_server(name="health", tools=[summary])
-    return server, ["mcp__health__health_summary"]
+    @tool(
+        "health_query",
+        "Long-term health trends from the archive (all history): one metric aggregated per day/week/month "
+        "with avg, min–max, totals and the change. Use for questions like 'how did my sleep change since "
+        "September'.",
+        {
+            "type": "object",
+            "properties": {
+                "metric": {"type": "string", "enum": list(METRICS)},
+                "from": {"type": "string", "description": "YYYY-MM-DD (default: 90 days before `to`)"},
+                "to": {"type": "string", "description": "YYYY-MM-DD (default: today)"},
+                "agg": {"type": "string", "enum": list(AGGS), "description": "default week"},
+            },
+            "required": ["metric"],
+        },
+    )
+    async def query(args: dict[str, Any]) -> dict[str, Any]:
+        return {"content": [{"type": "text", "text": await health_query(svc, args)}]}
+
+    server = create_sdk_mcp_server(name="health", tools=[summary, query])
+    return server, ["mcp__health__health_summary", "mcp__health__health_query"]
