@@ -263,6 +263,8 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   reply-to or `#job` prefixes.
 - `scheduler` plugin: reminders + scheduled delegations.
 - New agents just by adding a folder with `CLAUDE.md` + an `agents.yaml` entry.
+- Spoken briefing: once Jarvis has full text-to-speech, the whole briefing becomes free-flowing prose (no
+  sections or lists), written to be listened to; the card stays as the visual version.
 - Dev tooling trial: [graphify](https://github.com/Graphify-Labs/graphify) (code → local knowledge graph, `/graphify`
   skill) to cut subagent exploration tokens. Install as a uv tool (not a project dependency), graph `src/` only,
   git-ignore `graphify-out/`, never scan config/.env/data/workspace/private. Compare one feature's subagent tokens
