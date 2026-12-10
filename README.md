@@ -1,18 +1,336 @@
 # personal_claude_assistant
 
-A small, self-hosted personal assistant on Discord, built on the
-[Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python). It chats with you in a personality you
-define in Markdown files, keeps its own memory, looks things up on the web — and (planned) delegates real work to
-your existing Claude Code project agents by starting sessions in their folders.
+**A self-hosted, privacy-first personal AI assistant ("Jarvis") built on the Claude Agent SDK, with a native
+Android companion app.**
 
-Status: **Phase 1** — Discord chat, personality/memory files, web search. See [PLAN.md](PLAN.md) for the roadmap.
+personal_claude_assistant runs as a long-lived service on your own Mac. It talks to you through Discord and a
+native Android app, keeps its personality and memory in plain Markdown files, plans your day from your calendar,
+transit, traffic, weather and health data, controls your lights, runs your kitchen inventory, and delegates real
+work to your existing Claude Code project folders as supervised sub-agents with approvals and report cards.
+It uses a Claude subscription through the Claude Code CLI (the Agent SDK drives it), so no API key is required;
+an API key is supported as an alternative.
 
-- Setup: [docs/setup.md](docs/setup.md)
-- Run: `uv run assistant`
-- Tests: `uv run pytest`
+Most of what it does needs no model at all: reminders, collectors, watchdogs, health checks and widgets are
+plain code. The model is called when language is actually needed, and every call is metered.
 
-Personal data (`config.yaml`, `.env`, `workspace/`, `data/`) is git-ignored; only `*.example*` templates are
-committed.
+---
+
+## Highlights
+
+- **Chief-of-staff briefings.** Morning briefing, evening wrap-up and weekly review are assembled from local
+  collectors (calendar, todos, transit, traffic, weather warnings, health, portfolio, agent pipelines) without
+  tokens; one small model call phrases them, leading with at most three prioritised "what matters" items.
+- **Supervised sub-agents.** Tasks are delegated to Claude Code project folders listed in `agents.yaml`. Every
+  tool call passes a per-agent `allow | confirm | deny` rule set; confirmations, questions and results arrive as
+  interactive cards with buttons. A zero-token watchdog reminds about and cancels stuck jobs.
+- **Native Android app.** Kotlin/Jetpack Compose client with live streaming chat (SSE), Today and Home tabs,
+  kitchen screens with barcode scanning, a share target, an in-app file viewer, twelve Glance home-screen widgets,
+  a quick settings tile, location sharing with geofences and a Health Connect sync.
+- **Voice in and out, locally.** Voice memos are transcribed on-device with Whisper (mlx-whisper on Apple
+  Silicon); spoken replies are synthesised offline with Piper TTS.
+- **Smart home.** Philips Hue (CLIP v2) rooms, lights and scenes from chat, `/light`, the app's Home tab and
+  widgets.
+- **Mobility.** Public-transport departures and journeys, leave-by reminders for calendar appointments, car
+  travel times with live traffic, a daily commute suggestion and "where did I park".
+- **Kitchen.** Shopping list, stock with best-before dates, recipes (import from links, photos, PDFs or text),
+  Open Food Facts barcode lookup, shared between household members.
+- **One instance per household member.** Several fully isolated instances run on one machine and one Claude
+  login, with cross-process run slots and opt-in *share points* (kitchen, smart home, messages, ideas).
+- **Self-maintaining.** A nightly memory upkeep consolidates daily notes into long-term memory; a daily
+  `doctor` checks every integration; a nightly self-check diagnoses recent errors with a debugger agent, prepares
+  fixes in a git worktree, and rolls back automatically if an applied fix fails to boot.
+- **Observable.** A FastAPI + HTMX dashboard (installable as a PWA) shows usage, plan limits, tasks, todos,
+  health and errors; logs are redacted at write time.
+
+<!-- TODO(owner): add screenshots under docs/images/ and remove this comment. -->
+## Screenshots
+
+| Chat with report cards | Today | Home | Widgets | Dashboard |
+|---|---|---|---|---|
+| ![Chat](docs/images/app-chat.png) | ![Today](docs/images/app-today.png) | ![Home](docs/images/app-home.png) | ![Widgets](docs/images/app-widgets.png) | ![Dashboard](docs/images/dashboard.png) |
+
+*Placeholders: the images above are not committed yet.*
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        DC[Discord<br/>text + slash commands]
+        APP[Android app<br/>chat, widgets, tile]
+        WEB[Dashboard / PWA]
+    end
+
+    subgraph Instance["One instance (own process, folder, data)"]
+        direction LR
+        CH[Channel adapters<br/>discord · app]
+        API[App API /api/v1<br/>FastAPI · SSE]
+        R[Router<br/>allowlist · /commands · per-chat lock]
+        MA[Master agent<br/>Claude Agent SDK session per chat]
+        G[Workspace guard<br/>PreToolUse hook]
+        T[In-process MCP tools<br/>memory · web · calendar · todos · files · home · transit · kitchen …]
+        D[Delegation<br/>registry · job manager · approval bridge · watchdog]
+        BG[Background services<br/>routines · reminders · doctor · listeners · nightly self-check]
+        N[Notify fan-out<br/>discord · app · both]
+        DB[(SQLite<br/>state.db, kitchen.db, health.db)]
+        WS[[workspace/<br/>personality + memory .md]]
+    end
+
+    subgraph Agents["Claude Code project folders"]
+        A1[agent A]
+        A2[agent B]
+    end
+
+    subgraph Shared["Shared across instances"]
+        SL[Run slots<br/>flock files]
+        SP[(Share points<br/>kitchen · home · messages · ideas)]
+    end
+
+    DC --> CH
+    APP --> API --> CH
+    WEB --> API
+    CH --> R --> MA
+    MA --> G --> WS
+    MA --> T
+    MA --> D --> A1 & A2
+    D -- cards, questions, approvals --> N
+    BG --> N --> CH
+    T --> DB
+    D --> DB
+    MA -. acquires .-> SL
+    D -. acquires .-> SL
+    T --> SP
+    MA --> CL([Claude via Claude Code CLI])
+```
+
+Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
+
+- **Channel-agnostic core.** Channels and features depend only on `core/interfaces.py` (`IncomingMessage`,
+  `OutgoingMessage`, `Card`, `Channel`). Discord and the phone app are interchangeable adapters; proactive
+  messages go through one fan-out channel whose target (`discord`, `app`, `both`) is resolved on every post.
+- **Features as packages.** Each capability (kitchen, transit, smarthome, …) is its own package with its own
+  config model, tools, commands and API routes. Third-party features plug in through a `Feature` base class and
+  a Python entry point, and a failing feature is logged and skipped instead of taking the service down.
+- **Delegation registry.** Sub-agents are separate Agent SDK sessions started in their own folders with their
+  own `CLAUDE.md`, MCP servers and permissions. The master only sees summaries, which keeps its context small and
+  each agent's credentials isolated.
+- **Per-instance isolation.** Each instance has its own folder (`config.yaml`, `.env`, `workspace/`, `data/`),
+  process, port, launchd job and logs. Only the Claude login and explicitly opted-in share points are shared.
+- **Cross-process turn slots.** All instances share one subscription's rate limits, so every Claude run takes
+  one of N `fcntl.flock` slot files (`limits.max_concurrent_turns`); a per-instance daily soft budget caps spend.
+- **Thread-safe SQLite.** Stores use a locked connection wrapper that serialises access and materialises rows,
+  because FastAPI's thread pool and the asyncio loop share connections. Shared databases use WAL mode with a
+  busy timeout so two processes can write.
+- **Workspace guard.** A `PreToolUse` hook locks the master agent's file tools to its workspace, with symlinks
+  resolved; individual extra files can be allow-listed. The master has no shell.
+
+## Privacy and security model
+
+- **Local by default.** Data lives in SQLite and Markdown on your machine. Speech-to-text and text-to-speech run
+  locally. Collectors, reminders, the watchdog, the doctor and all widgets are deterministic code without model
+  calls. There is no telemetry and no hosted backend.
+- **What goes to Claude.** The conversation, the personality/memory prompt files, a short computed context line,
+  and tool results the model asks for. Routine messages send only the collected facts for phrasing. Third-party
+  APIs (transit, routing, weather, quotes) receive only the query they need, such as an address to route.
+- **Redaction.** Application logs are masked at write time (tokens, passwords, API keys, bearer headers,
+  long URL secrets, e-mail addresses). Debug bundles for the debugger agent are built from masked logs, and that
+  agent is denied access to `.env`, `config.yaml`, `data/`, `workspace/` and token files.
+- **Secrets.** Secrets live in a git-ignored `.env` or the macOS Keychain, never in the workspace or prompts.
+  The repository contains only `*.example*` templates.
+- **Network exposure.** The dashboard and app API bind to `127.0.0.1` and are exposed only to your own devices
+  through `tailscale serve` (HTTPS on your tailnet). A connectivity watchdog keeps that serve entry in place.
+- **Authentication.** Phones pair with a one-time, 10-minute QR code; the server stores only a SHA-256 hash of
+  the device token, which the app keeps encrypted with an Android Keystore key and excludes from backups.
+  Requests are rate limited per device; file links are HMAC-signed and expire. Discord access is limited to an
+  allowlist of user IDs.
+- **Least privilege for agents.** Every sub-agent tool call is matched against its rules; unmatched calls need
+  confirmation by default. Bash rules match command globs and never match commands containing shell
+  metacharacters. Budgets and turn limits apply per task, per day and per instance.
+
+See also [PRIVACY.md](PRIVACY.md).
+
+## Feature tour
+
+**Assistant**
+
+| Feature | What it does |
+|---|---|
+| Chat and memory | Per-chat Agent SDK sessions, streamed replies, daily reset with summaries into daily notes, memory tools |
+| Day context | One computed line per day (short night, busy day, …) and a compact glance of todos and next events |
+| Todos and reminders | Deadlines, timed reminders and a morning list without model calls |
+| Calendar | Google Calendar read access; writes only after confirmation |
+| Web | Search (DuckDuckGo by default, Brave or SearXNG) and readable page extraction |
+| Media and library | Voice memos, photos and PDFs as input; a categorised file library with Finder link and trash |
+| Mail | IMAP IDLE listener that sorts new mail by rules and hands the rest to a mail agent; nightly summary |
+| Finance and sport | Portfolio holdings with P/L (Yahoo Finance quotes), favourite clubs' results (OpenLigaDB) |
+
+**Phone app (Android)**
+
+| Feature | What it does |
+|---|---|
+| Chat | Live SSE stream with resume, cards and buttons, push-to-talk, spoken replies, attachments |
+| Today / Home | Day overview; Hue rooms, lights and scenes |
+| Widgets | Next up, Todos, Today, Ask, Shopping, Scenes, Rooms, Agents, Messages, Parking, Briefing, Job hunt |
+| System integration | Share target, quick settings tile, shortcuts, notifications over its own background connection |
+| Sensors | Location sharing with geofences, car Bluetooth events for parking, Health Connect sync |
+
+**Home and environment**
+
+| Feature | What it does |
+|---|---|
+| Smart home | Philips Hue bridge (CLIP v2, mDNS discovery), tools, `/light`, app tab and widgets |
+| Weather warnings | Official DWD warnings via Bright Sky, briefing line and alerts above a severity |
+| Location | Zones with arrive/leave events, history with retention, pause/resume, OwnTracks or app as source |
+| Health | Sleep, heart rate and activity from Health Connect (app) or Zepp; a never-pruned local archive |
+
+**Mobility**
+
+| Feature | What it does |
+|---|---|
+| Transit | Departures, journeys and leave-by reminders (VRR EFA; HAFAS via transport.rest as alternative) |
+| Driving | Travel times with live traffic (TomTom) with a daily request cap and cache |
+| Commute | Morning suggestion combining car and public transport to a configured destination |
+| Parking | Remembers where the car was parked when the phone disconnects from the car |
+
+**Kitchen**
+
+| Feature | What it does |
+|---|---|
+| Shopping and stock | Lists, quantities with unit handling, best-before dates, expiring-soon briefing line |
+| Recipes | Import from schema.org pages, photos, PDFs or text with a confirm-before-save preview; bulk import folder |
+| Barcodes | Scanning in the app with Open Food Facts lookup (cached locally) |
+
+**Agents**
+
+| Feature | What it does |
+|---|---|
+| Delegation | `delegate`, live status, cancel; questions and approvals as buttons; reply to answer |
+| Report cards | Structured `REPORT` block parsed into headline, counts, items and decision buttons |
+| Item actions | Per-item buttons that start follow-up tasks, optionally on another agent |
+| Auto-answer | Jarvis answers an agent's question when memory settles it (never approvals) |
+| Dynamic agents | Helper agents created on request, with model, budget and folder limits and expiry |
+| Scheduled delegations | Agent tasks on a schedule; results come back through the normal relay |
+
+**Operations**
+
+| Feature | What it does |
+|---|---|
+| Dashboard | FastAPI + HTMX panels: plan usage, credits, usage, tasks, todos, health, portfolio, errors; PWA + Web Push |
+| Usage and credits | Per-turn usage events, Claude Code log reader, plan-window tracking, extra-usage credit estimate |
+| Doctor | Daily integration self-check (calendar, health provider, MCP servers, Claude CLI, credits, disk, …) |
+| Error tracking | Grouped error fingerprints, notes for new error kinds, masked debug bundles (`assistant-debug`) |
+| Debugger agent | Investigate, fix in a worktree with regression test, apply with readiness check and automatic revert |
+| Instances | `jarvis-instances` creates, starts, stops, shares and archives instances (launchd) |
+| Messages | Messages and todos between household instances with delivery and read receipts |
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Runtime | Python 3.12+, asyncio, [uv](https://docs.astral.sh/uv/), Pydantic settings |
+| Agent | [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) driving the Claude Code CLI; in-process MCP servers |
+| Channels | discord.py (Components V2 cards, slash commands); own JSON + SSE app API |
+| Web | FastAPI, Uvicorn, Jinja2, HTMX; PWA with Web Push (pywebpush, VAPID) |
+| Storage | SQLite (WAL where shared), Markdown files for personality and memory |
+| Speech | mlx-whisper (speech-to-text, Apple Silicon), Piper TTS, ffmpeg |
+| Integrations | httpx, Google Calendar API (OAuth), IMAP IDLE, Philips Hue CLIP v2, VRR EFA / HAFAS, TomTom, Open-Meteo, Bright Sky, Open Food Facts, OpenLigaDB, Yahoo Finance |
+| Android | Kotlin, Jetpack Compose (Material 3), Jetpack Glance, WorkManager, OkHttp + SSE, Health Connect, ML Kit code scanner, osmdroid; minSdk 29 |
+| Operations | macOS launchd, Tailscale (`tailscale serve`), optional pywebview desktop window |
+| Quality | pytest + pytest-asyncio, ruff (lint + format), JUnit for the Android app |
+
+## Getting started
+
+### Requirements
+
+- macOS (Apple Silicon recommended). The project is developed and run on macOS; the service manager
+  (launchd), local speech-to-text (mlx-whisper), Keychain access and "Open on Mac" buttons are macOS-specific.
+- Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+- Node.js and the Claude Code CLI, logged in with your Claude account (`claude auth status`), as the same OS
+  user that runs the service.
+- Optional: ffmpeg (voice), Tailscale (phone access), a Discord bot token, the Android SDK (app).
+
+### Quick start
+
+```sh
+git clone https://github.com/<you>/personal_claude_assistant.git
+cd personal_claude_assistant
+uv sync
+cp config.example.yaml config.yaml          # enable the features you want
+cp .env.example .env                        # tokens and keys
+cp agents.example.yaml agents.yaml          # optional: sub-agents
+cp -r workspace.example workspace           # personality and memory
+uv run assistant -v
+```
+
+`config.example.yaml` documents every option inline; each feature is off or harmless until configured.
+Discord bot creation and Claude access are described step by step in [docs/setup.md](docs/setup.md).
+
+### Run as a service
+
+```sh
+python3 scripts/install_service.py          # single instance from the repo (launchd, restarts on crash)
+```
+
+or, for one instance per household member:
+
+```sh
+uv run jarvis-instances new alice           # folder, port and launchd job from the templates
+uv run jarvis-instances start alice
+uv run jarvis-instances share kitchen alice bob --apply
+```
+
+See [docs/instances.md](docs/instances.md).
+
+### Pair the phone
+
+1. Set `app.enabled: true` and `dashboard.public_url` (your `tailscale serve` HTTPS URL).
+2. Build and install the app: see [android/README.md](android/README.md) (`./gradlew assembleDebug`).
+3. Run `uv run app-pair` (or `/app pair` in Discord) and scan the QR code in the app.
+
+Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, `uv run health-export`,
+`uv run assistant-debug` (masked debug bundle).
+
+## Extending it
+
+- **Features / plugins:** subclass `Feature` and contribute tools, commands, API routes, dashboard panels,
+  briefing collectors, background tasks or doctor checks. Publish it under the entry-point group
+  `personal_claude_assistant.features`. See [docs/plugins.md](docs/plugins.md).
+- **Sub-agents:** add a Claude Code project folder to `agents.yaml` with its tools, MCP servers, rules, budgets
+  and an optional `card` describing typical tasks, report keys and item actions. See
+  [agents.example.yaml](agents.example.yaml).
+- **Personality and skills:** edit the Markdown files in `workspace/`; they are loaded into the system prompt.
+- **Phone clients:** the app API is documented in [docs/app-api.md](docs/app-api.md).
+
+## Quality
+
+- About **1,100 pytest tests** (`uv run pytest -q`), fakes only and no real network, plus about 110 JVM unit
+  tests in the Android app (`./gradlew testDebugUnitTest`).
+- An **offline boot test** (`tests/test_app_boot.py`) runs the real wiring phases on a feature-complete config
+  to catch integration regressions that unit tests miss.
+- `uv run ruff check . --fix && uv run ruff format .` on every change; type hints throughout.
+- No CI pipeline yet; tests and lint run locally.
+
+### Documentation
+
+| Document | Content |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Components, message flow, delegation, concurrency, storage |
+| [docs/setup.md](docs/setup.md) | Installation, Discord bot, Claude access |
+| [docs/instances.md](docs/instances.md) | Several instances, run slots, share points, messages |
+| [docs/app-api.md](docs/app-api.md) | Companion app API (`/api/v1`) |
+| [docs/plugins.md](docs/plugins.md) | Writing a feature or plugin |
+| [docs/debugger.md](docs/debugger.md) | Instructions for the debugger agent |
+| [android/README.md](android/README.md) | Building and using the Android app |
+| [PLAN.md](PLAN.md) | Design notes and roadmap |
+
+## Roadmap
+
+- Continuous integration for the Python and Android test suites.
+- More channels behind the existing channel interface.
+- More built-ins moved onto the `Feature` plugin interface.
+- Health trend analysis once enough history exists.
 
 ## License
 
@@ -24,3 +342,9 @@ changes, is released under the AGPL too.
 
 **Commercial license:** if you want to use this in a closed-source product or service, a separate commercial
 license is available on request. Open an issue on GitHub to get in touch.
+
+## Acknowledgements
+
+Built on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) and Claude Code by
+Anthropic. Uses open data and services from Open Food Facts, Open-Meteo, Bright Sky (DWD), OpenLigaDB and
+transport.rest, and the open-source projects Whisper / mlx-whisper and Piper.

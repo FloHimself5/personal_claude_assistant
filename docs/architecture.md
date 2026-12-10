@@ -1,0 +1,259 @@
+# Architecture
+
+This document describes how personal_claude_assistant is put together: the components, how a message flows
+through them, how sub-agents are supervised, how several instances share one machine, and the design decisions
+behind it. For the companion app protocol see [app-api.md](app-api.md); for instances see
+[instances.md](instances.md); for writing features see [plugins.md](plugins.md).
+
+## 1. Overview
+
+One instance is one Python process (asyncio) that owns:
+
+- **Channels**: adapters that turn platform events into `IncomingMessage`s and render `OutgoingMessage`s and
+  `Card`s (Discord; the companion app).
+- **Router**: allowlist, direct `/commands`, and one model turn at a time per conversation.
+- **Master agent**: one Claude Agent SDK session per chat, with the workspace as its working directory and a set
+  of in-process MCP tool servers.
+- **Delegation**: a registry of Claude Code project folders and a job manager that runs each task as its own SDK
+  session under a permission bridge.
+- **Feature services**: one package per capability (calendar, kitchen, smarthome, transit, …), each with its
+  own config model, store, tools, commands and API routes.
+- **Background services**: routines, reminders, watchdogs, listeners and self-checks, most of which make no
+  model calls.
+- **Web server**: FastAPI app serving the dashboard (HTMX) and the app API (`/api/v1`, JSON + server-sent
+  events), bound to `127.0.0.1` and exposed to the owner's devices through `tailscale serve`.
+
+```mermaid
+flowchart TB
+    subgraph Channels
+        D[discord_ch<br/>messages · cards · slash commands]
+        A[app_ch<br/>AppLog in SQLite · SSE]
+    end
+    subgraph Core
+        R[Router]
+        M[MasterAgent]
+        S[(SessionStore)]
+        P[Prompt builder]
+        GU[Workspace guard]
+        NF[FanoutChannel 'notify']
+    end
+    subgraph Tools["MCP servers (in-process)"]
+        T1[memory · web]
+        T2[todos · calendar · files · library]
+        T3[feature tools<br/>home · transit · driving · kitchen · location · …]
+        T4[tasks: delegate · status · cancel]
+    end
+    subgraph Delegation
+        JM[JobManager]
+        BR[ChatBridge<br/>questions · approvals · results]
+        LJ[LiveJobs]
+        WD[Watchdog]
+    end
+    D & A --> R --> M
+    M --> S
+    M --> P
+    M --> GU
+    M --> T1 & T2 & T3 & T4
+    T4 --> JM --> BR --> NF
+    JM --> LJ
+    WD --> LJ
+    NF --> D & A
+```
+
+## 2. Startup and wiring
+
+`main.py` resolves the instance (`--instance` or `JARVIS_HOME`), takes a single-instance lock (non-blocking
+`flock` on a pid file) and runs four wiring phases:
+
+1. **Core** (`wiring/core.py`): channels, proactive routing (`notify`), error tracking, stores, core services.
+2. **Tools** (`wiring/tools.py`): delegation and the per-turn MCP server chain (tools that need to know which
+   chat they serve, e.g. to post cards there), credits, routine store, alert sender.
+3. **Assemble** (`wiring/assemble.py`): feature services, the `MasterAgent`, routines, and the `Router` with its
+   direct commands.
+4. **Run** (`wiring/run.py`): start channels and background tasks, wait for a stop signal or crash, shut down in
+   reverse order.
+
+Built-in features are constructed by small `_make_<feature>` builders; third-party features implement the
+`Feature` contract (`core/feature.py`) and are discovered through the entry-point group
+`personal_claude_assistant.features`. Every contribution point (prompt fragment, MCP servers, commands, API
+routes, dashboard panels, briefing collectors, background tasks, doctor checks, hooks) defaults to a no-op. A
+contribution that raises is logged and skipped; a name clash with a built-in keeps the built-in.
+
+`tests/test_app_boot.py` runs these four phases offline against a feature-complete temporary config, so a
+wiring regression (missing route, tool or command; wrong argument) fails the test suite.
+
+## 3. A conversation turn
+
+1. A channel builds an `IncomingMessage` (channel name, chat id, user id, text, attachments, reply reference).
+2. The router drops messages from users outside the allowlist, transcribes voice attachments locally, and
+   answers `/commands` directly without a model turn.
+3. Otherwise it takes the chat's turn. Messages that arrive while a turn is running are batched into the next
+   turn instead of starting parallel ones.
+4. In multi-instance mode the turn also takes a cross-process **run slot** (section 6) and checks the instance's
+   daily soft budget.
+5. `MasterAgent` resumes the chat's SDK session. The system prompt is built from the workspace files
+   (`IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, `TOOLS.md`, `MEMORY.md`, recent daily notes) and frozen
+   per session so the prompt cache stays warm. A short computed context line and a glance block (open todos,
+   next events) save tool round trips for ordinary questions.
+6. Replies stream: a `StreamWriter` edits the reply message in place on channels that support it (Discord
+   edits; SSE events in the app).
+7. Usage per turn (tokens, API-equivalent cost, model) is recorded in `state.db` and drives the dashboard,
+   the daily budget and plan-usage alerts. If the chat asked for spoken replies, Piper synthesises audio after
+   the text was posted.
+
+Sessions reset daily at a configured hour: longer conversations are summarised into daily notes first. A
+nightly **memory upkeep** routine merges recent daily notes into `MEMORY.md` and lists open follow-ups; the
+model only returns text, and the code does all file work (backup first, shrink guard, archive, never delete
+notes).
+
+## 4. Delegation
+
+### Registry
+
+`agents.yaml` lists project folders that are also used with Claude Code directly. Each entry defines the
+folder, model (optionally per task mode), built-in tools, MCP servers (the folder's own `.mcp.json` and local
+scope; user-level connectors are not loaded), ordered permission rules, turn and budget limits, and an optional
+`card` that tells the master what the agent does, what context it needs and how its report is shaped.
+Additional helper agents can be created on request (`DynamicAgents`) within fixed model, budget, folder-root
+and file-size limits; they expire when unused.
+
+### Job lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running: slot free (delegation.max_concurrent, run slot)
+    running --> waiting: question / confirm
+    waiting --> running: user answers (button or reply)
+    running --> done
+    running --> failed
+    queued --> cancelled
+    running --> cancelled
+    waiting --> cancelled: user / watchdog
+    running --> interrupted: process stops
+    interrupted --> queued: next start resumes the SDK session
+```
+
+- `JobManager` starts each task as a separate `ClaudeSDKClient` with `cwd` set to the agent folder and a
+  `can_use_tool` callback. The SDK session id is stored as soon as it is known, so an interrupted job resumes
+  after a restart.
+- **Permission bridge.** Every tool call is matched against the agent's rules (first match wins):
+  `allow`, `confirm` (buttons in the chat) or `deny`; no match falls back to `delegation.default_action`.
+  Rules can require paths inside the agent folder, and Bash rules match command globs but never a command
+  containing `;`, `&`, `|`, `$`, backticks, redirects or `..`.
+- **Questions.** Agents get an `ask_user` tool. `ChatBridge` posts questions and approvals to the origin chat
+  with an `[agent · id]` prefix; the user answers with a button or by replying. When memory already settles a
+  question, Jarvis can answer it (`auto_answer`); permission questions always go to the user.
+- **While waiting**, a job gives its run slot back, so a pending approval never blocks other instances.
+- **Live state.** `LiveJobs` tracks activity and counters from the SDK stream (zero tokens) for the app's
+  agents strip and widget.
+- **Watchdog.** Re-posts an unanswered prompt after a few minutes, cancels jobs that wait too long or show no
+  activity, and reports each action through the notify path.
+
+### Report cards
+
+Agents end their final message with a fenced `REPORT` block (`status`, `headline`, `counts`, `actions`,
+optional `items`, …). The parser turns it into a card with number tiles, a headline and up to five item rows
+with decision buttons defined in the agent's `card.item_actions` (filter expressions, follow-up goals, routing
+to another agent, automatic follow-ups). A finished task with nothing to decide is posted as one quiet line.
+
+## 5. Proactive messages
+
+Routines, reminders, alerts, job results and messages from other instances are posted to the channel name
+`notify`. `FanoutChannel` resolves `notify.target` (`discord`, `app` or `both`) on every post, so pairing the app
+later takes effect without a restart and an unusable channel falls back to the next one. A one-shot button
+answered in one channel is closed in the others.
+
+### Background services
+
+| Service | Model calls | What it does |
+|---|---|---|
+| Routines | one small call per message | Briefing, wrap-up, weekly review; collectors gather facts in code |
+| Memory upkeep | one call per night | Consolidates daily notes into long-term memory |
+| Reminders | none | Todo deadlines and a morning list |
+| Delegation watchdog | none | Stuck-job reminders and cancellation |
+| Doctor | none | Daily integration checks; posts only on failure and recovery |
+| Connectivity | none | Tailscale and `tailscale serve` health, stale phone location |
+| Warnings, transit leave-by, location events | none | Alerts from external data |
+| Mail listener | only for mail the rules don't cover | IMAP IDLE, batch sort by rules, rest to the mail agent |
+| Nightly self-check | debugger agent runs | Diagnoses top recent errors, prepares fixes, one summary card |
+| Discord board | none | Auto-edited status message and daily usage chart |
+
+## 6. Several instances on one machine
+
+```
+<root>/
+  instances.yaml               registry: name, port, colour, members of each share point
+  limits.yaml                  max_concurrent_turns (global)
+  shared/locks/slot-<n>.lock   run slots
+  shared/kitchen/ home/ messages/ ideas/
+  instances/<name>/            config.yaml · agents.yaml · .env · workspace/ · data/
+```
+
+- **Isolation.** Each instance has its own process, folder, dashboard port, launchd job, logs, memory, library,
+  sessions, device tokens and usage. Nothing is shared unless listed under a share point.
+- **Run slots.** All instances use one Claude subscription and therefore one set of rate limits. Every Claude
+  run (chat turn, routine phrasing, summary, sub-agent job) holds one of N slot files with `fcntl.flock`;
+  N is re-read from `limits.yaml` on every acquire. After 20 seconds of waiting, the chat shows a notice. Locks
+  are released by the kernel if a process dies, so a crash never leaks a slot.
+- **Daily soft budget.** Per instance, from recorded usage since local midnight: once reached, chat still
+  answers with a notice, new sub-agent jobs and scheduled model runs are skipped.
+- **Share points.** `kitchen` (one `kitchen.db`, rows record which instance added them), `home` (one Hue
+  bridge key), `messages` (a mailbox database for messages and todos between instances, with delivery and read
+  receipts) and `ideas` (one Markdown file, symlinked into each member's workspace and allow-listed in the
+  workspace guard as a single file). `jarvis-instances share` migrates existing data with a backup first.
+- **Cross-instance writes** go through the shared mailbox; no instance writes another instance's `state.db`.
+
+## 7. Storage and concurrency
+
+| Store | Content |
+|---|---|
+| `data/state.db` | sessions, jobs, todos, usage events, error groups, library index, routines |
+| `data/app.db` | companion app message log (SSE replay) and paired devices |
+| `data/kitchen.db` (or shared) | products (barcode lookups), stock, shopping list, recipes, cook log |
+| `data/health/health.db` | health archive (summaries never pruned; intraday detail by retention) |
+| `shared/messages/messages.db` | messages between instances |
+| `workspace/` | personality, `MEMORY.md`, daily notes, plans (Markdown) |
+
+- **Locked connections.** `util/db.py` wraps a SQLite connection in an `RLock` and materialises every result,
+  so no cursor escapes the lock. This matters because FastAPI runs sync dependencies in a thread pool while the
+  asyncio loop uses the same stores; unsynchronised sharing can corrupt connection state.
+- **Cross-process databases** use WAL mode with a busy timeout, so two instances can write the shared kitchen
+  database.
+- Schema changes are additive and applied on start (e.g. new columns via `ALTER TABLE`), so older databases keep
+  working without a migration step.
+
+## 8. Security boundaries
+
+- **Who can talk to it:** Discord user allowlist; paired app devices (bearer token, SHA-256 hash at rest,
+  per-device rate limits, a global lockout after repeated failed token checks); dashboard token.
+- **Where it is reachable:** `127.0.0.1` only; remote access through the owner's tailnet (`tailscale serve`).
+- **What the master can touch:** file tools only inside `workspace/` (a `PreToolUse` hook resolves symlinks
+  before checking) plus explicitly listed single files; no shell; MCP tools that ask for confirmation before
+  writes to external systems such as the calendar.
+- **What sub-agents can touch:** their own folder, their own MCP servers, their rules; unmatched tool calls
+  need confirmation by default; per-task, per-day and per-instance budgets.
+- **What leaves the machine:** model requests through the Claude Code CLI; narrowly scoped requests to the
+  integrations the owner enabled. Logs are redacted at write time; the debugger agent works from masked bundles
+  and is denied access to secrets and personal data.
+
+## 9. Self-repair
+
+1. Errors are grouped by fingerprint in `state.db`; a new error kind produces a rate-limited note with an
+   **Investigate** button.
+2. Investigation builds a masked debug bundle and starts the `debugger` agent read-only. **Prepare fix** runs it
+   in a git worktree outside the repo; it must add a regression test, and the fix is committed only if the
+   assistant's own `pytest` run in the worktree passes.
+3. **Apply** merges the fix and restarts the service. `bootguard.py` (stdlib only, imported before the app)
+   counts starts while a fix is pending; if the app does not report healthy in time, it reverts the merge and
+   exits so launchd starts the previous code, even when the new code fails on import.
+4. A nightly self-check runs this pipeline for the top errors of the last 24 hours (one instance at a time per
+   machine) and posts one summary card. Nothing is ever pushed.
+
+## 10. Testing strategy
+
+- Unit tests per feature (`tests/test_<feature>.py`) with fakes for channels, the agent and all network
+  clients; no test touches the network.
+- The offline boot test exercises the real wiring end to end.
+- The Android app has JVM unit tests for its pure logic (widget logic, notification rules, payloads, health
+  math, …).

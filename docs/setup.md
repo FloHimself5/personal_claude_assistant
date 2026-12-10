@@ -1,4 +1,4 @@
-# Setup (Phase 0)
+# Setup
 
 ## 1. Install
 Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node + Claude Code CLI (the Agent SDK drives it).
@@ -9,10 +9,11 @@ cd personal_claude_assistant
 uv sync
 cp config.example.yaml config.yaml
 cp .env.example .env
+cp agents.example.yaml agents.yaml   # optional: sub-agents
 cp -r workspace.example workspace
 ```
 
-`config.yaml`, `.env` and `workspace/` are git-ignored — your personal data never gets committed.
+`config.yaml`, `.env`, `agents.yaml` and `workspace/` are git-ignored — your personal data never gets committed.
 
 ## 2. Discord bot
 1. https://discord.com/developers/applications → **New Application** (name = your assistant's name).
@@ -44,4 +45,10 @@ They are loaded into the system prompt on every message, so edits apply immediat
 ```sh
 uv run assistant          # -v for debug logs, --config path/to/config.yaml
 ```
-DM the bot. Commands: `/new`, `/status`, `/help`.
+DM the bot. Commands: `/new`, `/status`, `/help` (lists all of them).
+
+## 6. Next steps
+- Run it as a macOS service: `python3 scripts/install_service.py` (launchd; `uninstall`, `status`).
+- One instance per household member: [instances.md](instances.md) (`uv run jarvis-instances`).
+- Phone app: [../android/README.md](../android/README.md) and [app-api.md](app-api.md).
+- How it fits together: [architecture.md](architecture.md).
