@@ -14,6 +14,7 @@ class Zone:
     lat: float
     lon: float
     radius_m: float
+    source: str = "config"  # "user" (saved via chat) | "config" | "owntracks" (phone region)
 
 
 def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

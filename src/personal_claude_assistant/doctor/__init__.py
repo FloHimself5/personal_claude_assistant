@@ -41,6 +41,7 @@ def build_checks(
     portfolio: Any = None,
     kv: Any = None,
     errors: Any = None,
+    connectivity: Any = None,
 ) -> dict[str, CheckFn]:
     """One check per configured integration (unconfigured ones are left out)."""
     checks: dict[str, CheckFn] = {}
@@ -83,6 +84,12 @@ def build_checks(
         from ..diagnostics.commands import check_errors
 
         checks["Errors"] = partial(check_errors, errors, settings.doctor.errors_fail_above)
+    if connectivity is not None:  # connectivity.service.ConnectivityService
+        from ..connectivity.checks import check_location_fresh, check_tailscale
+
+        if connectivity.tailscale is not None:
+            checks["Tailscale"] = partial(check_tailscale, connectivity)
+        checks["Location fresh"] = partial(check_location_fresh, connectivity)
     logs = [p.expanduser() for p in settings.doctor.log_files]
     logs += sorted((settings.data_dir / "logs").glob("*.log"))
     logs += sorted(settings.logging.dir.expanduser().glob("*.log"))

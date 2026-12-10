@@ -1,4 +1,6 @@
-"""Coarse reverse geocoding via Nominatim (OSM usage policy: own User-Agent, max 1 request/s, cache)."""
+"""Coarse reverse + address geocoding via Nominatim.
+
+OSM usage policy: own User-Agent, max 1 request/s, cache."""
 
 from __future__ import annotations
 
@@ -47,34 +49,52 @@ class ReverseGeocoder:
         self._last: float | None = None
         self.requests = 0
 
+    async def _get(self, path: str, params: dict[str, Any]) -> Any:
+        """One rate-limited request (caller holds ``self._lock``); parsed JSON, or None on error."""
+        if self._last is not None and (wait := MIN_INTERVAL - (self.clock() - self._last)) > 0:
+            await self.sleep(wait)
+        self._last = self.clock()
+        self.requests += 1
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout, transport=self.transport, headers={"User-Agent": USER_AGENT}
+            ) as c:
+                r = await c.get(self.base + path, params={"format": "jsonv2", **params})
+            r.raise_for_status()
+            return r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            log.info("geocoding failed: %s", type(e).__name__)
+            return None
+
     async def reverse(self, lat: float, lon: float) -> str | None:
         """Coarse address or None (no result / network error). Never raises."""
         key = (round(lat, PRECISION), round(lon, PRECISION))
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
-        async with self._lock:  # serializes requests -> the interval below holds across callers
+        async with self._lock:  # serializes requests -> the interval in _get holds across callers
             if key in self._cache:
                 return self._cache[key]
-            if self._last is not None and (wait := MIN_INTERVAL - (self.clock() - self._last)) > 0:
-                await self.sleep(wait)
-            self._last = self.clock()
-            self.requests += 1
-            try:
-                async with httpx.AsyncClient(
-                    timeout=self.timeout, transport=self.transport, headers={"User-Agent": USER_AGENT}
-                ) as c:
-                    r = await c.get(
-                        self.base + "/reverse",
-                        params={"format": "jsonv2", "lat": key[0], "lon": key[1], "zoom": 17},
-                    )
-                r.raise_for_status()
-                data = r.json()
-            except (httpx.HTTPError, ValueError) as e:
-                log.info("reverse geocoding failed: %s", type(e).__name__)
+            data = await self._get("/reverse", {"lat": key[0], "lon": key[1], "zoom": 17})
+            if data is None:
                 return None  # not cached: retry next time
             name = coarse(data.get("address") or {}) if isinstance(data, dict) else ""
             self._cache[key] = name or None
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
             return name or None
+
+    async def search(self, query: str) -> tuple[float, float, str] | None:
+        """Forward geocode an address: (lat, lon, display name) of the best match, or None. Never raises."""
+        q = query.strip()
+        if not q:
+            return None
+        async with self._lock:
+            data = await self._get("/search", {"q": q, "limit": 1})
+        if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+            return None
+        try:
+            hit = data[0]
+            return float(hit["lat"]), float(hit["lon"]), str(hit.get("display_name") or q)
+        except (KeyError, TypeError, ValueError):
+            return None

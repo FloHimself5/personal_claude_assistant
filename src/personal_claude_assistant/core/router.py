@@ -46,6 +46,7 @@ HELP = (
     "`/files [query] [category:<name>]` library files (send / open)\n"
     "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
     "`/location [status|pause [hours]|resume|where]` phone location\n"
+    "`/phone setup` Android checklist (Tailscale, OwnTracks)\n"
     "`/help` this list"
 )
 

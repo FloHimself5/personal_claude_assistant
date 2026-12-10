@@ -261,10 +261,25 @@ location:
   enabled: false
   history_days: 7
   zones:                      # named circles -> arrived/left events and "at <zone>" in the glance
-    - {name: home, lat: 52.5200, lon: 13.4050, radius_m: 150}
+                              # (or save them by chat: "set my current location as home")
+    - {name: home, lat: 52.5200, lon: 13.4050, radius_m: 150, placeholder: true}  # template: ignored
   notify_zones: false         # chat note on arrived/left (always logged)
   fresh_minutes: 15           # a position counts as current this long ...
   fresh_accuracy_m: 200       # ... and only when at least this accurate
+
+# Connectivity watchdog (every check_minutes + at startup): Mac Tailscale running and `tailscale serve`
+# exposing dashboard.port (starts the app / re-adds serve when needed; notes only on down/up transitions),
+# and a reminder when the phone's last location point is older than location_stale_hours (waking hours,
+# at most once per location_repeat_hours). Doctor checks "Tailscale" / "Location fresh"; `/phone setup`.
+connectivity:
+  enabled: true
+  tailscale_cli: /Applications/Tailscale.app/Contents/MacOS/Tailscale
+  manage_serve: true
+  check_minutes: 10
+  location_stale_hours: 6
+  location_repeat_hours: 12
+  waking_start_hour: 8
+  waking_end_hour: 23
 
 # Later phases:
 plugins: {}

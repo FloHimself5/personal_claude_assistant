@@ -33,6 +33,9 @@ Send = Callable[[str, dict[str, ActionCallback] | None], Awaitable[None]]
 Here = Callable[[], tuple[float, float] | None]
 """Fresh phone position when away from home (location service), else None."""
 HERE_NAME = "Current location"
+HomePos = Callable[[], tuple[float, float] | None]
+"""Home saved in the location service (coordinates), else None -> transit.home text."""
+HOME_NAME = "Home"
 
 
 class TransitService:
@@ -46,9 +49,11 @@ class TransitService:
         tz: tzinfo | None = None,
         now_fn: Callable[[], datetime] | None = None,
         here: Here | None = None,
+        home_pos: HomePos | None = None,
     ) -> None:
         self.cfg, self.client, self.kv, self.calendar, self.send = cfg, client, kv, calendar, send
         self.here = here
+        self.home_pos = home_pos
         self.tz = tz or datetime.now().astimezone().tzinfo
         self._now = now_fn or (lambda: datetime.now(self.tz))
         self._failed: dict[str, datetime] = {}
@@ -56,6 +61,10 @@ class TransitService:
     # --- places --------------------------------------------------------------------------------
 
     async def home(self) -> Place | None:
+        """Saved home zone (location service) first, then transit.home_stop_id / transit.home."""
+        pos = self.home_pos() if self.home_pos is not None else None
+        if pos is not None:
+            return Place(HOME_NAME, None, pos[0], pos[1], "location")
         if self.cfg.home_stop_id:
             return Place(self.cfg.home or "home", self.cfg.home_stop_id, kind="stop")
         if not self.cfg.home:

@@ -2,7 +2,12 @@
 
 Zone state (kv ``location:zones``) is the set of zones the phone is in. It changes from
 config/phone-waypoint circles and ``inregions`` on accurate points, and from OwnTracks transitions;
-every change becomes an ``arrived``/``left`` event (stored, logged, emitted on the bus, optional note)."""
+every change becomes an ``arrived``/``left`` event (stored, logged, emitted on the bus, optional note).
+
+Two different things: *stored points* (raw position history, pruned after history_days) and *saved places*
+(zones: named circles). Zones come from the ``location_zones`` table (saved by the user via chat, they
+override config zones of the same name), config ``location.zones`` (``placeholder: true`` ones are ignored)
+and OwnTracks regions defined on the phone."""
 
 from __future__ import annotations
 
@@ -31,8 +36,18 @@ PRUNE_EVERY = 3600.0
 ZONE_STALE = 6 * 3600
 """The glance "at <zone>" is dropped when the newest point is older than this."""
 HISTORY_POINTS = 12
+SET_MAX_AGE = 15 * 60
+SET_MAX_ACC = 100.0
+"""Saving a zone at the current position needs a point at most this old (s) and this accurate (m)."""
+RADIUS_RANGE = (25.0, 5000.0)
+PUBLISH_HINT = 'Open OwnTracks and tap "Publish" (the upload arrow) to send a fresh position, then ask again.'
+NO_HOME_HINT = "No home saved yet — say 'set my current location as home'."
 
 Send = Callable[[str], Awaitable[None]]
+Choose = Callable[[str, list[str]], Awaitable[str | None]]
+"""Show text with buttons; returns the clicked label, or None on timeout."""
+Chooser = Callable[[str, str], Choose | None]
+"""(channel, chat_id) -> Choose for that chat, or None when buttons aren't possible."""
 
 
 class LocationService:
@@ -51,23 +66,49 @@ class LocationService:
         self._now = now_fn
         self.bus = EventBus()
         self.bus.subscribe(self._log_event)
+        self.chooser: Chooser | None = None
+        """Set by the app: confirmation buttons for `/location sethome`."""
 
     # --- zones ---------------------------------------------------------------------------------
 
     def waypoints(self) -> list[Zone]:
         try:
-            return [Zone(**d) for d in json.loads(self.kv.get(WAYPOINTS_KEY) or "[]")]
+            rows = json.loads(self.kv.get(WAYPOINTS_KEY) or "[]")
+            return [Zone(**{**d, "source": "owntracks"}) for d in rows]
         except (ValueError, TypeError):
             return []
 
+    def config_zones(self) -> list[Zone]:
+        """Real config zones (``placeholder: true`` entries are templates and count as unset)."""
+        return [Zone(z.name, z.lat, z.lon, z.radius_m, "config") for z in self.cfg.zones if not z.placeholder]
+
+    def placeholders(self) -> list[str]:
+        return [z.name for z in self.cfg.zones if z.placeholder]
+
     def zones(self) -> list[Zone]:
-        """Config zones first (they win on a name clash), then regions defined on the phone."""
-        out = [Zone(z.name, z.lat, z.lon, z.radius_m) for z in self.cfg.zones]
-        names = {z.name.lower() for z in out}
-        return out + [w for w in self.waypoints() if w.name.lower() not in names]
+        """Effective zones: saved (DB) first, then config, then phone regions; first wins on a name clash."""
+        out: list[Zone] = []
+        names: set[str] = set()
+        for z in self.store.zones() + self.config_zones() + self.waypoints():
+            if z.name.lower() not in names:
+                names.add(z.name.lower())
+                out.append(z)
+        return out
+
+    def zone(self, name: str) -> Zone | None:
+        return next((z for z in self.zones() if z.name.lower() == name.strip().lower()), None)
 
     def home(self) -> Zone | None:
-        return next((z for z in self.zones() if z.name.lower() == "home"), None)
+        return self.zone("home")
+
+    def saved_home(self) -> Zone | None:
+        """Home saved by the user (DB), else None."""
+        return next((z for z in self.store.zones() if z.name.lower() == "home"), None)
+
+    def home_position(self) -> tuple[float, float] | None:
+        """Saved home coordinates (transit origin, warnings fallback), None when not saved."""
+        h = self.saved_home()
+        return (h.lat, h.lon) if h is not None else None
 
     def current_zones(self) -> set[str]:
         try:
@@ -135,9 +176,10 @@ class LocationService:
         p = self.current()
         last = f"last point {self._age(p.ts)} ago" if p else "no points yet"
         zones = ", ".join(sorted(self.current_zones())) or "none"
+        places = ", ".join(z.name for z in self.zones()) or "none"
         return (
-            f"Location: {state}; {last}; zones: {zones}; "
-            f"{self.store.count()} point(s) kept {self.cfg.history_days:g} days."
+            f"Location: {state}; {last}; in zone(s): {zones}; saved places (zones): {places}; "
+            f"{self.store.count()} stored point(s) (position history, kept {self.cfg.history_days:g} days)."
         )
 
     # --- ingest --------------------------------------------------------------------------------
@@ -197,6 +239,10 @@ class LocationService:
         p = self.fresh()
         return (p.lat, p.lon) if p is not None else None
 
+    def warn_position(self) -> tuple[float, float] | None:
+        """Weather-warning location: fresh position, else the saved home, else None (configured place)."""
+        return self.fresh_position() or self.home_position()
+
     def zone_label(self) -> str | None:
         """Current zone name for the glance ("home" first), None when unknown or stale."""
         p = self.current()
@@ -222,11 +268,134 @@ class LocationService:
             bits.append(f"battery {p.batt}%")
         out = f"You are {place} ({', '.join(bits)})."
         h = self.home()
-        if h is not None and "home" not in (z.lower() for z in zones):
+        if h is None:
+            out += " " + NO_HOME_HINT
+        elif "home" not in (z.lower() for z in zones):
             out += f" {fmt_distance(distance_m(p.lat, p.lon, h.lat, h.lon))} from home."
         if self.is_paused():
             out += " Tracking is paused, so this may be outdated."
         return out
+
+    # --- saved places (zones) -------------------------------------------------------------------
+
+    def zones_text(self) -> str:
+        """Saved places (zones) by source, plus the stored-point count (they are not places)."""
+        lines = ["Saved places (zones):"]
+        labels = {"user": "saved by you", "config": "from config.yaml", "owntracks": "OwnTracks region"}
+        zs = self.zones()
+        for z in zs:
+            lines.append(f"• {z.name} — radius {z.radius_m:.0f} m, {labels.get(z.source, z.source)}")
+        if not zs:
+            lines.append("• none")
+        names = {z.name.lower() for z in zs}
+        for n in self.placeholders():
+            if n.lower() not in names:
+                lines.append(f"• {n} — not set (config placeholder only)")
+        if "home" not in names:
+            lines.append(NO_HOME_HINT)
+        lines.append(
+            f"Stored points (position history, not places): {self.store.count()}, "
+            f"kept {self.cfg.history_days:g} days."
+        )
+        return "\n".join(lines)
+
+    async def _place(self, lat: float, lon: float) -> str:
+        addr = await self.geocoder.reverse(lat, lon) if self.geocoder is not None else None
+        return f"near {addr}" if addr else f"at {lat:.4f}, {lon:.4f}"
+
+    async def set_zone(
+        self,
+        name: str,
+        choose: Choose | None,
+        radius_m: float = 150,
+        lat: float | None = None,
+        lon: float | None = None,
+        address: str | None = None,
+    ) -> str:
+        """Save a zone (after Save/Cancel buttons) at lat/lon, a geocoded address or the fresh position."""
+        name = " ".join((name or "").split())
+        if not name or len(name) > 40:
+            return "Error: give the place a short name (e.g. home, work)."
+        try:
+            radius = float(radius_m)
+        except (TypeError, ValueError):
+            return "Error: radius_m must be a number."
+        if not RADIUS_RANGE[0] <= radius <= RADIUS_RANGE[1]:
+            return f"Error: radius_m must be {RADIUS_RANGE[0]:.0f}–{RADIUS_RANGE[1]:.0f} m."
+        if lat is not None or lon is not None:
+            if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                return "Error: give both lat and lon (valid coordinates)."
+            how = "from the given coordinates"
+        elif address and address.strip():
+            search = getattr(self.geocoder, "search", None)
+            if search is None:
+                return "Error: address lookup is not available; save it at your current position instead."
+            hit = await search(address)
+            if hit is None:
+                return f"Could not find the address '{address.strip()}'. Try a fuller address."
+            lat, lon, _ = hit
+            how = f"address '{address.strip()}'"
+        else:
+            p = self.current()
+            if p is None:
+                return f"No position received yet, so I can't save '{name}' here. {PUBLISH_HINT}"
+            age = self._now() - p.ts
+            if age > SET_MAX_AGE:
+                old_s = self._age(p.ts)
+                return f"Your last position is {old_s} old — too old to save '{name}'. {PUBLISH_HINT}"
+            if p.acc is None or p.acc > SET_MAX_ACC:
+                acc = "unknown" if p.acc is None else f"±{p.acc:.0f} m"
+                return (
+                    f"Your last position is too inaccurate ({acc}, need < {SET_MAX_ACC:.0f} m) to save "
+                    f"'{name}'. {PUBLISH_HINT}"
+                )
+            lat, lon = p.lat, p.lon
+            how = f"your current position ({self._age(p.ts)} old, ±{p.acc:.0f} m)"
+        if choose is None:
+            return "Can't ask for confirmation in this chat; place not saved."
+        new = Zone(name, lat, lon, radius, "user")
+        old = self.zone(name)
+        where = await self._place(lat, lon)
+        card = [f"Save place **{name}**?", f"📍 {where} ({how})", f"Radius {radius:.0f} m"]
+        if old is not None:
+            moved = fmt_distance(distance_m(old.lat, old.lon, lat, lon))
+            card.append(f"Replaces the current {old.name} ({old.source}, moved {moved}).")
+        elif name.lower() in (n.lower() for n in self.placeholders()):
+            card.append("Replaces the config placeholder.")
+        answer = await choose("\n".join(card), ["Save", "Cancel"])
+        if answer != "Save":
+            return "Not saved (cancelled)." if answer else "Not saved (no answer)."
+        self.store.save_zone(new, self._now())
+        await self._refresh_zone_state()
+        return f"Saved place '{name}' (radius {radius:.0f} m)."
+
+    async def remove_zone(self, name: str, choose: Choose | None) -> str:
+        name = (name or "").strip()
+        saved = next((z for z in self.store.zones() if z.name.lower() == name.lower()), None)
+        if saved is None:
+            z = self.zone(name)
+            if z is not None and z.source == "config":
+                return f"'{z.name}' is set in config.yaml (location.zones); remove it there."
+            if z is not None and z.source == "owntracks":
+                return f"'{z.name}' is a region defined in the OwnTracks app; remove it there."
+            return f"No saved place named '{name}'."
+        if choose is None:
+            return "Can't ask for confirmation in this chat; not removed."
+        if await choose(f"Remove saved place **{saved.name}**?", ["Remove", "Cancel"]) != "Remove":
+            return "Not removed."
+        self.store.remove_zone(saved.name)
+        await self._refresh_zone_state()
+        fallback = self.zone(saved.name)
+        tail = f" ({fallback.source} '{fallback.name}' applies again)" if fallback is not None else ""
+        return f"Removed saved place '{saved.name}'{tail}."
+
+    async def _refresh_zone_state(self) -> None:
+        """Re-evaluate the zone state against the newest accurate point after the zones changed."""
+        p = self.current()
+        if p is None or self._now() - p.ts > ZONE_STALE:
+            return
+        if p.acc is None or p.acc <= self.cfg.zone_accuracy_m:
+            await self._set_zones(inside(self.zones(), p.lat, p.lon) | set(p.regions), self._now(), "zone")
 
     def _day(self, day: str) -> date:
         today = datetime.fromtimestamp(self._now(), self.tz).date()
@@ -264,7 +433,7 @@ class LocationService:
     # --- chat command --------------------------------------------------------------------------
 
     async def command(self, msg: Any, arg: str) -> str:
-        """`/location [status|pause [hours]|resume|where]`."""
+        """`/location [status|pause [hours]|resume|where|zones|sethome [radius_m]]`."""
         words = arg.split()
         sub = words[0].lower() if words else "status"
         if sub == "pause":
@@ -283,7 +452,20 @@ class LocationService:
             return await self.where_am_i()
         if sub == "status":
             return self.status()
-        return "Usage: /location status | pause [hours] | resume | where"
+        if sub == "zones":
+            return self.zones_text()
+        if sub == "sethome":
+            radius = 150.0
+            if len(words) > 1:
+                try:
+                    radius = float(words[1].rstrip("m"))
+                except ValueError:
+                    return "Usage: /location sethome [radius_m]"
+            choose = None
+            if self.chooser is not None and msg is not None:
+                choose = self.chooser(msg.channel, msg.chat_id)
+            return await self.set_zone("home", choose, radius)
+        return "Usage: /location status | pause [hours] | resume | where | zones | sethome [radius_m]"
 
     # --- background ----------------------------------------------------------------------------
 

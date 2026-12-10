@@ -1,4 +1,5 @@
-"""SQLite tables ``locations`` (points) and ``location_events`` (zone enter/leave) in the state db."""
+"""SQLite tables in the state db: ``locations`` (points), ``location_events`` (zone enter/leave) and
+``location_zones`` (saved places, e.g. home, set by the user; they override config zones of the same name)."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .owntracks import Point
+from .zones import Zone
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,10 @@ class LocationStore:
                 ts REAL NOT NULL, kind TEXT NOT NULL, zone TEXT NOT NULL, source TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS location_events_ts ON location_events (ts);
+            CREATE TABLE IF NOT EXISTS location_zones (
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE, lat REAL NOT NULL, lon REAL NOT NULL,
+                radius_m REAL NOT NULL, source TEXT NOT NULL DEFAULT 'user', updated_at REAL NOT NULL
+            );
             """
         )
         self._db.commit()
@@ -79,6 +85,27 @@ class LocationStore:
             (start, end),
         ).fetchall()
         return [ZoneEvent(*r) for r in rows]
+
+    def zones(self) -> list[Zone]:
+        rows = self._db.execute(
+            "SELECT name, lat, lon, radius_m, source FROM location_zones ORDER BY name COLLATE NOCASE"
+        ).fetchall()
+        return [Zone(*r) for r in rows]
+
+    def save_zone(self, z: Zone, ts: float) -> None:
+        """Insert or replace (by name, case-insensitive)."""
+        self._db.execute("DELETE FROM location_zones WHERE name = ?", (z.name,))
+        self._db.execute(
+            "INSERT INTO location_zones (name, lat, lon, radius_m, source, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (z.name, z.lat, z.lon, z.radius_m, z.source, ts),
+        )
+        self._db.commit()
+
+    def remove_zone(self, name: str) -> bool:
+        n = self._db.execute("DELETE FROM location_zones WHERE name = ?", (name,)).rowcount
+        self._db.commit()
+        return n > 0
 
     def count(self) -> int:
         return self._db.execute("SELECT COUNT(*) FROM locations").fetchone()[0]

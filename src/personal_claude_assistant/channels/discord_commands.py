@@ -19,7 +19,7 @@ RunFn = Callable[[discord.Interaction, str, bool], Awaitable[None]]
 SuggestFn = Callable[[], Iterable[tuple[str, str]]]
 """Autocomplete source: (value, label) pairs."""
 
-EPHEMERAL = frozenset({"status", "doctor", "help", "credits", "errors", "location"})
+EPHEMERAL = frozenset({"status", "doctor", "help", "credits", "errors", "location", "phone"})
 """Router commands whose slash replies only the caller sees."""
 
 AnyCommand = app_commands.Command | app_commands.Group
@@ -103,6 +103,7 @@ def build_commands(
     simple("routines", "Scheduled messages")
     simple("football", "Club results and fixtures")
     simple("doctor", "Run all self-checks now")
+    simple("phone", "Android phone setup checklist (Tailscale, OwnTracks)")
 
     if "errors" in names:
         send_errors = go("errors")
@@ -117,10 +118,17 @@ def build_commands(
     if "location" in names:
         send_location = go("location")
 
-        @app_commands.command(name="location", description="Phone location: status, pause, resume, where")
-        @app_commands.describe(action="status (default), pause, resume or where", hours="Pause for hours")
+        @app_commands.command(
+            name="location", description="Phone location: status, pause, where, saved places, set home"
+        )
+        @app_commands.describe(
+            action="status (default), pause, resume, where, zones or sethome", hours="Pause for hours"
+        )
         @app_commands.choices(
-            action=[app_commands.Choice(name=a, value=a) for a in ("status", "pause", "resume", "where")]
+            action=[
+                app_commands.Choice(name=a, value=a)
+                for a in ("status", "pause", "resume", "where", "zones", "sethome")
+            ]
         )
         async def location(
             interaction: discord.Interaction, action: str | None = None, hours: float | None = None

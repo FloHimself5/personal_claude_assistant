@@ -262,6 +262,28 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
     location = _make_location(settings, ctx, dc)
+    if location is not None:  # saved-place tools confirm with buttons in the asking chat
+        from .location.tools import create_location_server
+        from .tools.agents import button_choose
+
+        loc_inner = turn_servers
+        loc_chat = str(next(iter(sorted(dc.main_channels)), ""))
+        loc_svc = location
+
+        def location_chooser(channel: str, chat_id: str):
+            if channel == "routine":
+                channel, chat_id = "discord", loc_chat
+            ch = ctx.channels.get(channel)
+            return button_choose(ch, chat_id) if ch is not None and chat_id else None
+
+        def location_turn_servers(key: str):
+            servers, names = loc_inner(key) if loc_inner else ({}, [])
+            channel, _, chat_id = key.partition(":")
+            server, _names = create_location_server(loc_svc, location_chooser(channel, chat_id))
+            return {**servers, "location": server}, names  # tool names already allowed (extra_servers)
+
+        location.chooser = location_chooser
+        turn_servers = location_turn_servers
     provider = _make_context(settings, health, cal_client, todo_store, dc, location)
     context = provider if settings.context.enabled else None  # remark-style context features
     if context is not None:
@@ -395,6 +417,12 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         background.append(asyncio.create_task(transit.run(stop), name="transit"))
     if location is not None:
         background.append(asyncio.create_task(location.run(stop), name="location"))
+    connectivity = _make_connectivity(settings, ctx, dc, location)
+    if connectivity is not None:
+        background.append(asyncio.create_task(connectivity.run(stop), name="connectivity"))
+    from .connectivity.phone import phone_command
+
+    router.commands["phone"] = phone_command(settings.dashboard.public_url)
     if routine_service is not None:
         background.append(asyncio.create_task(routine_service.run(stop), name="routines"))
         log.info("routines on (#%s)", rt.channel_name)
@@ -484,6 +512,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             credits=credit_service,
             portfolio=portfolio,
             errors=error_store,
+            connectivity=connectivity,
         )
         router.commands["doctor"] = doctor_command(doctor)
         if mail_listener is not None:
@@ -799,6 +828,47 @@ def _make_location(settings, ctx, dc):
     return svc
 
 
+def _make_connectivity(settings, ctx, dc, location=None):
+    """ConnectivityService (Tailscale watchdog + location freshness) when connectivity.enabled."""
+    cc = settings.connectivity
+    if not cc.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .board.store import KvStore
+    from .connectivity.service import ConnectivityService
+    from .connectivity.tailscale import Tailscale
+    from .core.interfaces import OutgoingMessage
+
+    rt = settings.routines
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
+    channel = ctx.channels.get(settings.reminders.channel)
+
+    async def send(text: str) -> None:
+        if hasattr(channel, "wait_ready"):
+            await channel.wait_ready()
+        await channel.send(OutgoingMessage(chat_id=str(chat), text=text))
+
+    ts = Tailscale(
+        cc.tailscale_cli,
+        settings.dashboard.port,
+        manage_serve=cc.manage_serve,
+        start_wait_seconds=cc.start_wait_seconds,
+    )
+    if not ts.supported:
+        log.info("tailscale check skipped (not macOS or %s missing)", cc.tailscale_cli)
+    log.info("connectivity watchdog on (every %s min)", cc.check_minutes)
+    return ConnectivityService(
+        cc,
+        ts if ts.supported else None,
+        KvStore(settings.data_dir / "state.db"),
+        send if channel is not None and chat is not None else None,
+        location,
+        tz,
+    )
+
+
 def _location_servers(location) -> dict:
     if location is None:
         return {}
@@ -896,7 +966,7 @@ def _make_warnings_transit(settings, ctx, calendar, todo_store, dc, location=Non
         async def send_text(text: str) -> None:
             await send(text)
 
-        here = location.fresh_position if location is not None else None
+        here = location.warn_position if location is not None else None
         wx = WarningsService(wc, kv, locate, send_text if sender else None, tz, here=here)
         log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
     if tc.enabled:
@@ -905,8 +975,9 @@ def _make_warnings_transit(settings, ctx, calendar, todo_store, dc, location=Non
 
         client = TransitClient(tc.api_url, tc.products, RateLimiter(tc.rate_per_minute))
         away = location.away_position if location is not None else None
-        tr = TransitService(tc, client, kv, calendar, sender, tz, here=away)
-        if not tc.home and not tc.home_stop_id:
+        home_pos = location.home_position if location is not None else None
+        tr = TransitService(tc, client, kv, calendar, sender, tz, here=away, home_pos=home_pos)
+        if not tc.home and not tc.home_stop_id and location is None:
             log.warning("transit enabled but transit.home is empty: no leave-by reminders")
         log.info("transit on (buffer %s min, lead %s min)", tc.buffer_minutes, tc.lead_minutes)
     return wx, tr

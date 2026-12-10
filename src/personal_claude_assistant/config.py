@@ -587,6 +587,8 @@ class ZoneConfig(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     radius_m: float = Field(150, gt=0)
+    placeholder: bool = False
+    """Template value, not a real place: ignored (treated as unset) until replaced."""
 
     @field_validator("name")
     @classmethod
@@ -619,6 +621,31 @@ class LocationConfig(BaseModel):
     nominatim_url: str = "https://nominatim.openstreetmap.org"
 
 
+class ConnectivityConfig(BaseModel):
+    """Mac Tailscale watchdog (app running + `tailscale serve` of the dashboard port, repaired when
+    possible) and a phone-location freshness reminder. Notes go to the reminder chat, on transitions only."""
+
+    enabled: bool = True
+    tailscale_cli: Path = Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+    """Tailscale CLI; the check is skipped when missing or not on macOS."""
+    manage_serve: bool = True
+    """Re-add `tailscale serve --bg <dashboard.port>` when the serve config is missing."""
+    check_minutes: float = Field(10, gt=0)
+    start_wait_seconds: float = Field(30, ge=0)
+    """After `open -a Tailscale`, wait this long for the backend to be Running."""
+    location_stale_hours: float = Field(6, gt=0)
+    """Remind (waking hours only) when the last phone point is older than this (location.enabled)."""
+    location_repeat_hours: float = Field(12, gt=0)
+    waking_start_hour: int = Field(8, ge=0, le=23)
+    waking_end_hour: int = Field(23, ge=1, le=24)
+    """Reminders only when waking_start_hour <= local hour < waking_end_hour (routines.timezone)."""
+
+    @field_validator("tailscale_cli")
+    @classmethod
+    def _expand_cli(cls, v: Path) -> Path:
+        return v.expanduser()
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -644,6 +671,7 @@ class Settings(BaseModel):
     warnings: WarningsConfig = Field(default_factory=WarningsConfig)
     transit: TransitConfig = Field(default_factory=TransitConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
+    connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
