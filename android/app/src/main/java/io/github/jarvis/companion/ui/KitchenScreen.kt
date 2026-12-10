@@ -41,9 +41,9 @@ private val TABS = listOf("Shopping", "Stock", "Recipes")
 /** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier) {
+fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0) {
     val ui by kitchen.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, TABS.lastIndex)) }
     val pager = rememberPagerState(initialPage = tab) { TABS.size }
     LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
     LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }

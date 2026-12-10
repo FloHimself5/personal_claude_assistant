@@ -38,6 +38,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.QuickActions
+import io.github.jarvis.companion.ui.tools.Tool
+import io.github.jarvis.companion.ui.tools.ToolAction
+import io.github.jarvis.companion.ui.tools.ToolPinStore
+import io.github.jarvis.companion.ui.tools.ToolsScreen
 
 private const val TAB_COUNT = 4
 
@@ -66,6 +70,20 @@ fun CompanionApp(vm: AppViewModel) {
     }
 
     val appCtx = LocalContext.current
+    val pins = remember(appCtx) { ToolPinStore(appCtx) }
+    var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
+    val openTool: (Tool) -> Unit = { t ->
+        when (val a = t.action) {
+            is ToolAction.Page -> { kitchenTab = a.kitchenTab; page = a.page; tab = Tab.MORE }
+            is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
+            is ToolAction.GoTab -> tab = when (a.tab) { "today" -> Tab.TODAY; "home" -> Tab.HOME; else -> Tab.JARVIS }
+            is ToolAction.Send -> { tab = Tab.JARVIS; vm.send(a.text) }
+            is ToolAction.Prefill -> { tab = Tab.JARVIS; vm.prefill(a.text) }
+            is ToolAction.Start -> vm.launch(a.launch)
+            ToolAction.ComingSoon -> Unit
+        }
+    }
+    val openTools = { kitchenTab = 0; page = MorePage.TOOLS; tab = Tab.MORE }
     DisposableEffect(server, openDashboard) {
         LinkOpener.base = if (state.paired) server else null
         LinkOpener.inApp = openDashboard
@@ -130,7 +148,7 @@ fun CompanionApp(vm: AppViewModel) {
                                 QuickActions.TAB_TODAY -> Tab.TODAY
                                 else -> tab
                             }
-                        })
+                        }, pins = pins, onTool = openTool, onAllTools = openTools)
                         Tab.TODAY -> TodayScreen(vm.today, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
                         Tab.HOME -> if (homeOn) {
                             HomeScreen(vm.home)
@@ -144,7 +162,7 @@ fun CompanionApp(vm: AppViewModel) {
                                 )
                             }
                         }
-                        else -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard)
+                        else -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard, pins, openTool, kitchenTab)
                     }
                     }
                 }
@@ -164,10 +182,16 @@ private fun MorePane(
     setPage: (String?) -> Unit,
     openDashboard: ((String) -> Unit)?,
     dashboard: DashboardHost?,
+    pins: ToolPinStore,
+    openTool: (Tool) -> Unit,
+    kitchenTab: Int,
 ) {
     val back = { setPage(null) }
     when (page) {
         null -> MoreScreen(state, setPage, openDashboard)
+        MorePage.TOOLS -> MoreSubPage(MorePage.title(page), back, scroll = false) {
+            ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
+        }
         MorePage.DASHBOARD -> if (dashboard != null) {
             MoreSubPage(MorePage.title(page), back, scroll = false) { DashboardScreen(dashboard) }
         } else {
@@ -177,7 +201,7 @@ private fun MorePane(
             HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
         }
         MorePage.KITCHEN -> if (state.status?.features?.get("kitchen") == true) {
-            MoreSubPage(MorePage.title(page), back, scroll = false) { KitchenScreen(vm.kitchen) }
+            MoreSubPage(MorePage.title(page), back, scroll = false) { KitchenScreen(vm.kitchen, initialTab = kitchenTab) }
         } else {
             MoreScreen(state, setPage, openDashboard)
         }

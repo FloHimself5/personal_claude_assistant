@@ -123,6 +123,9 @@ import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.data.QuickAction
+import io.github.jarvis.companion.ui.tools.PinnedRow
+import io.github.jarvis.companion.ui.tools.Tool
+import io.github.jarvis.companion.ui.tools.ToolPinStore
 import io.github.jarvis.companion.data.QuickActions
 import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.notify.Notifier
@@ -181,7 +184,15 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
 /** The Jarvis tab: orb + quick actions on top, the chat below. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(state: UiState, vm: AppViewModel, onTab: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ChatScreen(
+    state: UiState,
+    vm: AppViewModel,
+    onTab: (String) -> Unit,
+    pins: ToolPinStore,
+    onTool: (Tool) -> Unit,
+    onAllTools: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val last = state.messages.lastOrNull()
@@ -227,7 +238,7 @@ fun ChatScreen(state: UiState, vm: AppViewModel, onTab: (String) -> Unit, modifi
             enter = fadeIn(tween(motionMs(220))) + expandVertically(tween(motionMs(220))),
             exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
         ) {
-            OrbHeader(state, vm, voice, onTab) { input = it; focus.requestFocus() }
+            OrbHeader(state, vm, voice, onTab, pins, onTool, onAllTools) { input = it; focus.requestFocus() }
         }
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
         var sheetLast by remember { mutableStateOf<LiveJob?>(null) }
@@ -281,7 +292,15 @@ fun ChatScreen(state: UiState, vm: AppViewModel, onTab: (String) -> Unit, modifi
 enum class OrbMode { IDLE, LISTENING, RECORDING, CANCEL, SENDING, WORKING, OFFLINE }
 
 @Composable
-private fun OrbHeader(state: UiState, vm: AppViewModel, voice: VoiceControls, onTab: (String) -> Unit, prefill: (String) -> Unit) {
+private fun OrbHeader(
+    state: UiState,
+    vm: AppViewModel,
+    voice: VoiceControls,
+    onTab: (String) -> Unit,
+    pins: ToolPinStore,
+    onTool: (Tool) -> Unit,
+    onAllTools: () -> Unit,
+    prefill: (String) -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val mode = when {
@@ -373,6 +392,7 @@ private fun OrbHeader(state: UiState, vm: AppViewModel, voice: VoiceControls, on
                 }
             }
         }
+        PinnedRow(features, pins, onTool, onAllTools)
     }
 }
 

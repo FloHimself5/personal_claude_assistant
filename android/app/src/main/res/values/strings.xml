@@ -16,7 +16,7 @@
     <string name="widget_todos">Jarvis: Todos</string>
     <string name="widget_todos_desc">Top open todos; tap to ask Jarvis for the list</string>
     <string name="widget_ask">Ask Jarvis</string>
-    <string name="widget_ask_desc">Search-bar style: tap to type a question, tap the mic to talk</string>
+    <string name="widget_ask_desc">Search-bar style: tap to type a question, tap the mic to ask by voice and read the answer right here</string>
     <string name="widget_ask_hint">Ask Jarvis anything…</string>
     <string name="widget_job">Jarvis: Job hunt</string>
     <string name="widget_job_desc">One line about the job hunt pipeline</string>

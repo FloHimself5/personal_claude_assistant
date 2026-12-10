@@ -1,0 +1,121 @@
+package io.github.jarvis.companion.ui.tools
+
+import io.github.jarvis.companion.ui.Launch
+import io.github.jarvis.companion.ui.MorePage
+
+enum class ToolGroup(val title: String) {
+    DAILY("Daily"),
+    HOME_KITCHEN("Home & kitchen"),
+    ON_THE_MOVE("On the move"),
+    JARVIS("Jarvis & agents"),
+    SETTINGS("Settings"),
+}
+
+/** What a tool does when opened. The host (CompanionApp) maps these onto navigation. */
+sealed interface ToolAction {
+    /** A More sub-page; [kitchenTab] picks the Kitchen tab (0 shopping, 1 stock, 2 recipes). */
+    data class Page(val page: String, val kitchenTab: Int = 0) : ToolAction
+    data class Dashboard(val path: String) : ToolAction
+    data class GoTab(val tab: String) : ToolAction
+    data class Send(val text: String) : ToolAction
+    data class Prefill(val text: String) : ToolAction
+    data class Start(val launch: Launch) : ToolAction
+    data object ComingSoon : ToolAction
+}
+
+/**
+ * One tool of the app. [feature] is a `/status` feature flag the tool needs (null = always there);
+ * with [hiddenUnlessKnown] the tool does not even show as "not available" while the server has no such flag.
+ */
+data class Tool(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val group: ToolGroup,
+    val description: String,
+    val action: ToolAction,
+    val feature: String? = null,
+    val hiddenUnlessKnown: Boolean = false,
+)
+
+/** The single list of tools: adding a feature to the app = one entry here. */
+object ToolRegistry {
+    val ALL: List<Tool> = listOf(
+        Tool("today", "Today", "📅", ToolGroup.DAILY, "Agenda, weather, what is next", ToolAction.GoTab("today"), "today"),
+        Tool("ask_today", "What's on today?", "💬", ToolGroup.DAILY, "Ask Jarvis for today's overview", ToolAction.Send("What's on today?")),
+        Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Send("/todos")),
+        Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Prefill("Message to the other Jarvis: "), "messages"),
+        Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Dashboard("/files"), "dashboard"),
+        Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
+        Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
+        Tool("photo", "Photo / document", "📷", ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),
+        Tool("learn", "Learn", "🎓", ToolGroup.DAILY, "Coming soon", ToolAction.ComingSoon, "learning", hiddenUnlessKnown = true),
+
+        Tool("shopping", "Shopping", "🛒", ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),
+        Tool("stock", "Stock", "🥫", ToolGroup.HOME_KITCHEN, "What is in the pantry", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
+        Tool("recipes", "Recipes", "🍳", ToolGroup.HOME_KITCHEN, "Recipes and what is missing", ToolAction.Page(MorePage.KITCHEN, 2), "kitchen"),
+        Tool("scan", "Scan purchases", "🧾", ToolGroup.HOME_KITCHEN, "Add groceries by scanning", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
+        Tool("cook", "What can I cook?", "👨‍🍳", ToolGroup.HOME_KITCHEN, "Ask Jarvis for ideas from your stock", ToolAction.Send("What can I cook?"), "kitchen"),
+        Tool("home", "Home", "💡", ToolGroup.HOME_KITCHEN, "Rooms, lights and scenes", ToolAction.GoTab("home"), "home"),
+        Tool("lights_off", "Lights off", "🌙", ToolGroup.HOME_KITCHEN, "Switch all lights off", ToolAction.Send("Lights off"), "home"),
+
+        Tool("commute", "Route to work", "🚆", ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Send("Route to work"), "commute"),
+        Tool("car", "Car & parking", "🚗", ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
+        Tool("location", "Location", "📍", ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),
+
+        Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs"),
+        Tool("dashboard", "Dashboard", "📊", ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard"),
+        Tool("status", "Status", "🟢", ToolGroup.JARVIS, "Connection, version, VPN", ToolAction.Page(MorePage.CONNECTION)),
+
+        Tool("notifications", "Notifications", "🔔", ToolGroup.SETTINGS, "Background connection and alerts", ToolAction.Page(MorePage.NOTIFICATIONS)),
+    )
+
+    private val byId = ALL.associateBy { it.id }
+
+    fun find(id: String): Tool? = byId[id]
+
+    /** Is [tool] usable on a server with these `/status` [features]? */
+    fun available(tool: Tool, features: Map<String, Boolean>): Boolean = tool.feature == null || features[tool.feature] == true
+
+    /** Tools shown on the Tools page: available ones, and (collapsed) the unavailable ones, minus those hidden until known. */
+    fun visible(features: Map<String, Boolean>): List<Tool> =
+        ALL.filter { available(it, features) }
+
+    fun unavailable(features: Map<String, Boolean>): List<Tool> =
+        ALL.filter { !available(it, features) && !(it.hiddenUnlessKnown && it.feature !in features) }
+}
+
+/** Pin list logic (pure): the stored list is `null` until the user changes it, then the defaults no longer apply. */
+object ToolPins {
+    const val MAX = 8
+    val DEFAULT_IDS = listOf("shopping", "home", "commute", "messages")
+
+    fun defaults(features: Map<String, Boolean>): List<String> =
+        DEFAULT_IDS.filter { id -> ToolRegistry.find(id)?.let { ToolRegistry.available(it, features) } == true }
+
+    /** The pinned tools to show: stored (or default) ids that exist and are available, at most [MAX]. */
+    fun resolve(stored: List<String>?, features: Map<String, Boolean>): List<Tool> =
+        (stored ?: defaults(features)).mapNotNull { ToolRegistry.find(it) }.filter { ToolRegistry.available(it, features) }.take(MAX)
+
+    fun isPinned(stored: List<String>?, features: Map<String, Boolean>, id: String): Boolean =
+        resolve(stored, features).any { it.id == id }
+
+    /** Returns the new stored list, or the same one when pinning is not possible (unknown tool, full). */
+    fun pin(current: List<String>, id: String): List<String> =
+        if (id in current || current.size >= MAX || ToolRegistry.find(id) == null) current else current + id
+
+    fun unpin(current: List<String>, id: String): List<String> = current - id
+
+    /** Moves [id] by [delta] places (clamped). */
+    fun move(current: List<String>, id: String, delta: Int): List<String> {
+        val i = current.indexOf(id)
+        if (i < 0) return current
+        val j = (i + delta).coerceIn(0, current.lastIndex)
+        if (i == j) return current
+        return current.toMutableList().also { it.add(j, it.removeAt(i)) }
+    }
+
+    fun encode(ids: List<String>): String = ids.joinToString(",")
+
+    fun decode(raw: String?): List<String>? = raw?.split(",")?.filter { it.isNotBlank() }
+}

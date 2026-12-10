@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 
 /** Sub-pages of the More tab. */
 object MorePage {
+    const val TOOLS = "tools"
     const val DASHBOARD = "dashboard"
     const val HEALTH = "health"
     const val KITCHEN = "kitchen"
@@ -33,6 +34,7 @@ object MorePage {
     const val CONNECTION = "connection"
 
     fun title(page: String) = when (page) {
+        TOOLS -> "Tools"
         DASHBOARD -> "Dashboard"
         HEALTH -> "Health"
         KITCHEN -> "Kitchen"
@@ -49,6 +51,7 @@ private data class Entry(val title: String, val detail: String, val onClick: () 
 fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) -> Unit)?, modifier: Modifier = Modifier) {
     val features = state.status?.features.orEmpty()
     val entries = buildList {
+        add(Entry("Tools", "Everything Jarvis offers · pin to the main page") { open(MorePage.TOOLS) })
         if (openDashboard != null) {
             add(Entry("Dashboard", "Usage, jobs, errors, panels") { openDashboard("/") })
             add(Entry("Files", "Library and reports from Jarvis") { openDashboard("/files") })
