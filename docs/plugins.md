@@ -42,7 +42,7 @@ async def hello(args):
 
 
 class Hello(Feature):
-    name = "hello"                      # config: plugins.hello
+    name = "hello"  # config: plugins.hello
 
     def mcp_servers(self):
         return {"hello": (create_sdk_mcp_server("hello", tools=[hello]), ["mcp__hello__hello"])}
@@ -50,11 +50,13 @@ class Hello(Feature):
     def commands(self):
         async def hi(msg, arg):
             return f"Hello {arg or 'world'}!"
+
         return {"hi": hi}
 
     def background(self):
         async def run(stop: asyncio.Event):
-            await stop.wait()           # periodic work goes here
+            await stop.wait()  # periodic work goes here
+
         return [run]
 ```
 

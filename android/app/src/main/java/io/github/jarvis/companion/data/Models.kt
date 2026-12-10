@@ -16,7 +16,7 @@ data class Card(
     val sections: List<Section>,
     val buttons: List<Button>,
     val footer: String,
-    /** "" (plain card) | "quiet" (one muted line, tap opens [url]) | "report" (task report card) | "route" (map, see [route]). */
+    /** "" (plain card) | "quiet" (one muted line, tap opens [url]) | "report" (task report card) | "route" (map, see [route]) | "action" (device actions, see [request]). */
     val kind: String = "",
     val header: String = "",
     val chip: String = "",
@@ -25,6 +25,8 @@ data class Card(
     val url: String = "",
     /** Parsed `data` of a `route` card (null for other kinds or when it is unusable). */
     val route: RouteData? = null,
+    /** Parsed `data` of an `action` card: device actions for the phone (null otherwise). */
+    val request: io.github.jarvis.companion.device.ActionRequest? = null,
 ) {
     val isQuiet get() = kind == "quiet"
 }
@@ -107,6 +109,7 @@ fun parseMessage(o: JSONObject): Message = Message(
             },
             url = c.str("url"),
             route = if (c.str("kind") == "route") parseRoute(c.optJSONObject("data")) else null,
+            request = if (c.str("kind") == "action") io.github.jarvis.companion.device.DeviceActions.parse(c.optJSONObject("data")) else null,
         )
     },
     actions = o.optJSONArray("actions").map(::parseButton),

@@ -190,6 +190,30 @@ def _routines(app: App) -> None:
         if app.kitchen is not None:
             svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")
         collector_extras(app, svc)
+        _job_watch(app, svc)
+
+
+def _job_watch(app: App, svc) -> None:
+    """Quiet-hours hold for scheduled task results + the job-search instant ping (needs delegation)."""
+    bridge = getattr(app, "bridge", None)
+    if bridge is None:
+        return
+    from ..core.quiet import QuietHours
+    from ..delegation.hold import ResultHold
+
+    settings = app.settings
+    q = settings.notify.quiet_hours
+    bridge.now_fn = svc._now
+    if q is not None:
+        bridge.quiet = QuietHours(q.start, q.end)
+        bridge.hold = ResultHold(settings.data_dir / "held_results.json")
+    jw = settings.routines.jobs
+    if jw.agent and jw.ping:
+        from ..routines.jobwatch import JobPing
+
+        bridge.finish_hooks.append(
+            JobPing(jw, svc.base_ctx.kv, bridge._push, bridge.quiet, svc._now, bridge.released)
+        )
 
 
 def _router(app: App) -> None:

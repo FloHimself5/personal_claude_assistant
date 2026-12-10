@@ -15,11 +15,15 @@ _TIME = re.compile(r"(\d{1,2}):(\d{2})")
 class Schedule:
     rules: tuple[tuple[frozenset[int], time], ...] = ()
     once: datetime | None = None
+    monthly: tuple[tuple[frozenset[int], time], ...] = ()
+    """(days of the month, time), e.g. ``day1 09:00`` = the 1st of every month."""
 
     def slots_on(self, d: date) -> list[datetime]:
         if self.once is not None:
             return [self.once] if self.once.date() == d else []
-        return sorted(datetime.combine(d, t) for days, t in self.rules if d.weekday() in days)
+        slots = [datetime.combine(d, t) for days, t in self.rules if d.weekday() in days]
+        slots += [datetime.combine(d, t) for days, t in self.monthly if d.day in days]
+        return sorted(slots)
 
     def last_slot(self, now: datetime) -> datetime | None:
         """Most recent slot at or before `now`."""
@@ -35,7 +39,7 @@ class Schedule:
         """First slot strictly after `now`."""
         if self.once is not None:
             return self.once if self.once > now else None
-        for ahead in range(8):
+        for ahead in range(40 if self.monthly else 8):
             future = [s for s in self.slots_on(now.date() + timedelta(days=ahead)) if s > now]
             if future:
                 return future[0]
@@ -48,7 +52,9 @@ class Schedule:
             base = datetime.combine(date(2000, 1, 2), t) - timedelta(minutes=minutes)
             return base.time() if base.date() == date(2000, 1, 2) else time(0, 0)
 
-        return Schedule(tuple((d, sh(t)) for d, t in self.rules))
+        return Schedule(
+            tuple((d, sh(t)) for d, t in self.rules), monthly=tuple((d, sh(t)) for d, t in self.monthly)
+        )
 
 
 def _parse_time(s: str) -> time:
@@ -59,7 +65,8 @@ def _parse_time(s: str) -> time:
 
 
 def parse_schedule(text: str) -> Schedule:
-    """ "daily HH:MM" | "weekdays HH:MM" | "weekends HH:MM" | "mon,wed HH:MM" | "once YYYY-MM-DD HH:MM".
+    """ "daily HH:MM" | "weekdays HH:MM" | "weekends HH:MM" | "mon,wed HH:MM" | "day1 HH:MM" (1st of the
+    month; "day1,day15") | "once YYYY-MM-DD HH:MM".
 
     Several recurring rules can be joined with ";"."""
     text = " ".join(text.lower().split())
@@ -69,11 +76,21 @@ def parse_schedule(text: str) -> Schedule:
         except ValueError:
             raise ValueError("Invalid once schedule: use 'once YYYY-MM-DD HH:MM'.") from None
     rules: list[tuple[frozenset[int], time]] = []
+    monthly: list[tuple[frozenset[int], time]] = []
     for part in text.split(";"):
         words = part.strip().split(" ")
         if len(words) != 2:
             raise ValueError(f"Invalid schedule '{part.strip()}': use '<days> HH:MM'.")
         spec, at = words
+        if spec.startswith("day") and spec[3:4].isdigit():
+            try:
+                nums = {int(n) for n in spec[3:].split(",day") if n}
+            except ValueError:
+                nums = set()
+            if not nums or not all(1 <= n <= 28 for n in nums):
+                raise ValueError(f"Invalid month day in '{spec}': use day1 … day28 (e.g. day1,day15).")
+            monthly.append((frozenset(nums), _parse_time(at)))
+            continue
         if spec in _ALIASES:
             days = set(_ALIASES[spec])
         else:
@@ -82,4 +99,4 @@ def parse_schedule(text: str) -> Schedule:
                 raise ValueError(f"Unknown day in '{spec}': use daily, weekdays, weekends or mon,tue,….")
             days = {DAYS.index(n) for n in names}
         rules.append((frozenset(days), _parse_time(at)))
-    return Schedule(tuple(rules))
+    return Schedule(tuple(rules), monthly=tuple(monthly))

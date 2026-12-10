@@ -127,6 +127,7 @@ import io.github.jarvis.companion.ui.tools.PinnedRow
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.ToolPinStore
 import io.github.jarvis.companion.data.QuickActions
+import io.github.jarvis.companion.device.DeviceActionRunner
 import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.share.Staging
@@ -768,8 +769,24 @@ private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
             m.files.forEach { FileLink(it, vm) }
             val buttons = card.buttons.filter { it.url.isNotEmpty() || m.actionsOpen }
             if (buttons.isNotEmpty()) ButtonRow(buttons, m, vm, Modifier.padding(top = 4.dp))
+            card.request?.let { ActionRunRow(it, m) }
             if (card.footer.isNotEmpty()) Text(card.footer, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
         }
+    }
+}
+
+/** Device actions of an `action` card: runs on arrival when the app is open; the button covers confirm cards and late opens. */
+@Composable
+private fun ActionRunRow(req: io.github.jarvis.companion.device.ActionRequest, m: Message) {
+    val ctx = LocalContext.current
+    var done by remember(m.id) { mutableStateOf(DeviceActionRunner.isDone(ctx, m.id)) }
+    val label = when {
+        done -> "✓ Sent to the clock"
+        req.auto -> "Set it now"
+        else -> req.confirmLabel
+    }
+    Pill(label) {
+        if (!done) done = DeviceActionRunner.run(ctx, m.id, req.actions) || done
     }
 }
 

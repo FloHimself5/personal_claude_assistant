@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- voice input (speech to text) and voice memos -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- timers and alarms set by Jarvis (AlarmClock intents with the clock UI skipped) -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- "Take a photo" in the chat (declared by the QR scanner library too) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -108,8 +110,47 @@
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/epub+zip" />
             </intent-filter>
+            <!-- assist gesture / "Digital assistant" fallback when the voice interaction service is not used -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- quick capture sheet: tile, shortcut, "+" widget, share sheet (text) -->
+        <activity
+            android:name=".capture.CaptureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/capture_label"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Companion.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- the phone's digital assistant (long-press power): overlay + push-to-talk -->
+        <service
+            android:name=".assist.JarvisAssistService"
+            android:exported="true"
+            android:label="@string/assist_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".assist.JarvisSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service android:name=".assist.StubRecognitionService" android:exported="true" />
 
         <!-- Launcher entries (exactly one enabled): cyan by default, rose for a rose-coloured instance.
              LauncherIcon switches them at runtime from /status instance.color. -->
@@ -161,6 +202,21 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
         </service>
 
+        <service
+            android:name=".tile.CaptureTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mic"
+            android:label="@string/tile_capture_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver android:name=".capture.CaptureReceiver" android:exported="true" android:label="@string/widget_capture">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture" />
+        </receiver>
         <receiver android:name=".widget.NextUpReceiver" android:exported="true" android:label="@string/widget_next_up">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_up" />

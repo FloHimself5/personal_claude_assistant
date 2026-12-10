@@ -96,6 +96,25 @@ a new Jarvis message while the background connection runs (Notifications), and w
   "Hey Google, ask Jarvis …" can't be routed to it. Use the tile, the pinned *Ask Jarvis* / *Voice memo*
   shortcuts or the widgets instead. (Assistant can still open the app: "Hey Google, open Jarvis".)
 
+### Jarvis as the default assistant (0.3.17)
+
+Jarvis registers a voice interaction service, so it can be the phone's **digital assistant**: long-press power (or the
+assist gesture / headset button) shows a compact overlay and starts push-to-talk at once; the answer streams into the
+overlay (same engine as the Ask widget), **Open chat ›** continues in the app. Set it once: *More → Make Jarvis your
+assistant* (opens Settings → Default digital assistant app). Limits: Samsung hides it behind **Settings → Apps →
+Choose default apps → Device assistance app** (and the side key may need "Wake Bixby" set to *double press* for
+long-press to reach it); some launchers or OEMs keep their own gesture. Needs the microphone permission (open Jarvis
+once). `ACTION_ASSIST` on the main activity is the fallback.
+
+### Quick capture, timers and alarms (0.3.17)
+
+- **Quick capture** sheet (text or voice, filed by the server's local rules; answers "→ shopping ✓ Undo"): the quick
+  settings tile **Capture**, the *Quick capture* app shortcut, the 1x1 **"+"** widget and the share sheet
+  (**Jarvis capture**: shared text is saved at once).
+- **Timers and alarms**: "set a timer for 10 minutes", "wake me at 6:45", "wake me for my first appointment" are
+  executed by the clock app (permission `SET_ALARM`, no clock UI). If the app is not on screen a notification asks for
+  one tap, because Android does not let a background app start the clock.
+
 ## Dashboard
 
 The **Dashboard** tab shows the server's web dashboard in a WebView. The app signs it in by itself

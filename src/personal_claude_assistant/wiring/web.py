@@ -100,6 +100,12 @@ async def _start_dashboard(
             messages,
             features=features,
         )
+    for a in features:
+        if overrides(a.feature, "dashboard_routes"):
+            try:
+                a.feature.dashboard_routes(app)
+            except Exception:
+                log.exception("feature %s: dashboard_routes failed", a.feature.name)
     dctx.panels = [p for a in features for p in a.feature.dashboard_panels()]
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")

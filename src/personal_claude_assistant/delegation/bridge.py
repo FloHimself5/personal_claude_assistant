@@ -27,7 +27,9 @@ from ..core.interfaces import (
     send_with_actions,
     takes_kwarg,
 )
+from ..core.quiet import QuietHours
 from .exports import with_context
+from .hold import ResultHold
 from .items import (
     Selection,
     ack_text,
@@ -53,6 +55,7 @@ from .report import (
     duration_text,
     fallback_body,
     is_quiet,
+    items_footer,
     needs_rows,
     parse_report,
     quiet_card,
@@ -169,6 +172,12 @@ class ChatBridge:
         """Buttons for posted files (e.g. "Open on Mac"): (paths, notify-on-error) -> label -> callback."""
         self.finish_hooks: list[Callable[[Job], Awaitable[None]]] = []
         """Called after a (non-quiet) job's normal result handling, e.g. by the debugger."""
+        self.hold: ResultHold | None = None
+        """Scheduled results finishing inside `quiet` are stored here until `release_held`."""
+        self.quiet: QuietHours | None = None
+        self.now_fn: Callable[[], datetime] = datetime.now
+        self.released: set[str] = set()
+        """Job ids posted at the end of quiet hours (no instant ping for them: it is the card now)."""
         self._lines: dict[str, _Line] = {}
         self._overrides: dict[str, list[str]] = {}
         self.channels = channels
@@ -444,7 +453,41 @@ class ChatBridge:
         if job is not None:
             await self.post(job, "\n" + (job.report or job.summary or "(no report)"))
 
-    async def on_finished(self, job: Job) -> None:
+    def mark_scheduled(self, job: Job) -> None:
+        if self.hold is not None:
+            self.hold.mark_scheduled(job.id)
+
+    def quiet_now(self) -> bool:
+        return self.quiet is not None and self.quiet.active(self.now_fn())
+
+    async def release_held(self, force: bool = False) -> int:
+        """Post the held results (when quiet hours are over, or `force`); returns how many."""
+        if self.hold is None or not self.hold.held or (self.quiet_now() and not force):
+            return 0
+        n = 0
+        for job_id in self.hold.take_all():
+            job = self.manager.store.get(job_id) if self.manager is not None else None
+            if job is not None:
+                self.released.add(job.id)
+                await self.on_finished(job, held=False)
+                n += 1
+        return n
+
+    async def _hold_back(self, job: Job) -> bool:
+        """True when a scheduled job's result waits for quiet hours to end (or is dropped)."""
+        if self.hold is None or job.quiet or not self.quiet_now() or not self.hold.is_scheduled(job.id):
+            return False
+        await self._close_line(job)
+        if job.status == "done":
+            report = self.report_of(job)
+            if is_quiet(report, bool(report.items)):
+                return True  # nothing new: the briefing line says so, no card
+        self.hold.hold(job.id)
+        return True
+
+    async def on_finished(self, job: Job, held: bool = True) -> None:
+        if held and await self._hold_back(job):
+            return
         await self._on_finished(job)
         if job.quiet:
             return
@@ -533,6 +576,7 @@ class ChatBridge:
             report_stats(report, *self._labels(spec)),
             url=url,
         )
+        card = replace(card, footer=items_footer(report, sum(len(s.shown) for _, s in shown)))
         posted = self._cards[job.id] = _Posted(card)
         body = fallback_body(report)
 

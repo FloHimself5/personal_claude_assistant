@@ -37,12 +37,30 @@ class ChannelsConfig(BaseModel):
     discord: DiscordConfig = Field(default_factory=DiscordConfig)
 
 
+class QuietHoursConfig(BaseModel):
+    """Local time window (may wrap midnight) in which scheduled task results are held back."""
+
+    start: str = "22:30"
+    end: str = "07:30"
+
+    @field_validator("start", "end")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        from .core.quiet import parse_hhmm
+
+        parse_hhmm(v)
+        return v.strip()
+
+
 class NotifyConfig(BaseModel):
     """Where Jarvis posts on his own (briefing, reminders, alerts, job results, ...)."""
 
     target: Literal["discord", "app", "both"] = "discord"
     """discord: the Discord main channel; app: the companion app chat (falls back to Discord while the
     app is off or no device is paired); both: each of them."""
+    quiet_hours: QuietHoursConfig | None = None
+    """None = off. Results of scheduled delegations finishing inside the window are stored and released
+    when it ends or at the briefing (whichever is first); a result with nothing new is not posted."""
 
 
 class WebConfig(BaseModel):
@@ -347,6 +365,17 @@ class FootballTeamConfig(BaseModel):
     """OpenLigaDB league shortcuts to look in (current season)."""
 
 
+class JobWatchConfig(BaseModel):
+    """Job-search extras on top of a scheduled jobhunt delegation (briefing line, instant ping, digest)."""
+
+    agent: str | None = None
+    """agents.yaml name whose finished reports feed the briefing line and the ping; None = off."""
+    ping: bool = True
+    ping_fit: float = 9.0
+    ping_tiers: list[str] = Field(default_factory=lambda: ["A", "B"])
+    deadline_days: int = 7
+
+
 class RoutinesConfig(BaseModel):
     """Scheduled messages (briefing, wrap-ups, mail review) and chat-defined routines."""
 
@@ -361,6 +390,7 @@ class RoutinesConfig(BaseModel):
     memory_upkeep: MemoryUpkeepConfig = Field(default_factory=MemoryUpkeepConfig)
     mail_review: MailReviewConfig = Field(default_factory=MailReviewConfig)
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
+    jobs: JobWatchConfig = Field(default_factory=JobWatchConfig)
     delegations: list[DelegationRoutineConfig] = Field(default_factory=list)
     """Scheduled delegations, e.g. a daily job search (run now: /routine run <name>)."""
     weather: WeatherConfig = Field(default_factory=WeatherConfig)
@@ -800,6 +830,79 @@ class ParkingConfig(BaseModel):
     """On connect, post the drive time to the next located calendar event within 3 h (needs driving)."""
 
 
+class SpotifyAfterBriefing(BaseModel):
+    playlist: str
+    device: str | None = None
+    volume: int = Field(30, ge=0, le=100)
+
+
+class JokesFrequency(BaseModel):
+    per_replies: int = Field(10, ge=1)
+    """At most one joke reference per this many assistant replies in a chat."""
+    per_day: int = Field(2, ge=0)
+    """At most this many joke references per day (counted per instance)."""
+
+
+class JokesConfig(BaseModel):
+    """Shared inside jokes (``jokes`` share point, ``docs/instances.md``): tools, `/jokes`, `/api/v1/jokes`.
+    Active only for a member of ``shared.jokes`` in ``instances.yaml``."""
+
+    enabled: bool = True
+    """False: off even for a member."""
+    weekly_throwback: bool = False
+    """Add a "remember when..." line (an old joke) to the weekly review."""
+    frequency: JokesFrequency = Field(default_factory=JokesFrequency)
+    min_score: int = Field(1, ge=1)
+    """Matching words between the user's message and a joke's title/tags needed to offer it."""
+    repeat_days: float = Field(7, ge=0)
+    """The same joke is not offered again within this many days."""
+    poll_seconds: float = Field(10.0, ge=1, le=300)
+    """How often the shared db is checked for "saved a new joke" notices."""
+
+
+class SpotifyConfig(BaseModel):
+    """Spotify (Web API, PKCE login, no client secret): music tools, /music, /api/v1/music/*.
+    See docs/spotify.md. Listening data stays on this machine; only what a turn needs reaches the model."""
+
+    enabled: bool = False
+    client_id: str | None = None
+    redirect_uri: str = "http://127.0.0.1:8787/spotify/callback"
+    """Must be a loopback IP (127.0.0.1), not "localhost", and match the Spotify app's setting exactly."""
+    default_device: str | None = None
+    playlists: dict[str, str] = Field(default_factory=dict)
+    """Aliases: "focus" -> playlist name, URI or open.spotify.com link."""
+    after_briefing: SpotifyAfterBriefing | None = None
+    """Start this playlist quietly after the morning briefing posts."""
+    french_days_playlist: str | None = None
+    """Used instead of after_briefing.playlist on French days (needs the learning feature)."""
+
+
+class CaptureConfig(BaseModel):
+    """Quick capture (`POST /api/v1/capture`): local rules route a line to shopping / reminder / idea / todo /
+    note; the model is only asked when the rules are unsure."""
+
+    enabled: bool = True
+    use_model: bool = True
+    """Ask the model to classify a line the rules cannot place (otherwise it becomes a note)."""
+    keep_days: float = Field(2, gt=0)
+    """How long a capture can still be undone."""
+
+
+class CareConfig(BaseModel):
+    """Medication and routine reminders (`/meds`): a "Taken" button, one follow-up, then stop. Local only."""
+
+    enabled: bool = True
+    followup_minutes: int = Field(30, ge=1, le=600)
+    grace_hours: float = Field(6, gt=0)
+    """A slot missed by more than this (e.g. the assistant was off) is skipped, not announced."""
+
+
+class DeviceActionsConfig(BaseModel):
+    """Tools that hand an action to the phone (timer, alarm): `set_timer`, `set_alarm`."""
+
+    enabled: bool = True
+
+
 class ZoneConfig(BaseModel):
     name: str
     lat: float = Field(ge=-90, le=90)
@@ -976,6 +1079,11 @@ class Settings(BaseModel):
     commute: CommuteConfig = Field(default_factory=CommuteConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
     parking: ParkingConfig = Field(default_factory=ParkingConfig)
+    spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
+    jokes: JokesConfig = Field(default_factory=JokesConfig)
+    capture: CaptureConfig = Field(default_factory=CaptureConfig)
+    care: CareConfig = Field(default_factory=CareConfig)
+    device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)

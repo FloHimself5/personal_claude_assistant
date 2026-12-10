@@ -303,6 +303,45 @@ with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|lef
 "where did I park?" with a walking-route `route` card that has only a destination (`start == end`, `points: []`,
 `minutes: 0`) and the `/park [clear]` command.
 
+### Device actions (`action` cards)
+
+A reply can hand the phone a small structured command. The message carries a card with `kind: "action"`; its `data`
+holds `{"actions": [...], "auto": true|false, "confirm_label": "..."}` (the card `title` is the human summary).
+Action objects, each with a `summary` line:
+
+- `{"type": "set_timer", "seconds": 600, "label": "pasta", "ends_at": "18:42", "summary": "⏱ 10 min · pasta · ends 18:42"}`
+- `{"type": "set_alarm", "hour": 7, "minute": 30, "days": ["mon", "fri"], "label": "...", "summary": "⏰ 07:30 mon,fri"}`
+  (`days` empty = once)
+
+The app runs each with the clock app's `AlarmClock.ACTION_SET_TIMER` / `ACTION_SET_ALARM` and `EXTRA_SKIP_UI=true`
+(permission `com.android.alarm.permission.SET_ALARM`). `auto: true` runs at once when the message arrives fresh
+(< 2 min old; history never re-runs): in the open app directly, from the assistant overlay by the overlay, otherwise
+a notification whose tap runs it (Android blocks starting the clock from the background). `auto: false` shows a
+button (`confirm_label`, e.g. "Set 07:30"), used by "wake me for my first appointment". Each message runs once.
+Unknown `type`s are ignored, so new actions (open an app, hand over navigation) need only a new type.
+Server side: `core/device_actions.py`, tools `set_timer`, `set_alarm`, `suggest_wake_alarm`
+(`device_actions` feature, flag `features.device_actions`; app chat only).
+
+### Quick capture (`POST /capture`, `POST /capture/undo`)
+
+`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "..."}` (non-empty) ->
+`{"routed_to": "shopping|reminder|idea|todo|note", "label", "id": int|null, "undo_token", "via": "rules|model|fallback",
+"summary", "note"?}`. Local rules decide first: `idea:`/`Idee:` -> `workspace/plans/ideas.md`; a time phrase ("in 20 min",
+"morgen um 9", "at 5pm") -> a timed todo (the reminder service announces it); shopping words, units or known groceries
+-> the kitchen shopping list (a todo "Buy: ..." without kitchen); `todo:` or an imperative -> todo; anything else is
+a note in today's memory file. Only for such unplaced lines is the model asked (`capture.use_model`, cheap model, one
+word); `via` says who decided and `note` says so when it was the model or a plain fallback. `POST /capture/undo
+{"undo_token"}` takes it back (`404` when unknown/already undone; tokens live `capture.keep_days`).
+
+### Care reminders (`/meds`)
+
+`care.enabled` (default on, no entries until you add one); flag `features.care`. Recurring medication/routine
+reminders live in `data/care.db` (local only). Set by chat ("remind me daily at 8 to take vitamin D": tool
+`add_routine_reminder`) or `/meds add HH:MM <text> [daily|weekdays|mon,thu]`, `/meds`, `/meds rm <id>`, `/meds taken
+[id|text]`, `/meds log`. Each slot is announced once as a proactive message with a **Taken ✓** button (also a notification
+action in the app); unanswered after `care.followup_minutes` (30) it gets exactly one follow-up and is logged `missed`
+(a late "taken" still counts). Tool `care_log` feeds the weekly review.
+
 ### Learning (`/learn/...`)
 
 `learning.enabled`; every route `404`s when off, flag `features.learning` in `/status`. Data lives per instance in
@@ -341,6 +380,20 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
 - `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
   "maps_url": "<Google Maps walking link>", "by": "<person>"?} | null}`; `walk_min` is an estimate from the phone's
   last position; `by` is present only when someone else parked it (shared `car` share point, see instances.md).
+
+### Music (`/music/...`)
+
+Spotify (`spotify.enabled`; setup in `docs/spotify.md`). The `features.spotify` flag means the feature is on; the
+Spotify login itself is reported by `logged_in`. Not logged in: `/music/now` answers `{"logged_in": false,
+"playing": false}` and `/music/control` `409`.
+
+- `GET /music/now`: `{"logged_in": true, "playing": bool, "title", "artist", "album", "uri", "image"|null,
+  "progress_ms", "duration_ms", "device", "volume", "shuffle", "repeat"}`; only `playing: false` when nothing is
+  active.
+- `POST /music/control` `{"action": "play|pause|next|previous|volume|shuffle|repeat|queue|transfer", "value"?}` ->
+  `{"ok": true, "message": "Paused."}`. `value`: volume `0-100` or `+10`/`-10`, shuffle `on|off`, repeat
+  `off|context|track`, queue a song name, transfer a device name. `400` bad input or a Spotify error (for example
+  no active device, or Premium missing), `502` Spotify unreachable.
 
 ### Kitchen (`/kitchen/...`)
 

@@ -300,7 +300,10 @@ class AskService : Service() {
                     id?.toLongOrNull()?.let { resume.seen(it) }
                     val json = runCatching { JSONObject(data) }.getOrNull()
                     val ev = when (type) {
-                        "message.created", "message.edited" -> json?.let { j -> runCatching { parseMessage(j) }.getOrNull() }?.let { AskEvent.Msg(type, it) }
+                        "message.created", "message.edited" -> json?.let { j -> runCatching { parseMessage(j) }.getOrNull() }?.let {
+                            if (type == "message.created") io.github.jarvis.companion.device.DeviceActionRunner.onMessage(applicationContext, it)
+                            AskEvent.Msg(type, it)
+                        }
                         "typing" -> AskEvent.Typing(json?.optBoolean("active") == true)
                         "message.deleted" -> AskEvent.Deleted(json?.optString("id").orEmpty())
                         else -> AskEvent.Alive

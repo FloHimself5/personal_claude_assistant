@@ -96,7 +96,7 @@ class CardRow:
     done: str = ""
 
 
-CardKind = Literal["", "quiet", "report", "route"]
+CardKind = Literal["", "quiet", "report", "route", "action"]
 
 
 @dataclass
@@ -104,7 +104,8 @@ class Card:
     """Optional structured layout of a message. Channels that can render it do; others use the text.
 
     Report extensions (all optional): `kind` ``quiet`` = one muted line (tap opens `url`), ``report`` =
-    task report card, ``route`` = car route map (`data` holds the route); `header` small mono line,
+    task report card, ``route`` = car route map (`data` holds the route), ``action`` = device
+    actions for the phone (`data["actions"]`, see core/device_actions.py); `header` small mono line,
     `chip` status chip, `stats` tiles, `rows` decisions."""
 
     title: str

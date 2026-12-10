@@ -135,7 +135,7 @@ async def test_items_become_decision_rows_with_cap_and_relay_note(tmp_path):
     assert ch.item_cards() == []  # no separate item cards any more
     card, acts = ch.relayed[0]
     assert card.kind == "report" and card.chip == "needs you" and card.accent == "attention"
-    assert card.footer == "" and card.title == "7 ads assessed"
+    assert card.footer == "+2 more · 7 checked" and card.title == "7 ads assessed"
     (row,) = card.rows
     assert row.text == "Acme — Developer" and row.meta == "Berlin · Good match"
     assert [b.label for b in row.buttons] == ["Interested", "Not for me", "Later"]

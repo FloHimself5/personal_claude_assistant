@@ -46,6 +46,7 @@ def build_features(app: App) -> None:
             "calendar": app.cal_client,
             "transit": app.transit,
             "kitchen": app.kitchen,
+            "todos": app.todo_store,
         }.items()
         if v is not None
     }

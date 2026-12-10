@@ -5,6 +5,13 @@
         <item name="android:windowBackground">@color/jarvis_bg</item>
         <item name="android:colorAccent">@color/jarvis_accent</item>
     </style>
+    <!-- bottom-sheet style activities (quick capture) -->
+    <style name="Theme.Companion.Sheet" parent="Theme.Companion">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
     <color name="ic_background">#3F51B5</color>
     <color name="jarvis_bg">#07090D</color>
     <color name="jarvis_accent">#4CC9F0</color>

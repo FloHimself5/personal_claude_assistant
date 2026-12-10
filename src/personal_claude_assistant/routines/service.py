@@ -245,6 +245,9 @@ class RoutineService:
 
     def tick(self, now: datetime) -> None:
         """Start every routine whose slot is due (each in its own task)."""
+        bridge = self.manager.events if self.manager is not None else None
+        if getattr(bridge, "hold", None) is not None and bridge.hold.held and not bridge.quiet_now():
+            self._spawn("release_held", bridge.release_held())
         for b in self.builtins():
             if self._due(f"builtin:{b.key}", b.schedule, now):
                 self._spawn(b.key, b.run())
@@ -310,6 +313,10 @@ class RoutineService:
 
     async def _report(self, kind: str, manual: bool = False) -> None:
         now = self._now()
+        if kind == "briefing" and (
+            release := getattr(getattr(self.manager, "events", None), "release_held", None)
+        ):
+            await release(force=True)  # held night results come first, the briefing follows
         agent = None if await self._over_budget(kind) else self.agent  # template text, no model
         ctx = replace(
             self.base_ctx, now=now, mail=(lambda: self._mail_facts(manual)) if kind == "briefing" else None
@@ -532,6 +539,8 @@ class RoutineService:
         except DelegationError as e:
             await self._post(f"{d.name} not started: {e}")
             return
+        if mark := getattr(self.manager.events, "mark_scheduled", None):
+            mark(job)  # results finishing in quiet hours are held (notify.quiet_hours)
         on_started = getattr(self.manager.events, "on_started", None)
         if on_started:
             await on_started(job)

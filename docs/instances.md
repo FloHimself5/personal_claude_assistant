@@ -66,7 +66,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|car alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes alice bob [--apply] [--restart]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
@@ -86,6 +86,7 @@ shared:
   messages: [alice, bob]  # messages between the members' Jarvis: <root>/shared/messages/messages.db
   ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md
   car: [alice, bob]       # one car: <root>/shared/car/parking.db
+  jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
@@ -117,6 +118,29 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
   is created if missing), so instructions mentioning `plans/ideas.md` and the library view keep working.
   Like `messages`, running members need not be stopped; restart them (or `--restart`) so their guard
   allows the shared file.
+
+- `jokes`: nothing to move; registry entry + `shared/jokes/` (`jokes.db` is created on first use). Members need
+  not be stopped; restart them to turn it on. Enable: `uv run jarvis-instances share jokes alice bob --apply`.
+
+### Inside jokes
+
+Members share one database of inside jokes (non-members: no tools, no command, no API). Entry: title (the
+punchline), story, who added it, origin date, tags, people ("both", "with friends"), last used, use count.
+
+- Tools `joke_add`, `joke_find` (FTS5 + tag), `joke_random`, `joke_edit`, `joke_delete` (needs confirmation);
+  `/jokes` (recent), `/jokes add <punchline> | <story>`, `/jokes random`, `/jokes <search>`,
+  `/jokes pause` (no jokes in replies for the rest of today; `/jokes pause off`).
+- Saving: when you say "that's an inside joke now" / "merk dir den Insider", Jarvis offers to save it.
+- Using them: before a user turn a local check (FTS on your message) may add one matching joke as context; Claude
+  never sees the whole list. Budget per instance (`jokes.frequency`): at most one reference per 10 replies in a
+  chat and 2 per day; only when the message is casual (no errors/alerts, health, money, applications, safety,
+  bad news, approvals), never the same joke within `repeat_days` (7), less-used jokes first. "Not now" / "stop
+  with the jokes" pauses it for the day. Uses are logged in `jokes.db`.
+- When one member saves a joke, the others' Jarvis posts "😄 Alice saved a new inside joke: <title>" (via the
+  proactive alert path, so it is not silent).
+- `jokes.weekly_throwback: true` adds a "Remember when…" line to the weekly review.
+- App API: `GET /api/v1/jokes?q=&limit=` -> `{"jokes": [...]}`, `POST /api/v1/jokes` body `{title, story?,
+  tags?: [..], date?, people?}` -> `{"ok", "joke"}`; status flag `features.jokes`.
 
 ### Ideas file and the workspace guard
 

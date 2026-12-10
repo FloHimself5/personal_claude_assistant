@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
             }
             ACTION_ASK -> intent.getStringExtra(EXTRA_PREFILL)?.takeIf { it.isNotBlank() && vm.state.value.paired }
                 ?.let(vm::prefill) ?: vm.launch(Launch.KEYBOARD)
+            // the system's assist gesture (long-press power) when the activity, not the voice session, is used
+            Intent.ACTION_ASSIST, Intent.ACTION_VOICE_COMMAND -> vm.launch(Launch.VOICE)
             ACTION_VOICE -> vm.launch(Launch.VOICE)
             ACTION_MEMO -> vm.launch(Launch.MEMO)
             ACTION_PHOTO -> vm.launch(Launch.PHOTO)

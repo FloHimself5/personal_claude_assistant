@@ -11,6 +11,13 @@
     <string name="shortcut_photo">Send photo</string>
     <string name="shortcut_photo_long">Send a photo to Jarvis</string>
     <string name="tile_label">Jarvis</string>
+    <string name="tile_capture_label">Capture</string>
+    <string name="shortcut_capture">Quick capture</string>
+    <string name="shortcut_capture_long">Capture a note, todo or shopping item</string>
+    <string name="capture_label">Jarvis capture</string>
+    <string name="widget_capture">Jarvis: Quick capture</string>
+    <string name="widget_capture_desc">One tap to capture a note, todo, reminder or shopping item by text or voice</string>
+    <string name="assist_label">Jarvis assistant</string>
     <string name="widget_next_up">Jarvis: Next up</string>
     <string name="widget_next_up_desc">Legacy: one appointment with leave-by time and delays. The Today widget shows more</string>
     <string name="widget_todos">Jarvis: Todos</string>

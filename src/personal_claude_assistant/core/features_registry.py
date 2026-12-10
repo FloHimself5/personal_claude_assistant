@@ -22,6 +22,11 @@ BUILTIN: list[str] = [
     "parking.feature:ParkingFeature",
     "learning.feature:LearningFeature",
     "tts.feature:TtsFeature",
+    "device_actions.feature:DeviceActionsFeature",
+    "capture.feature:CaptureFeature",
+    "routines_care.feature:CareFeature",
+    "spotify.feature:SpotifyFeature",
+    "jokes.feature:JokesFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

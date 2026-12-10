@@ -416,6 +416,19 @@ def needs_rows(r: Report) -> list[CardRow]:
     return rows
 
 
+def items_footer(r: Report, shown: int) -> str:
+    """``+N more · M checked, K known`` under decision rows (counts keys ``found``/``checked``, ``known``)."""
+    if not shown:
+        return ""
+    parts = []
+    if (more := len(r.items) - shown) > 0:
+        parts.append(f"+{more} more")
+    seen = [f"{r.counts[k]} {w}" for k, w in (("found", "checked"), ("known", "known")) if r.counts.get(k)]
+    if seen:
+        parts.append(", ".join(seen))
+    return " · ".join(parts)
+
+
 def report_card(
     header: str,
     r: Report,

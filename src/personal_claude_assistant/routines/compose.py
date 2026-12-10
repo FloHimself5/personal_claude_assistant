@@ -384,6 +384,8 @@ def _job_lines(j: Any, prose: str = "") -> list[str]:
         return [str(x) for x in j]
     if not j:
         return []
+    if str(j).startswith("💼"):  # the finished line (stored report + deadlines), not a fact for the model
+        return [str(j)]
     return [prose or jobs_sentence(str(j))]
 
 

@@ -57,6 +57,13 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun chat(text: String, clientMsgId: String): Message =
         parseMessage(call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId))).getJSONObject("message"))
 
+    suspend fun capture(text: String): io.github.jarvis.companion.capture.CaptureResult =
+        io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text))))
+
+    suspend fun undoCapture(token: String) {
+        call(post("/capture/undo", JSONObject().put("undo_token", token)))
+    }
+
     suspend fun action(messageId: String, actionId: String) {
         call(post("/actions", JSONObject().put("message_id", messageId).put("action_id", actionId)))
     }

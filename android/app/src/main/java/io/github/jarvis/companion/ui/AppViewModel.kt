@@ -665,7 +665,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             synced()
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return
             when (type) {
-                "message.created", "message.edited" -> parseMessage(json).let { m -> upsert(m); maybeAutoPlay(m) }
+                "message.created", "message.edited" -> parseMessage(json).let { m ->
+                    upsert(m)
+                    maybeAutoPlay(m)
+                    if (type == "message.created") io.github.jarvis.companion.device.DeviceActionRunner.onMessage(getApplication(), m)
+                }
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
                 "typing" -> _state.update { it.copy(typing = json.optBoolean("active")) }
                 "job.updated", "job.finished" -> onJobEvent(json)

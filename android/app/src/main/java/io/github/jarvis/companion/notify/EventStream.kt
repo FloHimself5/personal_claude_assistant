@@ -112,6 +112,7 @@ object EventStream {
                     val json = runCatching { JSONObject(data) }.getOrNull() ?: return
                     val m = parseMessage(json)
                     Notifier.onMessage(app, type, m)
+                    if (type == "message.created") io.github.jarvis.companion.device.DeviceActionRunner.onMessage(app, m)
                     // a reply may have changed todos/calendar: refresh placed widgets (debounced)
                     if (type == "message.created" && !m.isUser) {
                         scope.launch { if (WidgetWork.anyPlaced(app)) WidgetWork.refreshSoon(app) }

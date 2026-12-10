@@ -19,6 +19,7 @@ channels:
 #   in the app). The Discord board (discord_board) stays in Discord.
 notify:
   target: discord
+  # quiet_hours: {start: "22:30", end: "07:30"}   # results of scheduled tasks finishing in this window are held until it ends or the briefing; nothing new = no card
 
 agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
@@ -121,10 +122,14 @@ routines:
     since: "20:00"            # mail since yesterday at this time
     wait_minutes: 10          # the briefing waits this long for it
     context_exports: []       # read-only agent exports added to the task, e.g. [jobhunt.applications] (agents.yaml card.exports)
+  jobs: {agent: null, ping: true, ping_fit: 9, ping_tiers: [A, B], deadline_days: 7}   # job search: agent = agents.yaml name -> briefing line "💼 3 new leads (best 8.2) · deadline Fri …", instant push for fit >= ping_fit (max 1/day, never in quiet hours), weekly digest (needs exports_facts with checked_date, viable, fit_score, url, status, deadline)
   delegations: []             # scheduled agent tasks (agents.yaml names); results come through the normal relay
   # delegations:              # run now: /routine run <name>; days: daily | weekdays | weekends | mon,wed,…
   #   - {name: weekly_report, agent: research, goal: "Summarize this week's new notes.", time: "07:00", days: mon}
   #     context_exports: [research.sources]   # optional: append another agent's export as context
+  #   # days also take day1 (1st of the month), day1,day15 …:
+  #   - {name: jobhunt_monthly, agent: jobhunt, mode: status, time: "09:00", days: day1,
+  #      goal: "Send the monthly Eigenbemühungen list and the funnel per source (found → interested → applied → reply → interview). Follow instructions/status.md."}
   weather: {city: null, lat: null, lon: null}   # city is geocoded once (Open-Meteo, no key); or give lat/lon
   news: {enabled: false, keywords: "Deutschland", region: "de-de", count: 4}   # ddgs news search (off: not shown in the briefing); `query` = old alias
   stocks: []                  # watchlist via Yahoo Finance (no key); daily change in briefing, 5-day in weekly
@@ -402,6 +407,15 @@ messages:                     # messages between Jarvis instances; only active f
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell
   poll_seconds: 5
 
+# Shared inside jokes; only active for a member of the "jokes" share point (docs/instances.md):
+# joke_add/joke_find/... tools, /jokes, /api/v1/jokes
+jokes:
+  enabled: true
+  weekly_throwback: false     # "remember when..." line in the weekly review
+  frequency: {per_replies: 10, per_day: 2}   # max joke references (per chat / per day, per instance)
+  min_score: 1                # words a joke must share with the message to be offered
+  repeat_days: 7              # the same joke is not offered again within this many days
+
 # Language learning (French): tools, /learn, immersion, quiz notifications, app screens. Data: <data_dir>/learning.db
 learning:
   enabled: false
@@ -416,3 +430,13 @@ learning:
     rescue_hour: 19
   quiz_per_day: 2
   train_offer: true        # "a 10-minute session fits this ride" (needs transit)
+
+# Spotify (docs/spotify.md): music tools, /music, /api/v1/music/*; PKCE login via /music login
+spotify:
+  enabled: false
+  client_id: null          # from developer.spotify.com (no secret needed)
+  redirect_uri: "http://127.0.0.1:8787/spotify/callback"   # loopback IP, not "localhost"; add it exactly in the Spotify app
+  default_device: null     # device name used when none is active/named
+  playlists: {}            # aliases, e.g. {focus: "Deep Focus Mix"}
+  # after_briefing: {playlist: "Morning Coffee", device: "Kitchen Speaker", volume: 30}
+  # french_days_playlist: "Chansons"

@@ -23,6 +23,17 @@
             android:targetClass="io.github.jarvis.companion.MainActivity" />
     </shortcut>
     <shortcut
+        android:shortcutId="capture"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_chat"
+        android:shortcutShortLabel="@string/shortcut_capture"
+        android:shortcutLongLabel="@string/shortcut_capture_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="io.github.jarvis.companion"
+            android:targetClass="io.github.jarvis.companion.capture.CaptureActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="send_photo"
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_photo"

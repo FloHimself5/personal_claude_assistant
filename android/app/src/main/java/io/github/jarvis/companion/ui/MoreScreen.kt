@@ -52,6 +52,7 @@ private data class Entry(val title: String, val detail: String, val onClick: () 
 @Composable
 fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) -> Unit)?, modifier: Modifier = Modifier) {
     val features = state.status?.features.orEmpty()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val entries = buildList {
         add(Entry("Tools", "Everything Jarvis offers · pin to the main page") { open(MorePage.TOOLS) })
         if (openDashboard != null) {
@@ -62,6 +63,9 @@ fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) 
         add(Entry("Health", "Health Connect sync and trends") { open(MorePage.HEALTH) })
         if (features["location"] != false) add(Entry("Location", "Tracking, zones, pause") { open(MorePage.LOCATION) })
         if (features["parking"] == true) add(Entry("Car", "Bluetooth car, parking spot") { open(MorePage.CAR) })
+        add(Entry("Make Jarvis your assistant", "Long-press power to talk · Samsung: Device assistance app") {
+            io.github.jarvis.companion.assist.AssistSettings.open(ctx)
+        })
         add(Entry("Notifications", "Background connection and alerts") { open(MorePage.NOTIFICATIONS) })
         add(Entry("Connection & pairing", if (state.status != null) "Connected · ${state.serverUrl ?: ""}" else "Status, VPN, unpair") {
             open(MorePage.CONNECTION)

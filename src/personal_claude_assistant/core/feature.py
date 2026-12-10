@@ -118,6 +118,10 @@ class Feature:
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         """Add phone-API routes (mounted under /api/v1 with the same device auth)."""
 
+    def dashboard_routes(self, app: Any) -> None:
+        """Add routes to the dashboard FastAPI app itself (e.g. an OAuth callback;
+        no dashboard auth is applied, so the route must protect itself)."""
+
     def dashboard_panels(self) -> list[DashboardPanel]:
         return []
 

@@ -572,17 +572,23 @@ async def mail(ctx: CollectCtx, kind: str) -> Any:
 @collector("jobs")
 async def jobs(ctx: CollectCtx, kind: str) -> Any:
     """Briefing: one ``job hunt: …`` line (the model turns it into one sentence). Weekly: final lines."""
-    from . import pipeline
+    from . import jobwatch, pipeline
 
-    if not ctx.registry or not ctx.cfg.exports_facts:
-        return None
-    p = await asyncio.to_thread(pipeline.load, ctx.registry, ctx.cfg.exports_facts)
-    if p is None or p.empty:
-        return None
+    jw = ctx.cfg.jobs
+    p = None
+    if ctx.registry and ctx.cfg.exports_facts:
+        p = await asyncio.to_thread(pipeline.load, ctx.registry, ctx.cfg.exports_facts)
+        p = None if p is not None and p.empty else p
     today = ctx.now.date()
     if kind == "briefing":
-        return pipeline.briefing_line(p, today)
-    return pipeline.weekly_lines(pipeline.weekly_stats(p, today)) or None
+        if jw.agent and ctx.jobs is not None:
+            report = jobwatch.latest_report(ctx.jobs, jw.agent, ctx.now, ctx.tz)
+            if line := jobwatch.briefing_line(report, p, today, jw.deadline_days):
+                return line
+        return pipeline.briefing_line(p, today) if p is not None else None
+    if p is None:
+        return None
+    return (pipeline.weekly_lines(pipeline.weekly_stats(p, today)) + jobwatch.digest_lines(p, today)) or None
 
 
 # --- card extras: day-context remark + last self-check -----------------------------------------
