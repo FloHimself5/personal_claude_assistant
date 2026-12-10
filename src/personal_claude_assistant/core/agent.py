@@ -231,7 +231,7 @@ class MasterAgent:
                 "PreToolUse": [
                     HookMatcher(
                         matcher=FILE_TOOLS_MATCHER,
-                        hooks=[make_workspace_guard(self.cfg.workspace)],
+                        hooks=[make_workspace_guard(self.cfg.workspace, self.cfg.extra_paths)],
                     )
                 ]
             }

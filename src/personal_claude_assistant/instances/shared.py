@@ -10,9 +10,10 @@ from pathlib import Path
 from .home import jarvis_root
 from .registry import load_shared
 
-FEATURES = ("kitchen", "home", "messages")
+FEATURES = ("kitchen", "home", "messages", "ideas")
 """kitchen: ``kitchen.db``; home: smart home (Hue credentials under ``hue/``); messages: ``messages.db``
-(messages between the members' Jarvis instances)."""
+(messages between the members' Jarvis instances); ideas: one ``ideas.md`` that each member's
+``workspace/plans/ideas.md`` links to."""
 
 
 def feature_dir(feature: str, root: Path | None = None) -> Path:

@@ -56,6 +56,9 @@ class AgentConfig(BaseModel):
     model: str | None = None
     """Claude model ID. None = Claude Code's default."""
     workspace: Path = Path("workspace")
+    extra_paths: list[Path] = Field(default_factory=list)
+    """Single files outside the workspace the file tools may use too (exact paths, symlinks resolved).
+    A member of the ``ideas`` share point gets ``<root>/shared/ideas/ideas.md`` added at load time."""
     builtin_tools: list[str] = Field(default_factory=list)
     web: WebConfig = Field(default_factory=WebConfig)
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
@@ -869,8 +872,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
 def _apply_shared(settings: Settings) -> None:
     """Kitchen db and Hue credentials: absolute; under ``<root>/shared/<feature>/`` for a managed instance
     that is a member of that share point (``instances.yaml`` ``shared:``), else under data_dir. The messages
-    db is set only for a member (else None: feature off)."""
-    shared: dict[str, Path | None] = {"kitchen": None, "home": None, "messages": None}
+    db is set only for a member (else None: feature off). An ``ideas`` member's guard also allows the shared
+    ideas file."""
+    shared: dict[str, Path | None] = {"kitchen": None, "home": None, "messages": None, "ideas": None}
     if settings.instance.managed:
         from .instances.shared import shared_dir
 
@@ -881,6 +885,11 @@ def _apply_shared(settings: Settings) -> None:
     cred = hue.credentials.expanduser()
     hue.credentials = cred if cred.is_absolute() else (shared["home"] or settings.data_dir) / cred
     settings.messages.db = shared["messages"] / "messages.db" if shared["messages"] else None
+    ag = settings.agent
+    extra = (e.expanduser() for e in ag.extra_paths)
+    ag.extra_paths = [p if p.is_absolute() else settings.base_dir / p for p in extra]
+    if shared["ideas"] and (ideas := shared["ideas"] / "ideas.md") not in ag.extra_paths:
+        ag.extra_paths.append(ideas)  # workspace/plans/ideas.md is a symlink to it
 
 
 def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -> None:

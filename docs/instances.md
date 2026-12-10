@@ -8,7 +8,7 @@ tokens and usage stay in that folder; only the Claude login and the run-slot lim
   instances.yaml                 registry: name, port, color, enabled, person (optional)
   limits.yaml                    shared limits for all instances (optional)
   shared/locks/slot-<n>.lock     run slots (flock), see "Shared Claude login"
-  shared/kitchen/ home/ messages/ share points (see "Share points")
+  shared/kitchen/ home/ messages/ ideas/  share points (see "Share points")
   instances/<name>/              config.yaml agents.yaml .env workspace/ data/
   backups/                       tar.gz made by the migration
   archive/                       removed instances (never deleted)
@@ -66,7 +66,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas alice bob [--apply] [--restart]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
@@ -84,6 +84,7 @@ shared:
   kitchen: [alice, bob]   # one <root>/shared/kitchen/kitchen.db
   home: [alice, bob]      # one Hue bridge key: <root>/shared/home/hue/credentials.json
   messages: [alice, bob]  # messages between the members' Jarvis: <root>/shared/messages/messages.db
+  ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
@@ -102,6 +103,20 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 
 - `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
   Running members need not be stopped; restart them to turn it on (or pass `--restart`).
+- `ideas`: the first member's real `workspace/plans/ideas.md` moves to `shared/ideas/ideas.md`; the other
+  members' files are appended to it (lines already there are skipped) and renamed `ideas.md.pre-share`.
+  Then every member's `workspace/plans/ideas.md` becomes a relative symlink to the shared file (`plans/`
+  is created if missing), so instructions mentioning `plans/ideas.md` and the library view keep working.
+  Like `messages`, running members need not be stopped; restart them (or `--restart`) so their guard
+  allows the shared file.
+
+### Ideas file and the workspace guard
+
+The file tools (Read/Write/Edit/Glob/Grep) are locked to the workspace with symlinks resolved, so the link
+alone would be denied. For an `ideas` member, `agent.extra_paths` gets `<root>/shared/ideas/ideas.md` at
+load time: that exact file is allowed, nothing else outside the workspace (not even the rest of
+`shared/ideas/`). Non-members get no extra path. `agent.extra_paths` in `config.yaml` can list further single
+files. Suggested line format, so everyone sees who had an idea: `- YYYY-MM-DD — idea (Person, short context)`.
 
 An existing shared file is kept (all members' own copies are then renamed). For kitchen/home, members must be
 stopped (`jarvis-instances stop <name>`), or `--restart` stops the running ones, migrates and starts them again.

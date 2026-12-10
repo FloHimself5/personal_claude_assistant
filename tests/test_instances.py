@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shutil
 import sqlite3
 import subprocess
 import tarfile
@@ -478,3 +479,70 @@ def test_share_requires_stopped_or_restart(tmp_path, fake_lc, capsys):
     assert (root / "shared/kitchen/kitchen.db").exists()
     verbs = [c[0] for c in fake_lc.calls if c[0] in ("bootout", "bootstrap")]
     assert verbs.count("bootout") == 2 and verbs.count("bootstrap") == 2
+
+
+# --- ideas share point -----------------------------------------------------------------------------
+
+
+def test_guard_allows_shared_ideas_for_members_only(tmp_path, monkeypatch):
+    from personal_claude_assistant.core.guard import check_tool_input
+
+    root = tmp_path / "root"
+    registry.save([Instance("alice", 8787), Instance("bob", 8788)], root, shared={"ideas": ["alice"]})
+    homes = {n: make_instance(root, n) for n in ("alice", "bob")}
+    target = root / "shared/ideas/ideas.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("# Ideas\n")
+    for h in homes.values():
+        (h / "workspace/plans").mkdir(parents=True)
+        (h / "workspace/plans/ideas.md").symlink_to("../../../../shared/ideas/ideas.md")
+    (root / "shared/ideas/other.md").write_text("x")
+    sa, sb = (_settings_for(homes[n], monkeypatch) for n in ("alice", "bob"))
+    assert sa.agent.extra_paths == [root.resolve() / "shared/ideas/ideas.md"]
+    assert sb.agent.extra_paths == []
+    ws_a, ws_b = sa.agent.workspace, sb.agent.workspace
+    for tool, key in (("Read", "file_path"), ("Edit", "file_path"), ("Write", "file_path")):
+        assert check_tool_input(tool, {key: "plans/ideas.md"}, ws_a, sa.agent.extra_paths) is None
+        assert check_tool_input(tool, {key: str(target)}, ws_a, sa.agent.extra_paths) is None
+        assert check_tool_input(tool, {key: "plans/ideas.md"}, ws_b, sb.agent.extra_paths)  # non-member
+    other = str(root / "shared/ideas/other.md")
+    assert check_tool_input("Read", {"file_path": other}, ws_a, sa.agent.extra_paths)
+    assert check_tool_input("Grep", {"path": str(target.parent)}, ws_a, sa.agent.extra_paths)
+    assert check_tool_input("Read", {"file_path": "/etc/passwd"}, ws_a, sa.agent.extra_paths)
+
+
+def test_share_ideas_moves_merges_and_links(tmp_path, fake_lc, capsys):
+    root = tmp_path / "root"
+    for n in ("alice", "bob", "carol"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    ws = {n: root / f"instances/{n}/workspace" for n in ("alice", "bob", "carol")}
+    (ws["alice"] / "plans").mkdir(parents=True)
+    (ws["alice"] / "plans/ideas.md").write_text("# Ideas\n\n- 2026-01-01 — a (Alice, x)\n")
+    (ws["bob"] / "plans").mkdir(parents=True)
+    bob = "# Ideas\n\n- 2026-01-01 — a (Alice, x)\n- 2026-01-02 — b (Bob, y)\n"
+    (ws["bob"] / "plans/ideas.md").write_text(bob)
+    if (ws["carol"] / "plans").exists():
+        shutil.rmtree(ws["carol"] / "plans")
+    capsys.readouterr()
+    assert cli.main(["share", "ideas", "alice", "bob", "carol"]) == 0
+    assert "dry run" in capsys.readouterr().out
+    assert not (ws["alice"] / "plans/ideas.md").is_symlink() and registry.load_shared(root) == {}
+
+    assert cli.main(["share", "ideas", "alice", "bob", "carol", "--apply"]) == 0
+    target = root / "shared/ideas/ideas.md"
+    assert target.read_text() == "# Ideas\n\n- 2026-01-01 — a (Alice, x)\n- 2026-01-02 — b (Bob, y)\n"
+    for n in ("alice", "bob", "carol"):
+        link = ws[n] / "plans/ideas.md"
+        assert link.is_symlink() and not Path(os.readlink(link)).is_absolute()
+        assert link.resolve() == target.resolve()
+    assert (ws["bob"] / "plans/ideas.md.pre-share").exists()
+    assert registry.load_shared(root) == {"ideas": ["alice", "bob", "carol"]}
+    backups = list((root / "backups").glob("share-ideas-*.tar.gz"))
+    assert len(backups) == 1
+    with tarfile.open(backups[0]) as tar:
+        names = tar.getnames()
+    assert "instances/alice/workspace/plans/ideas.md" in names
+    assert "instances/bob/workspace/plans/ideas.md" in names
+    # running again changes nothing
+    assert cli.main(["share", "ideas", "alice", "bob", "carol", "--apply"]) == 0
+    assert target.read_text().count("(Bob, y)") == 1

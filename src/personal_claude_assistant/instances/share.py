@@ -9,12 +9,17 @@ every touched file to ``<root>/backups/`` first):
   other members' copies are renamed ``*.pre-share``.
 - messages: nothing to move; creates ``<root>/shared/messages/`` (``messages.db`` is made on first use).
   Members need not be stopped; they pick the share point up on their next start.
+- ideas: the first member's real ``workspace/plans/ideas.md`` moves to ``<root>/shared/ideas/ideas.md``;
+  the other members' files are appended (lines already there skipped) and renamed ``*.pre-share``; then
+  every member's ``workspace/plans/ideas.md`` becomes a relative symlink to the shared file. Members need
+  not be stopped; a restart lets their workspace guard allow the shared file.
 
 An existing shared file is kept (then every member's own copy is renamed). Members must be stopped, or
 ``--restart`` stops them, migrates and starts them again. Dry run unless ``apply``."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import tarfile
@@ -31,8 +36,12 @@ PRE = ".pre-share"
 KITCHEN_DB = "kitchen.db"
 HUE_CREDS = Path("hue/credentials.json")
 MESSAGES_DB = "messages.db"
+IDEAS = "ideas.md"
+IDEAS_HEADER = "# Ideas\n\n"
 NO_DATA = ("messages",)
 """Share points without per-instance data to bring along (registry entry + folder only)."""
+NO_STOP = ("messages", "ideas")
+"""Share points whose members may keep running during the migration (restart to turn them on)."""
 
 
 @dataclass
@@ -45,7 +54,9 @@ class SharePlan:
     move: bool = True
     """kitchen: move (+ -wal/-shm); home: copy."""
     retire: list[Path] = field(default_factory=list)
-    """Members' own files renamed to ``*.pre-share``."""
+    """Members' own files renamed to ``*.pre-share`` (ideas: after appending their lines)."""
+    links: list[Path] = field(default_factory=list)
+    """ideas: members' ``plans/ideas.md`` paths that become symlinks to the shared file."""
 
     @property
     def touched(self) -> list[Path]:
@@ -66,7 +77,9 @@ class SharePlan:
             lines.append(f"  keep existing {self.target}")
         else:
             lines.append("  nothing to bring along; created on first use")
-        lines += [f"  rename {f} -> {f.name}{PRE}" for f in self.retire]
+        merge = "append new lines to the shared file, then " if self.feature == "ideas" else ""
+        lines += [f"  {merge}rename {f} -> {f.name}{PRE}" for f in self.retire]
+        lines += [f"  link {f} -> {self.target}" for f in self.links]
         return lines
 
 
@@ -75,6 +88,8 @@ def _sidecars(db: Path) -> list[Path]:
 
 
 def member_file(feature: str, name: str, root: Path) -> Path:
+    if feature == "ideas":
+        return instance_dir(name, root) / "workspace" / "plans" / IDEAS
     data = instance_dir(name, root) / "data"
     return data / KITCHEN_DB if feature == "kitchen" else data / HUE_CREDS
 
@@ -90,17 +105,47 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
     if feature in NO_DATA:
         return SharePlan(feature, names, feature_dir(feature, root) / MESSAGES_DB, move=False)
-    rel = KITCHEN_DB if feature == "kitchen" else HUE_CREDS
+    rel = {"kitchen": KITCHEN_DB, "ideas": IDEAS}.get(feature, HUE_CREDS)
     target = feature_dir(feature, root) / rel
-    p = SharePlan(feature, names, target, move=feature == "kitchen")
+    p = SharePlan(feature, names, target, move=feature in ("kitchen", "ideas"))
     own = [(n, member_file(feature, n, root)) for n in names]
-    first = own[0][1]
-    if not target.exists() and first.exists():
+    if feature == "ideas":
+        own = [(n, f) for n, f in own if not _links_to(f, target)]
+        p.links = [f for _n, f in own]
+        own = [(n, f) for n, f in own if not f.is_symlink()]  # a link elsewhere is just replaced
+    first = own[0][1] if own else None
+    if first is not None and not target.exists() and first.exists():
         p.source = first
     for _n, f in own:
         if f.exists() and f != p.source:
             p.retire.append(f)
     return p
+
+
+def _links_to(link: Path, target: Path) -> bool:
+    return link.is_symlink() and link.resolve() == target.resolve()
+
+
+def merge_lines(target: Path, extra: Path) -> int:
+    """Append ``extra``'s non-empty lines that ``target`` doesn't have yet; returns how many."""
+    have = target.read_text(encoding="utf-8") if target.exists() else IDEAS_HEADER
+    seen = {line.strip() for line in have.splitlines()}
+    new: list[str] = []
+    for line in extra.read_text(encoding="utf-8").splitlines():
+        if line.strip() and line.strip() not in seen:
+            seen.add(line.strip())
+            new.append(line.rstrip())
+    if new or not target.exists():
+        sep = "" if not have or have.endswith("\n") else "\n"
+        target.write_text(have + sep + "".join(f"{line}\n" for line in new), encoding="utf-8")
+    return len(new)
+
+
+def _link(link: Path, target: Path) -> None:
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to(os.path.relpath(target, link.parent.resolve()))
 
 
 def backup(p: SharePlan, root: Path) -> Path | None:
@@ -130,20 +175,28 @@ def apply(p: SharePlan, root: Path) -> Path | None:
     p.target.parent.mkdir(parents=True, exist_ok=True)
     if p.source is not None:
         if p.move:
-            checkpoint(p.source)
+            if p.feature == "kitchen":
+                checkpoint(p.source)
             shutil.move(str(p.source), str(p.target))
-            for side in _sidecars(p.source):
+            for side in _sidecars(p.source) if p.feature == "kitchen" else []:
                 if side.exists():
                     shutil.move(str(side), str(p.target.with_name(side.name)))
         else:
             shutil.copy2(p.source, p.target)
     for f in p.retire:
+        if p.feature == "ideas":
+            merge_lines(p.target, f)
         if p.feature == "kitchen":
             checkpoint(f)
             for side in _sidecars(f):
                 if side.exists():
                     side.rename(side.with_name(side.name + PRE))
         f.rename(f.with_name(f.name + PRE))
+    if p.feature == "ideas":
+        if not p.target.exists():
+            p.target.write_text(IDEAS_HEADER, encoding="utf-8")
+        for link in p.links:
+            _link(link, p.target)
     shared = load_shared(root)
     shared[p.feature] = p.names
     save(load(root), root, shared=shared)
@@ -169,7 +222,7 @@ def run(
     running = [n for n in p.names if service(n).loaded()]  # type: ignore[attr-defined]
     for line in p.describe():
         echo(line)
-    if feature in NO_DATA and not restart:
+    if feature in NO_STOP and not restart:
         if running:
             echo(f"running: {', '.join(running)}; restart them to enable (or pass --restart)")
         running = []
