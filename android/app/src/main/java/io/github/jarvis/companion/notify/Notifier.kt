@@ -13,6 +13,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import io.github.jarvis.companion.MainActivity
+import io.github.jarvis.companion.data.Jobs
+import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.Message
 
 /** Android notifications for Jarvis messages: channels Messages / Alerts / Jobs, reply + button actions. */
@@ -115,6 +117,56 @@ object Notifier {
             NotificationManagerCompat.from(ctx).notify(NotifyRules.notificationId(messageId), n)
         } catch (_: SecurityException) {
         }
+    }
+
+    private val ongoing = LinkedHashSet<String>()
+
+    private fun jobNotificationId(id: String) = 2_000_000 + (id.hashCode() and 0xFFFFF)
+
+    /**
+     * Background only: a silent ongoing notification ("jobhunt · searching · 2:10") while a sub-agent runs
+     * longer than [Jobs.ONGOING_AFTER_S]; removed when it finishes or the app comes to the front.
+     */
+    @Synchronized
+    fun onJob(ctx: Context, job: LiveJob) {
+        val nm = NotificationManagerCompat.from(ctx)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!job.active || AppVisibility.appVisible || !Jobs.wantsOngoing(job, now) || !canPost(ctx)) {
+            if (ongoing.remove(job.id)) nm.cancel(jobNotificationId(job.id))
+            return
+        }
+        ensureChannels(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, jobNotificationId(job.id),
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(ctx, NotifyRules.JOBS)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(Jobs.ongoingText(job, now))
+            .setContentText(if (job.needsYou) "needs you" else job.activity.ifBlank { job.title })
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setUsesChronometer(true)
+            .setWhen(System.currentTimeMillis() - job.elapsed * 1000)
+            .build()
+        try {
+            nm.notify(jobNotificationId(job.id), n)
+            ongoing += job.id
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** The app came to the front: the agents strip shows the jobs, drop their notifications. */
+    @Synchronized
+    fun clearJobs(ctx: Context) {
+        val nm = NotificationManagerCompat.from(ctx)
+        ongoing.forEach { nm.cancel(jobNotificationId(it)) }
+        ongoing.clear()
     }
 
     /** The chat is on screen: clear message notifications. */

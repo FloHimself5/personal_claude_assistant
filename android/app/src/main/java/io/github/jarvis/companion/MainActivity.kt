@@ -34,10 +34,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        io.github.jarvis.companion.notify.AppVisibility.appVisible = true
+        io.github.jarvis.companion.notify.Notifier.clearJobs(this)
         vm.resume()
     }
 
     override fun onStop() {
+        io.github.jarvis.companion.notify.AppVisibility.appVisible = false
         vm.pause()
         super.onStop()
     }

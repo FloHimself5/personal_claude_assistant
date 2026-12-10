@@ -10,7 +10,10 @@ import android.webkit.CookieManager
 import io.github.jarvis.companion.data.DashboardLinks
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.Jobs
+import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.data.parseJob
 import io.github.jarvis.companion.data.PairLink
 import io.github.jarvis.companion.data.Status
 import io.github.jarvis.companion.data.TokenStore
@@ -85,6 +88,8 @@ data class UiState(
     val viewer: ViewerState? = null,
     /** Text to put into the chat composer once (Today rows, chips). */
     val draft: String? = null,
+    /** Sub-agent jobs for the agents strip: active ones plus just-finished ones (✓ for a few seconds). */
+    val jobs: List<LiveJob> = emptyList(),
 )
 
 data class ShareDraft(
@@ -226,6 +231,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun start() {
         if (api == null) return
         refreshStatus()
+        refreshJobs()
         if (lastEventId == null) loadLatest() else connectEvents()
     }
 
@@ -266,6 +272,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _state.update { it.copy(status = null, statusError = e.message ?: "$e") }
             if (e is ApiException && e.code == 401) handleError(e)
+        }
+    }
+
+    // ---- sub-agent jobs ----
+
+    /** Reloads the agents strip (after (re)connecting; events only carry changes). */
+    fun refreshJobs() = viewModelScope.launch {
+        val a = api ?: return@launch
+        if (_state.value.status?.features?.get("jobs") == false) return@launch
+        try {
+            val list = Jobs.fromList(a.jobs(activeOnly = true, receivedAt = SystemClock.elapsedRealtime()))
+            _state.update { s -> s.copy(jobs = list + s.jobs.filter { j -> !j.active && list.none { it.id == j.id } }) }
+        } catch (_: Exception) { // older server without /jobs, or offline: keep what we have
+        }
+    }
+
+    fun cancelJob(id: String) {
+        val a = api ?: return
+        viewModelScope.launch {
+            try {
+                a.cancelJob(id)
+            } catch (e: Exception) {
+                handleError(if (e is ApiException && e.code == 409) Exception("That task already finished") else e)
+            }
+        }
+    }
+
+    private fun onJobEvent(json: JSONObject) {
+        val job = parseJob(json, SystemClock.elapsedRealtime())
+        if (job.id.isEmpty()) return
+        _state.update { s -> s.copy(jobs = Jobs.apply(s.jobs, job)) }
+        if (!job.active) {
+            viewModelScope.launch {
+                delay(Jobs.FINISHED_SHOW_MS)
+                _state.update { s -> s.copy(jobs = s.jobs.filterNot { it.id == job.id && !it.active }) }
+            }
         }
     }
 
@@ -596,6 +638,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backoffMs = 1_000
             _state.update { it.copy(connected = true, error = null) }
             synced()
+            refreshJobs()
         }
 
         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -606,6 +649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 "message.created", "message.edited" -> upsert(parseMessage(json))
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
                 "typing" -> _state.update { it.copy(typing = json.optBoolean("active")) }
+                "job.updated", "job.finished" -> onJobEvent(json)
                 "reset" -> viewModelScope.launch {
                     eventSource.cancel()
                     source = null

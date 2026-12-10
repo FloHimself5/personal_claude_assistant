@@ -21,6 +21,7 @@ from claude_agent_sdk import (
     RateLimitEvent,
     ResultMessage,
     SystemMessage,
+    TextBlock,
     ToolPermissionContext,
     ToolUseBlock,
     create_sdk_mcp_server,
@@ -30,6 +31,7 @@ from claude_agent_sdk import (
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
+from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs
 from .preapprove import TrashDraft
 from .registry import Action, AgentSpec, decide, model_for, resolve_mcp_servers
 from .report import MODE_NOTES, REPORT_SPEC, parse_report, summary_text
@@ -114,8 +116,10 @@ class RunHooks:
     request_approval: Callable[[str, dict[str, Any]], Awaitable[str]]
     on_session: Callable[[str], None] | None = None
     """Report the SDK session id as soon as it is known (so an interrupted run can be resumed)."""
-    on_tool: Callable[[str], Awaitable[None]] | None = None
-    """A tool call started (name)."""
+    on_tool: Callable[..., Awaitable[None]] | None = None
+    """A tool call started: (name, tool_input=None)."""
+    on_message: Callable[[str], None] | None = None
+    """An assistant message (one turn) arrived: its visible text ("" if none)."""
     on_note: Callable[[str], Awaitable[None]] | None = None
     """The agent called the progress tool."""
 
@@ -186,6 +190,8 @@ class JobManager:
         self._clients: dict[str, ClaudeSDKClient] = {}
         self._stopping = False
         self.progress: dict[str, Progress] = {}
+        self.live = LiveJobs()
+        """Live activity per job for the app (in memory; see delegation.live)."""
 
     # ---- public API -------------------------------------------------------
 
@@ -249,6 +255,7 @@ class JobManager:
                 await task
         job = self.store.update(job_id, status="cancelled")
         if job is not None:
+            self.live.finished(job)
             try:
                 await self.events.on_finished(job)
             except Exception:
@@ -332,11 +339,14 @@ class JobManager:
             )
 
     def _spawn(self, job_id: str, prompt: str) -> None:
+        if (job := self.store.get(job_id)) is not None:
+            self.live.queued(job)
         self._tasks[job_id] = asyncio.create_task(self._run_job(job_id, prompt))
 
-    def _set_status(self, job_id: str, status: str) -> Job:
+    def _set_status(self, job_id: str, status: str, waiting_for: str | None = None) -> Job:
         job = self.store.update(job_id, status=status)
         assert job is not None
+        self.live.status(job_id, status, waiting_for)
         return job
 
     async def _run_job(self, job_id: str, prompt: str) -> None:
@@ -345,13 +355,16 @@ class JobManager:
         spec = job_spec(self.registry[job.agent], job)
         hooks = RunHooks(
             ask_user=lambda q, opts=None: self._interact(
-                job_id, lambda j: self.events.ask_user(j, q, opts) if opts else self.events.ask_user(j, q)
+                job_id,
+                lambda j: self.events.ask_user(j, q, opts) if opts else self.events.ask_user(j, q),
+                WAIT_ANSWER,
             ),
             request_approval=lambda t, i: self._interact(
-                job_id, lambda j: self.events.request_approval(j, t, i)
+                job_id, lambda j: self.events.request_approval(j, t, i), WAIT_APPROVAL
             ),
             on_session=lambda sid: self._remember_session(job_id, sid),
-            on_tool=lambda name: self._progress(job_id, step=name),
+            on_tool=lambda name, tool_input=None: self._progress(job_id, step=name, tool_input=tool_input),
+            on_message=lambda text: self.live.message(job_id, text),
             on_note=lambda text: self._progress(job_id, note=text),
         )
         try:
@@ -395,6 +408,7 @@ class JobManager:
             self._preapproved.pop(job_id, None)
             self.progress.pop(job_id, None)
         assert job is not None
+        self.live.finished(job)
         try:
             await self.events.on_finished(job)
         except Exception:
@@ -407,15 +421,23 @@ class JobManager:
         report = parse_report(text)
         return {"summary": summary_text(report), "report": text, "report_json": report.to_json()}
 
-    async def _progress(self, job_id: str, step: str | None = None, note: str | None = None) -> None:
+    async def _progress(
+        self,
+        job_id: str,
+        step: str | None = None,
+        note: str | None = None,
+        tool_input: dict[str, Any] | None = None,
+    ) -> None:
         p = self.progress.get(job_id)
         if p is None:
             return
         if step is not None:
             p.tools += 1
             p.step = step.rsplit("__", 1)[-1]
+            self.live.tool(job_id, step, tool_input)
         if note is not None:
             p.note = " ".join(note.split())[:80]
+            self.live.note(job_id, note)
         call = getattr(self.events, "on_progress", None)
         job = self.store.get(job_id)
         if call is not None and job is not None:
@@ -429,8 +451,10 @@ class JobManager:
         if sid and job is not None and job.sdk_session_id != sid:
             self.store.update(job_id, sdk_session_id=sid)
 
-    async def _interact(self, job_id: str, call: Callable[[Job], Awaitable[Any]]) -> Any:
-        job = self._set_status(job_id, "waiting")
+    async def _interact(
+        self, job_id: str, call: Callable[[Job], Awaitable[Any]], waiting_for: str | None = None
+    ) -> Any:
+        job = self._set_status(job_id, "waiting", waiting_for)
         try:
             return await call(job)
         finally:
@@ -536,10 +560,17 @@ class JobManager:
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg
-                elif isinstance(msg, AssistantMessage) and hooks.on_tool is not None:
+                elif isinstance(msg, AssistantMessage):
+                    if hooks.on_message is not None:
+                        text = " ".join(b.text for b in msg.content if isinstance(b, TextBlock))
+                        hooks.on_message(text)
                     for block in msg.content:
-                        if isinstance(block, ToolUseBlock) and block.name not in (ASK_TOOL, PROGRESS_TOOL):
-                            await hooks.on_tool(block.name)
+                        if (
+                            hooks.on_tool is not None
+                            and isinstance(block, ToolUseBlock)
+                            and block.name not in (ASK_TOOL, PROGRESS_TOOL)
+                        ):
+                            await hooks.on_tool(block.name, block.input)
                 elif isinstance(msg, SystemMessage) and msg.subtype == "init":
                     sid = msg.data.get("session_id")
                     if sid and hooks.on_session is not None:

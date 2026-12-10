@@ -52,4 +52,6 @@ class NotifySettings private constructor(context: Context) {
 /** Set by the chat screen while it is on screen: no notifications then. */
 object AppVisibility {
     @Volatile var chatVisible = false
+    /** Any app screen is in the foreground (no ongoing job notifications then). */
+    @Volatile var appVisible = false
 }

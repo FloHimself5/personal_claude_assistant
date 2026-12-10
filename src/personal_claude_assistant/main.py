@@ -1471,8 +1471,11 @@ def _mount_app_api(
             today=_today_feed(settings, dctx, transit, routines),
             home=home,
             kitchen=kitchen,
+            jobs=dctx.job_manager,
         )
     )
+    if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events
+        dctx.job_manager.live.listeners.append(channel.broadcast)
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")
 
 

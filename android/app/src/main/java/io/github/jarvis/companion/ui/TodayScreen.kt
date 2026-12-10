@@ -18,7 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import io.github.jarvis.companion.data.LiveJob
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -88,15 +94,31 @@ fun TodayScreen(
     onChat: (String) -> Unit,
     onSend: (String) -> Unit,
     modifier: Modifier = Modifier,
+    jobs: List<LiveJob> = emptyList(),
+    onCancelJob: (String) -> Unit = {},
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
+    var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
+    val running = jobs.filter { it.active }
+    val now = rememberTicker(running.isNotEmpty())
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { today.refresh(force = false) }
+    sheetId?.let { id ->
+        val job = jobs.firstOrNull { it.id == id }
+        if (job == null) sheetId = null else JobSheet(job, onCancel = { onCancelJob(id) }, onDismiss = { sheetId = null })
+    }
     PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { today.refresh(force = true) }, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
                 ScreenTitle("Today", date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
+            }
+            if (running.isNotEmpty()) {
+                item { MonoLabel("Now", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Jarvis.Accent) }
+                items(running, key = { "job:${it.id}" }) { job ->
+                    AgentPill(job, now, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { sheetId = job.id }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
             }
             ui.error?.let { err ->
                 item { Text(err, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }

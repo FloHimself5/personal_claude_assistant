@@ -259,6 +259,10 @@ class AppChannel:
     def unsubscribe(self, chat_id: str, q: asyncio.Queue) -> None:
         self._subs[chat_id].discard(q)
 
+    def broadcast(self, type_: str, data: dict[str, Any]) -> None:
+        """Ephemeral live event (no id, not replayed) to every open stream of the user's chat."""
+        self._publish(self.chat_id, {"type": type_, "data": data})
+
     async def drain(self) -> None:
         """Wait for background work (routed messages, clicks); for tests and shutdown."""
         while self._tasks:

@@ -80,6 +80,14 @@ class HomeControl(Protocol):
     async def scene_by_id(self, sid: str) -> str: ...
 
 
+class JobControl(Protocol):
+    """``delegation.manager.JobManager``: `live` (LiveJobs) for the agents strip, `cancel(id)`."""
+
+    live: Any
+
+    async def cancel(self, job_id: str) -> bool: ...
+
+
 class LocationIngest(Protocol):
     """The parts of ``LocationService`` the app API uses (zones/pause endpoints need the full service)."""
 
@@ -144,6 +152,7 @@ def app_api_router(
     today: TodaySource | None = None,
     home: HomeControl | None = None,
     kitchen: Any | None = None,
+    jobs: JobControl | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -233,6 +242,7 @@ def app_api_router(
                 "today": today is not None,
                 "home": home is not None,
                 "kitchen": kitchen is not None,
+                "jobs": jobs is not None,
                 **(features or {}),
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
@@ -486,6 +496,26 @@ def app_api_router(
             raise HTTPException(502, str(e)) from None
         log.info("app: home %s from %r", action, device.name)
         return {"ok": True, "text": text, "home": await home_state(svc, True)}
+
+    def need_jobs() -> JobControl:
+        if jobs is None:
+            raise HTTPException(404, "delegation is disabled (delegation.enabled)")
+        return jobs
+
+    @router.get("/jobs")
+    async def get_jobs(device: Authed, active: int = 0) -> dict[str, Any]:
+        """Live sub-agent jobs (active first, then finished in the last 2 h; active=1: active only)."""
+        return {"jobs": need_jobs().live.snapshot(active_only=bool(active))}
+
+    @router.post("/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str, device: Authed) -> dict[str, Any]:
+        mgr = need_jobs()
+        if not re.fullmatch(r"[0-9a-f]{1,32}", job_id):
+            raise HTTPException(404, "no such job")
+        if not await mgr.cancel(job_id):
+            raise HTTPException(409, "job is not running")
+        log.info("app: cancelled job %s from %r", job_id, device.name)
+        return {"ok": True, "job": mgr.live.get(job_id)}
 
     if kitchen is not None:  # kitchen.service.KitchenService: /kitchen/... (kitchen/api.py)
         from ..kitchen.api import add_kitchen_routes

@@ -105,7 +105,7 @@ fun CompanionApp(vm: AppViewModel) {
                                 else -> tab
                             }
                         })
-                        Tab.TODAY -> TodayScreen(vm.today, onChat = vm::prefill, onSend = vm::send)
+                        Tab.TODAY -> TodayScreen(vm.today, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
                         Tab.HOME -> if (homeOn) {
                             HomeScreen(vm.home)
                         } else {

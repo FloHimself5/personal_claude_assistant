@@ -2,6 +2,7 @@ package io.github.jarvis.companion.notify
 
 import android.content.Context
 import android.util.Log
+import io.github.jarvis.companion.data.parseJob
 import io.github.jarvis.companion.data.parseMessage
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.widget.WidgetWork
@@ -115,6 +116,10 @@ object EventStream {
                     if (type == "message.created" && !m.isUser) {
                         scope.launch { if (WidgetWork.anyPlaced(app)) WidgetWork.refreshSoon(app) }
                     }
+                }
+                "job.updated", "job.finished" -> {
+                    val json = runCatching { JSONObject(data) }.getOrNull() ?: return
+                    Notifier.onJob(app, parseJob(json, android.os.SystemClock.elapsedRealtime()))
                 }
                 "reset" -> { // the resume point is gone: restart at the newest event
                     settings.lastEventId = null

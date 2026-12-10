@@ -110,6 +110,8 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.FileRef
+import io.github.jarvis.companion.data.Jobs
+import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.data.QuickAction
 import io.github.jarvis.companion.data.QuickActions
@@ -117,7 +119,13 @@ import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.voice.SpeechInput
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import java.io.File
 
 /** Speech dictation (into the composer) and voice memos for the composer's mic; the orb is push-to-talk. */
@@ -212,6 +220,25 @@ fun ChatScreen(state: UiState, vm: AppViewModel, onTab: (String) -> Unit, modifi
         ) {
             OrbHeader(state, vm, voice, onTab) { input = it; focus.requestFocus() }
         }
+        var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
+        var sheetLast by remember { mutableStateOf<LiveJob?>(null) }
+        val scope = rememberCoroutineScope()
+        AgentsStrip(
+            state.jobs,
+            onOpen = { sheetId = it.id },
+            onNeedsYou = { job ->
+                // the job's open question/approval card in the chat, else the details sheet
+                val i = state.messages.indexOfLast { m ->
+                    m.text.startsWith(Jobs.prefix(job)) && (m.actionsOpen || m.actions.isNotEmpty() || m.card?.buttons?.isNotEmpty() == true)
+                }
+                if (i >= 0) scope.launch { list.animateScrollToItem(i + 1) } else sheetId = job.id
+            },
+        )
+        sheetId?.let { id ->
+            val job = state.jobs.firstOrNull { it.id == id }?.also { sheetLast = it } ?: sheetLast?.takeIf { it.id == id }
+            if (job == null) sheetId = null
+            else JobSheet(job, onCancel = { vm.cancelJob(id) }, onDismiss = { sheetId = null })
+        }
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -292,6 +319,7 @@ private fun OrbHeader(state: UiState, vm: AppViewModel, voice: VoiceControls, on
         Orb(
             mode,
             level = level,
+            satellites = state.jobs.count { it.active }.coerceAtMost(3),
             onDown = {
                 val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 when (vm.pttDown(granted)) {
@@ -353,6 +381,7 @@ fun Orb(
     onUp: () -> Unit,
     onAbort: () -> Unit,
     modifier: Modifier = Modifier,
+    satellites: Int = 0,
 ) {
     val down by rememberUpdatedState(onDown)
     val move by rememberUpdatedState(onMove)
@@ -371,6 +400,13 @@ fun Orb(
     } else {
         val t = rememberInfiniteTransition(label = "orb")
         t.animateFloat(0f, 1f, infiniteRepeatable(tween(period / 2), RepeatMode.Reverse), label = "pulse").value
+    }
+    // sub-agents at work: small dots orbiting the core (static positions with reduced motion)
+    val orbit = if (reduced || satellites == 0) {
+        0.15f
+    } else {
+        val t = rememberInfiniteTransition(label = "orbit")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(7_000, easing = LinearEasing)), label = "angle").value
     }
     val grow by animateFloatAsState(
         when (mode) {
@@ -447,6 +483,16 @@ fun Orb(
             radius = glowR * 1.25f,
             center = c,
         )
+        val ringR = size.minDimension * 0.44f
+        // a tilted ring: the lower half passes in front of the core, the upper half behind it
+        fun drawSatellites(front: Boolean) = repeat(satellites) { i ->
+            val a = 2.0 * PI * (orbit + i.toFloat() / satellites)
+            if ((sin(a) > 0) != front) return@repeat
+            val p = Offset(c.x + ringR * cos(a).toFloat(), c.y + ringR * 0.42f * sin(a).toFloat())
+            drawCircle(Jarvis.Accent.copy(alpha = if (front) 0.35f else 0.18f), radius = 7.dp.toPx(), center = p)
+            drawCircle(Color(0xFFBFF4FF).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx(), center = p)
+        }
+        drawSatellites(false)
         drawCircle(
             Brush.radialGradient(
                 0f to core[0],
@@ -458,6 +504,7 @@ fun Orb(
             radius = r * (1f + if (active) 0.04f * pulse else 0f),
             center = c,
         )
+        drawSatellites(true)
     }
 }
 

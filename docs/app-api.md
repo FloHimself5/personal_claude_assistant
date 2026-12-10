@@ -56,12 +56,12 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true}, "max_upload_bytes": 20971520}
+ "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true, "jobs": true}, "max_upload_bytes": 20971520}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
 `location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`. `widgets` says whether
-`GET /widgets` exists, `today` whether `GET /today` does, `home` whether `/home` (Hue, `smarthome.enabled`) does. `kitchen` whether `/kitchen/...` (`kitchen.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
+`GET /widgets` exists, `today` whether `GET /today` does, `home` whether `/home` (Hue, `smarthome.enabled`) does. `kitchen` whether `/kitchen/...` (`kitchen.enabled`) does. `jobs` whether `/jobs` (sub-agents, `delegation.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
 app checks shared files against it before sending.
 
 ### `POST /chat`
@@ -89,6 +89,8 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `message.edited` | Message, full new state (streaming updates, buttons closed) | yes |
 | `message.deleted` | `{"id": "9"}` | yes |
 | `typing` | `{"active": true \| false}` (assistant is working) | no (not replayed) |
+| `job.updated` | Job (live sub-agent state, at most one per job every 2 s) | no (not replayed) |
+| `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
 Streaming: a long reply is posted early and then edited about every 1.2 s, with ` ▌` at the end while it is
@@ -208,6 +210,30 @@ rebuilds it). 404 when the endpoint is off; `features.today` in `/status` says w
   command right away, `url` opens the link.
 - `sources`: which services answered; a service that is off or failing just contributes no items. There are
   no scheduled smart-home scenes on the server; light routines show up as chat routines.
+
+### `GET /jobs?active=0|1`
+
+Live state of delegated sub-agent jobs (in memory; zero model tokens): active jobs (oldest first), then jobs
+finished in the last 2 h (newest first); `active=1` lists active jobs only. Reload it after (re)connecting
+`/events`; `job.updated` / `job.finished` events carry the same Job object.
+
+```json
+{"jobs": [{"id": "a1b2c3", "agent": "jobhunt", "mode": "search", "title": "find new leads",
+  "status": "running", "active": true, "needs_you": false, "started_at": 1765400000.0, "elapsed": 130,
+  "turns": 6, "tool_calls": 9, "activity": "fetching example.com", "text": "Found 3 new postings…",
+  "note": "2/5 sites", "finished_at": null, "log": [{"at": 1765400100.0, "text": "reading search.md"}]}]}
+```
+
+- `status`: `queued`, `running`, `waiting` (`needs_you`: a question or approval waits in chat; `activity` is
+  then `waiting for your approval` / `waiting for your answer`), or a final `done`/`failed`/`cancelled`.
+- `activity`: the last tool use, human-readable; `log`: the last 15 activities; `text`: last assistant text
+  (≤ 120 chars); `note`: the agent's own progress note. Tokens/emails are masked, home paths shown as `~`.
+- Times are epoch seconds; `elapsed` in seconds (frozen when finished).
+
+### `POST /jobs/<id>/cancel`
+
+Cancels an active job (same as `/cancel` in chat). `{"ok": true, "job": <Job>}`; 409 when it is not active,
+404 for an unknown id or when delegation is off.
 
 ### `GET /home?refresh=0|1`
 
