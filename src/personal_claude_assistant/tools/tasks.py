@@ -8,9 +8,12 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel
 from ..delegation.bridge import ChatBridge, format_jobs
+from ..delegation.dynamic import DynamicAgents
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.registry import AgentSpec
 from ..delegation.report import format_result
+from .agents import TOOL_NAMES as AGENT_TOOL_NAMES
+from .agents import Choose, create_agent_tools
 
 NAMES = [f"mcp__tasks__{n}" for n in ("delegate", "list_tasks", "cancel_task", "send_to_task", "task_result")]
 
@@ -35,13 +38,21 @@ def _agent_line(name: str, spec: AgentSpec) -> str:
     return line
 
 
-def agents_prompt(registry: dict[str, AgentSpec]) -> str:
-    lines = "\n".join(_agent_line(n, s) for n, s in registry.items())
-    return (
+CREATE_HINT = (
+    "When the user wants a specialised one-off helper (e.g. proofreading with a stronger model), use "
+    "create_agent (the user confirms by button), then delegate to it; put the user's criteria in "
+    "`instructions`. remove_agent / list_agents manage created agents."
+)
+
+
+def agents_prompt(registry: dict[str, AgentSpec], can_create: bool = False) -> str:
+    lines = "\n".join(_agent_line(n, s) for n, s in registry.items()) or "(none yet)"
+    text = (
         "Agents you can delegate work to (use delegate; don't do their work yourself):\n"
         f"{lines}\nPass what they need from memory in `context`. Their results arrive later as "
         "[task … finished] notes."
     )
+    return f"{text}\n{CREATE_HINT}" if can_create else text
 
 
 def build_task(args: dict[str, Any], spec: AgentSpec | None = None) -> str:
@@ -66,6 +77,8 @@ def create_task_tools(
     registry: dict[str, AgentSpec],
     origin_channel: str,
     origin_chat_id: str,
+    dynamic: DynamicAgents | None = None,
+    choose: Choose | None = None,
 ) -> tuple[McpSdkServerConfig, list[str]]:
     props: dict[str, Any] = {
         "agent": {"type": "string"},
@@ -99,6 +112,8 @@ def create_task_tools(
             job = await manager.start(name, task, origin_channel, origin_chat_id, mode=mode)
         except DelegationError as e:
             return _text(str(e))
+        if dynamic is not None:
+            dynamic.touch(name)
         await bridge.on_started(job)
         return _text(f"Started task {job.id}.")
 
@@ -154,7 +169,10 @@ def create_task_tools(
             text += f"\n--- full report ---\n{job.report}"
         return _text(text)
 
-    server = create_sdk_mcp_server(
-        name="tasks", tools=[delegate, list_tasks, cancel_task, send_to_task, task_result]
-    )
-    return server, list(NAMES)
+    tools = [delegate, list_tasks, cancel_task, send_to_task, task_result]
+    names = list(NAMES)
+    if dynamic is not None:
+        tools += create_agent_tools(dynamic, choose)
+        names += [f"mcp__tasks__{n}" for n in AGENT_TOOL_NAMES]
+    server = create_sdk_mcp_server(name="tasks", tools=tools)
+    return server, names

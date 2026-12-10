@@ -40,6 +40,17 @@ delegation:
   daily_budget_usd: 5.0       # all tasks together
   default_action: confirm     # tool calls matching no agent rule: allow | confirm | deny
   auto_answer: true           # Jarvis answers agent questions its memory settles (never approvals)
+  # Helper agents Jarvis sets up on request (create_agent; you confirm with a button).
+  # Stored in data/agents_dynamic.yaml; model aliases are the only models they can get.
+  models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5, opus: claude-opus-5-5}
+  agent_roots: ["~/Documents"]  # a given folder must lie inside one of these
+  created:
+    expire_days: 7            # non-persistent agents are removed after this long unused
+    max_turns: {haiku: 40, sonnet: 40, opus: 20}
+    max_budget_usd: {haiku: 0.5, sonnet: 1.0, opus: 3.0}
+    max_files: 10             # inbox files copied into a new agent folder
+    max_file_mb: 25
+    max_total_mb: 60
 
 # Deadline reminders for the todo list (no model calls, zero tokens).
 reminders:

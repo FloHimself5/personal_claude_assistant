@@ -193,7 +193,10 @@ class JobManager:
             agent_name, task, origin_channel, origin_chat_id, quiet=quiet, mode=mode or None
         )
         note = MODE_NOTES.get(mode or "")
-        self._spawn(job.id, TASK_PROMPT.format(task=task + (f"\n{note}" if note else "")))
+        brief = task + (f"\n{note}" if note else "")
+        if extra := self.registry[agent_name].instructions.strip():
+            brief += f"\n\nStanding instructions for this agent:\n{extra}"
+        self._spawn(job.id, TASK_PROMPT.format(task=brief))
         return job
 
     async def send(self, job_id: str, message: str, preapprove: TrashDraft | None = None) -> str:

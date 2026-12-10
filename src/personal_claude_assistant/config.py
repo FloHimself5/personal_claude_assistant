@@ -68,6 +68,20 @@ class AgentConfig(BaseModel):
     so ordinary questions need no tool round trip. Independent of the /context switch."""
 
 
+class CreatedAgentsConfig(BaseModel):
+    """Agents Jarvis sets up on request (create_agent), stored in data/agents_dynamic.yaml."""
+
+    expire_days: float = 7
+    """Non-persistent agents are removed this long after their last use."""
+    max_turns: dict[str, int] = Field(default_factory=lambda: {"haiku": 40, "sonnet": 40, "opus": 20})
+    max_budget_usd: dict[str, float] = Field(
+        default_factory=lambda: {"haiku": 0.5, "sonnet": 1.0, "opus": 3.0}
+    )
+    max_files: int = 10
+    max_file_mb: float = 25
+    max_total_mb: float = 60
+
+
 class DelegationConfig(BaseModel):
     enabled: bool = False
     registry: Path = Path("agents.yaml")
@@ -80,6 +94,17 @@ class DelegationConfig(BaseModel):
     """Tool calls matching no agent rule."""
     auto_answer: bool = True
     """Let Jarvis answer an agent's question when memory settles it (never approvals)."""
+    models: dict[str, str] = Field(
+        default_factory=lambda: {
+            "haiku": "claude-haiku-5-5",
+            "sonnet": "claude-sonnet-5-5",
+            "opus": "claude-opus-5-5",
+        }
+    )
+    """Aliases create_agent may use; the only way a created agent gets a model."""
+    agent_roots: list[Path] = Field(default_factory=lambda: [Path("~/Documents")])
+    """Folders a created agent may work in must lie inside one of these."""
+    created: CreatedAgentsConfig = Field(default_factory=CreatedAgentsConfig)
 
 
 class RemindersConfig(BaseModel):

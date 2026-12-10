@@ -90,6 +90,7 @@ async def amain(config_path: str) -> int:
         from .delegation.manager import DelegationLimits, JobManager
         from .delegation.registry import load_registry
         from .delegation.store import JobStore
+        from .tools.agents import button_choose
         from .tools.tasks import agents_prompt, create_task_tools
 
         registry = load_registry(d.registry)
@@ -109,14 +110,26 @@ async def amain(config_path: str) -> int:
         bridge.manager = manager
         if stale := manager.mark_stale_interrupted():
             log.info("%d delegated job(s) left active by the last run: marked interrupted", stale)
-        if registry:
-            fragments.append(agents_prompt(registry))
+        dynamic = _make_dynamic_agents(settings, registry)
+        if registry or dynamic is not None:
+            slot = len(fragments)
+            fragments.append(agents_prompt(registry, can_create=dynamic is not None))
+            if dynamic is not None:  # created/removed agent -> new fragment -> prompt rebuild
+
+                def _refresh_agents_prompt() -> None:
+                    fragments[slot] = agents_prompt(registry, can_create=True)
+
+                dynamic.on_change = _refresh_agents_prompt
 
             def turn_servers(key: str):
                 channel, _, chat_id = key.partition(":")
                 if channel == "routine":  # scheduled routine turn: tasks report to the main channel
                     channel, chat_id = "discord", str(next(iter(sorted(dc.main_channels)), ""))
-                server, names = create_task_tools(manager, bridge, ctx.channels, registry, channel, chat_id)
+                ch = ctx.channels.get(channel)
+                choose = button_choose(ch, chat_id) if ch is not None and chat_id else None
+                server, names = create_task_tools(
+                    manager, bridge, ctx.channels, registry, channel, chat_id, dynamic, choose
+                )
                 return {"tasks": server}, names
 
     cal_client = _make_calendar(settings)
@@ -440,6 +453,31 @@ def _make_health(settings):
     if svc is not None:
         log.info("health on (zepp)")
     return svc
+
+
+def _make_dynamic_agents(settings, registry):
+    """Agents Jarvis creates on request (create_agent), merged into `registry`."""
+    d = settings.delegation
+    if not d.models:
+        return None
+    from .delegation.dynamic import DynamicAgents, Limits
+
+    c = d.created
+    limits = Limits(
+        models=dict(d.models),
+        roots=list(d.agent_roots),
+        repo_dir=settings.base_dir,
+        data_dir=settings.data_dir,
+        max_turns=dict(c.max_turns),
+        max_budget_usd=dict(c.max_budget_usd),
+        expire_days=c.expire_days,
+        max_files=c.max_files,
+        max_file_mb=c.max_file_mb,
+        max_total_mb=c.max_total_mb,
+    )
+    dynamic = DynamicAgents(settings.data_dir / "agents_dynamic.yaml", registry, limits)
+    dynamic.load()
+    return dynamic
 
 
 def _make_media(settings):

@@ -150,6 +150,8 @@ class AgentSpec(BaseModel):
     max_budget_usd: float | None = None
     skills: list[str] | Literal["all"] | None = Field(default_factory=list)
     card: AgentCard | None = None
+    instructions: str = ""
+    """Standing instructions added to every task brief (used by agents Jarvis creates)."""
 
     @field_validator("path")
     @classmethod
