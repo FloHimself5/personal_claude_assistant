@@ -272,6 +272,12 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   4. Email bridge: email agent tags mail by tracked counterpart; Jarvis matches it to the agent's tracker,
      informs, drafts a reply with context passed in the brief, proposes calendar entries for invitations.
   5. Briefing sentence, dashboard pipeline panel, weekly review numbers; interview prep pack; daily search.
+- **Debugging agent** (decided): Claude Code agent on the assistant repo, launched on request or via an
+  "Investigate" button on error notes (no automatic runs). Input: masked debug bundle + source; never .env,
+  tokens, keychain or personal data. Modes: `diagnose` (read-only, Sonnet; escalate to Opus when unsure) and `fix`
+  (separate git worktree, fix + test, pytest/ruff, then a card with the diff: Apply = merge, commit, restart, health
+  check; Discard). Never pushes, never edits private config (suggestions only). Bash: pytest, ruff, read-only git.
+  Budget cap per run; big problems → report for a Claude Code session.
 - **Smart home** (target hub: Home Assistant; Hue first as a quick start)
   - Step 1: Hue via the bridge's local CLIP API v2 (one-time link-button pairing → app key in `.env`; `aiohue`).
   - Step 2: Home Assistant (Pi 5 / HA Green / Docker) as the single hub; Jarvis connects through HA's MCP server
