@@ -85,6 +85,15 @@ fun CompanionApp(vm: AppViewModel) {
     LaunchedEffect(state.launch) {
         if (state.launch != null) tab = Tab.JARVIS
     }
+    LaunchedEffect(state.goTo) {
+        when (state.goTo) {
+            "today" -> tab = Tab.TODAY
+            "home" -> tab = Tab.HOME
+            "shopping" -> { page = MorePage.KITCHEN; tab = Tab.MORE }
+            else -> return@LaunchedEffect
+        }
+        vm.wentTo()
+    }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)

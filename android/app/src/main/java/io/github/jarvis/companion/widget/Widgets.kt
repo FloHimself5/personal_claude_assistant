@@ -43,7 +43,7 @@ import androidx.glance.LocalContext
 import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.R
 
-private val STAMP = longPreferencesKey("stamp")
+internal val STAMP = longPreferencesKey("stamp")
 private val ALERT = ColorProvider(Color(0xFFD84315))
 
 /** Data for a widget composition; re-read whenever [WidgetWork.redraw] bumps the per-widget stamp. */
@@ -54,7 +54,7 @@ private fun widgetData(): Triple<WidgetData?, Long, String?> {
     return Triple(store.data(), store.fetchedAt, store.error)
 }
 
-private fun openApp(ctx: Context, action: String = MainActivity.ACTION_ASK, say: String? = null) =
+internal fun openApp(ctx: Context, action: String = MainActivity.ACTION_ASK, say: String? = null) =
     Intent(ctx, MainActivity::class.java).setAction(action).apply { say?.let { putExtra(MainActivity.EXTRA_SAY, it) } }
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
@@ -151,7 +151,10 @@ class JobHuntWidget : JarvisWidget() {
 internal suspend fun bumpAll(ctx: Context) {
     val m = GlanceAppWidgetManager(ctx)
     val now = System.currentTimeMillis()
-    listOf(NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java).forEach { cls ->
+    listOf(
+        NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
+        ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
+    ).forEach { cls ->
         m.getGlanceIds(cls).forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
     }
 }
@@ -176,14 +179,14 @@ class JobHuntReceiver : JarvisWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = JobHuntWidget()
 }
 
-/** Search-bar style widget: pill with orb, hint and mic. Taps open [QuickAskActivity] (Glance has no text fields). */
+/** Search-bar style widget (like Google's): the bar opens the app on the chat with the keyboard up, the mic starts a voice memo there. */
 class AskWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent { GlanceTheme { AskBar() } }
     }
 
     private fun intent(ctx: Context, action: String) =
-        Intent(ctx, QuickAskActivity::class.java).setAction(action)
+        Intent(ctx, MainActivity::class.java).setAction(action)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     @Composable
@@ -192,7 +195,7 @@ class AskWidget : GlanceAppWidget() {
         Row(
             GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)
                 .background(GlanceTheme.colors.widgetBackground).cornerRadius(28.dp)
-                .clickable(actionStartActivity(intent(ctx, QuickAskMode.ACTION_TEXT))),
+                .clickable(actionStartActivity(intent(ctx, MainActivity.ACTION_ASK))),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(ImageProvider(R.drawable.ic_widget_orb), "Jarvis", GlanceModifier.size(32.dp).padding(start = 4.dp))
@@ -205,7 +208,7 @@ class AskWidget : GlanceAppWidget() {
             Image(
                 ImageProvider(R.drawable.ic_mic),
                 "Talk to Jarvis",
-                GlanceModifier.size(40.dp).padding(8.dp).clickable(actionStartActivity(intent(ctx, QuickAskMode.ACTION_VOICE))),
+                GlanceModifier.size(40.dp).padding(8.dp).clickable(actionStartActivity(intent(ctx, MainActivity.ACTION_MEMO))),
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
             )
         }

@@ -81,6 +81,8 @@ data class UiState(
     val upload: Float? = null,
     /** Shortcut / tile / widget request the chat screen should carry out once (keyboard, voice, …). */
     val launch: Launch? = null,
+    /** Tab requested by a widget (`today`, `home`, `shopping`); consumed by [CompanionApp]. */
+    val goTo: String? = null,
     val recording: Boolean = false,
     /** Push-to-talk on the orb: phase, start (elapsedRealtime) and memos still uploading. */
     val ptt: PttPhase = PttPhase.IDLE,
@@ -526,6 +528,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- shortcuts / tile / widgets ----
 
     fun launch(l: Launch) = _state.update { it.copy(launch = l) }
+
+    fun goTo(name: String) = _state.update { it.copy(goTo = name) }
+
+    fun wentTo() = _state.update { it.copy(goTo = null) }
 
     fun launched() = _state.update { it.copy(launch = null) }
 

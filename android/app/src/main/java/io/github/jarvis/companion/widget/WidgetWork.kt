@@ -33,7 +33,36 @@ class WidgetStore private constructor(ctx: Context) {
 
     fun clear() = prefs.edit().clear().apply()
 
+    /** Raw JSON of the extra feeds ([FEED_SHOPPING], [FEED_TODAY], [FEED_HOME]); null before the first fetch. */
+    fun feed(name: String): String? = prefs.getString("feed_$name", null)
+
+    fun saveFeed(name: String, json: String) = prefs.edit().putString("feed_$name", json).remove("off_$name").apply()
+
+    /** The server answered 404 for this feed: the feature is off, the widget says so. */
+    fun feedOff(name: String): Boolean = prefs.getBoolean("off_$name", false)
+
+    fun markOff(name: String) = prefs.edit().putBoolean("off_$name", true).apply()
+
+    var instanceName: String
+        get() = prefs.getString("instance", "").orEmpty()
+        set(v) = prefs.edit().putString("instance", v).apply()
+
+    /** Scene button feedback: `<scene id>=busy|ok|fail` while an action runs, null otherwise. */
+    var pressed: Pair<String, String>?
+        get() = prefs.getString("pressed", null)?.split("=", limit = 2)?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+        set(v) = prefs.edit().apply { if (v == null) remove("pressed") else putString("pressed", "${v.first}=${v.second}") }.apply()
+
+    /** Scenes picked for one widget instance (null = never configured → defaults). */
+    fun scenesFor(widgetId: Int): List<String>? = WidgetLogic.decodeScenes(prefs.getString("scenes_$widgetId", null))
+
+    fun saveScenes(widgetId: Int, ids: List<String>) = prefs.edit().putString("scenes_$widgetId", WidgetLogic.encodeScenes(ids)).apply()
+
+    fun forgetScenes(widgetId: Int) = prefs.edit().remove("scenes_$widgetId").apply()
+
     companion object {
+        const val FEED_SHOPPING = "shopping"
+        const val FEED_TODAY = "today"
+        const val FEED_HOME = "home"
         private const val KEY_JSON = "json"
         private const val KEY_AT = "at"
         private const val KEY_ERROR = "error"
@@ -55,8 +84,27 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             Log.i("JarvisWidgets", "refresh failed: $e")
             store.failed(e.message ?: e.javaClass.simpleName)
         }
+        val force = inputData.getBoolean(FORCE, false)
+        val placed = WidgetWork.placed(ctx)
+        if (ShoppingWidget::class.java in placed) {
+            feed(store, WidgetStore.FEED_SHOPPING) { api.rawShopping() }
+            runCatching { api.status().instanceName }.getOrNull()?.let { store.instanceName = it }
+        }
+        if (TodayWidget::class.java in placed) feed(store, WidgetStore.FEED_TODAY) { api.rawToday(force) }
+        if (ScenesWidget::class.java in placed) feed(store, WidgetStore.FEED_HOME) { api.rawHome(force) }
         WidgetWork.redraw(ctx)
         return Result.success()
+    }
+
+    /** Fetches one extra feed; a 404 means the server feature is off, other errors keep the old copy. */
+    private suspend fun feed(store: WidgetStore, name: String, fetch: suspend () -> String) {
+        try {
+            store.saveFeed(name, fetch())
+        } catch (e: io.github.jarvis.companion.data.ApiException) {
+            if (e.code == 404) store.markOff(name)
+        } catch (e: Exception) {
+            Log.i("JarvisWidgets", "$name refresh failed: $e")
+        }
     }
 
     companion object {
@@ -64,22 +112,29 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
-/** Widget refresh: every 30 min (WorkManager), on tap (fresh from the server), after chat events (debounced). */
+/** Widget refresh: every 15 min (WorkManager, the minimum), on tap (fresh from the server), after chat events (debounced). */
 object WidgetWork {
     private const val PERIODIC = "widgets-periodic"
     private const val NOW = "widgets-now"
     private const val SOON = "widgets-soon"
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    suspend fun anyPlaced(ctx: Context): Boolean {
+    private val ALL = listOf(
+        NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
+        ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
+    )
+
+    /** Widget classes with at least one instance on a home screen. */
+    suspend fun placed(ctx: Context): Set<Class<out androidx.glance.appwidget.GlanceAppWidget>> {
         val m = GlanceAppWidgetManager(ctx)
-        return listOf(NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java)
-            .any { m.getGlanceIds(it).isNotEmpty() }
+        return ALL.filter { m.getGlanceIds(it).isNotEmpty() }.toSet()
     }
 
+    suspend fun anyPlaced(ctx: Context): Boolean = placed(ctx).isNotEmpty()
+
     fun schedule(ctx: Context) {
-        val req = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(30, TimeUnit.MINUTES).setConstraints(online).build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        val req = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(15, TimeUnit.MINUTES).setConstraints(online).build()
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 
     /** Tap to refresh: bypasses the server's 5-minute cache. */
@@ -106,6 +161,9 @@ object WidgetWork {
         NextUpWidget().updateAll(ctx)
         TodosWidget().updateAll(ctx)
         JobHuntWidget().updateAll(ctx)
+        ShoppingWidget().updateAll(ctx)
+        TodayWidget().updateAll(ctx)
+        ScenesWidget().updateAll(ctx)
     }
 
     fun cancelAll(ctx: Context) {

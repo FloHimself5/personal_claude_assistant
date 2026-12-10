@@ -146,14 +146,24 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask" />
         </receiver>
+        <receiver android:name=".widget.ShoppingReceiver" android:exported="true" android:label="@string/widget_shopping">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shopping" />
+        </receiver>
+        <receiver android:name=".widget.TodayReceiver" android:exported="true" android:label="@string/widget_today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+        <receiver android:name=".widget.ScenesReceiver" android:exported="true" android:label="@string/widget_scenes">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_scenes" />
+        </receiver>
         <activity
-            android:name=".widget.QuickAskActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Companion.QuickAsk"
-            android:taskAffinity=""
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="stateVisible|adjustResize" />
+            android:name=".widget.SceneConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Companion">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
         <receiver android:name=".widget.JobHuntReceiver" android:exported="true" android:label="@string/widget_job">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_job_hunt" />

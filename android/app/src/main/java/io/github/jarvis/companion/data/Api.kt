@@ -109,6 +109,15 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun today(refresh: Boolean = false): TodayData =
         parseToday(call(request("/today" + if (refresh) "?refresh=1" else "").build()))
 
+    /** Raw JSON for the widgets that keep their own copy (shopping, today, home). */
+    suspend fun rawShopping(): String = callText(request("/kitchen/shopping").build())
+
+    suspend fun rawShoppingAction(body: JSONObject): String = callText(post("/kitchen/shopping", body))
+
+    suspend fun rawToday(refresh: Boolean = false): String = callText(request("/today" + if (refresh) "?refresh=1" else "").build())
+
+    suspend fun rawHome(refresh: Boolean = false): String = callText(request("/home" + if (refresh) "?refresh=1" else "").build())
+
     suspend fun widgets(refresh: Boolean = false): String = callText(request("/widgets" + if (refresh) "?refresh=1" else "").build())
 
     /** Downloads a server file (signed URL or a dashboard link with its cookie) into `dest`. */

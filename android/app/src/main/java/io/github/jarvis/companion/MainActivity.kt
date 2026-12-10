@@ -61,10 +61,12 @@ class MainActivity : ComponentActivity() {
                 val req = Staging.parse(intent)
                 if (req == null) Toast.makeText(this, R.string.share_nothing, Toast.LENGTH_LONG).show() else vm.startShare(req)
             }
-            ACTION_ASK -> vm.launch(Launch.KEYBOARD)
+            ACTION_ASK -> intent.getStringExtra(EXTRA_PREFILL)?.takeIf { it.isNotBlank() && vm.state.value.paired }
+                ?.let(vm::prefill) ?: vm.launch(Launch.KEYBOARD)
             ACTION_VOICE -> vm.launch(Launch.VOICE)
             ACTION_MEMO -> vm.launch(Launch.MEMO)
             ACTION_PHOTO -> vm.launch(Launch.PHOTO)
+            ACTION_GOTO -> intent.getStringExtra(EXTRA_TAB)?.takeIf { vm.state.value.paired }?.let(vm::goTo)
             ACTION_SAY -> intent.getStringExtra(EXTRA_SAY)?.takeIf { it.isNotBlank() && vm.state.value.paired }?.let {
                 vm.send(it)
                 vm.launch(Launch.CHAT)
@@ -81,5 +83,12 @@ class MainActivity : ComponentActivity() {
         const val ACTION_PHOTO = "io.github.jarvis.companion.action.PHOTO"
         const val ACTION_SAY = "io.github.jarvis.companion.action.SAY"
         const val EXTRA_SAY = "say"
+
+        /** With [ACTION_ASK]: text the composer starts with (keyboard up). */
+        const val EXTRA_PREFILL = "prefill"
+
+        /** Opens a tab from a widget: [EXTRA_TAB] is `today`, `home` or `shopping` (More → Kitchen). */
+        const val ACTION_GOTO = "io.github.jarvis.companion.action.GOTO"
+        const val EXTRA_TAB = "tab"
     }
 }
