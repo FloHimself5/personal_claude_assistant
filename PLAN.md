@@ -295,6 +295,19 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   Effort: Linux ≈ 1 focused session (platform layer + systemd + faster-whisper + keyring); Windows ≈ 2 sessions
   (plus lock, shell scripts → Python, path quirks) — or run the Linux build under WSL2. Approach: one
   `platform/` module (service install, secrets, open-file, paths, transcription backend) selected by `sys.platform`.
+- **Everyday & mobility** (planned 2026-12-10)
+  - Transit: Deutsche Bahn + regional transit (VRR/EFA or a transport.rest wrapper, free): departures, delays,
+    disruptions; calendar-aware "leave by" reminders using travel time (Google Maps or OpenRouteService), with
+    live delay updates before appointments; commute line in the briefing.
+  - Weather warnings: DWD alerts (storm, black ice, heat) for the configured location in briefing + push when severe.
+  - Fuel prices: Tankerkönig API (free key) for nearby stations, cheapest-now on request / threshold alert.
+  - Package tracking: parse shipping mails (carrier + tracking number) and poll carrier status (DHL API etc.);
+    briefing line "arrives today", note on delivery.
+- **Media** (planned 2026-12-10)
+  - Spotify (Web API, OAuth): play/pause/skip, playlists by mood, focus playlist during focus blocks, morning music
+    with the briefing, "what's playing", device selection (Spotify Connect).
+  - Text-to-speech: spoken briefing and replies (local Piper as default, cloud voice optional); Discord voice
+    message or played on the Mac/speaker; ties into the free-flowing spoken briefing note below.
 - **Smart home** (target hub: Home Assistant; Hue first as a quick start)
   - Step 1: Hue via the bridge's local CLIP API v2 (one-time link-button pairing → app key in `.env`; `aiohue`).
   - Step 2: Home Assistant (Pi 5 / HA Green / Docker) as the single hub; Jarvis connects through HA's MCP server
