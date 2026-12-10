@@ -40,11 +40,13 @@ class IncomingMessage:
     attachments: list[Attachment] = field(default_factory=list)
     reply_to_id: str | None = None
     """ID of the message this one replies to (if the channel supports replies)."""
+    session: str | None = None
+    """Explicit conversation key (e.g. to share one session across channels); default channel + chat."""
 
     @property
     def session_key(self) -> str:
-        """One conversation per channel + chat."""
-        return f"{self.channel}:{self.chat_id}"
+        """One conversation per channel + chat, unless the channel set `session`."""
+        return self.session or f"{self.channel}:{self.chat_id}"
 
 
 CardAccent = Literal["default", "attention", "ok", "error"]

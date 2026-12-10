@@ -1,0 +1,160 @@
+"""Paired devices and one-time pairing codes (SQLite; only hashes of codes and tokens are stored)."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets
+import sqlite3
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
+CODE_LEN = 8
+CODE_TTL = 600.0
+MAX_NAME = 40
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS app_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created REAL NOT NULL,
+    last_seen REAL,
+    revoked REAL
+);
+CREATE TABLE IF NOT EXISTS app_pair_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    expires REAL NOT NULL,
+    used REAL
+);
+"""
+
+
+def _hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def normalize_code(code: str) -> str:
+    return re.sub(r"[\s-]", "", code).upper()
+
+
+def clean_name(name: str) -> str:
+    name = re.sub(r"[\x00-\x1f\x7f]+", " ", name).strip()
+    return name[:MAX_NAME] or "device"
+
+
+@dataclass
+class Device:
+    id: int
+    name: str
+    user_id: str
+    created: float
+    last_seen: float | None
+    revoked: float | None
+
+
+class DeviceStore:
+    def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.executescript(SCHEMA)
+        self._db.commit()
+        self.clock = clock
+
+    # ---- pairing ----------------------------------------------------------------------------
+
+    def new_code(self, user_id: str, ttl: float = CODE_TTL) -> tuple[str, float]:
+        """A fresh one-time code for `user_id`; returns (code, expires_at). Expired codes are purged."""
+        now = self.clock()
+        self._db.execute("DELETE FROM app_pair_codes WHERE expires < ? OR used IS NOT NULL", (now,))
+        code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
+        self._db.execute(
+            "INSERT INTO app_pair_codes (code_hash, user_id, expires) VALUES (?,?,?)",
+            (_hash(code), user_id, now + ttl),
+        )
+        self._db.commit()
+        return code, now + ttl
+
+    def redeem(self, code: str, device_name: str) -> tuple[str, Device] | None:
+        """Use `code` once: a new device with a random token (returned once, stored hashed)."""
+        now = self.clock()
+        h = _hash(normalize_code(code))
+        row = self._db.execute(
+            "SELECT user_id FROM app_pair_codes WHERE code_hash = ? AND used IS NULL AND expires >= ?",
+            (h, now),
+        ).fetchone()
+        if row is None:
+            return None
+        cur = self._db.execute(
+            "UPDATE app_pair_codes SET used = ? WHERE code_hash = ? AND used IS NULL", (now, h)
+        )
+        if cur.rowcount != 1:  # raced with another redeem
+            self._db.commit()
+            return None
+        token = secrets.token_urlsafe(32)
+        name = self._unique_name(clean_name(device_name))
+        cur = self._db.execute(
+            "INSERT INTO app_devices (name, user_id, token_hash, created) VALUES (?,?,?,?)",
+            (name, row[0], _hash(token), now),
+        )
+        self._db.commit()
+        return token, Device(int(cur.lastrowid or 0), name, row[0], now, None, None)
+
+    def _unique_name(self, name: str) -> str:
+        taken = {d.name for d in self.list() if d.revoked is None}
+        n, candidate = 2, name
+        while candidate in taken:
+            candidate, n = f"{name} ({n})", n + 1
+        return candidate
+
+    # ---- auth -------------------------------------------------------------------------------
+
+    def authenticate(self, token: str) -> Device | None:
+        """The active device for `token` (constant-time hash comparison) and bump its last_seen."""
+        if not token:
+            return None
+        h = _hash(token).encode()
+        found: Device | None = None
+        for d, th in self._active_with_hashes():
+            if secrets.compare_digest(th.encode(), h):
+                found = d
+        if found is not None:
+            now = self.clock()
+            if found.last_seen is None or now - found.last_seen > 60:
+                self._db.execute("UPDATE app_devices SET last_seen = ? WHERE id = ?", (now, found.id))
+                self._db.commit()
+            found.last_seen = now
+        return found
+
+    def _active_with_hashes(self) -> list[tuple[Device, str]]:
+        rows = self._db.execute(
+            "SELECT id, name, user_id, created, last_seen, revoked, token_hash FROM app_devices "
+            "WHERE revoked IS NULL"
+        ).fetchall()
+        return [(Device(*r[:6]), r[6]) for r in rows]
+
+    # ---- management -------------------------------------------------------------------------
+
+    def list(self, include_revoked: bool = False) -> list[Device]:
+        sql = "SELECT id, name, user_id, created, last_seen, revoked FROM app_devices"
+        if not include_revoked:
+            sql += " WHERE revoked IS NULL"
+        return [Device(*r) for r in self._db.execute(sql + " ORDER BY id").fetchall()]
+
+    def revoke(self, name: str) -> int:
+        """Revoke active devices called `name` (case-insensitive); returns how many."""
+        cur = self._db.execute(
+            "UPDATE app_devices SET revoked = ? WHERE revoked IS NULL AND lower(name) = lower(?)",
+            (self.clock(), name.strip()),
+        )
+        self._db.commit()
+        return cur.rowcount
+
+    def close(self) -> None:
+        self._db.close()

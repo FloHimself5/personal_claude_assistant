@@ -26,6 +26,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "pywebpush>=2.5.0",
     "pyyaml>=6.0.4",
+    "qrcode>=8.2",
     "trafilatura>=2.4.0",
     "uvicorn>=0.56.0",
 ]
@@ -37,6 +38,7 @@ calendar-auth = "personal_claude_assistant.calendar_g.auth:main"
 zepp-check = "personal_claude_assistant.health.cli:main"
 assistant-debug = "personal_claude_assistant.diagnostics.bundle:main"
 owntracks-setup = "personal_claude_assistant.location.setup:main"
+app-pair = "personal_claude_assistant.app_api.pairing:main"
 
 [project.optional-dependencies]
 desktop = [

@@ -47,6 +47,7 @@ HELP = (
     "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
     "`/location [status|pause [hours]|resume|where]` phone location\n"
     "`/phone setup` Android checklist (Tailscale, OwnTracks)\n"
+    "`/app pair|devices|revoke <name>` companion app devices (if enabled)\n"
     "`/help` this list"
 )
 

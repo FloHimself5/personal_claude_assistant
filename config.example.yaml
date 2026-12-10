@@ -254,7 +254,8 @@ transit:
 
 # Phone location via the OwnTracks app (HTTP mode) -> POST <dashboard.public_url>/owntracks (needs the
 # dashboard reachable over https, e.g. Tailscale serve). Credentials: OWNTRACKS_USER / OWNTRACKS_PASSWORD in
-# .env — `uv run owntracks-setup` creates them and prints the app settings. Points are kept history_days.
+# .env — `uv run owntracks-setup` creates them and prints the app settings (plus a QR code to import
+# them into OwnTracks). Points are kept history_days.
 # Jarvis tools where_am_i / location_history / location_pause; /location status|pause [h]|resume|where.
 # Transit plans from the current position (fresh + away from home); weather warnings use it too.
 location:
@@ -284,3 +285,14 @@ connectivity:
 # Later phases:
 plugins: {}
 mcp_servers: {}
+
+# Companion phone app: JSON API on the dashboard server under /api/v1 (docs/app-api.md); needs
+# dashboard.enabled and dashboard.public_url (Tailscale https). Pair a phone with `/app pair` (Discord, QR code)
+# or `uv run app-pair` (QR in the terminal); `/app devices`, `/app revoke <name>`.
+app:
+  enabled: false
+  user_id: ""                 # owner the app speaks as; empty = first channels.discord.allowed_users entry
+  session: separate           # separate (own conversation) | shared (the Discord main channel's conversation)
+  rate_per_minute: 120        # per device
+  max_upload_mb: 20
+  keep_events: 200            # events kept for Last-Event-ID resume

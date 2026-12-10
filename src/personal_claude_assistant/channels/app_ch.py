@@ -1,0 +1,309 @@
+"""Companion-app channel: messages live in SQLite (`AppLog`) and reach the phone as server-sent events.
+
+The HTTP layer (`app_api/api.py`) calls `incoming` / `click`; the router talks to this like any channel
+(send, edit for streaming, delete, typing, buttons, cards, files)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections import defaultdict
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from ..core.interfaces import (
+    SAY_PREFIX,
+    Attachment,
+    Card,
+    IncomingMessage,
+    MessageHandler,
+    OutgoingMessage,
+)
+from .app_log import AppLog
+
+log = logging.getLogger(__name__)
+
+NAME = "app"
+
+
+@dataclass
+class _Pending:
+    on_action: Callable[[str], Awaitable[None]]
+    keys: set[str]
+    once: bool
+    expires: float
+
+
+def card_json(card: Card | None) -> dict[str, Any] | None:
+    if card is None:
+        return None
+    d = asdict(card)
+    d["buttons"] = [
+        {"label": b.label, "action_id": b.key if not b.url else "", "url": b.url} for b in card.buttons
+    ]
+    return d
+
+
+class AppChannel:
+    name = NAME
+    message_limit = 16000
+    """Long enough that a streamed reply stays one message."""
+
+    def __init__(
+        self,
+        log_: AppLog,
+        user_id: str,
+        *,
+        session: str | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.log = log_
+        self.user_id = user_id
+        self.chat_id = user_id
+        """One chat per user, shared by all of the user's devices."""
+        self.session = session
+        self.clock = clock
+        self._handler: MessageHandler | None = None
+        self._stopped = asyncio.Event()
+        self._subs: defaultdict[str, set[asyncio.Queue[dict[str, Any]]]] = defaultdict(set)
+        self._pending: dict[tuple[str, int], _Pending] = {}
+        self._tasks: set[asyncio.Task] = set()
+
+    # ---- Channel protocol --------------------------------------------------------------------
+
+    async def start(self, on_message: MessageHandler) -> None:
+        self._handler = on_message
+        self._stopped.clear()
+        await self._stopped.wait()
+
+    async def stop(self) -> None:
+        self._stopped.set()
+        for queues in self._subs.values():
+            for q in queues:
+                q.put_nowait({"type": "_closed"})
+
+    @property
+    def ready(self) -> bool:
+        return self._handler is not None and not self._stopped.is_set()
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
+
+    async def send(self, msg: OutgoingMessage) -> list[str]:
+        return [self._post(msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to)]
+
+    async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
+        m = self.log.message(chat_id, message_id)
+        if m is None:
+            return False
+        self.log.update_message(chat_id, m["id"], text=text)
+        self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, m["id"])))
+        return True
+
+    async def delete_message(self, chat_id: str, message_id: str) -> None:
+        try:
+            mid = int(message_id)
+        except ValueError:
+            return
+        if self.log.delete_message(chat_id, mid):
+            self._pending.pop((chat_id, mid), None)
+            self._event(chat_id, "message.deleted", {"id": str(mid)})
+
+    @asynccontextmanager
+    async def typing(self, chat_id: str) -> AsyncIterator[None]:
+        self._publish(chat_id, {"type": "typing", "data": {"active": True}})
+        try:
+            yield
+        finally:
+            self._publish(chat_id, {"type": "typing", "data": {"active": False}})
+
+    async def ask_buttons(
+        self,
+        chat_id: str,
+        text: str,
+        options: list[str],
+        on_choice: Callable[[str], Awaitable[None]],
+        timeout: float = 600,
+    ) -> None:
+        await self.send_actions(chat_id, text, options, on_choice, timeout=timeout, once=True)
+
+    async def send_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float = 86400,
+        once: bool = False,
+        reply_to: str | None = None,
+        card: Card | None = None,
+        files: list[Path] | None = None,
+    ) -> list[str]:
+        placed = {b.key for b in card.buttons} if card else set()
+        extra = [a for a in actions if a not in placed]
+        mid = self._post(chat_id, text, card, extra, files or [], reply_to)
+        keys = set(actions) | {k for k in placed if not k.startswith(SAY_PREFIX)}
+        self._pending[(chat_id, int(mid))] = _Pending(on_action, keys, once, self.clock() + timeout)
+        return [mid]
+
+    # ---- called by the HTTP API --------------------------------------------------------------
+
+    async def incoming(
+        self,
+        user_id: str,
+        text: str,
+        client_msg_id: str | None = None,
+        attachments: list[Attachment] | None = None,
+    ) -> dict[str, Any]:
+        """Store the user's message, broadcast it, and hand it to the router in the background.
+        A repeated `client_msg_id` returns the stored message without routing it again."""
+        chat_id = self.chat_id
+        if client_msg_id and (old := self.log.by_client_id(chat_id, client_msg_id)) is not None:
+            return self._present(old)
+        atts = list(attachments or [])
+        files = [{"name": a.filename, "size": a.size, "content_type": a.content_type} for a in atts]
+        mid = self.log.add_message(chat_id, "user", text, {"files": files}, client_msg_id)
+        stored = self._present(self.log.message(chat_id, mid))
+        self._event(chat_id, "message.created", stored)
+        self._dispatch(
+            IncomingMessage(
+                channel=NAME,
+                chat_id=chat_id,
+                user_id=user_id,
+                text=text,
+                message_id=str(mid),
+                is_dm=True,
+                attachments=atts,
+                session=self.session,
+            )
+        )
+        return stored
+
+    async def click(self, user_id: str, message_id: str, action_id: str) -> str:
+        """A button press: "ok", "unknown" (no such message/button) or "expired"."""
+        chat_id = self.chat_id
+        m = self.log.message(chat_id, message_id)
+        if m is None:
+            return "unknown"
+        mid = m["id"]
+        if action_id not in _button_keys(m["body"]):
+            return "unknown"
+        if action_id.startswith(SAY_PREFIX):
+            await self.incoming(user_id, action_id[len(SAY_PREFIX) :])
+            return "ok"
+        p = self._pending.get((chat_id, mid))
+        if p is None or action_id not in p.keys or self.clock() > p.expires:
+            self._close_actions(chat_id, mid)
+            return "expired"
+        if p.once:
+            self._close_actions(chat_id, mid)
+        self._spawn(p.on_action(action_id))
+        return "ok"
+
+    def present(self, message: dict[str, Any]) -> dict[str, Any]:
+        return self._present(message)
+
+    def subscribe(self, chat_id: str) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1000)
+        self._subs[chat_id].add(q)
+        return q
+
+    def unsubscribe(self, chat_id: str, q: asyncio.Queue) -> None:
+        self._subs[chat_id].discard(q)
+
+    async def drain(self) -> None:
+        """Wait for background work (routed messages, clicks); for tests and shutdown."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    # ---- internals ---------------------------------------------------------------------------
+
+    def _post(
+        self,
+        chat_id: str,
+        text: str,
+        card: Card | None,
+        extra_actions: list[str],
+        files: list[Path],
+        reply_to: str | None,
+    ) -> str:
+        refs = [self.log.add_file(Path(f)) for f in files]
+        body = {
+            "card": card_json(card),
+            "actions": [{"label": a, "action_id": a} for a in extra_actions],
+            "actions_open": True,
+            "files": refs,
+            "reply_to": reply_to,
+        }
+        mid = self.log.add_message(chat_id, "assistant", text, body)
+        self._event(chat_id, "message.created", self._present(self.log.message(chat_id, mid)))
+        return str(mid)
+
+    def _close_actions(self, chat_id: str, mid: int) -> None:
+        self._pending.pop((chat_id, mid), None)
+        m = self.log.message(chat_id, mid)
+        if m is None or not m["body"].get("actions_open"):
+            return
+        self.log.update_message(chat_id, mid, body={**m["body"], "actions_open": False})
+        self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, mid)))
+
+    def _present(self, m: dict[str, Any] | None) -> dict[str, Any]:
+        assert m is not None
+        b = m["body"]
+        return {
+            "id": str(m["id"]),
+            "role": m["role"],
+            "text": m["text"],
+            "created": m["created"],
+            "edited": m["edited"],
+            "client_msg_id": m["client_msg_id"],
+            "reply_to": b.get("reply_to"),
+            "card": b.get("card"),
+            "actions": b.get("actions", []),
+            "actions_open": bool(b.get("actions_open", False)),
+            "files": b.get("files", []),
+        }
+
+    def _event(self, chat_id: str, type_: str, data: dict[str, Any]) -> None:
+        eid = self.log.add_event(chat_id, type_, data)
+        self._publish(chat_id, {"id": eid, "type": type_, "data": data})
+
+    def _publish(self, chat_id: str, event: dict[str, Any]) -> None:
+        for q in list(self._subs.get(chat_id, ())):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:  # a stuck client: close its stream, it resumes via Last-Event-ID
+                self._subs[chat_id].discard(q)
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait({"type": "_closed"})
+                log.warning("app: dropping a slow event subscriber")
+
+    def _dispatch(self, msg: IncomingMessage) -> None:
+        if self._handler is None:
+            log.warning("app: message before the channel started; not routed")
+            return
+        self._spawn(self._handler(msg))
+
+    def _spawn(self, coro: Awaitable[None]) -> None:
+        async def run() -> None:
+            try:
+                await coro
+            except Exception:
+                log.exception("app: background handler failed")
+
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+
+def _button_keys(body: dict[str, Any]) -> set[str]:
+    keys = {a["action_id"] for a in body.get("actions", [])}
+    card = body.get("card") or {}
+    keys |= {b["action_id"] for b in card.get("buttons", []) if b.get("action_id")}
+    return keys

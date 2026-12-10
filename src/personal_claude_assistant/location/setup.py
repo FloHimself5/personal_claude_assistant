@@ -5,15 +5,38 @@ The password goes to this terminal only (print, never the logging system / log f
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import yaml
 from dotenv import dotenv_values
 
 USER_KEY, PASSWORD_KEY = "OWNTRACKS_USER", "OWNTRACKS_PASSWORD"
 DEFAULT_USER = "jarvis"
+DEFAULT_DEVICE = "phone"
+
+
+def config_payload(url: str, user: str, password: str, device_id: str = DEFAULT_DEVICE) -> dict:
+    """OwnTracks remote configuration: HTTP mode (3) with Basic auth."""
+    return {
+        "_type": "configuration",
+        "mode": 3,
+        "url": url,
+        "auth": True,
+        "username": user,
+        "password": password,
+        "deviceId": device_id,
+    }
+
+
+def config_link(url: str, user: str, password: str, device_id: str = DEFAULT_DEVICE) -> str:
+    """``owntracks:///config?inline=<base64 JSON>``: scanning it imports the settings into the app."""
+    raw = json.dumps(config_payload(url, user, password, device_id), separators=(",", ":"))
+    return "owntracks:///config?inline=" + quote(base64.b64encode(raw.encode()).decode(), safe="")
 
 
 def ensure_credentials(env_path: Path) -> tuple[str, str, bool]:
@@ -80,6 +103,11 @@ def main(argv: list[str] | None = None) -> None:
     if created:
         print(f"Added OwnTracks credentials to {config.parent / '.env'}.\n")
     print(instructions(public_url, user, password, enabled))
+    if public_url:  # terminal only: the link contains the password
+        from ..util.qr import qr_text
+
+        print("\nOr scan this with the phone camera / OwnTracks to import the settings:\n")
+        print(qr_text(config_link(f"{public_url.rstrip('/')}/owntracks", user, password)))
 
 
 if __name__ == "__main__":

@@ -646,6 +646,22 @@ class ConnectivityConfig(BaseModel):
         return v.expanduser()
 
 
+class AppConfig(BaseModel):
+    """Companion phone app: JSON API under ``/api/v1`` on the dashboard server (``docs/app-api.md``).
+    Devices pair with a one-time code (``/app pair`` or ``uv run app-pair``) and use a bearer token."""
+
+    enabled: bool = False
+    user_id: str = ""
+    """Allowlisted owner the app speaks as; empty: the first Discord allowed user (else "owner")."""
+    session: Literal["separate", "shared"] = "separate"
+    """separate: own conversation ``app:<user>``; shared: the Discord main channel's conversation."""
+    rate_per_minute: int = Field(120, ge=1)
+    """Requests per device per minute (pairing and failed auth have their own, stricter limits)."""
+    max_upload_mb: float = Field(20, gt=0)
+    keep_events: int = Field(200, ge=10)
+    """Events kept for ``Last-Event-ID`` resume."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -672,6 +688,7 @@ class Settings(BaseModel):
     transit: TransitConfig = Field(default_factory=TransitConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
+    app: AppConfig = Field(default_factory=AppConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

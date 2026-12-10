@@ -1,0 +1,324 @@
+"""``/api/v1`` for the companion app, mounted on the dashboard server. Bearer device tokens (not the
+dashboard cookie), per-device rate limits, body caps. Documented in docs/app-api.md."""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import re
+import time
+import uuid
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Annotated, Any, Protocol
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+
+from ..channels.app_ch import AppChannel
+from ..core.interfaces import Attachment
+from ..location.api import SlidingLimit
+from ..location.owntracks import PayloadError, parse
+from .devices import Device, DeviceStore
+
+log = logging.getLogger(__name__)
+
+PREFIX = "/api/v1"
+SMALL_BODY = 4 * 1024
+CHAT_BODY = 64 * 1024
+MAX_TEXT = 16000
+FILE_TTL = 900.0
+PAIR_PER_MINUTE = 10
+FAILED_AUTH_PER_MINUTE = 30
+MULTIPART_SLACK = 64 * 1024
+
+
+class LocationIngest(Protocol):
+    async def ingest(self, msg: Any) -> str: ...
+
+
+def _safe_name(name: str) -> str:
+    name = re.sub(r"[^\w.\-]+", "_", Path(name).name).strip("._") or "file"
+    return name[-80:]
+
+
+async def read_capped(request: Request, cap: int) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared is not None and (not declared.isdigit() or int(declared) > cap):
+        raise HTTPException(413, "body too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > cap:
+            raise HTTPException(413, "body too large")
+    return bytes(body)
+
+
+async def read_json(request: Request, cap: int) -> dict[str, Any]:
+    try:
+        data = json.loads(await read_capped(request, cap) or b"null")
+    except ValueError:
+        raise HTTPException(400, "invalid JSON") from None
+    if not isinstance(data, dict):
+        raise HTTPException(400, "expected a JSON object")
+    return data
+
+
+def app_api_router(
+    channel: AppChannel,
+    devices: DeviceStore,
+    *,
+    version: str = "0",
+    location: LocationIngest | None = None,
+    inbox: Path | None = None,
+    max_upload: int = 20 * 1024 * 1024,
+    location_body: int = 64 * 1024,
+    rate_per_minute: int = 120,
+    features: dict[str, bool] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    wall: Callable[[], float] = time.time,
+    ping_every: float = 15.0,
+) -> APIRouter:
+    router = APIRouter(prefix=PREFIX)
+    pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
+    failed_auth = SlidingLimit(FAILED_AUTH_PER_MINUTE, clock)
+    per_device: dict[int, SlidingLimit] = {}
+    secret = channel.log.secret()
+
+    def limited() -> HTTPException:
+        return HTTPException(429, "rate limited", headers={"Retry-After": "60"})
+
+    def device_auth(request: Request) -> Device:
+        now = clock()
+        failed_auth.stamps = [t for t in failed_auth.stamps if now - t < 60]
+        if len(failed_auth.stamps) >= FAILED_AUTH_PER_MINUTE:
+            raise limited()  # too many bad tokens lately: slow down guessing
+        scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
+        device = devices.authenticate(token.strip()) if scheme.lower() == "bearer" else None
+        if device is None:
+            failed_auth.allow()
+            raise HTTPException(401, "invalid or revoked token", headers={"WWW-Authenticate": "Bearer"})
+        if device.user_id != channel.user_id:
+            raise HTTPException(403, "device belongs to another user")
+        lim = per_device.setdefault(device.id, SlidingLimit(rate_per_minute, clock))
+        if not lim.allow():
+            raise limited()
+        return device
+
+    Authed = Annotated[Device, Depends(device_auth)]
+
+    # ---- signed file URLs --------------------------------------------------------------------
+
+    def sign(file_id: str, exp: int) -> str:
+        return hmac.new(secret, f"{file_id}.{exp}".encode(), hashlib.sha256).hexdigest()
+
+    def file_url(file_id: str) -> str:
+        exp = int(wall() + FILE_TTL)
+        return f"{PREFIX}/files/{file_id}?exp={exp}&sig={sign(file_id, exp)}"
+
+    def with_urls(message: dict[str, Any]) -> dict[str, Any]:
+        files = [{**f, "url": file_url(f["id"])} if f.get("id") else f for f in message.get("files", [])]
+        return {**message, "files": files}
+
+    def present_event(e: dict[str, Any]) -> dict[str, Any]:
+        data = e["data"]
+        if e["type"] in ("message.created", "message.edited"):
+            data = with_urls(data)
+        return {**e, "data": data}
+
+    # ---- endpoints ---------------------------------------------------------------------------
+
+    @router.post("/pair")
+    async def pair(request: Request) -> JSONResponse:
+        if not pair_limit.allow():
+            raise limited()
+        data = await read_json(request, SMALL_BODY)
+        code, name = data.get("code"), data.get("device_name")
+        if not isinstance(code, str) or not isinstance(name, str) or not code.strip():
+            raise HTTPException(400, "code and device_name required")
+        result = devices.redeem(code, name)
+        if result is None:
+            log.warning("app: rejected pairing attempt (bad, used or expired code)")
+            raise HTTPException(401, "invalid or expired code")
+        token, device = result
+        log.info("app: paired device %r", device.name)
+        return JSONResponse({"token": token, "device": {"name": device.name}, "user": device.user_id})
+
+    @router.get("/status")
+    async def status(device: Authed) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "name": "jarvis",
+            "version": version,
+            "user": device.user_id,
+            "device": device.name,
+            "ready": channel.ready,
+            "features": {
+                "chat": True,
+                "upload": inbox is not None,
+                "location": location is not None,
+                **(features or {}),
+            },
+        }
+
+    def need_ready() -> None:
+        if not channel.ready:
+            raise HTTPException(503, "assistant is not ready")
+
+    @router.post("/chat")
+    async def chat(request: Request, device: Authed) -> dict[str, Any]:
+        data = await read_json(request, CHAT_BODY)
+        text, cid = data.get("text"), data.get("client_msg_id")
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+            raise HTTPException(400, f"text required (max {MAX_TEXT} chars)")
+        if cid is not None and (not isinstance(cid, str) or len(cid) > 100):
+            raise HTTPException(400, "client_msg_id must be a short string")
+        need_ready()
+        return {"message": with_urls(await channel.incoming(device.user_id, text, cid))}
+
+    @router.post("/actions")
+    async def actions(request: Request, device: Authed) -> dict[str, Any]:
+        data = await read_json(request, SMALL_BODY)
+        mid, aid = data.get("message_id"), data.get("action_id")
+        if not isinstance(mid, str | int) or not isinstance(aid, str) or not aid:
+            raise HTTPException(400, "message_id and action_id required")
+        need_ready()
+        result = await channel.click(device.user_id, str(mid), aid)
+        if result == "unknown":
+            raise HTTPException(404, "no such message or button")
+        if result == "expired":
+            raise HTTPException(410, "button expired")
+        return {"ok": True}
+
+    @router.get("/messages")
+    async def messages(device: Authed, before: int | None = None, limit: int = 50) -> dict[str, Any]:
+        limit = max(1, min(limit, 100))
+        rows = channel.log.history(channel.chat_id, before, limit)
+        return {
+            "messages": [with_urls(channel.present(m)) for m in rows],
+            "last_event_id": channel.log.last_event_id(),
+        }
+
+    @router.post("/upload")
+    async def upload(request: Request, device: Authed) -> dict[str, Any]:
+        if inbox is None:
+            raise HTTPException(404, "uploads are disabled (media.enabled)")
+        declared = request.headers.get("content-length")
+        if declared is None:
+            raise HTTPException(411, "Content-Length required")
+        if not declared.isdigit() or int(declared) > max_upload + MULTIPART_SLACK:
+            raise HTTPException(413, "file too large")
+        need_ready()
+        form = await request.form(max_files=1, max_fields=4)
+        try:
+            file = form.get("file")
+            if file is None or isinstance(file, str):
+                raise HTTPException(400, "multipart field 'file' required")
+            text = form.get("text") or ""
+            cid = form.get("client_msg_id")
+            if not isinstance(text, str) or len(text) > MAX_TEXT:
+                raise HTTPException(400, "text too long")
+            content = await file.read(max_upload + 1)
+            if len(content) > max_upload:
+                raise HTTPException(413, "file too large")
+            name = _safe_name(file.filename or "upload")
+            inbox.mkdir(parents=True, exist_ok=True)
+            dest = inbox / f"{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}_{name}"
+            dest.write_bytes(content)
+            att = Attachment(name, "", file.content_type, len(content), path=str(dest))
+        finally:
+            await form.close()
+        cid = cid if isinstance(cid, str) and len(cid) <= 100 else None
+        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, [att]))}
+
+    @router.post("/location")
+    async def post_location(request: Request, device: Authed) -> Response:
+        if location is None:
+            raise HTTPException(404, "location is disabled (location.enabled)")
+        try:
+            msg = parse(json.loads(await read_capped(request, location_body)))
+        except (ValueError, PayloadError):
+            return JSONResponse({"error": "invalid payload"}, status_code=400)
+        await location.ingest(msg)
+        return JSONResponse([])
+
+    @router.get("/files/{file_id}")
+    async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:
+        good = hmac.compare_digest(sig.encode(), sign(file_id, exp).encode())
+        if not good or exp < wall():
+            raise HTTPException(403, "invalid or expired link")
+        f = channel.log.file(file_id)
+        if f is None or not Path(f["path"]).is_file():
+            raise HTTPException(404, "file not found")
+        return FileResponse(f["path"], filename=f["name"])
+
+    @router.get("/events")
+    async def events(
+        request: Request,
+        device: Authed,
+        last_event_id: int | None = None,
+        stream: int = 1,
+    ) -> Response:
+        header = request.headers.get("last-event-id", "")
+        after = int(header) if header.isdigit() else (last_event_id or 0)
+        if not stream:
+            replay = [present_event(e) for e in channel.log.events_after(channel.chat_id, after)]
+            return JSONResponse({"events": replay, "reset": _needs_reset(channel, after)})
+        return StreamingResponse(
+            event_stream(channel, after, present_event, request.is_disconnected, ping_every),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    return router
+
+
+def _needs_reset(channel: AppChannel, after: int) -> bool:
+    """The client missed events that were already pruned: it should reload history."""
+    oldest = channel.log.oldest_event_id(channel.chat_id)
+    return bool(after) and oldest is not None and after < oldest - 1
+
+
+def sse(event: dict[str, Any]) -> str:
+    head = f"id: {event['id']}\n" if event.get("id") is not None else ""
+    return f"{head}event: {event['type']}\ndata: {json.dumps(event.get('data', {}))}\n\n"
+
+
+async def event_stream(
+    channel: AppChannel,
+    after: int,
+    present: Callable[[dict[str, Any]], dict[str, Any]],
+    is_disconnected: Callable[[], Any],
+    ping_every: float = 15.0,
+) -> AsyncIterator[str]:
+    """Replay events after `after`, then live ones; `: ping` comments keep the connection open."""
+    chat = channel.chat_id
+    q = channel.subscribe(chat)  # before the replay, so nothing falls in between (deduped by id)
+    try:
+        yield ": connected\n\n"
+        if _needs_reset(channel, after):
+            yield sse({"type": "reset", "data": {}})
+        last = after
+        for e in channel.log.events_after(chat, after):
+            last = e["id"]
+            yield sse(present(e))
+        while not channel.stopped:
+            try:
+                e = await asyncio.wait_for(q.get(), ping_every)
+            except TimeoutError:
+                if await is_disconnected():
+                    return
+                yield ": ping\n\n"
+                continue
+            if e["type"] == "_closed":
+                return
+            if e.get("id") is not None:
+                if e["id"] <= last:
+                    continue
+                last = e["id"]
+            yield sse(present(e))
+    except asyncio.CancelledError:
+        return
+    finally:
+        channel.unsubscribe(chat, q)

@@ -51,6 +51,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         ctx.channels["discord"] = DiscordChannel(settings.discord_token, dc)
         allowed["discord"] = {str(u) for u in dc.allowed_users}
+    app_parts = _make_app_channel(settings, ctx, allowed)
 
     if not ctx.channels:
         log.error("No channel enabled in config.yaml.")
@@ -372,6 +373,16 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         router.commands["files"] = files_command(library, ctx.channels, files_send, files_open, dash_url)
     if location is not None:
         router.commands["location"] = location.command
+    if app_parts is not None:
+        from .app_api.pairing import app_command
+
+        router.commands["app"] = app_command(
+            app_parts[1],
+            app_parts[0].user_id,
+            settings.dashboard.public_url,
+            ctx.channels,
+            settings.data_dir / "tmp",
+        )
     if bridge is not None:
         bridge.relay = router.system_turn
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
@@ -479,6 +490,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             portfolio,
             cal_client,
             location,
+            app_parts=app_parts,
+            media_on=media is not None,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -563,6 +576,9 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     portfolio_store.close()
     if location is not None:
         location.store.close()
+    if app_parts is not None:
+        app_parts[0].log.close()
+        app_parts[1].close()
     if health is not None:
         health.store.close()
     usage_store.close()
@@ -1106,6 +1122,9 @@ async def _start_dashboard(
     portfolio=None,
     calendar=None,
     location=None,
+    *,
+    app_parts=None,
+    media_on: bool = False,
 ):
     import uvicorn
 
@@ -1147,6 +1166,8 @@ async def _start_dashboard(
     app = create_app(dctx)
     if location is not None:
         _mount_owntracks(app, location, settings.location)
+    if app_parts is not None:
+        _mount_app_api(app, settings, app_parts, location, media_on)
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1170,6 +1191,59 @@ def _mount_owntracks(app, location, lc) -> None:
         )
     )
     log.info("OwnTracks endpoint on /owntracks")
+
+
+def _make_app_channel(settings, ctx, allowed):
+    """Companion-app channel (app.enabled): (AppChannel, DeviceStore) registered as channel "app"."""
+    if not settings.app.enabled:
+        return None
+    if not settings.dashboard.enabled:
+        log.warning("app.enabled needs dashboard.enabled (the API runs on the dashboard server)")
+        return None
+    from .app_api.devices import DeviceStore
+    from .app_api.pairing import owner_id
+    from .channels.app_ch import AppChannel
+    from .channels.app_log import AppLog
+
+    user = owner_id(settings)
+    session = None
+    if settings.app.session == "shared":
+        mains = sorted(settings.channels.discord.main_channels)
+        if mains and settings.channels.discord.enabled:
+            session = f"discord:{mains[0]}"
+        else:
+            log.warning("app.session=shared needs a Discord main_channel; using a separate session")
+    db = settings.data_dir / "app.db"
+    channel = AppChannel(AppLog(db, settings.app.keep_events), user, session=session)
+    ctx.channels["app"] = channel
+    allowed["app"] = {user}
+    return channel, DeviceStore(db)
+
+
+def _mount_app_api(app, settings, app_parts, location, media_on: bool) -> None:
+    from importlib.metadata import PackageNotFoundError, version
+
+    from .app_api.api import app_api_router
+
+    try:
+        ver = version("personal-claude-assistant")
+    except PackageNotFoundError:
+        ver = "0"
+    channel, devices = app_parts
+    app.include_router(
+        app_api_router(
+            channel,
+            devices,
+            version=ver,
+            location=location,
+            inbox=settings.data_dir / "inbox" if media_on else None,
+            max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
+            location_body=settings.location.max_body_kb * 1024,
+            rate_per_minute=settings.app.rate_per_minute,
+            features={"streaming": settings.agent.stream_replies},
+        )
+    )
+    log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")
 
 
 async def _stop(ch: Channel) -> None:
