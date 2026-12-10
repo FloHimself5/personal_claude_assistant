@@ -1,0 +1,156 @@
+package io.github.jarvis.companion.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/** Open shopping-list entry (`GET /kitchen/shopping`). */
+data class ShopEntry(val id: Int, val text: String, val qty: Double?, val unit: String?, val addedBy: String)
+
+/** Stock row (`GET /kitchen/stock`); qty is in base units (g, ml, pcs or custom). */
+data class StockRow(
+    val id: Int,
+    val name: String,
+    val location: String,
+    val qty: Double,
+    val unit: String,
+    val bestBefore: String?,
+)
+
+data class RecipeSummary(val id: Int, val title: String, val servings: Int, val timeMin: Int?, val tags: List<String>)
+
+data class Missing(val name: String, val qty: Double?, val unit: String)
+
+/** One `/kitchen/cookable` hit (or a recipe's `coverage`). */
+data class Coverage(val recipeId: Int, val share: Double, val servings: Int, val missing: List<Missing>, val expiring: List<String>)
+
+data class RecipeIngredient(val name: String, val qty: Double?, val unit: String, val optional: Boolean, val note: String?)
+
+data class RecipeDetail(
+    val summary: RecipeSummary,
+    val ingredients: List<RecipeIngredient>,
+    val steps: List<String>,
+    val coverage: Coverage?,
+)
+
+/** Result of `GET /kitchen/barcode/<ean>`. */
+data class BarcodeHit(
+    val found: Boolean,
+    val name: String?,
+    val brand: String?,
+    val packQty: Double?,
+    val packUnit: String?,
+    val quantity: String?,
+)
+
+/** One item in a scan session, sent with `POST /kitchen/purchases`. */
+data class PurchaseItem(val name: String, val barcode: String?, val qty: Double?, val unit: String?) {
+    fun json(): JSONObject = JSONObject().apply {
+        if (name.isNotBlank()) put("name", name.trim())
+        barcode?.let { put("barcode", it) }
+        qty?.let { put("qty", it) }
+        unit?.takeIf { it.isNotBlank() }?.let { put("unit", it.trim()) }
+    }
+}
+
+object KitchenFormat {
+    /** Human quantity: `1500 g` → "1.5 kg", `2 pcs` → "2 Stk", `null` → just the unit (or ""). */
+    fun qty(qty: Double?, unit: String?): String {
+        val u = unit.orEmpty().trim()
+        if (qty == null) return if (u == "pcs") "" else u
+        return when {
+            u == "g" && qty >= 1000 -> "${num(qty / 1000)} kg"
+            u == "ml" && qty >= 1000 -> "${num(qty / 1000)} l"
+            u == "pcs" -> "${num(qty)} Stk"
+            u.isEmpty() -> num(qty)
+            else -> "${num(qty)} $u"
+        }
+    }
+
+    /** Up to two decimals, trailing zeros dropped (2.0 → "2", 0.25 → "0.25", 1.333 → "1.33"). */
+    fun num(v: Double): String {
+        val s = String.format(Locale.ROOT, "%.2f", v).trimEnd('0').trimEnd('.')
+        return if (s == "-0") "0" else s
+    }
+
+    /** Step for the +/- buttons: 100 for g/ml, 1 otherwise. */
+    fun step(unit: String): Double = if (unit == "g" || unit == "ml") 100.0 else 1.0
+
+    /** Parses a typed amount ("1,5" or "1.5"); null when blank or not a positive number. */
+    fun parseQty(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+
+    /** Badge for a recipe: "Cookable" when everything is there, else the covered percentage. */
+    fun badge(c: Coverage?): String? = when {
+        c == null -> null
+        c.missing.isEmpty() || c.share >= 0.999 -> "Cookable"
+        else -> "${(c.share * 100).toInt()}%"
+    }
+
+    /** Whether an ingredient is listed as missing (case-insensitive name match). */
+    fun isMissing(ing: RecipeIngredient, c: Coverage?): Boolean =
+        c?.missing?.any { it.name.equals(ing.name, ignoreCase = true) } == true
+}
+
+private fun JSONObject.str(key: String) = if (isNull(key)) "" else optString(key, "")
+private fun JSONObject.strOrNull(key: String) = if (!has(key) || isNull(key)) null else optString(key).ifEmpty { null }
+private fun JSONObject.dbl(key: String): Double? = if (!has(key) || isNull(key)) null else optDouble(key).takeIf { !it.isNaN() }
+private fun JSONObject.intOrNull(key: String): Int? = if (!has(key) || isNull(key)) null else optInt(key)
+
+private inline fun <T> JSONArray?.objs(f: (JSONObject) -> T): List<T> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(f) }
+
+private fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).ifEmpty { null } }
+
+object KitchenParse {
+    fun shopping(o: JSONObject): List<ShopEntry> = o.optJSONArray("items").objs {
+        ShopEntry(it.optInt("id"), it.str("text"), it.dbl("qty"), it.strOrNull("unit"), it.str("added_by"))
+    }
+
+    fun stock(o: JSONObject): List<StockRow> = o.optJSONArray("items").objs {
+        StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"))
+    }
+
+    fun locations(o: JSONObject): List<String> = o.optJSONArray("locations").strings()
+
+    fun summary(o: JSONObject) = RecipeSummary(
+        o.optInt("id"),
+        o.str("title"),
+        o.optInt("servings", 2),
+        o.intOrNull("time_min"),
+        o.optJSONArray("tags").strings(),
+    )
+
+    fun recipes(o: JSONObject): List<RecipeSummary> = o.optJSONArray("recipes").objs(::summary)
+
+    fun coverage(o: JSONObject) = Coverage(
+        recipeId = o.optJSONObject("recipe")?.optInt("id") ?: 0,
+        share = o.optDouble("share", 0.0),
+        servings = o.optInt("servings", 0),
+        missing = o.optJSONArray("missing").objs { Missing(it.str("name"), it.dbl("qty"), it.str("unit")) },
+        expiring = o.optJSONArray("expiring").strings(),
+    )
+
+    fun cookable(o: JSONObject): List<Coverage> = o.optJSONArray("recipes").objs(::coverage)
+
+    fun detail(o: JSONObject) = RecipeDetail(
+        summary = summary(o),
+        ingredients = o.optJSONArray("ingredients").objs {
+            RecipeIngredient(it.str("name"), it.dbl("qty"), it.str("unit"), it.optBoolean("optional"), it.strOrNull("note"))
+        },
+        steps = o.optJSONArray("steps").strings(),
+        coverage = o.optJSONObject("coverage")?.let(::coverage),
+    )
+
+    fun barcode(o: JSONObject): BarcodeHit {
+        val p = o.optJSONObject("product")
+        return BarcodeHit(
+            found = o.optBoolean("found") && p != null,
+            name = p?.strOrNull("name"),
+            brand = p?.strOrNull("brand"),
+            packQty = p?.dbl("pack_qty"),
+            packUnit = p?.strOrNull("pack_unit"),
+            quantity = o.strOrNull("quantity"),
+        )
+    }
+}

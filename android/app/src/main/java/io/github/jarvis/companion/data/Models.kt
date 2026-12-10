@@ -1,0 +1,105 @@
+package io.github.jarvis.companion.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Button(val label: String, val actionId: String, val url: String)
+data class Section(val heading: String, val lines: List<String>)
+/** A number tile on a report card. */
+data class CardStat(val label: String, val value: String)
+/** A decision row: text, meta line, its own buttons; [done] = the answer (row greyed out). */
+data class CardRow(val text: String, val meta: String = "", val buttons: List<Button> = emptyList(), val done: String = "")
+data class Card(
+    val title: String,
+    val subtitle: String,
+    val accent: String,
+    val sections: List<Section>,
+    val buttons: List<Button>,
+    val footer: String,
+    /** "" (plain card) | "quiet" (one muted line, tap opens [url]) | "report" (task report card). */
+    val kind: String = "",
+    val header: String = "",
+    val chip: String = "",
+    val stats: List<CardStat> = emptyList(),
+    val rows: List<CardRow> = emptyList(),
+    val url: String = "",
+) {
+    val isQuiet get() = kind == "quiet"
+}
+data class FileRef(val name: String, val size: Long, val url: String?)
+
+data class Message(
+    val id: String,
+    val role: String,
+    val text: String,
+    val created: Double,
+    val clientMsgId: String? = null,
+    val card: Card? = null,
+    val actions: List<Button> = emptyList(),
+    val actionsOpen: Boolean = false,
+    val files: List<FileRef> = emptyList(),
+    val pending: Boolean = false,
+    /** Server hint for notifications: alert | job | normal | low (never notifies). */
+    val importance: String = "normal",
+) {
+    val isUser get() = role == "user"
+    /** Numeric order key; local (unsent) messages sort last. */
+    val order: Long get() = id.toLongOrNull() ?: Long.MAX_VALUE
+}
+
+data class Status(
+    val name: String,
+    val version: String,
+    val device: String,
+    val ready: Boolean,
+    val features: Map<String, Boolean> = emptyMap(),
+    /** Server's upload cap in bytes (0 = uploads off or an older server). */
+    val maxUploadBytes: Long = 0,
+)
+
+private fun JSONObject.str(key: String) = if (isNull(key)) "" else optString(key, "")
+
+private inline fun <T> JSONArray?.map(f: (JSONObject) -> T): List<T> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(f) }
+
+private fun parseButton(o: JSONObject) = Button(o.str("label"), o.str("action_id"), o.str("url"))
+
+fun parseMessage(o: JSONObject): Message = Message(
+    id = o.str("id"),
+    role = o.str("role"),
+    text = o.str("text"),
+    created = o.optDouble("created", 0.0),
+    clientMsgId = o.str("client_msg_id").ifEmpty { null },
+    card = o.optJSONObject("card")?.let { c ->
+        Card(
+            title = c.str("title"),
+            subtitle = c.str("subtitle"),
+            accent = c.str("accent").ifEmpty { "default" },
+            sections = c.optJSONArray("sections").map { s ->
+                val lines = s.optJSONArray("lines")
+                Section(s.str("heading"), (0 until (lines?.length() ?: 0)).map { lines!!.optString(it) })
+            },
+            buttons = c.optJSONArray("buttons").map(::parseButton),
+            footer = c.str("footer"),
+            kind = c.str("kind"),
+            header = c.str("header"),
+            chip = c.str("chip"),
+            stats = c.optJSONArray("stats").map { CardStat(it.str("label"), it.str("value")) },
+            rows = c.optJSONArray("rows").map { r ->
+                CardRow(r.str("text"), r.str("meta"), r.optJSONArray("buttons").map(::parseButton), r.str("done"))
+            },
+            url = c.str("url"),
+        )
+    },
+    actions = o.optJSONArray("actions").map(::parseButton),
+    actionsOpen = o.optBoolean("actions_open", false),
+    files = o.optJSONArray("files").map { f -> FileRef(f.str("name"), f.optLong("size"), f.str("url").ifEmpty { null }) },
+    importance = o.str("importance").ifEmpty { "normal" },
+)
+
+fun parseStatus(o: JSONObject) =
+    Status(
+        o.str("name"), o.str("version"), o.str("device"), o.optBoolean("ready", false),
+        o.optJSONObject("features")?.let { f -> f.keys().asSequence().associateWith { f.optBoolean(it) } } ?: emptyMap(),
+        o.optLong("max_upload_bytes", 0),
+    )

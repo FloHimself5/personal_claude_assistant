@@ -1,0 +1,239 @@
+package io.github.jarvis.companion.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+import io.github.jarvis.companion.location.Zone
+import io.github.jarvis.companion.share.StagedFile
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ApiException(val code: Int, message: String) : IOException(message)
+
+/** Thin client for the server's `/api/v1` (see docs/app-api.md). */
+class Api(private val baseUrl: String, private val token: String?) {
+
+    private fun url(path: String) = baseUrl.trimEnd('/') + "/api/v1" + path
+
+    private fun request(path: String) = Request.Builder().url(url(path)).apply {
+        token?.let { header("Authorization", "Bearer $it") }
+    }
+
+    private suspend fun callText(req: Request): String = withContext(Dispatchers.IO) {
+        http.newCall(req).execute().use { r ->
+            val body = r.body.string()
+            if (!r.isSuccessful) {
+                val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull()
+                throw ApiException(r.code, detail?.ifEmpty { null } ?: "HTTP ${r.code}")
+            }
+            body
+        }
+    }
+
+    private suspend fun call(req: Request): JSONObject {
+        val body = callText(req)
+        return if (body.isBlank()) JSONObject() else JSONObject(body)
+    }
+
+    private fun post(path: String, json: JSONObject) =
+        request(path).post(json.toString().toRequestBody(JSON)).build()
+
+    suspend fun pair(code: String, deviceName: String): String =
+        call(post("/pair", JSONObject().put("code", code).put("device_name", deviceName))).getString("token")
+
+    suspend fun status(): Status = parseStatus(call(request("/status").build()))
+
+    suspend fun chat(text: String, clientMsgId: String): Message =
+        parseMessage(call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId))).getJSONObject("message"))
+
+    suspend fun action(messageId: String, actionId: String) {
+        call(post("/actions", JSONObject().put("message_id", messageId).put("action_id", actionId)))
+    }
+
+    /** Returns history (oldest first) and the event id to resume `/events` from. */
+    suspend fun messages(before: String? = null, limit: Int = 50): Pair<List<Message>, Long> {
+        val q = "?limit=$limit" + (before?.let { "&before=$it" } ?: "")
+        val o = call(request("/messages$q").build())
+        val arr = o.getJSONArray("messages")
+        return (0 until arr.length()).map { parseMessage(arr.getJSONObject(it)) } to o.optLong("last_event_id", 0)
+    }
+
+    fun events(lastEventId: Long?, listener: EventSourceListener): EventSource {
+        val req = request("/events").header("Accept", "text/event-stream").apply {
+            lastEventId?.let { header("Last-Event-ID", it.toString()) }
+        }.build()
+        return EventSources.createFactory(sseHttp).newEventSource(req, listener)
+    }
+
+    /**
+     * Files (one chat message, `POST /upload`) with an optional text. Same `clientMsgId` on a retry → the
+     * server returns the stored message instead of sending it twice.
+     */
+    suspend fun upload(
+        files: List<StagedFile>,
+        text: String,
+        clientMsgId: String,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    ): Message {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            if (text.isNotBlank()) addFormDataPart("text", text)
+            addFormDataPart("client_msg_id", clientMsgId)
+            files.forEach { f -> addFormDataPart("file", f.name, f.file.asRequestBody(f.mime.toMediaTypeOrNull())) }
+        }.build()
+        val req = request("/upload").post(ProgressBody(form, onProgress)).build()
+        val body = withContext(Dispatchers.IO) {
+            uploadHttp.newCall(req).execute().use { r ->
+                val b = r.body.string()
+                if (!r.isSuccessful) {
+                    val detail = runCatching { JSONObject(b).optString("detail") }.getOrNull()
+                    throw ApiException(r.code, detail?.ifEmpty { null } ?: "HTTP ${r.code}")
+                }
+                b
+            }
+        }
+        return parseMessage(JSONObject(body).getJSONObject("message"))
+    }
+
+    /** Compact data for the home-screen widgets (`GET /widgets`, cached 5 min on the server). */
+    suspend fun today(refresh: Boolean = false): TodayData =
+        parseToday(call(request("/today" + if (refresh) "?refresh=1" else "").build()))
+
+    suspend fun widgets(refresh: Boolean = false): String = callText(request("/widgets" + if (refresh) "?refresh=1" else "").build())
+
+    /** Downloads a server file (signed URL or a dashboard link with its cookie) into `dest`. */
+    suspend fun download(url: String, dest: java.io.File, cookie: String? = null) = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).apply { cookie?.let { header("Cookie", it) } }.build()
+        uploadHttp.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, if (r.code == 403) "Link expired, reopen the chat" else "HTTP ${r.code}")
+            val tmp = java.io.File(dest.path + ".part")
+            r.body.byteStream().use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+            if (!tmp.renameTo(dest)) throw IOException("Can't save ${dest.name}")
+        }
+    }
+
+    /** One OwnTracks JSON message (`location` / `transition`); the server answers `[]`. */
+    suspend fun postLocation(json: String) {
+        callText(request("/location").post(json.toRequestBody(JSON)).build())
+    }
+
+    /** Health Connect summaries/sessions/HR/SpO2 (POST /health, idempotent per date/timestamp). */
+    suspend fun postHealth(body: JSONObject) {
+        call(post("/health", body))
+    }
+
+    /** Saved places (zones) and whether location is paused on the server. */
+    suspend fun zones(): Pair<List<Zone>, Boolean> {
+        val o = call(request("/zones").build())
+        val arr = o.getJSONArray("zones")
+        val zones = (0 until arr.length()).map { i ->
+            val z = arr.getJSONObject(i)
+            Zone(z.getString("name"), z.getDouble("lat"), z.getDouble("lon"), z.optDouble("radius_m", 100.0))
+        }
+        return zones to o.optBoolean("paused")
+    }
+
+    /** Saves a place directly (the user confirmed in the app). Returns the server's confirmation text. */
+    suspend fun saveZone(name: String, lat: Double, lon: Double, radiusM: Double? = null): String {
+        val body = JSONObject().put("name", name).put("lat", lat).put("lon", lon)
+        radiusM?.let { body.put("radius_m", it) }
+        return call(post("/zones", body)).optString("text")
+    }
+
+    suspend fun pauseLocation(hours: Double? = null) {
+        call(post("/location/pause", JSONObject().apply { hours?.let { put("hours", it) } }))
+    }
+
+    suspend fun resumeLocation() {
+        call(post("/location/resume", JSONObject()))
+    }
+
+    // --- Kitchen (`/kitchen/...`, `features.kitchen`) ---
+    suspend fun kitchenShopping(): List<ShopEntry> = KitchenParse.shopping(call(request("/kitchen/shopping").build()))
+
+    /** `POST /kitchen/shopping` (add / check / remove / clear); returns the new open list. */
+    suspend fun kitchenShoppingAction(body: JSONObject): List<ShopEntry> = KitchenParse.shopping(call(post("/kitchen/shopping", body)))
+
+    suspend fun kitchenStock(): Pair<List<StockRow>, List<String>> =
+        call(request("/kitchen/stock").build()).let { KitchenParse.stock(it) to KitchenParse.locations(it) }
+
+    /** `POST /kitchen/stock` (add / remove / set); returns the new stock and locations. */
+    suspend fun kitchenStockAction(body: JSONObject): Pair<List<StockRow>, List<String>> =
+        call(post("/kitchen/stock", body)).let { KitchenParse.stock(it) to KitchenParse.locations(it) }
+
+    suspend fun kitchenExpiring(days: Int = 3): List<StockRow> = KitchenParse.stock(call(request("/kitchen/expiring?days=$days").build()))
+
+    suspend fun kitchenRecipes(): List<RecipeSummary> = KitchenParse.recipes(call(request("/kitchen/recipes").build()))
+
+    suspend fun kitchenCookable(limit: Int = 50): List<Coverage> =
+        KitchenParse.cookable(call(request("/kitchen/cookable?limit=$limit").build()))
+
+    suspend fun kitchenRecipe(id: Int): RecipeDetail = KitchenParse.detail(call(request("/kitchen/recipes/$id").build()))
+
+    suspend fun kitchenCooked(id: Int) {
+        call(post("/kitchen/recipes/$id/cooked", JSONObject()))
+    }
+
+    /** Puts the recipe's missing ingredients on the list; returns the new open list. */
+    suspend fun kitchenShopMissing(id: Int): List<ShopEntry> = KitchenParse.shopping(call(post("/kitchen/recipes/$id/shop-missing", JSONObject())))
+
+    suspend fun kitchenBarcode(code: String): BarcodeHit =
+        KitchenParse.barcode(call(request("/kitchen/barcode/" + java.net.URLEncoder.encode(code, "UTF-8")).build()))
+
+    /** `POST /kitchen/purchases`; returns the server's summary text and the barcodes it did not know. */
+    suspend fun kitchenPurchases(items: List<PurchaseItem>): Pair<String, List<String>> {
+        val arr = org.json.JSONArray().apply { items.forEach { put(it.json()) } }
+        val o = call(post("/kitchen/purchases", JSONObject().put("items", arr)))
+        val unknown = o.optJSONArray("unknown")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        return o.optString("text") to unknown
+    }
+
+    /** Hue rooms/zones/lights/scenes (`GET /home`; refresh = ask the bridge instead of the 30 s cache). */
+    suspend fun home(refresh: Boolean = false): HomeState =
+        parseHome(call(request("/home" + if (refresh) "?refresh=1" else "").build()))
+
+    /** `POST /home` (light or scene action); returns the confirmation text and the new state. */
+    suspend fun homeAction(body: JSONObject): Pair<String, HomeState> {
+        val o = call(post("/home", body))
+        return o.optString("text") to parseHome(o.getJSONObject("home"))
+    }
+
+    /** Live sub-agent jobs (`GET /jobs`): active first, then finished in the last 2 h. */
+    suspend fun jobs(activeOnly: Boolean = false, receivedAt: Long = 0L): List<LiveJob> =
+        parseJobs(call(request("/jobs" + if (activeOnly) "?active=1" else "").build()), receivedAt)
+
+    /** Cancels an active job (`POST /jobs/<id>/cancel`). */
+    suspend fun cancelJob(id: String) {
+        call(post("/jobs/$id/cancel", JSONObject()))
+    }
+
+    /** A one-time `/app-login?t=…` path (valid 60 s) that signs the dashboard WebView in. */
+    suspend fun dashboardSession(): String = call(post("/dashboard-session", JSONObject())).getString("path")
+
+    /** Absolute URL for a server-relative file link. */
+    fun resolve(path: String): String = baseUrl.toHttpUrl().resolve(path)?.toString() ?: path
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+        val http: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+        val uploadHttp: OkHttpClient = http.newBuilder()
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+        // The server sends a ping every 15 s; anything silent for 45 s is dead.
+        val sseHttp: OkHttpClient = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+    }
+}

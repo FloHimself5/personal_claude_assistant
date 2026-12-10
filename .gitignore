@@ -7,7 +7,7 @@ token*.json
 .claude/settings.local.json
 
 # runtime state
-data/
+/data/
 logs/
 *.log
 
