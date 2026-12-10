@@ -1,0 +1,377 @@
+"""Diagnostics: redaction, log rotation, error grouping, notifications, /errors, debug bundle (fakes only)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from personal_claude_assistant.config import LoggingConfig, Settings
+from personal_claude_assistant.diagnostics.bundle import build_bundle, env_keys, mask_config
+from personal_claude_assistant.diagnostics.commands import (
+    check_errors,
+    errors_command,
+    format_errors,
+    parse_hours,
+)
+from personal_claude_assistant.diagnostics.logsetup import DailyFileHandler, setup_logging
+from personal_claude_assistant.diagnostics.redact import RedactFilter, redact
+from personal_claude_assistant.diagnostics.tracker import (
+    ErrorStore,
+    ErrorTracker,
+    RateLimit,
+    component,
+    fingerprint,
+    normalize,
+    note_text,
+)
+from personal_claude_assistant.doctor import build_checks
+
+# --- redaction ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "leak", "kept"),
+    [
+        ("Dashboard: http://127.0.0.1:8787/login?token=s3cr3tTok", "s3cr3tTok", "token=<redacted>"),
+        ("Authorization: Bearer eyJhbGciOi.abc-def", "eyJhbGciOi", "Bearer <redacted>"),
+        ("login password=hunter22 user=x", "hunter22", "user=x"),
+        ("passwd: letmein", "letmein", "passwd: <redacted>"),
+        ('{"api_key": "AKIA123", "n": 1}', "AKIA123", '"n": 1'),
+        ("client_secret=abc123&x=1", "abc123", "&x=1"),
+        ("headers hue-application-key: AbCd1234", "AbCd1234", "hue-application-key"),
+        ("GET https://h/x/0123456789abcdef0123456789abcdef/y", "0123456789abcdef", "https://h/x/"),
+        ("GET https://h/cal/jane.doe%40gmail.com/events", "jane.doe", "<email>"),
+        ("mail from jane.doe@example.org failed", "jane.doe", "from <email> failed"),
+        ("calendar abc123@group.calendar.google.com", "abc123@", "<email>"),
+        ("key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
+    ],
+)
+def test_redact_patterns(raw, leak, kept):
+    out = redact(raw)
+    assert leak not in out and kept in out
+    assert redact(out) == out  # idempotent
+
+
+def test_redact_leaves_harmless_text():
+    for s in ("token count 5", "tokens=5 in 3 turns", "short hash abc123 ok", "path /tmp/x.log"):
+        assert redact(s) == s
+
+
+def test_filter_masks_args_and_traceback():
+    stream = io.StringIO()
+    h = logging.StreamHandler(stream)
+    h.addFilter(RedactFilter())
+    h.setFormatter(logging.Formatter("%(message)s"))
+    lg = logging.getLogger("test.redact")
+    lg.addHandler(h)
+    lg.propagate = False
+    try:
+        lg.warning("login %s for %s", "token=abc", "me@example.com")
+        try:
+            raise ValueError("bad password=topsecret")
+        except ValueError:
+            lg.exception("boom")
+    finally:
+        lg.removeHandler(h)
+        lg.propagate = True
+    out = stream.getvalue()
+    assert "abc" not in out and "me@example.com" not in out and "topsecret" not in out
+    assert "token=<redacted>" in out and "<email>" in out and "ValueError" in out
+
+
+# --- rotation / setup ---------------------------------------------------------------------------
+
+
+def test_daily_handler_names_switches_and_prunes(tmp_path, monkeypatch):
+    h = DailyFileHandler(tmp_path, keep_days=3)
+    h.setFormatter(logging.Formatter("%(message)s"))
+    old = tmp_path / "assistant-2020-01-01.log"
+    old.write_text("x")
+    (tmp_path / "other.log").write_text("keep")
+    day = [date(2026, 12, 10)]
+    monkeypatch.setattr(h, "_today", lambda: day[0])
+    rec = logging.LogRecord("x", logging.INFO, __file__, 1, "first", None, None)
+    h.emit(rec)
+    day[0] = date(2026, 12, 11)
+    h.emit(logging.LogRecord("x", logging.INFO, __file__, 1, "second", None, None))
+    h.close()
+    assert (tmp_path / "assistant-2026-12-10.log").read_text() == "first\n"
+    assert (tmp_path / "assistant-2026-12-11.log").read_text() == "second\n"
+    assert not old.exists() and (tmp_path / "other.log").exists()
+    (tmp_path / "assistant-2026-12-08.log").write_text("")
+    (tmp_path / "assistant-2026-12-09.log").write_text("")
+    removed = h.prune(date(2026, 12, 11))
+    assert [p.name for p in removed] == ["assistant-2026-12-08.log"]
+
+
+@pytest.fixture
+def clean_root():
+    root = logging.getLogger()
+    saved, level = list(root.handlers), root.level
+    yield root
+    for h in list(root.handlers):
+        if h not in saved:
+            root.removeHandler(h)
+            h.close()
+    for h in saved:
+        if h not in root.handlers:
+            root.addHandler(h)
+    root.setLevel(level)
+
+
+def test_setup_logging_levels_and_files(tmp_path, clean_root):
+    cfg = LoggingConfig(dir=tmp_path, keep_days=5)
+    out = io.StringIO()
+    stdout, daily, errors = setup_logging(cfg, stream=out)
+    assert stdout.level == logging.WARNING and daily.level == logging.INFO and errors.level == logging.ERROR
+    assert errors.backupCount == 5 and errors.when == "MIDNIGHT"
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING
+    lg = logging.getLogger("personal_claude_assistant.test")
+    lg.info("Dashboard: http://127.0.0.1:1/login?token=abc")
+    lg.error("failed for me@example.com")
+    for h in (daily, errors):
+        h.flush()
+    today = tmp_path / f"assistant-{datetime.now().date().isoformat()}.log"
+    text = today.read_text()
+    assert "token=<redacted>" in text and "abc" not in text.split("token=")[1][:3]
+    assert "<email>" in (tmp_path / "errors.log").read_text()
+    assert "Dashboard" not in (tmp_path / "errors.log").read_text()
+    assert "Dashboard" not in out.getvalue() and "<email>" in out.getvalue()
+
+
+def test_logging_config_defaults():
+    s = Settings()
+    assert s.logging.keep_days == 14 and s.logging.level == "INFO" and s.logging.notify_per_hour == 5
+
+
+# --- fingerprints / grouping --------------------------------------------------------------------
+
+
+def test_normalize_and_fingerprint():
+    a = normalize("timeout after 30 s for job 3f9a1c2b at /Users/x/proj/file.py")
+    b = normalize("timeout after 12 s for job 77aa00ff at /Users/y/other/z.py")
+    assert a == b and "<n>" in a and "<id>" in a and "<path>" in a
+    assert fingerprint("TimeoutError", "job 1 failed") == fingerprint("TimeoutError", "job 2 failed")
+    assert fingerprint("TimeoutError", "job 1 failed") != fingerprint("ValueError", "job 1 failed")
+    assert fingerprint("", "x 'abc' y") == fingerprint("", "x 'def' y")
+    assert "<email>" in normalize("sync for a@b.com failed")
+
+
+def test_component_names():
+    assert component("personal_claude_assistant.calendar_g.client") == "calendar_g"
+    assert component("assistant") == "main"
+    assert component("discord.gateway") == "discord"
+
+
+def test_store_groups_by_fingerprint(tmp_path):
+    s = ErrorStore(tmp_path / "state.db")
+    t0 = datetime(2026, 12, 10, 8, 0).astimezone()
+    g1, prev = s.record("cal", "fp", "boom token=x", "Traceback ... password=y", now=t0)
+    assert prev is None and g1.count == 1 and "x" not in g1.message.split("token=")[1][:2]
+    assert "password=<redacted>" in g1.last_traceback
+    g2, prev = s.record("cal", "fp", "boom again", "", now=t0 + timedelta(minutes=5))
+    assert g2.id == g1.id and g2.count == 2 and prev == t0
+    assert g2.last_traceback == g1.last_traceback  # kept when the repeat has none
+    s.record("mail", "fp2", "m" * 500, "t" * 10_000, now=t0)
+    big = s.top(10)[1]
+    assert len(big.message) <= 300 and len(big.last_traceback) <= 4096
+    assert [g.fingerprint for g in s.since(t0 + timedelta(minutes=1))] == ["fp"]
+
+
+# --- tracker / notifications --------------------------------------------------------------------
+
+
+def _log_error(tracker: ErrorTracker, name: str, msg: str, exc: Exception | None = None) -> None:
+    lg = logging.getLogger(name)
+    lg.addHandler(tracker)
+    lg.propagate = False
+    try:
+        if exc is None:
+            lg.error(msg)
+        else:
+            try:
+                raise exc
+            except Exception:
+                lg.exception(msg)
+    finally:
+        lg.removeHandler(tracker)
+        lg.propagate = True
+
+
+async def test_new_errors_notified_repeats_muted(tmp_path):
+    sent: list[str] = []
+
+    async def send(text):
+        sent.append(text)
+
+    t = ErrorTracker(ErrorStore(tmp_path / "state.db"), send)
+    t.start()
+    _log_error(t, "personal_claude_assistant.calendar_g.client", "fetch failed", RuntimeError("HTTP 500"))
+    _log_error(t, "personal_claude_assistant.calendar_g.client", "fetch failed", RuntimeError("HTTP 502"))
+    await asyncio.sleep(0)
+    assert len(sent) == 1
+    assert sent[0].startswith("⚠️ calendar_g: fetch failed | RuntimeError: HTTP 500 (×1) · error #1")
+    assert t.store.top()[0].count == 2
+
+
+async def test_requiet_after_24h(tmp_path):
+    sent: list[str] = []
+
+    async def send(text):
+        sent.append(text)
+
+    store = ErrorStore(tmp_path / "state.db")
+    old = datetime.now().astimezone() - timedelta(hours=25)
+    store.record("x", fingerprint("", "disk full"), "disk full", now=old)
+    t = ErrorTracker(store, send)
+    t.start()
+    _log_error(t, "personal_claude_assistant.x", "disk full")
+    await asyncio.sleep(0)
+    assert sent and "(×2)" in sent[0]
+
+
+async def test_rate_limit_and_muted_count(tmp_path):
+    sent: list[str] = []
+    clock = [0.0]
+
+    async def send(text):
+        sent.append(text)
+
+    t = ErrorTracker(ErrorStore(tmp_path / "state.db"), send, per_hour=5, clock=lambda: clock[0])
+    t.start()
+    for i in range(8):
+        _log_error(t, "personal_claude_assistant.m", f"kind {chr(65 + i)} broke")
+    await asyncio.sleep(0)
+    assert len(sent) == 5 and t.muted == 3
+    clock[0] = 3601
+    _log_error(t, "personal_claude_assistant.m", "kind Z broke")
+    await asyncio.sleep(0)
+    assert len(sent) == 6 and "3 more muted" in sent[-1]
+
+
+def test_rate_limit_window():
+    now = [0.0]
+    rl = RateLimit(2, lambda: now[0])
+    assert rl.allow() and rl.allow() and not rl.allow()
+    now[0] = 3600
+    assert rl.allow()
+
+
+async def test_errors_while_notifying_are_not_notified(tmp_path):
+    calls: list[str] = []
+    t: ErrorTracker
+
+    async def send(text):
+        calls.append(text)
+        # the channel fails and logs an error of its own while sending
+        _log_error(t, "personal_claude_assistant.channels.discord_ch", "send failed: 500")
+        raise RuntimeError("discord down")
+
+    t = ErrorTracker(ErrorStore(tmp_path / "state.db"), send)
+    t.start()
+    _log_error(t, "personal_claude_assistant.x", "first problem")
+    for _ in range(3):
+        await asyncio.sleep(0)
+    assert len(calls) == 1
+    kinds = {g.component for g in t.store.top()}
+    assert kinds == {"x", "channels"}  # the nested error is recorded, just not announced
+
+
+def test_emit_without_loop_or_send_only_records(tmp_path):
+    t = ErrorTracker(ErrorStore(tmp_path / "state.db"))
+    _log_error(t, "personal_claude_assistant.y", "nobody listens")
+    assert t.store.top()[0].count == 1
+
+
+def test_note_text_is_short():
+    store_row = SimpleNamespace(component="mail", message="x " * 300, count=3, id=7)
+    text = note_text(store_row)  # type: ignore[arg-type]
+    assert text.startswith("⚠️ mail: ") and "(×3) · error #7" in text and len(text) < 200
+
+
+# --- /errors, doctor ----------------------------------------------------------------------------
+
+
+def test_format_errors(tmp_path):
+    s = ErrorStore(tmp_path / "state.db")
+    now = datetime.now().astimezone()
+    for _ in range(3):
+        s.record("calendar_g", "a", "fetch failed | HTTPStatusError: 500", now=now)
+    s.record("mail_listener", "b", "IMAP login failed", now=now)
+    text = format_errors(s.since(now - timedelta(hours=24)), 24, now)
+    lines = text.splitlines()
+    assert lines[0] == "**Errors (last 24 h)** — 2 kinds, 4 events"
+    assert lines[1].startswith("`#1` calendar_g ×3 · ") and "HTTPStatusError" in lines[1]
+    assert format_errors([], 6) == "No errors in the last 6 h. ✓"
+
+
+def test_parse_hours():
+    assert parse_hours("") == 24 and parse_hours("6") == 6 and parse_hours("2h") == 2
+    assert parse_hours("x") == 24 and parse_hours("0") == 1 and parse_hours("99999") == 720
+
+
+async def test_errors_command(tmp_path):
+    s = ErrorStore(tmp_path / "state.db")
+    s.record("x", "a", "old", now=datetime.now().astimezone() - timedelta(hours=30))
+    handle = errors_command(s)
+    assert "No errors" in await handle(None, "")
+    assert "old" in await handle(None, "48")
+
+
+async def test_doctor_errors_check(tmp_path):
+    s = ErrorStore(tmp_path / "state.db")
+    c = await check_errors(s, fail_above=2)
+    assert c.ok and "none" in c.detail
+    for _ in range(3):
+        s.record("calendar_g", "a", "boom")
+    c = await check_errors(s, fail_above=2)
+    assert not c.ok and "3 errors" in c.detail and "calendar_g ×3" in c.detail and c.fix_hint
+    settings = Settings(data_dir=tmp_path)
+    assert "Errors" in build_checks(settings, {}, errors=s)
+    assert "Errors" not in build_checks(settings, {})
+
+
+# --- debug bundle -------------------------------------------------------------------------------
+
+
+def test_bundle_masks_everything(tmp_path):
+    (tmp_path / ".env").write_text("DISCORD_TOKEN=abc.def\n# c\nZEPP_PASSWORD=\n")
+    s = ErrorStore(tmp_path / "state.db")
+    s.record("cal", "a", "fetch failed for me@example.com", "Traceback\n  token=zzz\nRuntimeError")
+    job = SimpleNamespace(
+        id="j1",
+        agent="coder",
+        mode="build",
+        task="do it " + "y" * 400,
+        error="auth failed Bearer abcdefghijkl",
+        updated_at="2026-12-10T08:00:00",
+    )
+    cfg = mask_config(
+        {
+            "channels": {"discord": {"allowed_users": [123456789012345678], "token": "t0k"}},
+            "dashboard": {"port": 8787},
+            "zepp": {"password": ""},
+        }
+    )
+    assert cfg["channels"]["discord"]["token"] == "<set>" and cfg["zepp"]["password"] == "<empty>"
+    text = build_bundle(
+        errors_log=["2026-12-10 ERROR x: GET https://h/c/a%40b.com?token=qqq failed"],
+        groups=s.top(10),
+        failed_jobs=[job],
+        config=cfg,
+        env=env_keys(tmp_path / ".env"),
+        vers={"python": "3.12"},
+        head="abc1234",
+        home="/Users/someone",
+    )
+    for leak in ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678"):
+        assert leak not in text, leak
+    assert "DISCORD_TOKEN (set)" in text and "ZEPP_PASSWORD (empty)" in text
+    assert "## Failed jobs" in text and "`j1` coder · mode build" in text and "y" * 201 not in text
+    assert "git HEAD: abc1234" in text and "port: 8787" in text

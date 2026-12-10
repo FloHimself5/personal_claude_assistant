@@ -1,0 +1,122 @@
+"""Logging setup: daily file `assistant-YYYY-MM-DD.log`, rotated `errors.log`, quiet stdout, redaction."""
+
+from __future__ import annotations
+
+import logging
+import logging.handlers
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import TextIO
+
+from .redact import RedactFilter
+
+FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+PREFIX = "assistant"
+ERRORS_FILE = "errors.log"
+NOISY = ("httpx", "httpcore", "discord", "urllib3", "hpack")
+"""Loggers lowered to WARNING (httpx/httpcore request lines carry calendar ids and emails)."""
+
+
+class DailyFileHandler(logging.Handler):
+    """Writes to `<dir>/<prefix>-YYYY-MM-DD.log`, new file at local midnight; keeps `keep_days` files."""
+
+    def __init__(self, directory: Path, keep_days: int = 14, prefix: str = PREFIX) -> None:
+        super().__init__()
+        self.dir = Path(directory)
+        self.keep_days = keep_days
+        self.prefix = prefix
+        self._day: date | None = None
+        self._stream: TextIO | None = None
+
+    def path_for(self, day: date) -> Path:
+        return self.dir / f"{self.prefix}-{day.isoformat()}.log"
+
+    def _today(self) -> date:
+        return datetime.now().date()
+
+    def _open(self, day: date) -> None:
+        if self._stream is not None:
+            self._stream.close()
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self._stream = self.path_for(day).open("a", encoding="utf-8")
+        self._day = day
+        self.prune(day)
+
+    def prune(self, today: date) -> list[Path]:
+        """Deletes daily files older than `keep_days` (today counts as day 1)."""
+        cutoff = today - timedelta(days=max(self.keep_days, 1) - 1)
+        removed = []
+        for p in self.dir.glob(f"{self.prefix}-????-??-??.log"):
+            try:
+                day = date.fromisoformat(p.stem[len(self.prefix) + 1 :])
+            except ValueError:
+                continue
+            if day < cutoff:
+                p.unlink(missing_ok=True)
+                removed.append(p)
+        return removed
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = self.format(record)
+            self.acquire()
+            try:
+                day = self._today()
+                if day != self._day or self._stream is None:
+                    self._open(day)
+                assert self._stream is not None
+                self._stream.write(msg + "\n")
+                self._stream.flush()
+            finally:
+                self.release()
+        except Exception:
+            self.handleError(record)
+
+    def close(self) -> None:
+        self.acquire()
+        try:
+            if self._stream is not None:
+                self._stream.close()
+                self._stream = None
+        finally:
+            self.release()
+        super().close()
+
+
+def apply_redaction(logger: logging.Logger | None = None) -> None:
+    """Adds the RedactFilter (once) to every handler of `logger` (default: root)."""
+    for h in (logger or logging.getLogger()).handlers:
+        if not any(isinstance(f, RedactFilter) for f in h.filters):
+            h.addFilter(RedactFilter())
+
+
+def setup_logging(cfg, verbose: bool = False, stream: TextIO | None = None) -> list[logging.Handler]:
+    """Replaces the root handlers: stdout (cfg.stdout_level), daily file (cfg.level), errors.log (ERROR+).
+
+    `cfg`: config.LoggingConfig. Handlers already attached that are not stream/file handlers (dashboard log
+    buffer, error tracker) are kept and get the redaction filter too. Returns the handlers it added."""
+    root = logging.getLogger()
+    for h in list(root.handlers):
+        if type(h) in (logging.StreamHandler, DailyFileHandler, logging.handlers.TimedRotatingFileHandler):
+            root.removeHandler(h)
+            h.close()
+    fmt = logging.Formatter(FORMAT)
+    out = logging.StreamHandler(stream or sys.stdout)
+    out.setLevel(logging.DEBUG if verbose else getattr(logging, cfg.stdout_level))
+    daily = DailyFileHandler(cfg.dir, cfg.keep_days)
+    daily.setLevel(logging.DEBUG if verbose else getattr(logging, cfg.level))
+    Path(cfg.dir).mkdir(parents=True, exist_ok=True)
+    errors = logging.handlers.TimedRotatingFileHandler(
+        Path(cfg.dir) / ERRORS_FILE, when="midnight", backupCount=cfg.keep_days, encoding="utf-8"
+    )
+    errors.setLevel(logging.ERROR)
+    added: list[logging.Handler] = [out, daily, errors]
+    for h in added:
+        h.setFormatter(fmt)
+        root.addHandler(h)
+    root.setLevel(logging.DEBUG if verbose else min(getattr(logging, cfg.level), logging.INFO))
+    for name in NOISY:
+        logging.getLogger(name).setLevel(logging.WARNING)
+    apply_redaction(root)
+    return added

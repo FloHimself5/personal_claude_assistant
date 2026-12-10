@@ -1,0 +1,174 @@
+"""`uv run assistant-debug`: writes a masked debug bundle to data/debug/bundle-<ts>.md (for bug reports)."""
+
+from __future__ import annotations
+
+import argparse
+import platform
+import re
+import subprocess
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .logsetup import ERRORS_FILE
+from .redact import redact
+from .tracker import ErrorGroup
+
+SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|api_?key|credential|cookie|auth")
+_SNOWFLAKE = re.compile(r"\b\d{15,20}\b")
+"""Discord ids: not secret, but personal; masked in the bundle."""
+
+
+def tail(path: Path, n: int = 80) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+    except OSError:
+        return []
+
+
+def mask_config(value: Any, key: str = "") -> Any:
+    """Config dump with secret-looking keys reduced to '<set>' / '<empty>'."""
+    if SECRET_KEY.search(key) and not isinstance(value, (dict, list, bool)):
+        return "<set>" if value else "<empty>"
+    if isinstance(value, Mapping):
+        return {k: mask_config(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mask_config(v, key) for v in value]
+    return value
+
+
+def env_keys(path: Path) -> list[str]:
+    """Keys defined in .env (values never read into the bundle)."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return []
+    keys = []
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, _, v = line.partition("=")
+            keys.append(f"{k.strip().removeprefix('export ').strip()} ({'set' if v.strip() else 'empty'})")
+    return keys
+
+
+def versions() -> dict[str, str]:
+    out = {"python": platform.python_version(), "platform": platform.platform(terse=True)}
+    for dist in ("claude-agent-sdk", "discord.py", "personal-claude-assistant"):
+        try:
+            out[dist] = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            out[dist] = "not installed"
+    return out
+
+
+def git_head(cwd: Path) -> str:
+    try:
+        r = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=cwd, capture_output=True, text=True, timeout=5
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "n/a"
+    return r.stdout.strip() or "n/a"
+
+
+def mask(text: str, home: str | None = None) -> str:
+    text = _SNOWFLAKE.sub("<id>", redact(text))
+    return text.replace(home, "~") if home else text
+
+
+def build_bundle(
+    *,
+    errors_log: list[str],
+    groups: Iterable[ErrorGroup],
+    failed_jobs: Iterable[Any],
+    config: Mapping[str, Any],
+    env: list[str],
+    vers: Mapping[str, str],
+    head: str,
+    now: datetime | None = None,
+    home: str | None = None,
+) -> str:
+    """The whole bundle as Markdown; every part passes `redact` (plus Discord ids and $HOME masked)."""
+    now = now or datetime.now().astimezone()
+    parts = [f"# Debug bundle {now.isoformat(timespec='seconds')}", "", "## Versions"]
+    parts += [f"- {k}: {v}" for k, v in vers.items()] + [f"- git HEAD: {head}", ""]
+    parts += ["## Error groups (top 10)"]
+    groups = list(groups)
+    if not groups:
+        parts.append("none")
+    for g in groups:
+        parts += [
+            f"### #{g.id} {g.component} ×{g.count}",
+            f"first {g.first_seen} · last {g.last_seen} · fp {g.fingerprint}",
+            "",
+            g.message,
+        ]
+        if g.last_traceback:
+            parts += ["```", g.last_traceback.rstrip(), "```"]
+        parts.append("")
+    parts += ["## Failed jobs (last 10)"]
+    jobs = list(failed_jobs)
+    if not jobs:
+        parts.append("none")
+    for j in jobs:
+        task = " ".join((j.task or "").split())[:200]
+        err = (j.error or "").strip()[:500]
+        parts += [f"- `{j.id}` {j.agent} · mode {j.mode or '-'} · {j.updated_at}", f"  task: {task}"]
+        parts += [f"  error: {err}"]
+    parts += ["", f"## Last {len(errors_log)} lines of {ERRORS_FILE}", "```", *errors_log, "```", ""]
+    parts += [
+        "## Config (secrets removed)",
+        "```yaml",
+        yaml.safe_dump(dict(config), sort_keys=False).rstrip(),
+    ]
+    parts += ["```", "", "## .env keys", *(f"- {k}" for k in env), ""]
+    text = "\n".join(parts)
+    return mask(text, home)
+
+
+def write_bundle(settings: Any, now: datetime | None = None) -> Path:
+    from ..delegation.store import JobStore
+    from .tracker import ErrorStore
+
+    now = now or datetime.now().astimezone()
+    db = settings.data_dir / "state.db"
+    store = ErrorStore(db)
+    jobs = JobStore(db)
+    try:
+        failed = list(reversed(jobs.list_status("failed")))[:10]
+        cfg = mask_config(settings.model_dump(mode="json"))
+        text = build_bundle(
+            errors_log=tail(settings.logging.dir / ERRORS_FILE, 80),
+            groups=store.top(10),
+            failed_jobs=failed,
+            config=cfg,
+            env=env_keys(settings.base_dir / ".env"),
+            vers=versions(),
+            head=git_head(settings.base_dir),
+            now=now,
+            home=str(Path.home()),
+        )
+    finally:
+        store.close()
+    out = settings.data_dir / "debug" / f"bundle-{now.strftime('%Y%m%d-%H%M%S')}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    return out
+
+
+def main() -> None:
+    from ..config import load_settings
+
+    parser = argparse.ArgumentParser(description="Write a masked debug bundle to data/debug/")
+    parser.add_argument("--config", default="config.yaml")
+    args = parser.parse_args()
+    print(write_bundle(load_settings(args.config)))
+
+
+if __name__ == "__main__":
+    main()

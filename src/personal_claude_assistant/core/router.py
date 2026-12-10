@@ -43,6 +43,7 @@ HELP = (
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
     "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
     "`/context on|off|status` day-context remarks\n"
+    "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
     "`/help` this list"
 )
 

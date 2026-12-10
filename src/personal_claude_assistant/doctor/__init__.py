@@ -40,6 +40,7 @@ def build_checks(
     credits: Any = None,
     portfolio: Any = None,
     kv: Any = None,
+    errors: Any = None,
 ) -> dict[str, CheckFn]:
     """One check per configured integration (unconfigured ones are left out)."""
     checks: dict[str, CheckFn] = {}
@@ -78,8 +79,13 @@ def build_checks(
         checks["Discord"] = partial(
             check_discord, channels["discord"], [str(c) for c in sorted(dc.main_channels)], names
         )
+    if errors is not None:  # diagnostics.tracker.ErrorStore
+        from ..diagnostics.commands import check_errors
+
+        checks["Errors"] = partial(check_errors, errors, settings.doctor.errors_fail_above)
     logs = [p.expanduser() for p in settings.doctor.log_files]
     logs += sorted((settings.data_dir / "logs").glob("*.log"))
+    logs += sorted(settings.logging.dir.expanduser().glob("*.log"))
     checks["Disk"] = partial(check_disk, settings.data_dir / "state.db", [p for p in logs if p.exists()])
     return checks
 

@@ -165,7 +165,17 @@ doctor:
   time: "07:30"               # local; before the briefing
   credits_warn_below: 2.0     # in credits.currency
   timeout_seconds: 20         # per check
-  log_files: [~/Library/Logs/personal-claude-assistant.log]   # plus data/logs/*.log
+  log_files: [~/Library/Logs/personal-claude-assistant.log]   # plus data/logs/*.log and logging.dir/*.log
+  errors_fail_above: 20       # "Errors" check fails above this many errors in 24 h
+
+# App-written logs (secrets/emails redacted): <dir>/assistant-YYYY-MM-DD.log + errors.log (ERROR+).
+# stdout (the launchd log) only gets warnings and crash output. Debug bundle: `uv run assistant-debug`.
+logging:
+  dir: ~/Library/Logs/personal-claude-assistant
+  keep_days: 14
+  level: INFO                 # daily file; -v forces DEBUG
+  notify_errors: true         # new error kinds -> short note in the main channel (/errors lists them)
+  notify_per_hour: 5
 
 # Attachments: voice memos are transcribed locally (mlx-whisper, Apple Silicon; needs ffmpeg: `brew install ffmpeg`)
 # and handled like typed text; photos go to Jarvis as images, PDFs as extracted text. Files land in data/inbox.

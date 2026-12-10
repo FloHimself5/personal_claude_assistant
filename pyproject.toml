@@ -35,6 +35,7 @@ assistant = "personal_claude_assistant.main:run"
 jarvis-desktop = "personal_claude_assistant.desktop:main"
 calendar-auth = "personal_claude_assistant.calendar_g.auth:main"
 zepp-check = "personal_claude_assistant.health.cli:main"
+assistant-debug = "personal_claude_assistant.diagnostics.bundle:main"
 
 [project.optional-dependencies]
 desktop = [

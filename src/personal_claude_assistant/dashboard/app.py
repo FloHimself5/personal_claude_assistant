@@ -180,6 +180,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return render(request, "todos.html", d=panels.todos(ctx))
         if panel == "health":
             return render(request, "health.html", h=panels.health(ctx))
+        if panel == "errors":
+            return render(request, "errors.html", d=panels.errors(ctx))
         raise HTTPException(404)
 
     # ---- PWA shell (public: the browser fetches these without our cookie) ---------------------

@@ -20,7 +20,7 @@ from personal_claude_assistant.core.interfaces import OutgoingMessage
 
 ALL = [
     "new", "reset", "model", "status", "help", "todos", "done", "routines", "routine", "credits",
-    "portfolio", "football", "calendar", "context", "tasks", "cancel", "rules", "doctor",
+    "portfolio", "football", "calendar", "context", "tasks", "cancel", "rules", "doctor", "errors",
 ]  # fmt: skip
 
 
@@ -58,7 +58,15 @@ def test_only_enabled_router_commands_are_registered():
 
 
 def test_ephemeral_set():
-    assert {"status", "doctor", "help", "credits"} == EPHEMERAL
+    assert {"status", "doctor", "help", "credits", "errors"} == EPHEMERAL
+
+
+async def test_errors_slash_maps_hours():
+    cmds, calls = build()
+    i = SimpleNamespace(user=SimpleNamespace(id=1))
+    await cmds["errors"].callback(i)
+    await cmds["errors"].callback(i, hours=6)
+    assert calls == [("/errors", True), ("/errors 6", True)]
 
 
 async def test_param_to_text_mapping():

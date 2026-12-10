@@ -463,3 +463,20 @@ async def test_portfolio_fingerprint_data_only(ctx, tmp_path, monkeypatch):
     assert await panels.fingerprint_portfolio(ctx) == a
     quotes["TEST.DE"] = Quote("TEST.DE", "Test ETF", 111.0, "EUR", 100.0, 105.0)
     assert await panels.fingerprint_portfolio(ctx) != a
+
+
+def test_errors_panel(ctx, authed, tmp_path):
+    from personal_claude_assistant.dashboard import panels
+    from personal_claude_assistant.diagnostics.tracker import ErrorStore
+
+    assert "tracking is off" in authed.get("/panel/errors").text
+    assert panels.fingerprint(ctx, "errors") == ""
+    ctx.errors = ErrorStore(tmp_path / "state.db")
+    assert "No errors" in authed.get("/panel/errors").text
+    fp0 = panels.fingerprint(ctx, "errors")
+    ctx.errors.record("calendar_g", "fp1", "HTTP 500 from calendar")
+    ctx.errors.record("calendar_g", "fp1", "HTTP 500 from calendar")
+    html = authed.get("/panel/errors").text
+    assert "×2" in html and "calendar_g" in html and "HTTP 500" in html
+    assert panels.fingerprint(ctx, "errors") != fp0
+    assert 'hx-get="/panel/errors"' in authed.get("/").text

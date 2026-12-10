@@ -19,7 +19,7 @@ RunFn = Callable[[discord.Interaction, str, bool], Awaitable[None]]
 SuggestFn = Callable[[], Iterable[tuple[str, str]]]
 """Autocomplete source: (value, label) pairs."""
 
-EPHEMERAL = frozenset({"status", "doctor", "help", "credits"})
+EPHEMERAL = frozenset({"status", "doctor", "help", "credits", "errors"})
 """Router commands whose slash replies only the caller sees."""
 
 AnyCommand = app_commands.Command | app_commands.Group
@@ -102,6 +102,16 @@ def build_commands(
     simple("routines", "Scheduled messages")
     simple("football", "Club results and fixtures")
     simple("doctor", "Run all self-checks now")
+
+    if "errors" in names:
+        send_errors = go("errors")
+
+        @app_commands.command(name="errors", description="Recent errors, grouped")
+        @app_commands.describe(hours="Look back this many hours (default 24)")
+        async def errors(interaction: discord.Interaction, hours: int | None = None) -> None:
+            await send_errors(interaction, command_text("errors", str(hours) if hours else None))
+
+        out.append(errors)
 
     if "model" in names:
         send_model = go("model")

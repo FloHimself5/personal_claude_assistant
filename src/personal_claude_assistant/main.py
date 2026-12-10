@@ -29,8 +29,11 @@ from .usage.plan import RateLimitStore
 log = logging.getLogger("assistant")
 
 
-async def amain(config_path: str) -> int:
+async def amain(config_path: str, verbose: bool = False) -> int:
     settings = load_settings(config_path)
+    from .diagnostics.logsetup import setup_logging
+
+    setup_logging(settings.logging, verbose)
     lock = acquire_single_instance(settings.data_dir / "bot.lock")  # held until the process exits
     if lock is None:
         log.error("Another assistant is already running (lock: %s).", settings.data_dir / "bot.lock")
@@ -51,6 +54,7 @@ async def amain(config_path: str) -> int:
     if not ctx.channels:
         log.error("No channel enabled in config.yaml.")
         return 1
+    error_store, error_tracker = _make_error_tracking(settings, ctx.channels)
 
     store = SessionStore(settings.data_dir / "state.db")
     todo_store = TodoStore(settings.data_dir / "state.db")
@@ -383,6 +387,7 @@ async def amain(config_path: str) -> int:
             usage_store=usage_store,
             credits=credit_service,
             portfolio=portfolio,
+            errors=error_store,
         )
         router.commands["doctor"] = doctor_command(doctor)
         if mail_listener is not None:
@@ -391,6 +396,11 @@ async def amain(config_path: str) -> int:
             dash_server.ctx.doctor = doctor
         background.append(asyncio.create_task(doctor.run(stop), name="doctor"))
         log.info("self-check on (daily %s, /doctor)", settings.doctor.time)
+    from .diagnostics.commands import errors_command
+
+    router.commands["errors"] = errors_command(error_store)
+    if dash_server is not None:
+        dash_server.ctx.errors = error_store
     if (discord_ch := ctx.channels.get("discord")) is not None and hasattr(
         discord_ch, "setup_slash_commands"
     ):
@@ -429,7 +439,33 @@ async def amain(config_path: str) -> int:
     if health is not None:
         health.store.close()
     usage_store.close()
+    logging.getLogger().removeHandler(error_tracker)
+    error_store.close()
     return exit_code
+
+
+def _make_error_tracking(settings, channels):
+    """ErrorStore (state.db) + ERROR+ handler that posts new error kinds to the Discord main channel."""
+    from datetime import timedelta
+
+    from .core.interfaces import OutgoingMessage
+    from .diagnostics.logsetup import apply_redaction
+    from .diagnostics.tracker import ErrorStore, ErrorTracker
+
+    lc = settings.logging
+    store = ErrorStore(settings.data_dir / "state.db")
+    main = next(iter(sorted(settings.channels.discord.main_channels)), None)
+    send = None
+    if lc.notify_errors and main is not None and "discord" in channels:
+
+        async def send(text: str) -> None:
+            await channels["discord"].send(OutgoingMessage(chat_id=str(main), text=text))
+
+    tracker = ErrorTracker(store, send, lc.notify_per_hour, timedelta(hours=lc.requiet_hours))
+    tracker.start()
+    logging.getLogger().addHandler(tracker)
+    apply_redaction()
+    return store, tracker
 
 
 def slash_suggestions(router: Router) -> dict[str, Callable[[], list[tuple[str, str]]]]:
@@ -734,7 +770,7 @@ async def _start_dashboard(
     )
     server.ctx = dctx  # type: ignore[attr-defined]  # used on shutdown to end live streams
     background.append(asyncio.create_task(server.serve(), name="dashboard"))
-    log.info("Dashboard: http://%s:%s/login?token=%s", dcfg.host, dcfg.port, token)
+    log.info("Dashboard: http://%s:%s (login link: desktop app)", dcfg.host, dcfg.port)
     return server
 
 
@@ -751,15 +787,15 @@ def run() -> None:
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
+    # bootstrap until amain() applies config `logging` (daily file + errors.log, redacted, quiet stdout)
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
+        level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
-    logging.getLogger("discord").setLevel(logging.WARNING)
     from .dashboard.health import install_log_buffer
 
     install_log_buffer()
-    sys.exit(asyncio.run(amain(args.config)))
+    sys.exit(asyncio.run(amain(args.config, args.verbose)))
 
 
 if __name__ == "__main__":

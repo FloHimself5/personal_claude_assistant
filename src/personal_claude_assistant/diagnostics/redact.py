@@ -1,0 +1,62 @@
+"""Masks secrets and personal data in log text: tokens, passwords, API keys, long URL secrets, emails."""
+
+from __future__ import annotations
+
+import logging
+import re
+
+MASK = "<redacted>"
+_KEYS = (
+    r"(?:access_|refresh_|id_|auth_|api_|session_|bot_)?token|password|passwd|pwd|secret|client_secret|"
+    r"api[_-]?key|apikey|hue-application-key"
+)
+# key=value / key: value / "key": "value" (value up to whitespace, quote, &, comma or brace)
+_KV = re.compile(
+    rf"""(?ix)
+    (?P<key>["']?\b(?:{_KEYS})\b["']?)
+    (?P<sep>\s*[=:]\s*)
+    (?P<q>["']?)
+    (?P<val>(?!<redacted>)[^\s"'&,;}}\]]+)
+    """
+)
+_BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+_SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
+_LONG = re.compile(r"[A-Za-z0-9_+-]{32,}={0,2}")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
+def _url(m: re.Match[str]) -> str:
+    return _LONG.sub(MASK, m[0])
+
+
+def redact(text: str) -> str:
+    """Idempotent; safe on any text (log lines, tracebacks, config dumps)."""
+    if not text:
+        return text
+    text = _BEARER.sub(lambda m: f"{m[1]} {MASK}", text)
+    text = _SK.sub(MASK, text)
+    text = _KV.sub(lambda m: f"{m['key']}{m['sep']}{m['q']}{MASK}", text)
+    text = _EMAIL.sub("<email>", text)
+    return _URL.sub(_url, text)
+
+
+class RedactFilter(logging.Filter):
+    """Rewrites the record in place (message, args, traceback text) so every handler sees masked text."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if getattr(record, "_redacted", False):
+            return True
+        try:
+            msg = record.getMessage()
+        except Exception:
+            msg = str(record.msg)
+        record.msg, record.args = redact(msg), None
+        if record.exc_info and record.exc_info[0] and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
+        record._redacted = True  # type: ignore[attr-defined]
+        return True

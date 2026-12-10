@@ -362,7 +362,9 @@ class DoctorConfig(BaseModel):
     log_files: list[Path] = Field(
         default_factory=lambda: [Path("~/Library/Logs/personal-claude-assistant.log")]
     )
-    """Log files whose size is checked (plus data/logs/*.log)."""
+    """Log files whose size is checked (plus data/logs/*.log and logging.dir/*.log)."""
+    errors_fail_above: int = 20
+    """The "Errors" check fails when more errors than this were logged in the last 24 h."""
 
     @field_validator("time")
     @classmethod
@@ -483,6 +485,21 @@ class MailListenerConfig(BaseModel):
     """On start, at most this many unseen UIDs (newest) are processed."""
 
 
+class LoggingConfig(BaseModel):
+    """App-written logs: daily file + errors.log (all redacted); stdout only gets warnings and crashes."""
+
+    dir: Path = Path("~/Library/Logs/personal-claude-assistant")
+    keep_days: int = 14
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    """Level of the daily file (-v forces DEBUG)."""
+    stdout_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "WARNING"
+    notify_errors: bool = True
+    """Post new error kinds (or ones back after 24 h quiet) to the Discord main channel."""
+    notify_per_hour: int = 5
+    requiet_hours: float = 24
+    """A known error is announced again only after this many quiet hours."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -502,6 +519,7 @@ class Settings(BaseModel):
     media: MediaConfig = Field(default_factory=MediaConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -530,6 +548,8 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
     lib = (settings.library.dir or settings.data_dir / "library").expanduser()
     settings.library.dir = lib if lib.is_absolute() else (base_dir / lib).resolve()
+    ld = settings.logging.dir.expanduser()
+    settings.logging.dir = ld if ld.is_absolute() else (base_dir / ld).resolve()
     reg = settings.delegation.registry.expanduser()
     settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
     cd = settings.calendar.credentials_dir.expanduser()

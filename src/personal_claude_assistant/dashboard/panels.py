@@ -28,6 +28,7 @@ PANELS = (
     "tasks",
     "todos",
     "health",
+    "errors",
 )
 CREDIT_SOURCES = (("claude_code", "Claude Code (you)"), ("jarvis", "Jarvis"), ("agents", "Agents"))
 CREDIT_NOTE = "Estimate at list prices; calibrate with /credits set."
@@ -410,6 +411,14 @@ def jobs(ctx: DashboardContext) -> dict[str, Any]:
     }
 
 
+def errors(ctx: DashboardContext) -> dict[str, Any]:
+    """Error groups seen in the last 24 h (most frequent first)."""
+    if ctx.errors is None:
+        return {"available": False}
+    groups = ctx.errors.since(now_local() - timedelta(hours=24), limit=15)
+    return {"available": True, "groups": groups, "total": sum(g.count for g in groups)}
+
+
 # ---- fingerprints (cheap; for the SSE loop) ---------------------------------------------------
 
 
@@ -452,6 +461,10 @@ def fingerprint(ctx: DashboardContext, panel: str) -> str:
     if panel == "health":
         doctor = ctx.doctor.revision() if ctx.doctor is not None else ""
         return _h(ctx.health.seq, ctx.discord_connected(), doctor)
+    if panel == "errors":
+        # Data only: ids, counts and last-seen stamps of the listed groups.
+        d = errors(ctx)
+        return _h([(g.id, g.count, g.last_seen) for g in d["groups"]]) if d["available"] else ""
     raise KeyError(panel)
 
 

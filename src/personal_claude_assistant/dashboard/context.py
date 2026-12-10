@@ -44,6 +44,8 @@ class DashboardContext:
     """calendar_g.client.GoogleCalendarClient (needs `day()`); None hides the calendar panel's data."""
     doctor: Any | None = None
     """doctor.DoctorService (needs `last()` / `revision()`); None hides the self-check list."""
+    errors: Any | None = None
+    """diagnostics.tracker.ErrorStore (needs `since()`); None hides the errors panel's data."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
     stopping: bool = False

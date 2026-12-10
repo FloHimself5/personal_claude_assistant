@@ -1,0 +1,8 @@
+{% if not d.available %}
+<p class="muted">Error tracking is off.</p>
+{% elif d.groups %}
+<p class="num">{{ d.total }} events in {{ d.groups | length }} kinds · last 24 h</p>
+<ul class="log">{% for g in d.groups %}<li><span class="pill bad num">×{{ g.count }}</span> <span class="muted">#{{ g.id }} {{ g.component }}</span> {{ g.message | short(110) }} <span class="num muted">· {{ g.last_seen | local_ts }}</span></li>{% endfor %}</ul>
+{% else %}
+<p class="muted">No errors in the last 24 h.</p>
+{% endif %}
