@@ -150,6 +150,7 @@ def _make_connectivity(settings, alert, location=None):
             async with httpx.AsyncClient(timeout=8) as client:
                 return (await client.get(health_url)).status_code == 200
 
+    kv = KvStore(settings.data_dir / "state.db")
     ts = Tailscale(
         cc.tailscale_cli,
         settings.dashboard.port,
@@ -157,6 +158,8 @@ def _make_connectivity(settings, alert, location=None):
         https_port=cc.serve_https_port,
         start_wait_seconds=cc.start_wait_seconds,
         probe=probe,
+        public_url=settings.dashboard.public_url or "",
+        kv=kv,
     )
     if not ts.supported:
         log.info("tailscale check skipped (not macOS or %s missing)", cc.tailscale_cli)
@@ -164,7 +167,7 @@ def _make_connectivity(settings, alert, location=None):
     return ConnectivityService(
         cc,
         ts if ts.supported else None,
-        KvStore(settings.data_dir / "state.db"),
+        kv,
         send if alert is not None else None,
         location,
         tz,

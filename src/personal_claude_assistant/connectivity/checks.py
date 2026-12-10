@@ -6,6 +6,7 @@ from ..doctor.checks import Check
 from .service import ConnectivityService
 
 TS_HINT = "open the Tailscale app on the Mac; `tailscale serve --bg <dashboard port>`"
+TAILNET_HINT = "switch the Tailscale account back on the Mac (menu bar → Tailscale → account)"
 LOC_HINT = "on the phone: open OwnTracks; Battery Unrestricted; Tailscale Always-on VPN (`/phone setup`)"
 
 
@@ -15,7 +16,8 @@ async def check_tailscale(svc: ConnectivityService) -> Check:
     st = await svc.tailscale.status()
     if not st.supported:
         return Check("Tailscale", True, f"skipped ({st.detail})")
-    return Check("Tailscale", st.ok, st.detail, "" if st.ok else TS_HINT)
+    hint = "" if st.ok else (TAILNET_HINT if st.wrong_tailnet else TS_HINT)
+    return Check("Tailscale", st.ok, st.detail, hint)
 
 
 async def check_location_fresh(svc: ConnectivityService) -> Check:

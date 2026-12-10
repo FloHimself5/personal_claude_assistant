@@ -9,14 +9,20 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
 OPEN = "/usr/bin/open"
+NOT_ENABLED = "not enabled on your tailnet"
+SERVE_TIMEOUT = 10.0
+SERVE_BACKOFF_SECONDS = 6 * 3600
+BACKOFF_KEY = "connectivity:serve_backoff"  # epoch seconds of the last blocked serve repair
 
 
 class Runner(Protocol):
@@ -26,16 +32,25 @@ class Runner(Protocol):
 
 
 async def run_exec(args: list[str], timeout: float) -> tuple[int, str]:
+    # stdin closed: a CLI that waits for input (e.g. "enable serve" prompts) must not block.
     proc = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         proc.kill()
         await proc.wait()
         raise
-    return proc.returncode or 0, out.decode(errors="replace")
+    rc = proc.returncode or 0
+    text, etext = out.decode(errors="replace"), err.decode(errors="replace")
+    # stderr only on failure (or the serve-not-enabled notice) so JSON output stays parsable.
+    if rc != 0 or NOT_ENABLED in etext.lower():
+        text = f"{text}\n{etext}" if text else etext
+    return rc, text
 
 
 @dataclass(frozen=True)
@@ -46,19 +61,52 @@ class TsStatus:
     serving: bool = False
     detail: str = ""
     repaired: tuple[str, ...] = ()
+    wrong_tailnet: bool = False
+    """Logged into a different tailnet than dashboard.public_url points at (no repair attempted)."""
 
     @property
     def ok(self) -> bool:
-        return not self.supported or (self.running and self.serving)
+        return not self.supported or (self.running and self.serving and not self.wrong_tailnet)
+
+
+def _status_json(text: str) -> dict:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def backend_state(text: str) -> str:
     """`BackendState` from `tailscale status --json` ("" when unparsable)."""
+    return str(_status_json(text).get("BackendState", ""))
+
+
+def _suffix_of(host: str) -> str:
+    """ "host.tailnet.ts.net." → "tailnet.ts.net" ("" when there is no domain part)."""
+    host = host.strip().rstrip(".").lower()
+    return host.split(".", 1)[1] if "." in host else ""
+
+
+def tailnet_suffix(text: str) -> str:
+    """MagicDNS suffix of the current tailnet from `tailscale status --json` ("" when unknown)."""
+    data = _status_json(text)
+    suffix = str((data.get("CurrentTailnet") or {}).get("MagicDNSSuffix") or "").strip().rstrip(".").lower()
+    if suffix:
+        return suffix
+    return _suffix_of(str((data.get("Self") or {}).get("DNSName") or ""))
+
+
+def expected_suffix(public_url: str) -> str:
+    """Tailnet suffix the dashboard URL lives on; "" for non-https / non-*.ts.net URLs (check skipped)."""
     try:
-        data = json.loads(text)
+        parts = urlsplit(public_url.strip())
     except ValueError:
         return ""
-    return str(data.get("BackendState", "")) if isinstance(data, dict) else ""
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not host.endswith(".ts.net"):
+        return ""
+    return _suffix_of(host)
 
 
 def serves_port(text: str, port: int) -> bool:
@@ -96,6 +144,9 @@ class Tailscale:
         poll_seconds: float = 3,
         timeout: float = 15,
         probe: Callable[[], Awaitable[bool]] | None = None,
+        public_url: str = "",
+        kv: Any = None,  # board.store.KvStore (get/set) for the serve backoff; None: in memory
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.cli, self.port, self.manage_serve = cli, port, manage_serve
         # None/443: plain `serve --bg <port>` (HTTPS 443); else `--https=<n>` so instances don't collide.
@@ -105,6 +156,9 @@ class Tailscale:
         self.probe = probe
         self.start_wait_seconds, self.poll_seconds, self.timeout = start_wait_seconds, poll_seconds, timeout
         self.run, self.platform, self.exists, self.sleep = runner, platform, exists, sleep
+        self.public_url, self.kv, self.clock = public_url, kv, clock
+        self._backoff_at = 0.0
+        self._backoff_detail = ""
 
     def serve_command(self) -> list[str]:
         extra = [f"--https={self.https_port}"] if self.https_port not in (None, 443) else []
@@ -114,13 +168,66 @@ class Tailscale:
     def supported(self) -> bool:
         return self.platform == "darwin" and self.exists(self.cli)
 
-    async def _state(self) -> str:
+    async def _status_text(self) -> str:
         try:
             _rc, out = await self.run([str(self.cli), "status", "--json"], self.timeout)
         except (OSError, TimeoutError) as e:
             log.debug("tailscale status failed: %s", type(e).__name__)
             return ""
-        return backend_state(out)
+        return out
+
+    async def _state(self) -> str:
+        return backend_state(await self._status_text())
+
+    def _wrong_tailnet(self, status_text: str) -> str:
+        """Detail when logged into another tailnet than public_url's; "" when fine or unknown."""
+        expected = expected_suffix(self.public_url)
+        current = tailnet_suffix(status_text)
+        if not expected or not current or expected == current:
+            return ""
+        return f"Tailscale is logged into another tailnet ({current}), expected {expected}"
+
+    async def _tailnet_check(self) -> TsStatus | None:
+        detail = self._wrong_tailnet(await self._status_text())
+        if not detail:
+            return None
+        return TsStatus(True, running=True, detail=detail, wrong_tailnet=True)
+
+    # --- serve backoff (a tailnet without serve enabled answers with a prompt / GUI popup) ----------
+
+    def _last_block(self) -> float:
+        if self.kv is not None:
+            try:
+                return float(self.kv.get(BACKOFF_KEY) or 0)
+            except (ValueError, TypeError):
+                return 0.0
+        return self._backoff_at
+
+    def _set_block(self, now: float, detail: str) -> None:
+        self._backoff_at, self._backoff_detail = now, detail
+        if self.kv is not None:
+            self.kv.set(BACKOFF_KEY, str(now))
+
+    def _backing_off(self) -> bool:
+        last = self._last_block()
+        return last > 0 and self.clock() - last < SERVE_BACKOFF_SECONDS
+
+    async def _serve_repair(self) -> tuple[bool, str]:
+        """Runs `serve --bg`; returns (command ran, blocked detail or "")."""
+        try:
+            _rc, out = await self.run(self.serve_command(), min(self.timeout, SERVE_TIMEOUT))
+        except TimeoutError:
+            detail = "tailscale serve timed out (serve probably not enabled on this tailnet)"
+        except OSError as e:
+            log.warning("tailscale serve failed: %s", type(e).__name__)
+            return False, ""
+        else:
+            if NOT_ENABLED not in out.lower():
+                return True, ""
+            detail = "Serve is not enabled on this tailnet (enable it in the Tailscale admin console)"
+        log.warning("%s: no serve repairs for %d h", detail, SERVE_BACKOFF_SECONDS // 3600)
+        self._set_block(self.clock(), detail)
+        return False, detail
 
     async def _serving(self) -> bool:
         try:
@@ -147,6 +254,8 @@ class Tailscale:
         state = await self._state()
         if state != "Running":
             return TsStatus(True, detail=f"backend {state or 'not reachable'}")
+        if wrong := await self._tailnet_check():
+            return wrong
         if not await self._serving():
             return TsStatus(True, running=True, detail=f"serve does not expose port {self.port}")
         return TsStatus(True, running=True, serving=True, detail=f"running, serving port {self.port}")
@@ -176,6 +285,8 @@ class Tailscale:
                     detail=f"backend {state or 'not reachable'} after starting the app",
                     repaired=tuple(repaired),
                 )
+        if wrong := await self._tailnet_check():
+            return replace(wrong, repaired=tuple(repaired))
         if not await self._serving():
             if not self.manage_serve:
                 return TsStatus(
@@ -184,12 +295,20 @@ class Tailscale:
                     detail=f"serve does not expose port {self.port}",
                     repaired=tuple(repaired),
                 )
+            if self._backing_off():
+                why = self._backoff_detail or "last serve repair was blocked"
+                return TsStatus(
+                    True,
+                    running=True,
+                    detail=f"serve does not expose port {self.port}; repair paused ({why})",
+                    repaired=tuple(repaired),
+                )
             log.info("tailscale serve missing for port %d: re-adding", self.port)
-            try:
-                await self.run(self.serve_command(), self.timeout)
+            ran, blocked = await self._serve_repair()
+            if blocked:
+                return TsStatus(True, running=True, detail=blocked, repaired=tuple(repaired))
+            if ran:
                 repaired.append(" ".join(self.serve_command()[1:]))
-            except (OSError, TimeoutError) as e:
-                log.warning("tailscale serve failed: %s", type(e).__name__)
             if not await self._serving():
                 return TsStatus(
                     True,

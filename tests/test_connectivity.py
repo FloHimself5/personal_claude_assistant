@@ -36,6 +36,9 @@ class FakeRunner:
         self.state, self.serving, self.starts = state, serving, starts
         self.calls: list[list[str]] = []
         self.serve_fixes = True
+        self.tailnet = "tail-test.ts.net"
+        self.serve_out = ""
+        self.serve_hangs = False
 
     async def __call__(self, args: list[str], timeout: float) -> tuple[int, str]:
         assert isinstance(args, list) and timeout > 0
@@ -47,10 +50,16 @@ class FakeRunner:
         if args[1:] == ["status", "--json"]:
             if self.state == "NoApp":
                 raise OSError("no daemon")
-            return 0, json.dumps({"BackendState": self.state})
+            tailnet = {"MagicDNSSuffix": self.tailnet}
+            return 0, json.dumps({"BackendState": self.state, "CurrentTailnet": tailnet})
         if args[1:] == ["serve", "status", "--json"]:
             return 0, SERVE_OK if self.serving else "{}"
         if args[1:3] == ["serve", "--bg"]:
+            assert timeout <= 10
+            if self.serve_hangs:
+                raise TimeoutError
+            if self.serve_out:
+                return 1, self.serve_out
             self.serving = self.serve_fixes
             return 0, ""
         raise AssertionError(args)
@@ -85,13 +94,13 @@ class FakeLocation:
         return self.paused
 
 
-def svc(runner=None, location=None, cfg=None, sent=None):
+def svc(runner=None, location=None, cfg=None, sent=None, **ts_kw):
     async def send(text: str) -> None:
         sent.append(text)
 
     return ConnectivityService(
         cfg or ConnectivityConfig(),
-        ts(runner) if runner is not None else None,
+        ts(runner, **ts_kw) if runner is not None else None,
         Kv(),
         send if sent is not None else None,
         location,
@@ -294,3 +303,70 @@ async def test_probe_down_falls_back_to_cli():
 
     ts = Tailscale(Path("/x"), 8787, runner=runner, platform="darwin", exists=lambda p: True, probe=probe)
     assert (await ts.status()).ok
+
+
+# --- wrong tailnet / serve not enabled ----------------------------------------------------------
+
+URL = "https://mac.tail-test.ts.net"
+
+
+def test_tailnet_parsing():
+    from personal_claude_assistant.connectivity.tailscale import expected_suffix, tailnet_suffix
+
+    assert expected_suffix("https://mac.tail-test.ts.net/") == "tail-test.ts.net"
+    assert expected_suffix("http://100.64.0.1:8787") == ""
+    assert expected_suffix("https://example.org") == ""
+    assert tailnet_suffix('{"CurrentTailnet": {"MagicDNSSuffix": "a.ts.net"}}') == "a.ts.net"
+    assert tailnet_suffix('{"Self": {"DNSName": "mac.b.ts.net."}}') == "b.ts.net"
+    assert tailnet_suffix("garbage") == ""
+
+
+async def test_wrong_tailnet_no_serve_and_one_alert():
+    r, sent = FakeRunner(serving=False), []
+    r.tailnet = "other.ts.net"
+    s = svc(r, sent=sent, public_url=URL)
+    st = await s.check_tailscale()
+    assert st and not st.ok and st.wrong_tailnet
+    assert "another tailnet (other.ts.net), expected tail-test.ts.net" in st.detail
+    await s.check_tailscale()
+    assert not any("--bg" in c for c in r.calls)
+    assert len(sent) == 1 and "account" in sent[0]
+    c = await check_tailscale(s)
+    assert not c.ok and "account" in c.fix_hint
+    r.tailnet = "tail-test.ts.net"  # switched back: serve repaired, "back" note
+    st = await s.check_tailscale()
+    assert st and st.ok and len(sent) == 2 and "back" in sent[1]
+
+
+async def test_ip_public_url_skips_tailnet_check():
+    r = FakeRunner()
+    r.tailnet = "other.ts.net"
+    st = await ts(r, public_url="http://100.64.0.1:8787").ensure()
+    assert st.ok
+
+
+async def test_serve_not_enabled_backs_off():
+    now = [1000.0]
+    r, kv = FakeRunner(serving=False), Kv()
+    r.serve_out = "Serve is not enabled on your tailnet.\nTo enable, visit:\n  https://login.example/x"
+    t = ts(r, public_url=URL, kv=kv, clock=lambda: now[0])
+    st = await t.ensure()
+    assert not st.ok and "not enabled" in st.detail and kv
+    n_serve = lambda: sum("--bg" in c for c in r.calls)  # noqa: E731
+    assert n_serve() == 1
+    now[0] += 3600
+    st = await t.ensure()
+    assert not st.ok and "paused" in st.detail and n_serve() == 1
+    now[0] += 6 * 3600
+    r.serve_out = ""
+    assert (await t.ensure()).ok and n_serve() == 2
+
+
+async def test_serve_timeout_backs_off_in_memory():
+    r = FakeRunner(serving=False)
+    r.serve_hangs = True
+    t = ts(r, clock=lambda: 5000.0)
+    st = await t.ensure()
+    assert not st.ok and "timed out" in st.detail
+    await t.ensure()
+    assert sum("--bg" in c for c in r.calls) == 1

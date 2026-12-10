@@ -16,7 +16,7 @@ from .tailscale import Tailscale, TsStatus
 
 log = logging.getLogger(__name__)
 
-TS_KEY = "connectivity:tailscale"  # "up" | "down"
+TS_KEY = "connectivity:tailscale"  # "up" | "down" | "tailnet" (logged into the wrong tailnet)
 LOC_KEY = "connectivity:location_reminded"  # epoch seconds of the last reminder
 
 
@@ -57,13 +57,19 @@ class ConnectivityService:
             return st
         if st.repaired:
             log.info("tailscale repaired: %s", ", ".join(st.repaired))
-        new = "up" if st.ok else "down"
+        new = "up" if st.ok else ("tailnet" if st.wrong_tailnet else "down")
         old = self.kv.get(TS_KEY)
         if new != old:
             log.info("tailscale %s → %s (%s)", old or "unknown", new, st.detail)
             self.kv.set(TS_KEY, new)
-            if new == "up" and old == "down":
+            if new == "up" and old in ("down", "tailnet"):
                 await self._post("✓ Tailscale back — dashboard and OwnTracks reachable again.")
+            elif new == "tailnet":
+                await self._post(
+                    f"⚠️ {st.detail}. The phone can't reach the dashboard / OwnTracks endpoint — switch the "
+                    "Tailscale account back on the Mac (menu bar → Tailscale → account). No serve repair "
+                    "is attempted meanwhile."
+                )
             elif new == "down":
                 await self._post(
                     f"⚠️ Tailscale down: {st.detail} (repair failed). The phone can't reach the "
