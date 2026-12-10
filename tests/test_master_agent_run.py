@@ -66,3 +66,24 @@ async def test_run_records_usage_and_rate_limits(tmp_path, monkeypatch):
     assert not reply.is_error and reply.text == "hello"
     assert len(usage.recent(10)) == 1
     assert [r.rate_limit_type for r in limits.all()] == ["five_hour"]
+
+
+async def test_frozen_prompt_rebuilt_when_fragments_change(tmp_path, monkeypatch):
+    seen: list[str] = []
+
+    class Capture(FakeClient):
+        def __init__(self, options=None):
+            super().__init__(options)
+            seen.append(options.system_prompt)
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Capture)
+    db = tmp_path / "state.db"
+    store = SessionStore(db)
+    agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), store, ["Agents: email"])
+    await agent.run("discord:1", "hi")
+    await agent.run("discord:1", "again")
+    assert seen[0] == seen[1]  # frozen while config is unchanged
+
+    agent2 = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), store, ["Agents: email, jobs"])
+    await agent2.run("discord:1", "now?")
+    assert "Agents: email, jobs" in seen[2]

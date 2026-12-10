@@ -260,6 +260,10 @@ class MasterAgent:
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
         frozen = info.system_prompt if info and info.system_prompt else None
+        if frozen and not all(f in frozen for f in self.prompt_fragments if f):
+            # Config changed since the session started (e.g. a new agent): rebuild once, cache resets.
+            log.info("system prompt outdated for %s, rebuilding", session_key)
+            frozen = None
         system_prompt = frozen or self._build_prompt(now)
         texts: list[str] = []
         result: ResultMessage | None = None
