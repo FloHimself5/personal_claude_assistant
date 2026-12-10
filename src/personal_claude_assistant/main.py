@@ -80,6 +80,7 @@ async def amain(config_path: str) -> int:
             settings.notifications.vapid_subject,
             settings.notifications.push_kinds,
         )
+    library = _make_library(settings)
     bridge = manager = None
     registry: dict = {}
     fragments: list[str] = []
@@ -110,7 +111,7 @@ async def amain(config_path: str) -> int:
         bridge.manager = manager
         if stale := manager.mark_stale_interrupted():
             log.info("%d delegated job(s) left active by the last run: marked interrupted", stale)
-        dynamic = _make_dynamic_agents(settings, registry)
+        dynamic = _make_dynamic_agents(settings, registry, library)
         if registry or dynamic is not None:
             slot = len(fragments)
             fragments.append(agents_prompt(registry, can_create=dynamic is not None))
@@ -131,6 +132,27 @@ async def amain(config_path: str) -> int:
                     manager, bridge, ctx.channels, registry, channel, chat_id, dynamic, choose
                 )
                 return {"tasks": server}, names
+
+    if library is not None:
+        from .tools.agents import button_choose
+        from .tools.library import LIBRARY_PROMPT, create_library_server
+
+        fragments.append(LIBRARY_PROMPT)
+        lib_inner = turn_servers
+        lib_chat = str(next(iter(sorted(dc.main_channels)), ""))
+        inbox_dir = settings.data_dir / "inbox"
+
+        def library_turn_servers(key: str):
+            servers, names = lib_inner(key) if lib_inner else ({}, [])
+            channel, _, chat_id = key.partition(":")
+            if channel == "routine":
+                channel, chat_id = "discord", lib_chat
+            ch = ctx.channels.get(channel)
+            choose = button_choose(ch, chat_id) if ch is not None and chat_id else None
+            server, lib_names = create_library_server(library, inbox_dir, choose)
+            return {**servers, "library": server}, names + lib_names
+
+        turn_servers = library_turn_servers
 
     cal_client = _make_calendar(settings)
     if cal_client is not None:
@@ -455,7 +477,19 @@ def _make_health(settings):
     return svc
 
 
-def _make_dynamic_agents(settings, registry):
+def _make_library(settings):
+    """LibraryStore when library.enabled; purges old trash on startup."""
+    if not settings.library.enabled:
+        return None
+    from .library.store import LibraryStore
+
+    store = LibraryStore(settings.data_dir / "state.db", settings.library.dir)
+    if purged := store.purge_trash(settings.library.trash_days):
+        log.info("purged %d trashed library file(s)", purged)
+    return store
+
+
+def _make_dynamic_agents(settings, registry, library=None):
     """Agents Jarvis creates on request (create_agent), merged into `registry`."""
     d = settings.delegation
     if not d.models:
@@ -474,6 +508,7 @@ def _make_dynamic_agents(settings, registry):
         max_files=c.max_files,
         max_file_mb=c.max_file_mb,
         max_total_mb=c.max_total_mb,
+        library=library.resolve if library is not None else None,
     )
     dynamic = DynamicAgents(settings.data_dir / "agents_dynamic.yaml", registry, limits)
     dynamic.load()

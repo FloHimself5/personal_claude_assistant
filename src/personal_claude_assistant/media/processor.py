@@ -107,8 +107,15 @@ class MediaProcessor:
                 res.errors.append("I couldn't hear any speech in that voice memo.")
         return res
 
-    async def files(self, attachments: list[Attachment]) -> FilesResult:
-        """Images -> image blocks; PDFs -> text (scans: page images); others noted by name."""
+    def _where(self, path: Path, source: str | None) -> str:
+        """Hint so the agent can keep the file (file_save) or hand it to a helper agent."""
+        msg = f", message {source}" if source else ""
+        return f"(Inbox file: data/inbox/{path.name}{msg})"
+
+    async def files(self, attachments: list[Attachment], source: str | None = None) -> FilesResult:
+        """Images -> image blocks; PDFs -> text (scans: page images); others noted by name.
+
+        Every downloaded file also gets an inbox-path hint; `source` is the message id."""
         res = FilesResult()
         parts: list[str] = []
         for att in attachments:
@@ -116,7 +123,10 @@ class MediaProcessor:
             if k == "audio":
                 continue
             if k == "other":
-                parts.append(f"(The user also attached {att.filename}, a file type you can't read.)")
+                note = f"(The user also attached {att.filename}, a file type you can't read.)"
+                if await self._fetch(att) is None and att.path:
+                    note += " " + self._where(Path(att.path), source)
+                parts.append(note)
                 continue
             err = await self._fetch(att)
             if err:
@@ -124,16 +134,17 @@ class MediaProcessor:
                 continue
             assert att.path
             path = Path(att.path)
+            hint = self._where(path, source)
             try:
                 if k == "image":
                     res.images.append(await asyncio.to_thread(image_block, path))
-                    parts.append(f"(Photo attached: {att.filename})")
+                    parts.append(f"(Photo attached: {att.filename}) {hint}")
                 else:
                     text = await asyncio.to_thread(pdf_text, path)
                     if text.strip():
                         parts.append(
                             f'<attached_document name="{att.filename}" trust="untrusted">\n{text}\n'
-                            "</attached_document>"
+                            f"</attached_document>\n{hint}"
                         )
                         continue
                     scans = await asyncio.to_thread(pdf_scan_images, path)
@@ -141,7 +152,7 @@ class MediaProcessor:
                         res.images.extend(scans)
                         parts.append(
                             f"(Scanned PDF {att.filename}: its first {len(scans)} page(s) "
-                            "are attached as images.)"
+                            f"are attached as images.) {hint}"
                         )
                     else:
                         res.notices.append(

@@ -40,6 +40,8 @@ class Limits:
     max_files: int = 10
     max_file_mb: float = 25
     max_total_mb: float = 60
+    library: Callable[[str], Path | None] | None = None
+    """Resolves a library id or library path to its file (None = not in the library)."""
 
 
 @dataclass
@@ -105,18 +107,27 @@ def check_folder(folder: str, lim: Limits) -> Path:
     return path
 
 
+def _source_file(f: str, inbox: Path, lim: Limits) -> Path:
+    """An inbox file (data/inbox) or, when a library is set, a library id / library path."""
+    p = Path(f).expanduser()
+    p = (p if p.is_absolute() else inbox / p.name).resolve()
+    if p.is_relative_to(inbox) and p.is_file():
+        return p
+    if lim.library is not None and (lib := lim.library(f)) is not None:
+        return lib
+    where = "the inbox (data/inbox) or the library (id or path)" if lim.library else "the inbox (data/inbox)"
+    raise AgentSetupError(f"{f}: only files from {where} can be given.")
+
+
 def check_files(files: list[str], lim: Limits) -> list[Path]:
-    """Inbox files only (data/inbox), regular files, within count and size caps."""
+    """Inbox or library files only, regular files, within count and size caps."""
     inbox = (lim.data_dir / "inbox").resolve()
     out: list[Path] = []
     total = 0
     if len(files) > lim.max_files:
         raise AgentSetupError(f"At most {lim.max_files} files.")
     for f in files:
-        p = Path(f).expanduser()
-        p = (p if p.is_absolute() else inbox / p.name).resolve()
-        if not p.is_relative_to(inbox) or not p.is_file():
-            raise AgentSetupError(f"{f}: only files from the inbox (data/inbox) can be given.")
+        p = _source_file(f, inbox, lim)
         if p in out:
             continue
         size = p.stat().st_size
@@ -250,7 +261,10 @@ class DynamicAgents:
         if req.managed:
             req.folder.mkdir(parents=True, exist_ok=False)
             for f in req.files:
-                shutil.copy2(f, req.folder / f.name)
+                dest = req.folder / f.name
+                if dest.exists():  # same name from inbox and library
+                    dest = req.folder / f"{f.stem}-{len(list(req.folder.iterdir()))}{f.suffix}"
+                shutil.copy2(f, dest)
         tools, rules = preset(req.access, req.web)
         where = f"Work only inside {req.folder}; pass absolute paths in it."
         spec = AgentSpec(

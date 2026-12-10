@@ -383,6 +383,16 @@ class MediaConfig(BaseModel):
     """Files in data/inbox older than this are deleted on startup."""
 
 
+class LibraryConfig(BaseModel):
+    """Jarvis's file library: documents the user sends, kept and indexed (table `library` in state.db)."""
+
+    enabled: bool = True
+    dir: Path | None = None
+    """Library root; default <data_dir>/library."""
+    trash_days: float = 30
+    """Deleted files stay in <dir>/.trash this long (purged on startup)."""
+
+
 class ModelPrice(BaseModel):
     """USD per million tokens."""
 
@@ -481,6 +491,7 @@ class Settings(BaseModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    library: LibraryConfig = Field(default_factory=LibraryConfig)
     mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
 
     base_dir: Path = Path(".")
@@ -508,6 +519,8 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
+    lib = (settings.library.dir or settings.data_dir / "library").expanduser()
+    settings.library.dir = lib if lib.is_absolute() else (base_dir / lib).resolve()
     reg = settings.delegation.registry.expanduser()
     settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
     cd = settings.calendar.credentials_dir.expanduser()

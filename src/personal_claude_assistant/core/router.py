@@ -133,7 +133,7 @@ class Router:
         images: list[dict] = []
         if msg.attachments and self.media:
             async with self.channels[msg.channel].typing(msg.chat_id):
-                files = await self.media.files(msg.attachments)
+                files = await self.media.files(msg.attachments, msg.message_id)
             for notice in files.notices:
                 await self._reply(msg, notice)
             images = files.images

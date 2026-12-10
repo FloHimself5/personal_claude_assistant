@@ -171,6 +171,13 @@ media:
   max_audio_min: 10           # longer voice memos are rejected
   retention_days: 7           # inbox files older than this are deleted on startup
 
+# File library: Jarvis keeps documents you send (file_save/file_find…) as copies under
+# <dir>/<category>/<date>_<title>.<ext>, indexed in state.db. Unaffected by the inbox purge.
+library:
+  enabled: true
+  # dir: data/library         # default <data_dir>/library
+  trash_days: 30              # deleted files stay in <dir>/.trash this long
+
 # IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
 # agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
 mail_listener:

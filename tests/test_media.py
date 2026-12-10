@@ -224,6 +224,7 @@ async def test_photo_goes_to_agent_as_image_block(tmp_path):
     await router.handle(msg("what's this?", [Attachment("p.png", "https://cdn.test/p", "image/png")]))
     prompt, kw = agent.calls[0]
     assert prompt.startswith("what's this?") and "Photo attached: p.png" in prompt
+    assert "(Inbox file: data/inbox/" in prompt and "p.png, message m1)" in prompt  # for file_save
     assert kw["images"][0]["source"]["media_type"] == "image/png"
 
 

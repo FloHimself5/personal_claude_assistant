@@ -45,7 +45,7 @@ def create_agent_tools(dynamic: DynamicAgents, choose: Choose | None) -> list[Sd
     @tool(
         "create_agent",
         "Set up a specialised helper agent (asks the user with buttons first), then use delegate. "
-        "Without folder, a new folder is made and the given inbox files are copied into it.",
+        "Without folder, a new folder is made and the given inbox/library files are copied into it.",
         {
             "type": "object",
             "properties": {
@@ -58,7 +58,7 @@ def create_agent_tools(dynamic: DynamicAgents, choose: Choose | None) -> list[Sd
                 "files": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "inbox files (data/inbox/...) to copy, only without folder",
+                    "description": "inbox files (data/inbox/...) or library ids/paths to copy (no folder)",
                 },
                 "web": {"type": "boolean", "description": "allow web search/fetch (each call asks)"},
                 "persist": {"type": "boolean", "description": "keep beyond a week unused"},
