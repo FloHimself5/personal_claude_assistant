@@ -91,6 +91,7 @@ class MenuBar:
             for busy in (False, True):
                 img = NSImage.alloc().initByReferencingFile_(str(ICONS / icon_name(busy)))
                 img.setTemplate_(True)
+                img.setSize_((18, 18))
                 self._images[busy] = img
             self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
             self._item.button().setImage_(self._images[False])

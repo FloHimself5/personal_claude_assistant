@@ -155,6 +155,9 @@ def _keep_alive_on_close(window) -> None:
     window.events.closing += on_closing
 
 
+_MENU_BARS: list = []
+
+
 def _attach_menu_bar(window, url: str, settings) -> None:
     token = resolve_token(settings.data_dir)
 
@@ -184,6 +187,9 @@ def _attach_menu_bar(window, url: str, settings) -> None:
     bar = desktop_menu.MenuBar(
         url, token, {"open": show, "ask": ask, "approvals": approvals, "quit": quit_app}
     )
+    _MENU_BARS.append(
+        bar
+    )  # keep a strong reference: a collected MenuBar releases its NSStatusItem (icon vanishes)
     try:
         from PyObjCTools import AppHelper
 
