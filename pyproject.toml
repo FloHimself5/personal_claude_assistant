@@ -6,6 +6,8 @@ authors = [
     { name = "FloHimself5", email = "44257508+FloHimself5@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
     "claude-agent-sdk>=0.2.190",
     "cryptography>=44",

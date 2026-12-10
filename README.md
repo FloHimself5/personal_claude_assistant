@@ -13,3 +13,14 @@ Status: **Phase 1** — Discord chat, personality/memory files, web search. See 
 
 Personal data (`config.yaml`, `.env`, `workspace/`, `data/`) is git-ignored; only `*.example*` templates are
 committed.
+
+## License
+
+Copyright (C) 2026 FloHimself5
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You may use, modify and
+share it freely, including commercially, as long as any distributed or network-hosted version, including your
+changes, is released under the AGPL too.
+
+**Commercial license:** if you want to use this in a closed-source product or service, a separate commercial
+license is available on request. Open an issue on GitHub to get in touch.
