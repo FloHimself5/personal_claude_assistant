@@ -28,6 +28,7 @@ agent:
   summary_min_turns: 3        # shorter conversations are reset without a summary call
   max_turns: 10
   max_budget_usd_per_message: 1.0
+  stream_replies: true        # replies to your messages appear while written (edited in place)
   timeout_seconds: 600
 
 # Delegate tasks to project agents (see agents.example.yaml); results and questions go to the chat; reply to a [task] message to answer or follow up.

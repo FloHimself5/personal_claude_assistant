@@ -19,6 +19,7 @@ from .interfaces import (
     OutgoingMessage,
     send_with_actions,
 )
+from .streaming import StreamWriter, can_stream
 
 if TYPE_CHECKING:
     from ..calendar_g.client import GoogleCalendarClient
@@ -61,7 +62,10 @@ class Router:
         context: ContextService | None = None,
         media: MediaProcessor | None = None,
         football: FootballService | None = None,
+        *,
+        stream_replies: bool = False,
     ) -> None:
+        self.stream_replies = stream_replies
         self.football = football
         self.media = media
         self.context = context
@@ -224,13 +228,19 @@ class Router:
                     user_turn = any(u for _, _, u, _, _ in batch)
                     imgs = [b for _, _, _, i, _ in batch for b in i]
                     one_card = batch[0][4] if len(batch) == 1 else None
-                    extra = {"images": imgs} if imgs else {}
+                    extra: dict = {"images": imgs} if imgs else {}
+                    writer = None
+                    plain = not acts and not one_card
+                    if self.stream_replies and user_turn and plain and can_stream(channel):
+                        writer = StreamWriter(channel, chat_id, reply_to)
+                        extra["on_text"] = writer.update
                     async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
                             await self.agent.summarize_and_reset(key)
                         reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm, **extra)
-                    out_card = replace(one_card, subtitle=reply.text) if one_card and reply.text else None
-                    await send_with_actions(channel, chat_id, reply.text, acts, reply_to, card=out_card)
+                    if writer is None or not await writer.finish(reply.text):
+                        out_card = replace(one_card, subtitle=reply.text) if one_card and reply.text else None
+                        await send_with_actions(channel, chat_id, reply.text, acts, reply_to, card=out_card)
                     batch = self._pending.pop(key, [])
         finally:
             self._busy.discard(key)

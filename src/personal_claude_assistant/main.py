@@ -257,6 +257,7 @@ async def amain(config_path: str) -> int:
         context,
         media,
         football,
+        stream_replies=settings.agent.stream_replies,
     )
     if bridge is not None:
         bridge.relay = router.system_turn

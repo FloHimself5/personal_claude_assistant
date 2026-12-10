@@ -34,6 +34,7 @@ MAX_FILES = 10
 
 class DiscordChannel:
     name = "discord"
+    message_limit = MAX_LEN
 
     def __init__(self, token: str, cfg: DiscordConfig) -> None:
         self.token = token

@@ -66,6 +66,8 @@ class AgentConfig(BaseModel):
     glance: bool = True
     """Add a compact `[glance: …]` block (open todos, next events) to user turns in private chats,
     so ordinary questions need no tool round trip. Independent of the /context switch."""
+    stream_replies: bool = True
+    """Show replies to the user's own messages while they are written (channels that can edit)."""
 
 
 class CreatedAgentsConfig(BaseModel):

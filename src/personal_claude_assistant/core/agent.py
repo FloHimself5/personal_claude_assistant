@@ -18,6 +18,7 @@ from claude_agent_sdk import (
     HookMatcher,
     RateLimitEvent,
     ResultMessage,
+    StreamEvent,
     TextBlock,
     ToolUseBlock,
 )
@@ -39,6 +40,10 @@ from .sessions import SessionStore
 log = logging.getLogger(__name__)
 
 
+TextCallback = Callable[[str], Awaitable[None]]
+"""Receives the visible reply text written so far (text deltas of the current assistant message)."""
+
+
 @dataclass
 class AgentReply:
     text: str
@@ -56,6 +61,7 @@ class AgentRunner(Protocol):
         user_turn: bool = False,
         is_dm: bool = False,
         images: list[dict[str, Any]] | None = None,
+        on_text: TextCallback | None = None,
     ) -> AgentReply: ...
     def reset(self, session_key: str) -> None: ...
     def status(self, session_key: str) -> str: ...
@@ -238,12 +244,15 @@ class MasterAgent:
         user_turn: bool = False,
         is_dm: bool = False,
         images: list[dict[str, Any]] | None = None,
+        on_text: TextCallback | None = None,
     ) -> AgentReply:
         """user_turn: a message the user wrote (not a routine/system note); only those get day context.
-        images: Anthropic `image` content blocks (base64) sent before the text."""
+        images: Anthropic `image` content blocks (base64) sent before the text.
+        on_text: called with the partial reply text while it streams; the returned text is authoritative."""
         try:
             return await asyncio.wait_for(
-                self._run(session_key, prompt, user_turn, is_dm, images), timeout=self.cfg.timeout_seconds
+                self._run(session_key, prompt, user_turn, is_dm, images, on_text),
+                timeout=self.cfg.timeout_seconds,
             )
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
@@ -280,6 +289,7 @@ class MasterAgent:
         user_turn: bool = False,
         is_dm: bool = False,
         images: list[dict[str, Any]] | None = None,
+        on_text: TextCallback | None = None,
     ) -> AgentReply:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
@@ -294,6 +304,9 @@ class MasterAgent:
         result: ResultMessage | None = None
 
         options = self._options(resume, system_prompt, self._model(session_key), session_key=session_key)
+        if on_text is not None:
+            options.include_partial_messages = True
+        partial = ""
         t0 = time.perf_counter()
         line = await self._context_line(session_key, now, is_dm) if user_turn else None
         context_ms = _ms(t0)
@@ -314,6 +327,21 @@ class MasterAgent:
                         if new and first_text_ms is None:
                             first_text_ms = _ms(t0)
                         texts.extend(new)
+                elif isinstance(msg, StreamEvent) and on_text is not None:
+                    if msg.parent_tool_use_id is not None:
+                        continue
+                    ev = msg.event
+                    if ev.get("type") == "message_start":
+                        partial = ""
+                    delta = ev.get("delta") or {}
+                    if ev.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                        partial += delta.get("text") or ""
+                        if first_text_ms is None:
+                            first_text_ms = _ms(t0)
+                        try:
+                            await on_text(partial)
+                        except Exception:
+                            log.exception("on_text callback failed for %s", session_key)
                 elif isinstance(msg, ResultMessage):
                     result = msg
                 elif isinstance(msg, RateLimitEvent):
