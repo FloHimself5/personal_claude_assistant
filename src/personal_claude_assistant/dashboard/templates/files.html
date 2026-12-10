@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/static/dashboard.css">
 <script src="/static/htmx.min.js"></script>
 </head>
-<body>
+<body{% if in_app %} class="in-app"{% endif %}>
 <header class="top">
   <h1>Files</h1>{% with current = "files" %}{% include "_nav.html" %}{% endwith %}
 </header>

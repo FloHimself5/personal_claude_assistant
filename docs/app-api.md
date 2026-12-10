@@ -56,11 +56,13 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true, "health": true}}
+ "dashboard": true, "health": true, "widgets": true}, "max_upload_bytes": 20971520}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
-`location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`.
+`location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`. `widgets` says whether
+`GET /widgets` exists. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
+app checks shared files against it before sending.
 
 ### `POST /chat`
 
@@ -143,9 +145,38 @@ the latest). Returns `{"messages": [<Message>], "last_event_id": N}`; open `/eve
 
 ### `POST /upload`
 
-`multipart/form-data` with `file` (required), `text` and `client_msg_id` (optional). The file is saved to the
-server's inbox and handled like a Discord attachment (voice memo → transcript, photo → image, PDF → text, the
-library may keep it). Returns `{"message": <Message>}`. `404` when uploads are disabled.
+`multipart/form-data` with one or more `file` fields (up to 10; their total counts against
+`app.max_upload_mb`), `text` and `client_msg_id` (optional). The files are saved to the server's inbox and handled
+like Discord attachments of one message (voice memo → transcript, photo → image, PDF → text, the library may keep
+them). Returns `{"message": <Message>}`. `404` when uploads are disabled, `413` when too large (nothing is kept).
+Repeating a `client_msg_id` returns the stored message (safe retries).
+
+The app's share sheet puts the destination into `text`: *Ask Jarvis* sends the note as is, *Save to library*
+prefixes "Save this to my library.", *Job ad → JobHunt* prefixes "Job ad:". Voice memos are `audio/mp4` (`.m4a`)
+with an empty `text`.
+
+### `GET /widgets?refresh=0|1`
+
+Compact data for the home-screen widgets, cached on the server for 5 minutes (`refresh=1` rebuilds it):
+
+```json
+{"generated": "2026-12-10T09:00:00+01:00",
+ "next_up": {"title": "Dentist", "start": "2026-12-10T11:00:00+01:00", "day": "today", "time": "11:00",
+             "all_day": false, "location": "Main St 1", "leave_by": "10:12", "ride": "U2 10:17",
+             "delay_min": 4, "cancelled": false},
+ "todos": {"items": [{"id": 3, "text": "Call the bank", "due": "2026-12-08", "overdue": true, "today": false}],
+           "open": 7, "overdue": 1},
+ "job_hunt": {"line": "2 new lead(s) since yesterday (A, B)"}}
+```
+
+- `next_up`: the next timed event that hasn't ended (today/tomorrow), else today's all-day event; `null` without
+  a calendar or when nothing is coming up. `leave_by`/`ride`/`delay_min`/`cancelled` come from the transit
+  service (`transit.enabled`) for events with a location, else `null`/`false`.
+- `todos`: top 5 open todos (overdue, today, next 7 days, later, undated); `null` if the store failed.
+- `job_hunt`: the briefing's job-hunt line from `routines.exports_facts` (else bucket counts); `null` when not
+  configured or nothing to say.
+
+`404` on servers without the feed.
 
 ### `POST /location`
 
@@ -234,6 +265,9 @@ and redirects (`303`) to `next`. Sessions are kept in memory: a server restart o
 the WebView out at once; the app then asks for a new link. Limits: 6 links per device per minute (`429`);
 after 20 failed `/app-login` or `/login` attempts in a minute, both answer `429` for the rest of the minute.
 `404` when the server runs without the dashboard. The regular `/login?token=…` link also takes `&next=`.
+
+The app's WebView adds ` JarvisCompanion/<version>` to its User-Agent; dashboard pages then render with
+`<body class="in-app">`, which hides the web nav (the app shows its own quick-link chips instead).
 
 ## Sessions
 

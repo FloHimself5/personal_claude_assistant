@@ -34,6 +34,20 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import org.json.JSONObject
+import io.github.jarvis.companion.files.Downloads
+import io.github.jarvis.companion.files.FileCache
+import io.github.jarvis.companion.files.FileKind
+import io.github.jarvis.companion.files.FileKinds
+import io.github.jarvis.companion.share.Destination
+import io.github.jarvis.companion.share.ShareParser
+import io.github.jarvis.companion.share.ShareRequest
+import io.github.jarvis.companion.share.SharedItem
+import io.github.jarvis.companion.share.StagedFile
+import io.github.jarvis.companion.share.Staging
+import io.github.jarvis.companion.voice.VoiceRecorder
+import io.github.jarvis.companion.widget.WidgetWork
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 data class UiState(
@@ -50,6 +64,33 @@ data class UiState(
     val busy: Boolean = false,
     /** A notification was tapped: show the chat at this message. */
     val openMessageId: String? = null,
+    /** Share sheet (files/text from another app or the attach button) waiting for note + destination. */
+    val share: ShareDraft? = null,
+    /** Upload progress 0..1 while files are being sent; null when idle. */
+    val upload: Float? = null,
+    /** Shortcut / tile / widget request the chat screen should carry out once (keyboard, voice, …). */
+    val launch: Launch? = null,
+    val recording: Boolean = false,
+    /** In-app file viewer (null = closed). */
+    val viewer: ViewerState? = null,
+)
+
+data class ShareDraft(
+    val request: ShareRequest,
+    val dest: Destination = Destination.ASK,
+    val note: String = "",
+    val busy: Boolean = false,
+)
+
+/** CHAT only switches to the chat tab. */
+enum class Launch { CHAT, KEYBOARD, VOICE, MEMO, PHOTO }
+
+data class ViewerState(
+    val name: String,
+    val kind: FileKind,
+    val mime: String?,
+    val file: File? = null,
+    val error: String? = null,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -98,6 +139,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         NotifySettings.get(ctx).reset()
         HealthWork.cancelAll(ctx)
         HealthSync.reset(ctx)
+        WidgetWork.cancelAll(ctx)
+        viewModelScope.launch { runCatching { WidgetWork.redraw(ctx) } }
         stopEvents()
         store.clear()
         CookieManager.getInstance().removeAllCookies(null)
@@ -117,6 +160,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 HealthWork.schedule(ctx)
                 HealthWork.syncNow(ctx)
             }
+            viewModelScope.launch {
+                if (runCatching { WidgetWork.anyPlaced(ctx) }.getOrDefault(false)) {
+                    WidgetWork.schedule(ctx)
+                    WidgetWork.refreshNow(ctx, force = false)
+                }
+            }
+            Staging.sweep(ctx)
         }
         start()
     }
@@ -224,6 +274,166 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 a.action(message.id, actionId)
             } catch (e: Exception) {
                 handleError(if (e is ApiException && e.code == 410) Exception("This button has expired") else e)
+            }
+        }
+    }
+
+    // ---- sharing / uploads ----
+
+    fun startShare(req: ShareRequest) {
+        if (!_state.value.paired) return setError("Pair the app with Jarvis first")
+        _state.update { it.copy(share = ShareDraft(req)) }
+    }
+
+    /** Files picked in the chat (photo picker, file picker, camera) go through the same sheet. */
+    fun attach(uris: List<String>, mime: String? = null) {
+        if (uris.isNotEmpty()) startShare(ShareRequest("", uris.take(ShareParser.MAX_FILES).map { SharedItem(it, mime) }))
+    }
+
+    fun editShare(dest: Destination? = null, note: String? = null) = _state.update { s ->
+        s.copy(share = s.share?.let { d -> d.copy(dest = dest ?: d.dest, note = note ?: d.note) })
+    }
+
+    fun cancelShare() = _state.update { it.copy(share = null) }
+
+    fun submitShare() {
+        val d = _state.value.share ?: return
+        if (d.busy) return
+        val text = ShareParser.message(d.dest, d.note, d.request.text)
+        if (d.request.items.isEmpty()) {
+            if (text.isBlank()) return cancelShare()
+            send(text)
+            _state.update { it.copy(share = null) }
+            return
+        }
+        val ctx = getApplication<Application>()
+        _state.update { it.copy(share = d.copy(busy = true)) }
+        viewModelScope.launch {
+            var staged: List<StagedFile> = emptyList()
+            try {
+                staged = Staging.stage(ctx, d.request.items, uploadCap())
+                val m = uploadWithRetry(staged, text)
+                _state.update { it.copy(share = null) }
+                upsert(m)
+                openMessage(m.id)
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(share = s.share?.copy(busy = false)) }
+                handleError(e)
+            } finally {
+                Staging.discard(staged)
+            }
+        }
+    }
+
+    /** The server's upload cap (asks `/status` when not loaded yet); throws when uploads are off. */
+    private suspend fun uploadCap(): Long {
+        val st = _state.value.status ?: runCatching { api?.status() }.getOrNull()?.also { st ->
+            _state.update { it.copy(status = st) }
+        }
+        if (st != null && st.features["upload"] == false) throw IOException("Uploads are off on the server (media.enabled)")
+        return st?.maxUploadBytes?.takeIf { it > 0 } ?: DEFAULT_UPLOAD_CAP
+    }
+
+    /** Upload with progress; retries network errors, 429 and 5xx twice (same client id → no duplicates). */
+    private suspend fun uploadWithRetry(files: List<StagedFile>, text: String): Message {
+        val a = api ?: throw ApiException(401, "Not paired")
+        val cid = UUID.randomUUID().toString()
+        var wait = 2_000L
+        try {
+            repeat(3) { attempt ->
+                try {
+                    _state.update { it.copy(upload = 0f) }
+                    return a.upload(files, text, cid) { sent, total ->
+                        if (total > 0) _state.update { it.copy(upload = sent.toFloat() / total) }
+                    }
+                } catch (e: Exception) {
+                    val retry = when (e) {
+                        is ApiException -> e.code == 429 || e.code >= 500
+                        is IOException -> true
+                        else -> false
+                    }
+                    if (!retry || attempt == 2) throw e
+                    delay(wait)
+                    wait *= 3
+                }
+            }
+            error("unreachable")
+        } finally {
+            _state.update { it.copy(upload = null) }
+        }
+    }
+
+    // ---- voice memo ----
+
+    private val recorder = VoiceRecorder(app)
+
+    fun startMemo() {
+        try {
+            recorder.start()
+            _state.update { it.copy(recording = true) }
+        } catch (e: Exception) {
+            setError("Can't record: ${e.message ?: e}")
+        }
+    }
+
+    /** Stops recording; `send` uploads the memo (the server transcribes it), else it is discarded. */
+    fun stopMemo(send: Boolean) {
+        val f = if (send) recorder.stop() else { recorder.cancel(); null }
+        _state.update { it.copy(recording = false) }
+        if (!send) return
+        if (f == null) return setError("Too short, hold the mic button while you speak")
+        viewModelScope.launch {
+            val staged = listOf(Staging.local(f, f.name, "audio/mp4"))
+            try {
+                upsert(uploadWithRetry(staged, ""))
+            } catch (e: Exception) {
+                handleError(e)
+            } finally {
+                Staging.discard(staged)
+            }
+        }
+    }
+
+    // ---- shortcuts / tile / widgets ----
+
+    fun launch(l: Launch) = _state.update { it.copy(launch = l) }
+
+    fun launched() = _state.update { it.copy(launch = null) }
+
+    // ---- file viewer ----
+
+    /** Opens a server file in the viewer (images, PDFs, text) or hands it to another app. */
+    fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null) {
+        val a = api ?: return setError("Not paired")
+        val ctx = getApplication<Application>()
+        val kind = FileKinds.kind(name, mime)
+        _state.update { it.copy(viewer = ViewerState(name, kind, mime)) }
+        viewModelScope.launch {
+            try {
+                val f = FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(name), cookie)
+                if (kind == FileKind.OTHER) {
+                    _state.update { it.copy(viewer = null) }
+                    FileCache.openExternally(ctx, f, name, mime)
+                } else {
+                    _state.update { s -> s.copy(viewer = s.viewer?.takeIf { it.name == name }?.copy(file = f)) }
+                }
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(viewer = s.viewer?.copy(error = e.message ?: "$e")) }
+            }
+        }
+    }
+
+    fun closeViewer() = _state.update { it.copy(viewer = null) }
+
+    fun saveViewed() {
+        val v = _state.value.viewer ?: return
+        val f = v.file ?: return
+        viewModelScope.launch {
+            try {
+                Downloads.save(getApplication(), f, v.name, v.mime)
+                setError("Saved to Downloads")
+            } catch (e: Exception) {
+                setError("Save failed: ${e.message ?: e}")
             }
         }
     }
@@ -372,5 +582,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stopEvents()
+        recorder.cancel()
+    }
+
+    private companion object {
+        const val DEFAULT_UPLOAD_CAP = 20L * 1024 * 1024
     }
 }

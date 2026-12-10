@@ -314,6 +314,18 @@ class TransitService:
         self._save(trips)
         return t
 
+    async def trip_for_event(self, event: Any) -> Trip | None:
+        """Leave-by plan for one upcoming located event (app widgets); None when skipped or unavailable."""
+        if not isinstance(event.start, datetime) or event.start <= self._now():
+            return None
+        if plan.skip_reason(event, self.cfg.home):
+            return None
+        try:
+            return await self._trip_for(event)
+        except Exception as e:
+            log.warning("transit plan for widget unavailable: %s", type(e).__name__)
+            return None
+
     async def briefing(self, now: datetime | None = None) -> str | None:
         """First located appointment today: leave-by time + current delay."""
         now = now or self._now()

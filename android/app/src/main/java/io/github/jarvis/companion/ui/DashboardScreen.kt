@@ -1,16 +1,13 @@
 package io.github.jarvis.companion.ui
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -54,6 +51,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val COOKIE = "dashboard_token="
+/** User-Agent marker the server looks for (dashboard/app.py `APP_UA`) to hide its web nav. */
+private const val UA_MARKER = "JarvisCompanion"
+
+private fun appVersion(ctx: Context): String =
+    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "0"
 
 /**
  * The dashboard WebView plus its pull-to-refresh wrapper. Created once per paired server and kept while the
@@ -69,6 +71,8 @@ class DashboardHost(private val context: Context, val base: String) {
     var signedOut by mutableStateOf(false)
     /** Fetches a one-time login URL landing on `next` and loads it (set by [rememberDashboardHost]). */
     var login: (next: String) -> Unit = {}
+    /** A server download (library file, report, PDF): opened in the in-app viewer (url, name, mime, cookie). */
+    var onFile: (url: String, name: String, mime: String?, cookie: String?) -> Unit = { _, _, _, _ -> }
     private var started = false
     private val guard = AuthGuard()
     private var clearHistoryAfterLogin = false
@@ -93,10 +97,12 @@ class DashboardHost(private val context: Context, val base: String) {
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
+            // lets the server hide its own nav bar (the app shows quick-link chips instead)
+            userAgentString = "$userAgentString $UA_MARKER/${appVersion(context)}"
         }
         CookieManager.getInstance().setAcceptCookie(true)
         web.webViewClient = Client()
-        web.setDownloadListener { url, userAgent, disposition, mime, _ -> download(url, userAgent, disposition, mime) }
+        web.setDownloadListener { url, _, disposition, mime, _ -> download(url, disposition, mime) }
     }
 
     /** First open: go straight to the dashboard when a session cookie exists, else sign in first. */
@@ -167,26 +173,12 @@ class DashboardHost(private val context: Context, val base: String) {
         }
     }
 
-    /** Server downloads go through DownloadManager with the session cookie; done → tap the notification. */
-    private fun download(url: String, userAgent: String?, disposition: String?, mime: String?) {
+    /** Server downloads open in the in-app viewer (cached; "Save to Downloads" from there). */
+    private fun download(url: String, disposition: String?, mime: String?) {
         if (!DashboardLinks.sameOrigin(base, url)) return
         val generic = mime == null || mime == "application/octet-stream"
         val name = URLUtil.guessFileName(url, disposition, if (generic) null else mime)
-        val ext = name.substringAfterLast('.', "").lowercase()
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: mime ?: "application/octet-stream"
-        val req = DownloadManager.Request(Uri.parse(url))
-            .setTitle(name)
-            .setMimeType(type)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
-        userAgent?.let { req.addRequestHeader("User-Agent", it) }
-        try {
-            context.getSystemService(DownloadManager::class.java).enqueue(req)
-            Toast.makeText(context, "Downloading $name", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        onFile(url, name, if (generic) null else mime, CookieManager.getInstance().getCookie(url))
     }
 
     fun destroy() {
@@ -266,6 +258,7 @@ fun rememberDashboardHost(vm: AppViewModel, base: String): DashboardHost {
             }
         }
     }
+    host.onFile = { url, name, mime, cookie -> vm.openFile(url, name, mime, cookie) }
     DisposableEffect(host) { onDispose { host.destroy() } }
     return host
 }

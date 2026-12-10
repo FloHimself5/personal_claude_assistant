@@ -9,7 +9,7 @@
 <title>{{ title | short(60) }}</title>
 <link rel="stylesheet" href="/static/dashboard.css">
 </head>
-<body>
+<body{% if in_app %} class="in-app"{% endif %}>
 <main class="grid">
   <section class="card wide report">
     <p><a href="/#tasks">← Dashboard</a> · <a href="/tasks/{{ job.id }}/report.md" download>Download .md</a></p>

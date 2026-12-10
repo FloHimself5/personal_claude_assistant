@@ -3,5 +3,18 @@
     <string name="app_name">Jarvis</string>
     <string name="pair_first">Pair the app with Jarvis first</string>
     <string name="shared_sent">Sent to Jarvis</string>
-    <string name="share_files_later">Sharing files is not supported yet</string>
+    <string name="share_nothing">Nothing to send in this share</string>
+    <string name="shortcut_ask">Ask Jarvis</string>
+    <string name="shortcut_ask_long">Ask Jarvis (keyboard)</string>
+    <string name="shortcut_memo">Voice memo</string>
+    <string name="shortcut_memo_long">Record a voice memo for Jarvis</string>
+    <string name="shortcut_photo">Send photo</string>
+    <string name="shortcut_photo_long">Send a photo to Jarvis</string>
+    <string name="tile_label">Jarvis</string>
+    <string name="widget_next_up">Jarvis: Next up</string>
+    <string name="widget_next_up_desc">Next appointment with leave-by time and delays</string>
+    <string name="widget_todos">Jarvis: Todos</string>
+    <string name="widget_todos_desc">Top open todos; tap to ask Jarvis for the list</string>
+    <string name="widget_job">Jarvis: Job hunt</string>
+    <string name="widget_job_desc">One line about the job hunt pipeline</string>
 </resources>

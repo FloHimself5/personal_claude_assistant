@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import io.github.jarvis.companion.data.parseMessage
 import io.github.jarvis.companion.location.Uploader
+import io.github.jarvis.companion.widget.WidgetWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,7 +109,12 @@ object EventStream {
             when (type) {
                 "message.created", "message.edited" -> {
                     val json = runCatching { JSONObject(data) }.getOrNull() ?: return
-                    Notifier.onMessage(app, type, parseMessage(json))
+                    val m = parseMessage(json)
+                    Notifier.onMessage(app, type, m)
+                    // a reply may have changed todos/calendar: refresh placed widgets (debounced)
+                    if (type == "message.created" && !m.isUser) {
+                        scope.launch { if (WidgetWork.anyPlaced(app)) WidgetWork.refreshSoon(app) }
+                    }
                 }
                 "reset" -> { // the resume point is gone: restart at the newest event
                     settings.lastEventId = null

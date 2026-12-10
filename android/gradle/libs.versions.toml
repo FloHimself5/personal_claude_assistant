@@ -9,6 +9,7 @@ okhttp = "5.5.1"
 zxingEmbedded = "4.3.0"
 healthConnect = "1.1.0"
 work = "2.12.0"
+glance = "1.2.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -26,6 +27,7 @@ zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.re
 androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version = "1.1.0" }
 health-connect = { module = "androidx.health.connect:connect-client", version.ref = "healthConnect" }
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 junit = { module = "junit:junit", version = "4.13.2" }
 
 [plugins]

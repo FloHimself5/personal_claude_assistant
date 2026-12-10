@@ -141,6 +141,10 @@ def _short(text: str, n: int = 90) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+APP_UA = "JarvisCompanion/"
+"""User-Agent marker of the companion app's WebView; pages get `<body class="in-app">` (web nav hidden)."""
+
+
 def create_app(ctx: DashboardContext) -> FastAPI:
     app = FastAPI(title="Assistant dashboard", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
@@ -195,7 +199,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         )
 
     def render(request: Request, name: str, **data) -> HTMLResponse:
-        return templates.TemplateResponse(request, name, {"ctx": ctx, **data})
+        in_app = APP_UA in request.headers.get("user-agent", "")  # companion app WebView: own nav chips
+        return templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})
 
     async def panel_response(request: Request, panel: str) -> HTMLResponse:
         if panel == "plan":

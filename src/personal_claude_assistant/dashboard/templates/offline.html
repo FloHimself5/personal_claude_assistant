@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/dashboard.css">
 </head>
-<body>
+<body{% if in_app %} class="in-app"{% endif %}>
 <main class="grid">
   <section class="card">
     <h2>You are offline</h2>

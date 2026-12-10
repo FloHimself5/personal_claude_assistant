@@ -52,6 +52,33 @@ import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.notify.Notifier
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.share.Staging
+import io.github.jarvis.companion.voice.SpeechInput
+import java.io.File
 
 @Composable
 fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
@@ -99,17 +126,158 @@ fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
             items(state.messages, key = { it.id }) { MessageRow(it, vm) }
             if (state.typing) item { Text("Jarvis is working…", style = MaterialTheme.typography.labelMedium) }
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text("Message Jarvis") },
-                modifier = Modifier.weight(1f),
-                maxLines = 5,
+        state.upload?.let { p ->
+            Text("Uploading… ${(p * 100).toInt()} %", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp))
+            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+        }
+        if (state.recording) RecordingBar(vm)
+        Composer(state, vm, input, { input = it })
+    }
+}
+
+/** Text field + attach menu + mic (tap: dictate into the field; hold: record a voice memo) + send. */
+@Composable
+private fun Composer(state: UiState, vm: AppViewModel, input: String, setInput: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var menu by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+    val currentInput by rememberUpdatedState(input)
+    val speech = remember {
+        SpeechInput(
+            ctx,
+            onPartial = { },
+            onResult = { text -> listening = false; if (text.isNotBlank()) setInputAppend(currentInput, text, setInput) },
+            onError = { msg -> listening = false; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { speech.stop() } }
+
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        vm.attach(uris.map { it.toString() })
+    }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        vm.attach(uris.map { it.toString() })
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cameraFile
+        if (ok && f != null) vm.attach(listOf(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f).toString()), "image/jpeg")
+        else f?.delete()
+        cameraFile = null
+    }
+    fun takePhoto() {
+        val f = File(Staging.dir(ctx), "photo-${System.currentTimeMillis()}.jpg")
+        cameraFile = f
+        camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) takePhoto() else Toast.makeText(ctx, "Camera permission needed", Toast.LENGTH_SHORT).show()
+    }
+    var afterMicGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, "Microphone permission needed", Toast.LENGTH_SHORT).show()
+        afterMicGrant = null
+    }
+    fun withMic(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
+        else { afterMicGrant = action; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+    fun dictate() = withMic { listening = true; speech.start() }
+
+    // shortcut / tile / widget requests
+    LaunchedEffect(state.launch) {
+        when (state.launch) {
+            Launch.KEYBOARD -> { focus.requestFocus(); keyboard?.show() }
+            Launch.VOICE -> dictate()
+            Launch.MEMO -> withMic { vm.startMemo() }
+            Launch.PHOTO -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            Launch.CHAT, null -> Unit
+        }
+        if (state.launch != null) vm.launched()
+    }
+
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(painterResource(R.drawable.ic_attach), contentDescription = "Attach")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Photo or video") }, onClick = {
+                    menu = false
+                    photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                })
+                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; documents.launch(arrayOf("*/*")) })
+                DropdownMenuItem(text = { Text("Take a photo") }, onClick = {
+                    menu = false
+                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
+                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                })
+            }
+        }
+        OutlinedTextField(
+            value = input,
+            onValueChange = setInput,
+            placeholder = { Text(if (listening) "Listening…" else "Message Jarvis") },
+            modifier = Modifier.weight(1f).focusRequester(focus),
+            maxLines = 5,
+        )
+        if (input.isBlank()) {
+            MicButton(
+                active = listening || state.recording,
+                onTap = { if (listening) { speech.stop(); listening = false } else dictate() },
+                onHoldStart = { withMic { vm.startMemo() } },
+                onHoldEnd = { if (state.recording || vm.state.value.recording) vm.stopMemo(send = true) },
             )
-            IconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank()) {
+        } else {
+            IconButton(onClick = { vm.send(input); setInput("") }) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
             }
+        }
+    }
+}
+
+private fun setInputAppend(current: String, text: String, set: (String) -> Unit) =
+    set(if (current.isBlank()) text else current.trimEnd() + " " + text)
+
+/** Tap → [onTap]; press and hold (≥ 400 ms) → [onHoldStart], release → [onHoldEnd]. */
+@Composable
+private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Unit, onHoldEnd: () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    val start by rememberUpdatedState(onHoldStart)
+    val end by rememberUpdatedState(onHoldEnd)
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(48.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    val up = withTimeoutOrNull(400) { waitForUpOrCancellation() }
+                    if (up != null) {
+                        tap()
+                    } else {
+                        start()
+                        waitForUpOrCancellation()
+                        end()
+                    }
+                }
+            }
+            .semantics { contentDescription = "Voice: tap to dictate, hold to record a memo" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = if (active) colors.error else colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RecordingBar(vm: AppViewModel) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("● Recording voice memo", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { vm.stopMemo(send = false) }) { Text("Cancel") }
+            TextButton(onClick = { vm.stopMemo(send = true) }) { Text("Send") }
         }
     }
 }
@@ -195,7 +363,7 @@ private fun FileLink(f: FileRef, vm: AppViewModel) {
     if (f.url == null) {
         Text(label, style = MaterialTheme.typography.bodySmall)
     } else {
-        TextButton(onClick = { openUrl(ctx, vm.fileUrl(f.url)) }) { Text(label) }
+        TextButton(onClick = { vm.openFile(f.url, f.name) }) { Text(label) }
     }
 }
 

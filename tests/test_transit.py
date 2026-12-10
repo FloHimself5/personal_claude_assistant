@@ -355,3 +355,13 @@ async def test_products_filter_param():
     await c.departures("900")
     params = api.calls[0].url.params
     assert params["suburban"] == "true" and params["national"] == "false"
+
+
+async def test_trip_for_event_for_widgets(tmp_path):
+    svc, _, clock = make(tmp_path)
+    t = await svc.trip_for_event(ev())
+    assert t is not None and t.line == "S1" and t.delay_min == 6
+    assert await svc.trip_for_event(ev(location="")) is None  # skipped: no location
+    assert await svc.trip_for_event(ev(start=DAY)) is None  # all-day
+    clock.t = at(11, 0)
+    assert await svc.trip_for_event(ev()) is None  # already started

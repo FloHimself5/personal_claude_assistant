@@ -35,6 +35,10 @@ fun CompanionApp(vm: AppViewModel) {
     LaunchedEffect(state.openMessageId) {
         if (state.openMessageId != null) tab = 0
     }
+    LaunchedEffect(state.launch) {
+        if (state.launch != null) tab = 0
+    }
+    BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
 
     LaunchedEffect(state.error) {
         state.error?.let {
@@ -65,5 +69,7 @@ fun CompanionApp(vm: AppViewModel) {
                 onViewTrends = dashboard?.let { host -> { host.open("/health-data"); tab = 1 } },
             )
         }
+        state.viewer?.let { FileViewer(it, vm) }
+        state.share?.let { ShareSheet(it, state.upload, vm) }
     }
 }

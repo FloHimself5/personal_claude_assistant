@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider: viewer cache (open with / share) and outbox (camera photos) only -->
+<paths>
+    <cache-path name="viewer" path="viewer/" />
+    <cache-path name="outbox" path="outbox/" />
+</paths>

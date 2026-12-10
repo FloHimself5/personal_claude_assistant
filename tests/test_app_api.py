@@ -428,6 +428,27 @@ async def test_upload_becomes_attachment_message(parts, clock, tmp_path):
     assert r.json()["message"]["files"] == [{"name": "my_photo.jpg", "size": 4, "content_type": "image/jpeg"}]
 
 
+async def test_upload_several_files_is_one_message(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    got: list[IncomingMessage] = []
+
+    async def handler(msg):
+        got.append(msg)
+
+    files = [("file", ("a.jpg", b"AAAA", "image/jpeg")), ("file", ("b.pdf", b"PDF", "application/pdf"))]
+    async with make_client(ch, devices, clock, tmp_path, max_upload=10) as c, running(ch, handler):
+        r = await c.post("/api/v1/upload", headers=auth, files=files, data={"text": "Job ad: both"})
+        assert r.status_code == 200
+        await ch.drain()
+        too_big = [("file", ("c.bin", b"x" * 6, None)), ("file", ("d.bin", b"y" * 6, None))]
+        assert (await c.post("/api/v1/upload", headers=auth, files=too_big)).status_code == 413
+    [msg] = got
+    assert msg.text == "Job ad: both"
+    assert [a.filename for a in msg.attachments] == ["a.jpg", "b.pdf"]
+    assert sorted(p.name.split("_", 2)[2] for p in (tmp_path / "inbox").iterdir()) == ["a.jpg", "b.pdf"]
+
+
 async def test_location_delegates_to_ingest(parts, clock, tmp_path):
     ch, devices = parts
     auth = pair(devices)

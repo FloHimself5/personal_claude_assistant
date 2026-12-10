@@ -1,7 +1,8 @@
 # Jarvis companion app (Android)
 
 Kotlin + Jetpack Compose client for the server's app API (`../docs/app-api.md`): pairing, chat with live
-updates (SSE), cards and buttons, the web dashboard, status screen, a share target for text/links, location sharing,
+updates (SSE), cards and buttons, the web dashboard, status screen, a share target for files and text, an in-app
+file viewer, home-screen widgets, shortcuts, a quick settings tile, voice input and voice memos, location sharing,
 notifications (own background connection) and a Health Connect sync. No Google Play services, no analytics. minSdk 29.
 
 ## Build
@@ -37,7 +38,63 @@ The bearer token is stored encrypted with a key in the Android Keystore and is e
 
 ## Sharing
 
-Share text or a link from any app to **Jarvis** and it is sent as a chat message. File sharing comes later.
+Share to **Jarvis** from any app: text and links, photos, PDFs, audio (voice memos from a recorder app), text files
+and common office documents (Word/Excel/PowerPoint, OpenDocument, RTF, JSON, EPUB), one or several at once (up to
+10, sent as one message). A small sheet asks for an optional note and a destination:
+
+| Chip | Sends |
+|---|---|
+| **Ask Jarvis** (default) | the files plus your note as the message |
+| **Save to library** | "Save this to my library." + note |
+| **Job ad → JobHunt** | "Job ad: " + note / shared link |
+
+Files are copied into the app's cache first (so a retry still works after the sharing app is gone), checked
+against the server's upload cap (`GET /status` → `max_upload_bytes`), then uploaded in one `POST /upload` with a
+progress bar. Network errors, 429 and 5xx are retried twice with the same `client_msg_id` (no duplicates). When
+it's done the chat opens at the new message.
+
+In the chat, the **paperclip** offers *Photo or video* (system photo picker, no storage permission), *File*
+(document picker) and *Take a photo* (camera app; asks for the camera permission once). Picked files go through
+the same sheet.
+
+## Files
+
+Tapping a file in the chat, or a download in the dashboard (library files, task reports), opens it in the app:
+images (pinch to zoom), PDFs (rendered on the phone, tap a page to zoom), text and Markdown. Other types open in a
+system app through the app's FileProvider. The viewer's menu has *Open with…*, *Share* and *Save to Downloads*.
+Downloads are cached in the app's cache (`viewer/`, at most 100 MB, least recently viewed dropped first; Android
+may clear it too). Chat links are signed and expire after 15 minutes; reopen the chat to get fresh ones.
+
+## Widgets
+
+Three home-screen widgets (Jetpack Glance) fed by `GET /api/v1/widgets`:
+
+- **Next up**: the next appointment (today/tomorrow), leave-by time, line and delay from the transit service;
+  highlighted when delayed or cancelled.
+- **Todos**: the top 5 open todos (overdue first, marked "!"); tap → sends `/todos` in the chat.
+- **Job hunt**: one line from the job-hunt pipeline; tap → asks Jarvis how it's going.
+
+**Add one**: long-press the home screen → *Widgets* → *Jarvis* → drag *Next up*, *Todos* or *Job hunt* onto the
+screen (resizable). **Refresh**: every 30 min (WorkManager, needs network), when the app opens, about 30 s after
+a new Jarvis message while the background connection runs (Notifications), and when you tap the title or the
+"updated … ↻" line (bypasses the server's 5-minute cache). Offline, the last data stays with "offline · …".
+
+## Shortcuts, tile and voice
+
+- **App shortcuts** (long-press the app icon; drag one to the home screen to pin it): *Ask Jarvis* (chat with the
+  keyboard open), *Voice memo* (starts recording right away: **Send** / **Cancel** in the red bar), *Send photo*
+  (photo picker). "Share last screenshot" isn't offered: it would need access to all photos; share the screenshot
+  from the screenshot toolbar or use *Send photo* instead.
+- **Quick settings tile "Jarvis"**: pull down the quick settings, tap the pencil (edit), drag **Jarvis** into the
+  active tiles. Tapping it opens the chat listening for speech.
+- **Mic button** (shown while the text field is empty): **tap** = speech to text into the field (Android's
+  `SpeechRecognizer`, on-device when the phone has an on-device recognizer, Android 12+), then edit and send;
+  **press and hold** = record a voice memo, release to send it (AAC `.m4a`; the server transcribes it with
+  whisper). Memos under a second are dropped. Asks for the microphone permission the first time.
+- **Google Assistant / App Actions**: not available. App Actions (`shortcuts.xml` capabilities + built-in
+  intents) only work for apps installed from the Play Store and reviewed by Google; a sideloaded APK gets none, and
+  "Hey Google, ask Jarvis …" can't be routed to it. Use the tile, the pinned *Ask Jarvis* / *Voice memo*
+  shortcuts or the widgets instead. (Assistant can still open the app: "Hey Google, open Jarvis".)
 
 ## Dashboard
 
@@ -50,8 +107,10 @@ signs in again on the next 401, landing on the same page.
   on (the dashboard uses HTMX), file access and mixed content are off, no JavaScript bridge is exposed.
 - Pull down to reload; the back button goes back in the dashboard's history. The page stays loaded while you
   switch tabs.
-- Downloads (library files, task reports, PDFs) go through Android's download manager into *Downloads*; tap
-  the notification to open them. "Open on Mac" works as in the browser.
+- Downloads (library files, task reports, PDFs) open in the in-app viewer (see *Files*); *Save to Downloads*
+  from its menu. "Open on Mac" works as in the browser.
+- The web dashboard's own nav bar is hidden inside the app (the WebView sends ` JarvisCompanion/<version>` in its
+  User-Agent; the server adds `body.in-app`); the quick-link chips above the page replace it.
 - **Unpair** also clears the dashboard cookie.
 
 ## Location

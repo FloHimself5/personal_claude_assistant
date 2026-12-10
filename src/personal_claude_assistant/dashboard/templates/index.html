@@ -17,7 +17,7 @@
 <script src="/static/sse.js"></script>
 <script src="/static/pwa.js" defer></script>
 </head>
-<body>
+<body{% if in_app %} class="in-app"{% endif %}>
 <header class="top">
   <h1>Assistant</h1><span class="muted" id="live-state">live</span>
   {% with current = "home" %}{% include "_nav.html" %}{% endwith %}

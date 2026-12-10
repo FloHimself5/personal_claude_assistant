@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="ask"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_chat"
+        android:shortcutShortLabel="@string/shortcut_ask"
+        android:shortcutLongLabel="@string/shortcut_ask_long">
+        <intent
+            android:action="io.github.jarvis.companion.action.ASK"
+            android:targetPackage="io.github.jarvis.companion"
+            android:targetClass="io.github.jarvis.companion.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice_memo"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_mic"
+        android:shortcutShortLabel="@string/shortcut_memo"
+        android:shortcutLongLabel="@string/shortcut_memo_long">
+        <intent
+            android:action="io.github.jarvis.companion.action.VOICE_MEMO"
+            android:targetPackage="io.github.jarvis.companion"
+            android:targetClass="io.github.jarvis.companion.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="send_photo"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_photo"
+        android:shortcutShortLabel="@string/shortcut_photo"
+        android:shortcutLongLabel="@string/shortcut_photo_long">
+        <intent
+            android:action="io.github.jarvis.companion.action.PHOTO"
+            android:targetPackage="io.github.jarvis.companion"
+            android:targetClass="io.github.jarvis.companion.MainActivity" />
+    </shortcut>
+</shortcuts>

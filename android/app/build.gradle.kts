@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -47,5 +47,7 @@ dependencies {
     // Health Connect (on-device health store, no Play services) + WorkManager for the periodic sync
     implementation(libs.health.connect)
     implementation(libs.androidx.work)
+    // home-screen widgets (Next up, Todos, Job hunt) written in Compose style
+    implementation(libs.glance.appwidget)
     testImplementation(libs.junit)
 }

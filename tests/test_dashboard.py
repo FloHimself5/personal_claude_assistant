@@ -480,3 +480,13 @@ def test_errors_panel(ctx, authed, tmp_path):
     assert "×2" in html and "calendar_g" in html and "HTTP 500" in html
     assert panels.fingerprint(ctx, "errors") != fp0
     assert 'hx-get="/panel/errors"' in authed.get("/").text
+
+
+def test_in_app_hides_web_nav(authed):
+    """App WebView (UA marker) gets body.in-app, so CSS hides the web nav; browsers keep it"""
+    browser = authed.get("/").text
+    assert 'class="nav"' in browser and 'class="in-app"' not in browser
+    app_ua = {"user-agent": "Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile JarvisCompanion/0.2.0"}
+    assert '<body class="in-app">' in authed.get("/", headers=app_ua).text
+    css = authed.get("/static/dashboard.css").text
+    assert ".in-app .nav { display: none; }" in css

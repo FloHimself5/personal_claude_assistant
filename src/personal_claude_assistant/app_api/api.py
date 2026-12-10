@@ -33,6 +33,8 @@ FILE_TTL = 900.0
 PAIR_PER_MINUTE = 10
 FAILED_AUTH_PER_MINUTE = 30
 MULTIPART_SLACK = 64 * 1024
+MAX_UPLOAD_FILES = 10
+"""Files per `POST /upload` (one chat message; their total counts against `max_upload`)."""
 DASHBOARD_SESSIONS_PER_MINUTE = 6
 
 
@@ -46,6 +48,12 @@ class HealthSink(Protocol):
     """``health.app.HealthIngest``: stores days/sessions/HR/SpO2 pushed from Health Connect."""
 
     def ingest(self, up: Any) -> dict[str, int]: ...
+
+
+class WidgetSource(Protocol):
+    """``app_api.widgets.WidgetFeed``: cached compact JSON for the home-screen widgets."""
+
+    async def get(self, *, force: bool = False) -> dict[str, Any]: ...
 
 
 class LocationIngest(Protocol):
@@ -108,6 +116,7 @@ def app_api_router(
     features: dict[str, bool] | None = None,
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
+    widgets: WidgetSource | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -193,8 +202,10 @@ def app_api_router(
                 "location": location is not None,
                 "dashboard": dashboard is not None,
                 "health": health is not None,
+                "widgets": widgets is not None,
                 **(features or {}),
             },
+            "max_upload_bytes": max_upload if inbox is not None else 0,
         }
 
     def need_ready() -> None:
@@ -257,27 +268,32 @@ def app_api_router(
         if not declared.isdigit() or int(declared) > max_upload + MULTIPART_SLACK:
             raise HTTPException(413, "file too large")
         need_ready()
-        form = await request.form(max_files=1, max_fields=4)
+        form = await request.form(max_files=MAX_UPLOAD_FILES, max_fields=4)
         try:
-            file = form.get("file")
-            if file is None or isinstance(file, str):
+            files = [f for f in form.getlist("file") if not isinstance(f, str)]
+            if not files:
                 raise HTTPException(400, "multipart field 'file' required")
             text = form.get("text") or ""
             cid = form.get("client_msg_id")
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise HTTPException(400, "text too long")
-            content = await file.read(max_upload + 1)
-            if len(content) > max_upload:
-                raise HTTPException(413, "file too large")
-            name = _safe_name(file.filename or "upload")
+            atts, total = [], 0
             inbox.mkdir(parents=True, exist_ok=True)
-            dest = inbox / f"{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}_{name}"
-            dest.write_bytes(content)
-            att = Attachment(name, "", file.content_type, len(content), path=str(dest))
+            for file in files:
+                content = await file.read(max_upload + 1)
+                total += len(content)
+                if total > max_upload:
+                    for a in atts:  # don't leave a partial batch in the inbox
+                        Path(a.path).unlink(missing_ok=True)
+                    raise HTTPException(413, "file too large")
+                name = _safe_name(file.filename or "upload")
+                dest = inbox / f"{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}_{name}"
+                dest.write_bytes(content)
+                atts.append(Attachment(name, "", file.content_type, len(content), path=str(dest)))
         finally:
             await form.close()
         cid = cid if isinstance(cid, str) and len(cid) <= 100 else None
-        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, [att]))}
+        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, atts))}
 
     @router.post("/location")
     async def post_location(request: Request, device: Authed) -> Response:
@@ -366,6 +382,13 @@ def app_api_router(
     async def location_resume(device: Authed) -> dict[str, Any]:
         svc = need_location()
         return {"ok": True, "text": svc.resume(), **pause_state(svc)}
+
+    @router.get("/widgets")
+    async def get_widgets(device: Authed, refresh: int = 0) -> dict[str, Any]:
+        """Next appointment (+ leave-by/delay), top todos, job-hunt line; cached 5 min (refresh=1: fresh)."""
+        if widgets is None:
+            raise HTTPException(404, "widgets are not available")
+        return await widgets.get(force=bool(refresh))
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

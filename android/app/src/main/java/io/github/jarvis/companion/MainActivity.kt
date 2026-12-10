@@ -9,7 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import io.github.jarvis.companion.data.PairLink
 import io.github.jarvis.companion.notify.Notifier
+import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.ui.AppViewModel
+import io.github.jarvis.companion.ui.Launch
 import io.github.jarvis.companion.ui.CompanionApp
 import io.github.jarvis.companion.ui.CompanionTheme
 
@@ -38,7 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    /** `jarvis://pair?…` deep links and text shared from other apps. */
+    /** Deep links, shares from other apps, and shortcut / tile / widget actions. */
     private fun handleIntent(intent: Intent?) {
         intent?.getStringExtra(Notifier.EXTRA_MESSAGE_ID)?.let {
             vm.openMessage(it)
@@ -46,22 +48,33 @@ class MainActivity : ComponentActivity() {
         }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let(PairLink::parse)?.let(vm::pair)
-            Intent.ACTION_SEND -> {
-                if (intent.type?.startsWith("text/") != true) {
-                    Toast.makeText(this, R.string.share_files_later, Toast.LENGTH_LONG).show()
-                    return
-                }
-                val text = listOfNotNull(
-                    intent.getStringExtra(Intent.EXTRA_SUBJECT),
-                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
-                ).distinct().joinToString("\n")
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 if (!vm.state.value.paired) {
                     Toast.makeText(this, R.string.pair_first, Toast.LENGTH_LONG).show()
-                } else if (text.isNotBlank()) {
-                    vm.send(text)
-                    Toast.makeText(this, R.string.shared_sent, Toast.LENGTH_SHORT).show()
+                    return
                 }
+                val req = Staging.parse(intent)
+                if (req == null) Toast.makeText(this, R.string.share_nothing, Toast.LENGTH_LONG).show() else vm.startShare(req)
+            }
+            ACTION_ASK -> vm.launch(Launch.KEYBOARD)
+            ACTION_VOICE -> vm.launch(Launch.VOICE)
+            ACTION_MEMO -> vm.launch(Launch.MEMO)
+            ACTION_PHOTO -> vm.launch(Launch.PHOTO)
+            ACTION_SAY -> intent.getStringExtra(EXTRA_SAY)?.takeIf { it.isNotBlank() && vm.state.value.paired }?.let {
+                vm.send(it)
+                vm.launch(Launch.CHAT)
             }
         }
+        // consumed: don't replay on configuration changes
+        intent?.action = null
+    }
+
+    companion object {
+        const val ACTION_ASK = "io.github.jarvis.companion.action.ASK"
+        const val ACTION_VOICE = "io.github.jarvis.companion.action.VOICE"
+        const val ACTION_MEMO = "io.github.jarvis.companion.action.VOICE_MEMO"
+        const val ACTION_PHOTO = "io.github.jarvis.companion.action.PHOTO"
+        const val ACTION_SAY = "io.github.jarvis.companion.action.SAY"
+        const val EXTRA_SAY = "say"
     }
 }

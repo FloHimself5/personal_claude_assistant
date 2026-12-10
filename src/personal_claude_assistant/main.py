@@ -493,6 +493,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             app_parts=app_parts,
             media_on=media is not None,
             health=health,
+            transit=transit,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -1127,6 +1128,7 @@ async def _start_dashboard(
     app_parts=None,
     media_on: bool = False,
     health=None,
+    transit=None,
 ):
     import uvicorn
 
@@ -1170,7 +1172,7 @@ async def _start_dashboard(
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
-        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health)
+        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health, transit)
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1232,7 +1234,19 @@ def _health_sink(settings, health):
     return HealthIngest(health.archive, health.store)
 
 
-def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, health=None) -> None:
+def _widget_feed(settings, dctx, transit=None):
+    """WidgetFeed for GET /api/v1/widgets: todos, next calendar event (+ leave-by), job-hunt line."""
+    from .app_api.widgets import WidgetFeed, pipeline_line
+
+    return WidgetFeed(
+        dctx.todo_store,
+        calendar=dctx.calendar,
+        transit=transit,
+        job_hunt=pipeline_line(dctx.registry, settings.routines.exports_facts),
+    )
+
+
+def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, health=None, transit=None):
     from importlib.metadata import PackageNotFoundError, version
 
     from .app_api.api import app_api_router
@@ -1257,6 +1271,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx, hea
             features={"streaming": settings.agent.stream_replies},
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
+            widgets=_widget_feed(settings, dctx, transit),
         )
     )
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

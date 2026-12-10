@@ -9,7 +9,7 @@
 <title>Health</title>
 <link rel="stylesheet" href="/static/dashboard.css">
 </head>
-<body>
+<body{% if in_app %} class="in-app"{% endif %}>
 <header class="top">
   <h1>Health</h1>{% with current = "health" %}{% include "_nav.html" %}{% endwith %}
 </header>
