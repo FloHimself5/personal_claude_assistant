@@ -20,7 +20,7 @@ from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
-from .collectors import CollectCtx, collect
+from .collectors import CHIEF_ONLY, CollectCtx, collect
 from .compose import (
     OneShot,
     build_card,
@@ -31,6 +31,7 @@ from .compose import (
     split_prose,
 )
 from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_task
+from .memory_upkeep import run_upkeep
 from .schedule import Schedule, parse_schedule
 from .store import Routine, RoutineStore
 from .tools import describe
@@ -184,6 +185,16 @@ class RoutineService:
                     lambda: self._report("weekly"),
                 )
             )
+        if c.memory_upkeep.enabled and getattr(self.base_ctx, "workspace", None) is not None:
+            out.append(
+                Builtin(
+                    "memory_upkeep",
+                    "Memory upkeep",
+                    f"daily {c.memory_upkeep.time}",
+                    parse_schedule(f"daily {c.memory_upkeep.time}"),
+                    self._memory_upkeep,
+                )
+            )
         if c.mail_review.enabled and self.manager and c.mail_review.agent in self.manager.registry:
             m = c.mail_review
             out.append(
@@ -301,7 +312,10 @@ class RoutineService:
             self.base_ctx, now=now, mail=(lambda: self._mail_facts(manual)) if kind == "briefing" else None
         )
         facts = await collect(kind, ctx)
-        raw = await compose(kind, facts, now, agent, self.compose_model)
+        style = self.cfg.briefing.style if kind in ("briefing", "evening") else "classic"
+        if style == "classic":
+            facts = {k: v for k, v in facts.items() if k not in CHIEF_ONLY}
+        raw = await compose(kind, facts, now, agent, self.compose_model, style)
         phrased = raw != render_template(kind, facts, now)
         body, prose = split_prose(raw) if phrased else (raw, {})
         text = join_prose(body, prose)
@@ -325,6 +339,22 @@ class RoutineService:
             card=card,
             importance="normal",  # a routine report, not an alert, even with an attention accent
         )
+
+    async def _memory_upkeep(self) -> None:
+        """Nightly: silent unless it fails (or the budget is reached: skipped, logged)."""
+        ws = self.base_ctx.workspace
+        if ws is None or (self.budget is not None and self.budget.reached()):
+            log.info("memory upkeep skipped (no workspace or daily budget reached)")
+            return
+        try:
+            log.info(
+                await run_upkeep(
+                    ws, self._now(), self.agent, self.compose_model, self.cfg.memory_upkeep.keep_days
+                )
+            )
+        except Exception as e:
+            log.exception("memory upkeep failed")
+            await self._post(f"Memory upkeep failed: {type(e).__name__}: {e}")
 
     # --- proactive drafts -----------------------------------------------------------------------
 
@@ -496,6 +526,10 @@ class RoutineService:
             await self._report("briefing", manual=True)
         elif name in ("evening", "weekly"):
             await self._report(name)
+        elif name == "memory_upkeep":
+            if self.base_ctx.workspace is None:
+                return "Memory upkeep is not available (no workspace)."
+            await self._memory_upkeep()
         elif name == "mailreview":
             if not any(b.key == "mailreview" for b in self.builtins()):
                 return "Trash review is not available (needs delegation and the configured agent)."
@@ -507,5 +541,5 @@ class RoutineService:
         elif name.isdigit() and (r := self.store.get(int(name))):
             await self._chat(r)
         else:
-            return "Usage: /routine run <id|briefing|evening|weekly|mailreview>"
+            return "Usage: /routine run <id|briefing|evening|weekly|memory_upkeep|mailreview>"
         return "Done."

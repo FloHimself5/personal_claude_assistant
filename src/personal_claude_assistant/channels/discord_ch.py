@@ -103,6 +103,8 @@ class DiscordChannel:
     async def _send(self, msg: OutgoingMessage) -> list[str]:
         if msg.card is not None and msg.card.kind == "quiet":
             msg = replace(msg, text=quiet_text(msg.card), card=None)
+        if msg.card is not None and msg.card.kind == "route":  # no map here: the text has the link
+            msg = replace(msg, card=None)
         if msg.card is not None:
             ids = await self._send_card(msg.chat_id, msg.card, [], None, msg.reply_to)
             if ids is not None:
@@ -214,6 +216,8 @@ class DiscordChannel:
     ) -> list[str]:
         if card is not None and card.kind == "quiet":
             text, card = quiet_text(card), None
+        if card is not None and card.kind == "route":
+            card = None
         if card is not None and not once:
             ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout)
             if ids is not None:

@@ -38,6 +38,22 @@ INSTRUCTIONS = {
         "Omit empty sections. Use only the facts below."
     ),
 }
+CHIEF = {
+    "briefing": (
+        "You are the user's chief of staff. Open with **What matters today**: at most 3 numbered, "
+        "prioritised items, each with a concrete action and a time where one exists (calendar conflicts, "
+        "leave-by lines from transit/driving, todo deadlines and overdue items, open follow-ups, a message "
+        "from another instance that needs an answer, mail that needs a reply). Skip filler; fewer than 3 "
+        "is fine when little matters. Then the usual sections condensed (at most 16 lines in total, "
+        "the 3 items included). Facts: `open_followups` = still-open follow-ups, `messages` = unread "
+        "messages from other instances.\n"
+    ),
+    "evening": (
+        "Open with **Tomorrow: what to prepare**: at most 3 short prioritised items with a concrete "
+        "action (first appointment and when to leave, deadlines, open follow-ups from `open_followups`). "
+        "Then the usual wrap-up condensed.\n"
+    ),
+}
 TITLES = {"briefing": "Good morning", "evening": "Evening wrap-up", "weekly": "Weekly review"}
 
 
@@ -47,18 +63,24 @@ class OneShot(Protocol):
     ) -> str | None: ...
 
 
-def build_prompt(kind: str, facts: dict[str, Any], now: datetime) -> str:
+def build_prompt(kind: str, facts: dict[str, Any], now: datetime, style: str = "classic") -> str:
     data = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
-    return f"{INSTRUCTIONS[kind]}\nNow: {now:%A %d.%m.%Y %H:%M}\nFacts: {data}"
+    lead = CHIEF.get(kind, "") if style == "chief" else ""
+    return f"{lead}{INSTRUCTIONS[kind]}\nNow: {now:%A %d.%m.%Y %H:%M}\nFacts: {data}"
 
 
 async def compose(
-    kind: str, facts: dict[str, Any], now: datetime, agent: OneShot | None, model: str | None
+    kind: str,
+    facts: dict[str, Any],
+    now: datetime,
+    agent: OneShot | None,
+    model: str | None,
+    style: str = "classic",
 ) -> str:
     if agent is not None and facts:
         try:
             text = await agent.oneshot(
-                build_prompt(kind, facts, now), source="routine", ref=kind, model=model
+                build_prompt(kind, facts, now, style), source="routine", ref=kind, model=model
             )
             if text:
                 return text

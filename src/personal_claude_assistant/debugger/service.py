@@ -256,6 +256,9 @@ class DebuggerService:
         self._bundles: dict[str, Path] = {}
         """diagnosis job id -> the bundle file it was given (copied into each worktree)."""
         self._clicks = _Clicks()
+        self.silent: set[str] = set()
+        """Job/fix ids run unattended by the nightly check: no per-job cards (it posts one summary)."""
+        self._finished: set[str] = set()
         bridge.finish_hooks.append(self.on_finished)
         apply_mode_limits(self.spec, cfg.budgets, cfg.max_turns)
 
@@ -282,15 +285,28 @@ class DebuggerService:
         description: str = "",
     ) -> str:
         """Fresh focused bundle + diagnose job in a detached worktree. Returns a short status line."""
+        job, text = await self.start_investigation(channel, chat_id, error_id, job_id, description)
+        return text
+
+    async def start_investigation(
+        self,
+        channel: str,
+        chat_id: str,
+        error_id: int | None = None,
+        job_id: str | None = None,
+        description: str = "",
+        silent: bool = False,
+    ) -> tuple[Job | None, str]:
+        """Like `investigate`, but returns the started job too (None + reason when it could not start)."""
         if (running := self.busy()) is not None:
-            return f"The debugger is already working on task {running.id}; one at a time."
+            return None, f"The debugger is already working on task {running.id}; one at a time."
         try:
             path = await asyncio.to_thread(
                 self.bundle_writer, error_id=error_id, job_id=job_id, description=description
             )
         except Exception as e:
             log.exception("could not write the debug bundle")
-            return f"Could not write the debug bundle: {e}"
+            return None, f"Could not write the debug bundle: {e}"
         focus = []
         if error_id is not None:
             focus.append(f"error #{error_id}")
@@ -302,9 +318,12 @@ class DebuggerService:
         try:
             job = await self._start_diagnosis("diagnose", Path(path), extra, channel, chat_id)
         except (DelegationError, GitError, OSError) as e:
-            return f"Could not start the debugger: {e}"
-        await self.bridge.on_started(job)
-        return f"Investigating (task {job.id})."
+            return None, f"Could not start the debugger: {e}"
+        if silent:
+            self.silent.add(job.id)
+        else:
+            await self.bridge.on_started(job)
+        return job, f"Investigating (task {job.id})."
 
     async def _start_diagnosis(self, mode: str, bundle: Path, extra: str, channel: str, chat_id: str) -> Job:
         """Detached worktree of HEAD (no private files) with the bundle in .debug/, then the job in it."""
@@ -338,12 +357,26 @@ class DebuggerService:
     async def on_finished(self, job: Job) -> None:
         if job.agent != self.agent:
             return
-        if job.mode == "fix":
-            await self._fix_finished(job)
-        elif job.mode in DIAGNOSIS_MODES:
-            await self._drop_diag_worktree(job)
-            if job.status == "done":
-                await self._post_diagnosis(job)
+        try:
+            if job.mode == "fix":
+                await self._fix_finished(job)
+            elif job.mode in DIAGNOSIS_MODES:
+                await self._drop_diag_worktree(job)
+                if job.status == "done" and job.id not in self.silent:
+                    await self._post_diagnosis(job)
+        finally:
+            self._finished.add(job.id)
+
+    async def wait_finished(self, job_id: str, poll: float = 2.0, timeout: float = 3600.0) -> Job | None:
+        """Until the job's finish handling is done (diagnosis worktree dropped, fix tested/committed)."""
+        waited = 0.0
+        while job_id not in self._finished and waited < timeout:
+            await asyncio.sleep(poll)
+            waited += poll
+        return self.manager.store.get(job_id)
+
+    async def _no_post(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
     async def _drop_diag_worktree(self, job: Job) -> None:
         """A diagnosis worktree is removed when its job ends (a fix gets its own worktree from HEAD)."""
@@ -481,9 +514,10 @@ class DebuggerService:
         fix = self.fix_for_job(job)
         if fix is None:
             return
+        post = self._no_post if fix.id in self.silent else self.bridge.post
         if job.status != "done":
             await self._cleanup(fix)
-            await self.bridge.post(job, f"fix {job.status}; worktree removed.")
+            await post(job, f"fix {job.status}; worktree removed.")
             return
         try:
             changed = await asyncio.to_thread(git.has_changes, fix.worktree)
@@ -492,12 +526,12 @@ class DebuggerService:
             log.warning("fix %s: git status failed: %s", fix.id, e)
         if not changed:
             await self._cleanup(fix)
-            await self.bridge.post(job, "the fix task changed nothing; worktree removed.")
+            await post(job, "the fix task changed nothing; worktree removed.")
             return
         tests = await asyncio.to_thread(git.run, self.test_cmd, fix.worktree, self.cfg.test_timeout_s)
         if not tests.ok:
             tail = "\n".join((tests.out + tests.err).strip().splitlines()[-15:])
-            await self.bridge.post(
+            await post(
                 job,
                 f"❌ tests fail in the worktree; nothing committed.\n```\n{tail[-1500:]}\n```",
                 "result",
@@ -511,7 +545,7 @@ class DebuggerService:
             stat = await asyncio.to_thread(git.diff_stat, fix.worktree)
             text = await asyncio.to_thread(git.patch, fix.worktree)
         except GitError as e:
-            await self.bridge.post(
+            await post(
                 job, f"could not commit: {e}", "result", actions={"Discard": lambda: self.discard(fix.id)}
             )
             return
@@ -526,7 +560,7 @@ class DebuggerService:
             sections=[CardSection("Changes", ["```", *stat.splitlines()[-12:], "```"])],
             footer=f"{self.agent} · {job.id} · fix {fix.id}",
         )
-        await self.bridge.post(
+        await post(
             job,
             f"fix ready ({fix.branch})\n{stat}",
             "result",

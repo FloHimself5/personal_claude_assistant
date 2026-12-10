@@ -153,6 +153,7 @@ def app_api_router(
     today: TodaySource | None = None,
     home: HomeControl | None = None,
     kitchen: Any | None = None,
+    parking: Any | None = None,
     jobs: JobControl | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
@@ -198,7 +199,10 @@ def app_api_router(
 
     def with_urls(message: dict[str, Any]) -> dict[str, Any]:
         files = [{**f, "url": file_url(f["id"])} if f.get("id") else f for f in message.get("files", [])]
-        return {**message, "files": files}
+        out = {**message, "files": files}
+        if (audio := message.get("audio")) and audio.get("id"):
+            out["audio"] = {**audio, "url": file_url(audio["id"])}
+        return out
 
     def present_event(e: dict[str, Any]) -> dict[str, Any]:
         data = e["data"]
@@ -243,6 +247,7 @@ def app_api_router(
                 "today": today is not None,
                 "home": home is not None,
                 "kitchen": kitchen is not None,
+                "parking": parking is not None,
                 "jobs": jobs is not None,
                 **(features or {}),
             },
@@ -347,6 +352,30 @@ def app_api_router(
             return JSONResponse({"error": "invalid payload"}, status_code=400)
         await location.ingest(msg)
         return JSONResponse([])
+
+    @router.post("/car/event")
+    async def car_event(request: Request, device: Authed) -> dict[str, Any]:
+        """Car Bluetooth connected/disconnected (+ one fix on disconnect) -> parking spot."""
+        if parking is None:
+            raise HTTPException(404, "parking is disabled (parking.enabled)")
+        data = await read_json(request, SMALL_BODY)
+
+        def num(k: str, lo: float, hi: float) -> float | None:
+            v = data.get(k)
+            if v is None:
+                return None
+            if isinstance(v, bool) or not isinstance(v, int | float) or not lo <= v <= hi:
+                raise HTTPException(400, f"invalid {k}")
+            return float(v)
+
+        kind = data.get("kind")
+        if kind not in ("connected", "disconnected"):
+            raise HTTPException(400, "kind must be connected or disconnected")
+        lat, lon = num("lat", -90, 90), num("lon", -180, 180)
+        if (lat is None) != (lon is None):
+            raise HTTPException(400, "lat and lon go together")
+        result = await parking.event(kind, lat, lon, num("accuracy", 0, 1e6), num("ts", 0, 1e11))
+        return {"ok": True, "result": result}
 
     @router.post("/health")
     async def post_health(request: Request, device: Authed) -> dict[str, Any]:

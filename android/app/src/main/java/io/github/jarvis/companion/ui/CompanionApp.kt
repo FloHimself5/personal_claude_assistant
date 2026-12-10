@@ -21,6 +21,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +65,13 @@ fun CompanionApp(vm: AppViewModel) {
         { path: String -> host.open(path); tab = Tab.MORE; page = MorePage.DASHBOARD }
     }
 
+    val appCtx = LocalContext.current
+    DisposableEffect(server, openDashboard) {
+        LinkOpener.base = if (state.paired) server else null
+        LinkOpener.inApp = openDashboard
+        onDispose { LinkOpener.inApp = null }
+    }
+
     // Back: viewer > dashboard history > More sub-page > back to the Jarvis tab (later handlers win).
     BackHandler(enabled = state.paired && tab != Tab.JARVIS && page == null) { tab = Tab.JARVIS }
     BackHandler(enabled = tab == Tab.MORE && page != null) { page = null }
@@ -81,6 +92,7 @@ fun CompanionApp(vm: AppViewModel) {
         }
     }
 
+    CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
     Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -131,6 +143,7 @@ fun CompanionApp(vm: AppViewModel) {
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }
     }
+    }
 }
 
 @Composable
@@ -159,6 +172,7 @@ private fun MorePane(
             MoreScreen(state, setPage, openDashboard)
         }
         MorePage.LOCATION -> MoreSubPage(MorePage.title(page), back) { LocationSection(vm) }
+        MorePage.CAR -> MoreSubPage(MorePage.title(page), back) { CarSection() }
         MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
         else -> MoreSubPage(MorePage.title(page), back, scroll = false) { StatusScreen(state, vm) }
     }

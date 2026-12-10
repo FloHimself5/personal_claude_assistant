@@ -36,6 +36,7 @@ async def _start_dashboard(
     home=None,
     routines=None,
     kitchen=None,
+    parking=None,
 ):
     import uvicorn
 
@@ -80,7 +81,18 @@ async def _start_dashboard(
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
         _mount_app_api(
-            app, settings, app_parts, location, media_on, dctx, health, transit, home, routines, kitchen
+            app,
+            settings,
+            app_parts,
+            location,
+            media_on,
+            dctx,
+            health,
+            transit,
+            home,
+            routines,
+            kitchen,
+            parking,
         )
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
@@ -185,6 +197,7 @@ def _mount_app_api(
     home=None,
     routines=None,
     kitchen=None,
+    parking=None,
 ):
     from importlib.metadata import PackageNotFoundError, version
 
@@ -208,13 +221,14 @@ def _mount_app_api(
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
-            features={"streaming": settings.agent.stream_replies},
+            features={"streaming": settings.agent.stream_replies, "tts": settings.tts.enabled},
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
             today=_today_feed(settings, dctx, transit, routines),
             home=home,
             kitchen=kitchen,
+            parking=parking,
             jobs=dctx.job_manager,
         )
     )

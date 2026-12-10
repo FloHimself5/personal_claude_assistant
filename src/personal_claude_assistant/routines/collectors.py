@@ -83,8 +83,10 @@ KINDS: dict[str, list[str]] = {
         "jobs",
         "context",
         "selfcheck",
+        "open_followups",
+        "messages",
     ],
-    "evening": ["calendar", "health", "todos", "tasks", "plan"],
+    "evening": ["calendar", "health", "todos", "tasks", "plan", "open_followups"],
     "weekly": ["todos", "tasks", "health", "usage", "stocks", "jobs"],
 }
 
@@ -114,6 +116,8 @@ class CollectCtx:
     """context.service.ContextService; None = no day-context remark."""
     registry: dict[str, Any] | None = None
     """Agent registry (name -> AgentSpec) for export-based facts; None = no job-hunt section."""
+    workspace: Path | None = None
+    """Agent workspace (memory/open.md for the chief-of-staff briefing); None = no follow-ups."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -595,3 +599,29 @@ async def selfcheck(ctx: CollectCtx, kind: str) -> Any:
     if not checks:
         return None
     return {"ok": sum(bool(c.get("ok")) for c in checks), "total": len(checks)}
+
+
+# --- chief-of-staff extras: open follow-ups + messages from other instances -----------------------
+
+CHIEF_ONLY = ("open_followups", "messages")
+"""Facts only the "chief" style gets (classic keeps the old facts)."""
+
+
+@collector("open_followups")
+async def open_followups(ctx: CollectCtx, kind: str) -> Any:
+    """Lines of memory/open.md (written by the nightly memory upkeep)."""
+    if ctx.workspace is None:
+        return None
+    try:
+        text = (ctx.workspace / "memory" / "open.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    lines = [ln.strip().lstrip("-*• ").strip() for ln in text.splitlines()]
+    return [x for x in lines if x and not x.startswith("#")][:15] or None
+
+
+@collector("messages")
+async def messages(ctx: CollectCtx, kind: str) -> Any:
+    """Unread messages from other Jarvis instances (``extra["messages"]``: () -> list[str])."""
+    fn = ctx.extra.get("messages")
+    return list(fn())[:8] if fn is not None else None

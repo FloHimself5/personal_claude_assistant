@@ -134,6 +134,16 @@ class AppChannel:
         self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, m["id"])))
         return True
 
+    async def attach_audio(self, chat_id: str, message_id: str, path: Path) -> bool:
+        """Attach a spoken version (`audio`) to an assistant message; the app plays it."""
+        m = self.log.message(chat_id, message_id)
+        if m is None or not path.is_file():
+            return False
+        ref = self.log.add_file(path)
+        self.log.update_message(chat_id, m["id"], body={**m["body"], "audio": ref})
+        self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, m["id"])))
+        return True
+
     async def delete_message(self, chat_id: str, message_id: str) -> None:
         try:
             mid = int(message_id)
@@ -329,6 +339,7 @@ class AppChannel:
             "actions": b.get("actions", []),
             "actions_open": bool(b.get("actions_open", False)),
             "files": b.get("files", []),
+            "audio": b.get("audio"),
             "importance": b.get("importance") or importance(m["role"], m["text"], b.get("card")),
         }
 

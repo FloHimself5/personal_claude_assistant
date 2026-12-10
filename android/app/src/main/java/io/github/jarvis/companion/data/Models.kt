@@ -16,13 +16,15 @@ data class Card(
     val sections: List<Section>,
     val buttons: List<Button>,
     val footer: String,
-    /** "" (plain card) | "quiet" (one muted line, tap opens [url]) | "report" (task report card). */
+    /** "" (plain card) | "quiet" (one muted line, tap opens [url]) | "report" (task report card) | "route" (map, see [route]). */
     val kind: String = "",
     val header: String = "",
     val chip: String = "",
     val stats: List<CardStat> = emptyList(),
     val rows: List<CardRow> = emptyList(),
     val url: String = "",
+    /** Parsed `data` of a `route` card (null for other kinds or when it is unusable). */
+    val route: RouteData? = null,
 ) {
     val isQuiet get() = kind == "quiet"
 }
@@ -38,6 +40,8 @@ data class Message(
     val actions: List<Button> = emptyList(),
     val actionsOpen: Boolean = false,
     val files: List<FileRef> = emptyList(),
+    /** Signed URL of the spoken version of this reply (server TTS), if any. */
+    val audioUrl: String? = null,
     val pending: Boolean = false,
     /** Server hint for notifications: alert | job | normal | low (never notifies). */
     val importance: String = "normal",
@@ -102,11 +106,13 @@ fun parseMessage(o: JSONObject): Message = Message(
                 CardRow(r.str("text"), r.str("meta"), r.optJSONArray("buttons").map(::parseButton), r.str("done"))
             },
             url = c.str("url"),
+            route = if (c.str("kind") == "route") parseRoute(c.optJSONObject("data")) else null,
         )
     },
     actions = o.optJSONArray("actions").map(::parseButton),
     actionsOpen = o.optBoolean("actions_open", false),
     files = o.optJSONArray("files").map { f -> FileRef(f.str("name"), f.optLong("size"), f.str("url").ifEmpty { null }) },
+    audioUrl = o.optJSONObject("audio")?.str("url")?.ifEmpty { null },
     importance = o.str("importance").ifEmpty { "normal" },
 )
 

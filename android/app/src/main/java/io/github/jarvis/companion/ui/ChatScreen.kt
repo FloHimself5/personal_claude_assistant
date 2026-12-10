@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import io.github.jarvis.companion.voice.PttAction
 import io.github.jarvis.companion.voice.PttPhase
+import io.github.jarvis.companion.voice.SpeechPlayer
 import io.github.jarvis.companion.voice.PushToTalk
 import kotlinx.coroutines.delay
 import android.content.Intent
@@ -80,6 +81,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -670,6 +672,7 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
         val card = m.card
         when {
             card != null && card.isQuiet -> QuietLine(card, m)
+            card != null && card.route != null -> RouteCardView(card, card.route)
             card != null -> CardView(card, m, vm)
             m.isUser -> Column(
                 Modifier
@@ -693,7 +696,17 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
 private fun MessageBody(m: Message, vm: AppViewModel) {
     if (m.text.isNotEmpty()) MarkdownText(m.text)
     m.files.forEach { FileLink(it, vm) }
+    m.audioUrl?.let { SpeakButton(m.id, vm.audioUrl(it)) }
     if (m.pending) MonoLabel("sending…")
+}
+
+/** Play / stop the spoken version of an assistant reply. */
+@Composable
+private fun SpeakButton(messageId: String, url: String) {
+    val ctx = LocalContext.current
+    val playing by SpeechPlayer.playing.collectAsStateWithLifecycle()
+    val on = playing == messageId
+    Pill(if (on) "⏸ Stop" else "🔊 Listen") { SpeechPlayer.toggle(ctx, messageId, url) }
 }
 
 @Composable
@@ -861,9 +874,4 @@ private fun FileLink(f: FileRef, vm: AppViewModel) {
     }
 }
 
-private fun openUrl(ctx: android.content.Context, url: String) {
-    try {
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    } catch (_: android.content.ActivityNotFoundException) {
-    }
-}
+private fun openUrl(ctx: android.content.Context, url: String) = LinkOpener.open(ctx, url)

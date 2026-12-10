@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.location.LocationController
 import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.notify.NotifySettings
+import io.github.jarvis.companion.voice.SpokenSettings
 
 @Composable
 fun NotificationsSection(vm: AppViewModel) {
@@ -37,6 +38,13 @@ fun NotificationsSection(vm: AppViewModel) {
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
     Text("Notifications", style = MaterialTheme.typography.titleMedium)
+    val spoken = remember { SpokenSettings.get(ctx) }
+    val autoPlay by spoken.autoPlay.collectAsStateWithLifecycle()
+    ClearListItem(
+        headlineContent = { Text("Auto-play spoken replies") },
+        supportingContent = { Text("Play Jarvis's answer aloud after you ask by push-to-talk (needs spoken replies on the server)") },
+        trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
+    )
     ClearListItem(
         headlineContent = { Text("Background connection") },
         supportingContent = {

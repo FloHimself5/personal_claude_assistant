@@ -5,6 +5,13 @@
         <item name="android:windowBackground">@color/jarvis_bg</item>
         <item name="android:colorAccent">@color/jarvis_accent</item>
     </style>
+    <!-- Quick Ask sheet: transparent window over the home screen, Compose draws the scrim and the sheet. -->
+    <style name="Theme.Companion.QuickAsk" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
     <color name="ic_background">#3F51B5</color>
     <color name="jarvis_bg">#07090D</color>
     <color name="jarvis_accent">#4CC9F0</color>

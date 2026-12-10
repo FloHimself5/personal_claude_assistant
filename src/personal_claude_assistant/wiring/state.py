@@ -55,6 +55,7 @@ class App:
     provider: Any = None
     context: Any = None
     media: Any = None
+    speaker: Any = None
     football: Any = None
     home: Any = None
     kitchen: Any = None
@@ -62,6 +63,7 @@ class App:
     wx_warnings: Any = None
     transit: Any = None
     driving: Any = None
+    parking: Any = None
     agent: Any = None
     routine_service: Any = None
     router: Any = None

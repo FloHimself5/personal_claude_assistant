@@ -10,6 +10,7 @@ zxingEmbedded = "4.3.0"
 healthConnect = "1.1.0"
 work = "2.12.0"
 glance = "1.2.0"
+osmdroid = "6.1.20"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -29,6 +30,7 @@ health-connect = { module = "androidx.health.connect:connect-client", version.re
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+osmdroid = { module = "org.osmdroid:osmdroid-android", version.ref = "osmdroid" }
 junit = { module = "junit:junit", version = "4.13.2" }
 org-json = { module = "org.json:json", version = "20240303" }
 

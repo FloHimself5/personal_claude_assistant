@@ -393,6 +393,19 @@ async def test_actions_cards_say_buttons_and_expiry(parts, clock, tmp_path):
         assert r.status_code == 410
 
 
+async def test_attached_audio_is_served_with_signed_url(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    [mid] = await ch.send(OutgoingMessage(USER, "hallo"))
+    a = tmp_path / "speech.ogg"
+    a.write_bytes(b"OggS")
+    assert await ch.attach_audio(USER, mid, a) and not await ch.attach_audio(USER, "999", a)
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        [m] = (await c.get("/api/v1/messages", headers=auth)).json()["messages"]
+        assert m["audio"]["name"] == "speech.ogg" and "sig=" in m["audio"]["url"]
+        assert (await c.get(m["audio"]["url"])).content == b"OggS"
+
+
 async def test_outgoing_files_get_signed_short_lived_urls(parts, clock, tmp_path):
     ch, devices = parts
     auth = pair(devices)

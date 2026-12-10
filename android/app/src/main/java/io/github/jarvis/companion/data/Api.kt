@@ -127,6 +127,14 @@ class Api(private val baseUrl: String, private val token: String?) {
         callText(request("/location").post(json.toRequestBody(JSON)).build())
     }
 
+    /** Car Bluetooth connect/disconnect (+ one fix on disconnect) for the parking spot. */
+    suspend fun postCarEvent(kind: String, ts: Long, lat: Double?, lon: Double?, acc: Float?) {
+        val body = JSONObject().put("kind", kind).put("ts", ts)
+        if (lat != null && lon != null) body.put("lat", lat).put("lon", lon)
+        if (acc != null) body.put("accuracy", acc.toDouble())
+        call(post("/car/event", body))
+    }
+
     /** Health Connect summaries/sessions/HR/SpO2 (POST /health, idempotent per date/timestamp). */
     suspend fun postHealth(body: JSONObject) {
         call(post("/health", body))

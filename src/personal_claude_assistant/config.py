@@ -227,6 +227,9 @@ class BriefingConfig(BaseModel):
     enabled: bool = True
     weekdays: str = "08:00"
     weekends: str = "10:00"
+    style: Literal["chief", "classic"] = "chief"
+    """chief: the model leads with at most 3 prioritised "what matters" items (also the evening review);
+    classic: the plain sections only."""
 
     @field_validator("weekdays", "weekends")
     @classmethod
@@ -236,6 +239,15 @@ class BriefingConfig(BaseModel):
 
 class EveningConfig(_Timed):
     time: str = "21:00"
+
+
+class MemoryUpkeepConfig(_Timed):
+    """Nightly memory upkeep: merge daily notes into MEMORY.md, collect follow-ups in memory/open.md,
+    archive old notes (routines/memory_upkeep.py). Posts only on failure."""
+
+    time: str = "03:30"
+    keep_days: int = Field(14, ge=1)
+    """Daily notes older than this move to memory/archive/."""
 
 
 class WeeklyReviewConfig(_Timed):
@@ -341,6 +353,7 @@ class RoutinesConfig(BaseModel):
     briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     evening: EveningConfig = Field(default_factory=EveningConfig)
     weekly_review: WeeklyReviewConfig = Field(default_factory=WeeklyReviewConfig)
+    memory_upkeep: MemoryUpkeepConfig = Field(default_factory=MemoryUpkeepConfig)
     mail_review: MailReviewConfig = Field(default_factory=MailReviewConfig)
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)
     delegations: list[DelegationRoutineConfig] = Field(default_factory=list)
@@ -438,6 +451,18 @@ class MediaConfig(BaseModel):
     """Longer voice memos are rejected."""
     retention_days: int = 7
     """Files in data/inbox older than this are deleted on startup."""
+
+
+class TtsConfig(BaseModel):
+    """Spoken replies (local Piper voices): replies to voice messages also come as audio in the app."""
+
+    enabled: bool = False
+    voices: dict[str, str] = {"de": "de_DE-thorsten-medium", "en": "en_GB-alan-medium"}
+    """Piper voice per reply language (language code -> voice name); downloaded on first use."""
+    speed: float = Field(default=1.0, gt=0.25, le=3)
+    """Speaking speed (1.0 = normal, 1.2 = faster)."""
+    max_chars: int = Field(default=1500, ge=50)
+    """Longer replies are cut (with "…") before synthesis."""
 
 
 class LibraryConfig(BaseModel):
@@ -560,6 +585,14 @@ class LoggingConfig(BaseModel):
     """A known error is announced again only after this many quiet hours."""
 
 
+class NightlyDebugConfig(BaseModel):
+    """Nightly self-check: diagnose (and fix in a worktree) top errors of the last 24 h, one summary card."""
+
+    enabled: bool = False
+    time: str = Field("04:15", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    max_issues: int = Field(3, ge=1, le=10)
+
+
 class DebuggerConfig(BaseModel):
     """Debugging agent (agents.yaml entry `agent`): Investigate button on error notes, investigate tool,
     fixes in a git worktree outside the repo, Apply = merge + restart + readiness check (auto revert)."""
@@ -581,6 +614,7 @@ class DebuggerConfig(BaseModel):
     """After an applied fix: the chat channel must be connected within this time, else rollback."""
     max_boots: int = Field(3, ge=2)
     """Starts without a successful readiness check before an applied fix is rolled back."""
+    nightly: NightlyDebugConfig = Field(default_factory=NightlyDebugConfig)
 
 
 Severity = Literal["minor", "moderate", "severe", "extreme"]
@@ -634,6 +668,18 @@ class DrivingConfig(BaseModel):
     country: str = "DE"
     """countrySet for address search."""
     api_url: str = "https://api.tomtom.com"
+
+
+class ParkingConfig(BaseModel):
+    """Remember where the car was parked: the phone app reports the car's Bluetooth connect/disconnect
+    (`POST /api/v1/car/event`). A disconnect away from every saved place (location zones) is the spot."""
+
+    enabled: bool = False
+    ignore_radius_m: float = Field(150, gt=0)
+    """A disconnect this close to a saved place (home, ...) is ignored."""
+    keep_days: float = Field(30, gt=0)
+    route_on_connect: bool = True
+    """On connect, post the drive time to the next located calendar event within 3 h (needs driving)."""
 
 
 class ZoneConfig(BaseModel):
@@ -799,6 +845,7 @@ class Settings(BaseModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    tts: TtsConfig = Field(default_factory=TtsConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     files: FilesConfig = Field(default_factory=FilesConfig)
     mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
@@ -808,6 +855,7 @@ class Settings(BaseModel):
     transit: TransitConfig = Field(default_factory=TransitConfig)
     driving: DrivingConfig = Field(default_factory=DrivingConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
+    parking: ParkingConfig = Field(default_factory=ParkingConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)

@@ -29,6 +29,7 @@ object MorePage {
     const val KITCHEN = "kitchen"
     const val LOCATION = "location"
     const val NOTIFICATIONS = "notifications"
+    const val CAR = "car"
     const val CONNECTION = "connection"
 
     fun title(page: String) = when (page) {
@@ -36,6 +37,7 @@ object MorePage {
         HEALTH -> "Health"
         KITCHEN -> "Kitchen"
         LOCATION -> "Location"
+        CAR -> "Car"
         NOTIFICATIONS -> "Notifications"
         else -> "Connection & pairing"
     }
@@ -54,6 +56,7 @@ fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) 
         if (features["kitchen"] == true) add(Entry("Kitchen", "Shopping list, stock, recipes, scan") { open(MorePage.KITCHEN) })
         add(Entry("Health", "Health Connect sync and trends") { open(MorePage.HEALTH) })
         if (features["location"] != false) add(Entry("Location", "Tracking, zones, pause") { open(MorePage.LOCATION) })
+        if (features["parking"] == true) add(Entry("Car", "Bluetooth car, parking spot") { open(MorePage.CAR) })
         add(Entry("Notifications", "Background connection and alerts") { open(MorePage.NOTIFICATIONS) })
         add(Entry("Connection & pairing", if (state.status != null) "Connected · ${state.serverUrl ?: ""}" else "Status, VPN, unpair") {
             open(MorePage.CONNECTION)

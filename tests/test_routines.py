@@ -889,3 +889,36 @@ async def test_budget_reached_skips_model_runs_with_one_notice(tmp_path):
     assert len(notices) == 1
     assert len(chan.sent) == 2  # the notice + the template evening report
     assert store.get(o.id) is None
+
+
+async def test_chief_briefing_prompt_has_facts_and_priority_instruction(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "memory").mkdir(parents=True)
+    (ws / "memory" / "open.md").write_text("- send the invoice\n")
+    agent = FakeAgent()
+    cfg = RoutinesConfig(news={"enabled": False})
+    ctx = make_ctx(tmp_path, cfg, workspace=ws)
+    ctx.extra["messages"] = lambda: ["Anna: call me"]
+    svc = RoutineService(cfg, RoutineStore(tmp_path / "s.db"), Chan(), "MAIN", ctx, agent,
+                         now_fn=lambda: dt("2026-03-10 08:00"))  # fmt: skip
+    await svc.run_now("briefing")
+    prompt = agent.prompts[0][0]
+    assert "at most 3 numbered" in prompt and "What matters today" in prompt
+    assert "send the invoice" in prompt and "Anna: call me" in prompt
+    await svc.run_now("evening")
+    assert "Tomorrow: what to prepare" in agent.prompts[1][0]
+
+
+async def test_classic_briefing_prompt_unchanged(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "memory").mkdir(parents=True)
+    (ws / "memory" / "open.md").write_text("- send the invoice\n")
+    agent = FakeAgent()
+    cfg = RoutinesConfig(news={"enabled": False}, briefing={"style": "classic"})
+    ctx = make_ctx(tmp_path, cfg, workspace=ws)
+    svc = RoutineService(cfg, RoutineStore(tmp_path / "s.db"), Chan(), "MAIN", ctx, agent,
+                         now_fn=lambda: dt("2026-03-10 08:00"))  # fmt: skip
+    await svc.run_now("briefing")
+    prompt = agent.prompts[0][0]
+    assert "chief of staff" not in prompt and "send the invoice" not in prompt
+    assert prompt.startswith("Morning briefing for Discord")

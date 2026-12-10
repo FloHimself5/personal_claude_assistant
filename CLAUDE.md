@@ -15,7 +15,7 @@ launchd (stdlib), migrate (`scripts/migrate_to_instance.py`), cli (`jarvis-insta
 status), watchdog, report/reports/results/items (report cards), dynamic (on-demand agents) · Jarvis tools: `tools/tasks.py`
 **Jarvis tools (MCP):** `tools/` + `<feature>/tools.py` · direct commands: `<feature>/commands.py`
 **Features (one package each):** app_api (phone API: api, today, widgets, devices, pairing) · dashboard (FastAPI+HTMX) ·
-routines (briefing: collectors → compose) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
+routines (briefing: collectors → compose; memory_upkeep nightly) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
 messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) ·
 transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · calendar_g · mail_listener
 (IMAP IDLE; system-Python bridge) · library (file library) · media (voice/photo/PDF intake) · todos · reminders · board ·

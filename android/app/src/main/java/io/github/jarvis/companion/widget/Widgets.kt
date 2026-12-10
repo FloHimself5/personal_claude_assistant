@@ -7,7 +7,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.action.ActionParameters
@@ -30,6 +33,7 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.size
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -37,6 +41,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.glance.LocalContext
 import io.github.jarvis.companion.MainActivity
+import io.github.jarvis.companion.R
 
 private val STAMP = longPreferencesKey("stamp")
 private val ALERT = ColorProvider(Color(0xFFD84315))
@@ -169,4 +174,44 @@ class TodosReceiver : JarvisWidgetReceiver() {
 
 class JobHuntReceiver : JarvisWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = JobHuntWidget()
+}
+
+/** Search-bar style widget: pill with orb, hint and mic. Taps open [QuickAskActivity] (Glance has no text fields). */
+class AskWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent { GlanceTheme { AskBar() } }
+    }
+
+    private fun intent(ctx: Context, action: String) =
+        Intent(ctx, QuickAskActivity::class.java).setAction(action)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    @Composable
+    private fun AskBar() {
+        val ctx = LocalContext.current
+        Row(
+            GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)
+                .background(GlanceTheme.colors.widgetBackground).cornerRadius(28.dp)
+                .clickable(actionStartActivity(intent(ctx, QuickAskMode.ACTION_TEXT))),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(ImageProvider(R.drawable.ic_widget_orb), "Jarvis", GlanceModifier.size(32.dp).padding(start = 4.dp))
+            Text(
+                ctx.getString(R.string.widget_ask_hint),
+                modifier = GlanceModifier.defaultWeight().padding(start = 12.dp),
+                style = TextStyle(fontSize = 16.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                maxLines = 1,
+            )
+            Image(
+                ImageProvider(R.drawable.ic_mic),
+                "Talk to Jarvis",
+                GlanceModifier.size(40.dp).padding(8.dp).clickable(actionStartActivity(intent(ctx, QuickAskMode.ACTION_VOICE))),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+            )
+        }
+    }
+}
+
+class AskReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = AskWidget()
 }

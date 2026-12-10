@@ -25,6 +25,8 @@ TOOLS = (
     "cooked",
     "purchases_add",
     "barcode_lookup",
+    "import_recipe",
+    "confirm_recipe",
 )
 NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
 
@@ -37,7 +39,11 @@ KITCHEN_PROMPT = (
     "**Receipt photo (Kassenbon):** read the bought items with quantities, ignore deposit (Pfand), "
     "bags (Tüte), discounts/coupons and totals; show the parsed list and ask the user to confirm or fix "
     "it; only then call `purchases_add` once with all items. The user can also type `/shop`, `/stock`, "
-    "`/cook`."
+    "`/cook`.\n"
+    "**Recipe photo, PDF, handwritten card or recipe link/text sent in chat:** call `import_recipe` (do not "
+    "answer in free text, do not use `recipe_add`), show the returned preview, point out lines marked ?, and "
+    "call `confirm_recipe` once the user agrees (pass `edits` for corrections). `/recipes import` bulk-"
+    "imports the library folder recipes/inbox."
 )
 
 _ITEM = {
@@ -158,6 +164,28 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             _str(args, "notes"),
         )
         return f"Saved recipe #{r.id} {r.title} ({len(r.ingredients)} ingredients, {len(r.steps)} steps)."
+
+    def _importer() -> Any:
+        if svc.importer is None:
+            raise ValueError("Recipe import is not available.")
+        return svc.importer
+
+    async def _import_recipe(args: dict[str, Any]) -> str:
+        try:
+            return await _importer().import_recipe(str(args.get("source") or ""))
+        except (ValueError, LookupError, LookupFailed):
+            raise
+        except Exception as e:  # fetch / model / file problems: report, don't crash the turn
+            raise ValueError(f"could not import: {type(e).__name__}: {str(e)[:150]}") from e
+
+    async def _confirm_recipe(args: dict[str, Any]) -> str:
+        edits = args.get("edits")
+        if isinstance(edits, str):
+            try:
+                edits = json.loads(edits)
+            except ValueError:
+                raise ValueError("edits must be a JSON object") from None
+        return _importer().confirm(str(args.get("draft_id") or ""), edits, args.get("update"))
 
     async def _recipe_find(args: dict[str, Any]) -> str:
         if args.get("id") or args.get("full"):
@@ -357,6 +385,34 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 "required": ["items"],
             },
             _purchases_add,
+        ),
+        (
+            "import_recipe",
+            "Import an existing recipe into the kitchen DB. source = recipe URL, pasted recipe text, or the "
+            "path/library id of a photo (cookbook page, handwritten card), PDF or text file the user just "
+            "sent. Reads it (schema.org data for links, else the model), normalises units and ingredient "
+            "names and returns a PREVIEW draft (lines marked ? are unsure; duplicates are flagged). Always "
+            "show the preview, then call confirm_recipe. Use this, not recipe_add, for any recipe the user "
+            "sends.",
+            {"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]},
+            _import_recipe,
+        ),
+        (
+            "confirm_recipe",
+            "Save a draft from import_recipe as a real recipe. edits? = {name, servings, time_min, tags, "
+            "steps, ingredients: [{name, qty, unit, note}] (replaces all), remove_ingredients: [names]}. If "
+            "a duplicate was flagged, ask the user and pass update=true (replace the existing one) or "
+            "false (keep both).",
+            {
+                "type": "object",
+                "properties": {
+                    "draft_id": {"type": "string"},
+                    "edits": {"type": "object"},
+                    "update": {"type": "boolean"},
+                },
+                "required": ["draft_id"],
+            },
+            _confirm_recipe,
         ),
         (
             "barcode_lookup",

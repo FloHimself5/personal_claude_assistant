@@ -43,6 +43,8 @@ class IncomingMessage:
     """ID of the message this one replies to (if the channel supports replies)."""
     session: str | None = None
     """Explicit conversation key (e.g. to share one session across channels); default channel + chat."""
+    voice: bool = False
+    """The text came from a transcribed voice memo (set by the router)."""
 
     @property
     def session_key(self) -> str:
@@ -94,7 +96,7 @@ class CardRow:
     done: str = ""
 
 
-CardKind = Literal["", "quiet", "report"]
+CardKind = Literal["", "quiet", "report", "route"]
 
 
 @dataclass
@@ -102,7 +104,8 @@ class Card:
     """Optional structured layout of a message. Channels that can render it do; others use the text.
 
     Report extensions (all optional): `kind` ``quiet`` = one muted line (tap opens `url`), ``report`` =
-    task report card; `header` small mono line, `chip` status chip, `stats` tiles, `rows` decisions."""
+    task report card, ``route`` = car route map (`data` holds the route); `header` small mono line,
+    `chip` status chip, `stats` tiles, `rows` decisions."""
 
     title: str
     subtitle: str = ""
@@ -117,6 +120,8 @@ class Card:
     rows: list[CardRow] = field(default_factory=list)
     url: str = ""
     """Link the whole card opens (quiet lines: the full report)."""
+    data: dict[str, Any] = field(default_factory=dict)
+    """Kind-specific structured payload (e.g. the route geometry); channels without a renderer ignore it."""
 
     def all_buttons(self) -> list[CardButton]:
         """The card's own buttons plus those of its open (not done) rows."""

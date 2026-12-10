@@ -58,6 +58,12 @@ def _start_jobs(app: App) -> None:
         _bg(app, _resume_jobs(manager, app.ctx.channels), "resume-jobs")
         if (watchdog := _make_watchdog(app.settings, manager, app.bridge, app.notify)) is not None:
             _bg(app, watchdog.run(stop), "job-watchdog")
+    if app.debugger is not None and app.settings.debugger.nightly.enabled:
+        from ..debugger.nightly import make_nightly
+
+        nightly = make_nightly(app.settings, app.debugger, app.error_store, app.notify, app.proactive)
+        if nightly is not None:
+            _bg(app, nightly.run(stop), "nightly-debug")
     if app.apply_guard is not None and app.apply_guard.load() is not None:
         _bg(app, _check_applied_fix(app.apply_guard, app.ctx.channels), "applied-fix-check")
 
@@ -158,6 +164,7 @@ async def _start_dashboard_server(app: App) -> None:
         home=app.home,
         routines=app.routine_service,
         kitchen=app.kitchen,
+        parking=app.parking,
     )
     app.dash_server.ctx.library = app.library
     app.dash_server.ctx.open_file = app.files_open

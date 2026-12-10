@@ -1,8 +1,5 @@
 package io.github.jarvis.companion.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -140,10 +137,7 @@ fun TodayScreen(
                     when (a.kind) {
                         TodayActionKind.CHAT -> onChat(a.value)
                         TodayActionKind.ACTION -> { onSend(a.value); today.refreshSoon() }
-                        TodayActionKind.URL -> try {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.value)))
-                        } catch (_: ActivityNotFoundException) {
-                        }
+                        TodayActionKind.URL -> LinkOpener.open(ctx, a.value)
                     }
                 }
             }

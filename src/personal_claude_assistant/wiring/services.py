@@ -124,12 +124,19 @@ def _make_driving(settings, location=None):
     return svc
 
 
-def _driving_servers(driving) -> dict:
+def _driving_turn_servers(driving, inner, channels, own_key):
+    """Chain the per-turn "driving" server (route cards go to the turn's chat) onto `inner`."""
     if driving is None:
-        return {}
+        return inner
     from ..driving.tools import create_driving_server
 
-    return {"driving": create_driving_server(driving)}
+    def driving_turn_servers(key: str):
+        servers, names = inner(key) if inner else ({}, [])
+        channel, chat_id = own_key(key) if own_key else key.partition(":")[::2]
+        server, d_names = create_driving_server(driving, channels.get(channel), chat_id)
+        return {**servers, "driving": server}, names + d_names
+
+    return driving_turn_servers
 
 
 def _make_smarthome(settings):
@@ -295,6 +302,7 @@ def _make_routines(
         web=settings.agent.web,
         cfg=rt,
         kv=KvStore(db),
+        workspace=settings.agent.workspace,
         portfolio=portfolio,
         calendar=calendar,
         health=health,

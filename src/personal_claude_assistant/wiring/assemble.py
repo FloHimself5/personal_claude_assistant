@@ -6,9 +6,9 @@ import logging
 
 from ..core.agent import MasterAgent
 from ..core.router import Router
-from .features import _location_servers, _make_context, _make_media
+from .features import _location_servers, _make_context, _make_media, _make_tts
 from .services import (
-    _driving_servers,
+    _driving_turn_servers,
     _extra_servers,
     _home_servers,
     _kitchen_servers,
@@ -50,6 +50,7 @@ def _features(app: App) -> None:
 
         fragments.append(GLANCE_PROMPT)
     app.media = _make_media(settings)
+    app.speaker = _make_tts(settings)
     if app.media is not None:
         from ..core.prompt import MEDIA_PROMPT
 
@@ -74,6 +75,13 @@ def _features(app: App) -> None:
         settings, app.alert, app.cal_client, app.todo_store, location
     )
     app.driving = _make_driving(settings, location)
+    from .parking import _make_parking
+
+    app.parking = _make_parking(settings, location, app.driving, app.cal_client, app.alert)
+    if app.parking is not None:
+        from ..parking.tools import PARKING_PROMPT
+
+        fragments.append(PARKING_PROMPT)
     if app.transit is not None:
         app.transit.driving = app.driving  # car line in the transit briefing / leave-by reminder
 
@@ -85,6 +93,10 @@ def _agent(app: App) -> None:
         from ..context.tools import create_context_tool
 
         memory_tools = [create_context_tool(app.context)]
+    app.turn_servers = _driving_turn_servers(app.driving, app.turn_servers, app.ctx.channels, app.own_key)
+    from .parking import _parking_turn_servers
+
+    app.turn_servers = _parking_turn_servers(app.parking, app.turn_servers, app.ctx.channels, app.own_key)
     app.agent = MasterAgent(
         settings.agent,
         app.store,
@@ -98,7 +110,6 @@ def _agent(app: App) -> None:
         extra_servers={
             **_extra_servers(app.portfolio, app.health, app.football),
             **_warnings_transit_servers(app.wx_warnings, app.transit),
-            **_driving_servers(app.driving),
             **_location_servers(app.location),
             **_home_servers(app.home),
             **_kitchen_servers(app.kitchen),
@@ -113,6 +124,23 @@ def _agent(app: App) -> None:
         from ..delegation.autoanswer import AutoAnswerer
 
         app.bridge.auto_answer = AutoAnswerer(app.agent.oneshot, app.registry)
+    if app.kitchen is not None:
+        from ..kitchen.recipe_import import RecipeImporter
+
+        agent = app.agent
+
+        async def extract(prompt: str, images: list) -> str:
+            out = await agent.oneshot(prompt, source="recipe_import", ref="recipe", images=images or None)
+            return out or ""
+
+        lib = app.library
+        app.kitchen.importer = RecipeImporter(
+            app.kitchen.store,
+            extract,
+            lib.root if lib is not None else None,
+            settings.data_dir / "inbox",
+            lib.resolve if lib is not None else None,
+        )
 
 
 def _routines(app: App) -> None:
@@ -136,6 +164,11 @@ def _routines(app: App) -> None:
     if svc is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
         svc.budget = app.budget  # daily soft cap: skip model runs once reached
         svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit)
+        if app.messages is not None:  # unread messages from other instances (collector "messages")
+            m = app.messages
+            svc.base_ctx.extra["messages"] = lambda: [
+                f"{m.person(x.from_instance)}: {x.text}" for x in m.store.unread(m.me)
+            ]
         if app.kitchen is not None:
             svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")
 
@@ -155,6 +188,7 @@ def _router(app: App) -> None:
         app.context,
         app.media,
         app.football,
+        speaker=app.speaker,
         stream_replies=settings.agent.stream_replies,
     )
     if app.library is not None and app.file_roots is not None:
@@ -171,6 +205,8 @@ def _router(app: App) -> None:
         router.commands["files"] = files_command(
             app.library, ctx.channels, files_send, app.files_open, dash_url
         )
+    if app.parking is not None:
+        router.commands["park"] = app.parking.command
     if app.location is not None:
         router.commands["location"] = app.location.command
     if app.home is not None:
@@ -178,11 +214,12 @@ def _router(app: App) -> None:
 
         router.commands["light"] = router.commands["licht"] = light_command(app.home, ctx.channels)
     if app.kitchen is not None:
-        from ..kitchen.commands import cook_command, shop_command, stock_command
+        from ..kitchen.commands import cook_command, recipes_command, shop_command, stock_command
 
         router.commands["shop"] = shop_command(app.kitchen)
         router.commands["stock"] = stock_command(app.kitchen)
         router.commands["cook"] = cook_command(app.kitchen)
+        router.commands["recipes"] = recipes_command(app.kitchen, ctx.channels)
     if app.messages is not None:
         from ..messages.commands import tell_command, todo_for_command
 

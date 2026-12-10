@@ -55,7 +55,7 @@ Errors are JSON: `{"detail": "<text>"}`.
 
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
- "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
+ "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true, "tts": false,
  "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true, "jobs": true}, "max_upload_bytes": 20971520,
  "instance": {"name": "alice", "color": "#7c4dff"}}
 ```
@@ -113,9 +113,15 @@ Polling alternative: `GET /events?stream=0` (with `Last-Event-ID` / `last_event_
   "actions": [{"label": "Later", "action_id": "Later"}],
   "actions_open": true,
   "files": [{"id": "abc", "name": "report.pdf", "size": 12345, "url": "/api/v1/files/abc?exp=…&sig=…"}],
+  "audio": {"id": "def", "name": "9f3a.ogg", "size": 6380, "url": "/api/v1/files/def?exp=…&sig=…"},
   "importance": "normal"
 }
 ```
+
+`audio` (assistant messages, optional; `null` when absent) is the spoken version of the reply (Ogg/Opus, or WAV when
+the host has no ffmpeg), made by local Piper TTS (`tts.enabled`; `features.tts`). It is attached shortly after the
+text, as a `message.edited` event, when the reply answers a voice message (`/speak voice`, the default), always
+(`/speak on`) or never (`/speak off`). Fetch it like any file (signed `url`).
 
 `importance` is a hint for phone notifications. Senders may set it explicitly (reminders and alerts —
 weather, leave-by, location, connectivity, new errors — are `alert`; the briefing and other routine reports
@@ -132,6 +138,23 @@ starts with ⚠/❌/🚨/⏱, mentions leave-by or "something went wrong"/"faile
              {"label": "Open report", "action_id": "", "url": "https://…"}],
  "footer": "..."}
 ```
+
+Card kinds: `quiet` (one muted line), `report` (task report), `route` (below); no `kind` = plain card.
+
+`kind: "route"` (car route checked with `drive_time`; one per distinct route, at most 2 per turn,
+`importance: "low"`): `text` is the fallback with a Google Maps link, `buttons` has one link button
+("Open in Google Maps"), and `data` holds:
+
+```json
+{"origin": "home", "destination": "Main St 1", "minutes": 25, "delay_min": 4, "km": 18.2,
+ "leave_by": "09:05", "arrive_by": "09:30",
+ "start": [52.52, 13.4], "end": [52.4, 13.1],
+ "points": [[52.52, 13.4], [52.51, 13.39]],
+ "maps_url": "https://www.google.com/maps/dir/?api=1&origin=52.52000,13.40000&destination=52.40000,13.10000&travelmode=driving"}
+```
+
+`points` is the route geometry as `[lat, lon]` (at most 300, simplified; may be empty), `leave_by` /
+`arrive_by` are `"HH:MM"` or `""`. Clients without a map show the title/subtitle and the link button.
 
 Buttons: card buttons with a `url` are links (open in the browser, no API call). Other card buttons and the
 `actions` list call `POST /actions`. Show buttons only while `actions_open` is true. An `action_id` starting
@@ -268,6 +291,17 @@ Light actions: send only what changes (`type` defaults to `light`; rooms, zones 
 `grouped_light` id). `brightness` 0 switches off; `color`/`ct` switch on; nothing at all toggles. `ct` is Kelvin
 (≥ 1000), mirek or `warm|neutral|cold`. Reply: `{"ok": true, "text": "<short confirmation>", "home": {…}}` with the
 fresh state as in `GET /home`. `400` bad input (unknown color, wrong `type`), `404` unknown id, `502` bridge error.
+
+### Car and parking (`POST /car/event`)
+
+`parking.enabled`; `404` when off, flag `features.parking`. The app reports the chosen car's Bluetooth
+connect/disconnect: `{"kind": "connected" | "disconnected", "lat", "lon", "accuracy", "ts"}` (`lat`/`lon`/`accuracy`
+only on `disconnected`, one fresh fix; `ts` is epoch seconds). A disconnect within `parking.ignore_radius_m` of a saved
+place (location zones, incl. home) is ignored; elsewhere it becomes the current parking spot (history 30 days). A
+connect marks the spot as left (and, with `parking.route_on_connect`, posts the drive time to the next calendar event
+with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|left|noop|nofix"}`. Jarvis answers
+"where did I park?" with a walking-route `route` card that has only a destination (`start == end`, `points: []`,
+`minutes: 0`) and the `/park [clear]` command.
 
 ### Kitchen (`/kitchen/...`)
 

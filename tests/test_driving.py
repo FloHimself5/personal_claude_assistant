@@ -1,13 +1,18 @@
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from personal_claude_assistant.calendar_g.client import Event
-from personal_claude_assistant.config import DrivingConfig
-from personal_claude_assistant.driving.client import DrivingClient, DrivingError
+from personal_claude_assistant.channels.app_ch import card_json
+from personal_claude_assistant.channels.discord_ch import DiscordChannel
+from personal_claude_assistant.config import DiscordConfig, DrivingConfig
+from personal_claude_assistant.core.interfaces import OutgoingMessage
+from personal_claude_assistant.driving.card import maps_url, route_card
+from personal_claude_assistant.driving.client import DrivingClient, DrivingError, route_points, simplify
 from personal_claude_assistant.driving.service import DrivingService
-from personal_claude_assistant.driving.tools import NAMES, create_driving_server
+from personal_claude_assistant.driving.tools import NAMES, RouteCards, create_driving_server
 
 BERLIN = ZoneInfo("Europe/Berlin")
 KEY = "test-secret-key"
@@ -20,6 +25,7 @@ class Api:
     def __init__(self, status=200):
         self.calls: list[httpx.Request] = []
         self.status = status
+        self.n_points = 1200
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         self.calls.append(req)
@@ -41,7 +47,15 @@ class Api:
                 "departureTime": dep,
                 "arrivalTime": arrive or "2026-12-10T07:25:00+01:00",
             }
-            return httpx.Response(200, json={"routes": [{"summary": summary}]})
+            legs = [
+                {
+                    "points": [
+                        {"latitude": 52.52 - i * 0.0001, "longitude": 13.40 - i * 0.00005 * (i % 7)}
+                        for i in range(self.n_points)
+                    ]
+                }
+            ]
+            return httpx.Response(200, json={"routes": [{"summary": summary, "legs": legs}]})
         return httpx.Response(404)
 
     def count(self, prefix):
@@ -143,3 +157,101 @@ async def test_tool_server():
     server, names = create_driving_server(svc)
     assert names == NAMES == ["mcp__driving__drive_time"]
     assert server["name"] == "driving"
+
+
+def test_simplify_keeps_ends_and_limits_points():
+    line = [(50 + i * 0.001, 7.0) for i in range(1000)]  # straight: only the ends matter
+    assert simplify(line) == [line[0], line[-1]]
+    zig = [(50 + i * 0.001, 7.0 + (0.01 if i % 2 else 0)) for i in range(2000)]  # nothing to drop
+    out = simplify(zig)
+    assert 2 <= len(out) <= 300 and out[0] == zig[0] and out[-1] == zig[-1]
+    short = [(1.0, 2.0), (1.5, 2.5)]
+    assert simplify(short) == short
+
+
+def test_route_points_from_legs():
+    r = {
+        "legs": [
+            {"points": [{"latitude": 1, "longitude": 2}, {"latitude": 1, "longitude": 2}]},
+            {"points": [{"latitude": 3, "longitude": 4}, {"bad": 1}]},
+        ]
+    }
+    assert route_points(r) == [(1.0, 2.0), (3.0, 4.0)]
+    assert route_points({}) == []
+
+
+async def test_route_geometry_in_same_call_and_cached():
+    svc, api = make()
+    text, res = await svc.drive_time("Example Str 5", arrive_by="09:30")
+    assert res is not None and text.startswith("🚗 home → Dest 1")
+    assert api.count("/routing") == 1
+    assert api.calls[-1].url.params["routeRepresentation"] == "polyline"
+    pts = res.route.points
+    assert 2 <= len(pts) <= 300 and pts[0] == (52.52, 13.4)
+    _, again = await svc.drive_time("Example Str 5", arrive_by="09:30")
+    assert api.count("/routing") == 1 and again.route is res.route  # simplified route cached
+    _, card = route_card(res)
+    d = card_json(card)
+    assert d["kind"] == "route" and d["data"]["minutes"] == 25 and d["data"]["delay_min"] == 4
+    assert d["data"]["km"] == 18.2 and d["data"]["leave_by"] == "09:05"
+    assert d["data"]["points"][0] == [52.52, 13.4]
+    assert d["data"]["maps_url"] == (
+        "https://www.google.com/maps/dir/?api=1&origin=52.52000,13.40000&destination=52.40000,13.10000"
+        "&travelmode=driving"
+    )
+    assert await svc.drive_time("nowhere") == ("Could not find 'nowhere'.", None)
+
+
+class Sink:
+    def __init__(self):
+        self.sent: list[OutgoingMessage] = []
+
+    async def send(self, msg):
+        self.sent.append(msg)
+        return [str(len(self.sent))]
+
+
+async def test_tool_posts_one_card_per_distinct_route():
+    svc, _ = make()
+    sink = Sink()
+    assert create_driving_server(svc, sink, "c1")[1] == NAMES
+    cards = RouteCards(sink, "c1")
+    _, res = await svc.drive_time("A")
+    assert await cards.post(res) is True
+    assert await cards.post(res) is False  # same route again in this turn
+    _, other = await svc.drive_time("B", origin="Somewhere")
+    other.start = (48.0, 11.0)
+    assert await cards.post(other) is True
+    third = SimpleNamespace(**{**other.__dict__, "start": (47.0, 10.0)})
+    assert await cards.post(third) is False  # max 2 per turn
+    assert len(sink.sent) == 2
+    msg = sink.sent[0]
+    assert msg.chat_id == "c1" and msg.card.kind == "route" and msg.importance == "low"
+    assert "Open in Google Maps" in msg.text and maps_url(res.start, res.end) in msg.text
+    assert await RouteCards(None, "c1").post(res) is False  # no channel: no card
+
+
+async def test_discord_route_card_is_text_with_link():
+    svc, _ = make()
+    _, res = await svc.drive_time("A")
+    text, card = route_card(res)
+    ch = DiscordChannel("token", DiscordConfig(allowed_users=[1]))
+    sent = []
+
+    async def no_card(*a, **k):
+        raise AssertionError("route cards are not rendered on Discord")
+
+    class Target:
+        id = 5
+
+        async def send(self, content, reference=None):
+            sent.append(content)
+            return SimpleNamespace(id=9)
+
+    async def get_channel(chat_id):
+        return Target()
+
+    ch._send_card = no_card
+    ch._get_channel = get_channel
+    await ch._send(OutgoingMessage("5", text, card=card))
+    assert len(sent) == 1 and "[Open in Google Maps](<https://www.google.com/maps/dir/" in sent[0]

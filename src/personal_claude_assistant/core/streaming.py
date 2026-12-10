@@ -58,6 +58,10 @@ class StreamWriter:
         self.broken = False
 
     @property
+    def message_ids(self) -> list[str]:
+        return list(self._ids)
+
+    @property
     def started(self) -> bool:
         return bool(self._ids)
 

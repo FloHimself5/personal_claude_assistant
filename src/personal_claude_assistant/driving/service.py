@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Any
 
@@ -30,6 +31,20 @@ def route_text(r: Route) -> str:
     delay = _mins(r.delay_s)
     traffic = f"+{delay} min traffic" if delay else "no traffic delay"
     return f"{duration_text(r.travel_s)} ({traffic}), {r.length_m / 1000:.1f} km"
+
+
+@dataclass
+class DriveResult:
+    """One checked car route: what the route card shows."""
+
+    origin: str
+    destination: str
+    start: tuple[float, float]
+    end: tuple[float, float]
+    route: Route
+    leave_by: str = ""
+    """'HH:MM' when an arrival time was given, else empty."""
+    arrive_by: str = ""
 
 
 class DrivingService:
@@ -80,25 +95,33 @@ class DrivingService:
         return target if target is not None and target > self._now() + timedelta(minutes=2) else None
 
     async def drive_time_text(self, destination: str, origin: str = "", arrive_by: str = "") -> str:
+        return (await self.drive_time(destination, origin, arrive_by))[0]
+
+    async def drive_time(
+        self, destination: str, origin: str = "", arrive_by: str = ""
+    ) -> tuple[str, DriveResult | None]:
+        """(answer text, the route for a card; None on errors)."""
         try:
             target = self._parse_when(arrive_by) if arrive_by else None
         except ValueError:
-            return "Error: arrive_by must be HH:MM or ISO (YYYY-MM-DDTHH:MM)."
+            return "Error: arrive_by must be HH:MM or ISO (YYYY-MM-DDTHH:MM).", None
         try:
             start = await self.origin(origin)
             if start is None:
-                return "Origin unknown (no current location or home; name an origin)."
+                return "Origin unknown (no current location or home; name an origin).", None
             dest = await self.client.geocode(destination)
             if dest is None:
-                return f"Could not find {destination!r}."
+                return f"Could not find {destination!r}.", None
             r = await self.client.route(start[1], (dest.lat, dest.lon), self._arrive(target))
         except DrivingError as e:
-            return f"Car routing unavailable ({e})."
+            return f"Car routing unavailable ({e}).", None
+        res = DriveResult(start[0], dest.name, start[1], (dest.lat, dest.lon), r)
         out = f"🚗 {start[0]} → {dest.name}: {route_text(r)}"
         if target is not None:
             leave = r.departure if self._arrive(target) else self._now()
-            out += f"; leave by {self._hm(leave)} to arrive by {self._hm(target)}"
-        return out
+            res.leave_by, res.arrive_by = self._hm(leave), self._hm(target)
+            out += f"; leave by {res.leave_by} to arrive by {res.arrive_by}"
+        return out, res
 
     async def event_line(self, event: Any) -> str | None:
         """'🚗 Car: leave by HH:MM — 25 min (+4 min traffic), 18.2 km' for a located event; None on error."""

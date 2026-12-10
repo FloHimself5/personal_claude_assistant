@@ -48,8 +48,12 @@ import io.github.jarvis.companion.share.ShareRequest
 import io.github.jarvis.companion.share.SharedItem
 import io.github.jarvis.companion.share.StagedFile
 import io.github.jarvis.companion.share.Staging
+import io.github.jarvis.companion.notify.AppVisibility
+import io.github.jarvis.companion.voice.AutoPlay
 import io.github.jarvis.companion.voice.PttAction
 import io.github.jarvis.companion.voice.PttPhase
+import io.github.jarvis.companion.voice.SpeechPlayer
+import io.github.jarvis.companion.voice.SpokenSettings
 import io.github.jarvis.companion.voice.PushToTalk
 import io.github.jarvis.companion.voice.VoiceRecorder
 import io.github.jarvis.companion.widget.WidgetWork
@@ -506,7 +510,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when (a) {
             PttAction.Send -> {
                 val f = recorder.stop()
-                if (f == null) voiceHint(PushToTalk.HINT) else uploadMemo(f)
+                if (f == null) voiceHint(PushToTalk.HINT) else { pttSentAt = SystemClock.elapsedRealtime(); uploadMemo(f) }
             }
             is PttAction.Discard -> {
                 recorder.cancel()
@@ -650,7 +654,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             synced()
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return
             when (type) {
-                "message.created", "message.edited" -> upsert(parseMessage(json))
+                "message.created", "message.edited" -> parseMessage(json).let { m -> upsert(m); maybeAutoPlay(m) }
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
                 "typing" -> _state.update { it.copy(typing = json.optBoolean("active")) }
                 "job.updated", "job.finished" -> onJobEvent(json)
@@ -685,6 +689,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- helpers ----
+
+    /** Elapsed-realtime of the last push-to-talk memo sent, until its spoken reply has been auto-played. */
+    private var pttSentAt: Long? = null
+    private val autoPlayed = HashSet<String>()
+
+    fun audioUrl(path: String): String = api?.resolve(path) ?: path
+
+    /** A spoken reply to a just-sent push-to-talk request plays once, if the app is open and the setting is on. */
+    private fun maybeAutoPlay(m: Message) {
+        val url = m.audioUrl ?: return
+        if (m.isUser) return
+        val ctx: Application = getApplication()
+        val play = AutoPlay.shouldPlay(
+            enabled = SpokenSettings.get(ctx).autoPlay.value,
+            appVisible = AppVisibility.appVisible,
+            pttSentAt = pttSentAt,
+            now = SystemClock.elapsedRealtime(),
+            alreadyPlayed = m.id in autoPlayed,
+        )
+        if (!play) return
+        autoPlayed += m.id
+        pttSentAt = null
+        SpeechPlayer.play(ctx, m.id, audioUrl(url))
+    }
 
     private fun upsert(m: Message) = _state.update { s -> s.copy(messages = merge(s.messages, listOf(m))) }
 

@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- car Bluetooth: pick the car from paired devices (Android 12+) and see its connect/disconnect -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- voice input (speech to text) and voice memos -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- "Take a photo" in the chat (declared by the QR scanner library too) -->
@@ -139,6 +142,18 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todos" />
         </receiver>
+        <receiver android:name=".widget.AskReceiver" android:exported="true" android:label="@string/widget_ask">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask" />
+        </receiver>
+        <activity
+            android:name=".widget.QuickAskActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Companion.QuickAsk"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
         <receiver android:name=".widget.JobHuntReceiver" android:exported="true" android:label="@string/widget_job">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_job_hunt" />
@@ -178,6 +193,15 @@
         <receiver
             android:name=".notify.NotifyReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".car.CarReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".location.TrackerService"

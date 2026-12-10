@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.3.7"
+        versionCode = 13
+        versionName = "0.3.10"
     }
 
     buildTypes {
@@ -51,6 +51,8 @@ dependencies {
     implementation(libs.glance.appwidget)
     // kitchen "Scan purchases": Google's on-device code scanner (free, Play-services UI, no camera permission)
     implementation(libs.play.services.code.scanner)
+    // route cards: free OpenStreetMap tiles, no API key (needs only INTERNET)
+    implementation(libs.osmdroid)
     testImplementation(libs.junit)
     testImplementation(libs.org.json) // real org.json for JVM unit tests (android.jar only has stubs)
 }

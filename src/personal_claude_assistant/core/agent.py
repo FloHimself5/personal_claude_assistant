@@ -416,7 +416,15 @@ class MasterAgent:
             is_error=result.is_error,
         )
 
-    async def oneshot(self, prompt: str, *, source: str, ref: str, model: str | None = None) -> str | None:
+    async def oneshot(
+        self,
+        prompt: str,
+        *,
+        source: str,
+        ref: str,
+        model: str | None = None,
+        images: list[dict[str, Any]] | None = None,
+    ) -> str | None:
         """One stateless, tool-less model call with the persona system prompt. Raises on failure."""
         options = self._options(
             None, self._build_prompt(datetime.now().astimezone()), model or self.cfg.model, summary=True
@@ -426,7 +434,8 @@ class MasterAgent:
             run_slot(self.run_slots, label=f"{source} {ref}"),
             ClaudeSDKClient(options=options) as client,
         ):
-            await client.query(prompt)
+            content = user_content(prompt, images)
+            await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
                 if isinstance(msg, ResultMessage):
                     result = msg

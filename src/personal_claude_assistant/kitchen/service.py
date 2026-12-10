@@ -49,6 +49,7 @@ def missing_text(c: Cookable) -> str:
 class KitchenService:
     def __init__(self, store: KitchenStore, off: OpenFoodFacts | None = None, expiring_days: int = 2) -> None:
         self.store, self.off, self.expiring_days = store, off, expiring_days
+        self.importer: Any = None  # RecipeImporter, attached by the wiring once the model is available
 
     # ---- text ----------------------------------------------------------------------------------
 

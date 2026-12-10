@@ -105,14 +105,15 @@ discord_board:
 
 # Routines: scheduled messages in a text channel of the main channel's server (falls back to the main channel).
 # One small Haiku call phrases each message in the assistant's persona; collecting the facts costs no tokens.
-# Chat-defined routines (add_routine tool) and /routines, /routine run <id|briefing|evening|weekly|mailreview>.
+# Chat-defined routines (add_routine tool) and /routines, /routine run <id|briefing|evening|weekly|memory_upkeep|mailreview>.
 routines:
   enabled: true
   channel_name: briefing      # create this channel (placeholder name)
   timezone: null              # e.g. Europe/Berlin; null = this machine's local time
-  briefing: {enabled: true, weekdays: "08:00", weekends: "10:00"}
+  briefing: {enabled: true, weekdays: "08:00", weekends: "10:00", style: chief}   # chief: leads with <=3 prioritised "what matters" items (also evening); classic: plain sections
   evening: {enabled: true, time: "21:00"}
   weekly_review: {enabled: true, day: sun, time: "18:00"}
+  memory_upkeep: {enabled: true, time: "03:30", keep_days: 14}   # nightly: merge daily notes into MEMORY.md, follow-ups -> memory/open.md, old notes -> memory/archive/ (MEMORY backups kept 7); silent unless it fails; /routine run memory_upkeep
   mail_review: {enabled: true, day: fri, time: "18:00", agent: email}   # Trash review: rescued mails as cards (Keep/Trash)
   mail_summary:               # nightly automatic sort (junk -> Trash, old Trash -> provider trash) + summary (needs delegation)
     agent: null               # e.g. email (a name from agents.yaml); null = no mail section
@@ -223,6 +224,15 @@ media:
   max_mb: 20                  # larger attachments are skipped
   max_audio_min: 10           # longer voice memos are rejected
   retention_days: 7           # inbox files older than this are deleted on startup
+
+# Spoken replies (app): replies to voice messages also come as audio, made locally with Piper (offline, free).
+# Voices download on first use into data/tts/voices; `/speak on|off|voice` sets the mode per chat. Needs ffmpeg for
+# small Ogg/Opus files (else WAV).
+tts:
+  enabled: false
+  voices: {de: de_DE-thorsten-medium, en: en_GB-alan-medium}   # reply language -> Piper voice
+  speed: 1.0
+  max_chars: 1500             # longer replies are cut with "…"
 
 # File library: Jarvis keeps documents you send (file_save/file_find…) as copies under
 # <dir>/<category>/<date>_<title>.<ext>, indexed in state.db. Unaffected by the inbox purge.
@@ -351,6 +361,10 @@ smarthome:
     cache_seconds: 30
 
 kitchen:                      # shopping list, stock, recipes (data/kitchen.db); /shop /stock /cook
+  # Recipes import: send Jarvis a recipe link, photo (cookbook page, handwritten card), PDF or text; he shows a
+  # preview (lines marked ? are unsure) and saves it after you confirm. Links use the page's schema.org data (no
+  # model call). Bulk: drop files (images, PDF, txt/md, link files) into <library>/recipes/inbox/ and send
+  # /recipes import; done files move to recipes/imported/, failures to recipes/failed/ with a .txt reason.
   enabled: false
   expiring_days: 2            # briefing line for items whose best-before is this close
   open_food_facts: true       # barcode lookup on world.openfoodfacts.org (cached locally)
