@@ -303,6 +303,9 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         fragments.append(MEDIA_PROMPT)
     football = _make_football(settings)
     wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc, location)
+    driving = _make_driving(settings, location)
+    if transit is not None:
+        transit.driving = driving  # car line in the transit briefing / leave-by reminder
     agent = MasterAgent(
         settings.agent,
         store,
@@ -316,6 +319,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         extra_servers={
             **_extra_servers(portfolio, health, football),
             **_warnings_transit_servers(wx_warnings, transit),
+            **_driving_servers(driving),
             **_location_servers(location),
         },
         context_provider=provider,
@@ -1023,6 +1027,46 @@ def _warnings_transit_servers(wx, transit) -> dict:
 
         servers["transit"] = create_transit_server(transit)
     return servers
+
+
+def _make_driving(settings, location=None):
+    """DrivingService (TomTom, key TOMTOM_API_KEY) when driving.enabled, else None."""
+    cfg = settings.driving
+    if not cfg.enabled:
+        return None
+    key = os.environ.get("TOMTOM_API_KEY", "").strip()
+    if not key:
+        log.warning("driving enabled but TOMTOM_API_KEY is not set: car routing off")
+        return None
+    from zoneinfo import ZoneInfo
+
+    from .driving.client import DrivingClient
+    from .driving.service import DrivingService
+
+    ttl = cfg.cache_minutes * 60
+    client = DrivingClient(
+        key, api_url=cfg.api_url, country=cfg.country, daily_cap=cfg.daily_cap, route_ttl=ttl
+    )
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    svc = DrivingService(
+        cfg,
+        client,
+        here=location.away_position if location is not None else None,
+        home_pos=location.home_position if location is not None else None,
+        home_text=settings.transit.home,
+        buffer_minutes=settings.transit.buffer_minutes,
+        tz=tz,
+    )
+    log.info("driving on (TomTom, cap %s/day)", cfg.daily_cap)
+    return svc
+
+
+def _driving_servers(driving) -> dict:
+    if driving is None:
+        return {}
+    from .driving.tools import create_driving_server
+
+    return {"driving": create_driving_server(driving)}
 
 
 def _make_football(settings):

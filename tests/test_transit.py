@@ -365,3 +365,29 @@ async def test_trip_for_event_for_widgets(tmp_path):
     assert await svc.trip_for_event(ev(start=DAY)) is None  # all-day
     clock.t = at(11, 0)
     assert await svc.trip_for_event(ev()) is None  # already started
+
+
+class FakeDriving:
+    def __init__(self, line="🚗 Car: leave by 09:05 — 25 min (+4 min traffic), 18.2 km", boom=False):
+        self.line, self.boom, self.events = line, boom, []
+
+    async def event_line(self, event):
+        self.events.append(event)
+        if self.boom:
+            raise RuntimeError("down")
+        return self.line
+
+
+async def test_car_line_in_briefing_and_reminder(tmp_path):
+    sent: list = []
+    svc, _, clock = make(tmp_path, sent=sent)
+    svc.driving = FakeDriving()
+    line = await svc.briefing()
+    assert line.splitlines()[1] == "🚗 Car: leave by 09:05 — 25 min (+4 min traffic), 18.2 km"
+    clock.t = at(8, 25)
+    texts = await svc.tick()
+    assert texts[-1].endswith("\n🚗 Car: leave by 09:05 — 25 min (+4 min traffic), 18.2 km")
+    svc.driving = FakeDriving(boom=True)  # car errors never break the transit line
+    assert "\n" not in await svc.briefing()
+    svc.driving = FakeDriving(line=None)
+    assert "\n" not in await svc.briefing()

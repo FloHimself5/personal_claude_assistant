@@ -57,6 +57,8 @@ class TransitService:
         self.tz = tz or datetime.now().astimezone().tzinfo
         self._now = now_fn or (lambda: datetime.now(self.tz))
         self._failed: dict[str, datetime] = {}
+        self.driving: Any | None = None
+        """Optional DrivingService: its `event_line(event)` is appended to briefing and reminder."""
 
     # --- places --------------------------------------------------------------------------------
 
@@ -189,6 +191,17 @@ class TransitService:
         lines = [plan.journey_line(j, self.tz) for j in alts]
         return f"Other connections for {t.title}:\n" + "\n".join(f"• {x}" for x in lines)
 
+    async def _with_car(self, text: str, event: Any) -> str:
+        """`text` plus the car line for `event` when driving is on (silently unchanged on any error)."""
+        if self.driving is None:
+            return text
+        try:
+            line = await self.driving.event_line(event)
+        except Exception as e:
+            log.info("car line unavailable: %s", type(e).__name__)
+            line = None
+        return f"{text}\n{line}" if line else text
+
     # --- background ----------------------------------------------------------------------------
 
     async def _notify(self, text: str, trip: Trip | None = None) -> None:
@@ -278,7 +291,7 @@ class TransitService:
             if now <= leave + timedelta(minutes=5):  # bot was down past leave-by: skip quietly
                 if not refreshed:
                     sent += await self._update(t, now)
-                text = plan.reminder_text(t, self.tz)
+                text = await self._with_car(plan.reminder_text(t, self.tz), e)
                 t.notified_leave_by = t.leave_by
                 await self._notify(text, t)
                 sent.append(text)
@@ -333,7 +346,7 @@ class TransitService:
             today = [e for e in await self.candidates(now) if e.start.date() == now.date()]
             for e in today:
                 if t := await self._trip_for(e):
-                    return plan.briefing_text(t, self.tz)
+                    return await self._with_car(plan.briefing_text(t, self.tz), e)
         except Exception as e:
             log.warning("transit briefing unavailable: %s", type(e).__name__)
         return None

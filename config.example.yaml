@@ -255,6 +255,14 @@ transit:
   buffer_minutes: 10          # arrive this long before the appointment
   lead_minutes: 15            # remind this long before leave-by
 
+# Car travel times with live traffic via TomTom (key: TOMTOM_API_KEY in .env, free tier 2,500/day).
+# Jarvis tool drive_time; when transit is on, its briefing line and leave-by reminder get a compact
+# "🚗 Car: leave by HH:MM — 25 min (+4 min traffic), 18.2 km" line. Origin as for transit.
+driving:
+  enabled: false
+  daily_cap: 500              # TomTom requests per day (cache hits are free)
+  cache_minutes: 5            # reuse route results this long (address lookups: a week)
+
 # Phone location via the OwnTracks app (HTTP mode) -> POST <dashboard.public_url>/owntracks (needs the
 # dashboard reachable over https, e.g. Tailscale serve). Credentials: OWNTRACKS_USER / OWNTRACKS_PASSWORD in
 # .env — `uv run owntracks-setup` creates them and prints the app settings (plus a QR code to import

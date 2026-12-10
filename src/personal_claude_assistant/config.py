@@ -586,6 +586,20 @@ class TransitConfig(BaseModel):
     check_interval_seconds: int = Field(120, ge=30)
 
 
+class DrivingConfig(BaseModel):
+    """Car travel times with live traffic (TomTom; key TOMTOM_API_KEY in .env): Jarvis drive_time and a
+    car line next to transit trips in the briefing / leave-by reminder."""
+
+    enabled: bool = False
+    daily_cap: int = Field(500, ge=1)
+    """Max TomTom requests per day (cache hits don't count)."""
+    cache_minutes: float = Field(5, gt=0)
+    """Route results are reused this long; address lookups for a week."""
+    country: str = "DE"
+    """countrySet for address search."""
+    api_url: str = "https://api.tomtom.com"
+
+
 class ZoneConfig(BaseModel):
     name: str
     lat: float = Field(ge=-90, le=90)
@@ -690,6 +704,7 @@ class Settings(BaseModel):
     debugger: DebuggerConfig = Field(default_factory=DebuggerConfig)
     warnings: WarningsConfig = Field(default_factory=WarningsConfig)
     transit: TransitConfig = Field(default_factory=TransitConfig)
+    driving: DrivingConfig = Field(default_factory=DrivingConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)
