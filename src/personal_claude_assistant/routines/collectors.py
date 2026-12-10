@@ -77,11 +77,12 @@ KINDS: dict[str, list[str]] = {
         "football",
         "news",
         "mail",
+        "jobs",
         "context",
         "selfcheck",
     ],
     "evening": ["calendar", "health", "todos", "tasks", "plan"],
-    "weekly": ["todos", "tasks", "health", "usage", "stocks"],
+    "weekly": ["todos", "tasks", "health", "usage", "stocks", "jobs"],
 }
 
 
@@ -108,6 +109,8 @@ class CollectCtx:
     """health.store.HealthService; None = no health section."""
     context: Any | None = None
     """context.service.ContextService; None = no day-context remark."""
+    registry: dict[str, Any] | None = None
+    """Agent registry (name -> AgentSpec) for export-based facts; None = no job-hunt section."""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def local(self, iso: str | None) -> datetime | None:
@@ -522,6 +525,25 @@ async def news(ctx: CollectCtx, kind: str) -> Any:
 @collector("mail")
 async def mail(ctx: CollectCtx, kind: str) -> Any:
     return await ctx.mail() if ctx.mail else None
+
+
+# --- pipeline facts from agent exports (job hunt) ----------------------------------------------
+
+
+@collector("jobs")
+async def jobs(ctx: CollectCtx, kind: str) -> Any:
+    """Briefing: one ``job hunt: …`` line (the model turns it into one sentence). Weekly: final lines."""
+    from . import pipeline
+
+    if not ctx.registry or not ctx.cfg.exports_facts:
+        return None
+    p = await asyncio.to_thread(pipeline.load, ctx.registry, ctx.cfg.exports_facts)
+    if p is None or p.empty:
+        return None
+    today = ctx.now.date()
+    if kind == "briefing":
+        return pipeline.briefing_line(p, today)
+    return pipeline.weekly_lines(pipeline.weekly_stats(p, today)) or None
 
 
 # --- card extras: day-context remark + last self-check -----------------------------------------

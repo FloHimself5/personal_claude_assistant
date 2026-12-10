@@ -22,6 +22,7 @@ PANELS = (
     "glance",
     "calendar",
     "portfolio",
+    "jobs",
     "usage",
     "claudecode",
     "tasks",
@@ -393,6 +394,22 @@ async def portfolio(ctx: DashboardContext) -> dict[str, Any]:
     return {"available": True, "rows": rows, "totals": totals, "watch": watch}
 
 
+def jobs(ctx: DashboardContext) -> dict[str, Any]:
+    """Job-hunt pipeline from the exports in ``routines.exports_facts``: bucket counts + last 5 changes."""
+    from ..routines import pipeline
+
+    refs = ctx.settings.routines.exports_facts
+    p = pipeline.load(ctx.registry, refs) if refs else None
+    if p is None:
+        return {"available": False}
+    c = pipeline.counts(p)
+    return {
+        "available": True,
+        "counts": [{"label": b, "n": c[b]} for b in pipeline.BUCKETS],
+        "changes": pipeline.recent_changes(p),
+    }
+
+
 # ---- fingerprints (cheap; for the SSE loop) ---------------------------------------------------
 
 
@@ -428,6 +445,10 @@ def fingerprint(ctx: DashboardContext, panel: str) -> str:
         return _h(ctx.job_store.revision())
     if panel == "todos":
         return _h([(x.id, x.text, x.due, x.horizon) for x in ctx.todo_store.list("open")], now_local().hour)
+    if panel == "jobs":
+        # Data only: counts and the changes list (no clock, no file mtimes).
+        d = jobs(ctx)
+        return _h(d.get("counts"), d.get("changes")) if d["available"] else ""
     if panel == "health":
         doctor = ctx.doctor.revision() if ctx.doctor is not None else ""
         return _h(ctx.health.seq, ctx.discord_connected(), doctor)

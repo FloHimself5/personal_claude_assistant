@@ -115,6 +115,10 @@ routines:
   # football:                 # leagues = OpenLigaDB shortcuts searched in the current season (default below);
   #   - {team: "Example FC", leagues: [bl1, bl2, bl3, dfb]}   # the Jarvis tool football_status shows it on demand
   compose_model: null         # null = agent.models.haiku
+  exports_facts: []           # pipeline facts from agent exports (agents.yaml card.exports), e.g. [jobhunt.tracker, jobhunt.leads]:
+                              # one job-hunt sentence in the briefing, stats in the weekly review, the "Job hunt" dashboard panel.
+                              # Export names containing "lead" are leads; columns used: company, role, status, date/checked_date,
+                              # deadline, sent, updated (dates YYYY-MM-DD; missing ones are read from the status text)
 
 # Claude "extra usage" credits: estimated from list prices while a plan window is exhausted (not exact).
 # /credits shows it, /credits add <amount> records a top-up, /credits set <remaining> calibrates to claude.ai.

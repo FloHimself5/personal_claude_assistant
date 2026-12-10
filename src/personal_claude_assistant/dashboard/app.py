@@ -167,6 +167,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             return render(request, "portfolio.html", d=await panels.portfolio(ctx))
         if panel == "calendar":
             return render(request, "calendar.html", d=await panels.calendar(ctx))
+        if panel == "jobs":
+            return render(request, "jobs.html", d=panels.jobs(ctx))
         if panel == "usage":
             metric = request.query_params.get("metric", "cost")
             return render(request, "usage.html", u=panels.usage(ctx, metric))

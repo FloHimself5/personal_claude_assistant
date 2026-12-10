@@ -656,6 +656,7 @@ def _make_routines(
         calendar=calendar,
         health=health,
         context=context,
+        registry=manager.registry if manager is not None else None,
     )
     models = settings.agent.models
     return RoutineService(

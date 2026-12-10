@@ -1,0 +1,12 @@
+{% if not d.available %}
+<p class="muted">No pipeline exports configured (routines.exports_facts).</p>
+{% else %}
+<p>{% for c in d.counts %}<span class="pill{{ ' info' if c.n and c.label in ('interview', 'offer') else '' }}">{{ c.label }} <span class="num">{{ c.n }}</span></span> {% endfor %}</p>
+{% if d.changes %}
+<ul class="list">
+{% for x in d.changes %}<li><span class="num muted">{{ x.date }}</span> {{ x.name }} · <span class="pill{{ ' bad' if x.bucket == 'rejected' else ' ok' if x.bucket in ('interview', 'offer') else '' }}">{{ x.status }}</span></li>
+{% endfor %}</ul>
+{% else %}
+<p class="muted">No changes yet.</p>
+{% endif %}
+{% endif %}

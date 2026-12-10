@@ -16,13 +16,15 @@ INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord: short and warm, at most 12 lines, lead with what needs attention; "
         "omit empty sections. Show calendar, health and football lines verbatim (keep **TODAY** "
-        "highlights). Do not mention mail or markets in this part. Use only the facts below.\n"
+        "highlights). Do not mention mail, markets or the job hunt in this part. Use only the facts below.\n"
         "Then add these delimited paragraphs, each only if its fact exists, as flowing prose (no lists):\n"
         "[MAIL]\n1-3 sentences on the important emails only (who, what, why it matters; say if one "
         'needs a reply), then the rest in one sentence, e.g. "Besides that just 12 newsletters/ads — '
         'safe to delete." (junk_count).\n'
         '[MARKETS]\nOne or two natural sentences, rounded and relative, e.g. "Your S&P 500 ETF edged up '
-        "today and you're about 4 % in the green overall.\" No prices, share counts or tables.\n[END]"
+        "today and you're about 4 % in the green overall.\" No prices, share counts or tables.\n"
+        "[JOBS]\nExactly ONE natural sentence from the jobs fact (new leads since yesterday, deadlines "
+        "within 7 days, upcoming interviews, replies received); name at most three companies.\n[END]"
     ),
     "evening": (
         "Evening wrap-up for Discord, at most 12 lines: what got done, what is next tomorrow "
@@ -31,7 +33,7 @@ INSTRUCTIONS = {
     ),
     "weekly": (
         "Weekly review for Discord, at most 18 lines: what got done, what is still open or overdue, "
-        "the long-term list, the week's usage and tasks, health and stocks lines verbatim. "
+        "the long-term list, the week's usage and tasks, health, stocks and job-hunt (jobs) lines verbatim. "
         "Omit empty sections. Use only the facts below."
     ),
 }
@@ -140,14 +142,17 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     if m:
         note = f"Mail: {m.get('note', 'not ready')}"
         lines.append(f"**Mail**\n{mail_prose(m)}" if m.get("summary") else note)
+    if j := _job_lines(facts.get("jobs")):
+        lines.append("**Job hunt**")
+        lines.extend(j)
     return "\n".join(lines)
 
 
 # --- prose for mail and markets (model paragraphs, else these sentences) -------------------------
 
-PROSE_KEYS = {"MAIL": "mail", "MARKETS": "markets"}
-PROSE_HEADINGS = {"mail": "Mail", "markets": "Markets"}
-_MARKER = re.compile(r"^[ \t*_#]*\[(MAIL|MARKETS|END)\][ \t*_]*$", re.M | re.I)
+PROSE_KEYS = {"MAIL": "mail", "MARKETS": "markets", "JOBS": "jobs"}
+PROSE_HEADINGS = {"mail": "Mail", "markets": "Markets", "jobs": "Job hunt"}
+_MARKER = re.compile(r"^[ \t*_#]*\[(MAIL|MARKETS|JOBS|END)\][ \t*_]*$", re.M | re.I)
 
 
 def split_prose(text: str) -> tuple[str, dict[str, str]]:
@@ -315,6 +320,21 @@ def _market_lines(st: Any, prose: str = "") -> list[str]:
     return list(st or [])
 
 
+def jobs_sentence(line: str) -> str:
+    """Fallback sentence from the ``job hunt: …`` fact line (the model normally writes it)."""
+    text = line.split(":", 1)[1].strip() if line.lower().startswith("job hunt:") else line.strip()
+    return (text[:1].upper() + text[1:]).rstrip(".") + "." if text else ""
+
+
+def _job_lines(j: Any, prose: str = "") -> list[str]:
+    """Briefing: the model's sentence or the fact line as a sentence; weekly: the lines as they are."""
+    if isinstance(j, list):
+        return [str(x) for x in j]
+    if not j:
+        return []
+    return [prose or jobs_sentence(str(j))]
+
+
 def _selfcheck(facts: dict[str, Any]) -> tuple[str, bool]:
     """Footer text + whether it failed. Optional fact: ``selfcheck = {"ok": n, "total": m}``."""
     sc = facts.get("selfcheck")
@@ -363,6 +383,7 @@ def build_card(
         ("Todos", _todo_lines(t)),
         ("Tasks", _task_lines(k)),
         ("Mail", _mail_lines(facts.get("mail"), prose.get("mail", ""))),
+        ("Job hunt", _job_lines(facts.get("jobs"), prose.get("jobs", ""))),
         (
             "Markets & Football",
             _market_lines(facts.get("stocks"), prose.get("markets", "")) + list(facts.get("football") or []),

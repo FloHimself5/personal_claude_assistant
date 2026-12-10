@@ -306,6 +306,9 @@ class RoutinesConfig(BaseModel):
     """Favourite clubs: last result (past week) + next match in the briefing (OpenLigaDB, no key)."""
     compose_model: str | None = None
     """None = agent.models["haiku"], else agent.model."""
+    exports_facts: list[str] = Field(default_factory=list)
+    """``agent.export`` refs for pipeline facts (briefing sentence, weekly stats, dashboard panel), e.g.
+    ``[jobhunt.tracker, jobhunt.leads]``; an export named ``*lead*`` holds leads (routines/pipeline.py)."""
 
 
 class CalendarConfig(BaseModel):
