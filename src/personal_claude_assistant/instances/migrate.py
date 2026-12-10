@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import tarfile
 import time
 from dataclasses import dataclass, field
@@ -177,6 +178,38 @@ def apply(pl: Plan) -> Path:
     if pl.finder_link is not None and pl.finder_target is not None:
         pl.finder_link.unlink()
         pl.finder_link.symlink_to(pl.finder_target, target_is_directory=True)
+    rewrite_stored_paths(pl.repo, pl.dest)
     old = find(pl.name, pl.root)
     upsert(Instance(name=pl.name, port=pl.port, color=old.color if old else ""), pl.root)
     return archive
+
+
+def rewrite_stored_paths(repo: Path, dest: Path) -> int:
+    """Absolute paths into the moved data/ or workspace/ that Jarvis stored itself (on-demand agent folders,
+    app file links) are rewritten to the new place. Returns the number of changed entries."""
+    changed = 0
+    pairs = [(f"{repo}/{d}/", f"{dest}/{d}/") for d in ("data", "workspace")]
+    dyn = dest / "data" / "agents_dynamic.yaml"
+    if dyn.is_file():
+        text = dyn.read_text()
+        new = text
+        for old, nw in pairs:
+            new = new.replace(old, nw)
+        if new != text:
+            dyn.write_text(new)
+            changed += 1
+    app_db = dest / "data" / "app.db"
+    if app_db.is_file():
+        con = sqlite3.connect(app_db)
+        try:
+            if con.execute("SELECT 1 FROM sqlite_master WHERE name='app_files'").fetchone():
+                for old, nw in pairs:
+                    cur = con.execute(
+                        "UPDATE app_files SET path = ? || substr(path, ?) WHERE path LIKE ? || '%'",
+                        (nw, len(old) + 1, old),
+                    )
+                    changed += cur.rowcount
+                con.commit()
+        finally:
+            con.close()
+    return changed

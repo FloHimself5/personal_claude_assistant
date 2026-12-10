@@ -334,3 +334,23 @@ def test_wait_idle_polls_until_done(tmp_path):
 
     assert cli.wait_idle(home, timeout=60, sleep=finish)
     assert cli.active_jobs(tmp_path / "none") == 0
+
+
+def test_rewrite_stored_paths(tmp_path):
+    import sqlite3
+
+    from personal_claude_assistant.instances.migrate import rewrite_stored_paths
+
+    repo, dest = tmp_path / "repo", tmp_path / "inst"
+    (dest / "data").mkdir(parents=True)
+    (dest / "data" / "agents_dynamic.yaml").write_text(f"a:\n  path: {repo}/data/agents/x\n")
+    con = sqlite3.connect(dest / "data" / "app.db")
+    con.execute("CREATE TABLE app_files (id TEXT, path TEXT)")
+    con.execute("INSERT INTO app_files VALUES ('1', ?)", (f"{repo}/data/library/r.md",))
+    con.execute("INSERT INTO app_files VALUES ('2', '/elsewhere/r.md')")
+    con.commit()
+    con.close()
+    assert rewrite_stored_paths(repo, dest) == 2
+    assert f"{dest}/data/agents/x" in (dest / "data" / "agents_dynamic.yaml").read_text()
+    rows = dict(sqlite3.connect(dest / "data" / "app.db").execute("SELECT id, path FROM app_files"))
+    assert rows == {"1": f"{dest}/data/library/r.md", "2": "/elsewhere/r.md"}
