@@ -352,6 +352,10 @@ def make_connect(cfg: Any, user: str, password: Callable[[], str]) -> Callable[[
 
         if not cache:
             cache.append(password())
+        if getattr(cfg, "imap_via", "native") == "system_python":
+            from .bridge_client import BridgeSession
+
+            return BridgeSession(cfg.host, cfg.port, user, cache[0], python=cfg.system_python)
         return ImapSession(cfg.host, cfg.port, user, cache[0])
 
     return connect

@@ -40,9 +40,7 @@ ADDRESS = {
     "type": "singlehouse",
     "matchQuality": 250,
 }
-NEAR_STOP = stop(
-    "de:05315:18234", "Köln, Neumarkt", "Neumarkt", 51.22, 6.78, 873
-)
+NEAR_STOP = stop("de:05315:18234", "Köln, Neumarkt", "Neumarkt", 51.22, 6.78, 873)
 
 
 def walk(o, d, dep, arr):
@@ -90,9 +88,7 @@ J_BEST = {
     ]
 }
 J_EARLY = {"legs": [ride("Köln Hbf", "Köln Hbf", (7, 10), (7, 34), ICE, status=())]}
-J_CANCELLED = {
-    "legs": [ride("Köln Hbf", "Köln Hbf", (7, 50), (8, 15), ICE, ("MONITORED", "TRIP_CANCELLED"))]
-}
+J_CANCELLED = {"legs": [ride("Köln Hbf", "Köln Hbf", (7, 50), (8, 15), ICE, ("MONITORED", "TRIP_CANCELLED"))]}
 DM = {
     "stopEvents": [
         {

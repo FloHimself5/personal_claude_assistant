@@ -232,6 +232,11 @@ mail_listener:
   rules_file: ~/path/to/email-agent/rules.md   # log.md next to it gets the move log
   agent: email
   context_exports: []         # e.g. [jobhunt.applications]
+  # Some IMAP servers reject LOGIN from the venv's Python (OpenSSL) while accepting the same credentials
+  # from macOS' /usr/bin/python3 (LibreSSL). system_python runs the IMAP traffic in a small stdlib helper
+  # (mail_listener/imap_bridge.py) on that interpreter; the password is passed on its stdin only.
+  imap_via: native            # native | system_python
+  system_python: /usr/bin/python3
 
 # DWD weather warnings via Bright Sky (https://brightsky.dev, no key). Briefing line for warnings at or above
 # min_severity; a new warning at or above notify_severity gets one note (reminders chat / main channel).

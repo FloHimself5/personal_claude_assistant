@@ -511,6 +511,10 @@ class MailListenerConfig(BaseModel):
     """``agent.export`` names appended to the delegation goal, e.g. ``[jobhunt.applications]``."""
     max_backlog: int = 50
     """On start, at most this many unseen UIDs (newest) are processed."""
+    imap_via: Literal["native", "system_python"] = "native"
+    """``system_python``: run IMAP in ``imap_bridge.py`` on ``system_python`` (for servers that reject the
+    venv's OpenSSL TLS but accept macOS' LibreSSL Python)."""
+    system_python: str = "/usr/bin/python3"
 
 
 class LoggingConfig(BaseModel):
