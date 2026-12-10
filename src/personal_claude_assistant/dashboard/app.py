@@ -17,7 +17,9 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import panels
+from ..delegation.reports import default_title, report_markdown, report_text
+from ..library.store import slug
+from . import markdown, panels
 from .context import DashboardContext
 
 log = logging.getLogger(__name__)
@@ -245,6 +247,33 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     @app.get("/panel/{panel}", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
     async def panel(request: Request, panel: str) -> HTMLResponse:
         return await panel_response(request, panel)
+
+    # ---- task reports ----------------------------------------------------------------------
+
+    def report_job(job_id: str):
+        job = ctx.job_store.get(job_id)
+        if job is None:
+            raise HTTPException(404)
+        return job
+
+    @app.get("/tasks/{job_id}", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def task_report(request: Request, job_id: str) -> HTMLResponse:
+        job = report_job(job_id)
+        body = markdown.render(report_text(job))
+        return render(request, "task_report.html", job=job, title=default_title(job), body=body)
+
+    @app.get("/tasks/{job_id}/report.md", dependencies=[Depends(require_auth)])
+    async def task_report_md(job_id: str) -> Response:
+        job = report_job(job_id)
+        if not report_text(job):
+            raise HTTPException(404)
+        title = default_title(job)
+        name = f"{(job.updated_at or job.created_at)[:10]}_{slug(title)}.md"
+        return Response(
+            report_markdown(job, title),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{name}"', **NO_STORE},
+        )
 
     # ---- actions (POST + cookie + HX-Request) --------------------------------------------
 

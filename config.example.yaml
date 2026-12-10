@@ -68,6 +68,7 @@ dashboard:
   enabled: true
   host: 127.0.0.1
   port: 8787
+  # public_url: https://my-machine.tailnet-name.ts.net  # optional: "Open full report" links on task cards
   plan_usage_file: ~/.claude/plan-usage.json  # plan usage from scripts/statusline.py (see its docstring)
 
 # Web Push to phones that enabled notifications in the dashboard (in addition to Discord messages).

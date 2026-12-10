@@ -245,10 +245,51 @@ class LibraryStore:
             return existing, False
         title = _title(title)
         cat = category_name(category)
-        name = original_name(src)
         dest = self._dest(cat, title, src.suffix.lower())
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
+        return self._insert(dest, original_name(src), title, cat, tags, summary, source, sha), True
+
+    def save_path(
+        self,
+        src: Path,
+        title: str,
+        category: str | None = "reports",
+        tags: Any = None,
+        summary: str = "",
+        source: str | None = None,
+    ) -> tuple[Entry, bool]:
+        """Register a file the app wrote itself (not from the inbox): a file inside the library root is
+        indexed in place, any other is copied in. Same content -> the existing entry."""
+        try:
+            real = src.resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise LibraryError(f"{src.name}: not found.") from None
+        if not real.is_file():
+            raise LibraryError(f"{src.name}: not a file.")
+        root = self.root.resolve()
+        if not real.is_relative_to(root) or real.is_relative_to(root / TRASH):
+            return self.save(real, title, category, tags, summary, source)
+        if looks_secret(real):
+            raise LibraryError("That looks like a secret (key, token or .env file); not saved.")
+        sha = _sha256(real)
+        if existing := self.by_hash(sha):
+            return existing, False
+        title = _title(title)
+        cat = category_name(category)
+        return self._insert(real, real.name, title, cat, tags, summary, source, sha), True
+
+    def _insert(
+        self,
+        dest: Path,
+        name: str,
+        title: str,
+        cat: str,
+        tags: Any,
+        summary: str,
+        source: str | None,
+        sha: str,
+    ) -> Entry:
         cur = self._db.execute(
             """INSERT INTO library (title, category, tags, summary, filename, mime, size, sha256, source,
                created_at, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -263,13 +304,13 @@ class LibraryStore:
                 sha,
                 source,
                 datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec="seconds"),
-                self._rel(dest),
+                dest.resolve().relative_to(self.root.resolve()).as_posix(),
             ),
         )
         self._db.commit()
         entry = self.get(int(cur.lastrowid or 0))
         assert entry is not None
-        return entry, True
+        return entry
 
     def update(
         self,

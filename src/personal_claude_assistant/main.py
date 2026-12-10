@@ -162,6 +162,32 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         turn_servers = library_turn_servers
 
+    if library is not None:
+        from .delegation.reports import ReportSaver
+        from .tools.files import FILES_PROMPT, SendRoots, create_files_server
+
+        fragments.append(FILES_PROMPT)
+        saver = ReportSaver(library, settings.data_dir / "reports") if manager is not None else None
+        jobs = manager.store if manager is not None else None
+        roots = SendRoots(settings.data_dir, library, jobs, registry)
+        public_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
+        files_inner = turn_servers
+        files_chat = str(next(iter(sorted(dc.main_channels)), ""))
+
+        def files_turn_servers(key: str):
+            servers, names = files_inner(key) if files_inner else ({}, [])
+            channel, _, chat_id = key.partition(":")
+            if channel == "routine":
+                channel, chat_id = "discord", files_chat
+            ch = ctx.channels.get(channel)
+            server, f_names = create_files_server(roots, ch, chat_id, saver, public_url)
+            return {**servers, "files": server}, names + f_names
+
+        turn_servers = files_turn_servers
+        if bridge is not None and saver is not None:
+            bridge.report_base_url = public_url
+            bridge.report_file = lambda job: library.abspath(saver.save(job)[0])
+
     cal_client = _make_calendar(settings)
     if cal_client is not None:
         from .tools.calendar import button_confirm, create_calendar_server

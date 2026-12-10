@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>{{ title | short(60) }}</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<main class="grid">
+  <section class="card wide report">
+    <p><a href="/#tasks">← Dashboard</a> · <a href="/tasks/{{ job.id }}/report.md" download>Download .md</a></p>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ job.agent }} · {{ job.id }} · <span class="pill">{{ job.status }}</span> · {{ job.updated_at | local_ts }}</p>
+    <details><summary>Task</summary><p class="pre">{{ job.task }}</p></details>
+    {% if body %}<article class="md">{{ body | safe }}</article>{% else %}<p class="muted">No report yet.</p>{% endif %}
+  </section>
+</main>
+</body>
+</html>

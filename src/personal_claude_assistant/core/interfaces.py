@@ -63,6 +63,8 @@ class CardButton:
     label: str
     action: str = ""
     """Key of a callback in the actions sent along (default: the label), or ``"say:<text>"``."""
+    url: str = ""
+    """Link button: opens this URL (no callback); channels without link buttons drop it."""
 
     @property
     def key(self) -> str:

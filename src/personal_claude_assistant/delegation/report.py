@@ -7,7 +7,7 @@ import re
 import textwrap
 from dataclasses import asdict, dataclass, field
 
-from ..core.interfaces import Card, CardAccent, CardSection
+from ..core.interfaces import Card, CardAccent, CardButton, CardSection
 
 REPORT_SPEC = (
     "End your final message with this block (keys in this order; lists max ~15 lines):\n"
@@ -280,9 +280,13 @@ def format_result(r: Report) -> str:
     return "\n".join(lines)
 
 
-def result_card(job_id: str, agent: str, r: Report, body: str = "") -> Card:
+OPEN_REPORT = "Open full report"
+
+
+def result_card(job_id: str, agent: str, r: Report, body: str = "", url: str = "") -> Card:
     """Task result card: headline as title, `body` (e.g. the relay reply) under it, counts as a line,
-    open questions; accent by status (done = ok, partial or open questions = attention, failed = error)."""
+    open questions; accent by status (done = ok, partial or open questions = attention, failed = error).
+    `url`: link button to the full report (dashboard page)."""
     accent: CardAccent = (
         "error" if r.status == "failed" else "attention" if r.status == "partial" or r.needs_user else "ok"
     )
@@ -296,5 +300,6 @@ def result_card(job_id: str, agent: str, r: Report, body: str = "") -> Card:
         subtitle=body,
         accent=accent,
         sections=sections,
+        buttons=[CardButton(OPEN_REPORT, url=url)] if url else [],
         footer=f"{agent} · {job_id} · {r.status}",
     )

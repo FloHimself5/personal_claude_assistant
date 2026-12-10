@@ -22,10 +22,10 @@ ButtonHandler = Callable[[CardButton, discord.Interaction], Awaitable[None]]
 
 
 def card_buttons(card: Card, actions: Iterable[str] = ()) -> list[CardButton]:
-    """The card's buttons that can work (say-buttons, or ones whose action was sent along), then the
-    sent actions the card does not place itself."""
+    """The card's buttons that can work (links, say-buttons, or ones whose action was sent along), then
+    the sent actions the card does not place itself."""
     available = list(actions)
-    placed = [b for b in card.buttons if b.key.startswith(SAY_PREFIX) or b.key in available]
+    placed = [b for b in card.buttons if b.url or b.key.startswith(SAY_PREFIX) or b.key in available]
     keys = {b.key for b in placed}
     return placed + [CardButton(a) for a in available if a not in keys]
 
@@ -84,6 +84,8 @@ def build_view(
 
 
 def _button(b: CardButton, on_click: ButtonHandler | None) -> ui.Button:
+    if b.url:
+        return ui.Button(label=b.label[:LABEL_MAX], style=discord.ButtonStyle.link, url=b.url)
     style = discord.ButtonStyle.primary if b.key.startswith(SAY_PREFIX) else discord.ButtonStyle.secondary
     button: ui.Button = ui.Button(label=b.label[:LABEL_MAX], style=style)
     if on_click is not None:
@@ -97,5 +99,5 @@ def _button(b: CardButton, on_click: ButtonHandler | None) -> ui.Button:
 
 def disable_buttons(view: ui.LayoutView) -> None:
     for item in view.walk_children():
-        if isinstance(item, ui.Button):
+        if isinstance(item, ui.Button) and not item.url:  # links keep working
             item.disabled = True

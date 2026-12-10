@@ -136,6 +136,9 @@ class DashboardConfig(BaseModel):
     enabled: bool = True
     host: str = "127.0.0.1"
     port: int = 8787
+    public_url: str = ""
+    """Base URL the user can reach the dashboard at (e.g. a Tailscale https URL); enables "Open full
+    report" link buttons on task cards. Empty: no links. Never put the login token here."""
     plan_usage_file: Path = Field(Path("~/.claude/plan-usage.json"), validate_default=True)
     """Written by scripts/statusline.py; account-wide plan usage."""
 
@@ -143,6 +146,16 @@ class DashboardConfig(BaseModel):
     @classmethod
     def _expand(cls, v: Path) -> Path:
         return v.expanduser()
+
+    @field_validator("public_url")
+    @classmethod
+    def _base_url(cls, v: str) -> str:
+        v = v.strip().rstrip("/")
+        if v and not v.startswith(("http://", "https://")):
+            raise ValueError("dashboard.public_url must start with http:// or https://")
+        if "token=" in v:
+            raise ValueError("dashboard.public_url must not contain the login token")
+        return v
 
 
 class DiscordBoardConfig(BaseModel):

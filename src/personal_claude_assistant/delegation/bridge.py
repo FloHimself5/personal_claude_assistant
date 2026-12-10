@@ -22,6 +22,7 @@ from .manager import DelegationError
 from .preapprove import TrashDraft
 from .registry import AgentSpec, ItemAction, ItemActions, item_action_sets
 from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
+from .reports import ATTACH_CHARS, report_text, report_url
 from .results import Picked, actions_for, pick_files, report_fields, result_actions_card, usable
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
@@ -110,6 +111,10 @@ class ChatBridge:
         self.relay: Relay | None = None
         """Set by the app: lets the master agent tell the user about finished jobs."""
         self.auto_answer: AutoAnswer | None = None
+        self.report_base_url = ""
+        """Reachable dashboard base URL: result cards link to `<base>/tasks/<id>` ("" = no link)."""
+        self.report_file: Callable[[Job], Path] | None = None
+        """Writes a job's full report as a file (library); long reports are attached to the result."""
         self._lines: dict[str, _Line] = {}
         self._overrides: dict[str, list[str]] = {}
         self.channels = channels
@@ -297,6 +302,10 @@ class ChatBridge:
                 f"({', '.join(a.label for a in res_actions) or 'none'}) is shown below your reply; "
                 "replying to it requests changes. Do not list the files."
             )
+        full = self._full_report_file(job)
+        if full is not None:
+            res_note += f"\nThe full report is attached below your reply as {full.name}; be brief."
+        url = report_url(self.report_base_url, job.id)
         actions: dict[str, ActionCallback] = {}
         if job.report:
             actions[f"Details · {job.id}"] = lambda: self.post_details(job.id)
@@ -310,7 +319,7 @@ class ChatBridge:
                     + (f"\n{items_note(shown)}" if shown else "")
                     + res_note,
                     actions,
-                    result_card(job.id, job.agent, report),
+                    result_card(job.id, job.agent, report, url=url),
                 )
                 relayed = True
             except Exception:
@@ -321,16 +330,30 @@ class ChatBridge:
         if not relayed:
             text = summary_text(report) or "(no summary)"
             body = "\n".join(f"- {a}" for a in report.actions) if report.structured else text
-            card = result_card(job.id, job.agent, report, body=body)
+            card = result_card(job.id, job.agent, report, body=body, url=url)
             await self.post(job, text, actions=actions, card=card)
         if res_actions or picked.files or picked.skipped:
+            if full is not None:
+                picked.files.append(full)
             await self.post_result_actions(job, report, res_actions, picked)
+        elif full is not None:
+            await self.post(job, f"📎 full report: {full.name}", "result", files=[full])
         if report.draft:
             await self.post_draft(job, report.draft)
         if groups:
             await self.post_item_groups(job, groups)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
+
+    def _full_report_file(self, job: Job) -> Path | None:
+        """The report as a file when it is long (> ATTACH_CHARS) and a writer is set; errors are logged."""
+        if self.report_file is None or len(report_text(job)) <= ATTACH_CHARS:
+            return None
+        try:
+            return self.report_file(job)
+        except Exception:
+            log.exception("could not save the full report of job %s", job.id)
+            return None
 
     async def _report_failure(self, job: Job) -> None:
         """Template failure note posted directly (no master-agent turn, so it arrives even if that fails)."""
