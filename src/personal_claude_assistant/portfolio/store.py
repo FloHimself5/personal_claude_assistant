@@ -5,10 +5,11 @@ average; a sell keeps it and records realized P/L; quantity 0 = closed position 
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 from .calc import apply_buy, apply_sell
 
@@ -55,7 +56,7 @@ _TX = "id, symbol, kind, quantity, price, realized, currency, ts"
 class PortfolioStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS portfolio_positions (

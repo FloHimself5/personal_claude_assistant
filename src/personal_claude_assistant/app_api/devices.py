@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CODE_LEN = 8
@@ -61,7 +62,7 @@ class Device:
 class DeviceStore:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         self._db.commit()
@@ -83,6 +84,10 @@ class DeviceStore:
 
     def redeem(self, code: str, device_name: str) -> tuple[str, Device] | None:
         """Use `code` once: a new device with a random token (returned once, stored hashed)."""
+        with self._db.lock:
+            return self._redeem(code, device_name)
+
+    def _redeem(self, code: str, device_name: str) -> tuple[str, Device] | None:
         now = self.clock()
         h = _hash(normalize_code(code))
         row = self._db.execute(

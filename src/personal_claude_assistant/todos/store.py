@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 HORIZONS = ("short", "long")
 STATUSES = ("open", "done")
@@ -69,7 +70,7 @@ _COLS = "id, text, horizon, due, status, created_at, done_at"
 class TodoStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS todos (

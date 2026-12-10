@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from personal_claude_assistant.util.db import LockedConnection
+from personal_claude_assistant.util.db import connect as locked_connect
 
 NONCE_TTL = 60.0
 SESSION_TTL = 7 * 86400.0
@@ -42,12 +44,12 @@ class WebSessions:
     """Whether the device is still paired (set to ``DeviceStore.is_active`` when the app API is on)."""
     nonces: dict[str, tuple[int, float]] = field(default_factory=dict)
     sessions: dict[str, tuple[int, float]] = field(default_factory=dict)
-    _db: sqlite3.Connection | None = field(default=None, repr=False)
+    _db: LockedConnection | None = field(default=None, repr=False)
 
     def persist_to(self, path: Path) -> None:
         """Keep sessions in SQLite at `path` (write-through) and load the unexpired ones stored there."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(path, check_same_thread=False)
+        db = locked_connect(path)
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
         db.execute("DELETE FROM dashboard_sessions WHERE expires < ?", (self.clock(),))

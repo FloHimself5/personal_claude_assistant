@@ -7,13 +7,14 @@ import hashlib
 import mimetypes
 import re
 import shutil
-import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 CATEGORIES = ("documents", "thesis", "letters", "receipts", "contracts", "photos", "other")
 TRASH = ".trash"
@@ -125,7 +126,7 @@ class LibraryStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self.root = root
         self.clock = clock
-        self._db = sqlite3.connect(db_path, check_same_thread=False)
+        self._db = locked_connect(db_path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS library (

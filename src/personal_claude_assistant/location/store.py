@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 from .owntracks import Point
 from .zones import Zone
@@ -24,7 +25,7 @@ class LocationStore:
     def __init__(self, path: Path | str) -> None:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(path), check_same_thread=False)
+        self._db = locked_connect(str(path))
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(
             """

@@ -10,6 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from personal_claude_assistant.util.db import connect as locked_connect
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,7 +46,7 @@ CREATE TABLE IF NOT EXISTS app_files (
 class AppLog:
     def __init__(self, path: Path, keep_events: int = 200, clock: Callable[[], float] = time.time) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)

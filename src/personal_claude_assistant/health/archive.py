@@ -6,13 +6,14 @@ write is an idempotent upsert keyed by (source, date/start/ts). Reads prefer ``a
 from __future__ import annotations
 
 import json
-import sqlite3
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 from .models import DaySummary, Workout
 
@@ -98,7 +99,7 @@ class HealthArchive:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self.clock = clock
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         self._db.commit()

@@ -8,12 +8,13 @@ LookupError for unknown products/recipes/entries.
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from personal_claude_assistant.util.db import connect as locked_connect
 
 from .units import name_key, normalize, stem
 
@@ -286,7 +287,7 @@ class KitchenStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.today = today
         self.instance = instance
-        self._db = sqlite3.connect(path, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
+        self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")

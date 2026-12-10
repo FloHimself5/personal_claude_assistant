@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from personal_claude_assistant.util.db import connect as locked_connect
+
 WINDOWS = ("five_hour", "seven_day")
 LABELS = {
     "five_hour": "5-hour",
@@ -88,7 +90,7 @@ class RateLimit:
 class RateLimitStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = locked_connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
