@@ -28,3 +28,13 @@ private/
 workspace/
 config.yaml
 agents.yaml
+
+# android
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/.kotlin/
+android/local.properties
+*.apk
+*.aab

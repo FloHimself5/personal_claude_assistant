@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis</string>
+    <string name="pair_first">Pair the app with Jarvis first</string>
+    <string name="shared_sent">Sent to Jarvis</string>
+    <string name="share_files_later">Sharing files is not supported yet</string>
+</resources>
