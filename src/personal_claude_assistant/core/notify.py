@@ -199,6 +199,10 @@ class FanoutChannel:
                 log.exception("notify: card edit on %s failed", ch.name)
         return ok
 
+    async def close_actions(self, chat_id: str, message_id: str) -> None:
+        """Close a message's buttons in every copy whose channel can (e.g. a re-posted prompt's old card)."""
+        await self._close([(name, chat, [mid]) for name, chat, mid in self._copies.get(message_id, [])])
+
     async def delete_message(self, chat_id: str, message_id: str) -> None:
         for ch, chat, mid in self._copies_of(message_id):
             delete = getattr(ch, "delete_message", None)

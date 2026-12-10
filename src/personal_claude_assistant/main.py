@@ -149,6 +149,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             credit_store=credit_store,
         )
         bridge.manager = manager
+        bridge.notify_route = notify.route  # re-posted task prompts go where the user is now
         if stale := manager.mark_stale_interrupted():
             log.info("%d delegated job(s) left active by the last run: marked interrupted", stale)
         dynamic = _make_dynamic_agents(settings, registry, library)
@@ -439,6 +440,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
     if manager is not None:
         background.append(asyncio.create_task(_resume_jobs(manager, ctx.channels), name="resume-jobs"))
+        if (watchdog := _make_watchdog(settings, manager, bridge, notify)) is not None:
+            background.append(asyncio.create_task(watchdog.run(stop), name="job-watchdog"))
     if apply_guard is not None and apply_guard.load() is not None:
         background.append(
             asyncio.create_task(_check_applied_fix(apply_guard, ctx.channels), name="applied-fix-check")
@@ -675,6 +678,19 @@ def _make_notify(settings, ctx, app_parts):
     if settings.notify.target != "discord" and app_parts is None:
         log.warning("notify.target=%s needs app.enabled; using Discord", settings.notify.target)
     return notify
+
+
+def _make_watchdog(settings, manager, bridge, notify):
+    """Delegated-job watchdog: reminders/re-posts for unanswered prompts, cancels stuck/stalled jobs."""
+    from .delegation.watchdog import Watchdog, WatchdogConfig
+
+    wc = settings.delegation.watchdog
+    if not wc.enabled:
+        return None
+    cfg = WatchdogConfig(True, wc.waiting_remind_min, wc.waiting_cancel_min, wc.stalled_min)
+    note = _text_sender(notify) if notify.route() is not None else None
+    manager.watchdog = Watchdog(manager, cfg, note, bridge.repost if bridge is not None else None)
+    return manager.watchdog
 
 
 def _text_sender(notify, importance=None):

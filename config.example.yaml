@@ -60,6 +60,12 @@ delegation:
     max_files: 10             # inbox files copied into a new agent folder
     max_file_mb: 25
     max_total_mb: 60
+  # Stuck-task watchdog (no model calls). Notes go to notify.target.
+  watchdog:
+    enabled: true
+    waiting_remind_min: 3     # waiting on approval/answer this long: re-post the prompt to notify.target once + note
+    waiting_cancel_min: 30    # still waiting: cancel + note ("say 'retry' to rerun")
+    stalled_min: 10           # running with no agent activity this long: cancel + note
 
 # Deadline reminders for the todo list (no model calls, zero tokens).
 reminders:

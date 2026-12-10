@@ -95,6 +95,18 @@ class CreatedAgentsConfig(BaseModel):
     max_total_mb: float = 60
 
 
+class WatchdogSettings(BaseModel):
+    """Delegated-job watchdog (delegation/watchdog.py); minutes."""
+
+    enabled: bool = True
+    waiting_remind_min: float = 3
+    """Waiting this long: re-post the prompt to the notify target once + a short note."""
+    waiting_cancel_min: float = 30
+    """Waiting this long: cancel + note."""
+    stalled_min: float = 10
+    """Running without any SDK activity this long: cancel + note."""
+
+
 class DelegationConfig(BaseModel):
     enabled: bool = False
     registry: Path = Path("agents.yaml")
@@ -120,6 +132,7 @@ class DelegationConfig(BaseModel):
     agent_roots: list[Path] = Field(default_factory=lambda: [Path("~/Documents")])
     """Folders a created agent may work in must lie inside one of these."""
     created: CreatedAgentsConfig = Field(default_factory=CreatedAgentsConfig)
+    watchdog: WatchdogSettings = Field(default_factory=WatchdogSettings)
 
 
 class RemindersConfig(BaseModel):

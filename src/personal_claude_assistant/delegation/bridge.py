@@ -128,6 +128,8 @@ class ChatBridge:
         self.ask_timeout = ask_timeout
         self.approval_timeout = approval_timeout
         self._asks: dict[str, asyncio.Future[str]] = {}  # job_id -> pending question
+        self.notify_route: Callable[[], tuple[str, str] | None] | None = None
+        """Where proactive posts go now (notify target); re-posted prompts go there."""
         self._item_choices: dict[tuple[str, int], str] = {}
         """(job_id, item index) -> chosen label (guards double clicks; in memory like the buttons)."""
 
@@ -231,7 +233,9 @@ class ChatBridge:
 
         actions = {o: (lambda o=o: on_choice(o)) for o in options or []}
         try:
-            await self.post(job, f"❓ {question}", "question", actions=actions)
+            ids = await self.post(job, f"❓ {question}", "question", actions=actions)
+            text = self.prefix(job) + f"❓ {question}"
+            self._record(job, ids, text, options or [], self.ask_timeout, on_choice)
             await self._push("task_question", f"{job.agent} asks", question, "/#tasks")
             return await asyncio.wait_for(fut, self.ask_timeout)
         except TimeoutError:
@@ -251,13 +255,12 @@ class ChatBridge:
             await self._push(
                 "approval", f"{job.agent}: approval needed", f"Allow {tool_name}? {detail}", "/#tasks"
             )
-            await self.channels[job.origin_channel].ask_buttons(
-                job.origin_chat_id,
-                f"{self.prefix(job)}Allow {tool_name}? {detail}",
-                list(APPROVAL_OPTIONS),
-                on_choice,
-                timeout=self.approval_timeout,
+            text = f"{self.prefix(job)}Allow {tool_name}? {detail}"
+            options = list(APPROVAL_OPTIONS)
+            ids = await self._post_buttons(
+                job.origin_channel, job.origin_chat_id, text, options, on_choice, self.approval_timeout
             )
+            self._record(job, ids, text, options, self.approval_timeout, on_choice)
             label = await asyncio.wait_for(fut, self.approval_timeout)
             return APPROVAL_OPTIONS.get(label, "deny")
         except TimeoutError:
@@ -265,6 +268,113 @@ class ChatBridge:
         except Exception:
             log.exception("approval request failed for job %s", job.id)
             return "deny"
+
+    # ---- pending prompts (record, re-post) -------------------------------------------------
+
+    async def _post_buttons(
+        self,
+        channel: str,
+        chat_id: str,
+        text: str,
+        options: list[str],
+        on_choice: Callable[[str], Awaitable[None]],
+        timeout: float,
+    ) -> list[str]:
+        """One-shot buttons; message ids when the channel returns them (`send_actions`)."""
+        ch = self.channels[channel]
+        send_actions = getattr(ch, "send_actions", None)
+        if send_actions is not None:
+            ids = await send_actions(chat_id, text, options, on_choice, timeout=timeout, once=True)
+            return list(ids or [])
+        await ch.ask_buttons(chat_id, text, options, on_choice, timeout=timeout)
+        return []
+
+    def _record(
+        self,
+        job: Job,
+        ids: list[str],
+        text: str,
+        options: list[str],
+        timeout: float,
+        resolve: Callable[[str], Awaitable[None]],
+        channel: str | None = None,
+        chat_id: str | None = None,
+    ) -> None:
+        """Note where the pending prompt was posted (live state; task_status / repost read it)."""
+        if self.manager is None:
+            return
+        pending = self.manager.live.pending(job.id)
+
+        async def answer(label: str) -> None:
+            if pending is not None:
+                pending.answered = True
+            await resolve(label)
+
+        self.manager.live.posted(
+            job.id,
+            channel or job.origin_channel,
+            chat_id or job.origin_chat_id,
+            ids[-1] if ids else "",
+            text=text,
+            options=options,
+            timeout=timeout,
+            resolve=answer,
+        )
+
+    async def _close_prompt(self, channel: str, chat_id: str, message_id: str, text: str) -> None:
+        """Close an old prompt's buttons (or mark its text where buttons can't be closed)."""
+        ch = self.channels.get(channel)
+        if ch is None or not message_id:
+            return
+        try:
+            close = getattr(ch, "close_actions", None)
+            if close is not None:
+                await close(chat_id, message_id)
+            edit = getattr(ch, "edit", None)
+            if edit is not None:
+                await edit(chat_id, message_id, f"{text}\n→ re-posted; answer the new prompt")
+        except Exception:
+            log.exception("could not close the old prompt %s", message_id)
+
+    async def repost(self, job_id: str) -> str:
+        """Re-post a waiting job's approval/question card to the notify target; the old card is closed."""
+        if self.manager is None:
+            return "No manager."
+        job = self.manager.store.get(job_id)
+        if job is None:
+            return "Unknown task."
+        live = self.manager.live
+        p = live.pending(job_id)
+        if job.status != "waiting" or p is None:
+            return f"Task {job_id} is not waiting for an answer (status {job.status})."
+        if p.resolve is None:
+            return "This prompt can't be re-posted; answer it where it was posted, or retry the task."
+        route = self.notify_route() if self.notify_route is not None else None
+        channel, chat_id = route or (job.origin_channel, job.origin_chat_id)
+        if channel not in self.channels:
+            return f"Channel {channel} is not available."
+        now = live.clock()
+        default = self.approval_timeout if p.kind == "approval" else self.ask_timeout
+        timeout = max(60.0, p.expires_at - now) if p.expires_at is not None else default
+        old = (p.channel, p.chat_id, p.message_id)
+        ask = f"Allow {p.tool}? {p.summary}" if p.kind == "approval" else f"❓ {p.summary}"
+        text = p.text or self.prefix(job) + ask
+        try:
+            if p.options:
+                ids = await self._post_buttons(channel, chat_id, text, p.options, p.resolve, timeout)
+            else:
+                ids = list(await send_with_actions(self.channels[channel], chat_id, text) or [])
+        except Exception as e:
+            log.exception("could not re-post the prompt of job %s", job_id)
+            return f"Could not re-post: {e}"
+        for mid in ids:
+            self.manager.store.add_message(mid, job.id, "question" if p.kind == "question" else "info")
+        if old[2] and old != (channel, chat_id, ids[-1] if ids else ""):
+            await self._close_prompt(*old, p.text)
+        p.channel, p.chat_id, p.message_id = channel, chat_id, ids[-1] if ids else ""
+        p.expires_at = now + timeout
+        p.reposts += 1
+        return f"Re-posted the {p.kind} prompt of {job_id} to {channel}."
 
     async def on_resumed(self, job: Job) -> None:
         ids = await self.post(job, "resumed after restart")

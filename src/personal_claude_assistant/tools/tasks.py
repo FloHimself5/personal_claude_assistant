@@ -12,10 +12,23 @@ from ..delegation.dynamic import DynamicAgents
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.registry import AgentSpec
 from ..delegation.report import format_result
+from ..delegation.store import Job
 from .agents import TOOL_NAMES as AGENT_TOOL_NAMES
 from .agents import Choose, create_agent_tools
 
-NAMES = [f"mcp__tasks__{n}" for n in ("delegate", "list_tasks", "cancel_task", "send_to_task", "task_result")]
+NAMES = [
+    f"mcp__tasks__{n}"
+    for n in (
+        "delegate",
+        "list_tasks",
+        "cancel_task",
+        "send_to_task",
+        "task_result",
+        "task_status",
+        "task_retry",
+        "task_repost_prompt",
+    )
+]
 
 
 def _text(s: str) -> dict[str, Any]:
@@ -45,12 +58,21 @@ CREATE_HINT = (
 )
 
 
+TASKS_HINT = (
+    "Delegating: use the agent's typical mode/goal (its modes and e.g. list above). Never ask the user for "
+    "info the agent keeps in its own files. When the user asks about a task, or one seems stuck, call "
+    "task_status first and act yourself — task_repost_prompt when it waits on a prompt the user can't see, "
+    "task_retry (with the right mode/goal) when it failed or stalled, cancel_task when it's pointless — "
+    "instead of only reporting. 'retry' after a task note means task_retry on that task."
+)
+
+
 def agents_prompt(registry: dict[str, AgentSpec], can_create: bool = False) -> str:
     lines = "\n".join(_agent_line(n, s) for n, s in registry.items()) or "(none yet)"
     text = (
         "Agents you can delegate work to (use delegate; don't do their work yourself):\n"
         f"{lines}\nPass what they need from memory in `context`. Their results arrive later as "
-        "[task … finished] notes."
+        f"[task … finished] notes.\n{TASKS_HINT}"
     )
     return f"{text}\n{CREATE_HINT}" if can_create else text
 
@@ -68,6 +90,41 @@ def build_task(args: dict[str, Any], spec: AgentSpec | None = None) -> str:
     if spec is not None and spec.card is not None and spec.card.report_keys:
         parts.append(f"Report counts: {', '.join(spec.card.report_keys)}")
     return "\n".join(parts)
+
+
+def _mins(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 60}m{s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+def status_text(job: Job, live: dict[str, Any] | None) -> str:
+    """One task's state for task_status: counters, activity, and what/where it waits for."""
+    if live is None:
+        return f"{job.id} {job.agent} {job.status} (no live state) — {job.task.splitlines()[0][:80]}"
+    mode = f" [{live['mode']}]" if live.get("mode") else ""
+    lines = [
+        f"{job.id} {job.agent}{mode} {live['status']} · {_mins(live['elapsed'])} · {live['turns']} turns · "
+        f"{live['tool_calls']} tools · idle {_mins(live.get('idle', 0))}",
+        f"  goal: {live['title']}",
+    ]
+    if live.get("activity"):
+        lines.append(f"  now: {live['activity']}")
+    if recent := [e["text"] for e in live.get("log", [])][-5:]:
+        lines.append(f"  recent: {' → '.join(recent)}")
+    if p := live.get("pending"):
+        if p["kind"] == "approval":
+            what = f"approval of {p['tool']} ({p['summary']})"
+        else:
+            what = f"answer: {p['summary']}"
+        where = f"{p['channel'] or '?'}"
+        if p["message_id"]:
+            where += f" message {p['message_id']}"
+        state = "buttons open" if p["buttons_open"] else "buttons closed/expired"
+        lines.append(f"  waiting {_mins(p['waiting_s'])} for {what}")
+        lines.append(f"  prompt posted in {where} ({state}; re-posted {p['reposts']}x)")
+    elif live["status"] == "waiting":
+        lines.append("  waiting (no prompt record)")
+    return "\n".join(lines)
 
 
 def create_task_tools(
@@ -169,7 +226,65 @@ def create_task_tools(
             text += f"\n--- full report ---\n{job.report}"
         return _text(text)
 
-    tools = [delegate, list_tasks, cancel_task, send_to_task, task_result]
+    @tool(
+        "task_status",
+        "Live state of active tasks (or one): activity, recent steps, and for waiting tasks what they "
+        "wait for and where the prompt was posted. Call this first when a task seems stuck.",
+        {"type": "object", "properties": {"id": {"type": "string"}}},
+    )
+    async def task_status(args: dict[str, Any]) -> dict[str, Any]:
+        jid = str(args.get("id") or args.get("job_id") or "").strip()
+        if jid:
+            job = manager.store.get(jid)
+            if job is None:
+                return _text("Unknown task.")
+            jobs = [job]
+        else:
+            jobs = manager.store.list(active_only=True)
+            if not jobs:
+                return _text("No active tasks.")
+        return _text("\n".join(status_text(j, manager.live.get(j.id)) for j in jobs))
+
+    retry_props: dict[str, Any] = {
+        "id": {"type": "string"},
+        "goal": {"type": "string", "description": "Corrected goal (replaces the first line of the task)"},
+    }
+    if modes:
+        retry_props["mode"] = {"type": "string", "enum": modes, "description": "Corrected mode"}
+
+    @tool(
+        "task_retry",
+        "Cancel a task (if active) and start the same agent again with the same task, optionally with a "
+        "corrected mode/goal; it reports to the same place.",
+        {"type": "object", "properties": retry_props, "required": ["id"]},
+    )
+    async def task_retry(args: dict[str, Any]) -> dict[str, Any]:
+        jid = str(args.get("id") or args.get("job_id") or "").strip()
+        try:
+            job = await manager.retry(jid, mode=str(args.get("mode") or "") or None, goal=args.get("goal"))
+        except DelegationError as e:
+            return _text(str(e))
+        await bridge.on_started(job)
+        return _text(f"Restarted as task {job.id}{f' (mode {job.mode})' if job.mode else ''}.")
+
+    @tool(
+        "task_repost_prompt",
+        "Re-post a waiting task's approval/question card to the user's current chat (the old one closes).",
+        {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+    )
+    async def task_repost_prompt(args: dict[str, Any]) -> dict[str, Any]:
+        return _text(await bridge.repost(str(args.get("id") or args.get("job_id") or "").strip()))
+
+    tools = [
+        delegate,
+        list_tasks,
+        cancel_task,
+        send_to_task,
+        task_result,
+        task_status,
+        task_retry,
+        task_repost_prompt,
+    ]
     names = list(NAMES)
     if dynamic is not None:
         tools += create_agent_tools(dynamic, choose)

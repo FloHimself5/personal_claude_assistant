@@ -31,11 +31,11 @@ from claude_agent_sdk import (
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
-from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs
+from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, input_summary, short
 from .preapprove import TrashDraft
 from .registry import Action, AgentSpec, decide, model_for, resolve_mcp_servers
 from .report import MODE_NOTES, REPORT_SPEC, parse_report, summary_text
-from .store import INTERRUPTED_ERROR, Job, JobStore
+from .store import ACTIVE, INTERRUPTED_ERROR, Job, JobStore
 
 log = logging.getLogger(__name__)
 
@@ -192,6 +192,8 @@ class JobManager:
         self.progress: dict[str, Progress] = {}
         self.live = LiveJobs()
         """Live activity per job for the app (in memory; see delegation.live)."""
+        self.watchdog: Any = None
+        """delegation.watchdog.Watchdog, when enabled (set by the app wiring)."""
 
     # ---- public API -------------------------------------------------------
 
@@ -261,6 +263,34 @@ class JobManager:
             except Exception:
                 log.exception("on_finished failed for job %s", job_id)
         return True
+
+    async def retry(self, job_id: str, mode: str | None = None, goal: str | None = None) -> Job:
+        """Cancel the job if active and start its agent again with the same task (optionally a corrected
+        mode and/or goal = the task's first line), reporting to the same place."""
+        job = self.store.get(job_id)
+        if job is None:
+            raise DelegationError("Unknown task.")
+        if job.agent not in self.registry:
+            raise DelegationError(f"Agent '{job.agent}' no longer exists.")
+        mode = (mode or "").strip() or job.mode
+        models = self.registry[job.agent].models
+        if mode and mode not in models:
+            known = ", ".join(models) or "none"
+            raise DelegationError(f"Agent '{job.agent}' has no mode '{mode}'. Modes: {known}.")
+        task = job.task
+        if goal and goal.strip():
+            task = "\n".join([goal.strip(), *job.task.split("\n")[1:]])
+        if job.status in ACTIVE:
+            await self.cancel(job_id)
+        return await self.start(
+            job.agent,
+            task,
+            job.origin_channel,
+            job.origin_chat_id,
+            quiet=job.quiet,
+            mode=mode,
+            workdir=job.workdir,
+        )
 
     async def shutdown(self) -> None:
         """Process stop: active jobs become `interrupted` (silently) so the next start can resume them."""
@@ -358,9 +388,13 @@ class JobManager:
                 job_id,
                 lambda j: self.events.ask_user(j, q, opts) if opts else self.events.ask_user(j, q),
                 WAIT_ANSWER,
+                Pending("question", 0.0, summary=short(q, 300), options=list(opts or [])),
             ),
             request_approval=lambda t, i: self._interact(
-                job_id, lambda j: self.events.request_approval(j, t, i), WAIT_APPROVAL
+                job_id,
+                lambda j: self.events.request_approval(j, t, i),
+                WAIT_APPROVAL,
+                Pending("approval", 0.0, tool=t, summary=input_summary(i)),
             ),
             on_session=lambda sid: self._remember_session(job_id, sid),
             on_tool=lambda name, tool_input=None: self._progress(job_id, step=name, tool_input=tool_input),
@@ -452,9 +486,16 @@ class JobManager:
             self.store.update(job_id, sdk_session_id=sid)
 
     async def _interact(
-        self, job_id: str, call: Callable[[Job], Awaitable[Any]], waiting_for: str | None = None
+        self,
+        job_id: str,
+        call: Callable[[Job], Awaitable[Any]],
+        waiting_for: str | None = None,
+        pending: Pending | None = None,
     ) -> Any:
         job = self._set_status(job_id, "waiting", waiting_for)
+        if pending is not None:
+            pending.since = self.live.clock()
+            self.live.set_pending(job_id, pending)
         try:
             return await call(job)
         finally:
