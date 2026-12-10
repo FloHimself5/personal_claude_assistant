@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import date
 from functools import partial
 from typing import Any
@@ -145,8 +146,10 @@ def _weather_fetch(settings: Any, kv: Any):
     return fetch
 
 
-def setup_doctor(settings: Any, channels: dict[str, Any], **deps: Any) -> DoctorService:
-    """DoctorService posting to the Discord main channel (if any), with all configured checks."""
+def setup_doctor(
+    settings: Any, channels: dict[str, Any], send: Callable[[str], Awaitable[None]] | None = None, **deps: Any
+) -> DoctorService:
+    """DoctorService with all configured checks, posting via `send` (default: the Discord main channel)."""
     from zoneinfo import ZoneInfo
 
     from ..board.store import KvStore
@@ -155,8 +158,7 @@ def setup_doctor(settings: Any, channels: dict[str, Any], **deps: Any) -> Doctor
     kv = KvStore(settings.data_dir / "state.db")
     checks = build_checks(settings, channels, kv=kv, **deps)
     main = next(iter(sorted(settings.channels.discord.main_channels)), None)
-    send = None
-    if main is not None and "discord" in channels:
+    if send is None and main is not None and "discord" in channels:
 
         async def send(text: str) -> None:
             await channels["discord"].send(OutgoingMessage(chat_id=str(main), text=text))

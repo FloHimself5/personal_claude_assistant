@@ -97,11 +97,12 @@ class RoutineAgent(OneShot, Protocol):
 
 
 class RoutineChannel(Protocol):
+    """A chat channel; optional extras: ``wait_ready()`` and ``find_text_channel(chat_id, name)``
+    (named sub-channels like #routines; without it everything goes to the main chat)."""
+
     name: str
 
-    async def wait_ready(self) -> None: ...
     async def send(self, msg: OutgoingMessage) -> list[str]: ...
-    async def find_text_channel(self, chat_id: str, name: str) -> str | None: ...
 
 
 @dataclass
@@ -134,6 +135,7 @@ class RoutineService:
         self._now = now_fn or (lambda: datetime.now(tz).replace(tzinfo=None))
         self.poll_seconds = poll_seconds
         self._tasks: set[asyncio.Task[None]] = set()
+        self._missing: set[str] = set()
 
     # --- definitions --------------------------------------------------------------------------
 
@@ -201,7 +203,8 @@ class RoutineService:
     # --- loop ---------------------------------------------------------------------------------
 
     async def run(self, stop: asyncio.Event) -> None:
-        await self.channel.wait_ready()
+        if (wait_ready := getattr(self.channel, "wait_ready", None)) is not None:
+            await wait_ready()
         try:
             while not stop.is_set():
                 try:
@@ -256,15 +259,26 @@ class RoutineService:
     # --- posting ------------------------------------------------------------------------------
 
     async def target(self, name: str | None = None) -> str:
-        found = await self.channel.find_text_channel(self.main_chat_id, name or self.cfg.channel_name)
-        if found is None:
-            log.warning(
-                "routines: text channel #%s not found; using the main channel", name or self.cfg.channel_name
-            )
-        return found or self.main_chat_id
+        return (await self._find(name)) or self.main_chat_id
 
-    async def _post(self, text: str, channel_name: str | None = None) -> None:
-        await self.channel.send(OutgoingMessage(chat_id=await self.target(channel_name), text=text))
+    async def _find(self, name: str | None) -> str | None:
+        find = getattr(self.channel, "find_text_channel", None)
+        if find is None:  # e.g. the app: one chat
+            return None
+        name = name or self.cfg.channel_name
+        found = await find(self.main_chat_id, name)
+        if found is None and name not in self._missing:  # once per name (the app has no sub-channels)
+            self._missing.add(name)
+            log.warning("routines: text channel #%s not found; using the main channel", name)
+        return found
+
+    async def _post(self, text: str, channel_name: str | None = None, label: str = "") -> None:
+        """Post to #`channel_name` (default the routines channel); where the channel has no such
+        sub-channel the text goes to the main chat, prefixed with `label` when given."""
+        found = await self._find(channel_name)
+        if found is None and label and channel_name:
+            text = f"**{label}**\n{text}"
+        await self.channel.send(OutgoingMessage(chat_id=found or self.main_chat_id, text=text))
 
     # --- routines -----------------------------------------------------------------------------
 
@@ -290,7 +304,14 @@ class RoutineService:
             prose=prose,
         )
         chat = await self.target()
-        await send_with_actions(self.channel, chat, text, actions, card=card)  # type: ignore[arg-type]
+        await send_with_actions(
+            self.channel,  # type: ignore[arg-type]
+            chat,
+            text,
+            actions,
+            card=card,
+            importance="normal",  # a routine report, not an alert, even with an attention accent
+        )
 
     # --- proactive drafts -----------------------------------------------------------------------
 
@@ -343,7 +364,7 @@ class RoutineService:
             reply = await self.agent.run(key, f'Scheduled routine "{r.name}": {r.instruction}')
         finally:
             self.agent.reset(key)  # stateless: never grows
-        await self._post(reply.text, r.channel_name)
+        await self._post(reply.text, r.channel_name, label=r.name)
         if parse_schedule(r.schedule).once is not None:
             self.store.remove(r.id)
 

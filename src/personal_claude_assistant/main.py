@@ -56,7 +56,22 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     if not ctx.channels:
         log.error("No channel enabled in config.yaml.")
         return 1
-    error_store, error_tracker = _make_error_tracking(settings, ctx.channels)
+    notify = _make_notify(settings, ctx, app_parts)
+    proactive = notify.route()  # (channel, chat) for proactive posts; jobs/routines keep it
+    if proactive is None:
+        log.warning("no chat for proactive messages: set channels.discord.main_channel or enable the app")
+
+    def own_chat(channel: str, chat_id: str) -> tuple[str, str]:
+        """Scheduled routine turns ("routine:<id>") post (and ask) in the proactive chat."""
+        if channel == "routine":
+            return proactive or ("", "")
+        return channel, chat_id
+
+    def own_key(key: str) -> tuple[str, str]:
+        channel, _, chat_id = key.partition(":")
+        return own_chat(channel, chat_id)
+
+    error_store, error_tracker = _make_error_tracking(settings, notify)
     apply_guard = _make_apply_guard(settings)
 
     store = SessionStore(settings.data_dir / "state.db")
@@ -134,9 +149,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
                 dynamic.on_change = _refresh_agents_prompt
 
             def turn_servers(key: str):
-                channel, _, chat_id = key.partition(":")
-                if channel == "routine":  # scheduled routine turn: tasks report to the main channel
-                    channel, chat_id = "discord", str(next(iter(sorted(dc.main_channels)), ""))
+                channel, chat_id = own_key(key)  # routine turns: tasks report there
                 ch = ctx.channels.get(channel)
                 choose = button_choose(ch, chat_id) if ch is not None and chat_id else None
                 server, names = create_task_tools(
@@ -152,19 +165,16 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         fragments.append(DEBUG_PROMPT)
         dbg_inner = turn_servers
-        dbg_chat = str(next(iter(sorted(dc.main_channels)), ""))
         dbg = debugger
 
         def debug_turn_servers(key: str):
             servers, names = dbg_inner(key) if dbg_inner else ({}, [])
-            channel, _, chat_id = key.partition(":")
-            if channel == "routine":
-                channel, chat_id = "discord", dbg_chat
+            channel, chat_id = own_key(key)
             server, d_names = create_debug_server(dbg, channel, chat_id)
             return {**servers, "debug": server}, names + d_names
 
         turn_servers = debug_turn_servers
-        _wire_investigate(error_tracker, debugger, ctx.channels, dbg_chat)
+        _wire_investigate(error_tracker, debugger, notify, proactive)
 
     if library is not None:
         from .tools.agents import button_choose
@@ -172,14 +182,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         fragments.append(LIBRARY_PROMPT)
         lib_inner = turn_servers
-        lib_chat = str(next(iter(sorted(dc.main_channels)), ""))
         inbox_dir = settings.data_dir / "inbox"
 
         def library_turn_servers(key: str):
             servers, names = lib_inner(key) if lib_inner else ({}, [])
-            channel, _, chat_id = key.partition(":")
-            if channel == "routine":
-                channel, chat_id = "discord", lib_chat
+            channel, chat_id = own_key(key)
             ch = ctx.channels.get(channel)
             choose = button_choose(ch, chat_id) if ch is not None and chat_id else None
             server, lib_names = create_library_server(library, inbox_dir, choose)
@@ -198,7 +205,6 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         roots = file_roots = SendRoots(settings.data_dir, library, jobs, registry)
         public_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
         files_inner = turn_servers
-        files_chat = str(next(iter(sorted(dc.main_channels)), ""))
         open_buttons = settings.files.open_buttons
         if bridge is not None and open_buttons:
             from .tools.mac_open import open_actions
@@ -212,9 +218,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         def files_turn_servers(key: str):
             servers, names = files_inner(key) if files_inner else ({}, [])
-            channel, _, chat_id = key.partition(":")
-            if channel == "routine":
-                channel, chat_id = "discord", files_chat
+            channel, chat_id = own_key(key)
             ch = ctx.channels.get(channel)
             server, f_names = create_files_server(roots, ch, chat_id, saver, public_url, open_buttons)
             return {**servers, "files": server}, names + f_names
@@ -229,13 +233,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .tools.calendar import button_confirm, create_calendar_server
 
         task_servers = turn_servers
-        main_chat = str(next(iter(sorted(dc.main_channels)), ""))
 
         def calendar_turn_servers(key: str):
             servers, names = task_servers(key) if task_servers else ({}, [])
-            channel, _, chat_id = key.partition(":")
-            if channel == "routine":
-                channel, chat_id = "discord", main_chat
+            channel, chat_id = own_key(key)
             ch = ctx.channels.get(channel)
             confirm = button_confirm(ch, chat_id) if ch is not None and chat_id else None
             server, cal_names = create_calendar_server(cal_client, confirm)
@@ -258,22 +259,21 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         )
     rt = settings.routines
     routine_store = None
-    if rt.enabled and "discord" in ctx.channels and dc.main_channels:
+    if rt.enabled and proactive is not None:
         from .routines.store import RoutineStore
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
-    location = _make_location(settings, ctx, dc)
+    alert = _alert_sender(settings, ctx, notify)
+    location = _make_location(settings, alert)
     if location is not None:  # saved-place tools confirm with buttons in the asking chat
         from .location.tools import create_location_server
         from .tools.agents import button_choose
 
         loc_inner = turn_servers
-        loc_chat = str(next(iter(sorted(dc.main_channels)), ""))
         loc_svc = location
 
         def location_chooser(channel: str, chat_id: str):
-            if channel == "routine":
-                channel, chat_id = "discord", loc_chat
+            channel, chat_id = own_chat(channel, chat_id)
             ch = ctx.channels.get(channel)
             return button_choose(ch, chat_id) if ch is not None and chat_id else None
 
@@ -307,7 +307,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .smarthome.tools import HOME_PROMPT
 
         fragments.append(HOME_PROMPT)
-    wx_warnings, transit = _make_warnings_transit(settings, ctx, cal_client, todo_store, dc, location)
+    wx_warnings, transit = _make_warnings_transit(settings, alert, cal_client, todo_store, location)
     driving = _make_driving(settings, location)
     if transit is not None:
         transit.driving = driving  # car line in the transit briefing / leave-by reminder
@@ -346,7 +346,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             todo_store,
             usage_store,
             rate_limits,
-            dc,
+            proactive,
             portfolio,
             cal_client,
             health,
@@ -417,32 +417,25 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         )
 
     rc = settings.reminders
-    reminder_chat = rc.chat_id or next(iter(sorted(dc.main_channels)), None)
-    if rc.enabled and rc.channel in ctx.channels and reminder_chat is not None:
-        from .core.interfaces import OutgoingMessage
+    if rc.enabled and alert is not None:
         from .reminders.service import ReminderService, ReminderStore
 
-        reminder_channel = ctx.channels[rc.channel]
-
-        async def send_reminder(text: str) -> None:
-            await reminder_channel.send(OutgoingMessage(chat_id=str(reminder_chat), text=text))
-
         reminders = ReminderService(
-            todo_store, ReminderStore(settings.data_dir / "state.db"), send_reminder, rc, notifier
+            todo_store, ReminderStore(settings.data_dir / "state.db"), alert, rc, notifier
         )
         background.append(asyncio.create_task(reminders.run(stop), name="reminders"))
         log.info(
             "reminders on (morning %s, %s min before timed todos)", rc.morning_time, rc.timed_lead_minutes
         )
     elif rc.enabled:
-        log.warning("reminders enabled but no chat: set reminders.chat_id or channels.discord.main_channel")
+        log.warning("reminders enabled but no chat: set notify.target / channels.discord.main_channel")
     if wx_warnings is not None and wx_warnings.send is not None:
         background.append(asyncio.create_task(wx_warnings.run(stop), name="weather-warnings"))
     if transit is not None and transit.send is not None:
         background.append(asyncio.create_task(transit.run(stop), name="transit"))
     if location is not None:
         background.append(asyncio.create_task(location.run(stop), name="location"))
-    connectivity = _make_connectivity(settings, ctx, dc, location)
+    connectivity = _make_connectivity(settings, alert, location)
     if connectivity is not None:
         background.append(asyncio.create_task(connectivity.run(stop), name="connectivity"))
     from .connectivity.phone import phone_command
@@ -453,14 +446,10 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         log.info("routines on (#%s)", rt.channel_name)
     board_chat = next(iter(sorted(dc.main_channels)), None)
     if credit_service is not None:
-        # Poll the status-line file every minute and post flip notices (no model call) to the main channel.
-        main_chat = board_chat
+        # Poll the status-line file every minute and post flip notices (no model call) proactively.
 
         async def _credit_send(text: str) -> None:
-            from .core.interfaces import OutgoingMessage
-
-            if main_chat is not None and "discord" in ctx.channels:
-                await ctx.channels["discord"].send(OutgoingMessage(chat_id=str(main_chat), text=text))
+            await notify.send(text)
 
         background.append(asyncio.create_task(credit_service.run(stop, _credit_send), name="credits"))
     if settings.discord_board.enabled and "discord" in ctx.channels and board_chat is not None:
@@ -517,8 +506,9 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .board.store import KvStore
         from .mail_listener import make_listener
 
+        ml_channel, ml_chat = proactive or ("", "")
         mail_listener = make_listener(
-            settings, KvStore(settings.data_dir / "state.db"), manager, "discord", str(board_chat or "")
+            settings, KvStore(settings.data_dir / "state.db"), manager, ml_channel, ml_chat
         )
         if mail_listener is not None:
             background.append(asyncio.create_task(mail_listener.run(stop), name="mail-listener"))
@@ -534,6 +524,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         doctor = setup_doctor(
             settings,
             ctx.channels,
+            send=_text_sender(notify),
             registry=registry,
             calendar=cal_client,
             health=health,
@@ -607,28 +598,86 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     return exit_code
 
 
-def _make_error_tracking(settings, channels):
-    """ErrorStore (state.db) + ERROR+ handler that posts new error kinds to the Discord main channel."""
+def _make_error_tracking(settings, notify):
+    """ErrorStore (state.db) + ERROR+ handler that posts new error kinds proactively (`notify`)."""
     from datetime import timedelta
 
-    from .core.interfaces import OutgoingMessage
     from .diagnostics.logsetup import apply_redaction
     from .diagnostics.tracker import ErrorStore, ErrorTracker
 
     lc = settings.logging
     store = ErrorStore(settings.data_dir / "state.db")
-    main = next(iter(sorted(settings.channels.discord.main_channels)), None)
     send = None
-    if lc.notify_errors and main is not None and "discord" in channels:
+    if lc.notify_errors and notify.route() is not None:
 
         async def send(text: str) -> None:
-            await channels["discord"].send(OutgoingMessage(chat_id=str(main), text=text))
+            await notify.send(text, importance="alert")
 
     tracker = ErrorTracker(store, send, lc.notify_per_hour, timedelta(hours=lc.requiet_hours))
     tracker.start()
     logging.getLogger().addHandler(tracker)
     apply_redaction()
     return store, tracker
+
+
+def _make_notify(settings, ctx, app_parts):
+    """Notify (core/notify.py): proactive posts to `notify.target` — the Discord main channel and/or the
+    app chat (the app only while a device is paired; else Discord)."""
+    from .core.notify import Notify
+
+    dc = settings.channels.discord
+    discord_chat = str(next(iter(sorted(dc.main_channels)), "")) if "discord" in ctx.channels else ""
+
+    def chats() -> dict[str, str]:
+        out = {"discord": discord_chat}  # order = fallback order
+        if app_parts is not None:
+            channel, devices = app_parts
+            try:
+                paired = bool(devices.list())
+            except Exception:
+                log.exception("notify: could not read paired devices")
+                paired = False
+            out["app"] = channel.chat_id if paired else ""
+        return out
+
+    notify = Notify(ctx.channels, settings.notify.target, chats, direct=frozenset({"discord"}))
+    notify.install()  # jobs/routines may keep "notify" as their channel (also across restarts)
+    if settings.notify.target != "discord" and app_parts is None:
+        log.warning("notify.target=%s needs app.enabled; using Discord", settings.notify.target)
+    return notify
+
+
+def _text_sender(notify, importance=None):
+    async def send(text: str) -> None:
+        await notify.send(text, importance=importance)
+
+    return send
+
+
+def _alert_sender(settings, ctx, notify):
+    """async send(text, actions=None) for alerts (reminders, location, connectivity, weather, transit):
+    `reminders.chat_id` (on `reminders.channel`) when set, else `notify`; None when there is no chat."""
+    from .core.interfaces import send_with_actions
+
+    rc = settings.reminders
+    if rc.chat_id is None:
+        if notify.route() is None:
+            return None
+
+        async def send(text: str, actions=None) -> None:
+            await notify.send(text, actions, importance="alert")
+
+        return send
+    channel = ctx.channels.get(rc.channel)
+    if channel is None:
+        return None
+
+    async def send_fixed(text: str, actions=None) -> None:
+        if hasattr(channel, "wait_ready"):
+            await channel.wait_ready()
+        await send_with_actions(channel, str(rc.chat_id), text, actions, importance="alert")
+
+    return send_fixed
 
 
 def _make_apply_guard(settings):
@@ -671,18 +720,17 @@ def _make_debugger(settings, manager, bridge, guard):
     return svc
 
 
-def _wire_investigate(tracker, debugger, channels, chat_id: str) -> None:
-    """Error notes get an "Investigate" button that starts the debugger in the main channel."""
-    channel = channels.get("discord")
-    if channel is None or not chat_id or tracker.send is None:
+def _wire_investigate(tracker, debugger, notify, proactive) -> None:
+    """Error notes get an "Investigate" button that starts the debugger in the proactive chat."""
+    if proactive is None or tracker.send is None:
         return
-    from .core.interfaces import send_with_actions
+    channel, chat_id = proactive
 
     async def send_actions(text: str, actions) -> None:
-        await send_with_actions(channel, chat_id, text, actions)
+        await notify.send(text, actions, importance="alert")
 
     async def investigate(error_id: int) -> None:
-        await debugger.investigate_error("discord", chat_id, error_id)
+        await debugger.investigate_error(channel, chat_id, error_id)
 
     tracker.send_actions = send_actions
     tracker.investigate = investigate
@@ -824,15 +872,14 @@ def _make_media(settings):
     return MediaProcessor(inbox, WhisperTranscriber(m.whisper_model, m.max_audio_min), m.max_mb)
 
 
-def _make_location(settings, ctx, dc):
-    """LocationService (OwnTracks) when location.enabled, else None; zone notes go to the reminder chat."""
+def _make_location(settings, alert):
+    """LocationService (OwnTracks) when location.enabled, else None; zone notes are alerts (`alert`)."""
     lc = settings.location
     if not lc.enabled:
         return None
     from zoneinfo import ZoneInfo
 
     from .board.store import KvStore
-    from .core.interfaces import OutgoingMessage
     from .location.geocode import ReverseGeocoder
     from .location.service import LocationService
     from .location.store import LocationStore
@@ -840,20 +887,16 @@ def _make_location(settings, ctx, dc):
     rt = settings.routines
     tz = ZoneInfo(rt.timezone) if rt.timezone else None
     db = settings.data_dir / "state.db"
-    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
-    channel = ctx.channels.get(settings.reminders.channel)
 
     async def send(text: str) -> None:
-        if hasattr(channel, "wait_ready"):
-            await channel.wait_ready()
-        await channel.send(OutgoingMessage(chat_id=str(chat), text=text))
+        await alert(text)
 
     svc = LocationService(
         lc,
         LocationStore(db),
         KvStore(db),
         ReverseGeocoder(lc.nominatim_url),
-        send if channel is not None and chat is not None else None,
+        send if alert is not None else None,
         tz,
     )
     if not os.environ.get("OWNTRACKS_USER") or not os.environ.get("OWNTRACKS_PASSWORD"):
@@ -864,7 +907,7 @@ def _make_location(settings, ctx, dc):
     return svc
 
 
-def _make_connectivity(settings, ctx, dc, location=None):
+def _make_connectivity(settings, alert, location=None):
     """ConnectivityService (Tailscale watchdog + location freshness) when connectivity.enabled."""
     cc = settings.connectivity
     if not cc.enabled:
@@ -874,17 +917,12 @@ def _make_connectivity(settings, ctx, dc, location=None):
     from .board.store import KvStore
     from .connectivity.service import ConnectivityService
     from .connectivity.tailscale import Tailscale
-    from .core.interfaces import OutgoingMessage
 
     rt = settings.routines
     tz = ZoneInfo(rt.timezone) if rt.timezone else None
-    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
-    channel = ctx.channels.get(settings.reminders.channel)
 
     async def send(text: str) -> None:
-        if hasattr(channel, "wait_ready"):
-            await channel.wait_ready()
-        await channel.send(OutgoingMessage(chat_id=str(chat), text=text))
+        await alert(text)
 
     probe = None
     if settings.dashboard.public_url:
@@ -910,7 +948,7 @@ def _make_connectivity(settings, ctx, dc, location=None):
         cc,
         ts if ts.supported else None,
         KvStore(settings.data_dir / "state.db"),
-        send if channel is not None and chat is not None else None,
+        send if alert is not None else None,
         location,
         tz,
     )
@@ -978,28 +1016,23 @@ def _extra_servers(portfolio, health=None, football=None) -> dict:
     return servers
 
 
-def _make_warnings_transit(settings, ctx, calendar, todo_store, dc, location=None):
-    """(WarningsService | None, TransitService | None); notes go to reminders.chat_id or the main channel."""
+def _make_warnings_transit(settings, alert, calendar, todo_store, location=None):
+    """(WarningsService | None, TransitService | None); notes are alerts (`alert`)."""
     wc, tc = settings.warnings, settings.transit
     if not wc.enabled and not tc.enabled:
         return None, None
     from zoneinfo import ZoneInfo
 
     from .board.store import KvStore
-    from .core.interfaces import send_with_actions
 
     rt = settings.routines
     tz = ZoneInfo(rt.timezone) if rt.timezone else None
     kv = KvStore(settings.data_dir / "state.db")
-    chat = settings.reminders.chat_id or next(iter(sorted(dc.main_channels)), None)
-    channel = ctx.channels.get(settings.reminders.channel)
 
     async def send(text: str, actions=None) -> None:
-        if hasattr(channel, "wait_ready"):
-            await channel.wait_ready()
-        await send_with_actions(channel, str(chat), text, actions)
+        await alert(text, actions)
 
-    sender = send if channel is not None and chat is not None else None
+    sender = send if alert is not None else None
     wx = tr = None
     if wc.enabled:
         from .routines.collectors import CollectCtx, _locate
@@ -1156,7 +1189,7 @@ def _make_routines(
     todo_store,
     usage_store,
     rate_limits,
-    dc,
+    proactive,
     portfolio=None,
     calendar=None,
     health=None,
@@ -1189,8 +1222,8 @@ def _make_routines(
     return RoutineService(
         rt,
         routine_store,
-        ctx.channels["discord"],  # DiscordChannel has find_text_channel / wait_ready
-        str(next(iter(sorted(dc.main_channels)))),
+        ctx.channels[proactive[0]],  # Discord / fan-out: #routines via find_text_channel
+        proactive[1],
         base,
         agent,
         manager,

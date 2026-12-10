@@ -112,7 +112,9 @@ Polling alternative: `GET /events?stream=0` (with `Last-Event-ID` / `last_event_
 }
 ```
 
-`importance` is a hint for phone notifications: `alert` (card accent `error`/`attention`, or the first line
+`importance` is a hint for phone notifications. Senders may set it explicitly (reminders and alerts —
+weather, leave-by, location, connectivity, new errors — are `alert`; the briefing and other routine reports
+are `normal`); otherwise it is guessed: `alert` (card accent `error`/`attention`, or the first line
 starts with ⚠/❌/🚨/⏱, mentions leave-by or "something went wrong"/"failed"), `job` (task cards: footer
 `<agent> · <job id> · <status>`), else `normal`. User messages are always `normal`.
 
@@ -299,6 +301,26 @@ after 20 failed `/app-login` or `/login` attempts in a minute, both answer `429`
 
 The app's WebView adds ` JarvisCompanion/<version>` to its User-Agent; dashboard pages then render with
 `<body class="in-app">`, which hides the web nav (the app shows its own quick-link chips instead).
+
+## Proactive messages (`notify.target`)
+
+What Jarvis posts on his own — briefing and other routines, todo reminders, alerts, task results with their
+buttons and attachments, approval/confirm prompts of scheduled work, mail-listener notes, error notes with
+*Investigate* — goes to `notify.target` in `config.yaml`:
+
+```yaml
+notify:
+  target: app     # discord (default) | app | both
+```
+
+`app` posts into the owner's app chat (`app:<owner>`); while `app.enabled` is off or no device is paired it
+falls back to the Discord main channel (checked at every post, so pairing takes effect without a restart).
+`both` posts to each; a one-shot button (confirm, approval) answered in one closes it in the app, and a
+second answer is ignored. Buttons in the app call `POST /actions` and run the same handlers as in Discord;
+files arrive as message `files`. Routine output meant for a Discord sub-channel (`#routines`, a routine's
+own channel) goes into the app chat, a chat routine's output prefixed with its name; task messages keep their
+`[agent · id]` prefix; Jarvis' note on a finished task is a turn in the app conversation. Still Discord-only: the pinned
+todo board (`discord_board`) and messages to an explicit `reminders.chat_id`.
 
 ## Sessions
 

@@ -189,6 +189,7 @@ class DiscordChannel:
         reply_to: str | None = None,
         card: Card | None = None,
         files: list[Path] | None = None,
+        importance: str | None = None,  # notification hint for other channels; Discord has none
     ) -> list[str]:
         ids = await self._send_actions(chat_id, text, actions, on_action, timeout, once, reply_to, card)
         return ids + await self._send_files(chat_id, files)

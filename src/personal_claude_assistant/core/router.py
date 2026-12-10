@@ -202,7 +202,9 @@ class Router:
         `card` the reply is shown as its subtitle (unless the turn was batched with other notes)."""
         if channel not in self.channels:
             raise KeyError(channel)
-        await self._turns(f"{channel}:{chat_id}", channel, chat_id, note, None, actions, card=card)
+        session_key = getattr(self.channels[channel], "session_key", None)  # channel-defined conversation
+        key = session_key(chat_id) if callable(session_key) else f"{channel}:{chat_id}"
+        await self._turns(key, channel, chat_id, note, None, actions, card=card)
 
     async def _turns(
         self,

@@ -12,6 +12,14 @@ channels:
     # main channel's server on startup (typed /commands keep working).
     slash_commands: true
 
+# Where Jarvis posts on his own: briefing/routines, reminders, alerts (weather, leave-by, location,
+# connectivity, errors), task results and their buttons, mail-listener notes.
+#   discord: the Discord main channel (default) · app: the companion app chat (needs app.enabled; falls back
+#   to Discord while no device is paired) · both: each of them (a one-shot button answered in one closes it
+#   in the app). The Discord board (discord_board) stays in Discord.
+notify:
+  target: discord
+
 agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
   workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
@@ -57,7 +65,7 @@ delegation:
 reminders:
   enabled: true
   channel: discord
-  chat_id: null               # null = the Discord main channel
+  chat_id: null               # null = notify.target (default: the Discord main channel)
   timed_lead_minutes: 60      # todos with a time: remind this long before
   morning_time: "08:00"       # local; one message with today's + overdue todos
   check_interval_seconds: 60

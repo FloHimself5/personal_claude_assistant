@@ -1,0 +1,352 @@
+"""Proactive messages (briefing, reminders, alerts, job results): where they go.
+
+`notify.target` names one channel or "both" (every usable one). `resolve_targets` turns it into
+(channel, chat) pairs; `FanoutChannel` posts to all current targets behind one channel name
+(``notify``, chat ``main``), so services that keep a (channel name, chat id) — jobs, routines, tool
+buttons — work with any target. Targets are resolved on every post: pairing the app later takes effect
+without a restart, and an unusable channel falls back to the next one."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from .interfaces import (
+    Card,
+    Channel,
+    Importance,
+    MessageHandler,
+    OutgoingMessage,
+    send_with_actions,
+    takes_kwarg,
+)
+
+log = logging.getLogger(__name__)
+
+FANOUT = "notify"
+MAIN = "main"
+BOTH = "both"
+_REMEMBER = 2000
+"""Posted message ids kept for edits (progress lines, item cards)."""
+
+
+@dataclass(frozen=True)
+class Target:
+    channel: str
+    chat_id: str
+
+
+def resolve_targets(target: str, chats: Mapping[str, str | None]) -> list[Target]:
+    """`chats`: channel name -> chat for proactive posts, for channels usable now (None/"" = not usable),
+    in fallback order. `target` "both" gives all of them; a channel name gives that one, else the first."""
+    usable = [Target(name, str(chat)) for name, chat in chats.items() if chat]
+    if target == BOTH:
+        return usable
+    return [t for t in usable if t.channel == target] or usable[:1]
+
+
+_Posted = tuple[str, str, str]
+"""(channel name, chat id, message id) of one copy of a message."""
+
+
+class FanoutChannel:
+    """A Channel that posts to every current target. Chat ids: ``main`` (each target's chat) or
+    ``#<name>`` (a named sub-channel where a target has one, see `find_text_channel`; else its chat).
+    Returned message ids are the targets' own; editing one edits its copies in the other targets.
+    One-shot buttons answered in one target run once and close where the channel can (`close_actions`)."""
+
+    name = FANOUT
+
+    def __init__(self, channels: Mapping[str, Channel], targets: Callable[[], list[Target]]) -> None:
+        self.channels = channels
+        self.targets = targets
+        self._stopped = asyncio.Event()
+        self._subs: dict[tuple[str, str], str] = {}
+        self._copies: OrderedDict[str, list[_Posted]] = OrderedDict()
+
+    # ---- helpers -----------------------------------------------------------------------------
+
+    def _live(self) -> list[tuple[Target, Any]]:
+        return [
+            (t, ch)
+            for t in self.targets()
+            if t.channel != FANOUT and (ch := self.channels.get(t.channel)) is not None
+        ]
+
+    def _chat(self, t: Target, chat_id: str) -> str:
+        if chat_id.startswith("#"):
+            return self._subs.get((t.channel, chat_id), t.chat_id)
+        return t.chat_id
+
+    def _remember(self, posted: list[tuple[str, str, list[str]]]) -> list[str]:
+        """Link each copy's ids to the last id of every copy (the one edits target); returns all ids."""
+        lasts = [(name, chat, ids[-1]) for name, chat, ids in posted if ids]
+        out: list[str] = []
+        for name, chat, ids in posted:
+            for mid in ids:
+                self._copies[mid] = lasts if mid == ids[-1] else [(name, chat, mid)]
+                self._copies.move_to_end(mid)
+                out.append(mid)
+        while len(self._copies) > _REMEMBER:
+            self._copies.popitem(last=False)
+        return out
+
+    def _copies_of(self, message_id: str) -> list[tuple[Any, str, str]]:
+        return [
+            (ch, chat, mid)
+            for name, chat, mid in self._copies.get(message_id, [])
+            if (ch := self.channels.get(name)) is not None
+        ]
+
+    def _owner(self, message_id: str | None) -> str | None:
+        copies = self._copies.get(message_id or "")
+        return copies[0][0] if copies and len(copies) == 1 else None
+
+    # ---- Channel protocol --------------------------------------------------------------------
+
+    @property
+    def message_limit(self) -> int:
+        limits = [getattr(ch, "message_limit", 2000) for _, ch in self._live()]
+        return min(limits) if limits else 2000
+
+    async def start(self, on_message: MessageHandler) -> None:
+        self._stopped.clear()
+        await self._stopped.wait()  # sends only; the real channels deliver incoming messages
+
+    async def stop(self) -> None:
+        self._stopped.set()
+
+    async def wait_ready(self) -> None:
+        for _, ch in self._live():
+            wait = getattr(ch, "wait_ready", None)
+            if wait is not None:
+                await wait()
+
+    def session_key(self, chat_id: str) -> str:
+        """The first target's conversation (job results relayed here continue that chat's session)."""
+        live = self._live()
+        if not live:
+            return f"{FANOUT}:{chat_id}"
+        t, ch = live[0]
+        own = getattr(ch, "session_key", None)
+        chat = self._chat(t, chat_id)
+        return own(chat) if callable(own) else f"{t.channel}:{chat}"
+
+    async def find_text_channel(self, chat_id: str, name: str) -> str | None:
+        """``#<name>`` when some target has a sub-channel of that name (others use their chat)."""
+        found = False
+        for t, ch in self._live():
+            find = getattr(ch, "find_text_channel", None)
+            if find is None:
+                continue
+            try:
+                sub = await find(t.chat_id, name)
+            except Exception:
+                log.exception("notify: looking up #%s on %s failed", name, t.channel)
+                continue
+            if sub:
+                self._subs[(t.channel, f"#{name}")] = sub
+                found = True
+        return f"#{name}" if found else None
+
+    async def send(self, msg: OutgoingMessage) -> list[str]:
+        posted = []
+        owner = self._owner(msg.reply_to)
+        for t, ch in self._live():
+            chat = self._chat(t, msg.chat_id)
+            reply_to = msg.reply_to if owner == t.channel else None
+            try:
+                ids = await ch.send(replace(msg, chat_id=chat, reply_to=reply_to)) or []
+            except Exception:
+                log.exception("notify: posting to %s failed", t.channel)
+                continue
+            posted.append((t.channel, chat, list(ids)))
+        return self._remember(posted)
+
+    @asynccontextmanager
+    async def typing(self, chat_id: str) -> AsyncIterator[None]:
+        async with AsyncExitStack() as stack:
+            for t, ch in self._live():
+                await stack.enter_async_context(ch.typing(self._chat(t, chat_id)))
+            yield
+
+    async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
+        ok = False
+        for ch, chat, mid in self._copies_of(message_id):
+            edit = getattr(ch, "edit", None)
+            if edit is not None:
+                try:
+                    ok = bool(await edit(chat, mid, text)) or ok
+                except Exception:
+                    log.exception("notify: edit on %s failed", ch.name)
+        return ok
+
+    async def edit_card(self, chat_id: str, message_id: str, card: Card) -> bool:
+        ok = False
+        for ch, chat, mid in self._copies_of(message_id):
+            try:
+                if (edit_card := getattr(ch, "edit_card", None)) is not None:
+                    ok = bool(await edit_card(chat, mid, card)) or ok
+                elif (edit := getattr(ch, "edit", None)) is not None:
+                    ok = bool(await edit(chat, mid, f"{card.title}\n{card.subtitle}".strip())) or ok
+            except Exception:
+                log.exception("notify: card edit on %s failed", ch.name)
+        return ok
+
+    async def delete_message(self, chat_id: str, message_id: str) -> None:
+        for ch, chat, mid in self._copies_of(message_id):
+            delete = getattr(ch, "delete_message", None)
+            if delete is not None:
+                await delete(chat, mid)
+
+    async def ask_buttons(
+        self,
+        chat_id: str,
+        text: str,
+        options: list[str],
+        on_choice: Callable[[str], Awaitable[None]],
+        timeout: float = 600,
+    ) -> None:
+        await self._post_actions(chat_id, text, options, on_choice, timeout, once=True, ask=True)
+
+    async def send_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float = 86400,
+        once: bool = False,
+        reply_to: str | None = None,
+        card: Card | None = None,
+        files: list[Path] | None = None,
+        importance: Importance | None = None,
+    ) -> list[str]:
+        return await self._post_actions(
+            chat_id, text, actions, on_action, timeout, once, False, reply_to, card, files, importance
+        )
+
+    async def _post_actions(
+        self,
+        chat_id: str,
+        text: str,
+        actions: list[str],
+        on_action: Callable[[str], Awaitable[None]],
+        timeout: float,
+        once: bool,
+        ask: bool = False,
+        reply_to: str | None = None,
+        card: Card | None = None,
+        files: list[Path] | None = None,
+        importance: Importance | None = None,
+    ) -> list[str]:
+        posted: list[tuple[str, str, list[str]]] = []
+        answered = False
+
+        async def handler(label: str) -> None:
+            nonlocal answered
+            if once:
+                if answered:
+                    return
+                answered = True
+                await self._close(posted)
+            await on_action(label)
+
+        owner = self._owner(reply_to)
+        for t, ch in self._live():
+            chat = self._chat(t, chat_id)
+            try:
+                if ask and getattr(ch, "close_actions", None) is None:
+                    await ch.ask_buttons(chat, text, actions, handler, timeout=timeout)
+                    continue
+                extra: dict[str, Any] = {"card": card} if card is not None else {}
+                if files:
+                    extra["files"] = list(files)
+                if importance is not None and takes_kwarg(ch.send_actions, "importance"):
+                    extra["importance"] = importance
+                if owner == t.channel:
+                    extra["reply_to"] = reply_to
+                ids = await ch.send_actions(chat, text, actions, handler, timeout=timeout, once=once, **extra)
+            except Exception:
+                log.exception("notify: posting buttons to %s failed", t.channel)
+                continue
+            posted.append((t.channel, chat, list(ids or [])))
+        return self._remember(posted)
+
+    async def _close(self, posted: list[tuple[str, str, list[str]]]) -> None:
+        for name, chat, ids in posted:
+            close = getattr(self.channels.get(name), "close_actions", None)
+            if close is None or not ids:
+                continue
+            try:
+                await close(chat, ids[-1])
+            except Exception:
+                log.exception("notify: closing buttons on %s failed", name)
+
+
+class Notify:
+    """Proactive posting for the app wiring. `route()` is the (channel, chat) services keep; `send()`
+    posts now to the current targets (with an optional notification `importance`)."""
+
+    def __init__(
+        self,
+        channels: dict[str, Channel],
+        target: str,
+        chats: Callable[[], Mapping[str, str | None]],
+        direct: frozenset[str] = frozenset(),
+    ) -> None:
+        self.channels = channels
+        self.target = target
+        self.chats = chats
+        self.direct = direct
+        """Channels that, as the only target, are routed directly (their usability never changes)."""
+        self.fanout = FanoutChannel(channels, self.targets)
+
+    def targets(self) -> list[Target]:
+        chats = {k: v for k, v in self.chats().items() if k in self.channels and k != FANOUT}
+        return resolve_targets(self.target, chats)
+
+    def install(self) -> None:
+        """Register the fan-out channel (jobs and routines may keep ``notify`` as their channel)."""
+        self.channels.setdefault(FANOUT, self.fanout)  # type: ignore[arg-type]
+
+    def route(self) -> tuple[str, str] | None:
+        """Where services post: a single `direct` target keeps the real channel (same conversations as
+        before); otherwise the fan-out channel, which follows pairing and fallbacks at each post."""
+        targets = self.targets()
+        if not targets:
+            return None
+        t = targets[0]
+        if self.target == t.channel and t.channel in self.direct:
+            return t.channel, t.chat_id
+        self.install()
+        return FANOUT, MAIN
+
+    async def send(
+        self,
+        text: str,
+        actions: dict[str, Callable[[], Awaitable[None]]] | None = None,
+        *,
+        card: Card | None = None,
+        files: list[Path] | None = None,
+        importance: Importance | None = None,
+    ) -> list[str]:
+        if not self.targets():
+            log.warning("notify: no channel to post to")
+            return []
+        await self.fanout.wait_ready()
+        return await send_with_actions(
+            self.fanout,  # type: ignore[arg-type]
+            MAIN,
+            text,
+            actions,
+            card=card,
+            files=files,
+            importance=importance,
+        )

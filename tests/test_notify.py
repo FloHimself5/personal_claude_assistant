@@ -1,0 +1,312 @@
+"""Proactive target (notify.target): resolver, fan-out, and app delivery of briefing, reminders, job
+results with buttons and confirm prompts."""
+
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import pytest
+
+from personal_claude_assistant.app_api.devices import DeviceStore
+from personal_claude_assistant.board.store import KvStore
+from personal_claude_assistant.channels.app_ch import AppChannel
+from personal_claude_assistant.channels.app_log import AppLog
+from personal_claude_assistant.config import RoutinesConfig, Settings, WebConfig
+from personal_claude_assistant.core.agent import AgentReply
+from personal_claude_assistant.core.interfaces import AppContext, Card, CardButton
+from personal_claude_assistant.core.notify import FANOUT, MAIN, Target, resolve_targets
+from personal_claude_assistant.core.router import Router
+from personal_claude_assistant.delegation.bridge import ChatBridge
+from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
+from personal_claude_assistant.delegation.registry import AgentSpec
+from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.main import _alert_sender, _make_notify
+from personal_claude_assistant.routines.collectors import CollectCtx
+from personal_claude_assistant.routines.service import RoutineService
+from personal_claude_assistant.routines.store import RoutineStore
+from personal_claude_assistant.todos.store import TodoStore
+from personal_claude_assistant.tools.calendar import button_confirm
+
+USER = "owner"
+
+
+class FakeDiscord:
+    name = "discord"
+    message_limit = 2000
+
+    def __init__(self):
+        self.sent: list[tuple[str, str]] = []
+        self.handlers: dict[str, object] = {}
+        self.n = 0
+
+    def _id(self) -> str:
+        self.n += 1
+        return f"d{self.n}"
+
+    async def send(self, msg):
+        self.sent.append((msg.chat_id, msg.text))
+        return [self._id()]
+
+    async def send_actions(self, chat_id, text, actions, on_action, timeout=86400, once=False, **kw):
+        self.sent.append((chat_id, text))
+        mid = self._id()
+        self.handlers[mid] = on_action
+        return [mid]
+
+    async def ask_buttons(self, chat_id, text, options, on_choice, timeout=600):
+        self.sent.append((chat_id, text))
+        self.handlers[self._id()] = on_choice
+
+    async def find_text_channel(self, chat_id, name):
+        return "D-routines" if name == "routines" else None
+
+    async def wait_ready(self):
+        return None
+
+    @asynccontextmanager
+    async def typing(self, chat_id):
+        yield
+
+
+@pytest.fixture
+def app(tmp_path):
+    log = AppLog(tmp_path / "app.db")
+    ch = AppChannel(log, USER)
+    devices = DeviceStore(tmp_path / "app.db")
+    yield ch, devices
+    log.close()
+    devices.close()
+
+
+def pair(devices: DeviceStore) -> None:
+    code, _ = devices.new_code(USER)
+    assert devices.redeem(code, "Phone") is not None
+
+
+def app_messages(ch: AppChannel) -> list[dict]:
+    return [ch.present(m) for m in ch.log.history(ch.chat_id) if m["role"] == "assistant"]
+
+
+def make_notify(target, app, discord=None, paired=True):
+    ch, devices = app
+    if paired:
+        pair(devices)
+    channels = {"app": ch} | ({"discord": discord} if discord is not None else {})
+    settings = Settings(notify={"target": target})
+    settings.channels.discord.main_channel = 42
+    ctx = AppContext(settings=settings, channels=channels)
+    return _make_notify(settings, ctx, app), ctx
+
+
+# --- resolver ---------------------------------------------------------------------------------
+
+
+def test_resolve_targets():
+    chats = {"discord": "D", "app": "A"}
+    assert resolve_targets("discord", chats) == [Target("discord", "D")]
+    assert resolve_targets("app", chats) == [Target("app", "A")]
+    assert resolve_targets("both", chats) == [Target("discord", "D"), Target("app", "A")]
+    assert resolve_targets("app", {"discord": "D", "app": ""}) == [Target("discord", "D")]  # not paired
+    assert resolve_targets("discord", {"discord": None, "app": "A"}) == [Target("app", "A")]
+    assert resolve_targets("both", {"discord": "", "app": ""}) == []
+
+
+async def test_route_follows_target_and_pairing(app):
+    discord = FakeDiscord()
+    n, ctx = make_notify("discord", app, discord, paired=False)
+    assert n.route() == ("discord", "42")  # default: unchanged, the real channel
+
+    n.target = "app"
+    assert n.route() == (FANOUT, MAIN) and ctx.channels[FANOUT] is n.fanout
+    await n.send("not paired yet")
+    assert discord.sent == [("42", "not paired yet")] and app_messages(app[0]) == []
+    pair(app[1])
+    await n.send("now to the phone", importance="alert")
+    msgs = app_messages(app[0])
+    assert [m["text"] for m in msgs] == ["now to the phone"] and msgs[0]["importance"] == "alert"
+    assert len(discord.sent) == 1
+
+
+# --- briefing ---------------------------------------------------------------------------------
+
+
+async def test_briefing_goes_to_the_app(app, tmp_path):
+    n, ctx = make_notify("app", app)
+    channel, chat = n.route()
+    cfg = RoutinesConfig(news={"enabled": False})
+    db = tmp_path / "state.db"
+    base = CollectCtx(
+        now=datetime(2026, 3, 10, 8), todos=TodoStore(db), jobs=JobStore(db), usage=None,
+        rate_limits=None, plan_file=None, web=WebConfig(enabled=False), cfg=cfg, kv=KvStore(db),
+    )  # fmt: skip
+
+    class Agent:
+        async def oneshot(self, prompt, *, source, ref, model=None):
+            return "Good morning."
+
+    svc = RoutineService(
+        cfg, RoutineStore(db), ctx.channels[channel], chat, base, Agent(),
+        now_fn=lambda: datetime(2026, 3, 10, 8),
+    )  # fmt: skip
+    await svc.run_now("briefing")
+    msgs = app_messages(app[0])
+    assert len(msgs) == 1 and msgs[0]["card"] is not None
+    assert msgs[0]["importance"] == "normal"
+
+
+# --- reminders / alerts -----------------------------------------------------------------------
+
+
+async def test_reminder_alert_goes_to_the_app(app):
+    discord = FakeDiscord()
+    n, ctx = make_notify("app", app, discord)
+    send = _alert_sender(ctx.settings, ctx, n)
+    await send("Dentist in 60 min")
+    msgs = app_messages(app[0])
+    assert [m["text"] for m in msgs] == ["Dentist in 60 min"] and msgs[0]["importance"] == "alert"
+    assert discord.sent == []
+
+    ctx.settings.reminders.chat_id = 7  # an explicit reminders chat still wins
+    await _alert_sender(ctx.settings, ctx, n)("Call back")
+    assert discord.sent == [("7", "Call back")]
+
+
+async def test_both_posts_twice(app):
+    discord = FakeDiscord()
+    n, _ = make_notify("both", app, discord)
+    await n.send("⚠ storm warning")
+    assert discord.sent == [("42", "⚠ storm warning")]
+    assert [m["text"] for m in app_messages(app[0])] == ["⚠ storm warning"]
+
+
+# --- job results ------------------------------------------------------------------------------
+
+
+async def test_job_result_with_buttons_in_the_app(app, tmp_path):
+    n, ctx = make_notify("app", app)
+    channel, chat = n.route()
+    bridge = ChatBridge(ctx.channels)
+    folder = tmp_path / "p"
+    folder.mkdir()
+    reg = {"a": AgentSpec(name="a", path=folder, description="d")}
+
+    async def runner(job, spec, prompt, hooks):
+        return RunOutcome("s", 1, 0.1, summary="found 3 flats")
+
+    mgr = JobManager(reg, JobStore(tmp_path / "s.db"), DelegationLimits(), bridge, runner)
+    bridge.manager = mgr
+    job = await mgr.start("a", "search flats", channel, chat)
+    await mgr.wait(job.id)
+    ch = app[0]
+    result = next(m for m in app_messages(ch) if "found 3 flats" in m["text"])
+    assert result["text"].startswith(f"[a · {job.id}]")
+    details = next(a["action_id"] for a in result["actions"] if a["action_id"].startswith("Details"))
+
+    assert await ch.click(USER, result["id"], details) == "ok"  # what POST /actions does
+    await ch.drain()
+    assert any("found 3 flats" in m["text"] and m["id"] != result["id"] for m in app_messages(ch))
+
+    # an item decision card: the choice replaces the card and closes its buttons
+    clicked: list[str] = []
+
+    async def keep() -> None:
+        clicked.append("Keep")
+
+    card = Card("Flat 1", buttons=[CardButton("Keep"), CardButton("Trash")])
+    ids = await bridge.post(job, "Flat 1", actions={"Keep": keep}, card=card)
+    assert await ch.click(USER, ids[-1], "Keep") == "ok"
+    await ch.drain()
+    await bridge._edit_item(job, ids, Card("Flat 1", subtitle="→ Keep"))
+    m = ch.present(ch.log.message(ch.chat_id, ids[-1]))
+    assert clicked == ["Keep"] and m["card"]["subtitle"] == "→ Keep" and not m["actions_open"]
+
+
+async def test_job_files_arrive_as_app_attachments(app, tmp_path):
+    n, ctx = make_notify("app", app)
+    pdf = tmp_path / "result.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    await n.send("📎 result.pdf", files=[pdf])
+    (m,) = app_messages(app[0])
+    assert [f["name"] for f in m["files"]] == ["result.pdf"]
+
+
+# --- confirm prompts --------------------------------------------------------------------------
+
+
+async def test_tool_confirm_in_the_app(app):
+    n, ctx = make_notify("app", app)
+    channel, chat = n.route()
+    ask = button_confirm(ctx.channels[channel], chat, timeout=5)
+    task = asyncio.create_task(ask("Dentist Fri 10:00"))
+    await asyncio.sleep(0.01)
+    ch = app[0]
+    (m,) = app_messages(ch)
+    assert m["text"].startswith("Calendar: Dentist") and [a["label"] for a in m["actions"]] == ["Yes", "No"]
+    assert await ch.click(USER, m["id"], "Yes") == "ok"
+    assert await task is True
+    assert await ch.click(USER, m["id"], "No") == "expired"  # one-shot
+
+
+async def test_both_one_shot_answer_closes_the_other(app):
+    discord = FakeDiscord()
+    n, ctx = make_notify("both", app, discord)
+    fan = ctx.channels[FANOUT]
+    got: list[str] = []
+
+    async def choice(label: str) -> None:
+        got.append(label)
+
+    await fan.ask_buttons(MAIN, "Allow Bash?", ["Approve", "Deny"], choice)
+    ch = app[0]
+    (m,) = app_messages(ch)
+    assert m["actions_open"]
+    (handler,) = discord.handlers.values()
+    await handler("Approve")  # answered in Discord
+    assert got == ["Approve"]
+    assert not ch.present(ch.log.message(ch.chat_id, m["id"]))["actions_open"]
+    assert await ch.click(USER, m["id"], "Deny") == "expired"
+    await handler("Deny")
+    assert got == ["Approve"]
+
+
+async def test_relay_turn_uses_the_app_conversation(app):
+    n, ctx = make_notify("app", app)
+    channel, chat = n.route()
+    keys: list[str] = []
+
+    class Agent:
+        async def run(self, key, prompt, **kw):
+            keys.append(key)
+            return AgentReply("Your task finished.")
+
+        def needs_daily_reset(self, key, now):
+            return False
+
+    router = Router(Agent(), ctx.channels, {"app": {USER}}, stream_replies=False)
+    await router.system_turn(channel, chat, "task done")
+    assert keys == [f"app:{USER}"]
+    assert [m["text"] for m in app_messages(app[0])] == ["Your task finished."]
+
+
+async def test_chat_routine_in_the_app_is_prefixed(app, tmp_path):
+    n, ctx = make_notify("app", app)
+    channel, chat = n.route()
+    db = tmp_path / "state.db"
+    cfg = RoutinesConfig(news={"enabled": False})
+    base = CollectCtx(
+        now=datetime(2026, 3, 10, 8), todos=TodoStore(db), jobs=JobStore(db), usage=None,
+        rate_limits=None, plan_file=None, web=WebConfig(enabled=False), cfg=cfg, kv=KvStore(db),
+    )  # fmt: skip
+
+    class Agent:
+        async def run(self, key, prompt, **kw):
+            return AgentReply("3 new listings")
+
+        def reset(self, key):
+            pass
+
+    store = RoutineStore(db)
+    store.add("Flats", "daily 09:00", "check flats", channel_name="flats", now=datetime(2026, 3, 1))
+    svc = RoutineService(cfg, store, ctx.channels[channel], chat, base, Agent())
+    assert await svc.run_now(str(store.list()[0].id)) == "Done."
+    assert [m["text"] for m in app_messages(app[0])] == ["**Flats**\n3 new listings"]

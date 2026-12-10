@@ -37,6 +37,14 @@ class ChannelsConfig(BaseModel):
     discord: DiscordConfig = Field(default_factory=DiscordConfig)
 
 
+class NotifyConfig(BaseModel):
+    """Where Jarvis posts on his own (briefing, reminders, alerts, job results, ...)."""
+
+    target: Literal["discord", "app", "both"] = "discord"
+    """discord: the Discord main channel; app: the companion app chat (falls back to Discord while the
+    app is off or no device is paired); both: each of them."""
+
+
 class WebConfig(BaseModel):
     enabled: bool = True
     search_backend: Literal["ddgs", "brave", "searxng"] = "ddgs"
@@ -705,6 +713,7 @@ class SmarthomeConfig(BaseModel):
 
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
+    notify: NotifyConfig = Field(default_factory=NotifyConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     plugins: dict[str, dict[str, Any]] = Field(default_factory=dict)
     mcp_servers: dict[str, dict[str, Any]] = Field(default_factory=dict)

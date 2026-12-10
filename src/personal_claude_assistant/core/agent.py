@@ -168,14 +168,24 @@ class MasterAgent:
         record_credit_state(self.credit_store, msg)
 
     def _record_usage(
-        self, source: str, session_key: str, result: ResultMessage, **timing: int | None
+        self,
+        source: str,
+        session_key: str,
+        result: ResultMessage,
+        cost: float | None = None,
+        **timing: int | None,
     ) -> None:
         """timing: optional total_ms / tool_calls for the usage row."""
         if self.usage_store is None:
             return
         try:
             self.usage_store.record(
-                source, session_key, self._model(session_key), result.usage, result.total_cost_usd, **timing
+                source,
+                session_key,
+                self._model(session_key),
+                result.usage,
+                result.total_cost_usd if cost is None else cost,
+                **timing,
             )
         except Exception:
             log.exception("could not record usage")
@@ -354,8 +364,11 @@ class MasterAgent:
         usage = result.usage or {}
         total_ms = _ms(t0)
         n_tools = sum(tools.values())
-        self._record_usage("jarvis", session_key, result, total_ms=total_ms, tool_calls=n_tools)
-        self.store.record_turn(session_key, result.session_id, result.total_cost_usd, usage, system_prompt)
+        # the SDK reports a running total per session; take this turn's share before record_turn
+        turn_cost = self.store.cost_delta(session_key, result.session_id, result.total_cost_usd)
+        self._record_usage("jarvis", session_key, result, turn_cost, total_ms=total_ms, tool_calls=n_tools)
+        self.store.record_turn(session_key, result.session_id, turn_cost, usage, system_prompt)
+        self.store.set_sdk_total(session_key, result.total_cost_usd)
 
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
         if result.is_error and not text:
@@ -370,7 +383,7 @@ class MasterAgent:
             total_in + cache_read,
             cache_read,
             usage.get("output_tokens") or 0,
-            result.total_cost_usd,
+            round(turn_cost, 5),
             result.is_error,
             context_ms,
             connect_ms,
@@ -382,7 +395,7 @@ class MasterAgent:
         return AgentReply(
             text=text or "(no reply)",
             session_id=result.session_id,
-            cost_usd=result.total_cost_usd,
+            cost_usd=turn_cost,
             is_error=result.is_error,
         )
 

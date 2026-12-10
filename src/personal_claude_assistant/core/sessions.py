@@ -13,6 +13,7 @@ _NEW_COLUMNS = {
     "cache_read_tokens": "INTEGER NOT NULL DEFAULT 0",
     "output_tokens": "INTEGER NOT NULL DEFAULT 0",
     "last_input_tokens": "INTEGER NOT NULL DEFAULT 0",
+    "sdk_total_cost": "REAL",
 }
 
 
@@ -99,6 +100,25 @@ class SessionStore:
                 last_input_tokens = excluded.last_input_tokens""",
             (key, sdk_session_id, cost_usd or 0.0, now, now, system_prompt, total_in, read, out, total_in),
         )
+        self._db.commit()
+
+    def cost_delta(self, key: str, sdk_session_id: str | None, total: float | None) -> float:
+        """Cost of this turn. The SDK reports a running total per (persistent or resumed) session;
+        the difference to the last total seen for the same SDK session is what this turn cost."""
+        if total is None:
+            return 0.0
+        row = self._db.execute(
+            "SELECT sdk_session_id, sdk_total_cost FROM sessions WHERE session_key = ?", (key,)
+        ).fetchone()
+        prev = row[1] if row and row[0] == sdk_session_id and row[1] is not None else None
+        delta = total - prev if prev is not None and total >= prev else total
+        return max(delta, 0.0)
+
+    def set_sdk_total(self, key: str, total: float | None) -> None:
+        """Remember the SDK's running total (call after record_turn)."""
+        if total is None:
+            return
+        self._db.execute("UPDATE sessions SET sdk_total_cost = ? WHERE session_key = ?", (total, key))
         self._db.commit()
 
     def get_model(self, key: str) -> str | None:

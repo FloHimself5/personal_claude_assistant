@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
@@ -50,6 +51,7 @@ class IncomingMessage:
 
 
 CardAccent = Literal["default", "attention", "ok", "error"]
+Importance = Literal["alert", "job", "normal"]
 SAY_PREFIX = "say:"
 """Card button action prefix: clicking feeds the rest to the chat as the clicking user's own message."""
 
@@ -94,6 +96,8 @@ class OutgoingMessage:
     """Rich rendering of `text` for channels that support it; `text` stays the full fallback."""
     files: list[Path] = field(default_factory=list)
     """Local files to upload with the message (channels without uploads ignore them)."""
+    importance: Importance | None = None
+    """Notification hint for channels that notify (e.g. the app); None = the channel decides."""
 
 
 MessageHandler = Callable[[IncomingMessage], Awaitable[None]]
@@ -164,12 +168,16 @@ async def send_with_actions(
     reply_to: str | None = None,
     card: Card | None = None,
     files: list[Path] | None = None,
+    importance: Importance | None = None,
 ) -> list[str]:
     """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
-    has no buttons. `card` is passed along for channels that render cards, `files` for uploads."""
+    has no buttons. `card` is passed along for channels that render cards, `files` for uploads,
+    `importance` for channels whose `send_actions` takes it (notification hint)."""
     send_actions = getattr(channel, "send_actions", None)
     if not actions or send_actions is None:
-        msg = OutgoingMessage(chat_id, text, reply_to=reply_to, card=card, files=list(files or []))
+        msg = OutgoingMessage(
+            chat_id, text, reply_to=reply_to, card=card, files=list(files or []), importance=importance
+        )
         return await channel.send(msg) or []
     acts = dict(actions)
 
@@ -181,7 +189,18 @@ async def send_with_actions(
     extra: dict[str, Any] = {"card": card} if card is not None else {}
     if files:
         extra["files"] = list(files)
+    if importance is not None and takes_kwarg(send_actions, "importance"):
+        extra["importance"] = importance
     return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []
+
+
+def takes_kwarg(fn: Callable[..., Any], name: str) -> bool:
+    """Whether `fn` accepts keyword `name` (optional extensions of the Channel protocol)."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
 
 
 CommandHandler = Callable[[IncomingMessage, str], Awaitable[str]]

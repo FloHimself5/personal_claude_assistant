@@ -116,7 +116,7 @@ class AppChannel:
         return self._stopped.is_set()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
-        return [self._post(msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to)]
+        return [self._post(msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to, msg.importance)]
 
     async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
         m = self.log.message(chat_id, message_id)
@@ -164,13 +164,35 @@ class AppChannel:
         reply_to: str | None = None,
         card: Card | None = None,
         files: list[Path] | None = None,
+        importance: str | None = None,
     ) -> list[str]:
         placed = {b.key for b in card.buttons} if card else set()
         extra = [a for a in actions if a not in placed]
-        mid = self._post(chat_id, text, card, extra, files or [], reply_to)
+        mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance)
         keys = set(actions) | {k for k in placed if not k.startswith(SAY_PREFIX)}
         self._pending[(chat_id, int(mid))] = _Pending(on_action, keys, once, self.clock() + timeout)
         return [mid]
+
+    async def edit_card(self, chat_id: str, message_id: str, card: Card) -> bool:
+        """Replace a message's card (e.g. to show the choice made); its buttons close."""
+        m = self.log.message(chat_id, message_id)
+        if m is None:
+            return False
+        self._pending.pop((chat_id, m["id"]), None)
+        body = {**m["body"], "card": card_json(card), "actions_open": False}
+        self.log.update_message(chat_id, m["id"], body=body)
+        self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, m["id"])))
+        return True
+
+    async def close_actions(self, chat_id: str, message_id: str) -> None:
+        """Close a message's buttons (e.g. answered in another channel)."""
+        m = self.log.message(chat_id, message_id)
+        if m is not None:
+            self._close_actions(chat_id, m["id"])
+
+    def session_key(self, chat_id: str) -> str:
+        """Conversation of this chat (the shared one with ``app.session: shared``)."""
+        return self.session or f"{NAME}:{chat_id}"
 
     # ---- called by the HTTP API --------------------------------------------------------------
 
@@ -252,15 +274,18 @@ class AppChannel:
         extra_actions: list[str],
         files: list[Path],
         reply_to: str | None,
+        importance_: str | None = None,
     ) -> str:
         refs = [self.log.add_file(Path(f)) for f in files]
-        body = {
+        body: dict[str, Any] = {
             "card": card_json(card),
             "actions": [{"label": a, "action_id": a} for a in extra_actions],
             "actions_open": True,
             "files": refs,
             "reply_to": reply_to,
         }
+        if importance_ in ("alert", "job", "normal"):
+            body["importance"] = importance_
         mid = self.log.add_message(chat_id, "assistant", text, body)
         self._event(chat_id, "message.created", self._present(self.log.message(chat_id, mid)))
         return str(mid)
@@ -288,7 +313,7 @@ class AppChannel:
             "actions": b.get("actions", []),
             "actions_open": bool(b.get("actions_open", False)),
             "files": b.get("files", []),
-            "importance": importance(m["role"], m["text"], b.get("card")),
+            "importance": b.get("importance") or importance(m["role"], m["text"], b.get("card")),
         }
 
     def _event(self, chat_id: str, type_: str, data: dict[str, Any]) -> None:
