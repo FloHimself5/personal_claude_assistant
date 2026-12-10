@@ -263,6 +263,15 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   reply-to or `#job` prefixes.
 - `scheduler` plugin: reminders + scheduled delegations.
 - New agents just by adding a folder with `CLAUDE.md` + an `agents.yaml` entry.
+- **Job-search agent integration** (Jarvis as hub; details in private plan):
+  1. Token diet in the agent's own folder (externalize embedded CV assets, split instructions per mode,
+     script-based lead lookup, Haiku for search, Sonnet for documents) — measure before/after.
+  2. Generic "report items with decision buttons": agents return structured items (e.g. leads), Jarvis shows a
+     card per item with Interested / Not for me / Later; the choice starts a follow-up delegation.
+  3. Apply flow: documents as Discord attachments with Looks good / Revise / Discard + "I sent it" (never sends).
+  4. Email bridge: email agent tags mail by tracked counterpart; Jarvis matches it to the agent's tracker,
+     informs, drafts a reply with context passed in the brief, proposes calendar entries for invitations.
+  5. Briefing sentence, dashboard pipeline panel, weekly review numbers; interview prep pack; daily search.
 - Spoken briefing: once Jarvis has full text-to-speech, the whole briefing becomes free-flowing prose (no
   sections or lists), written to be listened to; the card stays as the visual version.
 - Dev tooling trial: [graphify](https://github.com/Graphify-Labs/graphify) (code → local knowledge graph, `/graphify`
