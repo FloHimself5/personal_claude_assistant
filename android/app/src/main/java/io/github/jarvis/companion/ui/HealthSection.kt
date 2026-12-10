@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ListItem
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -65,7 +65,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
     }
     when (availability) {
         HcAvailability.NOT_INSTALLED, HcAvailability.NEEDS_UPDATE -> {
-            ListItem(
+            ClearListItem(
                 headlineContent = {
                     Text(if (availability == HcAvailability.NEEDS_UPDATE) "Health Connect needs an update" else "Health Connect not available")
                 },
@@ -78,7 +78,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
         HcAvailability.AVAILABLE -> {
             val data = granted.count { it in HealthAccess.DATA }
             val missing = requested - granted
-            ListItem(
+            ClearListItem(
                 headlineContent = { Text("Access: $data of ${HealthAccess.DATA.size} data types") },
                 supportingContent = {
                     Text(
@@ -95,7 +95,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
                     runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
                 }) { Text("Health Connect") }
             }
-            ListItem(
+            ClearListItem(
                 headlineContent = { Text(health.today ?: "No data synced yet today") },
                 supportingContent = {
                     Text(

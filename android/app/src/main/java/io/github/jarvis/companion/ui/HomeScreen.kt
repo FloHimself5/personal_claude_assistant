@@ -20,13 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -78,11 +75,12 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Lights", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        MonoLabel("Home")
+                        Text("Lights", style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+                    }
                     state.allGroupedLight?.let { all ->
-                        OutlinedButton(onClick = { home.setGroup(all, on = !state.anyOn) }) {
-                            Text(if (state.anyOn) "All off" else "All on")
-                        }
+                        Pill(if (state.anyOn) "All off" else "All on", strong = true) { home.setGroup(all, on = !state.anyOn) }
                     }
                 }
                 ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -90,8 +88,8 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
             items(state.groups, key = { it.id }) { g -> GroupCard(g, home) }
             if (state.otherLights.isNotEmpty()) {
                 item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
+                    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
+                        Column {
                             Text("Other lights", style = MaterialTheme.typography.titleMedium)
                             state.otherLights.forEach { LightRow(it, home) }
                         }
@@ -105,14 +103,14 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
 @Composable
 private fun GroupCard(g: HomeGroup, home: HomeController) {
     var expanded by rememberSaveable(g.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val lit = g.lights.count { it.on }
                     val kind = if (g.kind == "zone") "Zone · " else ""
-                    Text("$kind$lit of ${g.lights.size} on", style = MaterialTheme.typography.bodySmall)
+                    MonoLabel("$kind$lit of ${g.lights.size} on")
                 }
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, "Lamps")
@@ -121,9 +119,9 @@ private fun GroupCard(g: HomeGroup, home: HomeController) {
             }
             BrightnessSlider(g.brightness, g.on) { home.setGroup(g.groupedLight, brightness = it) }
             if (g.scenes.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     g.scenes.forEach { s ->
-                        FilterChip(selected = s.active, onClick = { home.scene(s.id) }, label = { Text(s.name) })
+                        Pill(s.name, strong = s.active) { home.scene(s.id) }
                     }
                 }
             }

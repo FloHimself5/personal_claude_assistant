@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import io.github.jarvis.companion.MainActivity
 
-/** Quick settings tile "Jarvis": opens the chat with voice input listening. */
+/** Quick settings tile "Jarvis": opens the Jarvis tab ready for push-to-talk on the orb. */
 class JarvisTileService : TileService() {
     override fun onStartListening() {
         qsTile?.apply {

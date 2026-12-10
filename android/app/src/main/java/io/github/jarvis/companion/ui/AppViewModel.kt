@@ -3,6 +3,7 @@ package io.github.jarvis.companion.ui
 import android.app.Application
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.webkit.CookieManager
@@ -44,6 +45,9 @@ import io.github.jarvis.companion.share.ShareRequest
 import io.github.jarvis.companion.share.SharedItem
 import io.github.jarvis.companion.share.StagedFile
 import io.github.jarvis.companion.share.Staging
+import io.github.jarvis.companion.voice.PttAction
+import io.github.jarvis.companion.voice.PttPhase
+import io.github.jarvis.companion.voice.PushToTalk
 import io.github.jarvis.companion.voice.VoiceRecorder
 import io.github.jarvis.companion.widget.WidgetWork
 import java.io.File
@@ -71,8 +75,16 @@ data class UiState(
     /** Shortcut / tile / widget request the chat screen should carry out once (keyboard, voice, …). */
     val launch: Launch? = null,
     val recording: Boolean = false,
+    /** Push-to-talk on the orb: phase, start (elapsedRealtime) and memos still uploading. */
+    val ptt: PttPhase = PttPhase.IDLE,
+    val pttStartedAt: Long = 0L,
+    val sending: Int = 0,
+    /** Short hint under the orb ("Hold to talk"), cleared by the screen after a moment. */
+    val voiceHint: String? = null,
     /** In-app file viewer (null = closed). */
     val viewer: ViewerState? = null,
+    /** Text to put into the chat composer once (Today rows, chips). */
+    val draft: String? = null,
 )
 
 data class ShareDraft(
@@ -107,6 +119,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(viewModelScope, { api }, ::handleError)
+
+    /** Today tab (`/today` timeline). */
+    val today = TodayController(viewModelScope) { api }
 
     // ---- pairing ----
 
@@ -150,6 +165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api = null
         lastEventId = null
         home.clear()
+        today.clear()
         _state.value = UiState()
     }
 
@@ -201,6 +217,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pause() {
         active = false
+        // app went to the background mid-recording: stop and discard (no recording behind the user's back)
+        pttAbort()
+        stopMemo(send = false)
         stopEvents()
     }
 
@@ -372,6 +391,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val recorder = VoiceRecorder(app)
 
     fun startMemo() {
+        if (ptt.active) return
         try {
             recorder.start()
             _state.update { it.copy(recording = true) }
@@ -382,10 +402,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Stops recording; `send` uploads the memo (the server transcribes it), else it is discarded. */
     fun stopMemo(send: Boolean) {
+        if (!_state.value.recording) return
         val f = if (send) recorder.stop() else { recorder.cancel(); null }
         _state.update { it.copy(recording = false) }
         if (!send) return
         if (f == null) return setError("Too short, hold the mic button while you speak")
+        uploadMemo(f)
+    }
+
+    private fun uploadMemo(f: File) {
+        _state.update { it.copy(sending = it.sending + 1) }
         viewModelScope.launch {
             val staged = listOf(Staging.local(f, f.name, "audio/mp4"))
             try {
@@ -394,15 +420,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 handleError(e)
             } finally {
                 Staging.discard(staged)
+                _state.update { it.copy(sending = (it.sending - 1).coerceAtLeast(0)) }
             }
         }
     }
+
+    // ---- push-to-talk (orb) ----
+
+    private val ptt = PushToTalk()
+
+    /** Finger down on the orb; returns the action so the screen can ask for the mic or tick the haptics. */
+    fun pttDown(permitted: Boolean): PttAction {
+        val a = ptt.down(SystemClock.elapsedRealtime(), permitted, busy = _state.value.recording)
+        if (a == PttAction.Start) {
+            try {
+                recorder.start()
+            } catch (e: Exception) {
+                ptt.startFailed()
+                setError("Can't record: ${e.message ?: e}")
+                return PttAction.None
+            }
+        }
+        syncPtt()
+        return a
+    }
+
+    /** Returns true when the finger crossed the cancel threshold (either way). */
+    fun pttMove(distance: Float, threshold: Float): Boolean = ptt.move(distance, threshold).also { if (it) syncPtt() }
+
+    fun pttUp() = finishPtt(ptt.up(SystemClock.elapsedRealtime()))
+
+    fun pttAbort() = finishPtt(ptt.abort())
+
+    fun pttLevel(): Float = if (ptt.active) recorder.level() else 0f
+
+    fun voiceHint(text: String?) = _state.update { it.copy(voiceHint = text) }
+
+    private fun finishPtt(a: PttAction) {
+        when (a) {
+            PttAction.Send -> {
+                val f = recorder.stop()
+                if (f == null) voiceHint(PushToTalk.HINT) else uploadMemo(f)
+            }
+            is PttAction.Discard -> {
+                recorder.cancel()
+                a.hint?.let(::voiceHint)
+            }
+            else -> Unit
+        }
+        syncPtt()
+    }
+
+    private fun syncPtt() = _state.update { it.copy(ptt = ptt.phase, pttStartedAt = ptt.startedAt) }
 
     // ---- shortcuts / tile / widgets ----
 
     fun launch(l: Launch) = _state.update { it.copy(launch = l) }
 
     fun launched() = _state.update { it.copy(launch = null) }
+
+    /** Opens the chat with `text` in the composer (not sent). */
+    fun prefill(text: String) = _state.update { it.copy(draft = text, launch = Launch.CHAT) }
+
+    fun draftUsed() = _state.update { it.copy(draft = null) }
 
     // ---- file viewer ----
 
@@ -576,7 +656,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun handleError(e: Exception) {
         val msg = when {
-            e is ApiException && e.code == 401 -> "Device not authorized; pair again (Status tab → Unpair)"
+            e is ApiException && e.code == 401 -> "Device not authorized; pair again (More → Connection → Unpair)"
             e is ApiException && e.code == 503 -> "Jarvis is starting or stopping, try again shortly"
             e is ApiException && e.code == 429 -> "Rate limited, try again in a minute"
             else -> e.message ?: e.toString()
@@ -586,6 +666,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stopEvents()
+        ptt.abort()
         recorder.cancel()
     }
 

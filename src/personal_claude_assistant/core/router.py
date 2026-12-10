@@ -48,6 +48,8 @@ HELP = (
     "`/location [status|pause [hours]|resume|where]` phone location\n"
     "`/phone setup` Android checklist (Tailscale, OwnTracks)\n"
     "`/light [on|off|50%|color|scene] [room]` Hue lights (if enabled; also `/licht`)\n"
+    "`/shop [add 2 l Milch, Eier|done <name>]` shopping list · `/stock [location|query]` · `/cook` "
+    "what to cook (if kitchen enabled)\n"
     "`/app pair|devices|revoke <name>` companion app devices (if enabled)\n"
     "`/help` this list"
 )

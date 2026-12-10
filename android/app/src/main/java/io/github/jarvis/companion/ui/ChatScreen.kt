@@ -1,90 +1,176 @@
 package io.github.jarvis.companion.ui
 
+import android.Manifest
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import io.github.jarvis.companion.voice.PttAction
+import io.github.jarvis.companion.voice.PttPhase
+import io.github.jarvis.companion.voice.PushToTalk
+import kotlinx.coroutines.delay
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import io.github.jarvis.companion.data.Button
-import io.github.jarvis.companion.data.Card as MsgCard
-import io.github.jarvis.companion.data.FileRef
-import io.github.jarvis.companion.data.Message
-import io.github.jarvis.companion.notify.AppVisibility
-import io.github.jarvis.companion.notify.Notifier
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import android.Manifest
-import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.Button
+import io.github.jarvis.companion.data.Card as MsgCard
+import io.github.jarvis.companion.data.FileRef
+import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.data.QuickAction
+import io.github.jarvis.companion.data.QuickActions
+import io.github.jarvis.companion.notify.AppVisibility
+import io.github.jarvis.companion.notify.Notifier
 import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.voice.SpeechInput
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
+/** Speech dictation (into the composer) and voice memos for the composer's mic; the orb is push-to-talk. */
+@Stable
+class VoiceControls {
+    var listening by mutableStateOf(false)
+    var partial by mutableStateOf("")
+    internal var dictate: () -> Unit = {}
+    internal var stopDictation: () -> Unit = {}
+    internal var startMemo: () -> Unit = {}
+
+    fun toggleDictation() = if (listening) stopDictation() else dictate()
+}
+
 @Composable
-fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
+private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceControls {
+    val ctx = LocalContext.current
+    val voice = remember { VoiceControls() }
+    val onText by rememberUpdatedState(append)
+    val speech = remember {
+        SpeechInput(
+            ctx,
+            onPartial = { voice.partial = it },
+            onResult = { text -> voice.listening = false; voice.partial = ""; if (text.isNotBlank()) onText(text) },
+            onError = { msg -> voice.listening = false; voice.partial = ""; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { speech.stop() } }
+    var afterMicGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, "Microphone permission needed", Toast.LENGTH_SHORT).show()
+        afterMicGrant = null
+    }
+    fun withMic(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
+        else { afterMicGrant = action; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+    voice.dictate = { withMic { voice.listening = true; speech.start() } }
+    voice.stopDictation = { speech.stop(); voice.listening = false; voice.partial = "" }
+    voice.startMemo = { withMic { vm.startMemo() } }
+    return voice
+}
+
+/** The Jarvis tab: orb + quick actions on top, the chat below. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChatScreen(state: UiState, vm: AppViewModel, onTab: (String) -> Unit, modifier: Modifier = Modifier) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val last = state.messages.lastOrNull()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val voice = rememberVoice(vm) { text -> input = if (input.isBlank()) text else input.trimEnd() + " " + text }
 
     val ctx = LocalContext.current
     // No notifications while the chat is on screen; clear the ones already shown.
@@ -107,53 +193,289 @@ fun ChatScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
         }
         if (state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.size)
     }
+    // Today rows / chips that prefill the composer.
+    LaunchedEffect(state.draft) {
+        state.draft?.let {
+            input = it
+            vm.draftUsed()
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
 
     Column(modifier.fillMaxSize().imePadding()) {
-        if (!state.connected) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!state.connected) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Jarvis.Accent, trackColor = Jarvis.BorderSoft)
+        AnimatedVisibility(
+            visible = !WindowInsets.isImeVisible,
+            enter = fadeIn(tween(motionMs(220))) + expandVertically(tween(motionMs(220))),
+            exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
+        ) {
+            OrbHeader(state, vm, voice, onTab) { input = it; focus.requestFocus() }
+        }
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 if (state.hasMore && state.messages.isNotEmpty()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = { vm.loadOlder() }) { Text("Load earlier messages") }
+                        TextButton(onClick = { vm.loadOlder() }) { MonoLabel("Load earlier", color = Jarvis.Accent) }
                     }
                 }
             }
             items(state.messages, key = { it.id }) { MessageRow(it, vm) }
-            if (state.typing) item { Text("Jarvis is working…", style = MaterialTheme.typography.labelMedium) }
+            if (state.typing) item { MonoLabel("Jarvis is working…", color = Jarvis.Accent) }
         }
         state.upload?.let { p ->
-            Text("Uploading… ${(p * 100).toInt()} %", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp))
-            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+            MonoLabel("Uploading ${(p * 100).toInt()} %", Modifier.padding(horizontal = 14.dp))
+            LinearProgressIndicator(
+                progress = { p },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                color = Jarvis.Accent,
+                trackColor = Jarvis.BorderSoft,
+            )
         }
         if (state.recording) RecordingBar(vm)
-        Composer(state, vm, input, { input = it })
+        Composer(state, vm, voice, input, { input = it }, focus)
+    }
+}
+
+enum class OrbMode { IDLE, LISTENING, RECORDING, CANCEL, SENDING, WORKING, OFFLINE }
+
+@Composable
+private fun OrbHeader(state: UiState, vm: AppViewModel, voice: VoiceControls, onTab: (String) -> Unit, prefill: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val mode = when {
+        state.ptt == PttPhase.CANCEL_ARMED -> OrbMode.CANCEL
+        state.ptt == PttPhase.RECORDING || state.recording -> OrbMode.RECORDING
+        voice.listening -> OrbMode.LISTENING
+        state.sending > 0 -> OrbMode.SENDING
+        state.typing -> OrbMode.WORKING
+        !state.connected -> OrbMode.OFFLINE
+        else -> OrbMode.IDLE
+    }
+    // live timer + input level while the orb records
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var level by remember { mutableFloatStateOf(0f) }
+    val pttActive = state.ptt != PttPhase.IDLE
+    LaunchedEffect(pttActive, state.pttStartedAt) {
+        elapsed = 0L
+        level = 0f
+        while (pttActive) {
+            elapsed = SystemClock.elapsedRealtime() - state.pttStartedAt
+            level = 0.6f * level + 0.4f * vm.pttLevel()
+            delay(80)
+        }
+    }
+    LaunchedEffect(state.voiceHint) {
+        if (state.voiceHint != null) {
+            delay(2_500)
+            vm.voiceHint(null)
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.voiceHint(if (granted) "Hold the orb to talk" else "Microphone permission needed")
+    }
+    val label = when (mode) {
+        OrbMode.RECORDING -> if (pttActive) "RECORDING ${PushToTalk.clock(elapsed)} · slide away to cancel" else "Recording memo"
+        OrbMode.CANCEL -> "Release to cancel"
+        OrbMode.SENDING -> "SENDING…"
+        OrbMode.LISTENING -> voice.partial.ifBlank { "Listening…" }
+        OrbMode.WORKING -> state.voiceHint ?: "Jarvis is working"
+        OrbMode.OFFLINE -> state.voiceHint ?: "Connecting · hold to talk"
+        OrbMode.IDLE -> state.voiceHint ?: "Hold to talk"
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Orb(
+            mode,
+            level = level,
+            onDown = {
+                val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                when (vm.pttDown(granted)) {
+                    PttAction.RequestPermission -> { micPermission.launch(Manifest.permission.RECORD_AUDIO); false }
+                    PttAction.Start -> { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); true }
+                    else -> false
+                }
+            },
+            onMove = { d, t -> if (vm.pttMove(d, t)) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+            onUp = { vm.pttUp() },
+            onAbort = { vm.pttAbort() },
+        )
+        MonoLabel(
+            label,
+            Modifier.padding(horizontal = 24.dp),
+            color = when (mode) {
+                OrbMode.RECORDING, OrbMode.CANCEL -> Jarvis.Error
+                OrbMode.IDLE -> if (state.voiceHint != null) Jarvis.Accent else Jarvis.TextMuted
+                else -> Jarvis.Accent
+            },
+        )
+        if (pttActive) {
+            Box(Modifier.padding(top = 4.dp).width(96.dp).height(4.dp).background(Jarvis.BorderSoft, RoundedCornerShape(2.dp))) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0.02f, 1f))
+                        .background(if (mode == OrbMode.CANCEL) Jarvis.TextMuted else Jarvis.Error, RoundedCornerShape(2.dp)),
+                )
+            }
+        }
+        val features = state.status?.features.orEmpty()
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            QuickActions.visible(QuickActions.DEFAULT, features).forEach { q ->
+                Pill(q.label) {
+                    when (q.kind) {
+                        QuickAction.Kind.SEND -> vm.send(q.value)
+                        QuickAction.Kind.PREFILL -> prefill(q.value)
+                        QuickAction.Kind.TAB -> onTab(q.value)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The glowing orb, push-to-talk: recording starts on finger down ([onDown] returns whether it did), finger
+ * movement reports the distance from the down point to [onMove] (cancel threshold 120 dp), release → [onUp];
+ * a cancelled gesture or the orb leaving the screen → [onAbort].
+ */
+@Composable
+fun Orb(
+    mode: OrbMode,
+    level: Float,
+    onDown: () -> Boolean,
+    onMove: (distance: Float, threshold: Float) -> Unit,
+    onUp: () -> Unit,
+    onAbort: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val down by rememberUpdatedState(onDown)
+    val move by rememberUpdatedState(onMove)
+    val up by rememberUpdatedState(onUp)
+    val abort by rememberUpdatedState(onAbort)
+    val reduced = LocalReducedMotion.current
+    val period = when (mode) {
+        OrbMode.LISTENING -> 900
+        OrbMode.RECORDING -> 650
+        OrbMode.SENDING -> 1000
+        OrbMode.WORKING -> 1500
+        else -> 3200
+    }
+    val pulse = if (reduced) {
+        0.5f
+    } else {
+        val t = rememberInfiniteTransition(label = "orb")
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(period / 2), RepeatMode.Reverse), label = "pulse").value
+    }
+    val grow by animateFloatAsState(
+        when (mode) {
+            OrbMode.RECORDING -> 1.12f + 0.18f * level
+            OrbMode.CANCEL -> 0.9f
+            else -> 1f
+        },
+        tween(if (reduced) 0 else 120),
+        label = "grow",
+    )
+    val glow = when (mode) {
+        OrbMode.RECORDING -> Jarvis.Error
+        OrbMode.OFFLINE, OrbMode.CANCEL -> Jarvis.TextMuted
+        else -> Color(0xFF3CBEFF)
+    }
+    val core = when (mode) {
+        OrbMode.RECORDING -> listOf(Color(0xFFFFC2CC), Color(0xFFBF1D45), Color(0xFF50101E))
+        OrbMode.OFFLINE, OrbMode.CANCEL -> listOf(Color(0xFFB7CCD6), Color(0xFF3F6A80), Color(0xFF14232D))
+        else -> listOf(Color(0xFF9FF1FF), Color(0xFF1D8FBF), Color(0xFF0A3550))
+    }
+    val active = mode == OrbMode.LISTENING || mode == OrbMode.RECORDING || mode == OrbMode.SENDING
+    Canvas(
+        modifier
+            .size(150.dp)
+            .pointerInput(Unit) {
+                val threshold = 120.dp.toPx()
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    first.consume()
+                    if (!down()) {
+                        waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
+                    var done = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == first.id }
+                            if (c == null) break // pointer gone without an up: treat as cancelled
+                            if (!c.pressed) {
+                                c.consume()
+                                done = true
+                                up()
+                                break
+                            }
+                            if (c.isConsumed) break // a parent took over the gesture
+                            move((c.position - first.position).getDistance(), threshold)
+                            c.consume()
+                        }
+                    } finally {
+                        // also runs when the orb leaves the composition (keyboard opened, tab switched)
+                        if (!done) abort()
+                    }
+                }
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = "Jarvis voice: hold to talk, release to send, slide away to cancel"
+                stateDescription = mode.name.lowercase()
+            },
+    ) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val r = size.minDimension * 0.33f * grow
+        val amp = if (active) 0.35f else 0.18f
+        val glowR = r * (1.25f + amp * pulse)
+        drawCircle(
+            Brush.radialGradient(
+                0f to glow.copy(alpha = 0.45f + 0.15f * pulse),
+                0.55f to glow.copy(alpha = 0.18f),
+                1f to Color.Transparent,
+                center = c,
+                radius = glowR * 1.25f,
+            ),
+            radius = glowR * 1.25f,
+            center = c,
+        )
+        drawCircle(
+            Brush.radialGradient(
+                0f to core[0],
+                0.55f to core[1],
+                1f to core[2],
+                center = Offset(c.x - r * 0.2f, c.y - r * 0.3f),
+                radius = r * 1.3f,
+            ),
+            radius = r * (1f + if (active) 0.04f * pulse else 0f),
+            center = c,
+        )
     }
 }
 
 /** Text field + attach menu + mic (tap: dictate into the field; hold: record a voice memo) + send. */
 @Composable
-private fun Composer(state: UiState, vm: AppViewModel, input: String, setInput: (String) -> Unit) {
+private fun Composer(
+    state: UiState,
+    vm: AppViewModel,
+    voice: VoiceControls,
+    input: String,
+    setInput: (String) -> Unit,
+    focus: FocusRequester,
+) {
     val ctx = LocalContext.current
-    val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
-    var listening by remember { mutableStateOf(false) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
-    val currentInput by rememberUpdatedState(input)
-    val speech = remember {
-        SpeechInput(
-            ctx,
-            onPartial = { },
-            onResult = { text -> listening = false; if (text.isNotBlank()) setInputAppend(currentInput, text, setInput) },
-            onError = { msg -> listening = false; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() },
-        )
-    }
-    DisposableEffect(Unit) { onDispose { speech.stop() } }
 
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         vm.attach(uris.map { it.toString() })
@@ -175,33 +497,24 @@ private fun Composer(state: UiState, vm: AppViewModel, input: String, setInput: 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) takePhoto() else Toast.makeText(ctx, "Camera permission needed", Toast.LENGTH_SHORT).show()
     }
-    var afterMicGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, "Microphone permission needed", Toast.LENGTH_SHORT).show()
-        afterMicGrant = null
-    }
-    fun withMic(action: () -> Unit) {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
-        else { afterMicGrant = action; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
-    }
-    fun dictate() = withMic { listening = true; speech.start() }
 
     // shortcut / tile / widget requests
     LaunchedEffect(state.launch) {
         when (state.launch) {
             Launch.KEYBOARD -> { focus.requestFocus(); keyboard?.show() }
-            Launch.VOICE -> dictate()
-            Launch.MEMO -> withMic { vm.startMemo() }
+            // push-to-talk lives on the orb: close the keyboard so the orb shows, and say how it works
+            Launch.VOICE -> { keyboard?.hide(); focusManager.clearFocus(); vm.voiceHint("Hold the orb to talk") }
+            Launch.MEMO -> voice.startMemo()
             Launch.PHOTO -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             Launch.CHAT, null -> Unit
         }
         if (state.launch != null) vm.launched()
     }
 
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(painterResource(R.drawable.ic_attach), contentDescription = "Attach")
+                Icon(painterResource(R.drawable.ic_attach), contentDescription = "Attach", tint = Jarvis.TextMuted)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Photo or video") }, onClick = {
@@ -219,27 +532,32 @@ private fun Composer(state: UiState, vm: AppViewModel, input: String, setInput: 
         OutlinedTextField(
             value = input,
             onValueChange = setInput,
-            placeholder = { Text(if (listening) "Listening…" else "Message Jarvis") },
+            placeholder = { Text(if (voice.listening) "Listening…" else "Message Jarvis", color = Jarvis.TextMuted) },
             modifier = Modifier.weight(1f).focusRequester(focus),
             maxLines = 5,
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Jarvis.Surface,
+                unfocusedContainerColor = Jarvis.Surface,
+                focusedBorderColor = Jarvis.Accent,
+                unfocusedBorderColor = Jarvis.BorderSoft,
+                cursorColor = Jarvis.Accent,
+            ),
         )
         if (input.isBlank()) {
             MicButton(
-                active = listening || state.recording,
-                onTap = { if (listening) { speech.stop(); listening = false } else dictate() },
-                onHoldStart = { withMic { vm.startMemo() } },
-                onHoldEnd = { if (state.recording || vm.state.value.recording) vm.stopMemo(send = true) },
+                active = voice.listening || state.recording,
+                onTap = { voice.toggleDictation() },
+                onHoldStart = { voice.startMemo() },
+                onHoldEnd = { if (vm.state.value.recording) vm.stopMemo(send = true) },
             )
         } else {
             IconButton(onClick = { vm.send(input); setInput("") }) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Jarvis.Accent)
             }
         }
     }
 }
-
-private fun setInputAppend(current: String, text: String, set: (String) -> Unit) =
-    set(if (current.isBlank()) text else current.trimEnd() + " " + text)
 
 /** Tap → [onTap]; press and hold (≥ 400 ms) → [onHoldStart], release → [onHoldEnd]. */
 @Composable
@@ -247,7 +565,6 @@ private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Uni
     val tap by rememberUpdatedState(onTap)
     val start by rememberUpdatedState(onHoldStart)
     val end by rememberUpdatedState(onHoldEnd)
-    val colors = MaterialTheme.colorScheme
     Box(
         Modifier
             .size(48.dp)
@@ -267,90 +584,96 @@ private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Uni
             .semantics { contentDescription = "Voice: tap to dictate, hold to record a memo" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = if (active) colors.error else colors.onSurfaceVariant)
+        Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = if (active) Jarvis.Error else Jarvis.Accent)
     }
 }
 
 @Composable
 private fun RecordingBar(vm: AppViewModel) {
-    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("● Recording voice memo", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-            TextButton(onClick = { vm.stopMemo(send = false) }) { Text("Cancel") }
-            TextButton(onClick = { vm.stopMemo(send = true) }) { Text("Send") }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).glass(border = Jarvis.Error).padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MonoLabel("● Recording voice memo", Modifier.weight(1f), color = Jarvis.Error)
+        TextButton(onClick = { vm.stopMemo(send = false) }) { Text("Cancel") }
+        TextButton(onClick = { vm.stopMemo(send = true) }) { Text("Send") }
+    }
+}
+
+private val AssistantShape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+private val UserShape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+
+@Composable
+private fun MessageRow(m: Message, vm: AppViewModel) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.isUser) Alignment.End else Alignment.Start) {
+        val card = m.card
+        when {
+            card != null -> CardView(card, m, vm)
+            m.isUser -> Column(
+                Modifier
+                    .widthIn(max = 300.dp)
+                    .glass(UserShape, border = Jarvis.BorderSoft, fill = Color(0x10FFFFFF))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) { MessageBody(m, vm) }
+            else -> Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Jarvis.Surface, AssistantShape)
+                    .drawBehind { drawRect(Jarvis.Accent, size = Size(2.dp.toPx(), size.height)) }
+                    .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            ) { MessageBody(m, vm) }
         }
+        if (m.actionsOpen && m.actions.isNotEmpty()) ButtonRow(m.actions, m, vm, Modifier.padding(top = 6.dp))
     }
 }
 
 @Composable
-private fun MessageRow(m: Message, vm: AppViewModel) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.isUser) Alignment.End else Alignment.Start) {
-        val card = m.card
-        if (card != null) {
-            CardView(card, m, vm)
-        } else {
-            Surface(
-                color = if (m.isUser) colors.primaryContainer else colors.surfaceVariant,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.widthIn(max = 340.dp),
-            ) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (m.text.isNotEmpty()) MarkdownText(m.text)
-                    m.files.forEach { FileLink(it, vm) }
-                    if (m.pending) Text("sending…", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-        if (m.actionsOpen && m.actions.isNotEmpty()) ButtonRow(m.actions, m, vm)
-    }
+private fun MessageBody(m: Message, vm: AppViewModel) {
+    if (m.text.isNotEmpty()) MarkdownText(m.text)
+    m.files.forEach { FileLink(it, vm) }
+    if (m.pending) MonoLabel("sending…")
 }
 
 @Composable
 private fun MarkdownText(text: String) {
     val colors = MaterialTheme.colorScheme
     val annotated = remember(text, colors) { markdownToAnnotated(text, colors.primary, colors.surfaceContainerHighest) }
-    SelectionContainer { Text(annotated, style = MaterialTheme.typography.bodyLarge) }
+    SelectionContainer { Text(annotated, style = MaterialTheme.typography.bodyLarge, color = Jarvis.Text) }
 }
 
 @Composable
 private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
-    val colors = MaterialTheme.colorScheme
     val accent = when (card.accent) {
-        "attention" -> Color(0xFFF9A825)
-        "ok" -> Color(0xFF2E7D32)
-        "error" -> colors.error
-        else -> colors.outlineVariant
+        "attention" -> Jarvis.Warn
+        "ok" -> Jarvis.Ok
+        "error" -> Jarvis.Error
+        else -> Jarvis.Border
     }
-    Card(
-        border = BorderStroke(2.dp, accent),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (card.title.isNotEmpty()) Text(card.title, style = MaterialTheme.typography.titleMedium)
-            if (card.subtitle.isNotEmpty()) Text(card.subtitle, style = MaterialTheme.typography.bodySmall)
+    GlassCard(Modifier.fillMaxWidth(), border = accent) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (card.title.isNotEmpty()) Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            if (card.subtitle.isNotEmpty()) MonoLabel(card.subtitle)
             card.sections.forEach { s ->
-                if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold)
+                if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold, color = accent.takeIf { it != Jarvis.Border } ?: Jarvis.Accent)
                 s.lines.forEach { MarkdownText(it) }
             }
             m.files.forEach { FileLink(it, vm) }
             val buttons = card.buttons.filter { it.url.isNotEmpty() || m.actionsOpen }
-            if (buttons.isNotEmpty()) ButtonRow(buttons, m, vm)
-            if (card.footer.isNotEmpty()) Text(card.footer, style = MaterialTheme.typography.labelSmall)
+            if (buttons.isNotEmpty()) ButtonRow(buttons, m, vm, Modifier.padding(top = 4.dp))
+            if (card.footer.isNotEmpty()) Text(card.footer, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
         }
     }
 }
 
 @Composable
-private fun ButtonRow(buttons: List<Button>, m: Message, vm: AppViewModel) {
+private fun ButtonRow(buttons: List<Button>, m: Message, vm: AppViewModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         buttons.forEach { b ->
             if (b.url.isNotEmpty()) {
-                OutlinedButton(onClick = { openUrl(ctx, b.url) }) { Text(b.label) }
+                Pill(b.label + " ↗") { openUrl(ctx, b.url) }
             } else {
-                FilledTonalButton(onClick = { vm.tapAction(m, b.actionId.ifEmpty { b.label }) }) { Text(b.label) }
+                Pill(b.label, strong = true) { vm.tapAction(m, b.actionId.ifEmpty { b.label }) }
             }
         }
     }
@@ -361,9 +684,12 @@ private fun FileLink(f: FileRef, vm: AppViewModel) {
     val ctx = LocalContext.current
     val label = "${f.name} (${Formatter.formatShortFileSize(ctx, f.size)})"
     if (f.url == null) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     } else {
-        TextButton(onClick = { vm.openFile(f.url, f.name) }) { Text(label) }
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill("📎 $label") { vm.openFile(f.url, f.name) }
+            Spacer(Modifier.width(4.dp))
+        }
     }
 }
 

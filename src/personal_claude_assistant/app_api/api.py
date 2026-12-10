@@ -56,6 +56,12 @@ class WidgetSource(Protocol):
     async def get(self, *, force: bool = False) -> dict[str, Any]: ...
 
 
+class TodaySource(Protocol):
+    """``app_api.today.TodayFeed``: cached time-ordered timeline of today's items."""
+
+    async def get(self, *, force: bool = False) -> dict[str, Any]: ...
+
+
 class HomeControl(Protocol):
     """``smarthome.service.HomeService``: Hue state and actions (raise HueError/ValueError/LookupError)."""
 
@@ -135,7 +141,9 @@ def app_api_router(
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
     widgets: WidgetSource | None = None,
+    today: TodaySource | None = None,
     home: HomeControl | None = None,
+    kitchen: Any | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -222,7 +230,9 @@ def app_api_router(
                 "dashboard": dashboard is not None,
                 "health": health is not None,
                 "widgets": widgets is not None,
+                "today": today is not None,
                 "home": home is not None,
+                "kitchen": kitchen is not None,
                 **(features or {}),
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
@@ -410,6 +420,13 @@ def app_api_router(
             raise HTTPException(404, "widgets are not available")
         return await widgets.get(force=bool(refresh))
 
+    @router.get("/today")
+    async def get_today(device: Authed, refresh: int = 0) -> dict[str, Any]:
+        """Today's timeline (events, leave-by, todos, decisions, routines); cached 60 s (refresh=1: fresh)."""
+        if today is None:
+            raise HTTPException(404, "today is not available")
+        return await today.get(force=bool(refresh))
+
     def need_home() -> HomeControl:
         if home is None:
             raise HTTPException(404, "smart home is disabled (smarthome.enabled)")
@@ -469,6 +486,11 @@ def app_api_router(
             raise HTTPException(502, str(e)) from None
         log.info("app: home %s from %r", action, device.name)
         return {"ok": True, "text": text, "home": await home_state(svc, True)}
+
+    if kitchen is not None:  # kitchen.service.KitchenService: /kitchen/... (kitchen/api.py)
+        from ..kitchen.api import add_kitchen_routes
+
+        add_kitchen_routes(router, kitchen, Authed, read_json, CHAT_BODY)
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

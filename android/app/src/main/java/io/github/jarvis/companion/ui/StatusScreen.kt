@@ -15,7 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -51,7 +51,7 @@ private fun openTailscale(ctx: Context) {
 }
 
 @Composable
-fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier, onViewTrends: (() -> Unit)? = null) {
+fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var vpn by remember { mutableStateOf(vpnActive(ctx)) }
     var confirmUnpair by remember { mutableStateOf(false) }
@@ -59,12 +59,11 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
     LaunchedEffect(Unit) { vm.refreshStatus() }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Status", style = MaterialTheme.typography.headlineMedium)
         val st = state.status
-        ListItem(
+        ClearListItem(
             headlineContent = { Text(if (st != null) "Jarvis reachable" else "Jarvis not reachable") },
             supportingContent = {
                 Text(
@@ -75,12 +74,12 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
                 )
             },
         )
-        ListItem(
+        ClearListItem(
             headlineContent = { Text(if (vpn) "VPN active" else "VPN not active") },
             supportingContent = { Text(if (vpn) "Tailscale (or another VPN) is connected" else "Jarvis is only reachable over Tailscale") },
         )
         if (!vpn) OutlinedButton(onClick = { openTailscale(ctx) }) { Text("Open Tailscale") }
-        ListItem(
+        ClearListItem(
             headlineContent = { Text(if (state.connected) "Live updates connected" else "Live updates disconnected") },
             supportingContent = {
                 Text(
@@ -93,19 +92,8 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
         Button(onClick = { vpn = vpnActive(ctx); vm.refreshStatus() }) { Text("Refresh") }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        NotificationsSection(vm)
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        HealthSection(vm, st?.features?.get("health"), onViewTrends)
-
-        if (st?.features?.get("location") != false) {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            LocationSection(vm)
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Settings", style = MaterialTheme.typography.titleMedium)
-        ListItem(headlineContent = { Text("Server") }, supportingContent = { Text(state.serverUrl ?: "–") })
+        ClearListItem(headlineContent = { Text("Server") }, supportingContent = { Text(state.serverUrl ?: "–") })
         OutlinedButton(onClick = { confirmUnpair = true }) { Text("Unpair this device") }
     }
 

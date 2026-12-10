@@ -104,6 +104,34 @@ def build_commands(
     simple("football", "Club results and fixtures")
     simple("doctor", "Run all self-checks now")
     simple("phone", "Android phone setup checklist (Tailscale, OwnTracks)")
+    simple("cook", "What can I cook with what's in stock?")
+
+    if "shop" in names:
+        send_shop = go("shop")
+
+        @app_commands.command(name="shop", description="Shopping list: show, add, mark bought")
+        @app_commands.describe(
+            action="list (default), add, done or remove", items="e.g. '2 l Milch, Eier' or a name/#id"
+        )
+        @app_commands.choices(
+            action=[app_commands.Choice(name=a, value=a) for a in ("list", "add", "done", "remove", "clear")]
+        )
+        async def shop(
+            interaction: discord.Interaction, action: str | None = None, items: str | None = None
+        ) -> None:
+            await send_shop(interaction, command_text("shop", None if action == "list" else action, items))
+
+        out.append(shop)
+
+    if "stock" in names:
+        send_stock = go("stock")
+
+        @app_commands.command(name="stock", description="Kitchen stock by location")
+        @app_commands.describe(filter="storage, fridge, freezer or a product name (empty = all)")
+        async def stock(interaction: discord.Interaction, filter: str | None = None) -> None:
+            await send_stock(interaction, command_text("stock", filter))
+
+        out.append(stock)
 
     if "errors" in names:
         send_errors = go("errors")

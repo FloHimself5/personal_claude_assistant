@@ -1,0 +1,368 @@
+"""In-process MCP server "kitchen": stock, shopping list, recipes, cooking, purchases, barcode lookup."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
+
+from .off import LookupFailed
+from .service import KitchenService, shop_line, stock_line
+from .units import fmt_qty
+
+TOOLS = (
+    "stock_add",
+    "stock_remove",
+    "stock_query",
+    "shopping_add",
+    "shopping_list",
+    "shopping_check",
+    "recipe_add",
+    "recipe_find",
+    "cookable",
+    "cooked",
+    "purchases_add",
+    "barcode_lookup",
+)
+NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
+
+KITCHEN_PROMPT = (
+    "## Kitchen\nYou keep the user's kitchen: stock per location (storage, fridge, freezer), "
+    "shopping list and recipes (tools `stock_*`, `shopping_*`, `recipe_add`/`recipe_find`, `cookable`, "
+    "`cooked`, `purchases_add`, `barcode_lookup`). Use exact quantities with units (g, kg, ml, l, Stk, "
+    "EL, TL). Save recipes structured (each ingredient as name + qty + unit, steps as a list). "
+    '"What can I cook?" → `cookable`; "cooked X" → `cooked`.\n'
+    "**Receipt photo (Kassenbon):** read the bought items with quantities, ignore deposit (Pfand), "
+    "bags (Tüte), discounts/coupons and totals; show the parsed list and ask the user to confirm or fix "
+    "it; only then call `purchases_add` once with all items. The user can also type `/shop`, `/stock`, "
+    "`/cook`."
+)
+
+_ITEM = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "barcode": {"type": "string"},
+        "qty": {"type": "number"},
+        "unit": {"type": "string", "description": "g, kg, ml, l, Stk, EL, TL or a custom unit"},
+        "location": {"type": "string", "description": "storage | fridge | freezer | custom"},
+        "best_before": {"type": "string", "description": "YYYY-MM-DD"},
+    },
+}
+
+
+def _text(s: str) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": s}]}
+
+
+Handler = Callable[[dict[str, Any]], Awaitable[str]]
+
+
+def _safe(fn: Handler) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
+    async def run(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return _text(await fn(args))
+        except (ValueError, LookupError, LookupFailed) as e:
+            return _text(f"Error: {e}")
+
+    return run
+
+
+def _str(args: dict[str, Any], key: str) -> str | None:
+    v = args.get(key)
+    return str(v).strip() or None if v is not None else None
+
+
+def _list(v: Any) -> list[Any]:
+    if isinstance(v, str):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return [v]
+    return v if isinstance(v, list) else []
+
+
+def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
+    st = svc.store
+
+    async def _stock_add(args: dict[str, Any]) -> str:
+        name = str(args.get("name") or "")
+        if args.get("set"):
+            item = st.stock_set(name, args.get("qty") or 0, _str(args, "unit"), _str(args, "location"))
+            msg = f"Set: {stock_line(item, st.today())} ({item.location})." if item else f"{name}: none left."
+        else:
+            item = st.stock_add(
+                name,
+                args.get("qty"),
+                _str(args, "unit"),
+                _str(args, "location"),
+                _str(args, "best_before"),
+                _str(args, "category"),
+            )
+            msg = f"Added: {stock_line(item, st.today())} ({item.location})."
+        if args.get("min_qty") is not None:
+            p = st.set_min(name, args.get("min_qty"), _str(args, "unit"))
+            msg += f" Minimum {fmt_qty(p.min_qty, p.default_unit) or 'cleared'}."
+        return msg
+
+    async def _stock_remove(args: dict[str, Any]) -> str:
+        p, took, unit = st.stock_remove(
+            str(args.get("name") or ""), args.get("qty"), _str(args, "unit"), _str(args, "location")
+        )
+        left = fmt_qty(st.total(p.id, unit), unit) if unit else "?"
+        return f"Removed {fmt_qty(took, unit)} {p.name}; {left} left."
+
+    async def _stock_query(args: dict[str, Any]) -> str:
+        if args.get("expiring_days") is not None:
+            items = st.expiring(int(args["expiring_days"]))
+            if not items:
+                return "Nothing expires in that window."
+            return "\n".join(f"• {stock_line(i, st.today())} ({i.location})" for i in items)
+        return svc.stock_text(str(args.get("location") or args.get("query") or ""))
+
+    async def _shopping_add(args: dict[str, Any]) -> str:
+        items = _list(args.get("items")) or [args]
+        added = [st.shopping_add(str(i.get("name") or ""), i.get("qty"), i.get("unit")) for i in items]
+        return "On the list: " + ", ".join(shop_line(i) for i in added)
+
+    async def _shopping_list(args: dict[str, Any]) -> str:
+        return svc.shopping_text()
+
+    async def _shopping_check(args: dict[str, Any]) -> str:
+        item, stock = st.shopping_check(
+            str(args.get("item") or ""),
+            _str(args, "location"),
+            args.get("qty"),
+            _str(args, "unit"),
+            _str(args, "best_before"),
+        )
+        if stock is None:
+            return f"{item.text} was already ticked off."
+        return f"Bought {item.text}: {stock_line(stock, st.today())} in {stock.location}."
+
+    async def _recipe_add(args: dict[str, Any]) -> str:
+        r = st.recipe_add(
+            str(args.get("title") or ""),
+            _list(args.get("ingredients")),
+            [str(s) for s in _list(args.get("steps"))],
+            int(args.get("servings") or 2),
+            args.get("time_min"),
+            [str(t) for t in _list(args.get("tags"))],
+            _str(args, "source_url"),
+            _str(args, "notes"),
+        )
+        return f"Saved recipe #{r.id} {r.title} ({len(r.ingredients)} ingredients, {len(r.steps)} steps)."
+
+    async def _recipe_find(args: dict[str, Any]) -> str:
+        if args.get("id") or args.get("full"):
+            ref = args.get("id") or args.get("query") or ""
+            return svc.recipe_text(st.resolve_recipe(ref))
+        found = st.recipe_find(_str(args, "query"))
+        if not found:
+            return "No matching recipes."
+        return "\n".join(
+            f"• #{r.id} {r.title} ({r.servings} serv.{f', {r.time_min} min' if r.time_min else ''})"
+            + (f" [{', '.join(r.tags)}]" if r.tags else "")
+            for r in found[:20]
+        )
+
+    async def _cookable(args: dict[str, Any]) -> str:
+        servings = int(args["servings"]) if args.get("servings") else None
+        if args.get("recipe"):
+            if args.get("add_missing"):
+                added = st.shop_missing(args["recipe"], servings)
+                return "Added to shopping list: " + (", ".join(i.text for i in added) or "nothing missing")
+            return svc.cookable_text([st.coverage(args["recipe"], servings)])
+        return svc.cookable_text(st.cookable(servings, int(args.get("limit") or 5)))
+
+    async def _cooked(args: dict[str, Any]) -> str:
+        servings = int(args["servings"]) if args.get("servings") else None
+        r, used = st.cooked(str(args.get("recipe") or ""), servings)
+        parts = ", ".join(f"{fmt_qty(q, u)} {n}" for n, q, u in used) or "nothing tracked in stock"
+        return f"Logged {r.title}. Used: {parts}."
+
+    async def _purchases_add(args: dict[str, Any]) -> str:
+        return (await svc.purchases_add(_list(args.get("items"))))["text"]
+
+    async def _barcode_lookup(args: dict[str, Any]) -> str:
+        res = await svc.barcode_lookup(str(args.get("barcode") or ""))
+        if not res["found"]:
+            return "Unknown barcode — ask the user for the product name."
+        p = res["product"]
+        bits = [p["name"], p.get("brand"), res.get("quantity"), p.get("category")]
+        return " · ".join(str(b) for b in bits if b) + f" (product #{p['id']}, {res['source']})"
+
+    defs: list[tuple[str, str, dict[str, Any], Callable[[dict[str, Any]], Awaitable[str]]]] = [
+        (
+            "stock_add",
+            "Put something into stock (adds up). set=true replaces the amount at that location instead. "
+            "Location defaults by category (dairy/meat/fresh → fridge, frozen → freezer, else storage). "
+            "min_qty: keep at least this much (falls below → auto onto the shopping list).",
+            {
+                "type": "object",
+                "properties": {
+                    **_ITEM["properties"],
+                    "set": {"type": "boolean"},
+                    "category": {"type": "string", "description": "dairy|meat|fresh|frozen|..."},
+                    "min_qty": {"type": "number"},
+                },
+                "required": ["name"],
+            },
+            _stock_add,
+        ),
+        (
+            "stock_remove",
+            "Take something out of stock (used up, thrown away). No qty = remove it completely.",
+            {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "qty": {"type": "number"},
+                    "unit": {"type": "string"},
+                    "location": {"type": "string"},
+                },
+                "required": ["name"],
+            },
+            _stock_remove,
+        ),
+        (
+            "stock_query",
+            "What is in stock: by location, by name query, or what expires within expiring_days.",
+            {
+                "type": "object",
+                "properties": {
+                    "location": {"type": "string"},
+                    "query": {"type": "string"},
+                    "expiring_days": {"type": "integer"},
+                },
+            },
+            _stock_query,
+        ),
+        (
+            "shopping_add",
+            "Put items on the shopping list (same item again adds up). Give `items` for several.",
+            {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "qty": {"type": "number"},
+                    "unit": {"type": "string"},
+                    "items": {"type": "array", "items": _ITEM},
+                },
+            },
+            _shopping_add,
+        ),
+        ("shopping_list", "The open shopping list.", {"type": "object", "properties": {}}, _shopping_list),
+        (
+            "shopping_check",
+            "Mark a shopping entry (#id or name) as bought and put it into stock.",
+            {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "description": "#id or name"},
+                    "location": {"type": "string"},
+                    "qty": {"type": "number"},
+                    "unit": {"type": "string"},
+                    "best_before": {"type": "string"},
+                },
+                "required": ["item"],
+            },
+            _shopping_check,
+        ),
+        (
+            "recipe_add",
+            "Save a recipe with structured ingredients and steps.",
+            {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "servings": {"type": "integer"},
+                    "time_min": {"type": "integer"},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "source_url": {"type": "string"},
+                    "notes": {"type": "string"},
+                    "ingredients": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "qty": {"type": "number"},
+                                "unit": {"type": "string"},
+                                "optional": {"type": "boolean"},
+                                "note": {"type": "string"},
+                            },
+                            "required": ["name"],
+                        },
+                    },
+                    "steps": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["title", "ingredients"],
+            },
+            _recipe_add,
+        ),
+        (
+            "recipe_find",
+            "Search recipes by title, tag or ingredient (empty = all). id or full=true returns one recipe "
+            "with ingredients and steps.",
+            {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "id": {"type": "integer"},
+                    "full": {"type": "boolean"},
+                },
+            },
+            _recipe_find,
+        ),
+        (
+            "cookable",
+            "What can be cooked with the current stock: recipes ranked by share of ingredients in stock "
+            "(scaled to servings, prefers soon-expiring items), with what is missing. With recipe: just that "
+            "one; add_missing=true puts its missing items on the shopping list.",
+            {
+                "type": "object",
+                "properties": {
+                    "servings": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                    "recipe": {"type": "string", "description": "#id or title"},
+                    "add_missing": {"type": "boolean"},
+                },
+            },
+            _cookable,
+        ),
+        (
+            "cooked",
+            "The user cooked a recipe: subtract its ingredients (scaled to servings) from stock and log it.",
+            {
+                "type": "object",
+                "properties": {"recipe": {"type": "string"}, "servings": {"type": "integer"}},
+                "required": ["recipe"],
+            },
+            _cooked,
+        ),
+        (
+            "purchases_add",
+            "Put a batch of bought items into stock (receipt photo after the user confirmed, or scan mode) "
+            "and tick them off the shopping list. Each item: name or barcode, qty, unit, location?.",
+            {
+                "type": "object",
+                "properties": {"items": {"type": "array", "items": _ITEM}},
+                "required": ["items"],
+            },
+            _purchases_add,
+        ),
+        (
+            "barcode_lookup",
+            "Product name/brand/pack size/category for an EAN barcode (local, else Open Food Facts).",
+            {"type": "object", "properties": {"barcode": {"type": "string"}}, "required": ["barcode"]},
+            _barcode_lookup,
+        ),
+    ]
+    return [tool(name, desc, schema)(_safe(fn)) for name, desc, schema, fn in defs]
+
+
+def create_kitchen_server(svc: KitchenService) -> tuple[McpSdkServerConfig, list[str]]:
+    return create_sdk_mcp_server(name="kitchen", tools=kitchen_tools(svc)), list(NAMES)

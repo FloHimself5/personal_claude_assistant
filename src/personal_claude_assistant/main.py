@@ -307,6 +307,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .smarthome.tools import HOME_PROMPT
 
         fragments.append(HOME_PROMPT)
+    kitchen = _make_kitchen(settings)
+    if kitchen is not None:
+        from .kitchen.tools import KITCHEN_PROMPT
+
+        fragments.append(KITCHEN_PROMPT)
     wx_warnings, transit = _make_warnings_transit(settings, alert, cal_client, todo_store, location)
     driving = _make_driving(settings, location)
     if transit is not None:
@@ -327,6 +332,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             **_driving_servers(driving),
             **_location_servers(location),
             **_home_servers(home),
+            **_kitchen_servers(kitchen),
         },
         context_provider=provider,
         memory_tools=[create_context_tool(context)] if context is not None else None,
@@ -354,6 +360,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         )
     if routine_service is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
         routine_service.base_ctx.extra.update(warnings=wx_warnings, transit=transit)
+        if kitchen is not None:
+            routine_service.base_ctx.extra["kitchen"] = kitchen  # best-before line (collectors "kitchen")
     router = Router(
         agent,
         ctx.channels,
@@ -387,6 +395,12 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         from .smarthome.commands import light_command
 
         router.commands["light"] = router.commands["licht"] = light_command(home, ctx.channels)
+    if kitchen is not None:
+        from .kitchen.commands import cook_command, shop_command, stock_command
+
+        router.commands["shop"] = shop_command(kitchen)
+        router.commands["stock"] = stock_command(kitchen)
+        router.commands["cook"] = cook_command(kitchen)
     if app_parts is not None:
         from .app_api.pairing import app_command
 
@@ -498,6 +512,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             health=health,
             transit=transit,
             home=home,
+            routines=routine_service,
+            kitchen=kitchen,
         )
         dash_server.ctx.library = library
         dash_server.ctx.open_file = files_open
@@ -1140,6 +1156,28 @@ def _make_smarthome(settings):
     return HomeService(HueClient(creds, sc.hue.host, ttl=sc.hue.cache_seconds))
 
 
+def _make_kitchen(settings):
+    """KitchenService over data/kitchen.db (kitchen.enabled), else None."""
+    kc = settings.kitchen
+    if not kc.enabled:
+        return None
+    from .kitchen.off import OpenFoodFacts
+    from .kitchen.service import KitchenService
+    from .kitchen.store import KitchenStore
+
+    log.info("kitchen on (shopping, stock, recipes)")
+    off = OpenFoodFacts() if kc.open_food_facts else None
+    return KitchenService(KitchenStore(settings.data_dir / "kitchen.db"), off, kc.expiring_days)
+
+
+def _kitchen_servers(kitchen) -> dict:
+    if kitchen is None:
+        return {}
+    from .kitchen.tools import create_kitchen_server
+
+    return {"kitchen": create_kitchen_server(kitchen)}
+
+
 def _home_servers(home) -> dict:
     if home is None:
         return {}
@@ -1253,6 +1291,8 @@ async def _start_dashboard(
     health=None,
     transit=None,
     home=None,
+    routines=None,
+    kitchen=None,
 ):
     import uvicorn
 
@@ -1296,7 +1336,9 @@ async def _start_dashboard(
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
-        _mount_app_api(app, settings, app_parts, location, media_on, dctx, health, transit, home)
+        _mount_app_api(
+            app, settings, app_parts, location, media_on, dctx, health, transit, home, routines, kitchen
+        )
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1370,8 +1412,36 @@ def _widget_feed(settings, dctx, transit=None):
     )
 
 
+def _today_feed(settings, dctx, transit=None, routines=None):
+    """TodayFeed for GET /api/v1/today: events (+ leave-by), due todos, decisions, routines today."""
+    from zoneinfo import ZoneInfo
+
+    from .app_api.today import TodayFeed
+
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    return TodayFeed(
+        now_fn=lambda: datetime.now(tz).astimezone(tz),
+        todos=dctx.todo_store,
+        calendar=dctx.calendar,
+        transit=transit,
+        driving=getattr(transit, "driving", None),
+        jobs=dctx.job_store,
+        routines=routines,
+    )
+
+
 def _mount_app_api(
-    app, settings, app_parts, location, media_on: bool, dctx, health=None, transit=None, home=None
+    app,
+    settings,
+    app_parts,
+    location,
+    media_on: bool,
+    dctx,
+    health=None,
+    transit=None,
+    home=None,
+    routines=None,
+    kitchen=None,
 ):
     from importlib.metadata import PackageNotFoundError, version
 
@@ -1398,7 +1468,9 @@ def _mount_app_api(
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
+            today=_today_feed(settings, dctx, transit, routines),
             home=home,
+            kitchen=kitchen,
         )
     )
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

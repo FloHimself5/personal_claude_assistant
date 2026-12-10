@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Companion" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Dark only ("Jarvis Core"); the window background avoids a white flash before Compose draws. -->
+    <style name="Theme.Companion" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jarvis_bg</item>
+        <item name="android:colorAccent">@color/jarvis_accent</item>
+    </style>
     <color name="ic_background">#3F51B5</color>
+    <color name="jarvis_bg">#07090D</color>
+    <color name="jarvis_accent">#4CC9F0</color>
 </resources>

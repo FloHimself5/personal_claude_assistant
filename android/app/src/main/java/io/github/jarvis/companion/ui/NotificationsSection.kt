@@ -7,7 +7,7 @@ import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.ListItem
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -37,7 +37,7 @@ fun NotificationsSection(vm: AppViewModel) {
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
     Text("Notifications", style = MaterialTheme.typography.titleMedium)
-    ListItem(
+    ClearListItem(
         headlineContent = { Text("Background connection") },
         supportingContent = {
             Text(

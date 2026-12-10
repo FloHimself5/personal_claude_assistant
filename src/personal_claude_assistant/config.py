@@ -711,6 +711,17 @@ class SmarthomeConfig(BaseModel):
     hue: HueConfig = Field(default_factory=HueConfig)
 
 
+class KitchenConfig(BaseModel):
+    """Shopping list, stock and recipes (`data/kitchen.db`): Jarvis tools, `/shop` `/stock` `/cook`,
+    ``/api/v1/kitchen`` and a best-before line in the briefing."""
+
+    enabled: bool = False
+    expiring_days: int = Field(2, ge=0, le=30)
+    """Briefing line for stock whose best-before is within this many days."""
+    open_food_facts: bool = True
+    """Barcode lookups on world.openfoodfacts.org (results cached in the products table)."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -741,6 +752,7 @@ class Settings(BaseModel):
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
+    kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

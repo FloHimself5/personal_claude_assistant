@@ -23,38 +23,55 @@ class VoiceRecorder(private val ctx: Context) {
 
     val recording get() = recorder != null
 
+    /** Starts recording; throws when the microphone can't be opened (nothing is left behind then). */
     fun start() {
         if (recorder != null) return
-        val name = "voice-memo-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".m4a"
+        val name = "voice-memo-" + SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(Date()) + ".m4a"
         val f = File(Staging.dir(ctx), name)
-        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else @Suppress("DEPRECATION") MediaRecorder()
-        try {
-            r.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioEncodingBitRate(64_000)
-            r.setAudioSamplingRate(44_100)
-            r.setOutputFile(f.path)
-            r.prepare()
-            r.start()
-        } catch (e: Exception) {
-            r.release()
-            f.delete()
-            throw e
+        // VOICE_RECOGNITION (no AGC/noise effects) is best for whisper; some phones refuse it, so fall back to MIC.
+        val r = try {
+            open(f, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        } catch (_: Exception) {
+            open(f, MediaRecorder.AudioSource.MIC)
         }
         recorder = r
         file = f
         startedAt = SystemClock.elapsedRealtime()
     }
 
-    /** Stops and returns the memo, or null when it was shorter than a second (accidental press). */
+    private fun open(f: File, source: Int): MediaRecorder {
+        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else @Suppress("DEPRECATION") MediaRecorder()
+        try {
+            r.setAudioSource(source)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioChannels(1)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioEncodingBitRate(64_000)
+            r.setOutputFile(f.path)
+            r.prepare()
+            r.start()
+            return r
+        } catch (e: Exception) {
+            runCatching { r.reset() }
+            r.release()
+            f.delete()
+            throw e
+        }
+    }
+
+    /** Input level 0..1 since the last call (MediaRecorder.maxAmplitude), 0 when not recording. */
+    fun level(): Float = (runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0) / 32_767f).coerceIn(0f, 1f)
+
+    /** Stops and returns the memo, or null when it failed or was shorter than [MIN_MS] (accidental press). */
     fun stop(): File? {
         val r = recorder ?: return null
         val f = file
         recorder = null
         file = null
+        // stop() throws when nothing was captured yet (very short press); release() must run regardless
         val ok = runCatching { r.stop() }.isSuccess
-        r.release()
+        runCatching { r.release() }
         if (!ok || f == null || SystemClock.elapsedRealtime() - startedAt < MIN_MS) {
             f?.delete()
             return null
@@ -67,7 +84,7 @@ class VoiceRecorder(private val ctx: Context) {
     }
 
     companion object {
-        const val MIN_MS = 1_000L
+        const val MIN_MS = PushToTalk.MIN_MS
     }
 }
 

@@ -332,3 +332,8 @@ smarthome:
     host: null                # bridge IP/hostname; null = discover (mDNS _hue._tcp, then discovery.meethue.com)
     credentials: hue/credentials.json   # relative to data_dir
     cache_seconds: 30
+
+kitchen:                      # shopping list, stock, recipes (data/kitchen.db); /shop /stock /cook
+  enabled: false
+  expiring_days: 2            # briefing line for items whose best-before is this close
+  open_food_facts: true       # barcode lookup on world.openfoodfacts.org (cached locally)

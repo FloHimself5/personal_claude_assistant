@@ -1,15 +1,24 @@
 package io.github.jarvis.companion.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -18,30 +27,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.QuickActions
+
+private object Tab {
+    const val JARVIS = 0
+    const val TODAY = 1
+    const val HOME = 2
+    const val MORE = 3
+}
 
 @Composable
 fun CompanionApp(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(Tab.JARVIS) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val server = state.serverUrl
     val homeOn = state.status?.features?.get("home") == true
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
-    BackHandler(enabled = tab == 1 && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
+    val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
+        { path: String -> host.open(path); tab = Tab.MORE; page = MorePage.DASHBOARD }
+    }
 
-    LaunchedEffect(state.openMessageId) {
-        if (state.openMessageId != null) tab = 0
-    }
-    LaunchedEffect(state.launch) {
-        if (state.launch != null) tab = 0
-    }
+    // Back: viewer > dashboard history > More sub-page > back to the Jarvis tab (later handlers win).
+    BackHandler(enabled = state.paired && tab != Tab.JARVIS && page == null) { tab = Tab.JARVIS }
+    BackHandler(enabled = tab == Tab.MORE && page != null) { page = null }
+    BackHandler(enabled = tab == Tab.MORE && page == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
 
+    // Notifications, shortcuts, tile, widgets and Today "chat" rows land on the Jarvis tab.
+    LaunchedEffect(state.openMessageId) {
+        if (state.openMessageId != null) tab = Tab.JARVIS
+    }
+    LaunchedEffect(state.launch) {
+        if (state.launch != null) tab = Tab.JARVIS
+    }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
@@ -49,33 +78,114 @@ fun CompanionApp(vm: AppViewModel) {
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (state.paired) {
-                NavigationBar {
-                    NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Email, null) }, label = { Text("Chat") })
-                    if (homeOn) {
-                        NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Home, null) }, label = { Text("Home") })
+    Box(Modifier.fillMaxSize().jarvisBackground()) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = Jarvis.Text,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = { if (state.paired) BottomBar(tab) { if (it == Tab.MORE && tab == Tab.MORE) page = null; tab = it } },
+        ) { padding ->
+            val mod = Modifier.padding(padding)
+            if (!state.paired) {
+                PairScreen(state, vm, mod)
+            } else {
+                val fadeInMs = motionMs(220)
+                val fadeOutMs = motionMs(120)
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { fadeIn(tween(fadeInMs)) togetherWith fadeOut(tween(fadeOutMs)) },
+                    label = "tab",
+                    modifier = mod,
+                ) { t ->
+                    when (t) {
+                        Tab.JARVIS -> ChatScreen(state, vm, onTab = { name ->
+                            tab = when (name) {
+                                QuickActions.TAB_HOME -> Tab.HOME
+                                QuickActions.TAB_TODAY -> Tab.TODAY
+                                else -> tab
+                            }
+                        })
+                        Tab.TODAY -> TodayScreen(vm.today, onChat = vm::prefill, onSend = vm::send)
+                        Tab.HOME -> if (homeOn) {
+                            HomeScreen(vm.home)
+                        } else {
+                            Column {
+                                ScreenTitle("Home", "Lights")
+                                Text(
+                                    "Smart home is off on the server (smarthome.enabled).",
+                                    Modifier.padding(horizontal = 16.dp),
+                                    color = Jarvis.TextMuted,
+                                )
+                            }
+                        }
+                        else -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard)
                     }
-                    NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Dashboard") })
-                    NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Info, null) }, label = { Text("Status") })
                 }
             }
-        },
-    ) { padding ->
-        val mod = Modifier.padding(padding)
-        when {
-            !state.paired -> PairScreen(state, vm, mod)
-            tab == 0 -> ChatScreen(state, vm, mod)
-            tab == 1 && dashboard != null -> DashboardScreen(dashboard, mod)
-            tab == 3 && homeOn -> HomeScreen(vm.home, mod)
-            else -> StatusScreen(
-                state, vm, mod,
-                onViewTrends = dashboard?.let { host -> { host.open("/health-data"); tab = 1 } },
-            )
+            state.viewer?.let { FileViewer(it, vm) }
+            state.share?.let { ShareSheet(it, state.upload, vm) }
         }
-        state.viewer?.let { FileViewer(it, vm) }
-        state.share?.let { ShareSheet(it, state.upload, vm) }
     }
 }
+
+@Composable
+private fun MorePane(
+    state: UiState,
+    vm: AppViewModel,
+    page: String?,
+    setPage: (String?) -> Unit,
+    openDashboard: ((String) -> Unit)?,
+    dashboard: DashboardHost?,
+) {
+    val back = { setPage(null) }
+    when (page) {
+        null -> MoreScreen(state, setPage, openDashboard)
+        MorePage.DASHBOARD -> if (dashboard != null) {
+            MoreSubPage(MorePage.title(page), back, scroll = false) { DashboardScreen(dashboard) }
+        } else {
+            MoreScreen(state, setPage, openDashboard)
+        }
+        MorePage.HEALTH -> MoreSubPage(MorePage.title(page), back) {
+            HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
+        }
+        MorePage.LOCATION -> MoreSubPage(MorePage.title(page), back) { LocationSection(vm) }
+        MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
+        else -> MoreSubPage(MorePage.title(page), back, scroll = false) { StatusScreen(state, vm) }
+    }
+}
+
+@Composable
+private fun BottomBar(tab: Int, select: (Int) -> Unit) {
+    val colors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Jarvis.Accent,
+        selectedTextColor = Jarvis.Accent,
+        unselectedIconColor = Jarvis.TextMuted,
+        unselectedTextColor = Jarvis.TextMuted,
+        indicatorColor = Jarvis.SurfaceStrong,
+    )
+    NavigationBar(containerColor = Color(0xCC07090D), contentColor = Jarvis.Text, tonalElevation = 0.dp) {
+        NavigationBarItem(
+            tab == Tab.JARVIS,
+            { select(Tab.JARVIS) },
+            { TabIconDot(tab == Tab.JARVIS) },
+            label = { TabLabel("Jarvis") },
+            colors = colors,
+        )
+        item(tab, Tab.TODAY, Icons.Default.DateRange, "Today", colors, select)
+        item(tab, Tab.HOME, Icons.Default.Home, "Home", colors, select)
+        item(tab, Tab.MORE, Icons.Default.Menu, "More", colors, select)
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.item(
+    tab: Int,
+    me: Int,
+    icon: ImageVector,
+    label: String,
+    colors: androidx.compose.material3.NavigationBarItemColors,
+    select: (Int) -> Unit,
+) = NavigationBarItem(tab == me, { select(me) }, { Icon(icon, null) }, label = { TabLabel(label) }, colors = colors)
+
+@Composable
+private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize))

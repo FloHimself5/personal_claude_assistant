@@ -1,26 +1,241 @@
 package io.github.jarvis.companion.ui
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
+import io.github.jarvis.companion.R
 
-private val Indigo = Color(0xFF3F51B5)
+/** "Jarvis Core" design tokens: dark only, deep navy → near black, cyan accent. Everything visual lives here. */
+object Jarvis {
+    val BgTop = Color(0xFF12324A)
+    val BgBottom = Color(0xFF07090D)
+    val Text = Color(0xFFD8F3FF)
+    val TextMuted = Color(0xFF8FB4C6)
+    val Accent = Color(0xFF4CC9F0)
+    val Glow = Color(0x593CBEFF) // rgba(60,190,255,.35)
+    val Surface = Color(0x124CC9F0) // accent at ~0.07
+    val SurfaceStrong = Color(0x214CC9F0)
+    val Border = Color(0x598CDCFF) // rgba(140,220,255,.35)
+    val BorderSoft = Color(0x2E8CDCFF)
+    val Panel = Color(0xFF0D1A24) // opaque surface for menus, dialogs, sheets
+    val Warn = Color(0xFFFFC857)
+    val Ok = Color(0xFF5BE3A1)
+    val Error = Color(0xFFFF6B81)
+
+    val Pill = RoundedCornerShape(percent = 50)
+    val Card = RoundedCornerShape(16.dp)
+
+    val Display = FontFamily(Font(R.font.manrope_semibold, FontWeight.SemiBold), Font(R.font.manrope_extrabold, FontWeight.ExtraBold))
+    val Body = FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+    )
+    val Mono = FontFamily(Font(R.font.jetbrains_mono_medium, FontWeight.Medium))
+
+    /** Uppercase mono label (status line, time column, tab labels). */
+    val Label = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.12.em)
+}
+
+private val colors = darkColorScheme(
+    primary = Jarvis.Accent,
+    onPrimary = Color(0xFF04131C),
+    primaryContainer = Jarvis.BgTop,
+    onPrimaryContainer = Jarvis.Text,
+    secondary = Jarvis.Accent,
+    onSecondary = Color(0xFF04131C),
+    secondaryContainer = Color(0xFF173D55),
+    onSecondaryContainer = Jarvis.Text,
+    tertiary = Jarvis.Warn,
+    background = Jarvis.BgBottom,
+    onBackground = Jarvis.Text,
+    surface = Jarvis.Panel,
+    onSurface = Jarvis.Text,
+    surfaceVariant = Color(0xFF13222E),
+    onSurfaceVariant = Jarvis.TextMuted,
+    surfaceContainerLowest = Color(0xFF080D12),
+    surfaceContainerLow = Color(0xFF0B151D),
+    surfaceContainer = Jarvis.Panel,
+    surfaceContainerHigh = Color(0xFF112230),
+    surfaceContainerHighest = Color(0xFF16293A),
+    outline = Jarvis.Border,
+    outlineVariant = Jarvis.BorderSoft,
+    error = Jarvis.Error,
+    onError = Color(0xFF1A0006),
+    errorContainer = Color(0xFF4A1420),
+    onErrorContainer = Color(0xFFFFD9DE),
+)
+
+private fun typography(): Typography {
+    val base = Typography()
+    fun TextStyle.body() = copy(fontFamily = Jarvis.Body, letterSpacing = 0.1.sp)
+    fun TextStyle.display() = copy(fontFamily = Jarvis.Display, fontWeight = FontWeight.ExtraBold)
+    return base.copy(
+        displayLarge = base.displayLarge.display(),
+        displayMedium = base.displayMedium.display(),
+        displaySmall = base.displaySmall.display(),
+        headlineLarge = base.headlineLarge.display(),
+        headlineMedium = base.headlineMedium.display(),
+        headlineSmall = base.headlineSmall.display(),
+        titleLarge = base.titleLarge.display(),
+        titleMedium = base.titleMedium.copy(fontFamily = Jarvis.Display, fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.copy(fontFamily = Jarvis.Display, fontWeight = FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.body(),
+        bodyMedium = base.bodyMedium.body(),
+        bodySmall = base.bodySmall.body(),
+        labelLarge = base.labelLarge.body(),
+        labelMedium = base.labelMedium.body(),
+        labelSmall = base.labelSmall.body(),
+    )
+}
+
+/** True when the system asks for no animations (Settings → Accessibility → Remove animations). */
+val LocalReducedMotion = staticCompositionLocalOf { false }
 
 @Composable
 fun CompanionTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
     val ctx = LocalContext.current
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(primary = Color(0xFF9FA8DA))
-        else -> lightColorScheme(primary = Indigo)
+    val reduced = remember {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    val type = remember { typography() }
+    MaterialTheme(
+        colorScheme = colors,
+        typography = type,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(20.dp),
+            extraLarge = RoundedCornerShape(28.dp),
+        ),
+    ) {
+        CompositionLocalProvider(LocalReducedMotion provides reduced, content = content)
+    }
 }
+
+/** Animation length honoring reduced motion. */
+@Composable
+fun motionMs(ms: Int): Int = if (LocalReducedMotion.current) 0 else ms
+
+/** The app background: radial navy glow fading to near black. */
+fun Modifier.jarvisBackground(): Modifier = background(Jarvis.BgBottom).drawBehind {
+    drawRect(
+        Brush.radialGradient(
+            0f to Jarvis.BgTop,
+            0.62f to Jarvis.BgBottom,
+            center = Offset(size.width / 2f, size.height * 0.28f),
+            radius = maxOf(size.width, size.height) * 0.9f,
+        ),
+    )
+}
+
+/** Translucent cyan-tinted surface with a hairline border. */
+fun Modifier.glass(shape: Shape = Jarvis.Card, border: Color = Jarvis.BorderSoft, fill: Color = Jarvis.Surface): Modifier =
+    clip(shape).background(fill, shape).border(BorderStroke(1.dp, border), shape)
+
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    border: Color = Jarvis.BorderSoft,
+    padding: Dp = 14.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier.glass(border = border).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding),
+        content = content,
+    )
+}
+
+/** Rounded pill (chips, small buttons). `strong` = filled with the accent tint. */
+@Composable
+fun Pill(text: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(Jarvis.Pill)
+            .background(if (strong) Jarvis.SurfaceStrong else Color.Transparent, Jarvis.Pill)
+            .border(1.dp, if (enabled) Jarvis.Border else Jarvis.BorderSoft, Jarvis.Pill)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            color = if (enabled) Jarvis.Text else Jarvis.TextMuted,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Uppercase mono label. */
+@Composable
+fun MonoLabel(text: String, modifier: Modifier = Modifier, color: Color = Jarvis.TextMuted) {
+    Text(text.uppercase(), modifier, style = Jarvis.Label, color = color, maxLines = 1)
+}
+
+/** Screen title in the display face with an optional mono kicker above it. */
+@Composable
+fun ScreenTitle(title: String, kicker: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        kicker?.let { MonoLabel(it) }
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+    }
+}
+
+/** A small glowing dot (tab icon for Jarvis, status lights). */
+@Composable
+fun GlowDot(modifier: Modifier = Modifier, color: Color = Jarvis.Accent, content: @Composable BoxScope.() -> Unit = {}) {
+    Box(modifier.clip(CircleShape).background(Brush.radialGradient(listOf(color, color.copy(alpha = 0.25f)))), content = content)
+}
+
+/** Material list row on a transparent background (settings pages sit on the gradient). */
+@Composable
+fun ClearListItem(
+    headlineContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+) = androidx.compose.material3.ListItem(
+    headlineContent = headlineContent,
+    modifier = modifier,
+    supportingContent = supportingContent,
+    trailingContent = trailingContent,
+    colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+)

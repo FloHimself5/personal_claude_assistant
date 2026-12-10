@@ -56,12 +56,12 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true, "health": true, "widgets": true, "home": true}, "max_upload_bytes": 20971520}
+ "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true}, "max_upload_bytes": 20971520}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
 `location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`. `widgets` says whether
-`GET /widgets` exists, `home` whether `/home` (Hue, `smarthome.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
+`GET /widgets` exists, `today` whether `GET /today` does, `home` whether `/home` (Hue, `smarthome.enabled`) does. `kitchen` whether `/kitchen/...` (`kitchen.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
 app checks shared files against it before sending.
 
 ### `POST /chat`
@@ -180,6 +180,35 @@ Compact data for the home-screen widgets, cached on the server for 5 minutes (`r
 
 `404` on servers without the feed.
 
+### `GET /today?refresh=0|1`
+
+The app's *Today* tab: one time-ordered list of today's items, cached on the server for 60 s (`refresh=1`
+rebuilds it). 404 when the endpoint is off; `features.today` in `/status` says whether it exists.
+
+```json
+{"generated": "2026-12-10T09:00:00+01:00", "date": "2026-12-10",
+ "items": [
+   {"time": null, "kind": "todo", "title": "Pay rent", "detail": "overdue since 08.12.", "done": false,
+    "action": {"label": "Done", "kind": "action", "value": "/done 1"}},
+   {"time": "2026-12-10T08:00:00+01:00", "kind": "briefing", "title": "Morning briefing", "detail": "sent",
+    "done": true, "action": {"label": "Run now", "kind": "action", "value": "/routine run briefing"}},
+   {"time": "2026-12-10T10:12:00+01:00", "kind": "leave", "title": "Leave for Dentist",
+    "detail": "U2 10:17 · +4 min", "done": false,
+    "action": {"label": "Route", "kind": "url", "value": "https://www.google.com/maps/dir/?api=1&…"}}],
+ "sources": {"calendar": true, "todos": true, "jobs": true, "routines": true}}
+```
+
+- `time`: ISO local time, or `null` for untimed items (all-day events, overdue todos, waiting jobs), which come
+  first; the rest is sorted by time. `done` marks past events, sent routines and past leave-by rows.
+- `kind`: `event` (today's calendar), `leave` (leave-by for the next two located events, from transit; car
+  via driving when there is no transit plan), `todo` (open, due today or overdue), `job` (delegated job waiting
+  for an answer), `decision` (today's finished job whose report has `needs_user`), `briefing`, `routine`
+  (built-in and chat routines with a slot today).
+- `action` (optional): `chat` prefills the chat composer with `value`, `action` sends `value` as a chat
+  command right away, `url` opens the link.
+- `sources`: which services answered; a service that is off or failing just contributes no items. There are
+  no scheduled smart-home scenes on the server; light routines show up as chat routines.
+
 ### `GET /home?refresh=0|1`
 
 Philips Hue state (cached ~30 s on the server, `refresh=1` asks the bridge). Rooms come first, then zones; a
@@ -210,6 +239,50 @@ Light actions: send only what changes (`type` defaults to `light`; rooms, zones 
 `grouped_light` id). `brightness` 0 switches off; `color`/`ct` switch on; nothing at all toggles. `ct` is Kelvin
 (≥ 1000), mirek or `warm|neutral|cold`. Reply: `{"ok": true, "text": "<short confirmation>", "home": {…}}` with the
 fresh state as in `GET /home`. `400` bad input (unknown color, wrong `type`), `404` unknown id, `502` bridge error.
+
+### Kitchen (`/kitchen/...`)
+
+Shopping list, stock and recipes (`kitchen.enabled`; all `404` when off). Quantities are in base units: `g`,
+`ml`, `pcs` (shown as "Stk"), or a custom unit as given; requests accept `kg`, `l`, `EL`, `TL`, `Stk` … too.
+Locations are `storage`, `fridge`, `freezer` or a custom lowercase name. Errors: `400` bad input, `404` unknown
+product/entry/recipe, `502` Open Food Facts unreachable. Bodies up to 64 KB.
+
+Objects: shopping entry `{"id", "product_id", "text", "qty", "unit", "added_by": "user|auto|recipe",
+"checked", "created"}`; stock row `{"id", "product_id", "name", "location", "qty", "unit", "best_before",
+"updated"}`; recipe `{"id", "title", "servings", "time_min", "tags", "source_url", "notes", "rating",
+"last_cooked"}` (+ `ingredients: [{"product_id", "name", "qty", "unit", "optional", "note"}]`, `steps: [str]`
+in full form); product `{"id", "name", "default_unit", "category", "barcode", "min_qty", "aliases", "brand",
+"pack_qty", "pack_unit"}`.
+
+- `GET /kitchen/shopping` → `{"items": [entry]}` (open entries).
+- `POST /kitchen/shopping` with `{"action": "add", "items": [{"name", "qty"?, "unit"?}]}` (same item again adds
+  up), `{"action": "check", "id", "location"?, "qty"?, "unit"?, "best_before"?}` (bought → into stock; location
+  defaults by category: dairy/meat/fresh → fridge, frozen → freezer, else storage),
+  `{"action": "remove", "id"}` or `{"action": "clear"}` (drop ticked-off) → `{"ok": true, "items": [...]}`.
+  `id` may also be a name.
+- `GET /kitchen/stock?location=` → `{"items": [stock row], "locations": ["storage", "fridge", "freezer", …]}`.
+- `POST /kitchen/stock` with `{"action": "add|remove|set", "name", "qty"?, "unit"?, "location"?,
+  "best_before"?, "category"?, "min_qty"?}` → `{"ok": true, "items", "locations"}`. `remove` without `qty`
+  removes the product (at that location); `set` replaces the amount at the location. Falling below `min_qty`
+  puts an `auto` entry on the shopping list (never twice).
+- `GET /kitchen/expiring?days=3` → `{"items": [stock row]}` sorted by best-before.
+- `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
+- `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
+- `POST /kitchen/recipes` with `{"title", "ingredients": [{"name", "qty"?, "unit"?, "optional"?}], "steps"?,
+  "servings"?, "time_min"?, "tags"?, "source_url"?, "notes"?}` → `{"ok": true, "recipe": {…}}`.
+- `POST /kitchen/recipes/<id>/cooked` with `{"servings"?}` → subtracts the scaled ingredients, logs it:
+  `{"ok": true, "recipe", "used": [{"name", "qty", "unit"}]}`.
+- `POST /kitchen/recipes/<id>/shop-missing` with `{"servings"?}` → `{"ok": true, "added": [entry], "items"}`.
+- `GET /kitchen/cookable?servings=&limit=10` → `{"recipes": [{"recipe", "score", "share", "servings",
+  "missing": [{"name", "qty", "unit"}], "expiring": [names]}]}` — `share` is the covered part of the required
+  ingredients (0–1, scaled to servings); `score` adds up to 0.3 for using items that expire within 3 days.
+- `POST /kitchen/purchases` with `{"items": [{"name"|"barcode", "qty"?, "unit"?, "location"?,
+  "best_before"?}]}` (≤ 100; scan mode, receipt) → `{"ok": true, "added": [{"product_id", "name", "location",
+  "stock"}], "checked_off": [names], "unknown": [barcodes], "text"}`. A bare count of a product with a known
+  pack size means packs. Unknown barcodes without a name land in `unknown`: ask for the name and resend with
+  `name` + `barcode` (remembered for next time).
+- `GET /kitchen/barcode/<ean>` → `{"found", "source": "local|openfoodfacts|null", "product": {…}|null,
+  "quantity"?}`; Open Food Facts hits are saved as products.
 
 ### `POST /location`
 

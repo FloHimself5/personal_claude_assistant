@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItem
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -129,7 +129,7 @@ fun LocationSection(vm: AppViewModel) {
         "Last fix ${ago(loc.lastFixMs)}" + (loc.lastAcc?.let { " · ±${it.toInt()} m" } ?: "")
     }
     val where = loc.inside.sorted().joinToString(", ").ifEmpty { null }
-    ListItem(
+    ClearListItem(
         headlineContent = { Text(fixText) },
         supportingContent = {
             Text(
@@ -143,12 +143,12 @@ fun LocationSection(vm: AppViewModel) {
             )
         },
     )
-    ListItem(
+    ClearListItem(
         headlineContent = { Text("Pause location") },
         supportingContent = { Text("Stops sharing here and tells Jarvis to drop positions until resumed.") },
         trailingContent = { Switch(checked = loc.paused, onCheckedChange = { vm.setLocationPaused(it) }) },
     )
-    ListItem(
+    ClearListItem(
         headlineContent = { Text("Start on boot") },
         trailingContent = {
             Switch(checked = loc.startOnBoot, onCheckedChange = {
@@ -241,7 +241,7 @@ fun LocationSection(vm: AppViewModel) {
 
 @Composable
 private fun PermissionRow(title: String, why: String, button: String, onClick: () -> Unit) {
-    ListItem(
+    ClearListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(why) },
         trailingContent = { OutlinedButton(onClick = onClick) { Text(button) } },

@@ -1,0 +1,171 @@
+package io.github.jarvis.companion.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.TodayActionKind
+import io.github.jarvis.companion.data.TodayData
+import io.github.jarvis.companion.data.TodayItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class TodayUi(val data: TodayData? = null, val loading: Boolean = false, val error: String? = null)
+
+/** Today tab state: loads `/today` (server-cached 60 s). */
+class TodayController(private val scope: CoroutineScope, private val api: () -> Api?) {
+    private val _state = MutableStateFlow(TodayUi())
+    val state: StateFlow<TodayUi> = _state
+
+    fun refresh(force: Boolean = true) {
+        val a = api() ?: return
+        _state.update { it.copy(loading = true) }
+        scope.launch {
+            try {
+                val d = a.today(refresh = force)
+                _state.update { TodayUi(data = d) }
+            } catch (e: Exception) {
+                val msg = if (e is ApiException && e.code == 404) "This server has no Today timeline yet (update Jarvis)." else e.message ?: "$e"
+                _state.update { it.copy(loading = false, error = msg) }
+            }
+        }
+    }
+
+    /** After an action command was sent, give the server a moment, then reload. */
+    fun refreshSoon() {
+        scope.launch {
+            delay(2_500)
+            refresh(force = true)
+        }
+    }
+
+    fun clear() = _state.update { TodayUi() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodayScreen(
+    today: TodayController,
+    onChat: (String) -> Unit,
+    onSend: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ui by today.state.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { today.refresh(force = false) }
+    PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { today.refresh(force = true) }, modifier = modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
+                ScreenTitle("Today", date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
+            }
+            ui.error?.let { err ->
+                item { Text(err, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
+            }
+            val items = ui.data?.items
+            if (items != null && items.isEmpty()) {
+                item {
+                    GlassCard(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Nothing on today.", style = MaterialTheme.typography.titleMedium)
+                        Text("Pull down to refresh.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else if (items == null && ui.error == null) {
+                item { MonoLabel("Loading…", Modifier.padding(16.dp)) }
+            }
+            itemsIndexed(items.orEmpty(), key = { i, it -> "$i:${it.kind}:${it.title}" }) { i, item ->
+                TimelineRow(item, last = i == items!!.lastIndex) {
+                    val a = item.action ?: return@TimelineRow
+                    when (a.kind) {
+                        TodayActionKind.CHAT -> onChat(a.value)
+                        TodayActionKind.ACTION -> { onSend(a.value); today.refreshSoon() }
+                        TodayActionKind.URL -> try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.value)))
+                        } catch (_: ActivityNotFoundException) {
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineRow(item: TodayItem, last: Boolean, onAction: () -> Unit) {
+    val accent = when (item.kind) {
+        "leave" -> Jarvis.Warn
+        "decision", "job" -> Jarvis.Warn
+        "todo" -> if (item.time == null) Jarvis.Error else Jarvis.Accent
+        else -> Jarvis.Accent
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .alpha(if (item.done) 0.5f else 1f)
+            .animateContentSize(tween(motionMs(200))),
+    ) {
+        Text(
+            item.clock,
+            style = Jarvis.Label,
+            color = Jarvis.TextMuted,
+            modifier = Modifier.width(56.dp).padding(top = 14.dp),
+            maxLines = 1,
+        )
+        // rail: a dot per row joined by a hairline
+        Column(Modifier.width(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(1.dp).height(16.dp).background(Jarvis.BorderSoft))
+            GlowDot(Modifier.size(8.dp), color = if (item.done) Jarvis.TextMuted else accent)
+            if (!last) Box(Modifier.width(1.dp).height(56.dp).background(Jarvis.BorderSoft))
+        }
+        Column(Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleSmall, color = Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.detail.isNotEmpty()) {
+                Text(item.detail, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            item.action?.let { a ->
+                Pill(a.label, Modifier.padding(top = 6.dp), onClick = onAction)
+            }
+        }
+        if (item.done) Box(Modifier.padding(top = 16.dp).size(6.dp).background(Jarvis.TextMuted, CircleShape))
+    }
+}
