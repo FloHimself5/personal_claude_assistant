@@ -92,6 +92,14 @@ def _warnings_transit_servers(wx, transit) -> dict:
     return servers
 
 
+def _commute_servers(commute) -> dict:
+    if commute is None:
+        return {}
+    from ..commute.tools import create_commute_server
+
+    return {"commute": create_commute_server(commute)}
+
+
 def _make_driving(settings, location=None):
     """DrivingService (TomTom, key TOMTOM_API_KEY) when driving.enabled, else None."""
     cfg = settings.driving

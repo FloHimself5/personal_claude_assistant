@@ -71,6 +71,7 @@ KINDS: dict[str, list[str]] = {
         "weather",
         "warnings",
         "transit",
+        "commute",
         "kitchen",
         "health",
         "todos",
@@ -280,6 +281,13 @@ async def transit(ctx: CollectCtx, kind: str) -> Any:
     """One final-text leave-by line for today's first located appointment (transit.service)."""
     svc = ctx.extra.get("transit")
     return await svc.briefing() if svc is not None else None
+
+
+@collector("commute")
+async def commute(ctx: CollectCtx, kind: str) -> Any:
+    """Commute lines (final text, list) on the configured days (commute.service)."""
+    svc = ctx.extra.get("commute")
+    return await svc.briefing(ctx.now) if svc is not None else None
 
 
 @collector("kitchen")

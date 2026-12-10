@@ -8,6 +8,7 @@ from ..core.agent import MasterAgent
 from ..core.router import Router
 from .features import _location_servers, _make_context, _make_media, _make_tts
 from .services import (
+    _commute_servers,
     _driving_turn_servers,
     _extra_servers,
     _home_servers,
@@ -84,6 +85,13 @@ def _features(app: App) -> None:
         fragments.append(PARKING_PROMPT)
     if app.transit is not None:
         app.transit.driving = app.driving  # car line in the transit briefing / leave-by reminder
+    if settings.commute.enabled:
+        from ..commute.service import CommuteService
+
+        app.commute = CommuteService(settings.commute, app.driving, app.transit, settings.routines.timezone)
+        from ..commute.tools import COMMUTE_PROMPT
+
+        fragments.append(COMMUTE_PROMPT)
 
 
 def _agent(app: App) -> None:
@@ -110,6 +118,7 @@ def _agent(app: App) -> None:
         extra_servers={
             **_extra_servers(app.portfolio, app.health, app.football),
             **_warnings_transit_servers(app.wx_warnings, app.transit),
+            **_commute_servers(app.commute),
             **_location_servers(app.location),
             **_home_servers(app.home),
             **_kitchen_servers(app.kitchen),
@@ -163,7 +172,7 @@ def _routines(app: App) -> None:
     )
     if svc is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
         svc.budget = app.budget  # daily soft cap: skip model runs once reached
-        svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit)
+        svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit, commute=app.commute)
         if app.messages is not None:  # unread messages from other instances (collector "messages")
             m = app.messages
             svc.base_ctx.extra["messages"] = lambda: [

@@ -670,6 +670,36 @@ class DrivingConfig(BaseModel):
     api_url: str = "https://api.tomtom.com"
 
 
+class CommuteConfig(BaseModel):
+    """Daily commute suggestion in the morning briefing (and Jarvis `commute_now`): car with live traffic
+    (needs driving) and/or the next public-transport connections (needs transit), home -> destination."""
+
+    enabled: bool = False
+    destination: str = ""
+    """Work address (sent to TomTom / VRR EFA for routing)."""
+    label: str = "Work"
+    days: str = "weekdays"
+    """weekdays | daily | comma list like mon,tue,thu."""
+    arrive_by: str | None = None
+    """Optional 'HH:MM'; None = suggest leaving around the briefing time."""
+    modes: list[Literal["car", "transit"]] = Field(default_factory=lambda: ["car", "transit"])
+
+    @field_validator("arrive_by")
+    @classmethod
+    def _arrive(cls, v: str | None) -> str | None:
+        return _hhmm(v) if v else None
+
+    @field_validator("days")
+    @classmethod
+    def _days(cls, v: str) -> str:
+        v = v.strip().lower()
+        if v not in ("weekdays", "daily") and not all(
+            d.strip()[:3] in ("mon", "tue", "wed", "thu", "fri", "sat", "sun") for d in v.split(",")
+        ):
+            raise ValueError("days: weekdays | daily | mon,tue,...")
+        return v
+
+
 class ParkingConfig(BaseModel):
     """Remember where the car was parked: the phone app reports the car's Bluetooth connect/disconnect
     (`POST /api/v1/car/event`). A disconnect away from every saved place (location zones) is the spot."""
@@ -854,6 +884,7 @@ class Settings(BaseModel):
     warnings: WarningsConfig = Field(default_factory=WarningsConfig)
     transit: TransitConfig = Field(default_factory=TransitConfig)
     driving: DrivingConfig = Field(default_factory=DrivingConfig)
+    commute: CommuteConfig = Field(default_factory=CommuteConfig)
     location: LocationConfig = Field(default_factory=LocationConfig)
     parking: ParkingConfig = Field(default_factory=ParkingConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)

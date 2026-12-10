@@ -298,6 +298,17 @@ driving:
   daily_cap: 500              # TomTom requests per day (cache hits are free)
   cache_minutes: 5            # reuse route results this long (address lookups: a week)
 
+# Daily commute suggestion in the morning briefing (and Jarvis tool commute_now): car time with live traffic
+# (needs driving) and the next train/bus connections (needs transit) from home to the work address.
+# The destination address is sent to TomTom / VRR EFA for routing, nothing else.
+commute:
+  enabled: false
+  destination: "Example Street 1, 12345 Example City"   # work address
+  label: Work
+  days: weekdays              # weekdays | daily | mon,tue,...
+  arrive_by: null             # optional "08:30" (adds leave-by); null = connections from now
+  modes: [car, transit]
+
 # Phone location via the OwnTracks app (HTTP mode) -> POST <dashboard.public_url>/owntracks (needs the
 # dashboard reachable over https, e.g. Tailscale serve). Credentials: OWNTRACKS_USER / OWNTRACKS_PASSWORD in
 # .env — `uv run owntracks-setup` creates them and prints the app settings (plus a QR code to import

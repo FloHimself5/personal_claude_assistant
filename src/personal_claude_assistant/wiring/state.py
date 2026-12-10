@@ -63,6 +63,7 @@ class App:
     wx_warnings: Any = None
     transit: Any = None
     driving: Any = None
+    commute: Any = None
     parking: Any = None
     agent: Any = None
     routine_service: Any = None
