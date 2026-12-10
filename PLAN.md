@@ -272,11 +272,19 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   4. Email bridge: email agent tags mail by tracked counterpart; Jarvis matches it to the agent's tracker,
      informs, drafts a reply with context passed in the brief, proposes calendar entries for invitations.
   5. Briefing sentence, dashboard pipeline panel, weekly review numbers; interview prep pack; daily search.
-- **Smart home**: start with Philips Hue via the bridge's local CLIP API v2 (HTTPS on the LAN, one-time link-button
-  pairing → app key in `.env`; `aiohue` library; event stream for live state). Tools: lights/rooms/scenes on/off,
-  brightness, colour; routines (e.g. wake-up light with the briefing, "lights off" at bedtime); confirm only for
-  bulk actions. Later: Home Assistant as the hub (its MCP server exposes all devices) instead of one integration
-  per brand; Matter devices through it.
+- **Smart home** (target hub: Home Assistant; Hue first as a quick start)
+  - Step 1: Hue via the bridge's local CLIP API v2 (one-time link-button pairing → app key in `.env`; `aiohue`).
+  - Step 2: Home Assistant (Pi 5 / HA Green / Docker) as the single hub; Jarvis connects through HA's MCP server
+    instead of one integration per brand. New devices: Matter/Thread or Zigbee. All local, no cloud; remote via Tailscale.
+  - Devices worth adding: door/window, motion, temp/humidity, leak sensors; metering plugs; smart radiator
+    thermostats; CO₂ sensor; phone presence; optional vacuum, lock, blinds, doorbell.
+  - Automations: wake light before the first appointment; briefing on first motion; softer start after a short
+    night; heating follows calendar; leaving-home check (windows/plugs/lights + "turn all off" button); washer done
+    + reminder; "good night" routine (lights, windows, heating, tomorrow's first event); evening dimming from sleep
+    data; focus light + mute during focus blocks; CO₂/humidity airing hints; sleep vs bedroom temperature insight;
+    weekly energy report; leak/smoke push alerts; holiday presence simulation from the calendar.
+  - Control: natural language and voice memos; dashboard status card; lights/scenes immediate, locks / whole-home
+    heating / "all off" need a confirm button. Cameras: no AI analysis unless explicitly enabled (motion yes/no only).
 - Spoken briefing: once Jarvis has full text-to-speech, the whole briefing becomes free-flowing prose (no
   sections or lists), written to be listened to; the card stays as the visual version.
 - Dev tooling trial: [graphify](https://github.com/Graphify-Labs/graphify) (code → local knowledge graph, `/graphify`
