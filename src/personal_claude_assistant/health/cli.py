@@ -7,7 +7,6 @@ import asyncio
 import logging
 import sys
 from datetime import date, timedelta
-from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -37,13 +36,14 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # request URLs can carry the user id
 
     from ..config import Settings, load_settings
+    from ..instances.home import base_dir
     from . import make_zepp_client
 
-    cfg = Path(args.config)
+    cfg = base_dir() / args.config  # JARVIS_HOME, else the working directory (absolute paths win)
     if cfg.exists():
         settings = load_settings(cfg)
     else:
-        load_dotenv(".env")
+        load_dotenv(base_dir() / ".env")
         settings = Settings()
     tz = None
     if settings.routines.timezone:

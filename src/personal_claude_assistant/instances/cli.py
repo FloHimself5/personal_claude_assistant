@@ -1,0 +1,230 @@
+"""``jarvis-instances``: create, list, start/stop/restart and archive Jarvis instances (docs/instances.md)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import time
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+
+from .home import instance_dir, jarvis_root, valid_name
+from .launchd import REPO, Service
+from .registry import Instance, find, load, next_free_port, save, upsert
+
+ACTIVE = ("queued", "running", "waiting")  # delegation.store.ACTIVE (not imported: keeps this light)
+
+
+SERVICE_KW: dict = {}
+"""Extra ``Service`` arguments (tests: a fake ``launchctl`` and ``agents_dir``)."""
+
+
+def service(inst: Instance, root: Path) -> Service:
+    return Service(name=inst.name, home=instance_dir(inst.name, root), **SERVICE_KW)
+
+
+def active_jobs(home: Path) -> int:
+    """Sub-agent jobs still queued/running/waiting in the instance's state.db (0 without one)."""
+    db = home / "data" / "state.db"
+    if not db.exists():
+        return 0
+    try:
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as con:
+            q = f"SELECT COUNT(*) FROM jobs WHERE status IN ({', '.join('?' * len(ACTIVE))})"
+            return int(con.execute(q, ACTIVE).fetchone()[0])
+    except sqlite3.Error:
+        return 0
+
+
+def healthy(port: int, timeout: float = 2) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=timeout) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def patch_config(text: str, port: int) -> str:
+    """config.example.yaml -> this instance: dashboard port, per-instance Finder link."""
+    text = re.sub(r"(?m)^(dashboard:\n(?:[ \t]+.*\n|[ \t]*\n)*?[ \t]+port:[ \t]*)\d+", rf"\g<1>{port}", text)
+    return re.sub(
+        r'(?m)^([ \t]+)#[ \t]*finder_link:[ \t]*"~/Jarvis Library"',
+        r'\1finder_link: "~/Jarvis Library ({instance})"',
+        text,
+    )
+
+
+def create_folder(home: Path, port: int, repo: Path = REPO) -> list[str]:
+    """Instance folder from the repo's *.example templates; returns what was created."""
+    home.mkdir(parents=True)
+    made = []
+    templates = {
+        "config.yaml": "config.example.yaml",
+        "agents.yaml": "agents.example.yaml",
+        ".env": ".env.example",
+    }
+    for dst, src in templates.items():
+        if (repo / src).is_file():
+            text = (repo / src).read_text(encoding="utf-8")
+            if dst == "config.yaml":
+                text = patch_config(text, port)
+            (home / dst).write_text(text, encoding="utf-8")
+            made.append(dst)
+    if (home / ".env").exists():
+        os.chmod(home / ".env", 0o600)
+    if (repo / "workspace.example").is_dir():
+        shutil.copytree(repo / "workspace.example", home / "workspace", symlinks=True)
+        made.append("workspace/")
+    else:
+        (home / "workspace").mkdir()
+    (home / "data").mkdir()
+    made.append("data/")
+    return made
+
+
+def pairing_hint(home: Path) -> str:
+    return (
+        "Pair the phone app: set app.enabled: true and dashboard.public_url in "
+        f"{home / 'config.yaml'}, start it, then run:\n"
+        f"  JARVIS_HOME={home} uv run app-pair      # prints a one-time QR code"
+    )
+
+
+def _targets(arg: str, root: Path) -> list[Instance]:
+    items = load(root)
+    if arg == "all":
+        return [i for i in items if i.enabled]
+    inst = next((i for i in items if i.name == arg), None)
+    if inst is None:
+        raise SystemExit(f"unknown instance {arg!r} (see: jarvis-instances list)")
+    return [inst]
+
+
+def cmd_new(args, root: Path) -> int:
+    name = args.name
+    if not valid_name(name):
+        print(f"invalid name {name!r}: lowercase letters, digits, - and _", file=sys.stderr)
+        return 2
+    if find(name, root) is not None or instance_dir(name, root).exists():
+        print(f"instance {name} already exists", file=sys.stderr)
+        return 1
+    items = load(root)
+    port = args.port or next_free_port(items)
+    if any(i.port == port for i in items):
+        print(f"port {port} is used by another instance", file=sys.stderr)
+        return 1
+    home = instance_dir(name, root)
+    made = create_folder(home, port)
+    inst = Instance(name=name, port=port, color=args.color or "")
+    upsert(inst, root)
+    print(f"created {home} ({', '.join(made)}); port {port}")
+    if not args.no_service:
+        svc = service(inst, root)
+        if err := svc.install():
+            print(f"service not installed: {err}", file=sys.stderr)
+        else:
+            print(f"launchd {svc.label} installed; log {svc.log}")
+    print(f"Fill in {home / '.env'} and {home / 'config.yaml'}, then: jarvis-instances restart {name}")
+    print(pairing_hint(home))
+    return 0
+
+
+def cmd_list(args, root: Path) -> int:
+    items = load(root)
+    if not items:
+        print(f"no instances in {root / 'instances.yaml'}")
+        return 0
+    print(f"{'NAME':<12} {'PORT':<6} {'ON':<4} {'SERVICE':<16} HEALTH")
+    for i in items:
+        st = service(i, root).status()
+        state = f"{st.get('state', '?')} {st.get('pid', '')}".strip() if st else "not loaded"
+        health = "ok" if st and healthy(i.port) else "-"
+        print(f"{i.name:<12} {i.port:<6} {'yes' if i.enabled else 'no':<4} {state:<16} {health}")
+    return 0
+
+
+def wait_idle(home: Path, timeout: float, sleep: Callable[[float], None] = time.sleep) -> bool:
+    deadline = time.monotonic() + timeout
+    while (n := active_jobs(home)) > 0:
+        if time.monotonic() >= deadline:
+            return False
+        print(f"  waiting for {n} sub-agent job(s) in {home.name} …")
+        sleep(5)
+    return True
+
+
+def cmd_start_stop(args, root: Path) -> int:
+    rc = 0
+    for inst in _targets(args.name, root):
+        svc = service(inst, root)
+        if args.cmd == "stop":
+            svc.stop()
+            print(f"{inst.name}: stopped")
+            continue
+        if args.cmd == "restart" and not args.force:
+            if not wait_idle(instance_dir(inst.name, root), args.timeout):
+                print(f"{inst.name}: jobs still running after {args.timeout:.0f}s; not restarted (--force)")
+                rc = 1
+                continue
+        if not svc.plist_path.exists():
+            err = svc.install()
+        elif args.cmd == "restart" and svc.loaded():
+            err = svc.restart()
+        else:
+            err = svc.start()
+        print(f"{inst.name}: {err or args.cmd + 'ed'}")
+        rc = rc or (1 if err else 0)
+    return rc
+
+
+def cmd_remove(args, root: Path) -> int:
+    inst = find(args.name, root)
+    if inst is None:
+        print(f"unknown instance {args.name!r}", file=sys.stderr)
+        return 1
+    service(inst, root).uninstall()
+    home = instance_dir(inst.name, root)
+    if home.exists():
+        dest = root / "archive" / f"{inst.name}-{time.strftime('%Y%m%d-%H%M%S')}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(home), str(dest))
+        print(f"{inst.name}: service removed, folder archived to {dest} (nothing deleted)")
+    save([i for i in load(root) if i.name != inst.name], root)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="jarvis-instances", description=__doc__.splitlines()[0])
+    ap.add_argument("--root", type=Path, help="default: $JARVIS_ROOT or ~/Jarvis")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("new", help="create an instance folder + launchd job")
+    p.add_argument("name")
+    p.add_argument("--color", default="", help="#rrggbb accent for the app")
+    p.add_argument("--port", type=int, default=0, help="default: next free from 8787")
+    p.add_argument("--no-service", action="store_true", help="don't install the launchd job")
+    sub.add_parser("list", help="instances with service state and health")
+    for c in ("start", "stop", "restart"):
+        p = sub.add_parser(c, help=f"{c} one instance or all enabled ones")
+        p.add_argument("name", help="instance name or 'all'")
+        if c == "restart":
+            p.add_argument("--timeout", type=float, default=600, help="max seconds to wait for jobs")
+            p.add_argument("--force", action="store_true", help="don't wait for running jobs")
+    p = sub.add_parser("remove", help="stop, unload and archive an instance (never deletes)")
+    p.add_argument("name")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    root = (args.root or jarvis_root()).expanduser().resolve()
+    handler = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove}.get(args.cmd, cmd_start_stop)
+    return handler(args, root)
+
+
+def run() -> None:
+    sys.exit(main())

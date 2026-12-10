@@ -93,7 +93,9 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Print OwnTracks settings (creates credentials if missing)")
     parser.add_argument("--config", default="config.yaml")
     args = parser.parse_args(argv)
-    config = Path(args.config).expanduser().resolve()
+    from ..instances.home import base_dir
+
+    config = (base_dir() / Path(args.config).expanduser()).resolve()  # JARVIS_HOME, else cwd
     if not config.exists():
         sys.exit(f"{config} not found")
     raw = yaml.safe_load(config.read_text()) or {}

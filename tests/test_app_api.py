@@ -208,6 +208,16 @@ async def test_bearer_good_bad_revoked(parts, clock, tmp_path):
     assert devices.list(include_revoked=True)[0].last_seen == clock.t
 
 
+async def test_status_reports_instance(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        assert (await c.get("/api/v1/status", headers=auth)).json()["instance"] == {"name": "", "color": ""}
+    inst = {"name": "alice", "color": "#336699"}
+    async with make_client(ch, devices, clock, tmp_path, instance=inst) as c:
+        assert (await c.get("/api/v1/status", headers=auth)).json()["instance"] == inst
+
+
 async def test_rate_limits_device_failed_auth_and_pairing(parts, clock, tmp_path):
     ch, devices = parts
     auth = pair(devices)

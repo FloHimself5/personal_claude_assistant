@@ -49,14 +49,15 @@ def main(argv: list[str] | None = None) -> None:
     from dotenv import load_dotenv
 
     from ..config import Settings, load_settings
+    from ..instances.home import base_dir
     from ..library.store import LibraryStore
     from . import ARCHIVE_FILE
 
-    cfg = Path(args.config)
+    cfg = base_dir() / args.config  # JARVIS_HOME, else the working directory (absolute paths win)
     if cfg.exists():
         settings = load_settings(cfg)
     else:
-        load_dotenv(".env")
+        load_dotenv(base_dir() / ".env")
         settings = Settings()
     db = settings.data_dir / ARCHIVE_FILE
     if not db.exists():

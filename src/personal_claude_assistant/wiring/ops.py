@@ -110,6 +110,7 @@ def _make_apply_guard(settings):
     """ApplyGuard for applied debugger fixes (None when the debugger is off)."""
     if not settings.debugger.enabled:
         return None
+    from ..bootguard import FLAG_NAME
     from ..debugger.service import ApplyGuard, launchd_restart
 
     cfg = settings.debugger
@@ -119,7 +120,7 @@ def _make_apply_guard(settings):
         await launchd_restart(label)
 
     repo = cfg.repo or settings.base_dir
-    return ApplyGuard(repo, restart, cfg.max_boots, cfg.ready_timeout_s)
+    return ApplyGuard(repo, restart, cfg.max_boots, cfg.ready_timeout_s, settings.data_dir / FLAG_NAME)
 
 
 def _make_debugger(settings, manager, bridge, guard):

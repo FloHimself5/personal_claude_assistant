@@ -56,13 +56,16 @@ Errors are JSON: `{"detail": "<text>"}`.
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
  "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
- "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true, "jobs": true}, "max_upload_bytes": 20971520}
+ "dashboard": true, "health": true, "widgets": true, "today": true, "home": true, "kitchen": true, "jobs": true}, "max_upload_bytes": 20971520,
+ "instance": {"name": "alice", "color": "#7c4dff"}}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
 `location.enabled`, `health` needs `health.enabled` with `health.provider: app` or `auto`. `widgets` says whether
 `GET /widgets` exists, `today` whether `GET /today` does, `home` whether `/home` (Hue, `smarthome.enabled`) does. `kitchen` whether `/kitchen/...` (`kitchen.enabled`) does. `jobs` whether `/jobs` (sub-agents, `delegation.enabled`) does. `max_upload_bytes` is the upload cap (`app.max_upload_mb`; 0 when uploads are off); the
-app checks shared files against it before sending.
+app checks shared files against it before sending. `instance` names this Jarvis when several run on one
+machine (`instance.name`, default the instance folder name; `color` is `#rrggbb` or empty); the app shows the
+name with the colour as accent (`docs/instances.md`).
 
 ### `POST /chat`
 

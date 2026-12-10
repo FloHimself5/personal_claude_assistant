@@ -1,0 +1,336 @@
+"""Several Jarvis instances: resolution, settings per instance, registry, launchd, migration, CLI."""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import sqlite3
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from personal_claude_assistant import bootguard
+from personal_claude_assistant.config import load_settings
+from personal_claude_assistant.connectivity.tailscale import Tailscale
+from personal_claude_assistant.instances import cli, migrate, registry
+from personal_claude_assistant.instances.home import (
+    activate,
+    active_home,
+    instance_dir,
+    jarvis_root,
+    resolve_instance,
+)
+from personal_claude_assistant.instances.launchd import Service
+from personal_claude_assistant.instances.registry import Instance
+
+
+@pytest.fixture(autouse=True)
+def _env(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_ROOT", str(tmp_path / "root"))
+    monkeypatch.delenv("JARVIS_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+
+def make_instance(root: Path, name: str, config: str = "") -> Path:
+    home = root / "instances" / name
+    (home / "data").mkdir(parents=True)
+    (home / "config.yaml").write_text(config or "agent: {workspace: workspace}\n")
+    return home
+
+
+# --- resolution ------------------------------------------------------------------------------------
+
+
+def test_resolve_name_and_dir(tmp_path):
+    root = tmp_path / "root"
+    assert jarvis_root() == root.resolve()
+    assert resolve_instance("alice") == root.resolve() / "instances" / "alice"
+    assert resolve_instance(str(tmp_path / "x")) == (tmp_path / "x").resolve()
+    with pytest.raises(ValueError):
+        instance_dir("Bad Name")
+
+
+def test_activate_sets_home_and_cwd(tmp_path):
+    home = make_instance(tmp_path / "root", "alice")
+    assert active_home() is None
+    activate(home)
+    assert active_home() == home.resolve() and Path.cwd() == home.resolve()
+    with pytest.raises(FileNotFoundError):
+        activate(tmp_path / "missing")
+
+
+def test_main_instance_flag(tmp_path, monkeypatch):
+    from personal_claude_assistant.main import select_instance
+
+    home = make_instance(tmp_path / "root", "bob")
+    select_instance("bob")
+    assert os.environ["JARVIS_HOME"] == str(home.resolve()) and Path.cwd() == home.resolve()
+    with pytest.raises(SystemExit):
+        select_instance("nobody")
+
+
+# --- settings per instance -------------------------------------------------------------------------
+
+
+def test_classic_mode_unchanged(tmp_path):
+    (tmp_path / "config.yaml").write_text("{}\n")
+    s = load_settings("config.yaml")
+    assert s.base_dir == tmp_path.resolve() and s.data_dir == tmp_path.resolve() / "data"
+    assert not s.instance.managed and s.instance.name == tmp_path.name
+    assert s.debugger.service_label == "com.personal-claude-assistant.bot"
+    assert s.calendar.credentials_dir == tmp_path.resolve() / "data" / "google"
+    assert s.connectivity.serve_https_port is None
+
+
+def test_two_instances_do_not_share_paths(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    registry.save([Instance("alice", 8787, "#112233"), Instance("bob", 8788)], root)
+    a = make_instance(root, "alice", "library: {finder_link: '~/Jarvis Library ({instance})'}\n")
+    b = make_instance(root, "bob", "dashboard: {port: 8787}\n")
+    (a / ".env").write_text("JARVIS_TEST_ONLY_A=1\n")
+    monkeypatch.delenv("JARVIS_TEST_ONLY_A", raising=False)
+    got = {}
+    for home in (a, b):
+        monkeypatch.setenv("JARVIS_HOME", str(home))
+        got[home.name] = load_settings("config.yaml")  # relative: resolved in JARVIS_HOME, not cwd
+    sa, sb = got["alice"], got["bob"]
+    assert os.environ.get("JARVIS_TEST_ONLY_A") == "1"  # .env read from the instance folder
+    monkeypatch.delenv("JARVIS_TEST_ONLY_A")
+    assert sa.data_dir == a.resolve() / "data" and sb.data_dir == b.resolve() / "data"
+    assert sa.library.dir != sb.library.dir and sa.agent.workspace != sb.agent.workspace
+    assert sa.calendar.credentials_dir == a.resolve() / "data" / "google"
+    assert sa.instance.managed and sa.instance.name == "alice" and sa.instance.color == "#112233"
+    assert sa.dashboard.port == 8787 and sb.dashboard.port == 8788  # registry wins over config.yaml
+    assert sa.debugger.service_label == "com.personal-claude-assistant.alice"
+    assert sb.debugger.service_label == "com.personal-claude-assistant.bob"
+    assert sa.logging.dir != sb.logging.dir and sa.doctor.log_files != sb.doctor.log_files
+    assert sa.debugger.worktrees_dir.name == "alice"
+    assert str(sa.library.finder_link).endswith("Jarvis Library (alice)")
+    assert sa.connectivity.serve_https_port is None and sb.connectivity.serve_https_port == 8788
+
+
+def test_bad_color_rejected(tmp_path):
+    (tmp_path / "config.yaml").write_text("instance: {color: red}\n")
+    with pytest.raises(ValueError):
+        load_settings("config.yaml")
+
+
+async def test_tailscale_serve_https_port():
+    calls = []
+
+    async def run(args, timeout):
+        calls.append(args)
+        return 0, "{}"
+
+    ts = Tailscale(Path("/ts"), 8788, https_port=8788, runner=run, platform="darwin", exists=lambda p: True)
+    assert ts.serve_command() == ["/ts", "serve", "--bg", "--https=8788", "8788"]
+    assert Tailscale(Path("/ts"), 8787).serve_command() == ["/ts", "serve", "--bg", "8787"]
+
+
+def test_bootguard_flag_in_instance_reverts_code_repo(tmp_path, monkeypatch):
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    bootguard.save(
+        bootguard.flag_path(home),
+        {"state": "pending", "boots": 2, "max_boots": 3, "merge_head": "abc", "repo": str(repo)},
+    )
+    seen = []
+    monkeypatch.setattr(bootguard, "revert", lambda r, m: (seen.append(r), (True, ""))[1])
+    assert bootguard.check(home) == "rolled_back" and seen == [repo]
+
+
+# --- registry + ports ------------------------------------------------------------------------------
+
+
+def test_registry_roundtrip_and_ports(tmp_path):
+    root = tmp_path / "root"
+    assert registry.load(root) == [] and registry.next_free_port([]) == 8787
+    registry.save([Instance("alice", 8787), Instance("bob", 8789, "#000000", False)], root)
+    items = registry.load(root)
+    assert [i.name for i in items] == ["alice", "bob"] and not items[1].enabled
+    assert registry.next_free_port(items) == 8788
+    registry.upsert(Instance("carol", 8788), root)
+    assert registry.next_free_port(registry.load(root)) == 8790
+    assert registry.find("carol", root).port == 8788
+
+
+# --- launchd ---------------------------------------------------------------------------------------
+
+
+class FakeLaunchctl:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.loaded: set[str] = set()
+
+    def __call__(self, *args: str) -> subprocess.CompletedProcess[str]:
+        self.calls.append(args)
+        rc, out = 0, ""
+        if args[0] == "print":
+            rc = 0 if args[1] in self.loaded else 113
+            out = "state = running\npid = 42\n"
+        elif args[0] == "bootstrap":
+            self.loaded.add(f"{args[1]}/{Path(args[2]).stem}")
+        elif args[0] == "bootout":
+            self.loaded.discard(args[1])
+        return subprocess.CompletedProcess(args, rc, out, "")
+
+
+def test_plist_per_instance(tmp_path):
+    svc = Service(name="alice", home=tmp_path / "alice", repo=tmp_path / "repo")
+    p = svc.build_plist("/usr/bin/uv")
+    assert p["Label"] == "com.personal-claude-assistant.alice"
+    assert p["StandardOutPath"].endswith("personal-claude-assistant-alice.log")
+    assert p["EnvironmentVariables"]["JARVIS_HOME"] == str(tmp_path / "alice")
+    assert repr(str(tmp_path / "alice")) in p["ProgramArguments"][-1]
+    classic = Service(repo=tmp_path / "repo").build_plist("/usr/bin/uv")
+    assert (
+        classic["Label"] == "com.personal-claude-assistant.bot"
+        and "JARVIS_HOME" not in classic["EnvironmentVariables"]
+    )
+
+
+# --- migration -------------------------------------------------------------------------------------
+
+
+def fake_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "data/library").mkdir(parents=True)
+    (repo / "workspace/plans").mkdir(parents=True)
+    (repo / "private").mkdir()
+    (repo / "scripts").mkdir()
+    (repo / "scripts/tool").write_text("")
+    (repo / "data/state.db").write_text("x")
+    (repo / "data/library/plans").symlink_to("../../workspace/plans")  # stays valid (moved together)
+    (repo / "data/notes").symlink_to("../private")  # would break: rewritten absolute
+    (repo / "workspace/abs").symlink_to(repo / "data/state.db")  # absolute into moved set: rewritten
+    (repo / ".env").write_text("A=1\n")
+    (repo / "agents.yaml").write_text("agents: {x: {path: scripts/tool}}\n")
+    link = tmp_path / "Jarvis Library"
+    link.symlink_to(repo / "data/library")
+    (repo / "config.yaml").write_text(
+        f"dashboard: {{port: 8790}}\nlibrary: {{finder_link: '{link}'}}\n"
+        f"mail_listener: {{rules_file: '{repo / 'private/rules.md'}'}}\n"
+    )
+    return repo
+
+
+def test_migration_dry_run_plan(tmp_path):
+    repo, root = fake_repo(tmp_path), tmp_path / "root"
+    pl = migrate.plan(repo, "alice", root)
+    assert not pl.problems
+    assert pl.items == ["config.yaml", "agents.yaml", ".env", "data", "workspace"]
+    fixes = {f.link.name: f.new_target for f in pl.link_fixes}
+    assert set(fixes) == {"notes", "abs"}
+    assert fixes["notes"] == str(repo.resolve() / "private")
+    assert fixes["abs"] == str(pl.dest / "data/state.db")
+    assert any("mail_listener.rules_file" in p for p in pl.yaml_paths)
+    assert any("agents" in p and "relative" in p for p in pl.yaml_paths)
+    assert pl.port == 8790 and pl.finder_link == tmp_path / "Jarvis Library"
+    assert (repo / "config.yaml").exists() and not root.exists()  # dry run touches nothing
+    assert "move data" in "\n".join(pl.lines())
+
+
+def test_migration_apply(tmp_path):
+    repo, root = fake_repo(tmp_path), tmp_path / "root"
+    pl = migrate.plan(repo, "alice", root)
+    archive = migrate.apply(pl)
+    dest = root / "instances/alice"
+    assert not (repo / "config.yaml").exists() and (repo / "private").is_dir()
+    assert (dest / "data/state.db").read_text() == "x" and (dest / ".env").exists()
+    plans = dest / "data/library/plans"
+    assert plans.is_symlink() and os.readlink(plans) == "../../workspace/plans" and plans.is_dir()
+    assert (dest / "data/notes").resolve() == (repo / "private").resolve()
+    assert (dest / "workspace/abs").read_text() == "x"
+    assert Path(os.path.realpath(tmp_path / "Jarvis Library")) == (dest / "data/library").resolve()
+    assert registry.find("alice", root).port == 8790
+    with tarfile.open(archive) as tar:
+        member = tar.getmember("data/library/plans")
+        assert member.issym() and "config.yaml" in tar.getnames()
+    again = migrate.plan(repo, "alice", root)
+    assert again.problems  # nothing left to migrate
+    with pytest.raises(RuntimeError):
+        migrate.apply(again)
+
+
+# --- CLI -------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_lc(tmp_path, monkeypatch):
+    lc = FakeLaunchctl()
+    monkeypatch.setattr(cli, "SERVICE_KW", {"launchctl": lc, "agents_dir": tmp_path / "LaunchAgents"})
+    monkeypatch.setattr("shutil.which", lambda t: "/usr/bin/" + t if t == "uv" else None)
+    return lc
+
+
+def test_cli_new_list_remove(tmp_path, fake_lc, capsys):
+    root = tmp_path / "root"
+    assert cli.main(["new", "alice", "--color", "#7c4dff"]) == 0
+    assert cli.main(["new", "bob"]) == 0
+    assert cli.main(["new", "bob"]) == 1  # exists
+    items = registry.load(root)
+    assert [(i.name, i.port) for i in items] == [("alice", 8787), ("bob", 8788)]
+    home = root / "instances/bob"
+    assert (home / "config.yaml").is_file() and (home / "data").is_dir() and (home / "workspace").is_dir()
+    assert "port: 8788" in (home / "config.yaml").read_text()
+    assert oct((home / ".env").stat().st_mode & 0o777) == "0o600"
+    plist = plistlib.loads((tmp_path / "LaunchAgents/com.personal-claude-assistant.bob.plist").read_bytes())
+    assert plist["EnvironmentVariables"]["JARVIS_HOME"] == str(home)
+    out = capsys.readouterr().out
+    assert "app-pair" in out
+    assert cli.main(["list"]) == 0
+    assert "bob" in capsys.readouterr().out
+    assert cli.main(["remove", "bob"]) == 0
+    assert not home.exists() and list((root / "archive").glob("bob-*"))
+    assert [i.name for i in registry.load(root)] == ["alice"]
+    assert not (tmp_path / "LaunchAgents/com.personal-claude-assistant.bob.plist").exists()
+
+
+def test_cli_start_stop_all(tmp_path, fake_lc):
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    registry.upsert(Instance("bob", 8788, enabled=False), root)
+    assert cli.main(["start", "all"]) == 0
+    booted = [Path(c[2]).name for c in fake_lc.calls if c[0] == "bootstrap"]
+    assert booted == ["com.personal-claude-assistant.alice.plist"]  # bob is disabled
+    assert cli.main(["stop", "alice"]) == 0
+    assert ("bootout", f"gui/{os.getuid()}/com.personal-claude-assistant.alice") in fake_lc.calls
+    with pytest.raises(SystemExit):
+        cli.main(["start", "nobody"])
+
+
+def jobs_db(home: Path, *statuses: str) -> None:
+    con = sqlite3.connect(home / "data/state.db")
+    con.execute("CREATE TABLE jobs (id TEXT, status TEXT)")
+    con.executemany("INSERT INTO jobs VALUES (?, ?)", [(str(i), s) for i, s in enumerate(statuses)])
+    con.commit()
+    con.close()
+
+
+def test_restart_waits_for_jobs(tmp_path, fake_lc):
+    root = tmp_path / "root"
+    assert cli.main(["new", "alice"]) == 0
+    home = root / "instances/alice"
+    jobs_db(home, "running", "done")
+    assert cli.active_jobs(home) == 1
+    assert cli.main(["restart", "alice", "--timeout", "0"]) == 1  # busy: not restarted
+    assert not any(c[:2] == ("kickstart", "-k") for c in fake_lc.calls)
+    assert cli.main(["restart", "alice", "--force"]) == 0
+    assert any(c[:2] == ("kickstart", "-k") for c in fake_lc.calls)
+
+
+def test_wait_idle_polls_until_done(tmp_path):
+    home = tmp_path / "h"
+    (home / "data").mkdir(parents=True)
+    jobs_db(home, "waiting")
+
+    def finish(_s):
+        con = sqlite3.connect(home / "data/state.db")
+        con.execute("UPDATE jobs SET status = 'done'")
+        con.commit()
+        con.close()
+
+    assert cli.wait_idle(home, timeout=60, sleep=finish)
+    assert cli.active_jobs(tmp_path / "none") == 0

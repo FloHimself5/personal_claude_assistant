@@ -359,8 +359,9 @@ class CalendarConfig(BaseModel):
     provider: Literal["google"] = "google"
     calendars: list[str] = Field(default_factory=list)
     """Calendar IDs to read; empty = all calendars selected (visible) in Google Calendar."""
-    credentials_dir: Path = Path("data/google")
-    """Holds client_secret.json (you) and token.json (written by calendar-auth); relative to config dir."""
+    credentials_dir: Path | None = None
+    """Holds client_secret.json (you) and token.json (written by calendar-auth); default
+    <data_dir>/google; a relative path is relative to the config dir."""
 
 
 class HealthConfig(BaseModel):
@@ -442,8 +443,8 @@ class LibraryConfig(BaseModel):
     trash_days: float = 30
     """Deleted files stay in <dir>/.trash this long (purged on startup)."""
     finder_link: Path | None = None
-    """Symlink to the library root created on startup (e.g. "~/Jarvis Library"); never replaces a real
-    file/folder or a symlink to somewhere else."""
+    """Symlink to the library root created on startup (e.g. "~/Jarvis Library"; "{instance}" is replaced by
+    the instance name); never replaces a real file/folder or a symlink to somewhere else."""
 
 
 class FilesConfig(BaseModel):
@@ -567,8 +568,9 @@ class DebuggerConfig(BaseModel):
     max_turns: dict[str, int] = Field(default_factory=lambda: {"diagnose": 40, "fix": 60, "deep": 50})
     test_timeout_s: int = Field(600, ge=30)
     """Jarvis re-runs `uv run pytest -q` in the worktree before committing a fix."""
-    service_label: str = "com.personal-claude-assistant.bot"
-    """launchd label restarted after Apply (launchctl kickstart -k gui/<uid>/<label>)."""
+    service_label: str = ""
+    """launchd label restarted after Apply (launchctl kickstart -k gui/<uid>/<label>); default
+    com.personal-claude-assistant.bot, or .<instance name> for a managed instance."""
     ready_timeout_s: int = Field(180, ge=10)
     """After an applied fix: the chat channel must be connected within this time, else rollback."""
     max_boots: int = Field(3, ge=2)
@@ -676,6 +678,9 @@ class ConnectivityConfig(BaseModel):
     """Tailscale CLI; the check is skipped when missing or not on macOS."""
     manage_serve: bool = True
     """Re-add `tailscale serve --bg <dashboard.port>` when the serve config is missing."""
+    serve_https_port: int | None = None
+    """HTTPS port of that serve (`--https=<n>`); default 443, for a managed instance on another dashboard
+    port that port, so several instances don't replace each other's serve."""
     check_minutes: float = Field(10, gt=0)
     start_wait_seconds: float = Field(30, ge=0)
     """After `open -a Tailscale`, wait this long for the backend to be Running."""
@@ -735,6 +740,25 @@ class KitchenConfig(BaseModel):
     """Barcode lookups on world.openfoodfacts.org (results cached in the products table)."""
 
 
+class InstanceConfig(BaseModel):
+    """This Jarvis among several on one machine (``docs/instances.md``); shown by the app."""
+
+    name: str = ""
+    """Default: the instance folder name (the config directory)."""
+    color: str = ""
+    """Accent colour for the app header, ``#rrggbb``; empty: none."""
+    managed: bool = False
+    """Set at load time: running as a ``jarvis-instances`` instance (``JARVIS_HOME``)."""
+
+    @field_validator("color")
+    @classmethod
+    def _hex(cls, v: str) -> str:
+        v = v.strip()
+        if v and not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+            raise ValueError("instance.color must be #rrggbb")
+        return v
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -766,6 +790,7 @@ class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
+    instance: InstanceConfig = Field(default_factory=InstanceConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -773,7 +798,13 @@ class Settings(BaseModel):
 
 
 def load_settings(config_path: str | Path = "config.yaml") -> Settings:
-    config_path = Path(config_path).expanduser().resolve()
+    from .instances.home import active_home
+    from .instances.home import base_dir as home_dir
+
+    config_path = Path(config_path).expanduser()
+    if not config_path.is_absolute():
+        config_path = home_dir() / config_path  # JARVIS_HOME, else the working directory
+    config_path = config_path.resolve()
     base_dir = config_path.parent
     load_dotenv(base_dir / ".env")
     # An empty key in .env would override the Claude Code login with an invalid one.
@@ -788,6 +819,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings = Settings.model_validate(raw)
 
     settings.base_dir = base_dir
+    _apply_instance(settings, raw, managed=active_home() == base_dir)
     ws = settings.agent.workspace.expanduser()
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
@@ -802,7 +834,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     if (repo := settings.debugger.repo) is not None:
         repo = repo.expanduser()
         settings.debugger.repo = repo if repo.is_absolute() else (base_dir / repo).resolve()
-    cd = settings.calendar.credentials_dir.expanduser()
+    cd = (settings.calendar.credentials_dir or settings.data_dir / "google").expanduser()
     settings.calendar.credentials_dir = cd if cd.is_absolute() else (base_dir / cd).resolve()
     ml = settings.mail_listener
     for attr in ("rules_file", "log_file"):
@@ -811,3 +843,41 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
             setattr(ml, attr, p if p.is_absolute() else (base_dir / p).resolve())
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings
+
+
+def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -> None:
+    """Instance name/colour, and per-instance defaults (port and colour from instances.yaml, launchd
+    label, log paths, serve port) for a managed instance; explicit config.yaml values win, except the
+    registry port, which is the single source of truth."""
+    from .instances.home import label, log_file
+
+    inst = settings.instance
+    inst.managed = managed
+    inst.name = inst.name or settings.base_dir.name
+    if (fl := settings.library.finder_link) is not None and "{instance}" in str(fl):
+        settings.library.finder_link = Path(str(fl).replace("{instance}", inst.name))
+    given = {k: set((raw.get(k) or {}).keys()) for k in ("dashboard", "doctor", "logging", "debugger")}
+    if managed:
+        from .instances.registry import find
+
+        try:
+            entry = find(settings.base_dir.name)
+        except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+            entry = None
+        if entry is not None:
+            settings.dashboard.port = entry.port
+            inst.color = inst.color or entry.color
+        if "log_files" not in given["doctor"]:
+            settings.doctor.log_files = [log_file(inst.name)]
+        if "dir" not in given["logging"]:
+            settings.logging.dir = Path(f"~/Library/Logs/personal-claude-assistant-{inst.name}")
+        if "worktrees_dir" not in given["debugger"]:
+            settings.debugger.worktrees_dir = settings.debugger.worktrees_dir / inst.name
+        code_repo = Path(__file__).resolve().parents[2]
+        if settings.debugger.repo is None and (code_repo / ".git").exists():
+            settings.debugger.repo = code_repo  # the instance folder is not the git repo
+        cc = settings.connectivity
+        if cc.serve_https_port is None and settings.dashboard.port != 8787:
+            cc.serve_https_port = settings.dashboard.port
+    if not settings.debugger.service_label:
+        settings.debugger.service_label = label(inst.name if managed else None)

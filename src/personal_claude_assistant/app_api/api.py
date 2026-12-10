@@ -140,6 +140,7 @@ def app_api_router(
     devices: DeviceStore,
     *,
     version: str = "0",
+    instance: dict[str, str] | None = None,
     location: LocationIngest | None = None,
     inbox: Path | None = None,
     max_upload: int = 20 * 1024 * 1024,
@@ -246,6 +247,7 @@ def app_api_router(
                 **(features or {}),
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
+            "instance": dict(instance or {"name": "", "color": ""}),
         }
 
     def need_ready() -> None:

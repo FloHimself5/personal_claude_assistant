@@ -1,6 +1,7 @@
 package io.github.jarvis.companion
 
 import io.github.jarvis.companion.data.PairLink
+import io.github.jarvis.companion.data.hexArgb
 import io.github.jarvis.companion.ui.Seg
 import io.github.jarvis.companion.ui.parseMarkdown
 import org.junit.Assert.assertEquals
@@ -19,6 +20,14 @@ class ParsingTest {
         assertNull(PairLink.parse("https://example.com"))
         assertNull(PairLink.parse("jarvis://pair?code=X"))
         assertNull(PairLink.parse("jarvis://pair?url=ftp%3A%2F%2Fx&code=X"))
+    }
+
+    @Test
+    fun instanceColourParses() {
+        assertEquals(0xFF7C4DFFL, hexArgb("#7c4dff"))
+        assertNull(hexArgb(""))
+        assertNull(hexArgb("red"))
+        assertNull(hexArgb("#12345"))
     }
 
     @Test

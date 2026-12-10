@@ -55,7 +55,20 @@ data class Status(
     val features: Map<String, Boolean> = emptyMap(),
     /** Server's upload cap in bytes (0 = uploads off or an older server). */
     val maxUploadBytes: Long = 0,
-)
+    /** Which Jarvis this is when several run on one machine ("" from older servers). */
+    val instanceName: String = "",
+    /** Its accent colour, `#rrggbb` or "". */
+    val instanceColor: String = "",
+) {
+    /** ARGB of [instanceColor], or null when unset/invalid. */
+    val instanceArgb: Long? get() = hexArgb(instanceColor)
+}
+
+/** `#rrggbb` -> opaque ARGB (0xFFrrggbb); null for anything else. */
+fun hexArgb(hex: String): Long? {
+    val m = Regex("#([0-9a-fA-F]{6})").matchEntire(hex.trim()) ?: return null
+    return 0xFF000000L or m.groupValues[1].toLong(16)
+}
 
 private fun JSONObject.str(key: String) = if (isNull(key)) "" else optString(key, "")
 
@@ -102,4 +115,6 @@ fun parseStatus(o: JSONObject) =
         o.str("name"), o.str("version"), o.str("device"), o.optBoolean("ready", false),
         o.optJSONObject("features")?.let { f -> f.keys().asSequence().associateWith { f.optBoolean(it) } } ?: emptyMap(),
         o.optLong("max_upload_bytes", 0),
+        o.optJSONObject("instance")?.str("name").orEmpty(),
+        o.optJSONObject("instance")?.str("color").orEmpty(),
     )

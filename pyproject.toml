@@ -40,6 +40,7 @@ health-export = "personal_claude_assistant.health.export:main"
 assistant-debug = "personal_claude_assistant.diagnostics.bundle:main"
 owntracks-setup = "personal_claude_assistant.location.setup:main"
 app-pair = "personal_claude_assistant.app_api.pairing:main"
+jarvis-instances = "personal_claude_assistant.instances.cli:run"
 
 [project.optional-dependencies]
 desktop = [

@@ -1,4 +1,5 @@
-"""Entry point: `uv run assistant [--config config.yaml] [-v]`. Wiring lives in `wiring/`."""
+"""Entry point: `uv run assistant [--instance NAME|DIR] [--config config.yaml] [-v]`.
+Wiring lives in `wiring/`."""
 
 from __future__ import annotations
 
@@ -25,6 +26,19 @@ __all__ = ["_alert_sender", "_make_notify", "amain", "run", "slash_suggestions"]
 log = logging.getLogger("assistant")
 
 
+def select_instance(spec: str | None) -> None:
+    """``--instance`` or ``JARVIS_HOME``: change into that instance folder (config, .env, data from there)."""
+    from .instances.home import activate, active_home, resolve_instance
+
+    home = resolve_instance(spec) if spec else active_home()
+    if home is None:
+        return
+    try:
+        activate(home)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+
+
 async def amain(config_path: str, verbose: bool = False) -> int:
     settings = load_settings(config_path)
     from .diagnostics.logsetup import setup_logging
@@ -43,13 +57,21 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
 
 def run() -> None:
+    parser = argparse.ArgumentParser(description="Personal Claude assistant")
+    parser.add_argument("--config", default="config.yaml")
+    parser.add_argument(
+        "--instance",
+        metavar="NAME|DIR",
+        help="run this instance (a name under $JARVIS_ROOT/instances, default ~/Jarvis, or a folder); "
+        "default: $JARVIS_HOME, else the working directory",
+    )
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    select_instance(args.instance)
+
     from . import bootguard
 
     bootguard.run()  # no-op when the launchd entry already ran it before importing the app
-    parser = argparse.ArgumentParser(description="Personal Claude assistant")
-    parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
 
     # bootstrap until amain() applies config `logging` (daily file + errors.log, redacted, quiet stdout)
     logging.basicConfig(

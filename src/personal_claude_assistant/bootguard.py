@@ -1,7 +1,8 @@
 """Pre-start guard for a debugger fix that was just applied. Stdlib only; import it before the app.
 
 The launchd entry runs ``bootguard.run()`` first. While a fix is pending (flag file
-``<repo>/data/debugger-applied.json``, written by Apply), every start counts; the app removes the
+``<instance dir>/data/debugger-applied.json``, written by Apply; it names the git repo to revert), every
+start counts; the app removes the
 flag once it is healthy (chat connected). After ``max_boots`` starts without that, the merge is
 reverted (``git revert -m 1``) and the process exits non-zero so launchd restarts on the old code —
 even when the new code crashes on import, before the app could do anything."""
@@ -20,8 +21,9 @@ GIT_TIMEOUT = 60
 _checked = False
 
 
-def flag_path(repo: Path) -> Path:
-    return Path(repo) / "data" / FLAG_NAME
+def flag_path(home: Path) -> Path:
+    """The flag in ``<home>/data`` (home: the instance folder / working directory)."""
+    return Path(home) / "data" / FLAG_NAME
 
 
 def load(path: Path) -> dict[str, Any] | None:
@@ -65,10 +67,10 @@ def revert(repo: Path, merge_commit: str) -> tuple[bool, str]:
         return False, str(e)
 
 
-def check(repo: Path) -> str | None:
+def check(home: Path) -> str | None:
     """Count this start of a pending fix; roll it back when it reached max_boots.
     Returns None (nothing pending), "pending" or the rollback outcome."""
-    path = flag_path(repo)
+    path = flag_path(home)
     data = load(path)
     if data is None or data.get("state") != "pending":
         return None
@@ -76,6 +78,7 @@ def check(repo: Path) -> str | None:
     if data["boots"] < int(data.get("max_boots", 3)):
         save(path, data)
         return "pending"
+    repo = Path(data.get("repo") or home)
     ok, err = revert(repo, str(data.get("merge_head", "")))
     reason = f"did not become healthy in {data['boots']} starts"
     data["state"], data["reason"] = ("rolled_back", reason) if ok else ("rollback_failed", f"{reason}; {err}")

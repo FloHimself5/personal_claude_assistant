@@ -140,9 +140,10 @@ class ApplyGuard:
         restart: Callable[[], Awaitable[None]] | None,
         max_boots: int = 3,
         ready_timeout: float = 180,
+        flag: Path | None = None,
     ) -> None:
         self.repo = repo
-        self.flag = bootguard.flag_path(repo)
+        self.flag = flag or bootguard.flag_path(repo)  # the app passes <data_dir>/<FLAG_NAME>
         self.restart = restart
         self.max_boots = max_boots
         self.ready_timeout = ready_timeout
@@ -158,7 +159,7 @@ class ApplyGuard:
             return None
 
     def save(self, a: Applied) -> None:
-        bootguard.save(self.flag, asdict(a))
+        bootguard.save(self.flag, {**asdict(a), "repo": str(self.repo)})
 
     def clear(self) -> None:
         bootguard.clear(self.flag)

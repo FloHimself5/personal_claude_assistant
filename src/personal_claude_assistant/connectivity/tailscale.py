@@ -87,6 +87,7 @@ class Tailscale:
         port: int,
         *,
         manage_serve: bool = True,
+        https_port: int | None = None,
         start_wait_seconds: float = 30,
         runner: Runner = run_exec,
         platform: str = sys.platform,
@@ -97,11 +98,17 @@ class Tailscale:
         probe: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.cli, self.port, self.manage_serve = cli, port, manage_serve
+        # None/443: plain `serve --bg <port>` (HTTPS 443); else `--https=<n>` so instances don't collide.
+        self.https_port = https_port
         # End-to-end check (dashboard reachable via its Tailscale URL). Preferred over the CLI, which can fail
         # when called from a background service even though Tailscale itself works.
         self.probe = probe
         self.start_wait_seconds, self.poll_seconds, self.timeout = start_wait_seconds, poll_seconds, timeout
         self.run, self.platform, self.exists, self.sleep = runner, platform, exists, sleep
+
+    def serve_command(self) -> list[str]:
+        extra = [f"--https={self.https_port}"] if self.https_port not in (None, 443) else []
+        return [str(self.cli), "serve", "--bg", *extra, str(self.port)]
 
     @property
     def supported(self) -> bool:
@@ -179,8 +186,8 @@ class Tailscale:
                 )
             log.info("tailscale serve missing for port %d: re-adding", self.port)
             try:
-                await self.run([str(self.cli), "serve", "--bg", str(self.port)], self.timeout)
-                repaired.append(f"serve --bg {self.port}")
+                await self.run(self.serve_command(), self.timeout)
+                repaired.append(" ".join(self.serve_command()[1:]))
             except (OSError, TimeoutError) as e:
                 log.warning("tailscale serve failed: %s", type(e).__name__)
             if not await self._serving():

@@ -7,6 +7,8 @@ Roadmap and design: `PLAN.md` (read only the section your task needs).
 → `wiring/` phases core/tools/assemble/run + `_make_<feature>` builders in ops/features/services/web) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
 `router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `prompt.py`, `guard.py`
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
+**Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
+launchd (stdlib), migrate (`scripts/migrate_to_instance.py`), cli (`jarvis-instances`) · `docs/instances.md`
 **Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text
 **Sub-agents:** `delegation/` registry (agents.yaml schema), manager (jobs), bridge (approvals/questions), live (live
 status), watchdog, report/reports/results/items (report cards), dynamic (on-demand agents) · Jarvis tools: `tools/tasks.py`

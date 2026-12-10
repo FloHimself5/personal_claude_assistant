@@ -202,6 +202,7 @@ def _mount_app_api(
             channel,
             devices,
             version=ver,
+            instance={"name": settings.instance.name, "color": settings.instance.color},
             location=location,
             inbox=settings.data_dir / "inbox" if media_on else None,
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),

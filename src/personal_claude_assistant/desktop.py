@@ -84,7 +84,10 @@ def main() -> None:
     import webview
 
     try:
-        settings = load_settings(REPO / "config.yaml")
+        from .instances.home import active_home
+
+        # JARVIS_HOME (inherited by the `uv run assistant` child) selects an instance; else the repo
+        settings = load_settings((active_home() or REPO) / "config.yaml")
     except Exception as e:  # noqa: BLE001 - shown to the user
         webview.create_window("Jarvis", html=error_page(f"Config error: {e}"), width=520, height=300)
         webview.start()

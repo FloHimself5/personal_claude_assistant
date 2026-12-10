@@ -154,6 +154,7 @@ def _make_connectivity(settings, alert, location=None):
         cc.tailscale_cli,
         settings.dashboard.port,
         manage_serve=cc.manage_serve,
+        https_port=cc.serve_https_port,
         start_wait_seconds=cc.start_wait_seconds,
         probe=probe,
     )

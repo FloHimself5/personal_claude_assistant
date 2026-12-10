@@ -203,12 +203,12 @@ logging:
 debugger:
   enabled: false
   agent: debugger
-  # repo: .                   # repo fixes are merged into (default: this config file's folder)
-  worktrees_dir: ~/.cache/personal-claude-assistant/worktrees
+  # repo: .                   # repo fixes are merged into (default: this config file's folder; the code repo for an instance)
+  # worktrees_dir: ~/.cache/personal-claude-assistant/worktrees   # (+ /<instance name> for an instance)
   budgets: {diagnose: 1.0, fix: 2.0, deep: 3.0}   # USD per run
   max_turns: {diagnose: 40, fix: 60, deep: 50}
   test_timeout_s: 600
-  service_label: com.personal-claude-assistant.bot
+  # service_label: com.personal-claude-assistant.bot   # default; .<instance name> for an instance
   ready_timeout_s: 180        # after Apply: channel must connect in time, else `git revert` + restart
 
 # Attachments: voice memos are transcribed locally (mlx-whisper, Apple Silicon; needs ffmpeg: `brew install ffmpeg`)
@@ -308,11 +308,18 @@ connectivity:
   enabled: true
   tailscale_cli: /Applications/Tailscale.app/Contents/MacOS/Tailscale
   manage_serve: true
+  # serve_https_port: 443     # default 443; an instance on another dashboard port uses that port
   check_minutes: 10
   location_stale_hours: 6
   location_repeat_hours: 12
   waking_start_hour: 8
   waking_end_hour: 23
+
+# Several Jarvis on one machine (docs/instances.md): name + accent colour shown by the phone app.
+# Defaults: the instance folder name and the colour from instances.yaml.
+# instance:
+#   name: alice
+#   color: "#7c4dff"
 
 # Later phases:
 plugins: {}
