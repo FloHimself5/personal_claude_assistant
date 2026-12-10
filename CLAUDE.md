@@ -2,15 +2,24 @@
 
 Roadmap and design: `PLAN.md` (read only the section your task needs).
 
-## Map
-- `src/personal_claude_assistant/config.py` — pydantic settings from `config.yaml` + `.env`
-- `core/interfaces.py` — `IncomingMessage`, `OutgoingMessage`, `Channel` protocol, `Plugin` base, `AppContext`
-- `core/router.py` — allowlist, `/commands`, per-chat lock → agent
-- `core/agent.py` — `MasterAgent` (Claude Agent SDK, `ClaudeSDKClient`), `AgentRunner` protocol, `AgentReply`
-- `core/prompt.py` — system prompt from workspace files · `core/guard.py` — PreToolUse hook locking file tools to workspace
-- `channels/discord_ch.py` — Discord adapter · `channels/text.py` — message splitting
-- `main.py` — entry point (`uv run assistant`)
-- `tests/` — pytest (asyncio auto mode); use fakes (`FakeChannel`, `FakeAgent`), never real Discord/Claude calls
+## Map (src/personal_claude_assistant/ — open only what your task needs)
+**Core:** `config.py` (pydantic settings from `config.yaml` + `.env`; one `*Config` class per feature) · `main.py` (wiring:
+`_make_<feature>` builders + `amain`) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
+`router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `prompt.py`, `guard.py`
+(workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
+**Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text
+**Sub-agents:** `delegation/` registry (agents.yaml schema), manager (jobs), bridge (approvals/questions), live (live
+status), watchdog, report/reports/results/items (report cards), dynamic (on-demand agents) · Jarvis tools: `tools/tasks.py`
+**Jarvis tools (MCP):** `tools/` + `<feature>/tools.py` · direct commands: `<feature>/commands.py`
+**Features (one package each):** app_api (phone API: api, today, widgets, devices, pairing) · dashboard (FastAPI+HTMX) ·
+routines (briefing: collectors → compose) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) · smarthome (Hue) ·
+transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · calendar_g · mail_listener
+(IMAP IDLE; system-Python bridge) · library (file library) · media (voice/photo/PDF intake) · todos · reminders · board ·
+portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
+notify (web push) · context (day facts) · util/qr
+**Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,
+AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, notify/, files/ · API contract: `docs/app-api.md`
+**Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only (`FakeChannel`, `FakeAgent`), never real network
 
 ## Commands
 - `uv run pytest -q` · `uv run ruff check . --fix && uv run ruff format .` · `uv run assistant -v`
