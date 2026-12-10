@@ -89,12 +89,19 @@ class MenuBar:
 
             self._handler = Handler.alloc().init()
             for busy in (False, True):
-                img = NSImage.alloc().initByReferencingFile_(str(ICONS / icon_name(busy)))
-                img.setTemplate_(True)
-                img.setSize_((18, 18))
-                self._images[busy] = img
+                # load eagerly (initByReferencingFile is lazy and showed up blank in the bar)
+                img = NSImage.alloc().initWithContentsOfFile_(str(ICONS / icon_name(busy)))
+                if img is not None and img.isValid():
+                    img.setTemplate_(True)
+                    img.setSize_((18, 18))
+                    self._images[busy] = img
+                else:
+                    log.warning("menu bar icon %s not loadable", icon_name(busy))
             self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
-            self._item.button().setImage_(self._images[False])
+            if self._images.get(False) is not None:
+                self._item.button().setImage_(self._images[False])
+            else:
+                self._item.button().setTitle_("◉")  # visible fallback instead of an empty slot
             menu = NSMenu.alloc().init()
 
             def add(title: str, key: str | None) -> Any:
@@ -131,7 +138,9 @@ class MenuBar:
 
     def _apply(self, running: int, waiting: int) -> None:
         self._status_item.setTitle_(status_text(running, waiting))
-        self._item.button().setImage_(self._images[is_busy(running, waiting)])
+        img = self._images.get(is_busy(running, waiting))
+        if img is not None:
+            self._item.button().setImage_(img)
 
     def stop(self) -> None:
         self._stop.set()
