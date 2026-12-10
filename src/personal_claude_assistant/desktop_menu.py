@@ -89,8 +89,8 @@ class MenuBar:
 
             self._handler = Handler.alloc().init()
             for busy in (False, True):
-                # drawn in code: the template PNG rendered as an empty slot in the menu bar
-                self._images[busy] = _draw_orb(busy)
+                # SF Symbol first: our template PNG and a code-drawn glyph both rendered as an empty slot
+                self._images[busy] = _symbol(busy) or _draw_orb(busy)
             self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
             if self._images.get(False) is not None:
                 self._item.button().setImage_(self._images[False])
@@ -159,3 +159,18 @@ def _draw_orb(busy: bool):
     img.unlockFocus()
     img.setTemplate_(True)
     return img
+
+
+def _symbol(busy: bool):
+    """macOS SF Symbol close to the pulse orb: dot in a ring (filled while busy); None if unavailable."""
+    try:
+        from AppKit import NSImage
+
+        name = "smallcircle.filled.circle.fill" if busy else "smallcircle.filled.circle"
+        img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, "Jarvis")
+        if img is None:
+            return None
+        img.setTemplate_(True)
+        return img
+    except Exception:  # noqa: BLE001 - older macOS without SF Symbols
+        return None
