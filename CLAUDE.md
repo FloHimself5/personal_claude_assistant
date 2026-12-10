@@ -3,8 +3,8 @@
 Roadmap and design: `PLAN.md` (read only the section your task needs).
 
 ## Map (src/personal_claude_assistant/ — open only what your task needs)
-**Core:** `config.py` (pydantic settings from `config.yaml` + `.env`; one `*Config` class per feature) · `main.py` (wiring:
-`_make_<feature>` builders + `amain`) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
+**Core:** `config.py` (pydantic settings from `config.yaml` + `.env`; one `*Config` class per feature) · `main.py` (entry: `amain`
+→ `wiring/` phases core/tools/assemble/run + `_make_<feature>` builders in ops/features/services/web) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
 `router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `prompt.py`, `guard.py`
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
 **Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text

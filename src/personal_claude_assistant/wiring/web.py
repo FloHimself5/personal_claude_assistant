@@ -1,0 +1,222 @@
+"""Web wiring: dashboard server, OwnTracks endpoint, companion-app channel + /api/v1 (health sink,
+widget/today feeds)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+
+log = logging.getLogger("assistant")
+
+
+async def _start_dashboard(
+    settings,
+    ctx,
+    usage_store,
+    manager,
+    registry,
+    todo_store,
+    store,
+    agent,
+    background,
+    rate_limits=None,
+    notifier=None,
+    credit_service=None,
+    portfolio=None,
+    calendar=None,
+    location=None,
+    *,
+    app_parts=None,
+    media_on: bool = False,
+    health=None,
+    transit=None,
+    home=None,
+    routines=None,
+    kitchen=None,
+):
+    import uvicorn
+
+    from ..dashboard.app import create_app, resolve_token
+    from ..dashboard.context import DashboardContext
+    from ..dashboard.health import install_log_buffer
+    from ..delegation.store import JobStore
+    from ..usage.claude_code import CachedScanner, make_classifier
+
+    dcfg = settings.dashboard
+    token = resolve_token(settings.data_dir)
+    classify = make_classifier(settings.agent.workspace, {n: s.path for n, s in registry.items()})
+    discord_ch = ctx.channels.get("discord")
+
+    def discord_connected() -> bool | None:
+        client = getattr(discord_ch, "client", None)
+        return client.is_ready() if client is not None else None
+
+    dctx = DashboardContext(
+        settings=settings,
+        usage_store=usage_store,
+        job_store=manager.store if manager is not None else JobStore(settings.data_dir / "state.db"),
+        registry=registry,
+        todo_store=todo_store,
+        session_store=store,
+        health=install_log_buffer(),
+        token=token,
+        started_at=datetime.now().astimezone(),
+        job_manager=manager,
+        agent=agent,
+        rate_limits=rate_limits,
+        claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
+        discord_connected=discord_connected,
+        notifier=notifier,
+        credits=credit_service,
+        portfolio=portfolio,
+        calendar=calendar,
+        health_archive=getattr(health, "archive", None),
+    )
+    app = create_app(dctx)
+    if location is not None:
+        _mount_owntracks(app, location, settings.location)
+    if app_parts is not None:
+        _mount_app_api(
+            app, settings, app_parts, location, media_on, dctx, health, transit, home, routines, kitchen
+        )
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
+    )
+    server.ctx = dctx  # type: ignore[attr-defined]  # used on shutdown to end live streams
+    background.append(asyncio.create_task(server.serve(), name="dashboard"))
+    log.info("Dashboard: http://%s:%s (login link: desktop app)", dcfg.host, dcfg.port)
+    return server
+
+
+def _mount_owntracks(app, location, lc) -> None:
+    """POST /owntracks (HTTP Basic from ..env, not the dashboard cookie); skipped without credentials."""
+    user = os.environ.get("OWNTRACKS_USER", "").strip()
+    password = os.environ.get("OWNTRACKS_PASSWORD", "").strip()
+    if not user or not password:
+        return
+    from ..location.api import owntracks_router
+
+    app.include_router(
+        owntracks_router(
+            location, user, password, max_body=lc.max_body_kb * 1024, rate_per_minute=lc.rate_per_minute
+        )
+    )
+    log.info("OwnTracks endpoint on /owntracks")
+
+
+def _make_app_channel(settings, ctx, allowed):
+    """Companion-app channel (app.enabled): (AppChannel, DeviceStore) registered as channel "app"."""
+    if not settings.app.enabled:
+        return None
+    if not settings.dashboard.enabled:
+        log.warning("app.enabled needs dashboard.enabled (the API runs on the dashboard server)")
+        return None
+    from ..app_api.devices import DeviceStore
+    from ..app_api.pairing import owner_id
+    from ..channels.app_ch import AppChannel
+    from ..channels.app_log import AppLog
+
+    user = owner_id(settings)
+    session = None
+    if settings.app.session == "shared":
+        mains = sorted(settings.channels.discord.main_channels)
+        if mains and settings.channels.discord.enabled:
+            session = f"discord:{mains[0]}"
+        else:
+            log.warning("app.session=shared needs a Discord main_channel; using a separate session")
+    db = settings.data_dir / "app.db"
+    channel = AppChannel(AppLog(db, settings.app.keep_events), user, session=session)
+    ctx.channels["app"] = channel
+    allowed["app"] = {user}
+    return channel, DeviceStore(db)
+
+
+def _health_sink(settings, health):
+    """HealthIngest for POST /api/v1/health when the health provider is app or auto."""
+    if health is None or getattr(health, "archive", None) is None or settings.health.provider == "zepp":
+        return None
+    from ..health.app import HealthIngest
+
+    return HealthIngest(health.archive, health.store)
+
+
+def _widget_feed(settings, dctx, transit=None):
+    """WidgetFeed for GET /api/v1/widgets: todos, next calendar event (+ leave-by), job-hunt line."""
+    from ..app_api.widgets import WidgetFeed, pipeline_line
+
+    return WidgetFeed(
+        dctx.todo_store,
+        calendar=dctx.calendar,
+        transit=transit,
+        job_hunt=pipeline_line(dctx.registry, settings.routines.exports_facts),
+    )
+
+
+def _today_feed(settings, dctx, transit=None, routines=None):
+    """TodayFeed for GET /api/v1/today: events (+ leave-by), due todos, decisions, routines today."""
+    from zoneinfo import ZoneInfo
+
+    from ..app_api.today import TodayFeed
+
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    return TodayFeed(
+        now_fn=lambda: datetime.now(tz).astimezone(tz),
+        todos=dctx.todo_store,
+        calendar=dctx.calendar,
+        transit=transit,
+        driving=getattr(transit, "driving", None),
+        jobs=dctx.job_store,
+        routines=routines,
+    )
+
+
+def _mount_app_api(
+    app,
+    settings,
+    app_parts,
+    location,
+    media_on: bool,
+    dctx,
+    health=None,
+    transit=None,
+    home=None,
+    routines=None,
+    kitchen=None,
+):
+    from importlib.metadata import PackageNotFoundError, version
+
+    from ..app_api.api import app_api_router
+
+    try:
+        ver = version("personal-claude-assistant")
+    except PackageNotFoundError:
+        ver = "0"
+    channel, devices = app_parts
+    dctx.web_sessions.is_active = devices.is_active
+    dctx.web_sessions.persist_to(settings.data_dir / "app.db")
+    app.include_router(
+        app_api_router(
+            channel,
+            devices,
+            version=ver,
+            location=location,
+            inbox=settings.data_dir / "inbox" if media_on else None,
+            max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
+            location_body=settings.location.max_body_kb * 1024,
+            rate_per_minute=settings.app.rate_per_minute,
+            features={"streaming": settings.agent.stream_replies},
+            dashboard=dctx.web_sessions,
+            health=_health_sink(settings, health),
+            widgets=_widget_feed(settings, dctx, transit),
+            today=_today_feed(settings, dctx, transit, routines),
+            home=home,
+            kitchen=kitchen,
+            jobs=dctx.job_manager,
+        )
+    )
+    if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events
+        dctx.job_manager.live.listeners.append(channel.broadcast)
+    log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

@@ -1,0 +1,262 @@
+"""Service builders + their MCP servers: portfolio/health/football tools, warnings/transit, driving,
+smarthome, kitchen, football, calendar, routines."""
+
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime
+
+log = logging.getLogger("assistant")
+
+
+def _extra_servers(portfolio, health=None, football=None) -> dict:
+    from ..tools.portfolio import create_portfolio_server
+
+    servers = {"portfolio": create_portfolio_server(portfolio)}
+    if health is not None:
+        from ..tools.health import create_health_server
+
+        servers["health"] = create_health_server(health)
+    if football is not None:
+        from ..tools.football import create_football_server
+
+        servers["football"] = create_football_server(football)
+    return servers
+
+
+def _make_warnings_transit(settings, alert, calendar, todo_store, location=None):
+    """(WarningsService | None, TransitService | None); notes are alerts (`alert`)."""
+    wc, tc = settings.warnings, settings.transit
+    if not wc.enabled and not tc.enabled:
+        return None, None
+    from zoneinfo import ZoneInfo
+
+    from ..board.store import KvStore
+
+    rt = settings.routines
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    kv = KvStore(settings.data_dir / "state.db")
+
+    async def send(text: str, actions=None) -> None:
+        await alert(text, actions)
+
+    sender = send if alert is not None else None
+    wx = tr = None
+    if wc.enabled:
+        from ..routines.collectors import CollectCtx, _locate
+        from ..warnings.service import WarningsService
+
+        async def locate():
+            c = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+            loc = await _locate(c)
+            return (loc[0], loc[1]) if loc else None
+
+        async def send_text(text: str) -> None:
+            await send(text)
+
+        here = location.warn_position if location is not None else None
+        wx = WarningsService(wc, kv, locate, send_text if sender else None, tz, here=here)
+        log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
+    if tc.enabled:
+        from ..transit.client import RateLimiter, TransitClient
+        from ..transit.efa import EfaClient
+        from ..transit.service import TransitService
+
+        limiter = RateLimiter(tc.rate_per_minute)
+        if tc.provider == "hafas":
+            client = TransitClient(tc.api_url, tc.products, limiter)
+        else:
+            client = EfaClient(tc.efa_url, tc.products, limiter)
+        away = location.away_position if location is not None else None
+        home_pos = location.home_position if location is not None else None
+        tr = TransitService(tc, client, kv, calendar, sender, tz, here=away, home_pos=home_pos)
+        if not tc.home and not tc.home_stop_id and location is None:
+            log.warning("transit enabled but transit.home is empty: no leave-by reminders")
+        log.info(
+            "transit on (%s, buffer %s min, lead %s min)", tc.provider, tc.buffer_minutes, tc.lead_minutes
+        )
+    return wx, tr
+
+
+def _warnings_transit_servers(wx, transit) -> dict:
+    servers: dict = {}
+    if wx is not None:
+        from ..warnings.tools import create_warnings_server
+
+        servers["warnings"] = create_warnings_server(wx)
+    if transit is not None:
+        from ..transit.tools import create_transit_server
+
+        servers["transit"] = create_transit_server(transit)
+    return servers
+
+
+def _make_driving(settings, location=None):
+    """DrivingService (TomTom, key TOMTOM_API_KEY) when driving.enabled, else None."""
+    cfg = settings.driving
+    if not cfg.enabled:
+        return None
+    key = os.environ.get("TOMTOM_API_KEY", "").strip()
+    if not key:
+        log.warning("driving enabled but TOMTOM_API_KEY is not set: car routing off")
+        return None
+    from zoneinfo import ZoneInfo
+
+    from ..driving.client import DrivingClient
+    from ..driving.service import DrivingService
+
+    ttl = cfg.cache_minutes * 60
+    client = DrivingClient(
+        key, api_url=cfg.api_url, country=cfg.country, daily_cap=cfg.daily_cap, route_ttl=ttl
+    )
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    svc = DrivingService(
+        cfg,
+        client,
+        here=location.away_position if location is not None else None,
+        home_pos=location.home_position if location is not None else None,
+        home_text=settings.transit.home,
+        buffer_minutes=settings.transit.buffer_minutes,
+        tz=tz,
+    )
+    log.info("driving on (TomTom, cap %s/day)", cfg.daily_cap)
+    return svc
+
+
+def _driving_servers(driving) -> dict:
+    if driving is None:
+        return {}
+    from ..driving.tools import create_driving_server
+
+    return {"driving": create_driving_server(driving)}
+
+
+def _make_smarthome(settings):
+    """HomeService over the Hue bridge (smarthome.enabled + paired credentials), else None."""
+    sc = settings.smarthome
+    if not sc.enabled:
+        return None
+    from ..smarthome.hue import HueClient, load_credentials
+    from ..smarthome.service import HomeService
+
+    path = sc.hue.credentials if sc.hue.credentials.is_absolute() else settings.data_dir / sc.hue.credentials
+    creds = load_credentials(path)
+    if creds is None:
+        log.warning("smarthome: no Hue credentials at %s; lights disabled", path.name)
+        return None
+    log.info("smarthome on (Hue%s)", "" if sc.hue.host else ", bridge discovery")
+    return HomeService(HueClient(creds, sc.hue.host, ttl=sc.hue.cache_seconds))
+
+
+def _make_kitchen(settings):
+    """KitchenService over data/kitchen.db (kitchen.enabled), else None."""
+    kc = settings.kitchen
+    if not kc.enabled:
+        return None
+    from ..kitchen.off import OpenFoodFacts
+    from ..kitchen.service import KitchenService
+    from ..kitchen.store import KitchenStore
+
+    log.info("kitchen on (shopping, stock, recipes)")
+    off = OpenFoodFacts() if kc.open_food_facts else None
+    return KitchenService(KitchenStore(settings.data_dir / "kitchen.db"), off, kc.expiring_days)
+
+
+def _kitchen_servers(kitchen) -> dict:
+    if kitchen is None:
+        return {}
+    from ..kitchen.tools import create_kitchen_server
+
+    return {"kitchen": create_kitchen_server(kitchen)}
+
+
+def _home_servers(home) -> dict:
+    if home is None:
+        return {}
+    from ..smarthome.tools import create_home_server
+
+    return {"home": create_home_server(home)}
+
+
+def _make_football(settings):
+    """FootballService over routines.football (OpenLigaDB), else None."""
+    rt = settings.routines
+    if not rt.football:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from ..board.store import KvStore
+    from ..football.service import FootballService
+
+    tz = ZoneInfo(rt.timezone) if rt.timezone else None
+    return FootballService(rt.football, KvStore(settings.data_dir / "state.db"), tz=tz)
+
+
+def _make_calendar(settings):
+    """GoogleCalendarClient when calendar.enabled (works once `uv run calendar-auth` has run), else None."""
+    cc = settings.calendar
+    if not cc.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from ..calendar_g.auth import TokenProvider
+    from ..calendar_g.client import GoogleCalendarClient
+
+    tokens = TokenProvider(cc.credentials_dir)
+    if not tokens.available():
+        log.warning("calendar enabled but not authorized yet: run `uv run calendar-auth`")
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    log.info("calendar on (%s)", ", ".join(cc.calendars) or "all selected calendars")
+    return GoogleCalendarClient(tokens, cc.calendars, tz)
+
+
+def _make_routines(
+    settings,
+    ctx,
+    routine_store,
+    agent,
+    manager,
+    todo_store,
+    usage_store,
+    rate_limits,
+    proactive,
+    portfolio=None,
+    calendar=None,
+    health=None,
+    context=None,
+):
+    from ..board.store import KvStore
+    from ..delegation.store import JobStore
+    from ..routines.collectors import CollectCtx
+    from ..routines.service import RoutineService
+
+    rt = settings.routines
+    db = settings.data_dir / "state.db"
+    base = CollectCtx(
+        now=datetime.now(),
+        todos=todo_store,
+        jobs=manager.store if manager is not None else JobStore(db),
+        usage=usage_store,
+        rate_limits=rate_limits,
+        plan_file=settings.dashboard.plan_usage_file,
+        web=settings.agent.web,
+        cfg=rt,
+        kv=KvStore(db),
+        portfolio=portfolio,
+        calendar=calendar,
+        health=health,
+        context=context,
+        registry=manager.registry if manager is not None else None,
+    )
+    models = settings.agent.models
+    return RoutineService(
+        rt,
+        routine_store,
+        ctx.channels[proactive[0]],  # Discord / fan-out: #routines via find_text_channel
+        proactive[1],
+        base,
+        agent,
+        manager,
+        rt.compose_model or models.get("haiku") or settings.agent.model,
+    )

@@ -1,0 +1,186 @@
+"""Phase 3: feature services, the MasterAgent, routines and the Router with its direct commands."""
+
+from __future__ import annotations
+
+import logging
+
+from ..core.agent import MasterAgent
+from ..core.router import Router
+from .features import _location_servers, _make_context, _make_media
+from .services import (
+    _driving_servers,
+    _extra_servers,
+    _home_servers,
+    _kitchen_servers,
+    _make_driving,
+    _make_football,
+    _make_kitchen,
+    _make_routines,
+    _make_smarthome,
+    _make_warnings_transit,
+    _warnings_transit_servers,
+)
+from .state import App
+
+log = logging.getLogger("assistant")
+
+
+def build_agent(app: App) -> None:
+    _features(app)
+    _agent(app)
+    _routines(app)
+    _router(app)
+    log.info("workspace: %s | model: %s", app.settings.agent.workspace, app.settings.agent.model or "default")
+
+
+def _features(app: App) -> None:
+    settings, fragments, location = app.settings, app.fragments, app.location
+    app.provider = _make_context(
+        settings, app.health, app.cal_client, app.todo_store, settings.channels.discord, location
+    )
+    app.context = app.provider if settings.context.enabled else None  # remark-style context features
+    if app.context is not None:
+        from ..core.prompt import CONTEXT_PROMPT
+
+        fragments.append(CONTEXT_PROMPT)
+    if app.provider is not None and settings.agent.glance:
+        from ..core.prompt import GLANCE_PROMPT
+
+        fragments.append(GLANCE_PROMPT)
+    app.media = _make_media(settings)
+    if app.media is not None:
+        from ..core.prompt import MEDIA_PROMPT
+
+        fragments.append(MEDIA_PROMPT)
+    app.football = _make_football(settings)
+    app.home = _make_smarthome(settings)
+    if app.home is not None:
+        from ..smarthome.tools import HOME_PROMPT
+
+        fragments.append(HOME_PROMPT)
+    app.kitchen = _make_kitchen(settings)
+    if app.kitchen is not None:
+        from ..kitchen.tools import KITCHEN_PROMPT
+
+        fragments.append(KITCHEN_PROMPT)
+    app.wx_warnings, app.transit = _make_warnings_transit(
+        settings, app.alert, app.cal_client, app.todo_store, location
+    )
+    app.driving = _make_driving(settings, location)
+    if app.transit is not None:
+        app.transit.driving = app.driving  # car line in the transit briefing / leave-by reminder
+
+
+def _agent(app: App) -> None:
+    settings = app.settings
+    memory_tools = None
+    if app.context is not None:
+        from ..context.tools import create_context_tool
+
+        memory_tools = [create_context_tool(app.context)]
+    app.agent = MasterAgent(
+        settings.agent,
+        app.store,
+        app.fragments,
+        app.turn_servers,
+        app.todo_store,
+        app.usage_store,
+        app.rate_limits,
+        app.routine_store,
+        app.credit_store,
+        extra_servers={
+            **_extra_servers(app.portfolio, app.health, app.football),
+            **_warnings_transit_servers(app.wx_warnings, app.transit),
+            **_driving_servers(app.driving),
+            **_location_servers(app.location),
+            **_home_servers(app.home),
+            **_kitchen_servers(app.kitchen),
+        },
+        context_provider=app.provider,
+        memory_tools=memory_tools,
+    )
+    if app.bridge is not None and settings.delegation.auto_answer:
+        from ..delegation.autoanswer import AutoAnswerer
+
+        app.bridge.auto_answer = AutoAnswerer(app.agent.oneshot, app.registry)
+
+
+def _routines(app: App) -> None:
+    if app.routine_store is None:
+        return
+    svc = app.routine_service = _make_routines(
+        app.settings,
+        app.ctx,
+        app.routine_store,
+        app.agent,
+        app.manager,
+        app.todo_store,
+        app.usage_store,
+        app.rate_limits,
+        app.proactive,
+        app.portfolio,
+        app.cal_client,
+        app.health,
+        app.context,
+    )
+    if svc is not None:  # briefing lines (routines/collectors.py "warnings"/"transit")
+        svc.base_ctx.extra.update(warnings=app.wx_warnings, transit=app.transit)
+        if app.kitchen is not None:
+            svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")
+
+
+def _router(app: App) -> None:
+    settings, ctx = app.settings, app.ctx
+    router = app.router = Router(
+        app.agent,
+        ctx.channels,
+        app.allowed,
+        app.bridge,
+        app.todo_store,
+        app.routine_service,
+        app.credit_service,
+        app.portfolio,
+        app.cal_client,
+        app.context,
+        app.media,
+        app.football,
+        stream_replies=settings.agent.stream_replies,
+    )
+    if app.library is not None and app.file_roots is not None:
+        from ..library.commands import files_command
+        from ..tools.files import send_ref
+
+        roots_ = app.file_roots
+        open_buttons_ = settings.files.open_buttons
+
+        async def files_send(channel, chat_id: str, ref: str) -> None:
+            await send_ref(roots_, channel, chat_id, ref, open_buttons_)
+
+        dash_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
+        router.commands["files"] = files_command(
+            app.library, ctx.channels, files_send, app.files_open, dash_url
+        )
+    if app.location is not None:
+        router.commands["location"] = app.location.command
+    if app.home is not None:
+        from ..smarthome.commands import light_command
+
+        router.commands["light"] = router.commands["licht"] = light_command(app.home, ctx.channels)
+    if app.kitchen is not None:
+        from ..kitchen.commands import cook_command, shop_command, stock_command
+
+        router.commands["shop"] = shop_command(app.kitchen)
+        router.commands["stock"] = stock_command(app.kitchen)
+        router.commands["cook"] = cook_command(app.kitchen)
+    if app.app_parts is not None:
+        from ..app_api.pairing import app_command
+
+        router.commands["app"] = app_command(
+            app.app_parts[1],
+            app.app_parts[0].user_id,
+            settings.dashboard.public_url,
+            ctx.channels,
+            settings.data_dir / "tmp",
+        )
+    if app.bridge is not None:
+        app.bridge.relay = router.system_turn
