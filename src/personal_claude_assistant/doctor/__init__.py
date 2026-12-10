@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from datetime import date
 from functools import partial
@@ -20,6 +21,7 @@ from .checks import (
     check_quotes,
     check_weather,
     check_zepp,
+    check_zepp_unused,
     latest_event,
 )
 from .service import DoctorService
@@ -63,6 +65,8 @@ def build_checks(
             return await client.summaries(today, today)
 
         checks["Zepp"] = lambda: check_zepp(bool(token_path and token_path.exists()), zepp_today)
+    if settings.health.enabled and settings.health.provider == "app" and os.environ.get("ZEPP_PASSWORD"):
+        checks["Zepp credentials"] = check_zepp_unused
     checks.update(_mcp_checks(registry or {}))
     checks["Claude"] = partial(check_claude, lambda: latest_event(rate_limits, usage_store))
     if credits is not None:

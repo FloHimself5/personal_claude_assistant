@@ -7,6 +7,14 @@ import logging
 from ..core.agent import MasterAgent
 from ..core.router import Router
 from .features import _location_servers, _make_context, _make_media, _make_tts
+from .features_loop import (
+    build_features,
+    chain_turn_servers,
+    collector_extras,
+    feature_servers,
+    router_contributions,
+    started_features,
+)
 from .services import (
     _commute_servers,
     _driving_turn_servers,
@@ -92,6 +100,7 @@ def _features(app: App) -> None:
         from ..commute.tools import COMMUTE_PROMPT
 
         fragments.append(COMMUTE_PROMPT)
+    build_features(app)
 
 
 def _agent(app: App) -> None:
@@ -105,6 +114,7 @@ def _agent(app: App) -> None:
     from .parking import _parking_turn_servers
 
     app.turn_servers = _parking_turn_servers(app.parking, app.turn_servers, app.ctx.channels, app.own_key)
+    app.turn_servers = chain_turn_servers(app, app.turn_servers)
     app.agent = MasterAgent(
         settings.agent,
         app.store,
@@ -115,20 +125,24 @@ def _agent(app: App) -> None:
         app.rate_limits,
         app.routine_store,
         app.credit_store,
-        extra_servers={
-            **_extra_servers(app.portfolio, app.health, app.football),
-            **_warnings_transit_servers(app.wx_warnings, app.transit),
-            **_commute_servers(app.commute),
-            **_location_servers(app.location),
-            **_home_servers(app.home),
-            **_kitchen_servers(app.kitchen),
-            **_messages_servers(app.messages),
-        },
+        extra_servers=feature_servers(
+            app,
+            {
+                **_extra_servers(app.portfolio, app.health, app.football),
+                **_warnings_transit_servers(app.wx_warnings, app.transit),
+                **_commute_servers(app.commute),
+                **_location_servers(app.location),
+                **_home_servers(app.home),
+                **_kitchen_servers(app.kitchen),
+                **_messages_servers(app.messages),
+            },
+        ),
         context_provider=app.provider,
         memory_tools=memory_tools,
         run_slots=app.run_slots,
         budget=app.budget,
     )
+    started_features(app)
     if app.bridge is not None and settings.delegation.auto_answer:
         from ..delegation.autoanswer import AutoAnswerer
 
@@ -180,6 +194,7 @@ def _routines(app: App) -> None:
             ]
         if app.kitchen is not None:
             svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")
+        collector_extras(app, svc)
 
 
 def _router(app: App) -> None:
@@ -245,5 +260,6 @@ def _router(app: App) -> None:
             ctx.channels,
             settings.data_dir / "tmp",
         )
+    router_contributions(app, router)
     if app.bridge is not None:
         app.bridge.relay = router.system_turn

@@ -5,7 +5,7 @@ Roadmap and design: `PLAN.md` (read only the section your task needs).
 ## Map (src/personal_claude_assistant/ — open only what your task needs)
 **Core:** `config.py` (pydantic settings from `config.yaml` + `.env`; one `*Config` class per feature) · `main.py` (entry: `amain`
 → `wiring/` phases core/tools/assemble/run + `_make_<feature>` builders in ops/features/services/web) · `core/`: `interfaces.py` (IncomingMessage/OutgoingMessage/Card/Channel/Plugin),
-`router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `limits.py`
+`feature.py` (Feature base class: every contribution point) + `features_registry.py` (built-ins, entry points) → `docs/plugins.md`, `router.py` (allowlist, /commands, per-chat lock), `agent.py` (MasterAgent, SDK client, usage), `limits.py`
 (cross-instance run slots, daily budget), `prompt.py`, `guard.py`
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
 **Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
@@ -33,7 +33,7 @@ AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, no
   `agents.yaml`, `workspace/`, `data/`, `private/`. Commit `*.example*` templates instead. No real names,
   emails, IDs, tokens or local paths in code, tests, docs or commit messages.
 - Channels and plugins depend only on `core/interfaces.py`; keep the core channel-agnostic.
-- New features = plugin / MCP entry / skill / `agents.yaml` entry, not core changes, unless the core truly lacks a hook.
+- New features = a `Feature` (core/feature.py), registered in the registry (core/features_registry.py), or an MCP entry / skill / `agents.yaml` entry; not core changes, unless the core truly lacks a hook.
 - Every change: tests for the new behavior, ruff clean, tests green.
 - Python 3.12+, type hints, small modules, no new dependencies without saying why.
 

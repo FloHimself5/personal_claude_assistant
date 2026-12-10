@@ -1,4 +1,5 @@
-"""Long-term health archive: ``<data_dir>/health/health.db``, never pruned, for later analysis.
+"""Long-term health archive: ``<data_dir>/health/health.db``. Day summaries are kept; intraday detail is
+pruned by ``prune`` (health.retention).
 
 Both providers write here (source ``app`` = companion app / Health Connect, ``zepp`` = Zepp cloud). Every
 write is an idempotent upsert keyed by (source, date/start/ts). Reads prefer ``app`` over ``zepp`` per day."""
@@ -236,6 +237,18 @@ class HealthArchive:
             (start_ts, end_ts),
         ).fetchall()
         return {d: v for d, v in rows}
+
+    def prune(self, intraday_before: int, stages_before: int) -> dict[str, int]:
+        """Drop 5-min HR and SpO2 rows older than `intraday_before` (epoch s) and the stage intervals of
+        sleep sessions that ended before `stages_before`. Day summaries are kept."""
+        out = {}
+        for t in ("heart_rate_5min", "spo2"):
+            out[t] = self._db.execute(f"DELETE FROM {t} WHERE ts < ?", (intraday_before,)).rowcount
+        out["sleep_stages"] = self._db.execute(
+            "UPDATE sleep_sessions SET stages = '[]' WHERE \"end\" < ? AND stages != '[]'", (stages_before,)
+        ).rowcount
+        self._db.commit()
+        return out
 
     def first_date(self) -> str | None:
         row = self._db.execute("SELECT MIN(date) FROM days").fetchone()

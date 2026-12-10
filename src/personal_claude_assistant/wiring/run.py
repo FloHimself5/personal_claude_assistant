@@ -8,6 +8,7 @@ import signal
 
 from ..core.interfaces import Channel
 from .features import _make_connectivity
+from .features_loop import close_features, doctor_contributions, start_feature_tasks
 from .ops import (
     _check_applied_fix,
     _make_watchdog,
@@ -32,6 +33,7 @@ async def run_app(app: App) -> int:
     _start_jobs(app)
     _start_alerts(app)
     _start_board(app)
+    start_feature_tasks(app, _bg)
     await _start_dashboard_server(app)
     _start_mail_doctor(app)
     _finish_commands(app)
@@ -167,6 +169,7 @@ async def _start_dashboard_server(app: App) -> None:
         parking=app.parking,
         commute=app.commute,
         messages=app.messages,
+        features=app.features,
     )
     app.dash_server.ctx.library = app.library
     app.dash_server.ctx.open_file = app.files_open
@@ -208,6 +211,7 @@ def _start_mail_doctor(app: App) -> None:
             connectivity=app.connectivity,
         )
         app.router.commands["doctor"] = doctor_command(doctor)
+        doctor_contributions(app, doctor)
         if app.mail_listener is not None:
             doctor.checks["Mail listener"] = app.mail_listener.doctor_check
         if app.dash_server is not None:
@@ -246,6 +250,7 @@ async def _shutdown(app: App) -> None:
         except Exception:
             log.exception("could not interrupt delegated jobs")
     await asyncio.gather(*(_stop(ch) for ch in app.ctx.channels.values()))
+    await close_features(app)
     for t in app.tasks:
         t.cancel()
     app.store.close()

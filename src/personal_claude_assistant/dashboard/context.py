@@ -56,6 +56,8 @@ class DashboardContext:
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     web_sessions: WebSessions = field(default_factory=WebSessions)
     """Companion-app WebView sessions (``/app-login``); its ``is_active`` is wired to the device store."""
+    panels: list[Any] = field(default_factory=list)
+    """Feature panels (core.feature.DashboardPanel) contributed by registered features."""
     sse_tick: float = 1.0
     stopping: bool = False
     """Set on shutdown so open live-update streams end cleanly."""

@@ -167,3 +167,86 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     app.stop.set()
     assert await asyncio.wait_for(task, 5) == 0
     assert app.dash_server.should_exit
+
+
+async def test_registered_feature_contributes_everywhere_and_stops_cleanly(home, monkeypatch):
+    import uvicorn
+    from fastapi import APIRouter, Depends
+    from httpx import ASGITransport, AsyncClient
+
+    from personal_claude_assistant.core import features_registry
+    from personal_claude_assistant.core.feature import Feature
+    from personal_claude_assistant.tts.service import TtsService
+
+    class Ping(Feature):
+        name = "ping"
+        app_capability = "ping"
+        ticks = 0
+        closed = False
+
+        def prompt(self):
+            return "PING-PROMPT"
+
+        def mcp_servers(self):
+            return {"ping": (object(), ["mcp__ping__ping"])}
+
+        def turn_servers(self, chat):
+            return {"ping_turn": (object(), ["mcp__ping_turn__ping"])}
+
+        def commands(self):
+            async def ping(msg, arg):
+                return "pong"
+
+            return {"ping": ping}
+
+        def api_routes(self, router: APIRouter, deps) -> None:
+            @router.get("/ping")
+            async def ping(device=Depends(deps.auth)):  # noqa: B008
+                return {"pong": True}
+
+        def background(self):
+            async def run(stop: asyncio.Event) -> None:
+                Ping.ticks += 1
+                await stop.wait()
+
+            return [run]
+
+        async def close(self) -> None:
+            Ping.closed = True
+
+    monkeypatch.setattr(features_registry, "_REGISTERED", [Ping()])
+    monkeypatch.setattr(features_registry, "_load_entry_points", lambda: [])
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    cfg["plugins"] = {"ping": {"enabled": True}}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
+    monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
+    settings = load_settings("config.yaml")
+    devices = DeviceStore(settings.data_dir / "app.db")
+    token, _ = devices.redeem(devices.new_code("owner1")[0], "test phone")
+    devices.close()
+
+    app = build_core(settings)
+    build_tools(app)
+    build_agent(app)
+    assert "mcp__ping__ping" in app.agent._server_tools
+    assert "ping" in app.router.commands and "PING-PROMPT" in app.fragments
+    turn_servers, turn_tools = app.turn_servers("app:owner1")
+    assert "ping_turn" in turn_servers and "mcp__ping_turn__ping" in turn_tools
+
+    task = asyncio.create_task(run_app(app))
+    for _ in range(200):
+        if app.dash_server is not None and app.stop is not None:
+            break
+        await asyncio.sleep(0.01)
+    asgi = app.dash_server.config.app
+    assert "/api/v1/ping" in route_paths(asgi)
+    headers = {"Authorization": f"Bearer {token}"}
+    async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as c:
+        assert (await c.get("/api/v1/status", headers=headers)).json()["features"]["ping"] is True
+        assert (await c.get("/api/v1/ping", headers=headers)).json() == {"pong": True}
+    await asyncio.sleep(0.05)
+    assert Ping.ticks == 1
+    app.stop.set()
+    assert await asyncio.wait_for(task, 5) == 0
+    assert Ping.closed and all(t.done() for t in app.background)

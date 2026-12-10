@@ -68,6 +68,8 @@ class App:
     agent: Any = None
     routine_service: Any = None
     router: Any = None
+    features: list = field(default_factory=list)  # ActiveFeature (wiring/features_loop.py)
+    feature_ctx: Any = None
     # running (run)
     stop: asyncio.Event | None = None
     background: list[asyncio.Task] = field(default_factory=list)

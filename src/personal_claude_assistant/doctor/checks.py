@@ -111,6 +111,16 @@ async def check_zepp(token_cached: bool, fetch_today: Callable[[], Awaitable[lis
     return Check(name, True, f"{cache}, {data}")
 
 
+async def check_zepp_unused() -> Check:
+    """Only registered when health.provider is app and ZEPP_PASSWORD is still set."""
+    return Check(
+        "Zepp credentials",
+        False,
+        "ZEPP_PASSWORD is set but health.provider is app (Zepp is not used)",
+        "remove ZEPP_EMAIL / ZEPP_PASSWORD from .env",
+    )
+
+
 # --- MCP servers of delegated agents -------------------------------------------------------------
 
 INIT = {

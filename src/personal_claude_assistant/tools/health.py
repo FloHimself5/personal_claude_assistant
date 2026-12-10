@@ -8,10 +8,13 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 from ..health.format import compact
 from ..health.query import AGGS, METRICS, parse_date, query_text
 
+MAX_SUMMARY_DAYS = 14
+MAX_DAY_AGG_DAYS = 30
+
 
 async def health_summary(svc: Any, args: dict[str, Any]) -> str:
     try:
-        n = max(1, min(int(args.get("days") or 1), 30))
+        n = max(1, min(int(args.get("days") or 1), MAX_SUMMARY_DAYS))
     except (TypeError, ValueError):
         n = 1
     try:
@@ -32,6 +35,11 @@ async def health_query(svc: Any, args: dict[str, Any]) -> str:
         return "from/to must be YYYY-MM-DD."
     metric = str(args.get("metric") or "sleep")
     agg = str(args.get("agg") or "week")
+    if agg == "day" and (end - start).days + 1 > MAX_DAY_AGG_DAYS:
+        return (
+            f"agg=day is limited to {MAX_DAY_AGG_DAYS} days; use agg=week or agg=month for longer ranges "
+            f"or narrow from/to."
+        )
     return query_text(archive, metric, start, end, agg)
 
 
@@ -42,7 +50,12 @@ def create_health_server(svc: Any) -> tuple[McpSdkServerConfig, list[str]]:
         {
             "type": "object",
             "properties": {
-                "days": {"type": "integer", "minimum": 1, "maximum": 30, "description": "1 = today"}
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_SUMMARY_DAYS,
+                    "description": "1 = today",
+                }
             },
         },
     )
@@ -60,7 +73,11 @@ def create_health_server(svc: Any) -> tuple[McpSdkServerConfig, list[str]]:
                 "metric": {"type": "string", "enum": list(METRICS)},
                 "from": {"type": "string", "description": "YYYY-MM-DD (default: 90 days before `to`)"},
                 "to": {"type": "string", "description": "YYYY-MM-DD (default: today)"},
-                "agg": {"type": "string", "enum": list(AGGS), "description": "default week"},
+                "agg": {
+                    "type": "string",
+                    "enum": list(AGGS),
+                    "description": "default week; day only for ranges up to 30 days",
+                },
             },
             "required": ["metric"],
         },

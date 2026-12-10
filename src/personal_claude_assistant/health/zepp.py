@@ -270,6 +270,7 @@ class ZeppClient:
         self._token: ZeppToken | None = None
         self._lock = asyncio.Lock()
         self._login_failed_at = 0.0
+        self._workouts_cache: tuple[date, dict[str, list[Workout]]] | None = None
 
     def __repr__(self) -> str:  # never show credentials
         return f"ZeppClient(token_path={self.token_path})"
@@ -405,8 +406,14 @@ class ZeppClient:
         return out
 
     async def workouts(self) -> dict[str, list[Workout]]:
+        """The whole workout history; downloaded once per day, not on every refresh."""
+        today = datetime.now(self.tz).date()
+        if self._workouts_cache and self._workouts_cache[0] == today:
+            return self._workouts_cache[1]
         data = await self._get("/v1/sport/run/history.json", {})
-        return parse_workouts((data.get("data") or {}).get("summary") or [], self.tz)
+        parsed = parse_workouts((data.get("data") or {}).get("summary") or [], self.tz)
+        self._workouts_cache = (today, parsed)
+        return parsed
 
     async def events(self, kind: str, start: date, end: date) -> dict[str, int]:
         tz_name = getattr(self.tz, "key", None) or "UTC"

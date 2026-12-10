@@ -9,6 +9,8 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from ..core.feature import overrides
+
 log = logging.getLogger("assistant")
 
 
@@ -39,6 +41,7 @@ async def _start_dashboard(
     parking=None,
     commute=None,
     messages=None,
+    features=(),
 ):
     import uvicorn
 
@@ -97,7 +100,9 @@ async def _start_dashboard(
             parking,
             commute,
             messages,
+            features=features,
         )
+    dctx.panels = [p for a in features for p in a.feature.dashboard_panels()]
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -204,6 +209,7 @@ def _mount_app_api(
     parking=None,
     commute=None,
     messages=None,
+    features=(),
 ):
     from importlib.metadata import PackageNotFoundError, version
 
@@ -227,7 +233,11 @@ def _mount_app_api(
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
-            features={"streaming": settings.agent.stream_replies, "tts": settings.tts.enabled},
+            features={
+                "streaming": settings.agent.stream_replies,
+                "tts": settings.tts.enabled,
+                **{a.feature.app_capability: True for a in features if a.feature.app_capability},
+            },
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
@@ -239,6 +249,7 @@ def _mount_app_api(
             commute=commute,
             messages=messages,
             briefing=getattr(routines, "briefing_today", None),
+            extra_routes=[a.feature.api_routes for a in features if overrides(a.feature, "api_routes")],
         )
     )
     if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events

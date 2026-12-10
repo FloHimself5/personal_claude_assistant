@@ -237,7 +237,7 @@ def test_briefing_and_evening_lines():
     d.workouts = [Workout(start_ts=0, kind="run", minutes=32, distance_m=5100, avg_hr=150)]
     d.pai = 87
     assert hf.briefing_lines([d], date(2026, 3, 10), UTC) == [
-        "😴 7 h 12 min (deep 1 h 40, REM 1 h 30) · 23:40–06:52 · RHR 54"
+        "😴 7 h 12 min (deep 1 h 40, REM 1 h 30) · RHR 54"
     ]
     assert hf.evening_lines([d], date(2026, 3, 10)) == [
         "👣 8,432 steps · 6.1 km · 320 kcal",
@@ -263,7 +263,7 @@ def test_weekly_lines_compare_previous_week():
 def test_compact_text():
     d = parse_summary("2026-03-10", summary_b64())
     txt = hf.compact([d, d, d], UTC)
-    assert "2026-03-10: sleep 7 h 12 (deep 1 h 40, light 4 h 02, REM 1 h 30, awake 10m) 23:40-06:52" in txt
+    assert "2026-03-10: sleep 7 h 12 (deep 1 h 40, light 4 h 02, REM 1 h 30, awake 10m)" in txt
     assert txt.endswith("avg: sleep 7 h 12 | 8432 steps | RHR 54")
     assert hf.compact([]) == "No health data for that period."
 
@@ -302,7 +302,7 @@ async def test_health_collector_per_kind_and_failure(tmp_path, caplog):
 async def test_health_tool_clamps_and_reports_errors():
     fake = FakeHealth([DaySummary(date="2026-03-10", steps=5)])
     assert await health_summary(fake, {"days": 99}) == "2026-03-10: 5 steps"
-    assert fake.asked == [30]
+    assert fake.asked == [14]
     await health_summary(fake, {"days": "x"})
     assert fake.asked[-1] == 1
     assert await health_summary(FakeHealth(fail=True), {}) == "Health data unavailable (RuntimeError)."

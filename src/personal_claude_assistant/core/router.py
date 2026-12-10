@@ -108,6 +108,8 @@ class Router:
         self._busy: set[str] = set()
         self.incoming_hooks: list[Callable[[IncomingMessage], Awaitable[None]]] = []
         """Called for every allowed incoming message before routing (e.g. messages: mark read)."""
+        self.reply_hooks: list[Callable[[str, str, str, list[str], bool], Awaitable[None]]] = []
+        """Called after a model reply was posted: (channel, chat_id, text, message_ids, user_turn)."""
         self._pending: defaultdict[
             str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None, CardSent | None]]
         ] = defaultdict(list)
@@ -294,6 +296,11 @@ class Router:
                         self._speak_later(
                             channel, chat_id, f"{channel_name}:{chat_id}", reply.text, ids, speak
                         )
+                    for hook in self.reply_hooks:
+                        try:
+                            await hook(channel_name, chat_id, reply.text, ids, user_turn)
+                        except Exception:
+                            log.exception("reply hook failed")
                     for *_, sent_cb in batch:
                         if sent_cb is not None:
                             await _notify_sent(sent_cb, ids if out_card else None, out_card)

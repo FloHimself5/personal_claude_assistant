@@ -1,0 +1,147 @@
+"""The `Feature` contract: one object per feature package (built-in or third-party plugin).
+
+Core only knows this module; the wiring phases loop over the enabled, registered features and merge their
+contributions (tools, commands, routes, flags, background tasks, ...) into the same places the hand-wiring
+uses. Every contribution point defaults to a no-op, so a feature overrides only what it needs. See
+docs/plugins.md.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import tzinfo
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from .interfaces import Channel, CommandHandler, IncomingMessage
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
+    from pydantic import BaseModel
+
+McpServer = tuple[Any, list[str]]
+"""(in-process MCP server, allowed tool names) as the master agent takes it."""
+BackgroundTask = Callable[[asyncio.Event], Awaitable[None]]
+"""`async def run(stop: asyncio.Event)`: loops until `stop` is set; cancelled on shutdown otherwise."""
+IncomingHook = Callable[[IncomingMessage], Awaitable[None]]
+ReplyHook = Callable[[str, str, str, list[str], bool], Awaitable[None]]
+"""(channel, chat_id, reply_text, sent_message_ids, user_turn) after a reply was posted."""
+Collector = Callable[[Any, str], Awaitable[Any]]
+"""Briefing collector: (CollectCtx, kind) -> fact | None (see routines/collectors.py)."""
+DoctorCheck = Callable[[], Awaitable[Any]]
+
+
+@dataclass
+class ChatRef:
+    """The chat a per-turn tool server serves (already mapped through the proactive-chat rules)."""
+
+    channel: str
+    chat_id: str
+    key: str  # session key "<channel>:<chat_id>"
+
+
+@dataclass
+class FeatureContext:
+    """What a feature may use while building; filled by the wiring."""
+
+    settings: Any
+    channels: dict[str, Channel]
+    data_dir: Path
+    tz: tzinfo | None = None
+    alert: Callable[..., Awaitable[None]] | None = None  # proactive post to the user (notify.target)
+    services: dict[str, Any] = field(default_factory=dict)  # name -> service of other active features
+    agent: Any = None  # the MasterAgent; None until it exists (see Feature.started)
+
+    def get(self, name: str) -> Any | None:
+        """Another feature's service (e.g. "location"), None when that feature is off."""
+        return self.services.get(name)
+
+
+@dataclass
+class ApiDeps:
+    """Handed to `Feature.api_routes`: add routes to `router` (prefix /api/v1) and guard them with `auth`."""
+
+    auth: Callable[..., Any]  # FastAPI dependency: `device: Annotated[Any, Depends(deps.auth)]`
+    channel: Any = None  # the app channel (broadcast events to the phone)
+
+
+@dataclass
+class DashboardPanel:
+    title: str
+    render: Callable[[], str]  # HTML fragment
+
+
+class Feature:
+    """Base class. Subclass, set `name`, override what you contribute, register (see features_registry)."""
+
+    name: ClassVar[str] = ""
+    """Registry key; also the config key (`plugins.<name>` for third-party features)."""
+    config_model: ClassVar[type[BaseModel] | None] = None
+    """Pydantic model validating the config section; None = raw dict."""
+    config_section: ClassVar[str | None] = None
+    """Settings attribute holding the config (built-ins: "kitchen"); None = `plugins.<name>`."""
+    after: ClassVar[tuple[str, ...]] = ()
+    """Soft dependencies (feature names): built first when present."""
+    app_capability: ClassVar[str | None] = None
+    """Key set to true in the /api/v1/status `features` map while this feature is active."""
+    share_point: ClassVar[str | None] = None
+    """Name under which `jarvis-instances share` may share this feature's data between instances."""
+
+    def enabled(self, cfg: Any) -> bool:
+        return bool(cfg.get("enabled", False) if isinstance(cfg, dict) else getattr(cfg, "enabled", False))
+
+    def build(self, ctx: FeatureContext, cfg: Any) -> Any | None:
+        """Create the service. None = unavailable (the feature is skipped). Default: the config itself."""
+        return cfg
+
+    def started(self, ctx: FeatureContext) -> None:
+        """The MasterAgent exists (`ctx.agent`): late wiring that needs it."""
+
+    # -- contribution points (all optional) ------------------------------------------------------
+    def prompt(self) -> str | None:
+        return None
+
+    def mcp_servers(self) -> dict[str, McpServer]:
+        """Always-attached MCP servers: name -> (server, allowed tool names)."""
+        return {}
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        """MCP servers built per turn for one chat (e.g. tools that post cards to it)."""
+        return {}
+
+    def commands(self) -> dict[str, CommandHandler]:
+        """Direct `/commands` (no model turn)."""
+        return {}
+
+    def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
+        """Add phone-API routes (mounted under /api/v1 with the same device auth)."""
+
+    def dashboard_panels(self) -> list[DashboardPanel]:
+        return []
+
+    def collectors(self) -> dict[str, Collector]:
+        """Briefing collectors by name (referenced from the routine config)."""
+        return {}
+
+    def background(self) -> list[BackgroundTask]:
+        return []
+
+    def doctor_checks(self) -> dict[str, DoctorCheck]:
+        """Label -> async check returning a doctor `Check`."""
+        return {}
+
+    def incoming_hooks(self) -> list[IncomingHook]:
+        return []
+
+    def reply_hooks(self) -> list[ReplyHook]:
+        return []
+
+    async def close(self) -> None:
+        """Shutdown: release resources (called in reverse build order, errors are logged)."""
+
+
+def overrides(feature: Feature, method: str) -> bool:
+    """True when `feature` replaces the default (no-op) implementation of `method`."""
+    return getattr(type(feature), method) is not getattr(Feature, method)

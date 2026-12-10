@@ -383,6 +383,15 @@ class CalendarConfig(BaseModel):
     <data_dir>/google; a relative path is relative to the config dir."""
 
 
+class HealthRetention(BaseModel):
+    """How long intraday health detail is kept (per-day summaries are kept forever)."""
+
+    intraday_days: int = 90
+    """5-minute heart-rate buckets and SpO2 samples."""
+    stages_days: int = 365
+    """Sleep stage intervals (the night's session row and the day summary stay)."""
+
+
 class HealthConfig(BaseModel):
     """Health data: Zepp (Amazfit) via the unofficial cloud API (ZEPP_EMAIL / ZEPP_PASSWORD in .env) and/or
     the companion app's Health Connect sync (``POST /api/v1/health``, needs app.enabled)."""
@@ -396,6 +405,7 @@ class HealthConfig(BaseModel):
     """Data host override, e.g. api-mifit-de2.huami.com; None = from the login response."""
     refresh_minutes: int = 30
     """Today and yesterday are re-fetched when the cache is older than this."""
+    retention: HealthRetention = Field(default_factory=HealthRetention)
 
 
 class ContextConfig(BaseModel):

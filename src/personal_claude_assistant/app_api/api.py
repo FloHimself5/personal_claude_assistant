@@ -10,7 +10,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 
@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from ..channels.app_ch import AppChannel
+from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
@@ -159,6 +160,7 @@ def app_api_router(
     commute: Any | None = None,
     messages: Any | None = None,
     briefing: Callable[[], dict[str, Any]] | None = None,
+    extra_routes: Sequence[Callable[[APIRouter, Any], None]] = (),
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -622,6 +624,8 @@ def app_api_router(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    for add in extra_routes:  # feature routes: (router, ApiDeps), same prefix and device auth
+        add(router, ApiDeps(auth=device_auth, channel=channel))
     return router
 
 

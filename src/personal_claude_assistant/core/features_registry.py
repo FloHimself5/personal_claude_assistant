@@ -1,0 +1,105 @@
+"""Registry of features: built-ins (explicit list), `register()`, and third-party entry points.
+
+Third parties publish a `Feature` subclass (or instance) under the entry-point group
+`personal_claude_assistant.features`; their config lives under `plugins.<name>` in config.yaml.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from importlib import import_module
+from importlib.metadata import entry_points
+from typing import Any
+
+from .feature import Feature
+
+log = logging.getLogger("assistant")
+
+ENTRY_POINT_GROUP = "personal_claude_assistant.features"
+
+BUILTIN: list[str] = []
+"""Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
+
+_REGISTERED: list[Feature] = []
+
+
+class FeatureOrderError(ValueError):
+    """Dependency cycle between features."""
+
+
+def register(feature: Feature | type[Feature]) -> Feature:
+    """Add a feature programmatically (tests, embedding)."""
+    inst = feature() if isinstance(feature, type) else feature
+    _REGISTERED.append(inst)
+    return inst
+
+
+def _instance(obj: Any) -> Feature:
+    inst = obj() if isinstance(obj, type) else obj
+    if not isinstance(inst, Feature) or not inst.name:
+        raise TypeError("not a Feature with a name")
+    return inst
+
+
+def _load_builtin() -> list[Feature]:
+    out: list[Feature] = []
+    for spec in BUILTIN:
+        module, _, attr = spec.partition(":")
+        out.append(_instance(getattr(import_module(f"personal_claude_assistant.{module}"), attr)))
+    return out  # built-ins are trusted: an import error is a bug and stays fatal
+
+
+def _load_entry_points() -> list[Feature]:
+    out: list[Feature] = []
+    for ep in entry_points(group=ENTRY_POINT_GROUP):
+        try:
+            out.append(_instance(ep.load()))
+        except Exception:
+            log.exception("plugin %r could not be loaded: skipped", ep.name)
+    return out
+
+
+def sort_features(features: Iterable[Feature]) -> list[Feature]:
+    """Stable order honoring `after` (unknown names ignored); duplicates by name keep the first."""
+    by_name: dict[str, Feature] = {}
+    for f in features:
+        if f.name in by_name:
+            log.warning("feature %r registered twice: keeping the first", f.name)
+            continue
+        by_name[f.name] = f
+    done: list[Feature] = []
+    state: dict[str, int] = {}  # 1 = visiting, 2 = done
+
+    def visit(f: Feature, path: tuple[str, ...]) -> None:
+        if state.get(f.name) == 2:
+            return
+        if state.get(f.name) == 1:
+            raise FeatureOrderError("feature dependency cycle: " + " -> ".join((*path, f.name)))
+        state[f.name] = 1
+        for dep in f.after:
+            if dep in by_name:
+                visit(by_name[dep], (*path, f.name))
+        state[f.name] = 2
+        done.append(f)
+
+    for f in by_name.values():
+        visit(f, ())
+    return done
+
+
+def load_features() -> list[Feature]:
+    """All known features in build order: built-ins, then `register()`ed, then entry points."""
+    return sort_features([*_load_builtin(), *_REGISTERED, *_load_entry_points()])
+
+
+def feature_config(settings: Any, feature: Feature) -> Any:
+    """The feature's config: its settings section, or `plugins.<name>` (validated by `config_model`)."""
+    if feature.config_section:
+        return getattr(settings, feature.config_section, None)
+    raw = (getattr(settings, "plugins", None) or {}).get(feature.name, {})
+    return feature.config_model.model_validate(raw) if feature.config_model is not None else dict(raw)
+
+
+def share_points(features: Iterable[Feature] | None = None) -> list[str]:
+    return [f.share_point for f in (features if features is not None else load_features()) if f.share_point]

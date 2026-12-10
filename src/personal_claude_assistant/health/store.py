@@ -47,8 +47,18 @@ class HealthStore:
         self._db.executemany("DELETE FROM health_days WHERE date = ?", [(d,) for d in dates])
         self._db.commit()
 
+    def prune(self, before: str) -> int:
+        """Drop cached days older than `before` (YYYY-MM-DD); the archive keeps the real data."""
+        n = self._db.execute("DELETE FROM health_days WHERE date < ?", (before,)).rowcount
+        self._db.commit()
+        return n
+
     def close(self) -> None:
         self._db.close()
+
+
+CACHE_DAYS = 16
+"""The day cache only needs the longest window read from it (context: 15 days)."""
 
 
 class HealthService:
@@ -64,6 +74,8 @@ class HealthService:
         refresh_minutes: int = 30,
         clock: Callable[[], float] = time.time,
         archive: Any = None,
+        intraday_days: int = 90,
+        stages_days: int = 365,
     ) -> None:
         self.store = store
         self.archive = archive
@@ -73,6 +85,25 @@ class HealthService:
         self.refresh_s = refresh_minutes * 60
         self.clock = clock
         self._lock = asyncio.Lock()
+        self.intraday_days = intraday_days
+        self.stages_days = stages_days
+        self._pruned_on: date | None = None
+
+    def prune(self) -> None:
+        """Once per day (first use): retention for archive detail and the day cache."""
+        today = self.today()
+        if self._pruned_on == today:
+            return
+        self._pruned_on = today
+        self.store.prune((today - timedelta(days=CACHE_DAYS)).isoformat())
+        if self.archive is not None:
+
+            def cut(d: int) -> int:
+                return int(
+                    datetime.combine(today - timedelta(days=d), datetime.min.time(), self.tz).timestamp()
+                )
+
+            self.archive.prune(cut(self.intraday_days), cut(self.stages_days))
 
     def today(self) -> date:
         return datetime.fromtimestamp(self.clock(), self.tz).date()
@@ -83,6 +114,10 @@ class HealthService:
         end = self.today()
         start = end - timedelta(days=n - 1)
         async with self._lock:
+            try:
+                self.prune()
+            except Exception:  # retention must never break a read
+                pass
             cached = self.store.get_range(start.isoformat(), end.isoformat())
             now = self.clock()
             need = []

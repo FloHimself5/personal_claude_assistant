@@ -31,8 +31,6 @@ def sleep_line(d: DaySummary, tz: tzinfo | None = None) -> str | None:
     parts.append(f"REM {short(d.rem_min)}" if d.rem_min else None)
     detail = ", ".join(p for p in parts if p)
     line = f"😴 {dur(d.sleep_min)}" + (f" ({detail})" if detail else "")
-    if d.bed_ts and d.wake_ts:
-        line += f" · {clock(d.bed_ts, tz)}–{clock(d.wake_ts, tz)}"
     if d.resting_hr:
         line += f" · RHR {d.resting_hr}"
     return line
@@ -145,8 +143,6 @@ def compact(days: list[DaySummary], tz: tzinfo | None = None) -> str:
             if d.awake_min:
                 st.append(f"awake {d.awake_min}m")
             s += f" ({', '.join(st)})" if st else ""
-            if d.bed_ts and d.wake_ts:
-                s += f" {clock(d.bed_ts, tz)}-{clock(d.wake_ts, tz)}"
             parts.append(s)
         if d.resting_hr:
             parts.append(f"RHR {d.resting_hr}")

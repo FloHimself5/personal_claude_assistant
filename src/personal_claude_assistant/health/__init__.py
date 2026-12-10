@@ -38,7 +38,7 @@ def make_health(settings: Any, tz: Any = None) -> Any:
     hc = settings.health
     if not hc.enabled:
         return None
-    client = make_zepp_client(settings, tz)
+    client = None if hc.provider == "app" else make_zepp_client(settings, tz)
     if client is None and hc.provider == "zepp":
         log.warning("health enabled but ZEPP_EMAIL / ZEPP_PASSWORD missing in .env: health off")
         return None
@@ -57,7 +57,15 @@ def make_health(settings: Any, tz: Any = None) -> Any:
         from .app import AutoProvider
 
         provider = AutoProvider(archive, zepp, fresh_hours=hc.app_fresh_hours)
-    return HealthService(store, provider, tz=tz, refresh_minutes=hc.refresh_minutes, archive=archive)
+    return HealthService(
+        store,
+        provider,
+        tz=tz,
+        refresh_minutes=hc.refresh_minutes,
+        archive=archive,
+        intraday_days=hc.retention.intraday_days,
+        stages_days=hc.retention.stages_days,
+    )
 
 
 def zepp_of(health: Any) -> Any:
