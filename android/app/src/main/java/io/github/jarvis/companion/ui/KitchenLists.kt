@@ -1,0 +1,118 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.data.KitchenFormat
+import io.github.jarvis.companion.data.ShopEntry
+import io.github.jarvis.companion.data.StockRow
+
+// ---- Shopping tab ----
+
+fun LazyListScope.shoppingTab(ui: KitchenUi, kitchen: KitchenController) {
+    item { AddItemRow("Add") { n, q, u -> kitchen.addShopping(n, q, u) } }
+    if (ui.shopping.isEmpty()) emptyHint(if (ui.loaded) "The shopping list is empty." else "Pull down to load.")
+    items(ui.shopping, key = { "s${it.id}" }) { ShopRow(it, kitchen) }
+}
+
+@Composable
+private fun ShopRow(e: ShopEntry, kitchen: KitchenController) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = false,
+                onCheckedChange = { kitchen.check(e.id) },
+                colors = CheckboxDefaults.colors(uncheckedColor = Jarvis.Accent),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(e.text, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val q = KitchenFormat.qty(e.qty, e.unit)
+                val by = if (e.addedBy == "user" || e.addedBy.isEmpty()) "" else e.addedBy
+                if (q.isNotEmpty() || by.isNotEmpty()) {
+                    Text(listOf(q, by).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                }
+            }
+            IconButton(onClick = { kitchen.removeShopping(e.id) }) { Icon(Icons.Default.Delete, "Delete", tint = Jarvis.TextMuted) }
+        }
+    }
+}
+
+// ---- Stock tab ----
+
+fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
+    item { AddItemRow("Add") { n, q, u -> kitchen.addStock(n, q, u, null) } }
+    if (ui.stock.isEmpty()) emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
+    // Expiring first, then by location and name.
+    val sorted = ui.stock.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
+    items(sorted, key = { "k${it.id}" }) { StockCard(it, it.id in ui.expiringIds, kitchen) }
+}
+
+@Composable
+private fun StockCard(row: StockRow, expiring: Boolean, kitchen: KitchenController) {
+    var editing by rememberSaveable(row.id) { mutableStateOf(false) }
+    val step = KitchenFormat.step(row.unit)
+    GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (expiring) Jarvis.Warn else Jarvis.BorderSoft, onClick = { editing = true }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(row.name, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val bb = row.bestBefore?.let { " · best before $it" }.orEmpty()
+                Text(
+                    "${KitchenFormat.qty(row.qty, row.unit)} · ${row.location}$bb",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (expiring) Jarvis.Warn else Jarvis.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = { kitchen.bump(row, -step) }) { Text("−", color = Jarvis.Accent, style = MaterialTheme.typography.titleLarge) }
+            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(Icons.Default.Add, "More", tint = Jarvis.Accent) }
+        }
+    }
+    if (editing) EditQtyDialog(row, kitchen) { editing = false }
+}
+
+@Composable
+private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, close: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(KitchenFormat.num(row.qty)) }
+    val qty = text.trim().replace(',', '.').toDoubleOrNull()
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = Jarvis.Panel,
+        title = { Text(row.name) },
+        text = {
+            OutlinedTextField(text, { text = it }, label = { Text("Amount (${row.unit}) at ${row.location}") }, singleLine = true)
+        },
+        confirmButton = {
+            TextButton(enabled = qty != null && qty >= 0, onClick = { qty?.let { kitchen.setQty(row, it) }; close() }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { kitchen.deleteStock(row); close() }) { Text("Remove", color = Jarvis.Error) }
+                TextButton(onClick = close) { Text("Cancel") }
+            }
+        },
+    )
+}

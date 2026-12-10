@@ -52,6 +52,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Companion">
 
+        <!-- download Google's barcode-scanner UI module at install time (kitchen "Scan purchases") -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

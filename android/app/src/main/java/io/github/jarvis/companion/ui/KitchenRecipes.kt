@@ -1,0 +1,101 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.data.Coverage
+import io.github.jarvis.companion.data.KitchenFormat
+import io.github.jarvis.companion.data.RecipeDetail
+import io.github.jarvis.companion.data.RecipeSummary
+
+fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController) {
+    if (ui.recipes.isEmpty()) emptyHint(if (ui.loaded) "No recipes yet. Ask Jarvis to save one." else "Pull down to load.")
+    // Best coverage first.
+    val sorted = ui.recipes.sortedByDescending { ui.cookable[it.id]?.share ?: -1.0 }
+    items(sorted, key = { "r${it.id}" }) { RecipeCard(it, ui.cookable[it.id], kitchen) }
+}
+
+@Composable
+private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenController) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = { kitchen.openRecipe(r.id) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(r.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val meta = listOfNotNull(r.timeMin?.let { "$it min" }, "${r.servings} servings", r.tags.take(3).joinToString(", ").ifEmpty { null })
+                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1)
+                c?.expiring?.takeIf { it.isNotEmpty() }?.let {
+                    Text("Uses up ${it.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn, maxLines = 1)
+                }
+            }
+            KitchenFormat.badge(c)?.let { Badge(it, ok = it == "Cookable") }
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String, ok: Boolean) {
+    val color = if (ok) Jarvis.Ok else Jarvis.TextMuted
+    Text(
+        text.uppercase(),
+        Modifier.clip(Jarvis.Pill).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        style = Jarvis.Label,
+        color = color,
+    )
+}
+
+@Composable
+fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
+    val id = d.summary.id
+    AlertDialog(
+        onDismissRequest = kitchen::closeRecipe,
+        containerColor = Jarvis.Panel,
+        title = { Text(d.summary.title) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                KitchenFormat.badge(d.coverage)?.let { Badge(it, ok = it == "Cookable") }
+                MonoLabel("Ingredients · ${d.coverage?.servings ?: d.summary.servings} servings", Modifier.padding(top = 6.dp))
+                d.ingredients.forEach { ing ->
+                    val missing = KitchenFormat.isMissing(ing, d.coverage)
+                    Row {
+                        Text(if (missing) "✗ " else "✓ ", color = if (missing) Jarvis.Error else Jarvis.Ok)
+                        Text(
+                            ing.name + (if (ing.optional) " (optional)" else ""),
+                            Modifier.weight(1f),
+                            color = if (missing) Jarvis.Text else Jarvis.TextMuted,
+                        )
+                        Text(KitchenFormat.qty(ing.qty, ing.unit), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (d.steps.isNotEmpty()) {
+                    MonoLabel("Steps", Modifier.padding(top = 8.dp))
+                    d.steps.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodySmall, color = Jarvis.Text) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { kitchen.cooked(id) }) { Text("Cooked") } },
+        dismissButton = {
+            Row {
+                if (d.coverage?.missing?.isNotEmpty() == true) TextButton(onClick = { kitchen.shopMissing(id) }) { Text("Shop missing") }
+                TextButton(onClick = kitchen::closeRecipe) { Text("Close") }
+            }
+        },
+    )
+}

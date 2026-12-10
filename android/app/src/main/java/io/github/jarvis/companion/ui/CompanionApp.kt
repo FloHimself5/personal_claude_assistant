@@ -148,6 +148,11 @@ private fun MorePane(
         MorePage.HEALTH -> MoreSubPage(MorePage.title(page), back) {
             HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
         }
+        MorePage.KITCHEN -> if (state.status?.features?.get("kitchen") == true) {
+            MoreSubPage(MorePage.title(page), back, scroll = false) { KitchenScreen(vm.kitchen) }
+        } else {
+            MoreScreen(state, setPage, openDashboard)
+        }
         MorePage.LOCATION -> MoreSubPage(MorePage.title(page), back) { LocationSection(vm) }
         MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
         else -> MoreSubPage(MorePage.title(page), back, scroll = false) { StatusScreen(state, vm) }

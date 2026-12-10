@@ -125,6 +125,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(viewModelScope, { api }, ::handleError)
 
+    /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
+    val kitchen = KitchenController(viewModelScope, { api }, ::handleError)
+
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }
 
@@ -170,6 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api = null
         lastEventId = null
         home.clear()
+        kitchen.clear()
         today.clear()
         _state.value = UiState()
     }

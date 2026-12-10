@@ -28,6 +28,7 @@ androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefre
 health-connect = { module = "androidx.health.connect:connect-client", version.ref = "healthConnect" }
 androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
+play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 junit = { module = "junit:junit", version = "4.13.2" }
 org-json = { module = "org.json:json", version = "20240303" }
 

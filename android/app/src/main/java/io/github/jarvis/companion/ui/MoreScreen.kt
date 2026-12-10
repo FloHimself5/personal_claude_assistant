@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 object MorePage {
     const val DASHBOARD = "dashboard"
     const val HEALTH = "health"
+    const val KITCHEN = "kitchen"
     const val LOCATION = "location"
     const val NOTIFICATIONS = "notifications"
     const val CONNECTION = "connection"
@@ -32,6 +33,7 @@ object MorePage {
     fun title(page: String) = when (page) {
         DASHBOARD -> "Dashboard"
         HEALTH -> "Health"
+        KITCHEN -> "Kitchen"
         LOCATION -> "Location"
         NOTIFICATIONS -> "Notifications"
         else -> "Connection & pairing"
@@ -48,6 +50,7 @@ fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) 
             add(Entry("Dashboard", "Usage, jobs, errors, panels") { openDashboard("/") })
             add(Entry("Files", "Library and reports from Jarvis") { openDashboard("/files") })
         }
+        if (features["kitchen"] == true) add(Entry("Kitchen", "Shopping list, stock, recipes, scan") { open(MorePage.KITCHEN) })
         add(Entry("Health", "Health Connect sync and trends") { open(MorePage.HEALTH) })
         if (features["location"] != false) add(Entry("Location", "Tracking, zones, pause") { open(MorePage.LOCATION) })
         add(Entry("Notifications", "Background connection and alerts") { open(MorePage.NOTIFICATIONS) })

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.3.3"
+        versionCode = 7
+        versionName = "0.3.4"
     }
 
     buildTypes {
@@ -49,6 +49,8 @@ dependencies {
     implementation(libs.androidx.work)
     // home-screen widgets (Next up, Todos, Job hunt) written in Compose style
     implementation(libs.glance.appwidget)
+    // kitchen "Scan purchases": Google's on-device code scanner (free, Play-services UI, no camera permission)
+    implementation(libs.play.services.code.scanner)
     testImplementation(libs.junit)
     testImplementation(libs.org.json) // real org.json for JVM unit tests (android.jar only has stubs)
 }
