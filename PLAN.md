@@ -308,6 +308,18 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
     with the briefing, "what's playing", device selection (Spotify Connect).
   - Text-to-speech: spoken briefing and replies (local Piper as default, cloud voice optional); Discord voice
     message or played on the Mac/speaker; ties into the free-flowing spoken briefing note below.
+- **Android companion app** (planned 2026-12-10; next big project after reliability work)
+  - Kotlin + Jetpack Compose, sideloaded APK (Play Store optional). Talks to Jarvis over Tailscale (dashboard
+    API, token/device auth), so no public exposure.
+  - Replaces OwnTracks: own background location (foreground service, fused provider, significant-change +
+    geofences for saved zones), batching, battery-aware.
+  - Health Connect: read sleep, heart rate, steps (Zepp syncs there) → replaces the unofficial Zepp API.
+  - Chat with Jarvis in-app (streaming), Discord stays as an option; push notifications (FCM or ntfy/UnifiedPush,
+    no Google dependency preferred); share target (links, PDFs, photos → library/intake); home-screen widgets
+    (next appointment + leave-by, todos, job-hunt line); Assistant/App Actions shortcut "ask Jarvis".
+  - Connectivity guard: detects Tailscale down and opens it; status screen (Jarvis reachable, last location sent).
+  - Server side: small authenticated JSON API (chat, files upload, location, health ingest, push registration).
+  - Effort ≈ 3–4 sessions; needs Android Studio + SDK on the Mac.
 - **Smart home** (target hub: Home Assistant; Hue first as a quick start)
   - Step 1: Hue via the bridge's local CLIP API v2 (one-time link-button pairing → app key in `.env`; `aiohue`).
   - Step 2: Home Assistant (Pi 5 / HA Green / Docker) as the single hub; Jarvis connects through HA's MCP server
