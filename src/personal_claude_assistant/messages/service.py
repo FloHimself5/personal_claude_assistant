@@ -71,6 +71,21 @@ class MessageService:
     def others_text(self) -> str:
         return ", ".join(f"{p} ({n})" for n, p in self.others.items()) or "nobody"
 
+    def latest(self) -> dict[str, Any]:
+        """{message: {id, person, text, at, unread} | null}: the last message received by this instance."""
+        m = self.store.latest_received(self.me)
+        if m is None:
+            return {"message": None}
+        return {
+            "message": {
+                "id": m.id,
+                "person": self.person(m.from_instance),
+                "text": snippet(m.text, 120),
+                "at": m.delivered_at or m.created,
+                "unread": m.read_at is None,
+            }
+        }
+
     def resolve(self, who: str) -> str:
         """Another member's instance name for `who` (instance or person name, case-insensitive)."""
         key = who.strip().lstrip("@").casefold()

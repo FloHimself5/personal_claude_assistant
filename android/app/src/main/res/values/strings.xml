@@ -17,13 +17,23 @@
     <string name="widget_todos_desc">Top open todos; tap to ask Jarvis for the list</string>
     <string name="widget_ask">Ask Jarvis</string>
     <string name="widget_ask_desc">Search-bar style: tap to type a question, tap the mic to talk</string>
-    <string name="widget_ask_hint">Ask Jarvis…</string>
+    <string name="widget_ask_hint">Ask Jarvis anything…</string>
     <string name="widget_job">Jarvis: Job hunt</string>
     <string name="widget_job_desc">One line about the job hunt pipeline</string>
     <string name="widget_shopping">Jarvis: Shopping list</string>
     <string name="widget_shopping_desc">Open shopping items; tick them off right from the home screen</string>
     <string name="widget_today">Jarvis: Today</string>
-    <string name="widget_today_desc">Next three items of your day with leave-by and delays</string>
+    <string name="widget_today_desc">Weekday mornings: car and next train with leave-by, then your next appointment; otherwise the next three items of your day</string>
+    <string name="widget_rooms">Jarvis: Home rooms</string>
+    <string name="widget_rooms_desc">Rooms and plugs with brightness or power; toggle them right from the home screen</string>
+    <string name="widget_agents">Jarvis: Agents</string>
+    <string name="widget_agents_desc">Running sub-agents and how many wait for your answer</string>
+    <string name="widget_messages">Jarvis: Messages</string>
+    <string name="widget_messages_desc">The latest message from another Jarvis</string>
+    <string name="widget_parking">Jarvis: Parked car</string>
+    <string name="widget_parking_desc">Where and how long ago you parked; tap to walk there</string>
+    <string name="widget_briefing">Jarvis: Briefing</string>
+    <string name="widget_briefing_desc">What matters today: the top items of the morning briefing</string>
     <string name="widget_scenes">Jarvis: Home scenes</string>
     <string name="widget_scenes_desc">Light scene buttons and All off; one tap, no app</string>
 </resources>

@@ -5,6 +5,10 @@
     android:background="@drawable/widget_ask_preview">
     <TextView
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical" android:layout_marginStart="60dp"
-        android:text="@string/widget_ask_hint" android:textColor="#FF8FB4C6" android:textSize="15sp" />
+        android:layout_gravity="center_vertical" android:layout_marginStart="64dp"
+        android:text="@string/widget_ask_hint" android:textColor="#FFD8F3FF" android:textSize="15sp" />
+    <TextView
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|end" android:layout_marginEnd="22dp"
+        android:text="🎤" android:textColor="#FF4CC9F0" android:textSize="18sp" />
 </FrameLayout>

@@ -37,6 +37,8 @@ async def _start_dashboard(
     routines=None,
     kitchen=None,
     parking=None,
+    commute=None,
+    messages=None,
 ):
     import uvicorn
 
@@ -93,6 +95,8 @@ async def _start_dashboard(
             routines,
             kitchen,
             parking,
+            commute,
+            messages,
         )
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
@@ -198,6 +202,8 @@ def _mount_app_api(
     routines=None,
     kitchen=None,
     parking=None,
+    commute=None,
+    messages=None,
 ):
     from importlib.metadata import PackageNotFoundError, version
 
@@ -230,6 +236,9 @@ def _mount_app_api(
             kitchen=kitchen,
             parking=parking,
             jobs=dctx.job_manager,
+            commute=commute,
+            messages=messages,
+            briefing=getattr(routines, "briefing_today", None),
         )
     )
     if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events

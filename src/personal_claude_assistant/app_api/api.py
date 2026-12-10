@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 PREFIX = "/api/v1"
 SMALL_BODY = 4 * 1024
+COMMUTE_TTL = 300.0
 CHAT_BODY = 64 * 1024
 MAX_TEXT = 16000
 FILE_TTL = 900.0
@@ -155,6 +156,9 @@ def app_api_router(
     kitchen: Any | None = None,
     parking: Any | None = None,
     jobs: JobControl | None = None,
+    commute: Any | None = None,
+    messages: Any | None = None,
+    briefing: Callable[[], dict[str, Any]] | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -249,6 +253,9 @@ def app_api_router(
                 "kitchen": kitchen is not None,
                 "parking": parking is not None,
                 "jobs": jobs is not None,
+                "commute": commute is not None,
+                "messages": messages is not None,
+                "briefing": briefing is not None,
                 **(features or {}),
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
@@ -297,13 +304,20 @@ def app_api_router(
         return {"ok": True}
 
     @router.get("/messages")
-    async def messages(device: Authed, before: int | None = None, limit: int = 50) -> dict[str, Any]:
+    async def get_messages(device: Authed, before: int | None = None, limit: int = 50) -> dict[str, Any]:
         limit = max(1, min(limit, 100))
         rows = channel.log.history(channel.chat_id, before, limit)
         return {
             "messages": [with_urls(channel.present(m)) for m in rows],
             "last_event_id": channel.log.last_event_id(),
         }
+
+    @router.get("/messages/latest")
+    async def latest_message(device: Authed) -> dict[str, Any]:
+        """Last message received from another Jarvis: {message: {id, person, text, at, unread}|null}."""
+        if messages is None:
+            raise HTTPException(404, "messages are disabled (messages.enabled)")
+        return messages.latest()
 
     @router.post("/upload")
     async def upload(request: Request, device: Authed) -> dict[str, Any]:
@@ -467,6 +481,33 @@ def app_api_router(
         if today is None:
             raise HTTPException(404, "today is not available")
         return await today.get(force=bool(refresh))
+
+    commute_cache: list[Any] = [0.0, None]
+
+    @router.get("/commute")
+    async def get_commute(device: Authed, refresh: int = 0) -> dict[str, Any]:
+        """Morning commute for the Today widget (car + next trains + recommendation); cached 5 min."""
+        if commute is None:
+            raise HTTPException(404, "commute is disabled (commute.enabled)")
+        now = wall()
+        if refresh or commute_cache[1] is None or now - commute_cache[0] > COMMUTE_TTL:
+            commute_cache[0], commute_cache[1] = now, await commute.snapshot()
+        return commute_cache[1]
+
+    @router.get("/briefing/today")
+    async def get_briefing(device: Authed) -> dict[str, Any]:
+        """Top items of today's "What matters today": {items: [str], at: ISO|null, next_at: "HH:MM"|null}."""
+        if briefing is None:
+            raise HTTPException(404, "routines are disabled (routines.enabled)")
+        return briefing()
+
+    @router.get("/car/parking")
+    async def car_parking(device: Authed) -> dict[str, Any]:
+        """Current parking spot {ts, address, left, walk_min|null, maps_url} or {spot: null}."""
+        if parking is None:
+            raise HTTPException(404, "parking is disabled (parking.enabled)")
+        here = getattr(location, "fresh_position", None)
+        return {"spot": parking.current(here() if callable(here) else None)}
 
     def need_home() -> HomeControl:
         if home is None:

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview: sample rows, no real data. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="14dp"
+    android:background="@drawable/widget_glass_preview">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="Parked 2 h ago" android:textColor="#FFD8F3FF" android:textSize="13sp" android:textStyle="bold" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="Main St 1 · 6 min walk" android:textColor="#FF8FB4C6" android:textSize="11sp" />
+</LinearLayout>

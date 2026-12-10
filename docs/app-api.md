@@ -303,6 +303,23 @@ with a location within 3 h). Answer: `{"ok": true, "result": "stored|ignored|lef
 "where did I park?" with a walking-route `route` card that has only a destination (`start == end`, `points: []`,
 `minutes: 0`) and the `/park [clear]` command.
 
+### Widget feeds: `GET /commute`, `GET /messages/latest`, `GET /briefing/today`, `GET /car/parking`
+
+Small read-only feeds for the home-screen widgets (each `404` when its feature is off; flags `features.commute`,
+`messages`, `briefing`, `parking` in `/status`). They carry only what the widget shows.
+
+- `GET /commute?refresh=0|1` (`commute.enabled`, cached 5 min): `{"label": "Work", "active": true, "until": "09:00",
+  "car": {"minutes": 34, "traffic_min": 6, "km": 41, "leave_by": "07:50"} | null,
+  "trains": [{"dep": "07:42", "arr": "08:31", "line": "S6", "changes": 1, "delay_min": 2, "minutes": 49}],
+  "recommendation": "Recommendation: drive (…)" | null}`. `active`: configured day and before `until`
+  (`commute.arrive_by`, else 10:00); outside it no routing happens (`car` null, `trains` empty).
+- `GET /messages/latest` (this instance is a `messages` member): `{"message": {"id", "person", "text" (≤ 120
+  chars), "at": ISO, "unread": true} | null}`: the last message received from another Jarvis.
+- `GET /briefing/today` (`routines.enabled`): `{"items": ["…"], "at": ISO|null, "next_at": "08:00"|null}`: the
+  numbered "What matters today" items (max 3) of today's briefing, stored when it is composed; empty before it.
+- `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
+  "maps_url": "<Google Maps walking link>"} | null}`; `walk_min` is an estimate from the phone's last position.
+
 ### Kitchen (`/kitchen/...`)
 
 Shopping list, stock and recipes (`kitchen.enabled`; all `404` when off). Quantities are in base units: `g`,

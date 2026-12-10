@@ -27,11 +27,15 @@ data class HomeGroup(
     val scenes: List<HomeScene>,
 )
 
+/** A smart plug (`plugs` in `GET /home`, once a plug backend exists); [watts] is the current power draw. */
+data class HomePlug(val id: String, val name: String, val on: Boolean, val watts: Int?)
+
 data class HomeState(
     val groups: List<HomeGroup>,
     val otherLights: List<HomeLight>,
     val allGroupedLight: String?,
     val anyOn: Boolean,
+    val plugs: List<HomePlug> = emptyList(),
 )
 
 /** A color button: `value` is what the server understands (`color`), `argb` the swatch. */
@@ -130,4 +134,5 @@ fun parseHome(o: JSONObject): HomeState = HomeState(
     otherLights = o.optJSONArray("other_lights").objs(::parseLight),
     allGroupedLight = o.optJSONObject("all")?.str("grouped_light")?.ifEmpty { null },
     anyOn = o.optBoolean("any_on"),
+    plugs = o.optJSONArray("plugs").objs { p -> HomePlug(p.str("id"), p.str("name"), p.optBoolean("on"), p.optIntOrNull("watts")) },
 )

@@ -165,6 +165,8 @@ async def _start_dashboard_server(app: App) -> None:
         routines=app.routine_service,
         kitchen=app.kitchen,
         parking=app.parking,
+        commute=app.commute,
+        messages=app.messages,
     )
     app.dash_server.ctx.library = app.library
     app.dash_server.ctx.open_file = app.files_open

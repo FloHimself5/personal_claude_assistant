@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview: sample rows, no real data. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="14dp"
+    android:background="@drawable/widget_glass_preview">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="🛋 Living room" android:textColor="#FFD8F3FF" android:textSize="13sp" />
+    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="80%" android:textColor="#FF4CC9F0" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="ON" android:textColor="#FF4CC9F0" android:textSize="11sp" android:background="@drawable/bg_chip" android:paddingHorizontal="8dp" android:paddingVertical="2dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="🛏 Bedroom" android:textColor="#FFD8F3FF" android:textSize="13sp" />
+    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="off" android:textColor="#FF8FB4C6" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="OFF" android:textColor="#FF8FB4C6" android:textSize="11sp" android:background="@drawable/bg_chip_off" android:paddingHorizontal="8dp" android:paddingVertical="2dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="🔌 Coffee machine" android:textColor="#FFD8F3FF" android:textSize="13sp" />
+    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="850 W" android:textColor="#FF4CC9F0" android:textSize="12sp" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="ON" android:textColor="#FF4CC9F0" android:textSize="11sp" android:background="@drawable/bg_chip" android:paddingHorizontal="8dp" android:paddingVertical="2dp" />
+    </LinearLayout>
+</LinearLayout>

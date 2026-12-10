@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview: sample rows, no real data. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="14dp"
+    android:background="@drawable/widget_glass_preview">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="jobhunt · searching" android:textColor="#FFD8F3FF" android:textSize="13sp" android:textStyle="bold" />
+    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="2 pending" android:textColor="#FFFFC857" android:textSize="11sp" android:background="@drawable/bg_chip_warn" android:paddingHorizontal="8dp" android:paddingVertical="2dp" />
+    </LinearLayout>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
+        android:text="+1 more running" android:textColor="#FF8FB4C6" android:textSize="11sp" />
+</LinearLayout>

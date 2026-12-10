@@ -27,6 +27,14 @@ def day_matches(spec: str, d: datetime) -> bool:
     return DAYS[d.weekday()] in {x.strip()[:3] for x in spec.split(",")}
 
 
+def recommendation(car_min: int, train_min: int, train_delayed: bool) -> str:
+    if train_min + 5 < car_min and not train_delayed:
+        return f"Recommendation: take the train ({train_min} vs {car_min} min by car)."
+    if car_min + 5 < train_min:
+        return f"Recommendation: drive ({car_min} vs {train_min} min by train)."
+    return "Recommendation: similar travel time; the train is the more relaxed option."
+
+
 class CommuteService:
     def __init__(
         self, cfg: CommuteConfig, driving: Any | None, transit: Any | None, tz: str | tzinfo | None = None
@@ -39,8 +47,8 @@ class CommuteService:
 
     # --- modes ---------------------------------------------------------------------------------
 
-    async def car_line(self) -> tuple[str, int] | None:
-        """('🚗 Car: 34 min (+6 traffic) → leave 07:50', minutes) or None."""
+    async def _route(self) -> Any | None:
+        """The driving result (route + leave-by) or None."""
         if self.driving is None:
             return None
         try:
@@ -48,6 +56,11 @@ class CommuteService:
         except Exception as e:
             log.info("commute car unavailable: %s", type(e).__name__)
             return None
+        return res
+
+    async def car_line(self) -> tuple[str, int] | None:
+        """('🚗 Car: 34 min (+6 traffic) → leave 07:50', minutes) or None."""
+        res = await self._route()
         if res is None:
             return None
         from ..driving.service import duration_text
@@ -59,8 +72,7 @@ class CommuteService:
         leave = f" → leave {res.leave_by}" if res.leave_by else ""
         return f"🚗 Car: {duration_text(r.travel_s)}{traffic}, {r.length_m / 1000:.0f} km{leave}", mins
 
-    async def transit_lines(self, n: int = 3) -> list[tuple[str, int, bool]]:
-        """[('🚆 Train: 07:42 → 08:31 (S6, 1 change)', minutes, delayed)] for the next connections."""
+    async def _journeys(self, n: int) -> list[Any]:
         t = self.transit
         if t is None:
             return []
@@ -77,8 +89,12 @@ class CommuteService:
         except Exception as e:
             log.info("commute transit unavailable: %s", type(e).__name__)
             return []
+        return list(js)
+
+    async def transit_lines(self, n: int = 3) -> list[tuple[str, int, bool]]:
+        """[('🚆 Train: 07:42 → 08:31 (S6, 1 change)', minutes, delayed)] for the next connections."""
         out = []
-        for j in js:
+        for j in await self._journeys(n):
             if j.cancelled or j.departure is None or j.arrival is None:
                 continue
             rides = j.rides
@@ -110,14 +126,60 @@ class CommuteService:
         trains = await self.transit_lines() if "transit" in modes else []
         out = ([car[0]] if car else []) + [t[0] for t in trains]
         if car and trains:
-            best = trains[0]
-            if best[1] + 5 < car[1] and not best[2]:
-                out.append(f"Recommendation: take the train ({best[1]} vs {car[1]} min by car).")
-            elif car[1] + 5 < best[1]:
-                out.append(f"Recommendation: drive ({car[1]} vs {best[1]} min by train).")
-            else:
-                out.append("Recommendation: similar travel time; the train is the more relaxed option.")
+            out.append(recommendation(car[1], trains[0][1], trains[0][2]))
         return [f"{self.cfg.label}:"] + out if out else []
+
+    def until(self) -> str:
+        """The commute window ends at the arrive-by time, else 10:00."""
+        return self.cfg.arrive_by or "10:00"
+
+    def active(self, now: datetime | None = None) -> bool:
+        """Configured day and before [until]: the app's commute widget is worth showing."""
+        now = now or self._now()
+        return day_matches(self.cfg.days, now) and now.strftime("%H:%M") < self.until()
+
+    async def snapshot(self) -> dict[str, Any]:
+        """Structured data for ``GET /api/v1/commute``: car {minutes, traffic_min, km, leave_by}, trains
+        [{dep, arr, line, changes, delay_min, minutes}], recommendation. No routing outside the window."""
+        out: dict[str, Any] = {
+            "label": self.cfg.label,
+            "active": self.active(),
+            "until": self.until(),
+            "car": None,
+            "trains": [],
+            "recommendation": None,
+        }
+        if not out["active"]:
+            return out
+        modes = self.cfg.modes
+        res = await self._route() if "car" in modes else None
+        if res is not None:
+            r = res.route
+            out["car"] = {
+                "minutes": round(r.travel_s / 60),
+                "traffic_min": round(r.delay_s / 60),
+                "km": round(r.length_m / 1000),
+                "leave_by": res.leave_by or None,
+            }
+        for j in await self._journeys(3) if "transit" in modes else []:
+            if j.cancelled or j.departure is None or j.arrival is None:
+                continue
+            first = j.first_ride
+            ch = max(0, len(j.rides) - 1)
+            out["trains"].append(
+                {
+                    "dep": plan.hm(j.departure, self.tz),
+                    "arr": plan.hm(j.arrival, self.tz),
+                    "line": next((r.line for r in j.rides[:1] if r.line), "") or "walk",
+                    "changes": ch,
+                    "delay_min": (first.delay_min if first and first.delay_min else 0),
+                    "minutes": round((j.arrival - j.departure).total_seconds() / 60),
+                }
+            )
+        if out["car"] and out["trains"]:
+            t0 = out["trains"][0]
+            out["recommendation"] = recommendation(out["car"]["minutes"], t0["minutes"], t0["delay_min"] > 0)
+        return out
 
     async def briefing(self, now: datetime | None = None) -> list[str] | None:
         """Lines for the morning briefing on the configured days, else None."""

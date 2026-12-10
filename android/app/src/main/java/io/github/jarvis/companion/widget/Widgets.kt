@@ -154,6 +154,8 @@ internal suspend fun bumpAll(ctx: Context) {
     listOf(
         NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
         ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
+        RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
+        ParkingWidget::class.java, BriefingWidget::class.java,
     ).forEach { cls ->
         m.getGlanceIds(cls).forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
     }
@@ -194,22 +196,22 @@ class AskWidget : GlanceAppWidget() {
         val ctx = LocalContext.current
         Row(
             GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)
-                .background(GlanceTheme.colors.widgetBackground).cornerRadius(28.dp)
+                .background(ImageProvider(R.drawable.bg_glass_pill))
                 .clickable(actionStartActivity(intent(ctx, MainActivity.ACTION_ASK))),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(ImageProvider(R.drawable.ic_widget_orb), "Jarvis", GlanceModifier.size(32.dp).padding(start = 4.dp))
+            Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
             Text(
                 ctx.getString(R.string.widget_ask_hint),
-                modifier = GlanceModifier.defaultWeight().padding(start = 12.dp),
-                style = TextStyle(fontSize = 16.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                modifier = GlanceModifier.defaultWeight().padding(start = 6.dp),
+                style = TextStyle(fontSize = 16.sp, color = Glass.muted),
                 maxLines = 1,
             )
             Image(
                 ImageProvider(R.drawable.ic_mic),
                 "Talk to Jarvis",
-                GlanceModifier.size(40.dp).padding(8.dp).clickable(actionStartActivity(intent(ctx, MainActivity.ACTION_MEMO))),
-                colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+                GlanceModifier.size(44.dp).padding(10.dp).clickable(actionStartActivity(intent(ctx, MainActivity.ACTION_MEMO))),
+                colorFilter = ColorFilter.tint(Glass.accent),
             )
         }
     }

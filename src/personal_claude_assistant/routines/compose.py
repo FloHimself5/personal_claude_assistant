@@ -58,6 +58,31 @@ CHIEF = {
 TITLES = {"briefing": "Good morning", "evening": "Evening wrap-up", "weekly": "Weekly review"}
 
 
+_NUMBERED = re.compile(r"^\s*(?:\d+[.)]|[-•*])\s+(.+)$")
+
+
+def top_items(text: str, limit: int = 3, width: int = 110) -> list[str]:
+    """The numbered items under "What matters today" of a composed briefing (markdown stripped), else []."""
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if "what matters" in ln.lower()), None)
+    if start is None:
+        return []
+    out: list[str] = []
+    for ln in lines[start + 1 :]:
+        m = _NUMBERED.match(ln)
+        if m is None:
+            if out and not ln.strip():
+                break
+            if out or ln.strip().startswith(("**", "#")):
+                break
+            continue
+        item = re.sub(r"[*_`]+", "", m.group(1)).strip()
+        out.append(item if len(item) <= width else item[: width - 1] + "…")
+        if len(out) >= limit:
+            break
+    return out
+
+
 class OneShot(Protocol):
     async def oneshot(
         self, prompt: str, *, source: str, ref: str, model: str | None = None

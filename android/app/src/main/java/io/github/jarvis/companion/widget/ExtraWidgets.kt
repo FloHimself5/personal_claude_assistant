@@ -179,30 +179,61 @@ class TodayWidget : GlanceAppWidget() {
         val ctx = LocalContext.current
         val store = WidgetStore.get(ctx)
         val data = store.feed(WidgetStore.FEED_TODAY)?.let { runCatching { parseToday(JSONObject(it)) }.getOrNull() }
+        val commute = store.feed(WidgetStore.FEED_COMMUTE)?.let { runCatching { parseCommute(JSONObject(it)) }.getOrNull() }
+        val nowHm = java.time.LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
         val open = goTo(ctx, "today")
-        Card(GlanceModifier.clickable(actionStartActivity(open))) {
-            Text("Today", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface), maxLines = 1)
-            Spacer(GlanceModifier.height(2.dp))
+        GlassCard(GlanceModifier.clickable(actionStartActivity(open))) {
             when {
                 store.feedOff(WidgetStore.FEED_TODAY) -> Hint("Today is off on the server")
                 data == null -> Hint("Open Jarvis to load today")
-                else -> {
+                CommuteFormat.show(commute, nowHm) -> CommuteLayout(commute!!, data, nowHm)
+                else -> Column(GlanceModifier.fillMaxWidth()) {
+                    Text("Today", style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                    Spacer(GlanceModifier.height(2.dp))
                     val rows = WidgetLogic.todayRows(data.items)
-                    if (rows.isEmpty()) Text("Nothing more today ✓", style = small(GlanceTheme.colors.primary, bold = true))
-                    rows.forEach { i ->
-                        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp).clickable(actionStartActivity(open))) {
-                            Text(WidgetLogic.todayTime(i), modifier = GlanceModifier.width(46.dp), style = small(GlanceTheme.colors.primary, bold = true, size = 12), maxLines = 1)
-                            Column {
-                                Text(i.title, style = small(GlanceTheme.colors.onSurface, bold = true), maxLines = 1)
-                                val d = WidgetLogic.todayDetail(i)
-                                if (d.isNotEmpty()) {
-                                    Text(d, style = small(if (WidgetLogic.todayAlert(i)) WARN else GlanceTheme.colors.onSurfaceVariant, size = 11), maxLines = 1)
-                                }
-                            }
-                        }
-                    }
+                    if (rows.isEmpty()) Text("Nothing more today ✓", style = Glass.t(Glass.accent, 14, bold = true))
+                    rows.forEach { i -> TodayRow(i) }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun TodayRow(i: io.github.jarvis.companion.data.TodayItem) {
+        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(WidgetLogic.todayTime(i), modifier = GlanceModifier.width(46.dp), style = Glass.mono(Glass.accent, 12), maxLines = 1)
+            Column {
+                Text(i.title, style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
+                val d = WidgetLogic.todayDetail(i)
+                if (d.isNotEmpty()) Text(d, style = Glass.t(if (WidgetLogic.todayAlert(i)) Glass.warn else Glass.muted, 11), maxLines = 1)
+            }
+        }
+    }
+
+    /** Weekday morning: car line, next train, divider, next appointment. */
+    @Composable
+    private fun CommuteLayout(c: CommuteData, data: io.github.jarvis.companion.data.TodayData, nowHm: String) {
+        Column(GlanceModifier.fillMaxWidth()) {
+            c.car?.let { car ->
+                Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🚗", modifier = GlanceModifier.width(24.dp), style = Glass.t(Glass.text, 14))
+                    Text(CommuteFormat.carLine(car), modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
+                    CommuteFormat.leaveChip(car)?.let { Chip(it) }
+                }
+            }
+            CommuteFormat.nextTrain(c.trains, nowHm)?.let { t ->
+                val (chip, alert) = CommuteFormat.trainChip(t)
+                Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🚆", modifier = GlanceModifier.width(24.dp), style = Glass.t(Glass.text, 14))
+                    Text(CommuteFormat.trainLine(t), modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
+                    Chip(chip, if (alert) "warn" else "ok")
+                }
+            }
+            Spacer(GlanceModifier.height(6.dp))
+            Divider()
+            Spacer(GlanceModifier.height(6.dp))
+            val next = CommuteFormat.nextAppointment(data.items)
+            if (next != null) TodayRow(next) else Text("No appointments today", style = Glass.t(Glass.muted, 12))
         }
     }
 }

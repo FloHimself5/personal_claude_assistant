@@ -89,6 +89,7 @@ fun CompanionApp(vm: AppViewModel) {
         when (state.goTo) {
             "today" -> tab = Tab.TODAY
             "home" -> tab = Tab.HOME
+            "jarvis" -> tab = Tab.JARVIS
             "shopping" -> { page = MorePage.KITCHEN; tab = Tab.MORE }
             else -> return@LaunchedEffect
         }

@@ -63,6 +63,11 @@ class WidgetStore private constructor(ctx: Context) {
         const val FEED_SHOPPING = "shopping"
         const val FEED_TODAY = "today"
         const val FEED_HOME = "home"
+        const val FEED_COMMUTE = "commute"
+        const val FEED_JOBS = "jobs"
+        const val FEED_MESSAGE = "message"
+        const val FEED_PARKING = "parking"
+        const val FEED_BRIEFING = "briefing"
         private const val KEY_JSON = "json"
         private const val KEY_AT = "at"
         private const val KEY_ERROR = "error"
@@ -90,8 +95,15 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             feed(store, WidgetStore.FEED_SHOPPING) { api.rawShopping() }
             runCatching { api.status().instanceName }.getOrNull()?.let { store.instanceName = it }
         }
-        if (TodayWidget::class.java in placed) feed(store, WidgetStore.FEED_TODAY) { api.rawToday(force) }
-        if (ScenesWidget::class.java in placed) feed(store, WidgetStore.FEED_HOME) { api.rawHome(force) }
+        if (TodayWidget::class.java in placed) {
+            feed(store, WidgetStore.FEED_TODAY) { api.rawToday(force) }
+            feed(store, WidgetStore.FEED_COMMUTE) { api.rawFeed("/commute" + if (force) "?refresh=1" else "") }
+        }
+        if (ScenesWidget::class.java in placed || RoomsWidget::class.java in placed) feed(store, WidgetStore.FEED_HOME) { api.rawHome(force) }
+        if (AgentsWidget::class.java in placed) feed(store, WidgetStore.FEED_JOBS) { api.rawFeed("/jobs") }
+        if (MessagesWidget::class.java in placed) feed(store, WidgetStore.FEED_MESSAGE) { api.rawFeed("/messages/latest") }
+        if (ParkingWidget::class.java in placed) feed(store, WidgetStore.FEED_PARKING) { api.rawFeed("/car/parking") }
+        if (BriefingWidget::class.java in placed) feed(store, WidgetStore.FEED_BRIEFING) { api.rawFeed("/briefing/today") }
         WidgetWork.redraw(ctx)
         return Result.success()
     }
@@ -122,6 +134,8 @@ object WidgetWork {
     private val ALL = listOf(
         NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
         ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
+        RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
+        ParkingWidget::class.java, BriefingWidget::class.java,
     )
 
     /** Widget classes with at least one instance on a home screen. */
@@ -164,6 +178,11 @@ object WidgetWork {
         ShoppingWidget().updateAll(ctx)
         TodayWidget().updateAll(ctx)
         ScenesWidget().updateAll(ctx)
+        RoomsWidget().updateAll(ctx)
+        AgentsWidget().updateAll(ctx)
+        MessagesWidget().updateAll(ctx)
+        ParkingWidget().updateAll(ctx)
+        BriefingWidget().updateAll(ctx)
     }
 
     fun cancelAll(ctx: Context) {

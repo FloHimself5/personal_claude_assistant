@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -29,6 +30,7 @@ from .compose import (
     lead_sentence,
     render_template,
     split_prose,
+    top_items,
 )
 from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_task
 from .memory_upkeep import run_upkeep
@@ -38,6 +40,7 @@ from .tools import describe
 
 log = logging.getLogger(__name__)
 
+TOP_KEY = "briefing:top"
 MAX_LATE = timedelta(hours=2)
 TICK_SECONDS = 30
 
@@ -317,6 +320,8 @@ class RoutineService:
             facts = {k: v for k, v in facts.items() if k not in CHIEF_ONLY}
         raw = await compose(kind, facts, now, agent, self.compose_model, style)
         phrased = raw != render_template(kind, facts, now)
+        if kind == "briefing":
+            self._remember_top(raw, now)
         body, prose = split_prose(raw) if phrased else (raw, {})
         text = join_prose(body, prose)
         actions = self._draft_actions() if kind == "briefing" else {}
@@ -339,6 +344,34 @@ class RoutineService:
             card=card,
             importance="normal",  # a routine report, not an alert, even with an attention accent
         )
+
+    def _remember_top(self, text: str, now: datetime) -> None:
+        """Keeps the "What matters today" items for the app's briefing widget."""
+        items = top_items(text)
+        if not items:
+            return
+        try:
+            self.base_ctx.kv.set(
+                TOP_KEY, json.dumps({"date": now.date().isoformat(), "at": now.isoformat(), "items": items})
+            )
+        except Exception:  # a widget extra must never break the briefing
+            log.exception("briefing: could not store the top items")
+
+    def briefing_today(self) -> dict[str, Any]:
+        """{items, at, next_at}: today's stored top items (empty before the briefing) and the planned time."""
+        now = self._now()
+        out: dict[str, Any] = {"items": [], "at": None, "next_at": self.briefing_time(now)}
+        try:
+            data = json.loads(self.base_ctx.kv.get(TOP_KEY) or "{}")
+        except ValueError:
+            return out
+        if data.get("date") == now.date().isoformat():
+            out["items"], out["at"] = list(data.get("items") or []), data.get("at")
+        return out
+
+    def briefing_time(self, now: datetime) -> str | None:
+        b = self.cfg.briefing
+        return (b.weekdays if now.weekday() < 5 else b.weekends) if b.enabled else None
 
     async def _memory_upkeep(self) -> None:
         """Nightly: silent unless it fails (or the budget is reached: skipped, logged)."""

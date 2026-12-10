@@ -18,6 +18,9 @@ Zones = Callable[[], list[Zone]]
 Reverse = Callable[[float, float], Awaitable[str | None]]
 Post = Callable[[str], Awaitable[Any]]
 ROUTE_WINDOW = timedelta(hours=3)
+WALK_M_PER_MIN = 80.0
+WALK_DETOUR = 1.3
+"""Straight line -> street distance factor for the walking-minutes estimate."""
 
 
 def age_text(seconds: float) -> str:
@@ -104,6 +107,22 @@ class ParkingService:
 
     def address(self, s: Spot) -> str:
         return s.address or f"{s.lat:.5f}, {s.lon:.5f}"
+
+    def current(self, here: tuple[float, float] | None = None) -> dict[str, Any] | None:
+        """The latest spot for the app's widget: {ts, address, left, walk_min|null, maps_url} or None."""
+        s = self.store.latest()
+        if s is None:
+            return None
+        walk = None
+        if here is not None:
+            walk = max(1, round(distance_m(here[0], here[1], s.lat, s.lon) * WALK_DETOUR / WALK_M_PER_MIN))
+        return {
+            "ts": s.ts,
+            "address": self.address(s),
+            "left": s.left_ts is not None,
+            "walk_min": walk,
+            "maps_url": f"https://www.google.com/maps/dir/?api=1&destination={s.lat:.6f},{s.lon:.6f}&travelmode=walking",
+        }
 
     def describe(self, s: Spot) -> str:
         out = f"Parked {age_text(self.clock() - s.ts)} near {self.address(s)}"

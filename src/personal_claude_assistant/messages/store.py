@@ -166,6 +166,15 @@ class MessageStore:
             (to_instance,),
         )
 
+    def latest_received(self, to_instance: str) -> Message | None:
+        """The newest delivered message sent to `to_instance` by another instance."""
+        rows = self._rows(
+            f"SELECT {_COLS} FROM messages WHERE to_instance = ? AND from_instance != ? "
+            "AND delivered_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+            (to_instance, to_instance),
+        )
+        return rows[0] if rows else None
+
     def receipts(self, from_instance: str) -> tuple[list[Message], list[Message]]:
         """(newly delivered, newly read) messages sent by `from_instance` whose receipt line is due."""
         base = f"SELECT {_COLS} FROM messages WHERE from_instance = ? AND "
