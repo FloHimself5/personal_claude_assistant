@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -46,6 +46,10 @@ class DashboardContext:
     """doctor.DoctorService (needs `last()` / `revision()`); None hides the self-check list."""
     errors: Any | None = None
     """diagnostics.tracker.ErrorStore (needs `since()`); None hides the errors panel's data."""
+    library: Any | None = None
+    """library.store.LibraryStore; None hides the Files page's data."""
+    open_file: Callable[[str, bool], Awaitable[str]] | None = None
+    """(ref, reveal) -> status: `open_on_mac` bound to the containment check; None hides "Open on Mac"."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
     sse_tick: float = 1.0
     stopping: bool = False

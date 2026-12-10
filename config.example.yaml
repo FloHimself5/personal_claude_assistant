@@ -193,6 +193,7 @@ library:
   enabled: true
   # dir: data/library         # default <data_dir>/library
   trash_days: 30              # deleted files stay in <dir>/.trash this long
+  # finder_link: "~/Jarvis Library"   # symlink to the library for Finder (created on startup)
 
 # Files posted to the chat (send_file, attached reports, result attachments).
 files:

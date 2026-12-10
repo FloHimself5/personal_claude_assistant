@@ -163,14 +163,8 @@ def file_tools(
             return _text(str(err))
         if channel is None or not chat_id:
             return _text("Can't send files in this chat.")
-        text = f"📎 {path.name}"
         try:
-            if open_buttons:
-                notify = _notifier(channel, chat_id)
-                acts = open_actions(roots.resolve_open, [path], notify)
-                await send_with_actions(channel, chat_id, text, acts, files=[path])
-            else:
-                await channel.send(OutgoingMessage(chat_id, text, files=[path]))
+            await post_file(roots, channel, chat_id, path, open_buttons)
         except Exception as err:  # channel errors are reported to the agent, not raised
             return _text(f"Could not send {path.name}: {err}")
         return _text(f"Sent {path.name} to the chat (already visible; don't repeat its content).")
@@ -218,6 +212,21 @@ def file_tools(
         return _text(await open_on_mac(roots.resolve_open, str(args.get("ref") or ""), reveal))
 
     return [send_file, task_save, open_on_mac_tool]
+
+
+async def post_file(roots: SendRoots, channel: Channel, chat_id: str, path: Path, open_buttons: bool) -> None:
+    """Upload an already resolved file with "📎 name" (plus the open buttons when enabled)."""
+    text = f"📎 {path.name}"
+    if open_buttons:
+        acts = open_actions(roots.resolve_open, [path], _notifier(channel, chat_id))
+        await send_with_actions(channel, chat_id, text, acts, files=[path])
+    else:
+        await channel.send(OutgoingMessage(chat_id, text, files=[path]))
+
+
+async def send_ref(roots: SendRoots, channel: Channel, chat_id: str, ref: str, open_buttons: bool) -> None:
+    """Resolve `ref` like send_file (LibraryError when not allowed) and upload it into the chat."""
+    await post_file(roots, channel, chat_id, roots.resolve(ref), open_buttons)
 
 
 def _notifier(channel: Channel, chat_id: str) -> Callable[[str], Awaitable[None]]:

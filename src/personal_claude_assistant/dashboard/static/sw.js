@@ -3,7 +3,7 @@ const VERSION = "__VERSION__";
 const CACHE = "jarvis-shell-" + VERSION;
 const PANELS = "jarvis-panels-" + VERSION;
 const SHELL = __SHELL__;
-const NEVER = ["/events", "/api/", "/actions/", "/login"]; // live stream, API, mutations, auth: never cached
+const NEVER = ["/events", "/api/", "/actions/", "/login", "/files"]; // live, API, mutations, auth, files: never cached
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

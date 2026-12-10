@@ -162,6 +162,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
         turn_servers = library_turn_servers
 
+    file_roots = files_open = None
     if library is not None:
         from .delegation.reports import ReportSaver
         from .tools.files import FILES_PROMPT, SendRoots, create_files_server
@@ -169,7 +170,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         fragments.append(FILES_PROMPT)
         saver = ReportSaver(library, settings.data_dir / "reports") if manager is not None else None
         jobs = manager.store if manager is not None else None
-        roots = SendRoots(settings.data_dir, library, jobs, registry)
+        roots = file_roots = SendRoots(settings.data_dir, library, jobs, registry)
         public_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
         files_inner = turn_servers
         files_chat = str(next(iter(sorted(dc.main_channels)), ""))
@@ -178,6 +179,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             from .tools.mac_open import open_actions
 
             bridge.file_actions = lambda paths, notify: open_actions(roots.resolve_open, paths, notify)
+        if open_buttons:
+            from .tools.mac_open import open_on_mac
+
+            async def files_open(ref: str, reveal: bool = False) -> str:
+                return await open_on_mac(roots.resolve_open, ref, reveal)
 
         def files_turn_servers(key: str):
             servers, names = files_inner(key) if files_inner else ({}, [])
@@ -298,6 +304,18 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         football,
         stream_replies=settings.agent.stream_replies,
     )
+    if library is not None and file_roots is not None:
+        from .library.commands import files_command
+        from .tools.files import send_ref
+
+        roots_ = file_roots
+        open_buttons_ = settings.files.open_buttons
+
+        async def files_send(channel, chat_id: str, ref: str) -> None:
+            await send_ref(roots_, channel, chat_id, ref, open_buttons_)
+
+        dash_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
+        router.commands["files"] = files_command(library, ctx.channels, files_send, files_open, dash_url)
     if bridge is not None:
         bridge.relay = router.system_turn
     log.info("workspace: %s | model: %s", settings.agent.workspace, settings.agent.model or "default")
@@ -389,6 +407,8 @@ async def amain(config_path: str, verbose: bool = False) -> int:
             portfolio,
             cal_client,
         )
+        dash_server.ctx.library = library
+        dash_server.ctx.open_file = files_open
     mail_listener = None
     if settings.mail_listener.enabled:
         from .board.store import KvStore
@@ -435,7 +455,7 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     if (discord_ch := ctx.channels.get("discord")) is not None and hasattr(
         discord_ch, "setup_slash_commands"
     ):
-        discord_ch.setup_slash_commands(router.commands, slash_suggestions(router))
+        discord_ch.setup_slash_commands(router.commands, slash_suggestions(router, library))
     stopper = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
 
@@ -499,7 +519,7 @@ def _make_error_tracking(settings, channels):
     return store, tracker
 
 
-def slash_suggestions(router: Router) -> dict[str, Callable[[], list[tuple[str, str]]]]:
+def slash_suggestions(router: Router, library=None) -> dict[str, Callable[[], list[tuple[str, str]]]]:
     """Autocomplete sources for Discord slash commands, from the stores the router already holds."""
     out: dict[str, Callable[[], list[tuple[str, str]]]] = {}
     if (todos := router.todo_store) is not None:
@@ -510,6 +530,8 @@ def slash_suggestions(router: Router) -> dict[str, Callable[[], list[tuple[str, 
         ]
     if router.portfolio is not None and (pstore := router.portfolio.store) is not None:
         out["portfolio"] = lambda: [(p.symbol, f"{p.symbol} {p.name or ''}".strip()) for p in pstore.list()]
+    if library is not None and "files" in router.commands:
+        out["files"] = lambda: [(c, f"{c} ({n})") for c, n in library.categories().items()]
     if (routines := router.routines) is not None:
         out["routine"] = lambda: (
             [(b.key, f"{b.key}: {b.label}") for b in routines.builtins() if not b.hidden]
@@ -558,6 +580,10 @@ def _make_library(settings):
     store = LibraryStore(settings.data_dir / "state.db", settings.library.dir)
     if purged := store.purge_trash(settings.library.trash_days):
         log.info("purged %d trashed library file(s)", purged)
+    if settings.library.finder_link:
+        from .library.finder import ensure_finder_link
+
+        ensure_finder_link(settings.library.finder_link, settings.library.dir)
     return store
 
 

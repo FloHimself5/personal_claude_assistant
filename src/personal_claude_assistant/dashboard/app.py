@@ -18,7 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..delegation.reports import default_title, report_markdown, report_text
-from ..library.store import slug
+from ..library.commands import find_files
+from ..library.store import CATEGORIES, slug
+from . import files as lib_files
 from . import markdown, panels
 from .context import DashboardContext
 
@@ -275,7 +277,78 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             headers={"Content-Disposition": f'attachment; filename="{name}"', **NO_STORE},
         )
 
+    # ---- library files ----------------------------------------------------------------------
+
+    def need_library():
+        if ctx.library is None:
+            raise HTTPException(404, "the library is not enabled")
+        return ctx.library
+
+    def library_file(entry_id: int):
+        lib = need_library()
+        e = lib.get(entry_id)
+        path = lib_files.contained_path(lib, e) if e is not None else None
+        if e is None or path is None:
+            raise HTTPException(404)
+        return e, path
+
+    def file_rows(q: str, category: str) -> dict:
+        lib = need_library()
+        cats = sorted(set(CATEGORIES) | set(lib.categories()))
+        cat = category if category in cats else ""
+        entries = find_files(lib, q, cat or None, limit=200 if not q.strip() else 50)
+        rows = [
+            {"e": e, "size": lib_files.human_size(e.size), "kind": lib_files.view_kind(e)} for e in entries
+        ]
+        can_open = ctx.open_file is not None
+        return {"rows": rows, "q": q, "category": cat, "categories": cats, "can_open": can_open}
+
+    @app.get("/files", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def files_page(request: Request, q: str = "", category: str = "") -> HTMLResponse:
+        return render(request, "files.html", d=file_rows(q, category))
+
+    @app.get("/files/list", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def files_list(request: Request, q: str = "", category: str = "") -> HTMLResponse:
+        return render(request, "files_list.html", d=file_rows(q, category))
+
+    @app.get("/files/{entry_id}/download", dependencies=[Depends(require_auth)])
+    async def file_download(entry_id: int) -> FileResponse:
+        e, path = library_file(entry_id)
+        return FileResponse(
+            path,
+            media_type="application/octet-stream",
+            filename=e.filename or path.name,
+            headers={"X-Content-Type-Options": "nosniff", **NO_STORE},
+        )
+
+    @app.get("/files/{entry_id}/view", dependencies=[Depends(require_auth)])
+    async def file_view(request: Request, entry_id: int) -> Response:
+        e, path = library_file(entry_id)
+        kind = lib_files.view_kind(e)
+        if kind in ("image", "pdf"):
+            media, headers = lib_files.inline_headers(e)
+            return FileResponse(
+                path, media_type=media, filename=e.filename or path.name, content_disposition_type="inline",
+                headers={**headers, **NO_STORE},
+            )  # fmt: skip
+        if kind != "text":
+            raise HTTPException(415, "no inline view for this file type; download it")
+        text = lib_files.read_text(path)
+        body = markdown.render(text) if lib_files.ext(e) == "md" else ""
+        resp = render(request, "file_view.html", e=e, body=body, text=text)
+        resp.headers["Content-Security-Policy"] = lib_files.PAGE_CSP
+        resp.headers.update(NO_STORE)
+        return resp
+
     # ---- actions (POST + cookie + HX-Request) --------------------------------------------
+
+    @app.post("/files/{entry_id}/open", response_class=HTMLResponse, dependencies=[Depends(require_action)])
+    async def file_open(request: Request, entry_id: int) -> HTMLResponse:
+        if ctx.open_file is None:
+            raise HTTPException(503, "opening files is not available here")
+        e, _ = library_file(entry_id)
+        status = await ctx.open_file(f"#{e.id}", False)
+        return render(request, "file_status.html", status=status)
 
     @app.post("/actions/cancel/{job_id}", dependencies=[Depends(require_action)])
     async def cancel(request: Request, job_id: str) -> HTMLResponse:

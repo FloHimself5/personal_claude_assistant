@@ -50,7 +50,8 @@ def build_commands(
 ) -> list[AnyCommand]:
     """Slash commands for the router commands in `enabled` (e.g. `router.commands` keys).
 
-    `suggest` keys: "done", "cancel", "portfolio", "routine" — autocomplete is skipped for missing keys."""
+    `suggest` keys: "done", "cancel", "portfolio", "routine", "files" — autocomplete is skipped for
+    missing keys."""
     names = set(enabled)
     suggest = suggest or {}
 
@@ -112,6 +113,19 @@ def build_commands(
             await send_errors(interaction, command_text("errors", str(hours) if hours else None))
 
         out.append(errors)
+
+    if "files" in names:
+        send_files = go("files")
+
+        @app_commands.command(name="files", description="Library files: search, send, open on Mac")
+        @app_commands.describe(query="Search words (empty = newest)", category="Only this category")
+        async def files(
+            interaction: discord.Interaction, query: str | None = None, category: str | None = None
+        ) -> None:
+            cat = f"category:{category.strip()}" if category and category.strip() else None
+            await send_files(interaction, command_text("files", query, cat))
+
+        out.append(maybe_ac(files, "category", "files"))
 
     if "model" in names:
         send_model = go("model")

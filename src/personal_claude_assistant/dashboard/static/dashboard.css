@@ -89,3 +89,9 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .chart { aspect-ratio: 700 / 230; }
 .chart.line { aspect-ratio: 700 / 90; }
 .md pre { overflow-x: auto; white-space: pre-wrap; } .md h2, .md h3 { margin-top: 1.2rem; }
+.nav { display: flex; gap: .75rem; font-size: .9rem; }
+.input { font: inherit; font-size: .9rem; padding: .3rem .6rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); min-height: 32px; }
+input.input[type=search] { flex: 1 1 14rem; min-width: 0; }
+.files .toolbar { margin: 0; flex-wrap: nowrap; }
+.files a.btn { text-decoration: none; }
+pre.pre { overflow-wrap: anywhere; color: var(--fg); }

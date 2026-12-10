@@ -416,6 +416,9 @@ class LibraryConfig(BaseModel):
     """Library root; default <data_dir>/library."""
     trash_days: float = 30
     """Deleted files stay in <dir>/.trash this long (purged on startup)."""
+    finder_link: Path | None = None
+    """Symlink to the library root created on startup (e.g. "~/Jarvis Library"); never replaces a real
+    file/folder or a symlink to somewhere else."""
 
 
 class FilesConfig(BaseModel):

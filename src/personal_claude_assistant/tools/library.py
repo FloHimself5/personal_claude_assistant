@@ -17,6 +17,7 @@ LIBRARY_PROMPT = """\
 - When the user refers to a file ("my thesis", "the rental contract"), file_find first. Library ids can be
   passed to create_agent as files.
 - Never save secret-looking files (.env, keys, tokens); refuse.
+- When the user asks for "my files" or the library as a whole, mention /files and the dashboard Files page.
 """
 
 TOOL_NAMES = ["file_save", "file_find", "file_info", "file_list", "file_update", "file_delete"]

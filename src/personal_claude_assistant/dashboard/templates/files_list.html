@@ -1,0 +1,20 @@
+{% if d.rows %}
+<ul class="list files">
+  {% for r in d.rows %}{% set e = r.e %}
+  <li>
+    <span>
+      <span class="num muted">#{{ e.id }}</span>
+      {% if r.kind %}<a href="/files/{{ e.id }}/view" target="_blank" rel="noopener">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}
+      <span class="pill">{{ e.category }}</span>
+      {% for t in e.tags %}<span class="pill muted">{{ t }}</span> {% endfor %}
+      <span class="muted num"> · {{ r.size }} · {{ e.created_at[:10] }}</span>
+      <span class="muted" id="file-status-{{ e.id }}"></span>
+    </span>
+    <span class="toolbar">
+      <a class="btn" href="/files/{{ e.id }}/download" download>Download</a>
+      {% if d.can_open %}<button class="btn" hx-post="/files/{{ e.id }}/open" hx-target="#file-status-{{ e.id }}" hx-swap="innerHTML" aria-label="Open file {{ e.id }} on the Mac">Open on Mac</button>{% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="muted">{{ "No matching files." if d.q or d.category else "The library is empty." }}</p>{% endif %}

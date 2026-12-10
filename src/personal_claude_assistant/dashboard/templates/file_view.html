@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>{{ e.title | short(60) }}</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<main class="grid">
+  <section class="card wide report">
+    <p><a href="/files">← Files</a> · <a href="/files/{{ e.id }}/download" download>Download</a></p>
+    <h1>{{ e.title }}</h1>
+    <p class="muted">#{{ e.id }} · {{ e.category }} · {{ e.filename }} · {{ e.created_at[:10] }}</p>
+    {% if body %}<article class="md">{{ body | safe }}</article>{% else %}<pre class="pre">{{ text }}</pre>{% endif %}
+  </section>
+</main>
+</body>
+</html>
