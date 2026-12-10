@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 log = logging.getLogger(__name__)
 
@@ -45,15 +45,28 @@ class ItemAction(BaseModel):
     None = the click only acknowledges ("Saved for later")."""
     ack: str = ""
     """Text shown on the card after the click (default: label, or "Saved for later" without goal)."""
+    agent: str | None = None
+    """Agent the goal is delegated to (default: the agent whose report holds the item)."""
+    auto: bool = False
+    """Start the goal as soon as the result arrives (no button; the card says it started)."""
+    filter: str | None = None
+    """Only offer/run this action for items matching it, e.g. ``kind==invite``."""
+    say: str | None = None
+    """Instead of a goal: clicking sends this text (item keys filled) to Jarvis as the user's message."""
+    context_exports: list[str] = Field(default_factory=list)
+    """``agent.export`` names whose data is appended to the goal (see AgentCard.exports)."""
 
 
 class ItemActions(BaseModel):
     """Turns REPORT ``items:`` into one card per item with decision buttons."""
 
-    item_filter: str | None = None
-    """E.g. ``fit>=7`` or ``fit>=7 and remote=yes``; items failing it are only counted."""
-    item_title: str = "{title}"
-    item_lines: list[str] = Field(default_factory=list)
+    model_config = ConfigDict(populate_by_name=True)
+
+    item_filter: str | None = Field(None, validation_alias=AliasChoices("item_filter", "filter"))
+    """E.g. ``fit>=7`` or ``fit>=7 and remote=yes``; items failing it are only counted. With several
+    sets (a list), each item goes to the first set whose filter it matches (e.g. ``type==job_mail``)."""
+    item_title: str = Field("{title}", validation_alias=AliasChoices("item_title", "title"))
+    item_lines: list[str] = Field(default_factory=list, validation_alias=AliasChoices("item_lines", "lines"))
     actions: list[ItemAction] = Field(default_factory=list)
     max_cards: int = Field(5, ge=1, le=10)
 
@@ -77,6 +90,25 @@ class Attach(BaseModel):
         return [str(x).lower().lstrip(".") for x in v] if isinstance(v, list) else v
 
 
+class Export(BaseModel):
+    """Read-only named data an agent folder offers to Jarvis (a CSV inside the folder)."""
+
+    file: str
+    columns: list[str]
+    where: str | None = None
+    """Row filter like item filters, e.g. ``status!=rejected``."""
+    label: str = ""
+    """Heading in injected context (default ``agent.name``)."""
+    max_rows: int = Field(40, ge=1, le=200)
+    max_kb: int = Field(256, ge=1, le=2048)
+
+    @field_validator("columns", mode="before")
+    @classmethod
+    def _cols(cls, v: object) -> object:
+        v = [v] if isinstance(v, str) else v
+        return [str(c).strip().lower() for c in v] if isinstance(v, list) else v
+
+
 class AgentCard(BaseModel):
     """What Jarvis knows about an agent (rendered compactly into its prompt)."""
 
@@ -86,7 +118,9 @@ class AgentCard(BaseModel):
     """Context Jarvis should pass (e.g. "date range", "which labels")."""
     report_keys: list[str] = Field(default_factory=list)
     """Keys the agent should put in its REPORT counts line."""
-    item_actions: ItemActions | None = None
+    item_actions: ItemActions | list[ItemActions] | None = None
+    """One set, or several selected per item by their filter (e.g. ``type==job_mail``)."""
+    exports: dict[str, Export] = Field(default_factory=dict)
     attach: Attach = Field(default_factory=Attach)
     result_actions: dict[str, list[ItemAction]] = Field(default_factory=dict)
     """Mode (``default`` = jobs without mode) -> buttons on the finished job's result card. Goals are
@@ -121,6 +155,14 @@ class AgentSpec(BaseModel):
     @classmethod
     def _expand(cls, v: Path) -> Path:
         return v.expanduser()
+
+
+def item_action_sets(spec: AgentSpec | None) -> list[ItemActions]:
+    """The agent's item action sets (single-dict form = one set)."""
+    if spec is None or spec.card is None or spec.card.item_actions is None:
+        return []
+    ia = spec.card.item_actions
+    return [ia] if isinstance(ia, ItemActions) else list(ia)
 
 
 def model_for(spec: AgentSpec, mode: str | None) -> str | None:

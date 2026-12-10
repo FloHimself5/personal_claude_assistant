@@ -13,11 +13,14 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any, Protocol
 
 from .facts import Fact, compute_facts
+from .glance import format_glance
 
 log = logging.getLogger(__name__)
 
 TOPICS = ("health", "calendar", "all")
 SOURCE_TIMEOUT = 6.0
+BUDGET_SECONDS = 1.5
+"""A turn never waits longer than this for a source: stale cache or nothing, the fetch finishes later."""
 
 
 class Kv(Protocol):
@@ -38,11 +41,15 @@ class ContextService:
         private_chats: set[str] | None = None,
         private_only: bool = True,
         enabled: bool = True,
-        cache_seconds: float = 600,
+        remarks: bool = True,
+        todos: Any | None = None,
+        cache_seconds: float = 900,
+        budget_seconds: float = BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """health: HealthService (`days(n)`); calendar: GoogleCalendarClient (`day(d)`);
-        private_chats: session keys of the configured main channels (DMs are always private)."""
+        private_chats: session keys of the configured main channels (DMs are always private).
+        remarks: False = never a `[context: …]` line (the glance block still works); todos: TodoStore."""
         self.kv = kv
         self.health = health
         self.calendar = calendar
@@ -51,9 +58,13 @@ class ContextService:
         self.private_chats = private_chats or set()
         self.private_only = private_only
         self.default_enabled = enabled
+        self.remarks = remarks
+        self.todos = todos
         self.cache_seconds = cache_seconds
+        self.budget_seconds = budget_seconds
         self.clock = clock
         self._cache: dict[str, tuple[float, Any]] = {}
+        self._inflight: dict[str, asyncio.Task[Any]] = {}
 
     # --- switches --------------------------------------------------------------------------------
 
@@ -111,7 +122,9 @@ class ContextService:
             return None
 
     async def _line(self, chat_key: str, now: datetime, is_dm: bool) -> str | None:
-        if not self.enabled or not self.is_private(chat_key, is_dm) or self.muted("time", now.date()):
+        if not self.remarks or not self.enabled or not self.is_private(chat_key, is_dm):
+            return None
+        if self.muted("time", now.date()):
             return None
         today = now.date().isoformat()
         state_key = f"context:day:{chat_key}"
@@ -150,7 +163,7 @@ class ContextService:
     async def remark(self, now: datetime) -> str | None:
         """Today's day-context facts as one line (no model call, no state changes: Jarvis's own
         `[context: …]` injection is unaffected). None when off or nothing to say. Never raises."""
-        if not self.enabled:
+        if not self.remarks or not self.enabled:
             return None
         try:
             now = self.local(now)
@@ -175,9 +188,44 @@ class ContextService:
             self.kv.delete("context:rhr_episode")
         return facts
 
+    # --- glance --------------------------------------------------------------------------------
+
+    async def glance(self, chat_key: str, now: datetime, *, is_dm: bool = False) -> str | None:
+        """`[glance: …]` block (open todos, next events) for private chats; ignores /context off.
+        None when empty. Never raises."""
+        try:
+            now = self.local(now)
+            if not self.is_private(chat_key, is_dm):
+                return None
+            todos = self.todos.list("open") if self.todos is not None else []
+            events: list[Any] = []
+            if self._calendar_ok():
+                d = now.date()
+                self._prune(d)
+                tomorrow = d + timedelta(days=1)
+                days = await asyncio.gather(
+                    self._cached(f"calendar:{d}", lambda: self.calendar.day(d)),
+                    self._cached(f"calendar:{tomorrow}", lambda: self.calendar.day(tomorrow)),
+                )
+                events = [e for r in days if r is not _FAILED and r for e in r]
+            return format_glance(now, todos, events)
+        except Exception:
+            log.exception("glance failed")
+            return None
+
+    def invalidate_calendar(self) -> None:
+        """Drop cached calendar lookups (call after an event was created/changed/deleted)."""
+        self._cache = {k: v for k, v in self._cache.items() if not k.startswith("calendar:")}
+
+    # --- sources -------------------------------------------------------------------------------
+
+    def _prune(self, d: date) -> None:
+        """Drop cache entries of past days (keys end in an ISO date)."""
+        self._cache = {k: v for k, v in self._cache.items() if k.rsplit(":", 1)[-1] >= str(d)}
+
     async def _sources(self, now: datetime) -> tuple[Any, Any, Any, bool]:
         d = now.date()
-        self._cache = {k: v for k, v in self._cache.items() if k.endswith(str(d))}  # drop older days
+        self._prune(d)
         results = await asyncio.gather(
             self._cached(f"health:{d}", self._health) if self.health is not None else _none(),
             self._cached(f"calendar:{d}", lambda: self.calendar.day(d)) if self._calendar_ok() else _none(),
@@ -197,14 +245,29 @@ class ContextService:
         return await self.health.days(15)
 
     async def _cached(self, key: str, fetch: Callable[[], Awaitable[Any]]) -> Any:
+        """Fresh cache hit, else fetch (one in flight per key) for at most budget_seconds; on timeout
+        the stale value (or _FAILED) and the fetch completes in the background for the next turn."""
         hit = self._cache.get(key)
         if hit and self.clock() - hit[0] < self.cache_seconds:
             return hit[1]
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.create_task(self._fetch(key, fetch))
+            self._inflight[key] = task
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), self.budget_seconds)
+        except TimeoutError:
+            log.info("day context: %s slow, using %s", key, "stale cache" if hit else "nothing")
+            return hit[1] if hit else _FAILED
+
+    async def _fetch(self, key: str, fetch: Callable[[], Awaitable[Any]]) -> Any:
         try:
             value = await asyncio.wait_for(fetch(), SOURCE_TIMEOUT)
         except Exception as e:  # network, auth, timeout: no facts from this source
             log.warning("day context: %s unavailable (%s)", key, type(e).__name__)
             value = _FAILED  # cached too: a dead source must not slow every message
+        finally:
+            self._inflight.pop(key, None)
         self._cache[key] = (self.clock(), value)
         return value
 

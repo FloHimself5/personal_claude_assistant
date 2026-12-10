@@ -6,10 +6,10 @@ import re
 import string
 from dataclasses import dataclass, field
 
-from ..core.interfaces import Card, CardButton
+from ..core.interfaces import SAY_PREFIX, Card, CardButton
 from .registry import ItemAction, ItemActions
 
-_COND = re.compile(r"\s*([\w-]+)\s*(>=|<=|!=|==|=|>|<)\s*(.*?)\s*$")
+_COND = re.compile(r"\s*([\w-]+)\s*(>=|<=|!=|==|!~|~|=|>|<)\s*(.*?)\s*$")
 _EMPTY = {"", "-", "none", "n/a", "?"}
 LATER_ACK = "Saved for later"
 
@@ -24,11 +24,16 @@ def _num(v: str) -> float | None:
 def _check(item: dict[str, str], cond: str) -> bool:
     m = _COND.match(cond)
     if m is None:
-        raise ValueError(f"Invalid item filter condition {cond!r}: use key>=7, key=value, …")
+        raise ValueError(f"Invalid item filter condition {cond!r}: use key>=7, key=value, key~text, …")
     key, op, want = m.group(1).lower(), m.group(2), m.group(3).strip("\"'")
     have = item.get(key)
     if have is None:
-        return op == "!="
+        return op in ("!=", "!~")
+    if op in ("~", "!~"):  # contains (case-insensitive)
+        return (want.lower() in have.lower()) == (op == "~")
+    if op in ("=", "==", "!=") and "|" in want:  # alternatives: kind==invite|question
+        hit = have.strip().lower() in {w.strip().lower() for w in want.split("|")}
+        return hit != (op == "!=")
     a, b = _num(have), _num(want)
     if a is not None and b is not None:
         x, y = a, b
@@ -72,18 +77,53 @@ def render(template: str, item: dict[str, str]) -> str:
     return text.strip(" ·|—–-\t")
 
 
+def fill(template: str | None, item: dict[str, str]) -> str | None:
+    """`template` with the item's keys; None when a key it needs is missing or empty."""
+    if not template:
+        return None
+    if any(item.get(k.lower(), "").strip().lower() in _EMPTY for k in _keys(template)):
+        return None
+    try:
+        return template.format_map({k: item[k.lower()] for k in _keys(template)})
+    except (ValueError, IndexError, KeyError):
+        return None
+
+
 def goal_for(action: ItemAction, item: dict[str, str]) -> str | None:
     """The action's task for this item; None when a key the goal needs is missing (no button then)."""
-    if not action.goal:
-        return None
-    if any(item.get(k.lower(), "").strip().lower() in _EMPTY for k in _keys(action.goal)):
-        return None
-    return action.goal.format_map({k: item[k.lower()] for k in _keys(action.goal)})
+    return fill(action.goal, item)
+
+
+def _applies(action: ItemAction, item: dict[str, str]) -> bool:
+    try:
+        return matches(item, action.filter)
+    except ValueError:
+        return False
 
 
 def available(cfg: ItemActions, item: dict[str, str]) -> list[ItemAction]:
-    """Actions usable for this item: acknowledge-only ones and those whose goal can be filled."""
-    return [a for a in cfg.actions if not a.goal or goal_for(a, item) is not None]
+    """Actions usable for this item: those passing their own filter that only acknowledge or whose
+    goal / say text can be filled."""
+    out = []
+    for a in cfg.actions:
+        if not _applies(a, item):
+            continue
+        if a.say:
+            if fill(a.say, item) is not None:
+                out.append(a)
+        elif not a.goal or goal_for(a, item) is not None:
+            out.append(a)
+    return out
+
+
+def auto_actions(cfg: ItemActions, item: dict[str, str]) -> list[ItemAction]:
+    """Actions that start by themselves for this item (need a fillable goal)."""
+    return [a for a in available(cfg, item) if a.auto and goal_for(a, item) is not None]
+
+
+def button_for(action: ItemAction, item: dict[str, str]) -> CardButton:
+    say = fill(action.say, item) if action.say else None
+    return CardButton(action.label, SAY_PREFIX + say) if say else CardButton(action.label)
 
 
 def ack_text(action: ItemAction) -> str:
@@ -106,12 +146,40 @@ def select(cfg: ItemActions, items: list[dict[str, str]]) -> Selection:
     return Selection(hits[: cfg.max_cards], hits[cfg.max_cards :], len(items) - len(hits))
 
 
-def item_card(cfg: ItemActions, item: dict[str, str], footer: str, chosen: str = "") -> Card:
-    """One item: title, lines as subtitle, one button per available action (none once `chosen`)."""
+def select_all(sets: list[ItemActions], items: list[dict[str, str]]) -> list[tuple[ItemActions, Selection]]:
+    """Each item goes to the first set whose filter it matches; one Selection per set that got items.
+    One set behaves like `select` (its non-matching items are counted as filtered out)."""
+    if len(sets) == 1:
+        sel = select(sets[0], items)
+        return [(sets[0], sel)] if sel.shown or sel.filtered_out else []
+    buckets: list[list[dict[str, str]]] = [[] for _ in sets]
+    for item in items:
+        for i, cfg in enumerate(sets):
+            try:
+                hit = matches(item, cfg.item_filter)
+            except ValueError:
+                hit = False
+            if hit:
+                buckets[i].append(item)
+                break
+    return [
+        (cfg, Selection(b[: cfg.max_cards], b[cfg.max_cards :], 0))
+        for cfg, b in zip(sets, buckets, strict=True)
+        if b
+    ]
+
+
+def item_card(
+    cfg: ItemActions, item: dict[str, str], footer: str, chosen: str = "", started: list[str] | None = None
+) -> Card:
+    """One item: title, lines as subtitle, one button per available non-auto action (none once
+    `chosen`); `started` lists the actions that started automatically."""
     lines = [x for t in cfg.item_lines if (x := render(t, item))]
+    if started:
+        lines.append("started automatically: " + "; ".join(started))
     if chosen:
         lines.append(f"**{chosen}**")
-    buttons = [] if chosen else [CardButton(a.label) for a in available(cfg, item)]
+    buttons = [] if chosen else [button_for(a, item) for a in available(cfg, item) if not a.auto]
     return Card(
         title=render(cfg.item_title, item) or "Item",
         subtitle="\n".join(lines),
@@ -131,4 +199,17 @@ def item_note(cfg: ItemActions, sel: Selection) -> str:
         )
     if sel.filtered_out:
         parts.append(f"{sel.filtered_out} below the filter ({cfg.item_filter}), only counted")
+    return "items: " + "; ".join(parts) + ". Do not repeat the shown items."
+
+
+def items_note(groups: list[tuple[ItemActions, Selection]]) -> str:
+    """Relay note for one or several item sets."""
+    if len(groups) == 1:
+        return item_note(*groups[0])
+    shown = sum(len(s.shown) for _, s in groups)
+    parts = [f"{shown} item(s) are shown as separate cards with decision buttons below your reply"]
+    extra = [i for cfg, s in groups for i in ((cfg, x) for x in s.extra)]
+    if extra:
+        names = "; ".join(render(cfg.item_title, i) for cfg, i in extra[:10])
+        parts.append(f"{len(extra)} more matching not shown as cards: {names} — mention them in one sentence")
     return "items: " + "; ".join(parts) + ". Do not repeat the shown items."

@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
+from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
@@ -54,14 +55,18 @@ MAIL_TASK = (
     + _esc(NEEDS_REPLY_SPEC)
     + "\n"
     + _esc(IMPORTANT_SPEC)
-    + "\nHere junk_count = mails moved to Trash; also add aged_out=<mails moved Trash -> Gelöscht>."
+    + "\nHere junk_count = mails moved to Trash; also add aged_out=<mails moved Trash -> Gelöscht>.\n"
+    'Job mail (CLAUDE.md "Job application mail"): a mail about one of the user\'s applications (listed '
+    "below, if given) stays in INBOX; list each under `items:` before `next:`:\n"
+    "- type=job_mail | uid=<uid> | from=<sender> | company=<company> | role=<role> | folder=<folder> | "
+    "kind=invite|rejection|question|other | subject=<subject> | summary=<max 20 words>"
 )
 MAIL_REVIEW_TASK = (
     'Weekly Trash review (CLAUDE.md "Automatic sorting & Trash"). Check Trash by sender + subject '
     "only (open a body only if truly ambiguous). Move anything possibly important (a real person, "
     "bills, appointments, account/security, job applications, replies to the user) back to INBOX. "
     "In the REPORT, before `next:`, list each under `items:` (none if none):\n"
-    "- id=<its INBOX uid> | from=<sender> | subject=<subject> | why=<max 12 words>\n"
+    "- type=review | id=<its INBOX uid> | from=<sender> | subject=<subject> | why=<max 12 words>\n"
     "In `counts:` include reviewed=<n>, rescued=<n>.\n"
     "Then learn from edits: compare this week's drafts (drafts.md) with the versions the user actually "
     "sent (Sent folder) and update style.md with concrete differences; report what changed in style.md "
@@ -358,7 +363,11 @@ class RoutineService:
         try:
             job = await self.manager.start(
                 agent,
-                MAIL_TASK.format(since=f"{since:%Y-%m-%d %H:%M}"),
+                with_context(
+                    MAIL_TASK.format(since=f"{since:%Y-%m-%d %H:%M}"),
+                    self.manager.registry,
+                    self.cfg.mail_summary.context_exports,
+                ),
                 self.channel.name,
                 await self.target(),
                 quiet=True,
@@ -413,7 +422,8 @@ class RoutineService:
         mode = d.mode if d.mode in spec.models else None
         chat = await self.target()
         try:
-            job = await self.manager.start(d.agent, d.goal, self.channel.name, chat, mode=mode)
+            goal = with_context(d.goal, self.manager.registry, d.context_exports)
+            job = await self.manager.start(d.agent, goal, self.channel.name, chat, mode=mode)
         except DelegationError as e:
             await self._post(f"{d.name} not started: {e}")
             return

@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import ActionCallback, Card, Channel, IncomingMessage, send_with_actions
-from .items import Selection, ack_text, available, goal_for, item_card, item_note, select
+from .exports import with_context
+from .items import Selection, ack_text, auto_actions, available, goal_for, item_card, items_note, select_all
 from .manager import DelegationError
 from .preapprove import TrashDraft
-from .registry import AgentSpec, ItemAction, ItemActions
+from .registry import AgentSpec, ItemAction, ItemActions, item_action_sets
 from .report import Report, draft_preview, parse_report, relay_note, result_card, summary_text
 from .results import Picked, actions_for, pick_files, report_fields, result_actions_card, usable
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
@@ -259,7 +260,8 @@ class ChatBridge:
     async def on_finished(self, job: Job) -> None:
         await self._close_line(job)
         if job.quiet:
-            return  # routines read the result themselves
+            await self._quiet_items(job)  # routines read the result themselves; typed items still get cards
+            return
         if job.status == "failed" and job.error == INTERRUPTED_ERROR:
             await self.post(job, "stopped by a restart and could not be resumed; please ask again.")
             return
@@ -269,8 +271,8 @@ class ChatBridge:
             await self._push("task_finished", f"{job.agent} {job.status}", short(text, 200), "/#tasks")
             return
         report = self.report_of(job)
-        items_cfg = self._item_actions(job)
-        sel = select(items_cfg, report.items) if items_cfg and report.items else None
+        groups = select_all(self._item_actions(job), report.items) if report.items else []
+        shown = [g for g in groups if g[1].shown]
         spec = self.manager.registry.get(job.agent) if self.manager is not None else None
         picked, res_actions = self._result_extras(spec, job, report)
         res_note = ""
@@ -290,7 +292,7 @@ class ChatBridge:
                     job.origin_channel,
                     job.origin_chat_id,
                     relay_note(job.id, job.agent, report)
-                    + (f"\n{item_note(items_cfg, sel)}" if items_cfg and sel and sel.shown else "")
+                    + (f"\n{items_note(shown)}" if shown else "")
                     + res_note,
                     actions,
                     result_card(job.id, job.agent, report),
@@ -310,8 +312,8 @@ class ChatBridge:
             await self.post_result_actions(job, report, res_actions, picked)
         if report.draft:
             await self.post_draft(job, report.draft)
-        if items_cfg and sel:
-            await self.post_items(job, items_cfg, sel)
+        if groups:
+            await self.post_item_groups(job, groups)
         if overrides := self._overrides.pop(job.id, None):
             await self._send_followup(job, "\n".join(overrides))
 
@@ -353,12 +355,8 @@ class ChatBridge:
         chosen = ack_text(action) if action.goal or action.ack else f"✓ {action.label}"
         goal = goal_for(action, report_fields(report))
         if goal is not None and self.manager is not None:
-            spec = self.manager.registry.get(job.agent)
-            mode = action.mode if spec is not None and action.mode in spec.models else None
             try:
-                new = await self.manager.start(
-                    job.agent, goal, job.origin_channel, job.origin_chat_id, mode=mode
-                )
+                new = await self._start_action(job, action, goal)
             except DelegationError as e:
                 del self._item_choices[key]
                 await self.post(job, f"could not start: {e}")
@@ -371,24 +369,71 @@ class ChatBridge:
 
     # ---- report items with decision buttons ----------------------------------------
 
-    def _item_actions(self, job: Job) -> ItemActions | None:
-        spec = self.manager.registry.get(job.agent) if self.manager is not None else None
-        return spec.card.item_actions if spec is not None and spec.card is not None else None
+    def _item_actions(self, job: Job) -> list[ItemActions]:
+        return item_action_sets(self.manager.registry.get(job.agent) if self.manager is not None else None)
+
+    async def _start_action(self, job: Job, action: ItemAction, goal: str) -> Job:
+        """Delegate an action's goal (to `action.agent` or the job's agent) with its context exports."""
+        assert self.manager is not None
+        target = action.agent or job.agent
+        spec = self.manager.registry.get(target)
+        mode = action.mode if spec is not None and action.mode in spec.models else None
+        task = with_context(goal, self.manager.registry, action.context_exports)
+        return await self.manager.start(target, task, job.origin_channel, job.origin_chat_id, mode=mode)
+
+    async def _quiet_items(self, job: Job) -> None:
+        """Quiet (routine) jobs: item cards only for items picked by a typed set (one with a filter)."""
+        if job.status != "done":
+            return
+        report = self.report_of(job)
+        sets = [c for c in self._item_actions(job) if c.item_filter]
+        groups = select_all(sets, report.items) if sets and report.items else []
+        groups = [(c, s) for c, s in groups if s.shown]
+        if groups:
+            await self.post_item_groups(job, groups)
 
     async def post_items(self, job: Job, cfg: ItemActions, sel: Selection) -> None:
-        """One card per shown item; a click starts the action's delegation or just acknowledges."""
-        for idx, item in enumerate(sel.shown):
-            footer = f"{job.agent} · {job.id} · {idx + 1}/{len(sel.shown)}"
-            card = item_card(cfg, item, footer)
+        await self.post_item_groups(job, [(cfg, sel)])
+
+    async def post_item_groups(self, job: Job, groups: list[tuple[ItemActions, Selection]]) -> None:
+        """One card per shown item; `auto` actions start right away, a click starts the action's
+        delegation, sends its say-text, or just acknowledges."""
+        entries = [(cfg, item) for cfg, sel in groups for item in sel.shown]
+        for idx, (cfg, item) in enumerate(entries):
+            footer = f"{job.agent} · {job.id} · {idx + 1}/{len(entries)}"
+            started, new_jobs = await self._run_auto(job, cfg, item)
+            card = item_card(cfg, item, footer, started=started)
             ids: list[str] = []
             acts: dict[str, ActionCallback] = {
-                a.label: (lambda a=a, idx=idx, item=item, footer=footer, ids=ids: self._item_choice(
-                    job, cfg, idx, item, a, footer, ids
+                a.label: (lambda a=a, i=idx, c=cfg, it=item, f=footer, ids=ids, st=started: self._item_choice(
+                    job, c, i, it, a, f, ids, st
                 ))
                 for a in available(cfg, item)
+                if not a.auto and not a.say
             }  # fmt: skip
             text = "\n".join(x for x in (card.title, card.subtitle) if x)
             ids += await self.post(job, text, "item", actions=acts, card=card)
+            for new in new_jobs:
+                await self.on_started(new)
+
+    async def _run_auto(
+        self, job: Job, cfg: ItemActions, item: dict[str, str]
+    ) -> tuple[list[str], list[Job]]:
+        started: list[str] = []
+        jobs: list[Job] = []
+        if self.manager is None:
+            return started, jobs
+        for a in auto_actions(cfg, item):
+            goal = goal_for(a, item)
+            assert goal is not None
+            try:
+                new = await self._start_action(job, a, goal)
+            except DelegationError as e:
+                started.append(f"{a.label} — could not start: {short(str(e), 80)}")
+                continue
+            started.append(f"{a.label} — task {new.id}")
+            jobs.append(new)
+        return started, jobs
 
     async def _item_choice(
         self,
@@ -399,6 +444,7 @@ class ChatBridge:
         action: ItemAction,
         footer: str,
         ids: list[str],
+        started: list[str] | None = None,
     ) -> None:
         key = (job.id, idx)
         if key in self._item_choices:
@@ -407,21 +453,17 @@ class ChatBridge:
         chosen = ack_text(action)
         goal = goal_for(action, item)
         if goal is not None and self.manager is not None:
-            spec = self.manager.registry.get(job.agent)
-            mode = action.mode if spec is not None and action.mode in spec.models else None
             try:
-                new = await self.manager.start(
-                    job.agent, goal, job.origin_channel, job.origin_chat_id, mode=mode
-                )
+                new = await self._start_action(job, action, goal)
                 chosen += f" — task {new.id} started"
             except DelegationError as e:
                 del self._item_choices[key]
                 await self.post(job, f"could not start: {e}")
                 return
-            await self._edit_item(job, ids, item_card(cfg, item, footer, chosen))
+            await self._edit_item(job, ids, item_card(cfg, item, footer, chosen, started))
             await self.on_started(new)
             return
-        await self._edit_item(job, ids, item_card(cfg, item, footer, chosen))
+        await self._edit_item(job, ids, item_card(cfg, item, footer, chosen, started))
 
     async def _edit_item(self, job: Job, ids: list[str], card: Card) -> None:
         """Show the choice on the card (buttons gone); plain-text edit for channels without cards."""

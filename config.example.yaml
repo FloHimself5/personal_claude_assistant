@@ -88,9 +88,11 @@ routines:
     lead_minutes: 10          # started this long before the briefing
     since: "20:00"            # mail since yesterday at this time
     wait_minutes: 10          # the briefing waits this long for it
+    context_exports: []       # read-only agent exports added to the task, e.g. [jobhunt.applications] (agents.yaml card.exports)
   delegations: []             # scheduled agent tasks (agents.yaml names); results come through the normal relay
   # delegations:              # run now: /routine run <name>; days: daily | weekdays | weekends | mon,wed,…
   #   - {name: weekly_report, agent: research, goal: "Summarize this week's new notes.", time: "07:00", days: mon}
+  #     context_exports: [research.sources]   # optional: append another agent's export as context
   weather: {city: null, lat: null, lon: null}   # city is geocoded once (Open-Meteo, no key); or give lat/lon
   news: {enabled: false, keywords: "Deutschland", region: "de-de", count: 4}   # ddgs news search (off: not shown in the briefing); `query` = old alias
   stocks: []                  # watchlist via Yahoo Finance (no key); daily change in briefing, 5-day in weekly
@@ -157,6 +159,21 @@ media:
   max_mb: 20                  # larger attachments are skipped
   max_audio_min: 10           # longer voice memos are rejected
   retention_days: 7           # inbox files older than this are deleted on startup
+
+# IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
+# agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
+mail_listener:
+  enabled: false
+  host: imap.example.com
+  port: 993
+  user_env: MAIL_USER         # .env variable with the IMAP user
+  password_keychain: {service: my-imap, account: you@example.com}   # macOS Keychain item
+  # password_env: MAIL_PASSWORD   # alternative to the Keychain
+  folder: INBOX
+  batch_minutes: 10           # wait after the first new mail, then process the batch once
+  rules_file: ~/path/to/email-agent/rules.md   # log.md next to it gets the move log
+  agent: email
+  context_exports: []         # e.g. [jobhunt.applications]
 
 # Later phases:
 plugins: {}

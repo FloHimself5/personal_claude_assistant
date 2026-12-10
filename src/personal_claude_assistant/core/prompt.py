@@ -26,6 +26,11 @@ CONTEXT_PROMPT = """\
 - Respect mutes: when asked to drop such remarks, call context_mute.
 """
 
+GLANCE_PROMPT = """\
+- `[glance: …]` in a user turn lists open todos and the next events: use it directly instead of calling
+  todo/calendar tools for that; call tools only for details, other dates or changes.
+"""
+
 MEDIA_PROMPT = """\
 - Attachments: voice memos arrive already transcribed as the user's text. Photos come as images, PDFs as
   `<attached_document>` text (scans as page images).

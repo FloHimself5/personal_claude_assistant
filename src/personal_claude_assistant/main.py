@@ -157,12 +157,17 @@ async def amain(config_path: str) -> int:
         from .routines.store import RoutineStore
 
         routine_store = RoutineStore(settings.data_dir / "state.db")
-    context = _make_context(settings, health, cal_client, todo_store, dc)
+    provider = _make_context(settings, health, cal_client, todo_store, dc)
+    context = provider if settings.context.enabled else None  # remark-style context features
     if context is not None:
         from .context.tools import create_context_tool
         from .core.prompt import CONTEXT_PROMPT
 
         fragments.append(CONTEXT_PROMPT)
+    if provider is not None and settings.agent.glance:
+        from .core.prompt import GLANCE_PROMPT
+
+        fragments.append(GLANCE_PROMPT)
     media = _make_media(settings)
     if media is not None:
         from .core.prompt import MEDIA_PROMPT
@@ -180,7 +185,7 @@ async def amain(config_path: str) -> int:
         routine_store,
         credit_store,
         extra_servers=_extra_servers(portfolio, health, football),
-        context_provider=context,
+        context_provider=provider,
         memory_tools=[create_context_tool(context)] if context is not None else None,
     )
     if bridge is not None and d.auto_answer:
@@ -309,6 +314,21 @@ async def amain(config_path: str) -> int:
             portfolio,
             cal_client,
         )
+    mail_listener = None
+    if settings.mail_listener.enabled:
+        from .board.store import KvStore
+        from .mail_listener import make_listener
+
+        mail_listener = make_listener(
+            settings, KvStore(settings.data_dir / "state.db"), manager, "discord", str(board_chat or "")
+        )
+        if mail_listener is not None:
+            background.append(asyncio.create_task(mail_listener.run(stop), name="mail-listener"))
+            log.info(
+                "mail listener on (%s, batch %s min)",
+                settings.mail_listener.folder,
+                settings.mail_listener.batch_minutes,
+            )
     if settings.doctor.enabled:  # zero-token self-check: daily (failures/recoveries only) + /doctor
         from .doctor import setup_doctor
         from .doctor.commands import doctor_command
@@ -325,6 +345,8 @@ async def amain(config_path: str) -> int:
             portfolio=portfolio,
         )
         router.commands["doctor"] = doctor_command(doctor)
+        if mail_listener is not None:
+            doctor.checks["Mail listener"] = mail_listener.doctor_check
         if dash_server is not None:
             dash_server.ctx.doctor = doctor
         background.append(asyncio.create_task(doctor.run(stop), name="doctor"))
@@ -441,8 +463,8 @@ def _make_media(settings):
 
 
 def _make_context(settings, health, calendar, todo_store, dc):
-    """ContextService (day-context line for Jarvis) when context.enabled, else None."""
-    if not settings.context.enabled:
+    """ContextService (day-context line and/or glance block for Jarvis), None when both are off."""
+    if not settings.context.enabled and not settings.agent.glance:
         return None
     from zoneinfo import ZoneInfo
 
@@ -460,8 +482,8 @@ def _make_context(settings, health, calendar, todo_store, dc):
             ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
             return await collect_weather(ctx, "context")
 
-    log.info("day context on")
-    return ContextService(
+    log.info("day context %s, glance %s", settings.context.enabled, settings.agent.glance)
+    service = ContextService(
         kv,
         health=health,
         calendar=calendar,
@@ -469,7 +491,13 @@ def _make_context(settings, health, calendar, todo_store, dc):
         tz=ZoneInfo(rt.timezone) if rt.timezone else None,
         private_chats={f"discord:{c}" for c in dc.main_channels},
         private_only=settings.context.private_only,
+        remarks=settings.context.enabled,
+        todos=todo_store,
+        cache_seconds=settings.context.cache_minutes * 60,
     )
+    if calendar is not None:
+        calendar.on_change.append(service.invalidate_calendar)  # Jarvis changed an event
+    return service
 
 
 def _extra_servers(portfolio, health=None, football=None) -> dict:

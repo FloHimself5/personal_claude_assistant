@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,6 +19,7 @@ from claude_agent_sdk import (
     RateLimitEvent,
     ResultMessage,
     TextBlock,
+    ToolUseBlock,
 )
 
 from ..config import AgentConfig
@@ -64,12 +67,24 @@ class AgentRunner(Protocol):
 
 
 class ContextProvider(Protocol):
-    """Optional per-turn day context, e.g. `[context: short_night 5h10]`; None = nothing to add."""
+    """Optional per-turn day context, e.g. `[context: short_night 5h10]`; None = nothing to add.
+
+    May also offer `glance(chat_key, now, *, is_dm)` -> `[glance: …]` (todos, next events), used when
+    `agent.glance` is on."""
 
     def line(self, chat_key: str, now: datetime, *, is_dm: bool = False) -> Awaitable[str | None]: ...
 
 
-CONTEXT_TIMEOUT = 10.0
+CONTEXT_TIMEOUT = 3.0
+"""Hard cap; the provider itself answers within ~1.5 s (stale cache or nothing)."""
+
+
+def _ms(since: float) -> int:
+    return round((time.perf_counter() - since) * 1000)
+
+
+def _tool_summary(tools: Counter[str]) -> str:
+    return ",".join(f"{n}:{c}" if c > 1 else n for n, c in tools.most_common()) or "-"
 
 
 def user_content(text: str, images: list[dict[str, Any]] | None) -> str | list[dict[str, Any]]:
@@ -146,12 +161,15 @@ class MasterAgent:
                 log.exception("could not record rate limit")
         record_credit_state(self.credit_store, msg)
 
-    def _record_usage(self, source: str, session_key: str, result: ResultMessage) -> None:
+    def _record_usage(
+        self, source: str, session_key: str, result: ResultMessage, **timing: int | None
+    ) -> None:
+        """timing: optional total_ms / tool_calls for the usage row."""
         if self.usage_store is None:
             return
         try:
             self.usage_store.record(
-                source, session_key, self._model(session_key), result.usage, result.total_cost_usd
+                source, session_key, self._model(session_key), result.usage, result.total_cost_usd, **timing
             )
         except Exception:
             log.exception("could not record usage")
@@ -237,16 +255,23 @@ class MasterAgent:
             return AgentReply("Sorry, something went wrong on my side (see logs).", is_error=True)
 
     async def _context_line(self, session_key: str, now: datetime, is_dm: bool) -> str | None:
+        """Day-context line and glance block (fetched concurrently), joined; None when both empty."""
         if self.context_provider is None:
             return None
-        try:
-            line = await asyncio.wait_for(
-                self.context_provider.line(session_key, now, is_dm=is_dm), CONTEXT_TIMEOUT
-            )
-        except Exception:
-            log.exception("context provider failed for %s", session_key)
-            return None
-        return line or None
+        calls = [self.context_provider.line(session_key, now, is_dm=is_dm)]
+        glance = getattr(self.context_provider, "glance", None) if self.cfg.glance else None
+        if glance is not None:
+            calls.append(glance(session_key, now, is_dm=is_dm))
+        results = await asyncio.gather(
+            *(asyncio.wait_for(c, CONTEXT_TIMEOUT) for c in calls), return_exceptions=True
+        )
+        parts = []
+        for r in results:
+            if isinstance(r, BaseException):
+                log.error("context provider failed for %s: %r", session_key, r)
+            elif r:
+                parts.append(r)
+        return "\n".join(parts) or None
 
     async def _run(
         self,
@@ -269,14 +294,26 @@ class MasterAgent:
         result: ResultMessage | None = None
 
         options = self._options(resume, system_prompt, self._model(session_key), session_key=session_key)
+        t0 = time.perf_counter()
         line = await self._context_line(session_key, now, is_dm) if user_turn else None
+        context_ms = _ms(t0)
         head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
+        tools: Counter[str] = Counter()
+        first_text_ms: int | None = None
+        t1 = time.perf_counter()
         async with ClaudeSDKClient(options=options) as client:
+            connect_ms = _ms(t1)
             content = user_content(head + prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
-                if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
-                    texts.extend(b.text for b in msg.content if isinstance(b, TextBlock))
+                if isinstance(msg, AssistantMessage):
+                    uses = [b.name for b in msg.content if isinstance(b, ToolUseBlock)]
+                    tools.update(n.rsplit("__", 1)[-1] for n in uses)
+                    if msg.parent_tool_use_id is None:
+                        new = [b.text for b in msg.content if isinstance(b, TextBlock)]
+                        if new and first_text_ms is None:
+                            first_text_ms = _ms(t0)
+                        texts.extend(new)
                 elif isinstance(msg, ResultMessage):
                     result = msg
                 elif isinstance(msg, RateLimitEvent):
@@ -286,7 +323,9 @@ class MasterAgent:
             return AgentReply("Sorry, I got no answer back.", is_error=True)
 
         usage = result.usage or {}
-        self._record_usage("jarvis", session_key, result)
+        total_ms = _ms(t0)
+        n_tools = sum(tools.values())
+        self._record_usage("jarvis", session_key, result, total_ms=total_ms, tool_calls=n_tools)
         self.store.record_turn(session_key, result.session_id, result.total_cost_usd, usage, system_prompt)
 
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
@@ -295,7 +334,8 @@ class MasterAgent:
         cache_read = int(usage.get("cache_read_input_tokens") or 0)
         total_in = int(usage.get("input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
         log.info(
-            "turn done key=%s turns=%s in=%s cache_read=%s out=%s cost=%s error=%s",
+            "turn done key=%s turns=%s in=%s cache_read=%s out=%s cost=%s error=%s "
+            "ms: context=%s connect=%s first_text=%s total=%s api=%s tools=%s",
             session_key,
             result.num_turns,
             total_in + cache_read,
@@ -303,6 +343,12 @@ class MasterAgent:
             usage.get("output_tokens") or 0,
             result.total_cost_usd,
             result.is_error,
+            context_ms,
+            connect_ms,
+            first_text_ms if first_text_ms is not None else "-",
+            total_ms,
+            result.duration_api_ms,
+            _tool_summary(tools),
         )
         return AgentReply(
             text=text or "(no reply)",

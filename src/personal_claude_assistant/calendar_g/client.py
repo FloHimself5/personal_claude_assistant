@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Any, Protocol
@@ -13,6 +15,8 @@ import httpx
 
 API = "https://www.googleapis.com/calendar/v3"
 CACHE_SECONDS = 120
+
+log = logging.getLogger(__name__)
 
 
 class CalendarError(RuntimeError):
@@ -78,6 +82,16 @@ class GoogleCalendarClient:
         self._cache: dict[tuple[str, str], tuple[float, list[Event]]] = {}
         self._cal_of: dict[str, str] = {}
         """event id -> calendar id, learned from listings (lets update/delete omit the calendar)."""
+        self.on_change: list[Callable[[], None]] = []
+        """Called after every create/update/delete (e.g. to drop other caches of events)."""
+
+    def _changed(self) -> None:
+        self._cache.clear()
+        for cb in self.on_change:
+            try:
+                cb()
+            except Exception:
+                log.exception("calendar on_change callback failed")
 
     # --- http ----------------------------------------------------------------------------------
 
@@ -194,7 +208,7 @@ class GoogleCalendarClient:
 
     async def create(self, cal_id: str, body: dict[str, Any]) -> Event:
         data = await self._req("POST", f"/calendars/{quote(cal_id, safe='')}/events", json=body)
-        self._cache.clear()
+        self._changed()
         ev = self._event(Cal(cal_id, self._name(cal_id)), data)
         self._cal_of[ev.id] = cal_id
         return ev
@@ -202,10 +216,10 @@ class GoogleCalendarClient:
     async def update(self, cal_id: str, event_id: str, patch: dict[str, Any]) -> Event:
         path = f"/calendars/{quote(cal_id, safe='')}/events/{quote(event_id)}"
         data = await self._req("PATCH", path, json=patch)
-        self._cache.clear()
+        self._changed()
         return self._event(Cal(cal_id, self._name(cal_id)), data)
 
     async def delete(self, cal_id: str, event_id: str) -> None:
         await self._req("DELETE", f"/calendars/{quote(cal_id, safe='')}/events/{quote(event_id)}")
-        self._cache.clear()
+        self._changed()
         self._cal_of.pop(event_id, None)

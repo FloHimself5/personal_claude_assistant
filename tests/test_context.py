@@ -244,7 +244,7 @@ async def test_failures_never_raise_and_retry_first_message(tmp_path):
     assert await svc2.line("discord:main", at("08:00")) is None
     assert await svc2.line("discord:main", at("08:01")) is None
     assert svc2.health.calls == 1  # failure cached too: no repeated slow lookups
-    t2["now"] = 700
+    t2["now"] = 901
     svc2.health.fail = False
     svc2.health.data = history(today_sleep=300)
     assert (await svc2.line("discord:main", at("08:20"))).startswith("[context: short_night")  # still "first"
@@ -266,7 +266,7 @@ async def test_lookups_are_cached(tmp_path):
     await svc.line("discord:a", at("08:01"), is_dm=True)
     await svc.line("discord:b", at("08:02"), is_dm=True)
     assert health.calls == 1
-    t["now"] = 601
+    t["now"] = 901  # default TTL 15 min
     await svc.line("discord:c", at("08:12"), is_dm=True)
     assert health.calls == 2
 

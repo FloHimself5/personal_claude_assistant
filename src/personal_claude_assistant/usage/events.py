@@ -42,6 +42,10 @@ class UsageStore:
             )"""
         )
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_usage_events_ts ON usage_events(ts)")
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(usage_events)")}
+        for col in ("total_ms", "tool_calls"):  # added later: migrate older databases in place
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE usage_events ADD COLUMN {col} INTEGER NULL")
         self._db.commit()
 
     def record(
@@ -53,13 +57,17 @@ class UsageStore:
         cost_usd: float | None,
         agent: str | None = None,
         ts: datetime | None = None,
+        total_ms: int | None = None,
+        tool_calls: int | None = None,
     ) -> None:
+        """total_ms / tool_calls: wall time and tool uses of the run, when known."""
         u = usage or {}
         tool = u.get("server_tool_use") or {}
         self._db.execute(
             """INSERT INTO usage_events (ts, source, ref, agent, model, input_tokens,
-                cache_creation_tokens, cache_read_tokens, output_tokens, cost_usd, web_search_requests)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                cache_creation_tokens, cache_read_tokens, output_tokens, cost_usd, web_search_requests,
+                total_ms, tool_calls)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 _iso(ts or datetime.now(UTC)),
                 source,
@@ -72,6 +80,8 @@ class UsageStore:
                 _int(u.get("output_tokens")),
                 float(cost_usd or 0.0),
                 _int(tool.get("web_search_requests") if isinstance(tool, dict) else 0),
+                total_ms,
+                tool_calls,
             ),
         )
         self._db.commit()

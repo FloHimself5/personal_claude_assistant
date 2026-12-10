@@ -63,6 +63,9 @@ class AgentConfig(BaseModel):
     max_turns: int = 10
     max_budget_usd_per_message: float | None = 1.0
     timeout_seconds: float = 600
+    glance: bool = True
+    """Add a compact `[glance: …]` block (open todos, next events) to user turns in private chats,
+    so ordinary questions need no tool round trip. Independent of the /context switch."""
 
 
 class DelegationConfig(BaseModel):
@@ -186,6 +189,8 @@ class DelegationRoutineConfig(_Timed):
     mode: str | None = None
     days: str = "daily"
     """daily | weekdays | weekends | mon,wed,…"""
+    context_exports: list[str] = Field(default_factory=list)
+    """``agent.export`` names (agents.yaml card.exports) appended to the goal as read-only context."""
 
     @field_validator("name")
     @classmethod
@@ -213,6 +218,8 @@ class MailSummaryConfig(BaseModel):
     """Local time yesterday from which mail counts."""
     wait_minutes: int = 10
     """The briefing waits this long (after its own time) for the summary."""
+    context_exports: list[str] = Field(default_factory=list)
+    """``agent.export`` names appended to the nightly task, e.g. ``[jobhunt.applications]``."""
 
     @field_validator("since")
     @classmethod
@@ -304,6 +311,8 @@ class ContextConfig(BaseModel):
     enabled: bool = True
     private_only: bool = True
     """Only in DMs and the configured main channels."""
+    cache_minutes: float = 15
+    """Weather/health/calendar lookups for the context line and the glance are reused this long."""
 
 
 class DoctorConfig(BaseModel):
@@ -398,6 +407,38 @@ class CreditsConfig(BaseModel):
     """USD -> `currency` rate used when the daily rate fetch (frankfurter.app) fails and none is cached."""
 
 
+class KeychainItem(BaseModel):
+    service: str
+    account: str
+
+
+class MailListenerConfig(BaseModel):
+    """IMAP IDLE listener: sorts new mail shortly after it arrives (rules.md shortcut + email agent)."""
+
+    enabled: bool = False
+    host: str = ""
+    port: int = 993
+    user_env: str = "MAIL_USER"
+    """Env var (.env) holding the IMAP user name."""
+    password_keychain: KeychainItem | None = None
+    """macOS Keychain generic-password item (``security find-generic-password -s service -a account``)."""
+    password_env: str | None = None
+    """Alternative to the Keychain: env var holding the password."""
+    folder: str = "INBOX"
+    batch_minutes: float = 10
+    """After the first new mail, wait this long and process everything that arrived as one batch."""
+    rules_file: Path | None = None
+    """The email agent's rules.md (sender -> folder table used for direct moves)."""
+    log_file: Path | None = None
+    """Move log (default: log.md next to rules_file)."""
+    agent: str = "email"
+    """Delegation agent for mail no plain rule covers."""
+    context_exports: list[str] = Field(default_factory=list)
+    """``agent.export`` names appended to the delegation goal, e.g. ``[jobhunt.applications]``."""
+    max_backlog: int = 50
+    """On start, at most this many unseen UIDs (newest) are processed."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -415,6 +456,7 @@ class Settings(BaseModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    mail_listener: MailListenerConfig = Field(default_factory=MailListenerConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
@@ -445,5 +487,10 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.delegation.registry = reg if reg.is_absolute() else (base_dir / reg).resolve()
     cd = settings.calendar.credentials_dir.expanduser()
     settings.calendar.credentials_dir = cd if cd.is_absolute() else (base_dir / cd).resolve()
+    ml = settings.mail_listener
+    for attr in ("rules_file", "log_file"):
+        if (p := getattr(ml, attr)) is not None:
+            p = p.expanduser()
+            setattr(ml, attr, p if p.is_absolute() else (base_dir / p).resolve())
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings

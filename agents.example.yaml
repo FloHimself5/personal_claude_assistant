@@ -57,8 +57,12 @@ agents:
       # The agent ends its REPORT with `items:` lines like
       #   - id=lead-42 | name=Example Ltd | topic=… | score=8 | why=<short>
       # Matching items (max 5) are posted as one card each with these buttons.
+      # Several sets: a list, each item goes to the first set whose filter matches (e.g. type==job_mail).
+      # Per action: `filter` (only for matching items), `agent` (delegate to another agent), `auto: true`
+      # (starts when the result arrives, no button), `say` (button sends the text to Jarvis instead),
+      # `context_exports` ([agent.export, …] appended to the goal).
       item_actions:
-        item_filter: "score>=7"          # key>=N, key<N, key=value, key!=value; joined with "and" or ","
+        item_filter: "score>=7"          # key>=N, key<N, key=value, key!=value, key==a|b, key~text, key!~text; "and" or ","
         item_title: "{name} — {topic}"
         item_lines: ["{why}"]
         max_cards: 5
@@ -69,6 +73,10 @@ agents:
       # REPORT items `- file=<path>` are attached to the result (only files inside this agent's folder,
       # symlinks resolved; max 4). Default: extensions [pdf], max_mb 10.
       attach: {extensions: [pdf, md], max_mb: 10}
+      # Read-only data Jarvis may inject into other tasks as `leads.open` (routine/mail_summary/action
+      # `context_exports`). CSV inside this folder only; only these columns; max_rows (40), max_kb (256).
+      exports:
+        open: {file: leads.csv, columns: [name, topic, status], where: "status!=done", label: "Open leads"}
       # Buttons on the result card of a finished job, per mode (`default` = jobs without a mode).
       # Goals are filled from {headline}, {status} and item keys (e.g. an item `- lead=lead-42 | …`).
       # No goal = the click only acknowledges on the card. Replying to the card sends changes to the job.
