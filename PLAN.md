@@ -278,6 +278,23 @@ Read-only at first. Generic fallback: CalDAV via the `caldav` library.
   (separate git worktree, fix + test, pytest/ruff, then a card with the diff: Apply = merge, commit, restart, health
   check; Discard). Never pushes, never edits private config (suggestions only). Bash: pytest, ruff, read-only git.
   Budget cap per run; big problems → report for a Claude Code session.
+- **Portability (Linux / Windows)** — survey 2026-12-10. Core (Discord, Agent SDK, FastAPI dashboard, SQLite,
+  routines, delegation, library) is plain Python and portable. macOS-specific parts and replacements:
+  | Part | macOS today | Linux | Windows |
+  |---|---|---|---|
+  | Service | launchd LaunchAgent (`scripts/install_service.py`) | systemd user unit | Task Scheduler / NSSM service |
+  | Secrets | Keychain via `security` (mail listener, mail MCP script) | `keyring` lib (Secret Service) or `.env` | `keyring` (Credential Manager) |
+  | Single-instance lock | `fcntl.flock` (core/instance.py) | works | needs `msvcrt`/`portalocker` |
+  | Voice transcription | `mlx-whisper` (Apple Silicon only) | `faster-whisper` (CPU/CUDA) | `faster-whisper` |
+  | Open on Mac | `open` / `open -R` | `xdg-open` | `os.startfile` / `explorer /select,` |
+  | Log dir default | `~/Library/Logs/...` | `~/.local/state/...` | `%LOCALAPPDATA%\...` |
+  | File modes | `chmod 0o600` | works | no-op (ACLs) |
+  | Desktop app | pywebview (WebKit) | pywebview (GTK/Qt) | pywebview (Edge WebView2) |
+  | Agents' tooling | bash scripts, nvm node paths, Chrome path in JobHunt `export_pdf.sh` | mostly fine (paths) | needs WSL or PowerShell ports |
+  | Remote access | Tailscale serve | same | same |
+  Effort: Linux ≈ 1 focused session (platform layer + systemd + faster-whisper + keyring); Windows ≈ 2 sessions
+  (plus lock, shell scripts → Python, path quirks) — or run the Linux build under WSL2. Approach: one
+  `platform/` module (service install, secrets, open-file, paths, transcription backend) selected by `sys.platform`.
 - **Smart home** (target hub: Home Assistant; Hue first as a quick start)
   - Step 1: Hue via the bridge's local CLIP API v2 (one-time link-button pairing → app key in `.env`; `aiohue`).
   - Step 2: Home Assistant (Pi 5 / HA Green / Docker) as the single hub; Jarvis connects through HA's MCP server
