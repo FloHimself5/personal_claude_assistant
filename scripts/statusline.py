@@ -64,6 +64,19 @@ def _fmt(w: dict | None, label: str, fmt: str) -> str | None:
     return text
 
 
+def _running_helpers() -> int | None:
+    """Running helpers from an optional markdown board (env JARVIS_HELPER_BOARD): lines starting
+    with "- 🟡". None when the variable is unset or the file can't be read."""
+    path = os.environ.get("JARVIS_HELPER_BOARD")
+    if not path:
+        return None
+    try:
+        text = Path(path).expanduser().read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return sum(1 for line in text.splitlines() if line.startswith("- 🟡"))
+
+
 def main() -> None:
     try:
         data = json.loads(sys.stdin.read() or "{}")
@@ -75,6 +88,12 @@ def main() -> None:
     except OSError:
         pass
     parts = [((data.get("model") or {}).get("display_name")) or "Claude"]
+    ctx = (data.get("context_window") or {}).get("used_percentage")
+    if isinstance(ctx, (int, float)):
+        parts.append(f"ctx {ctx:.0f}%")
+    helpers = _running_helpers()
+    if helpers is not None:
+        parts.append(f"helpers {helpers}")
     if record:
         parts += [
             p
