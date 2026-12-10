@@ -11,6 +11,9 @@ import io.github.jarvis.companion.data.PairLink
 import io.github.jarvis.companion.data.Status
 import io.github.jarvis.companion.data.TokenStore
 import io.github.jarvis.companion.data.parseMessage
+import io.github.jarvis.companion.location.LocationController
+import io.github.jarvis.companion.location.LocationSettings
+import io.github.jarvis.companion.location.Uploader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +78,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun unpair() {
+        LocationController.stop(getApplication())
+        LocationSettings.get(getApplication()).reset()
         stopEvents()
         store.clear()
         api = null
@@ -86,6 +91,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         active = true
+        if (api != null) LocationController.apply(getApplication())
         start()
     }
 
@@ -171,6 +177,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    // ---- location ----
+
+    /** Pauses/resumes locally (service) and on the server; the local switch applies even when offline. */
+    fun setLocationPaused(paused: Boolean) {
+        val ctx = getApplication<Application>()
+        LocationSettings.get(ctx).setPaused(paused)
+        LocationController.apply(ctx)
+        val a = api ?: return
+        viewModelScope.launch {
+            try {
+                if (paused) a.pauseLocation() else a.resumeLocation()
+            } catch (e: Exception) {
+                setError("Server not updated: " + (e.message ?: "$e"))
+            }
+        }
+    }
+
+    fun saveHome(lat: Double, lon: Double) {
+        val a = api ?: return setError("Not paired")
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                setError(a.saveZone("home", lat, lon))
+                Uploader.refreshZones(ctx)
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
+    fun refreshZones() = viewModelScope.launch { Uploader.refreshZones(getApplication()) }
 
     fun fileUrl(path: String): String = api?.resolve(path) ?: path
 

@@ -442,3 +442,64 @@ async def test_location_delegates_to_ingest(parts, clock, tmp_path):
     assert len(loc.got) == 1 and loc.got[0].lat == 52.5
     async with make_client(ch, devices, clock, tmp_path) as c:
         assert (await c.post("/api/v1/location", headers=auth, json=point)).status_code == 404
+
+
+# --- zones + pause -------------------------------------------------------------------------------
+
+
+def _real_location(tmp_path, clock):
+    from personal_claude_assistant.board.store import KvStore
+    from personal_claude_assistant.config import LocationConfig, ZoneConfig
+    from personal_claude_assistant.location.service import LocationService
+    from personal_claude_assistant.location.store import LocationStore
+
+    zones = [
+        ZoneConfig(name="home", lat=51.0, lon=7.0, placeholder=True),
+        ZoneConfig(name="gym", lat=52.0, lon=13.0, radius_m=80),
+    ]
+    db = tmp_path / "loc.db"
+    cfg = LocationConfig(enabled=True, zones=zones)
+    return LocationService(cfg, LocationStore(db), KvStore(db), now_fn=clock)
+
+
+async def test_zones_list_and_save(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    svc = _real_location(tmp_path, clock)
+    async with make_client(ch, devices, clock, tmp_path, location=svc) as c:
+        r = await c.get("/api/v1/zones", headers=auth)
+        assert r.status_code == 200
+        body = r.json()
+        assert [z["name"] for z in body["zones"]] == ["gym"]  # placeholder excluded
+        assert body["zones"][0]["radius_m"] == 80 and body["paused"] is False
+        r = await c.post("/api/v1/zones", headers=auth, json={"name": "home", "lat": 52.5, "lon": 13.4})
+        assert r.status_code == 200 and r.json()["ok"]
+        home = svc.saved_home()
+        assert home is not None and home.lat == 52.5 and home.radius_m == 150
+        tiny = {"name": "x", "lat": 52.5, "lon": 13.4, "radius_m": 1}
+        bad = await c.post("/api/v1/zones", headers=auth, json=tiny)
+        assert bad.status_code == 400 and "radius" in bad.json()["detail"]
+        no_fix = await c.post("/api/v1/zones", headers=auth, json={"name": "work"})
+        assert no_fix.status_code == 400 and "No position" in no_fix.json()["detail"]
+        r = await c.post("/api/v1/zones", headers=auth, json={"name": "y", "lat": "1"})
+        assert r.status_code == 400
+        assert (await c.get("/api/v1/zones")).status_code == 401
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        assert (await c.get("/api/v1/zones", headers=auth)).status_code == 404
+    svc.store.close()
+
+
+async def test_location_pause_and_resume(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    svc = _real_location(tmp_path, clock)
+    async with make_client(ch, devices, clock, tmp_path, location=svc) as c:
+        r = await c.post("/api/v1/location/pause", headers=auth, json={"hours": 2})
+        assert r.status_code == 200 and r.json()["paused"] and r.json()["paused_until"] == clock.t + 7200
+        r = await c.post("/api/v1/location/pause", headers=auth)
+        assert r.json()["paused"] and r.json()["paused_until"] is None and svc.is_paused()
+        assert (await c.get("/api/v1/zones", headers=auth)).json()["paused"] is True
+        assert (await c.post("/api/v1/location/pause", headers=auth, json={"hours": -1})).status_code == 400
+        r = await c.post("/api/v1/location/resume", headers=auth)
+        assert r.status_code == 200 and r.json()["paused"] is False and not svc.is_paused()
+    svc.store.close()

@@ -145,7 +145,35 @@ library may keep it). Returns `{"message": <Message>}`. `404` when uploads are d
 
 An OwnTracks JSON message (`_type` `location`, `transition` or `waypoints`, same fields as OwnTracks HTTP
 mode) → `[]`. Unknown `_type`s are ignored (`[]`), malformed bodies → `400`, `404` when `location.enabled` is
-false. This lets the app replace OwnTracks.
+false. This lets the app replace OwnTracks; the companion app sends `location` (`lat`, `lon`, `acc`, `alt`,
+`vel`, `batt`, `tst`, `conn`, `tid`, `t`, `inregions`) and `transition` (`event` enter/leave, `desc` = zone name,
+`tst`, `wtst`) messages, one per request, queued on the phone while offline. The server keeps accepting
+OwnTracks itself (`POST /owntracks`) as well.
+
+### `GET /zones`
+
+Saved places (zones) for geofencing in the app; config placeholders are excluded. `404` when location is off.
+
+```json
+{"zones": [{"name": "home", "lat": 52.5, "lon": 13.4, "radius_m": 150, "source": "user"}],
+ "paused": false, "paused_until": null}
+```
+
+`source`: `user` (saved via chat/app), `config` (`location.zones`) or `owntracks` (phone region).
+`paused_until` is epoch seconds, or null when not paused or paused until resumed.
+
+### `POST /zones`
+
+`{"name": "home", "lat": 52.5, "lon": 13.4, "radius_m": 150}` saves a place directly (the app has already
+asked the user to confirm, so there are no Save/Cancel buttons). `radius_m` is optional (default 150,
+25–5000). Without `lat`/`lon` the server's newest position is used (must be ≤ 15 min old and ±100 m).
+Returns `{"ok": true, "text": "Saved place 'home' (radius 150 m)."}`; invalid input → `400` with the reason
+in `detail`.
+
+### `POST /location/pause` · `POST /location/resume`
+
+Pause body (optional): `{"hours": 2}`; without `hours` it pauses until resumed. While paused the server drops
+incoming points. Both return `{"ok": true, "text": "...", "paused": bool, "paused_until": <epoch> | null}`.
 
 ### `GET /files/<id>?exp=…&sig=…`
 

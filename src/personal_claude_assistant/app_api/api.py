@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -35,7 +36,23 @@ MULTIPART_SLACK = 64 * 1024
 
 
 class LocationIngest(Protocol):
+    """The parts of ``LocationService`` the app API uses (zones/pause endpoints need the full service)."""
+
     async def ingest(self, msg: Any) -> str: ...
+
+
+async def _confirmed(text: str, options: list[str]) -> str:
+    """The app already asked the user (in-app dialog), so the server-side confirmation is a yes."""
+    return options[0]
+
+
+def _opt_float(data: dict[str, Any], key: str) -> float | None:
+    v = data.get(key)
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        raise HTTPException(400, f"{key} must be a number")
+    return float(v)
 
 
 def _safe_name(name: str) -> str:
@@ -242,6 +259,59 @@ def app_api_router(
             return JSONResponse({"error": "invalid payload"}, status_code=400)
         await location.ingest(msg)
         return JSONResponse([])
+
+    def need_location() -> Any:
+        if location is None:
+            raise HTTPException(404, "location is disabled (location.enabled)")
+        return location
+
+    def pause_state(svc: Any) -> dict[str, Any]:
+        until = svc.paused_until()
+        return {"paused": until is not None, "paused_until": None if until in (None, math.inf) else until}
+
+    @router.get("/zones")
+    async def get_zones(device: Authed) -> dict[str, Any]:
+        svc = need_location()
+        zones = [
+            {"name": z.name, "lat": z.lat, "lon": z.lon, "radius_m": z.radius_m, "source": z.source}
+            for z in svc.zones()
+        ]
+        return {"zones": zones, **pause_state(svc)}
+
+    @router.post("/zones")
+    async def post_zone(request: Request, device: Authed) -> dict[str, Any]:
+        svc = need_location()
+        data = await read_json(request, SMALL_BODY)
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise HTTPException(400, "name required")
+        lat, lon, radius = _opt_float(data, "lat"), _opt_float(data, "lon"), _opt_float(data, "radius_m")
+        text = await svc.set_zone(name, _confirmed, 150.0 if radius is None else radius, lat, lon)
+        if not text.startswith("Saved place"):
+            raise HTTPException(400, text)
+        log.info("app: saved place %r from device %r", name.strip(), device.name)
+        return {"ok": True, "text": text}
+
+    @router.post("/location/pause")
+    async def location_pause(request: Request, device: Authed) -> dict[str, Any]:
+        svc = need_location()
+        raw = await read_capped(request, SMALL_BODY)
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            raise HTTPException(400, "invalid JSON") from None
+        if not isinstance(data, dict):
+            raise HTTPException(400, "expected a JSON object")
+        hours = _opt_float(data, "hours")
+        if hours is not None and not 0 < hours <= 24 * 365:
+            raise HTTPException(400, "hours must be > 0")
+        text = svc.pause(hours)
+        return {"ok": True, "text": text, **pause_state(svc)}
+
+    @router.post("/location/resume")
+    async def location_resume(device: Authed) -> dict[str, Any]:
+        svc = need_location()
+        return {"ok": True, "text": svc.resume(), **pause_state(svc)}
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

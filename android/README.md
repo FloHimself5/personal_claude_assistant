@@ -1,7 +1,7 @@
 # Jarvis companion app (Android)
 
 Kotlin + Jetpack Compose client for the server's app API (`../docs/app-api.md`): pairing, chat with live
-updates (SSE), cards and buttons, status screen and a share target for text/links. No Google Play services,
+updates (SSE), cards and buttons, status screen, a share target for text/links and location sharing. No Google Play services,
 no analytics. minSdk 29.
 
 ## Build
@@ -38,3 +38,34 @@ The bearer token is stored encrypted with a key in the Android Keystore and is e
 ## Sharing
 
 Share text or a link from any app to **Jarvis** and it is sent as a chat message. File sharing comes later.
+
+## Location
+
+The app reports your position itself (it replaces OwnTracks). A foreground service (type location) uses the
+platform `LocationManager` — the fused provider on Android 12+ when the phone has one, else network/GPS —
+so no Google Play services are needed.
+
+- **Modes** (Status → Location): *Significant* (default; about every 500 m / 15 min, low battery use),
+  *Move* (about every 50 m / 1 min, high accuracy, for trips) and *Off*.
+- **Upload**: every fix becomes an OwnTracks `location` message posted to `/api/v1/location`. While offline
+  the messages wait in a queue on the phone (up to 500, oldest dropped) and are retried with backoff
+  (1 min, doubling up to 30 min).
+- **Saved places**: the app loads the server's zones (`GET /api/v1/zones`, refreshed every few hours and when
+  the Status screen opens) and checks them on every fix (enter inside the radius, leave beyond radius +
+  20 %/at least 30 m, fixes worse than ±250 m ignored). Changes are sent as `transition` messages.
+- **Pause** stops the service and pauses the server (`/location pause`); **Send now** takes one fix and
+  uploads it; **Set this place as home** saves home at the last fix (needs ≤ 15 min old and ±100 m) after
+  an in-app confirmation.
+- **Start on boot** restarts tracking after a reboot or app update.
+
+Permissions the app asks for on the Status screen: location → **Allow all the time** (background location,
+otherwise sharing stops when the app is closed), notifications (Android 13+, for the ongoing "Sharing
+location" notification) and the battery-optimisation exemption (so Android doesn't stop the service).
+
+### Retiring OwnTracks
+
+1. Enable `location.enabled` on the server, pick a mode in the app and grant the permissions above.
+2. Check that positions arrive: the Status screen shows "uploaded … ago", or ask Jarvis "where am I?".
+3. Uninstall OwnTracks. Places defined as OwnTracks regions stay known on the server (as `owntracks`
+   zones); save new ones via chat or "Set this place as home". The server keeps accepting both, so you
+   can switch back at any time.

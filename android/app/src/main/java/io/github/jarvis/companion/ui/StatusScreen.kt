@@ -92,6 +92,11 @@ fun StatusScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier
         )
         Button(onClick = { vpn = vpnActive(ctx); vm.refreshStatus() }) { Text("Refresh") }
 
+        if (st?.features?.get("location") != false) {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            LocationSection(vm)
+        }
+
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Settings", style = MaterialTheme.typography.titleMedium)
         ListItem(headlineContent = { Text("Server") }, supportingContent = { Text(state.serverUrl ?: "–") })
