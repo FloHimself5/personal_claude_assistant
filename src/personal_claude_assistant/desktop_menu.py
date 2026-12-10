@@ -74,7 +74,7 @@ class MenuBar:
     def start(self) -> bool:
         """Create the status item and start polling; False when AppKit is unavailable."""
         try:
-            from AppKit import NSImage, NSMenu, NSMenuItem, NSObject, NSStatusBar
+            from AppKit import NSMenu, NSMenuItem, NSObject, NSStatusBar
             from PyObjCTools import AppHelper
         except ImportError:
             return False
@@ -89,14 +89,8 @@ class MenuBar:
 
             self._handler = Handler.alloc().init()
             for busy in (False, True):
-                # load eagerly (initByReferencingFile is lazy and showed up blank in the bar)
-                img = NSImage.alloc().initWithContentsOfFile_(str(ICONS / icon_name(busy)))
-                if img is not None and img.isValid():
-                    img.setTemplate_(True)
-                    img.setSize_((18, 18))
-                    self._images[busy] = img
-                else:
-                    log.warning("menu bar icon %s not loadable", icon_name(busy))
+                # drawn in code: the template PNG rendered as an empty slot in the menu bar
+                self._images[busy] = _draw_orb(busy)
             self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
             if self._images.get(False) is not None:
                 self._item.button().setImage_(self._images[False])
@@ -144,3 +138,24 @@ class MenuBar:
 
     def stop(self) -> None:
         self._stop.set()
+
+
+def _draw_orb(busy: bool):
+    """The N02 pulse-orb glyph as an 18 pt template image (centre dot + two rings; busy adds a corner dot)."""
+    from AppKit import NSBezierPath, NSColor, NSImage, NSMakeRect
+
+    img = NSImage.alloc().initWithSize_((18, 18))
+    img.lockFocus()
+    NSColor.blackColor().set()
+    NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(6.2, 6.2, 5.6, 5.6)).fill()
+    for r, w, alpha in ((5.6, 1.5, 0.85), (8.2, 1.1, 0.5)):
+        NSColor.colorWithCalibratedWhite_alpha_(0.0, alpha).set()
+        ring = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(9 - r, 9 - r, 2 * r, 2 * r))
+        ring.setLineWidth_(w)
+        ring.stroke()
+    if busy:
+        NSColor.blackColor().set()
+        NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(13.2, 13.2, 4.6, 4.6)).fill()
+    img.unlockFocus()
+    img.setTemplate_(True)
+    return img
