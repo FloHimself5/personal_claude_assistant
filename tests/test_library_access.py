@@ -8,11 +8,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from fakes import FakeChannel
 from fastapi.testclient import TestClient
 
 from personal_claude_assistant.channels.discord_commands import build_commands
 from personal_claude_assistant.config import Settings
-from personal_claude_assistant.core.interfaces import IncomingMessage, OutgoingMessage
+from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.core.sessions import SessionStore
 from personal_claude_assistant.dashboard.app import create_app
@@ -194,26 +195,6 @@ def test_open_on_mac_action(dash):
 
 
 # ---- /files command ---------------------------------------------------------------------------
-
-
-class FakeChannel:
-    name = "discord"
-
-    def __init__(self) -> None:
-        self.sent: list[OutgoingMessage] = []
-        self.actions: list[tuple[str, list[str], object, str | None]] = []
-        self.on_action = None
-
-    async def send(self, msg: OutgoingMessage) -> list[str]:
-        self.sent.append(msg)
-        return ["1"]
-
-    async def send_actions(
-        self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None, card=None
-    ):
-        self.actions.append((text, actions, card, reply_to))
-        self.on_action = on_action
-        return ["2"]
 
 
 def msg(text: str) -> IncomingMessage:

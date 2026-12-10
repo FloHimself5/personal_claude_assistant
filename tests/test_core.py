@@ -1,13 +1,13 @@
 import asyncio
-from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
+from fakes import FakeAgent, FakeChannel
+
 from personal_claude_assistant.channels.text import split_message
 from personal_claude_assistant.config import load_settings
-from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.guard import check_tool_input, make_workspace_guard
-from personal_claude_assistant.core.interfaces import IncomingMessage, OutgoingMessage
+from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.core.prompt import build_system_prompt
 from personal_claude_assistant.core.router import Router
 
@@ -112,65 +112,6 @@ def test_load_settings_resolves_workspace_and_token(tmp_path: Path, monkeypatch)
 
 
 # --- router ------------------------------------------------------------------------------------
-
-
-class FakeChannel:
-    name = "fake"
-
-    def __init__(self):
-        self.sent: list[OutgoingMessage] = []
-
-    async def send(self, msg):
-        self.sent.append(msg)
-
-    @asynccontextmanager
-    async def typing(self, chat_id):
-        yield
-
-
-class FakeAgent:
-    def __init__(self):
-        self.prompts: list[tuple[str, str]] = []
-        self.resets: list[str] = []
-        self.summaries: list[str] = []
-        self.summary_text: str | None = "- a fact"
-        self.due = False
-        self.model = "claude-haiku-5-5"
-        self.gate: asyncio.Event | None = None
-        self.started = asyncio.Event()
-
-    async def run(self, key, prompt, **kw):
-        self.prompts.append((key, prompt))
-        if self.gate is not None and len(self.prompts) == 1:
-            self.started.set()
-            await self.gate.wait()
-        return AgentReply(text=f"echo: {prompt}")
-
-    def reset(self, key):
-        self.resets.append(key)
-
-    def status(self, key):
-        return "status ok"
-
-    async def summarize_and_reset(self, key):
-        self.summaries.append(key)
-        self.due = False
-        return self.summary_text
-
-    def needs_daily_reset(self, key, now):
-        return self.due
-
-    def current_model(self, key):
-        return self.model
-
-    def model_aliases(self):
-        return {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
-
-    def set_model(self, key, alias):
-        if alias not in ("haiku", "sonnet"):
-            raise ValueError("Unknown model 'x'. Available: haiku, sonnet, default")
-        self.model = self.model_aliases()[alias]
-        return self.model
 
 
 def make_router():

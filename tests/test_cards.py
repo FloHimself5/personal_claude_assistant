@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from discord import ui
+from fakes import FakeChannel
 
 from personal_claude_assistant.channels.discord_cards import (
     ACCENTS,
@@ -18,7 +19,6 @@ from personal_claude_assistant.core.interfaces import (
     Card,
     CardButton,
     CardSection,
-    OutgoingMessage,
     send_with_actions,
 )
 from personal_claude_assistant.delegation.report import Report, result_card
@@ -114,24 +114,6 @@ async def test_renderer_falls_back_when_over_limits() -> None:
     assert build_view(many, []) is None
 
 
-class FakeChannel:
-    name = "fake"
-
-    def __init__(self) -> None:
-        self.sent: list[OutgoingMessage] = []
-        self.actions: list[tuple[str, list[str], Card | None]] = []
-
-    async def send(self, msg: OutgoingMessage) -> list[str]:
-        self.sent.append(msg)
-        return ["1"]
-
-    async def send_actions(
-        self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None, card=None
-    ):
-        self.actions.append((text, actions, card))
-        return ["2"]
-
-
 async def test_send_with_actions_passes_card() -> None:
     ch = FakeChannel()
     card = Card("t")
@@ -141,7 +123,7 @@ async def test_send_with_actions_passes_card() -> None:
     await send_with_actions(ch, "c", "text", None, card=card)  # type: ignore[arg-type]
     assert ch.sent[0].card is card and ch.sent[0].text == "text"
     await send_with_actions(ch, "c", "text", {"Go": cb}, card=card)  # type: ignore[arg-type]
-    assert ch.actions == [("text", ["Go"], card)]
+    assert ch.actions == [("text", ["Go"], card, None)]
 
 
 def test_lead_sentence_preferred_over_context_remark() -> None:

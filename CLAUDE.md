@@ -23,7 +23,7 @@ portfolio · football · warnings (DWD) · connectivity · debugger · doctor ·
 notify (web push) · context (day facts) · util/qr
 **Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,
 AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, notify/, files/ · API contract: `docs/app-api.md`
-**Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only (`FakeChannel`, `FakeAgent`), never real network
+**Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only, never real network; shared fakes (`FakeChannel`, `FakeAgent`) live in `tests/fakes.py` (imported by `tests/conftest.py`) — extend them, don't re-declare; `tests/test_app_boot.py` boots the whole app offline and must stay green
 
 ## Commands
 - `uv run pytest -q` · `uv run ruff check . --fix && uv run ruff format .` · `uv run assistant -v`

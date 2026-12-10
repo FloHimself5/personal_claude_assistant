@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from claude_agent_sdk import PermissionResultAllow
+from fakes import FakeAgent
 
 from personal_claude_assistant.calendar_g.client import Event
 from personal_claude_assistant.config import RoutinesConfig
@@ -248,11 +249,6 @@ MAIL_REPORT = (
     "- uid=42 | from=Anna | subject=Dinner? | why=asks for a date\n"
     "- uid=43 | from=Bob | subject=Contract | why=asks to confirm\nnext: none\n```"
 )
-
-
-class FakeAgent:
-    async def oneshot(self, prompt, *, source, ref, model=None):
-        return "phrased"
 
 
 class FakeCal:

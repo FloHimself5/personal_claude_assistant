@@ -6,9 +6,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from fakes import FakeAgent
 
 from personal_claude_assistant.config import TtsConfig
-from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.interfaces import Attachment, IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.media.processor import MediaProcessor
@@ -142,14 +142,6 @@ class AudioChannel:
         yield
 
 
-class FakeAgent:
-    async def run(self, key, prompt, **kw):
-        return AgentReply(text="Das ist nicht gut, aber ich habe es gesehen.")
-
-    def needs_daily_reset(self, key, now):
-        return False
-
-
 class Transcriber:
     async def transcribe(self, path):
         return "Wie wird das Wetter"
@@ -159,7 +151,9 @@ def rig(tmp_path, monkeypatch):
     s, synth = service(tmp_path, monkeypatch)
     ch = AudioChannel()
     media = MediaProcessor(tmp_path / "inbox", Transcriber(), 1)
-    router = Router(FakeAgent(), {"fake": ch}, {"fake": {"1"}}, media=media, speaker=s)
+    agent = FakeAgent()
+    agent.reply = "Das ist nicht gut, aber ich habe es gesehen."
+    router = Router(agent, {"fake": ch}, {"fake": {"1"}}, media=media, speaker=s)
     return router, ch, synth
 
 

@@ -4,16 +4,16 @@ import base64
 import io
 import os
 import time
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 import pytest
+from fakes import FakeAgent, FakeChannel
 from PIL import Image
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.config import AgentConfig
-from personal_claude_assistant.core.agent import AgentReply, MasterAgent, user_content
+from personal_claude_assistant.core.agent import MasterAgent, user_content
 from personal_claude_assistant.core.interfaces import Attachment, IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.core.sessions import SessionStore
@@ -79,31 +79,6 @@ class FakeTranscriber:
         if self.error:
             raise TranscriptionError(self.error)
         return self.text
-
-
-class FakeChannel:
-    def __init__(self):
-        self.sent = []
-
-    async def send(self, msg):
-        self.sent.append(msg)
-        return ["x"]
-
-    @asynccontextmanager
-    async def typing(self, chat_id):
-        yield
-
-
-class FakeAgent:
-    def __init__(self):
-        self.calls = []
-
-    async def run(self, key, prompt, **kw):
-        self.calls.append((prompt, kw))
-        return AgentReply(text="ok")
-
-    def needs_daily_reset(self, key, now):
-        return False
 
 
 def router_with(tmp_path, payloads, transcriber=None):

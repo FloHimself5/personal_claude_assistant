@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 import pytest
+from fakes import FakeAgent
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router, event_stream, sse
@@ -17,7 +18,6 @@ from personal_claude_assistant.app_api.devices import CODE_ALPHABET, DeviceStore
 from personal_claude_assistant.app_api.pairing import app_command, pair_link
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
-from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.interfaces import Card, CardButton, IncomingMessage, OutgoingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.location.setup import config_link, config_payload
@@ -32,24 +32,6 @@ class Clock:
 
     def __call__(self) -> float:
         return self.t
-
-
-class FakeAgent:
-    """Echoes the prompt; with `chunks`, streams partial texts through on_text first."""
-
-    def __init__(self) -> None:
-        self.prompts: list[tuple[str, str]] = []
-        self.chunks: list[str] = []
-
-    async def run(self, key, prompt, on_text=None, **kw):
-        self.prompts.append((key, prompt))
-        for c in self.chunks:
-            if on_text:
-                await on_text(c)
-        return AgentReply(text=self.chunks[-1] if self.chunks else f"echo: {prompt}")
-
-    def needs_daily_reset(self, key, now):
-        return False
 
 
 class FakeLocation:

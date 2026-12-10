@@ -7,13 +7,14 @@ from typing import Any
 
 import httpx
 import pytest
+from fakes import FakeChannel
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router
 from personal_claude_assistant.app_api.devices import DeviceStore
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
-from personal_claude_assistant.core.interfaces import IncomingMessage, OutgoingMessage
+from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.smarthome.commands import light_command, run_light, status_card
 from personal_claude_assistant.smarthome.hue import (
     HueClient,
@@ -352,17 +353,6 @@ async def test_run_light_parsing(svc, bridge):
     assert await run_light(svc, "relax") == "Scene Relax in Raum Über on."
     assert await run_light(svc, "bright corner zone") == "Scene Bright in Corner Zone on."
     assert (await run_light(svc, "frobnicate")).startswith("No scene, color or command")
-
-
-class FakeChannel:
-    name = "fake"
-
-    def __init__(self) -> None:
-        self.sent: list[OutgoingMessage] = []
-
-    async def send(self, msg: OutgoingMessage) -> list[str]:
-        self.sent.append(msg)
-        return ["1"]
 
 
 async def test_light_command_status_card(svc):
