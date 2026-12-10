@@ -55,7 +55,8 @@ Errors are JSON: `{"detail": "<text>"}`.
 
 ```json
 {"ok": true, "name": "jarvis", "version": "0.1.0", "user": "<owner id>", "device": "Pixel 9",
- "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true}}
+ "ready": true, "features": {"chat": true, "upload": true, "location": false, "streaming": true,
+ "dashboard": true}}
 ```
 
 `ready` is false while the assistant is starting or stopping. `upload` needs `media.enabled`, `location` needs
@@ -179,6 +180,25 @@ incoming points. Both return `{"ok": true, "text": "...", "paused": bool, "pause
 
 Download of a file Jarvis sent. No bearer token needed: the URL is signed and valid for 15 minutes; URLs are
 minted fresh in every event and history response. `403` bad or expired signature, `404` file gone.
+
+### `POST /dashboard-session`
+
+Signs the app's dashboard WebView in without ever handing it the dashboard master token. Body: none (or `{}`).
+Response:
+
+```json
+{"path": "/app-login?t=<nonce>", "url": "<server base as seen by the request>/app-login?t=<nonce>",
+ "expires_in": 60}
+```
+
+The app joins `path` with its own server URL (behind `tailscale serve`, `url` may show the local address) and
+may add `&next=<url-encoded path>` to land on a page (same-origin paths only; anything else lands on `/`).
+`GET /app-login?t=…` consumes the nonce once (valid 60 s), sets the normal dashboard cookie — but with a random
+session token bound to the device, not the master token (HttpOnly, SameSite=Lax, Secure over HTTPS, 7 days) —
+and redirects (`303`) to `next`. Sessions are kept in memory: a server restart or revoking the device signs
+the WebView out at once; the app then asks for a new link. Limits: 6 links per device per minute (`429`);
+after 20 failed `/app-login` or `/login` attempts in a minute, both answer `429` for the rest of the minute.
+`404` when the server runs without the dashboard. The regular `/login?token=…` link also takes `&next=`.
 
 ## Sessions
 

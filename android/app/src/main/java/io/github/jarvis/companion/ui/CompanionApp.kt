@@ -1,8 +1,10 @@
 package io.github.jarvis.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -26,6 +28,9 @@ fun CompanionApp(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
+    val server = state.serverUrl
+    val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
+    BackHandler(enabled = tab == 1 && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
 
     LaunchedEffect(state.error) {
         state.error?.let {
@@ -40,7 +45,8 @@ fun CompanionApp(vm: AppViewModel) {
             if (state.paired) {
                 NavigationBar {
                     NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Email, null) }, label = { Text("Chat") })
-                    NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Info, null) }, label = { Text("Status") })
+                    NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Home, null) }, label = { Text("Dashboard") })
+                    NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Info, null) }, label = { Text("Status") })
                 }
             }
         },
@@ -49,6 +55,7 @@ fun CompanionApp(vm: AppViewModel) {
         when {
             !state.paired -> PairScreen(state, vm, mod)
             tab == 0 -> ChatScreen(state, vm, mod)
+            tab == 1 && dashboard != null -> DashboardScreen(dashboard, mod)
             else -> StatusScreen(state, vm, mod)
         }
     }

@@ -156,5 +156,11 @@ class DeviceStore:
         self._db.commit()
         return cur.rowcount
 
+    def is_active(self, device_id: int) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM app_devices WHERE id = ? AND revoked IS NULL", (device_id,)
+        ).fetchone()
+        return row is not None
+
     def close(self) -> None:
         self._db.close()

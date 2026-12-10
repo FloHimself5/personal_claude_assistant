@@ -33,6 +33,13 @@ FILE_TTL = 900.0
 PAIR_PER_MINUTE = 10
 FAILED_AUTH_PER_MINUTE = 30
 MULTIPART_SLACK = 64 * 1024
+DASHBOARD_SESSIONS_PER_MINUTE = 6
+
+
+class DashboardLogin(Protocol):
+    """``dashboard.sessions.WebSessions``: issues one-time ``/app-login`` nonces bound to a device."""
+
+    def issue_nonce(self, device_id: int) -> str: ...
 
 
 class LocationIngest(Protocol):
@@ -93,6 +100,7 @@ def app_api_router(
     location_body: int = 64 * 1024,
     rate_per_minute: int = 120,
     features: dict[str, bool] | None = None,
+    dashboard: DashboardLogin | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -101,6 +109,7 @@ def app_api_router(
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
     failed_auth = SlidingLimit(FAILED_AUTH_PER_MINUTE, clock)
     per_device: dict[int, SlidingLimit] = {}
+    session_limit: dict[int, SlidingLimit] = {}
     secret = channel.log.secret()
 
     def limited() -> HTTPException:
@@ -175,6 +184,7 @@ def app_api_router(
                 "chat": True,
                 "upload": inbox is not None,
                 "location": location is not None,
+                "dashboard": dashboard is not None,
                 **(features or {}),
             },
         }
@@ -193,6 +203,18 @@ def app_api_router(
             raise HTTPException(400, "client_msg_id must be a short string")
         need_ready()
         return {"message": with_urls(await channel.incoming(device.user_id, text, cid))}
+
+    @router.post("/dashboard-session")
+    async def dashboard_session(request: Request, device: Authed) -> dict[str, Any]:
+        """A one-time, 60 s login link for the dashboard (the app opens it in its WebView)."""
+        if dashboard is None:
+            raise HTTPException(404, "the dashboard is not available")
+        lim = session_limit.setdefault(device.id, SlidingLimit(DASHBOARD_SESSIONS_PER_MINUTE, clock))
+        if not lim.allow():
+            raise limited()
+        path = f"/app-login?t={dashboard.issue_nonce(device.id)}"
+        base = str(request.base_url).rstrip("/")
+        return {"path": path, "url": base + path, "expires_in": 60}
 
     @router.post("/actions")
     async def actions(request: Request, device: Authed) -> dict[str, Any]:

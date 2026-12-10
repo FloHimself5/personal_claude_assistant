@@ -17,6 +17,7 @@ from ..usage.claude_code import CachedScanner
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .health import LogBuffer
+from .sessions import WebSessions
 
 
 @dataclass
@@ -51,6 +52,8 @@ class DashboardContext:
     open_file: Callable[[str, bool], Awaitable[str]] | None = None
     """(ref, reveal) -> status: `open_on_mac` bound to the containment check; None hides "Open on Mac"."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)
+    web_sessions: WebSessions = field(default_factory=WebSessions)
+    """Companion-app WebView sessions (``/app-login``); its ``is_active`` is wired to the device store."""
     sse_tick: float = 1.0
     stopping: bool = False
     """Set on shutdown so open live-update streams end cleanly."""

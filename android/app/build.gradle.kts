@@ -42,5 +42,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.zxing.embedded)
+    // pull-to-refresh for the dashboard WebView (Compose's PullToRefreshBox gets no nested scroll from a WebView)
+    implementation(libs.androidx.swiperefreshlayout)
     testImplementation(libs.junit)
 }

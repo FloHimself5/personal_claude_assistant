@@ -1167,7 +1167,7 @@ async def _start_dashboard(
     if location is not None:
         _mount_owntracks(app, location, settings.location)
     if app_parts is not None:
-        _mount_app_api(app, settings, app_parts, location, media_on)
+        _mount_app_api(app, settings, app_parts, location, media_on, dctx)
     server = uvicorn.Server(
         uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
     )
@@ -1220,7 +1220,7 @@ def _make_app_channel(settings, ctx, allowed):
     return channel, DeviceStore(db)
 
 
-def _mount_app_api(app, settings, app_parts, location, media_on: bool) -> None:
+def _mount_app_api(app, settings, app_parts, location, media_on: bool, dctx) -> None:
     from importlib.metadata import PackageNotFoundError, version
 
     from .app_api.api import app_api_router
@@ -1230,6 +1230,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool) -> None:
     except PackageNotFoundError:
         ver = "0"
     channel, devices = app_parts
+    dctx.web_sessions.is_active = devices.is_active
     app.include_router(
         app_api_router(
             channel,
@@ -1241,6 +1242,7 @@ def _mount_app_api(app, settings, app_parts, location, media_on: bool) -> None:
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
             features={"streaming": settings.agent.stream_replies},
+            dashboard=dctx.web_sessions,
         )
     )
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")

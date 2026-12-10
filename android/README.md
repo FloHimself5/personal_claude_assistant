@@ -1,7 +1,7 @@
 # Jarvis companion app (Android)
 
 Kotlin + Jetpack Compose client for the server's app API (`../docs/app-api.md`): pairing, chat with live
-updates (SSE), cards and buttons, status screen, a share target for text/links and location sharing. No Google Play services,
+updates (SSE), cards and buttons, the web dashboard, status screen, a share target for text/links and location sharing. No Google Play services,
 no analytics. minSdk 29.
 
 ## Build
@@ -38,6 +38,21 @@ The bearer token is stored encrypted with a key in the Android Keystore and is e
 ## Sharing
 
 Share text or a link from any app to **Jarvis** and it is sent as a chat message. File sharing comes later.
+
+## Dashboard
+
+The **Dashboard** tab shows the server's web dashboard in a WebView. The app signs it in by itself
+(`POST /api/v1/dashboard-session` → one-time `/app-login` link, see `../docs/app-api.md`); the dashboard
+master token never reaches the phone. When the session ends (server restart, 7 days, device revoked) the app
+signs in again on the next 401, landing on the same page.
+
+- Only pages on the server's own origin open in the tab; other links open in the system browser. JavaScript is
+  on (the dashboard uses HTMX), file access and mixed content are off, no JavaScript bridge is exposed.
+- Pull down to reload; the back button goes back in the dashboard's history. The page stays loaded while you
+  switch tabs.
+- Downloads (library files, task reports, PDFs) go through Android's download manager into *Downloads*; tap
+  the notification to open them. "Open on Mac" works as in the browser.
+- **Unpair** also clears the dashboard cookie.
 
 ## Location
 

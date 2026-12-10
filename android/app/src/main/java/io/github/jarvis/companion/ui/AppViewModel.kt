@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.webkit.CookieManager
+import io.github.jarvis.companion.data.DashboardLinks
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Message
@@ -82,6 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         LocationSettings.get(getApplication()).reset()
         stopEvents()
         store.clear()
+        CookieManager.getInstance().removeAllCookies(null)
         api = null
         lastEventId = null
         _state.value = UiState()
@@ -209,6 +212,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshZones() = viewModelScope.launch { Uploader.refreshZones(getApplication()) }
+
+    /** Absolute one-time dashboard login URL that lands on `next`; throws on API errors. */
+    suspend fun dashboardLoginUrl(next: String): String {
+        val a = api ?: throw ApiException(401, "Not paired")
+        val base = _state.value.serverUrl ?: throw ApiException(401, "Not paired")
+        return DashboardLinks.loginUrl(base, a.dashboardSession(), next)
+    }
 
     fun fileUrl(path: String): String = api?.resolve(path) ?: path
 

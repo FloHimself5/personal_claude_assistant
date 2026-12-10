@@ -11,6 +11,7 @@ import secrets
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
@@ -23,6 +24,7 @@ from ..library.store import CATEGORIES, slug
 from . import files as lib_files
 from . import markdown, panels
 from .context import DashboardContext
+from .sessions import SESSION_TTL
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +68,19 @@ MANIFEST = {
     ],
 }
 NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+FAILED_LOGINS_PER_MINUTE = 20
+
+
+def safe_next(target: str | None) -> str:
+    """A same-origin path to land on after login; anything else (other host, scheme, `//x`) -> `/`."""
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return "/"
+    if any(ord(c) < 32 for c in target):
+        return "/"
+    parts = urlsplit(target)
+    if parts.scheme or parts.netloc:
+        return "/"
+    return target
 
 
 def resolve_token(data_dir: Path) -> str:
@@ -133,9 +148,29 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     f.update(usd=_usd, tok=_tok, pct=_pct, local_ts=_local_ts, dt=_dt, due=_due, short=_short)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
+    failed_logins: list[float] = []
+
     def authed(request: Request) -> bool:
         cookie = request.cookies.get(COOKIE, "")
-        return bool(cookie) and secrets.compare_digest(cookie.encode(), ctx.token.encode())
+        if not cookie:
+            return False
+        return secrets.compare_digest(cookie.encode(), ctx.token.encode()) or ctx.web_sessions.check(cookie)
+
+    def login_throttled() -> bool:
+        now = ctx.web_sessions.clock()
+        failed_logins[:] = [t for t in failed_logins if now - t < 60]
+        return len(failed_logins) >= FAILED_LOGINS_PER_MINUTE
+
+    def login_failed() -> HTTPException:
+        failed_logins.append(ctx.web_sessions.clock())
+        return HTTPException(401)
+
+    def signed_in(request: Request, value: str, max_age: int, next_path: str | None) -> Response:
+        resp = RedirectResponse(safe_next(next_path), status_code=303)
+        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        resp.set_cookie(COOKIE, value, max_age=max_age, httponly=True, samesite="lax", secure=https, path="/")
+        resp.headers.update(NO_STORE)
+        return resp
 
     def require_auth(request: Request) -> None:
         if not authed(request):
@@ -232,15 +267,22 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         return {"ok": True}
 
     @app.get("/login")
-    async def login(request: Request, token: str = "") -> Response:
+    async def login(request: Request, token: str = "", next: str = "/") -> Response:
+        if login_throttled():
+            raise HTTPException(429, "too many failed logins", headers={"Retry-After": "60"})
         if not token or not secrets.compare_digest(token.encode(), ctx.token.encode()):
-            raise HTTPException(401)
-        resp = RedirectResponse("/", status_code=303)
-        https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        resp.set_cookie(
-            COOKIE, ctx.token, max_age=MONTH, httponly=True, samesite="lax", secure=https, path="/"
-        )
-        return resp
+            raise login_failed()
+        return signed_in(request, ctx.token, MONTH, next)
+
+    @app.get("/app-login")
+    async def app_login(request: Request, t: str = "", next: str = "/") -> Response:
+        """One-time nonce from ``POST /api/v1/dashboard-session`` -> a device-bound session cookie."""
+        if login_throttled():
+            raise HTTPException(429, "too many failed logins", headers={"Retry-After": "60"})
+        session = ctx.web_sessions.redeem(t)
+        if session is None:
+            raise login_failed()
+        return signed_in(request, session, int(SESSION_TTL), next)
 
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
     async def index(request: Request) -> HTMLResponse:
