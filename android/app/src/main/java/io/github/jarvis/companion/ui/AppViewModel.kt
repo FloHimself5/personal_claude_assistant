@@ -282,6 +282,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val st = a.status()
             _state.update { it.copy(status = st, statusError = null) }
+            runCatching { LauncherIcon.apply(getApplication(), st.instanceColor) }
             synced()
         } catch (e: Exception) {
             _state.update { it.copy(status = null, statusError = e.message ?: "$e") }

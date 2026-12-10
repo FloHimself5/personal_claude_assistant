@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- N02 pulse orb: two fading rings, glow, gradient orb. Art stays inside the 66dp safe zone (centre 54,54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#29E879A6" android:strokeWidth="1.5" android:pathData="M54,54m-24,0a24,24 0,1 1,48,0a24,24 0,1 1,-48,0" />
+    <path android:strokeColor="#5CE879A6" android:strokeWidth="1.5" android:pathData="M54,54m-18.6,0a18.6,18.6 0,1 1,37.2,0a18.6,18.6 0,1 1,-37.2,0" />
+    <path android:pathData="M54,55.2m-19,0a19,19 0,1 1,38,0a19,19 0,1 1,-38,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="55.2" android:gradientRadius="19"
+                android:startColor="#8CE879A6" android:centerColor="#33E879A6" android:endColor="#00E879A6"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,54m-12,0a12,12 0,1 1,24,0a12,12 0,1 1,-24,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="50.4" android:centerY="49.2" android:gradientRadius="19.2"
+                android:startColor="#FFFFE3EF" android:centerColor="#FFE879A6" android:endColor="#FF7A2A50"/>
+        </aapt:attr>
+    </path>
+</vector>

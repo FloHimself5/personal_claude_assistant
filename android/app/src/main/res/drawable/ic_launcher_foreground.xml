@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Speech bubble with a "J" inside, on the 108dp adaptive-icon canvas (safe zone 66dp). -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,32h40a8,8 0,0 1,8 8v24a8,8 0,0 1,-8 8H50l-12,10v-10h-4a8,8 0,0 1,-8 -8V40a8,8 0,0 1,8 -8z" />
-    <path
-        android:fillColor="#3F51B5"
-        android:pathData="M58,40h6v18a9,9 0,0 1,-9 9h-3a8,8 0,0 1,-8 -8v-1h6v1a2,2 0,0 0,2 2h3a3,3 0,0 0,3 -3z" />
+<!-- N02 pulse orb: two fading rings, glow, gradient orb. Art stays inside the 66dp safe zone (centre 54,54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#294CC9F0" android:strokeWidth="1.5" android:pathData="M54,54m-24,0a24,24 0,1 1,48,0a24,24 0,1 1,-48,0" />
+    <path android:strokeColor="#5C4CC9F0" android:strokeWidth="1.5" android:pathData="M54,54m-18.6,0a18.6,18.6 0,1 1,37.2,0a18.6,18.6 0,1 1,-37.2,0" />
+    <path android:pathData="M54,55.2m-19,0a19,19 0,1 1,38,0a19,19 0,1 1,-38,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="55.2" android:gradientRadius="19"
+                android:startColor="#8C4CC9F0" android:centerColor="#334CC9F0" android:endColor="#004CC9F0"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,54m-12,0a12,12 0,1 1,24,0a12,12 0,1 1,-24,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="50.4" android:centerY="49.2" android:gradientRadius="19.2"
+                android:startColor="#FFD4F8FF" android:centerColor="#FF4CC9F0" android:endColor="#FF135A78"/>
+        </aapt:attr>
+    </path>
 </vector>

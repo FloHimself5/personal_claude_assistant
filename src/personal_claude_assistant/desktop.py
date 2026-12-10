@@ -16,6 +16,7 @@ from .dashboard.app import resolve_token
 
 REPO = Path(__file__).resolve().parents[2]
 WAIT_SECONDS = 45.0
+ICON_PATH = REPO / "assets" / "icons" / "jarvis.icns"  # rendered by scripts/make_icons.py
 
 _STYLE = (
     "body{font-family:-apple-system,system-ui;background:#14161c;color:#e8e8ec;display:flex;"
@@ -80,8 +81,23 @@ def wait_healthy(url: str, timeout: float = WAIT_SECONDS, interval: float = 0.5)
     return False
 
 
+def set_dock_icon(path: Path = ICON_PATH) -> None:
+    """Show the Jarvis icon in the Dock while running from source (a bundled .app uses its own .icns)."""
+    if sys.platform != "darwin" or not path.exists():
+        return
+    try:
+        from AppKit import NSApplication, NSImage  # pyobjc ships with pywebview on macOS
+
+        image = NSImage.alloc().initByReferencingFile_(str(path))
+        NSApplication.sharedApplication().setApplicationIconImage_(image)
+    except Exception:  # noqa: BLE001 - cosmetic only
+        pass
+
+
 def main() -> None:
     import webview
+
+    set_dock_icon()
 
     try:
         from .instances.home import active_home

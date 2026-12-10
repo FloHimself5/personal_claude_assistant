@@ -505,3 +505,10 @@ todo board (`discord_board`) and messages to an explicit `reminders.chat_id`.
 Discord main channel's conversation (memory and context continue across both); replies still go to the
 channel the message came from. While a turn for the shared conversation is running, a message from the other
 channel is batched into that turn and answered there.
+
+## Launcher icon colour
+
+`/status` returns `instance.color`. The Android app enables the matching launcher alias (`LauncherCyan` default,
+`LauncherRose` for pink accents) via `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`, only when it
+changes. The launcher may take a few seconds to refresh (or briefly show no icon); the app is not restarted.
+Icons are rendered from `assets/icons/*.svg` with `uv run --with resvg-py --with pillow python scripts/make_icons.py`.

@@ -44,6 +44,10 @@ def launcher_text(repo: Path, python: Path, uv_dir: str | None) -> str:
 
 
 def build_icns(dest: Path) -> None:
+    ready = Path(__file__).resolve().parents[1] / "assets" / "icons" / "jarvis.icns"  # scripts/make_icons.py
+    if ready.exists():
+        shutil.copyfile(ready, dest)
+        return
     with tempfile.TemporaryDirectory() as tmp:
         iconset = Path(tmp) / f"{APP_NAME}.iconset"
         iconset.mkdir()

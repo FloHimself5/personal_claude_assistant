@@ -5,6 +5,7 @@ import io.github.jarvis.companion.widget.AskPhase
 import io.github.jarvis.companion.widget.AskReply
 import io.github.jarvis.companion.widget.AskReplyTracker
 import io.github.jarvis.companion.widget.AskState
+import io.github.jarvis.companion.widget.AskPaging
 import io.github.jarvis.companion.widget.AskText
 import io.github.jarvis.companion.widget.AskWait
 import io.github.jarvis.companion.widget.ResumePoint
@@ -297,5 +298,31 @@ class AskWidgetTest {
         val s = AskState().startRecording(0).stopRecording(0).uploaded("hi", 0).touched(100_000)
         assertEquals(AskPhase.THINKING, s.tidied(100_000 + AskState.WORKING_MS).phase)
         assertEquals(AskPhase.IDLE, s.tidied(100_000 + AskState.WORKING_MS + AskState.GRACE_MS + 1).phase)
+    }
+
+    private val long = (1..40).joinToString(" ") { "Sentence number $it is here." }
+
+    @Test fun pagingFitsMoreInTallerWidgets() {
+        val p1 = AskPaging.charsPerPage(435f, 100f, 12)
+        val p2 = AskPaging.charsPerPage(435f, 200f, 12)
+        val p3 = AskPaging.charsPerPage(435f, 300f, 14)
+        assertTrue(p1 in 100..300)
+        assertTrue(p2 > p1 && p3 > p1)
+        val pages1 = AskPaging.paginate(long, p1)
+        assertTrue(pages1.size > AskPaging.paginate(long, p2).size)
+        assertTrue(pages1.all { it.length <= p1 })
+        assertEquals(long.replace(" ", ""), pages1.joinToString("").replace(" ", ""))
+    }
+
+    @Test fun pagingShortAnswerIsOnePage() {
+        assertEquals(listOf("hi"), AskPaging.paginate("hi", 200))
+        assertEquals(listOf(""), AskPaging.paginate("", 200))
+    }
+
+    @Test fun pageTurnStaysInBounds() {
+        assertEquals(0, AskPaging.turn(0, -1, 3))
+        assertEquals(1, AskPaging.turn(0, 1, 3))
+        assertEquals(2, AskPaging.turn(2, 1, 3))
+        assertEquals(0, AskPaging.clamp(5, 0))
     }
 }

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.notify
 
+import io.github.jarvis.companion.R
+
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
@@ -19,7 +21,7 @@ class EventService : Service() {
         Notifier.ensureChannels(this)
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, Notifier.CONNECTION_CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle("Connected to Jarvis")
             .setContentText("Keeps notifications working without Google services")
             .setContentIntent(open)

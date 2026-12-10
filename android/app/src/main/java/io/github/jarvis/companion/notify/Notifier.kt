@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.notify
 
+import io.github.jarvis.companion.R
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -72,7 +74,7 @@ object Notifier {
         val id = NotifyRules.notificationId(m.id)
         val body = NotifyRules.bodyText(m)
         val b = NotificationCompat.Builder(ctx, NotifyRules.channelFor(m.importance))
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle(m.card?.title?.ifBlank { null } ?: "Jarvis")
             .setContentText(body.lineSequence().firstOrNull().orEmpty())
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(4000)))
@@ -105,7 +107,7 @@ object Notifier {
     fun done(ctx: Context, messageId: String, text: String) {
         ensureChannels(ctx)
         val n = NotificationCompat.Builder(ctx, NotifyRules.MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle("Jarvis")
             .setContentText(text)
             .setContentIntent(openIntent(ctx, messageId))
@@ -142,7 +144,7 @@ object Notifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(ctx, NotifyRules.JOBS)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle(Jobs.ongoingText(job, now))
             .setContentText(if (job.needsYou) "needs you" else job.activity.ifBlank { job.title })
             .setContentIntent(open)

@@ -75,3 +75,10 @@ def test_desktop_helpers():
     assert "/tmp/x.log" in desktop.error_page("<boom>", Path("/tmp/x.log"))
     assert "&lt;boom&gt;" in desktop.error_page("<boom>")
     assert desktop.healthy("http://127.0.0.1:1") is False
+
+
+def test_icon_asset_exists_and_dock_icon_is_safe(tmp_path):
+    from personal_claude_assistant import desktop
+
+    assert desktop.ICON_PATH.exists()
+    desktop.set_dock_icon(tmp_path / "missing.icns")  # no-op, must not raise

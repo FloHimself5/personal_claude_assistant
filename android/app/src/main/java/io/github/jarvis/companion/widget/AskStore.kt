@@ -34,6 +34,20 @@ object AskStore {
             .apply()
     }
 
+    /** Current answer page; resets to 0 whenever the answer text changed. */
+    fun page(ctx: Context, answer: String): Int {
+        val p = prefs(ctx)
+        return if (p.getInt("page_key", 0) == answer.hashCode()) p.getInt("page", 0).coerceAtLeast(0) else 0
+    }
+
+    fun setPage(ctx: Context, answer: String, page: Int) {
+        prefs(ctx).edit().putInt("page_key", answer.hashCode()).putInt("page", page).apply()
+    }
+
+    fun tipDismissed(ctx: Context) = prefs(ctx).getBoolean("tip_dismissed", false)
+
+    fun dismissTip(ctx: Context) { prefs(ctx).edit().putBoolean("tip_dismissed", true).apply() }
+
     /** Saves [state], redraws the widget (throttled while busy, the 1 s ticker catches up) and schedules the reset. */
     suspend fun save(ctx: Context, state: AskState) {
         write(ctx, state)
