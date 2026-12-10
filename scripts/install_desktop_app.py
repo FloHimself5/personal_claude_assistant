@@ -118,9 +118,8 @@ def main() -> None:
         sys.exit(f"{home} has no config.yaml")
     app = build_app(Path.home() / "Applications" / f"{APP_NAME}.app", repo, python, uv_dir, home=home)
     alias = make_desktop_alias(app, Path.home() / "Desktop")
-    print(
-        f"Installed app:  {app}\nDesktop alias:  {alias}\nRepo:           {repo}\nInstance:       {home or '(repo root)'}\nuv dir on PATH: {uv_dir}"
-    )
+    print(f"Installed app:  {app}\nDesktop alias:  {alias}\nRepo:           {repo}")
+    print(f"Instance:       {home or '(repo root)'}\nuv dir on PATH: {uv_dir}")
 
 
 if __name__ == "__main__":
