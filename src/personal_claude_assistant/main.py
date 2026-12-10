@@ -850,11 +850,22 @@ def _make_connectivity(settings, ctx, dc, location=None):
             await channel.wait_ready()
         await channel.send(OutgoingMessage(chat_id=str(chat), text=text))
 
+    probe = None
+    if settings.dashboard.public_url:
+        import httpx
+
+        health_url = settings.dashboard.public_url.rstrip("/") + "/healthz"
+
+        async def probe() -> bool:
+            async with httpx.AsyncClient(timeout=8) as client:
+                return (await client.get(health_url)).status_code == 200
+
     ts = Tailscale(
         cc.tailscale_cli,
         settings.dashboard.port,
         manage_serve=cc.manage_serve,
         start_wait_seconds=cc.start_wait_seconds,
+        probe=probe,
     )
     if not ts.supported:
         log.info("tailscale check skipped (not macOS or %s missing)", cc.tailscale_cli)

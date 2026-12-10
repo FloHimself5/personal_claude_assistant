@@ -94,8 +94,12 @@ class Tailscale:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         poll_seconds: float = 3,
         timeout: float = 15,
+        probe: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.cli, self.port, self.manage_serve = cli, port, manage_serve
+        # End-to-end check (dashboard reachable via its Tailscale URL). Preferred over the CLI, which can fail
+        # when called from a background service even though Tailscale itself works.
+        self.probe = probe
         self.start_wait_seconds, self.poll_seconds, self.timeout = start_wait_seconds, poll_seconds, timeout
         self.run, self.platform, self.exists, self.sleep = runner, platform, exists, sleep
 
@@ -118,8 +122,19 @@ class Tailscale:
             return False
         return serves_port(out, self.port)
 
+    async def _reachable(self) -> bool:
+        if self.probe is None:
+            return False
+        try:
+            return await self.probe()
+        except Exception as e:  # noqa: BLE001 - a failed probe just means "check the CLI"
+            log.debug("tailscale probe failed: %s", type(e).__name__)
+            return False
+
     async def status(self) -> TsStatus:
         """Read-only check (doctor)."""
+        if await self._reachable():
+            return TsStatus(True, running=True, serving=True, detail="dashboard reachable via Tailscale")
         if not self.supported:
             return TsStatus(False, detail="not macOS or Tailscale app missing")
         state = await self._state()
@@ -131,7 +146,7 @@ class Tailscale:
 
     async def ensure(self) -> TsStatus:
         """Check, and repair when needed: start the app (wait up to start_wait_seconds), re-add serve."""
-        if not self.supported:
+        if await self._reachable() or not self.supported:
             return await self.status()
         repaired: list[str] = []
         state = await self._state()

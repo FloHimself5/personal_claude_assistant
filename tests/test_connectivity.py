@@ -258,3 +258,39 @@ def test_help_lists_phone():
     from personal_claude_assistant.core.router import HELP
 
     assert "/phone setup" in HELP
+
+
+async def test_probe_reachable_skips_cli():
+    from pathlib import Path
+
+    from personal_claude_assistant.connectivity.tailscale import Tailscale
+
+    calls = []
+
+    async def runner(args, timeout):
+        calls.append(args)
+        return 1, "error"
+
+    async def probe():
+        return True
+
+    ts = Tailscale(Path("/x"), 8787, runner=runner, platform="darwin", exists=lambda p: True, probe=probe)
+    st = await ts.ensure()
+    assert st.ok and "reachable" in st.detail and calls == []
+
+
+async def test_probe_down_falls_back_to_cli():
+    from pathlib import Path
+
+    from personal_claude_assistant.connectivity.tailscale import Tailscale
+
+    async def runner(args, timeout):
+        if args[1] == "status":
+            return 0, '{"BackendState": "Running"}'
+        return 0, '{"Web": {"h:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8787"}}}}}'
+
+    async def probe():
+        raise OSError("no route")
+
+    ts = Tailscale(Path("/x"), 8787, runner=runner, platform="darwin", exists=lambda p: True, probe=probe)
+    assert (await ts.status()).ok
