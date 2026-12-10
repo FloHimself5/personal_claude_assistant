@@ -380,14 +380,42 @@ def _portfolio(ctx: CollectCtx) -> Any:
 
 @collector("stocks")
 async def stocks(ctx: CollectCtx, kind: str) -> Any:
-    """Holdings (price, day change, P/L) + total, then watch-only config symbols. Lines are final text."""
+    """Weekly: final text lines (price, change, P/L, total). Briefing: rounded relative figures only
+    (see `_market_facts`), so the model writes a sentence instead of repeating prices."""
     from ..portfolio.format import briefing_lines
 
     svc = _portfolio(ctx)
     if not svc.watch and not (svc.store and svc.store.list()):
         return None
-    lines = briefing_lines(await svc.snapshot(), weekly=kind == "weekly")
+    snap = await svc.snapshot()
+    if kind == "briefing":
+        return _market_facts(snap)
+    lines = briefing_lines(snap, weekly=kind == "weekly")
     return None if all(x.endswith(": unavailable") for x in lines) else lines
+
+
+def _r(p: float | None) -> float | None:
+    return None if p is None else round(p, 1)
+
+
+def _market_facts(snap: Any) -> dict[str, Any] | None:
+    """``{"positions": [{name, day_pct, held, pl_pct?}], "total": {day_pct, pl_pct}}``, rounded to 0.1 %;
+    no prices, values or quantities. None when nothing is priced."""
+    positions = []
+    for v in snap.positions:
+        if v.price is None:
+            continue
+        item: dict[str, Any] = {"name": v.name, "day_pct": _r(v.day_pct), "held": bool(v.held)}
+        if v.held:
+            item["pl_pct"] = _r(v.pl_pct)
+        positions.append(item)
+    if not positions:
+        return None
+    out: dict[str, Any] = {"positions": positions}
+    priced = [t for t in snap.totals if t.priced]
+    if len(priced) == 1:
+        out["total"] = {"day_pct": _r(priced[0].day_pct), "pl_pct": _r(priced[0].pl_pct)}
+    return out
 
 
 # --- football (favourite clubs) -----------------------------------------------------------------

@@ -26,11 +26,18 @@ NEEDS_REPLY_SPEC = (
     "answer from the user (none if none), one per line:\n"
     "- uid=<INBOX uid> | from=<sender name> | subject=<subject> | why=<one short line>"
 )
+IMPORTANT_SPEC = (
+    "In the REPORT block, before `next:`, add `important:` with max 5 emails worth the user's attention "
+    "(personal, money/accounts, deadlines, appointments, deliveries that matter; none if none), "
+    "one per line:\n"
+    "- from=<sender name> | subject=<subject> | why=<one short line>\n"
+    "In `counts:` include junk_count=<number of ads, newsletters and promotions>."
+)
 MODE_NOTES = {"draft": DRAFT_SPEC}
 """Extra task instructions per delegation mode."""
 
-_KEYS = ("status", "headline", "counts", "actions", "needs_user", "needs_reply", "next", "draft")
-_LISTS = ("actions", "needs_user", "needs_reply", "next")
+_KEYS = ("status", "headline", "counts", "actions", "needs_user", "needs_reply", "important", "next", "draft")
+_LISTS = ("actions", "needs_user", "needs_reply", "important", "next")
 _DRAFT_KEYS = ("uid", "to", "cc", "subject", "body")
 PREVIEW_CHARS = 1200
 _FENCE = re.compile(r"```[a-zA-Z]*\s*\n\s*REPORT\s*\n(.*?)```", re.S)
@@ -48,6 +55,8 @@ class Report:
     next: list[str] = field(default_factory=list)
     needs_reply: list[dict[str, str]] = field(default_factory=list)
     """Mail that needs an answer: uid, from, subject, why."""
+    important: list[dict[str, str]] = field(default_factory=list)
+    """Mail worth the user's attention: from, subject, why (uid optional)."""
     draft: dict[str, str] | None = None
     """A saved email draft: uid (may be empty), to, subject, body."""
     details: str = ""
@@ -121,8 +130,8 @@ def _parse_block(body: str) -> dict[str, object]:
     return fields
 
 
-def _reply_item(text: str) -> dict[str, str] | None:
-    """``uid=1 | from=A | subject=S | why=W`` -> dict (None without a uid)."""
+def _fields(text: str) -> dict[str, str]:
+    """``from=A | subject=S | why=W`` -> dict."""
     item: dict[str, str] = {}
     for part in text.split("|"):
         k, sep, v = part.partition("=")
@@ -130,7 +139,21 @@ def _reply_item(text: str) -> dict[str, str] | None:
             k, sep, v = part.partition(":")
         if sep and k.strip():
             item[k.strip().lower()] = v.strip()
+    return item
+
+
+def _reply_item(text: str) -> dict[str, str] | None:
+    """``uid=1 | from=A | subject=S | why=W`` -> dict (None without a uid)."""
+    item = _fields(text)
     return item if item.get("uid") else None
+
+
+def _important_item(text: str) -> dict[str, str] | None:
+    """``from=A | subject=S | why=W`` -> dict; free text becomes the subject."""
+    item = _fields(text)
+    if not (item.get("from") or item.get("subject")):
+        item = {"subject": text.strip()} if text.strip() else {}
+    return item or None
 
 
 def _draft(raw: object) -> dict[str, str] | None:
@@ -169,6 +192,7 @@ def parse_report(text: str | None) -> Report:
         needs_user=list(f.get("needs_user", [])),  # type: ignore[arg-type]
         next=list(f.get("next", [])),  # type: ignore[arg-type]
         needs_reply=[i for x in f.get("needs_reply", []) if (i := _reply_item(x))][:3],  # type: ignore[attr-defined]
+        important=[i for x in f.get("important", []) if (i := _important_item(x))][:5],  # type: ignore[attr-defined]
         draft=_draft(f.get("draft")),
         details=details,
         structured=True,

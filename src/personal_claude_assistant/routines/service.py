@@ -17,10 +17,18 @@ from zoneinfo import ZoneInfo
 from ..config import RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..delegation.manager import DelegationError, JobManager
-from ..delegation.report import NEEDS_REPLY_SPEC, Report, parse_report
+from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
 from .collectors import CollectCtx, collect
-from .compose import OneShot, build_card, compose, lead_sentence, render_template
+from .compose import (
+    OneShot,
+    build_card,
+    compose,
+    join_prose,
+    lead_sentence,
+    render_template,
+    split_prose,
+)
 from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_task
 from .schedule import Schedule, parse_schedule
 from .store import Routine, RoutineStore
@@ -36,14 +44,33 @@ MAIL_TASK = (
     "money/accounts, shopping, jobs, newsletters…), name senders only for personal/important ones, "
     "give counts. Do not move, flag or edit anything; do not update log.md/rules.md. Max 8 lines.\n"
     + NEEDS_REPLY_SPEC.replace("{", "{{").replace("}", "}}")
+    + "\n"
+    + IMPORTANT_SPEC.replace("{", "{{").replace("}", "}}")
 )
 MAIL_SORT_TASK = (
     "Sort new INBOX mail using rules.md. Show your plan via ask_user before moving anything. "
     "Summarize at the end.\n"
     "Then learn from edits: compare this week's drafts (drafts.md) with the versions the user actually "
     "sent (Sent folder) and update style.md with concrete differences; report what changed in style.md "
-    "(or that nothing did)."
+    "(or that nothing did).\n" + IMPORTANT_SPEC
 )
+
+
+def mail_facts(summary: str, report: Report | None) -> dict[str, Any]:
+    """Briefing mail facts: the summary plus, when the report has them, important mails, mails
+    needing a reply and the junk count (older reports without them still work)."""
+    out: dict[str, Any] = {"summary": summary}
+    if report is None or not report.structured:
+        return out
+    keep = ("from", "subject", "why")
+    if report.important:
+        out["important"] = [{k: i[k] for k in keep if i.get(k)} for i in report.important]
+    if report.needs_reply:
+        out["needs_reply"] = [{k: i[k] for k in keep if i.get(k)} for i in report.needs_reply]
+    junk = report.counts.get("junk_count") or report.counts.get("junk")
+    if junk is not None and junk.strip().isdigit():
+        out["junk_count"] = int(junk.strip())
+    return out
 
 
 class RoutineAgent(OneShot, Protocol):
@@ -224,7 +251,10 @@ class RoutineService:
             self.base_ctx, now=now, mail=(lambda: self._mail_facts(manual)) if kind == "briefing" else None
         )
         facts = await collect(kind, ctx)
-        text = await compose(kind, facts, now, self.agent, self.compose_model)
+        raw = await compose(kind, facts, now, self.agent, self.compose_model)
+        phrased = raw != render_template(kind, facts, now)
+        body, prose = split_prose(raw) if phrased else (raw, {})
+        text = join_prose(body, prose)
         actions = self._draft_actions() if kind == "briefing" else {}
         report = self._mail_report() if kind == "briefing" else None
         card = build_card(
@@ -233,7 +263,8 @@ class RoutineService:
             now,
             needs_reply=len(report.needs_reply) if report else 0,
             buttons=[CardButton(label) for label in actions],
-            lead=lead_sentence(text, kind) if text != render_template(kind, facts, now) else "",
+            lead=lead_sentence(body, kind) if phrased else "",
+            prose=prose,
         )
         chat = await self.target()
         await send_with_actions(self.channel, chat, text, actions, card=card)  # type: ignore[arg-type]
@@ -341,7 +372,7 @@ class RoutineService:
                 return {"note": "mail summary not ready"}
             await asyncio.sleep(self.poll_seconds)
         if job.status == "done" and job.summary:
-            return {"summary": job.summary}
+            return mail_facts(job.summary, Report.from_json(job.report_json) or parse_report(job.report))
         return {"note": "mail summary failed"}
 
     async def _mail_sort(self) -> None:

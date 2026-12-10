@@ -198,7 +198,8 @@ class WeatherConfig(BaseModel):
 
 
 class NewsConfig(BaseModel):
-    enabled: bool = True
+    enabled: bool = False
+    """Off by default: headlines are no longer part of the briefing card or prompt."""
     keywords: str = "Deutschland"
     region: str = "de-de"
     query: str | None = None

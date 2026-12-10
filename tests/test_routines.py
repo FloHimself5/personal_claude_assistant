@@ -89,14 +89,15 @@ class Chan:
 
 
 class FakeAgent:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, text="phrased"):
         self.fail, self.prompts, self.runs, self.resets = fail, [], [], []
+        self.text = text
 
     async def oneshot(self, prompt, *, source, ref, model=None):
         if self.fail:
             raise RuntimeError("down")
         self.prompts.append((prompt, source, ref, model))
-        return "phrased"
+        return self.text
 
     async def run(self, key, prompt, **kw):
         self.runs.append((key, prompt))
@@ -541,7 +542,7 @@ async def test_master_oneshot_is_stateless_toolless_and_records_usage(tmp_path, 
 
 
 def _news_ctx(tmp_path, **news):
-    cfg = RoutinesConfig(news={"count": 3, **news})
+    cfg = RoutinesConfig(news={"enabled": True, "count": 3, **news})
     ctx = make_ctx(tmp_path, cfg)
     ctx.web = WebConfig(enabled=True)
     return ctx
@@ -660,14 +661,15 @@ async def test_stocks_collector_daily_weekly_and_failures(tmp_path):
     cfg = RoutinesConfig(stocks=[{"symbol": "VWRL.AS"}, {"symbol": "BAD", "name": "Broken", "wkn": "X1"}])
     ctx = make_ctx(tmp_path, cfg, transport=stock_transport(calls))
     daily = await collectors.stocks(ctx, "briefing")
-    assert daily == ["▼ World ETF: 68.01 EUR (−2.06 % vs. prev. close)", "Broken: unavailable"]
+    assert daily == {"positions": [{"name": "World ETF", "day_pct": -2.1, "held": False}]}
     assert calls[0][0].endswith("/VWRL.AS") and "Mozilla" in calls[0][1]
     weekly = await collectors.stocks(ctx, "weekly")
-    assert weekly[0] == "▲ World ETF: 68.01 EUR (+3.05 % over 5 days)"
+    assert weekly == ["▲ World ETF: 68.01 EUR (+3.05 % over 5 days)", "Broken: unavailable"]
     text = render_template("briefing", {"stocks": daily}, dt("2026-03-10 08:00"))
-    assert "**Markets**\n• ▼ World ETF" in text
+    assert "**Markets**\nWorld ETF lost about 2 % today." in text and "68.01" not in text
     only_bad = make_ctx(tmp_path, RoutinesConfig(stocks=[{"symbol": "BAD"}]), transport=stock_transport([]))
     assert await collectors.stocks(only_bad, "briefing") is None
+    assert await collectors.stocks(only_bad, "weekly") is None
     assert await collectors.stocks(make_ctx(tmp_path), "briefing") is None  # none configured
 
 
@@ -686,3 +688,123 @@ async def test_context_and_selfcheck_facts(tmp_path):
     assert await selfcheck(ctx, "briefing") is None
     ctx.kv.set("doctor:last", json.dumps({"at": "x", "checks": [{"ok": True}, {"ok": False}, {"ok": True}]}))
     assert await selfcheck(ctx, "briefing") == {"ok": 2, "total": 3}
+
+
+# --- mail / markets prose ----------------------------------------------------------------------
+
+
+def test_split_prose_parses_marked_paragraphs_and_tolerates_missing():
+    from personal_claude_assistant.routines.compose import join_prose, split_prose
+
+    text = (
+        "Good morning! Dentist at 15:00.\n\n**[MAIL]**\nAlex wrote about the flat —\n- needs a reply.\n"
+        "[MARKETS]\nYour ETF edged up today.\n[END]\nHave a nice day."
+    )
+    body, prose = split_prose(text)
+    assert body == "Good morning! Dentist at 15:00.\nHave a nice day."
+    assert prose == {
+        "mail": "Alex wrote about the flat — needs a reply.",
+        "markets": "Your ETF edged up today.",
+    }
+    assert join_prose(body, prose).endswith("**Markets**\nYour ETF edged up today.")
+    assert split_prose("No markers here.") == ("No markers here.", {})
+    assert split_prose("Hi\n[MAIL]\n\n[MARKETS]\n") == ("Hi", {})  # empty paragraphs dropped
+
+
+def test_mail_prose_important_junk_and_legacy():
+    from personal_claude_assistant.routines.compose import mail_prose
+
+    m = {
+        "summary": "x",
+        "important": [{"from": "Alex", "subject": "Flat viewing", "why": "wants a date."}],
+        "needs_reply": [{"from": "Alex", "subject": "Flat viewing"}, {"from": "Kim", "subject": "Lunch"}],
+        "junk_count": 12,
+    }
+    assert mail_prose(m) == (
+        "Alex wrote about “Flat viewing” — wants a date. Kim wrote about “Lunch”. "
+        "Besides that just 12 newsletters/ads — safe to delete."
+    )
+    assert mail_prose({"summary": "x", "junk_count": 5}) == (
+        "Nothing important overnight — just 5 newsletters/ads, safe to delete."
+    )
+    assert (
+        mail_prose({"summary": "x", "important": []} | {"junk_count": 0})
+        == "Nothing important came in overnight."
+    )
+    assert mail_prose({"summary": "3 personal\n- 5 newsletters"}) == "3 personal 5 newsletters"
+
+
+def test_markets_prose_rounded_relative():
+    from personal_claude_assistant.routines.compose import markets_prose
+
+    one = {"positions": [{"name": "S&P 500 ETF", "day_pct": 0.4, "held": True, "pl_pct": 4.2}]}
+    one["total"] = {"day_pct": 0.4, "pl_pct": 4.2}
+    assert markets_prose(one) == "Your S&P 500 ETF edged up today and you're about 4 % in the green overall."
+    mixed = {
+        "positions": [
+            {"name": "A", "day_pct": -3.0, "held": True, "pl_pct": -0.2},
+            {"name": "B", "day_pct": 1.0, "held": True, "pl_pct": 1},
+            {"name": "W", "day_pct": 0.1, "held": False},
+        ],
+        "total": {"day_pct": -1.4, "pl_pct": 0.3},
+    }
+    assert markets_prose(mixed) == (
+        "Your portfolio lost about 1 % today and you're about break-even overall. "
+        "On your watchlist, W barely moved."
+    )
+
+
+def test_report_important_and_junk_count_parsed_backward_compatible():
+    from personal_claude_assistant.delegation.report import Report, parse_report
+    from personal_claude_assistant.routines.service import MAIL_SORT_TASK, MAIL_TASK, mail_facts
+
+    assert "important:" in MAIL_TASK and "junk_count" in MAIL_TASK and "junk_count" in MAIL_SORT_TASK
+    r = parse_report(
+        "Overnight mail.\n```\nREPORT\nstatus: done\nheadline: 2 important\n"
+        "counts: personal=2, junk_count=12\n"
+        "actions:\n- none\nneeds_reply:\n- uid=7 | from=Kim | subject=Lunch | why=asks for a time\n"
+        "important:\n- from=Bank | subject=Statement | why=card expires\n- Parcel arrives today\n"
+        "next:\n- none\n```"
+    )
+    assert r.important == [{"from": "Bank", "subject": "Statement", "why": "card expires"},
+                           {"subject": "Parcel arrives today"}]  # fmt: skip
+    facts = mail_facts("summary", r)
+    assert facts["junk_count"] == 12 and facts["needs_reply"] == [
+        {"from": "Kim", "subject": "Lunch", "why": "asks for a time"}
+    ]
+    old = Report.from_json('{"status": "done", "headline": "h", "structured": true}')
+    assert old is not None and old.important == []
+    assert mail_facts("s", old) == {"summary": "s"}
+    assert mail_facts("s", parse_report("plain text")) == {"summary": "s"}
+
+
+def test_news_off_by_default_and_not_in_card_or_prompt():
+    from personal_claude_assistant.routines.compose import INSTRUCTIONS, build_card
+
+    assert RoutinesConfig().news.enabled is False
+    assert "headline" not in INSTRUCTIONS["briefing"].lower()
+    card = build_card(
+        "briefing", {"news": [{"title": "T"}], "todos": {"today": ["x"]}}, dt("2026-03-10 08:00")
+    )
+    assert [s.heading for s in card.sections] == ["Todos"]
+
+
+async def test_briefing_card_uses_model_prose_and_falls_back(tmp_path):
+    from personal_claude_assistant.routines.compose import build_card
+
+    facts = {
+        "mail": {"summary": "s", "junk_count": 3},
+        "stocks": {"positions": [{"name": "ETF", "day_pct": 0.5, "held": False}]},
+        "football": ["FC Test 2–1"],
+    }
+    now = dt("2026-03-10 08:00")
+    card = build_card("briefing", facts, now, prose={"mail": "Only ads today."})
+    lines = {s.heading: s.lines for s in card.sections}
+    assert lines["Mail"] == ["Only ads today."]
+    assert lines["Markets & Football"] == ["ETF edged up today.", "FC Test 2–1"]
+    agent = FakeAgent(text="Calm morning ahead.\n[MAIL]\nJust 3 ads.\n[MARKETS]\nETF up a bit.\n[END]")
+    svc, chan, _ = make_service(tmp_path, Clock("2026-03-10 09:00"), agent=agent)
+    await svc.run_now("briefing")
+    card = chan.cards[-1]
+    assert card.subtitle.startswith("Calm morning ahead.")
+    assert "[MAIL]" not in chan.sent[-1][1] and "**Mail**\nJust 3 ads." in chan.sent[-1][1]

@@ -226,9 +226,16 @@ async def test_stocks_collector_uses_portfolio(tmp_path):
     ctx = make_ctx(tmp_path, RoutinesConfig(), portfolio=svc)
     assert await collectors.stocks(ctx, "briefing") is None  # nothing held, nothing watched
     svc.store.set("TEST.DE", 10, 80.0, currency="EUR")
-    lines = await collectors.stocks(ctx, "briefing")
-    text = render_template("briefing", {"stocks": lines}, datetime(2026, 3, 10, 8))
-    assert "**Markets**\n• ▲ Test ETF: 110.00 EUR (+10.00 %) · P/L +€300.00 (+37.50 %)\n• Total:" in text
+    facts = await collectors.stocks(ctx, "briefing")  # rounded, no prices/quantities
+    assert facts == {
+        "positions": [{"name": "Test ETF", "day_pct": 10.0, "held": True, "pl_pct": 37.5}],
+        "total": {"day_pct": 10.0, "pl_pct": 37.5},
+    }
+    text = render_template("briefing", {"stocks": facts}, datetime(2026, 3, 10, 8))
+    assert "**Markets**\nYour Test ETF jumped about 10 % today and you're about 38 % in the green" in text
+    weekly = await collectors.stocks(ctx, "weekly")
+    text = render_template("weekly", {"stocks": weekly}, datetime(2026, 3, 10, 8))
+    assert "• ▲ Test ETF: 110.00 EUR (day +10.00 %" in text and "• Total:" in text
 
 
 def test_table_empty():
