@@ -15,9 +15,11 @@ from .services import (
     _make_driving,
     _make_football,
     _make_kitchen,
+    _make_messages,
     _make_routines,
     _make_smarthome,
     _make_warnings_transit,
+    _messages_servers,
     _warnings_transit_servers,
 )
 from .state import App
@@ -63,6 +65,11 @@ def _features(app: App) -> None:
         from ..kitchen.tools import KITCHEN_PROMPT
 
         fragments.append(KITCHEN_PROMPT)
+    app.messages = _make_messages(settings, app.notify)
+    if app.messages is not None:
+        from ..messages.tools import messages_prompt
+
+        fragments.append(messages_prompt(app.messages))
     app.wx_warnings, app.transit = _make_warnings_transit(
         settings, app.alert, app.cal_client, app.todo_store, location
     )
@@ -95,6 +102,7 @@ def _agent(app: App) -> None:
             **_location_servers(app.location),
             **_home_servers(app.home),
             **_kitchen_servers(app.kitchen),
+            **_messages_servers(app.messages),
         },
         context_provider=app.provider,
         memory_tools=memory_tools,
@@ -175,6 +183,11 @@ def _router(app: App) -> None:
         router.commands["shop"] = shop_command(app.kitchen)
         router.commands["stock"] = stock_command(app.kitchen)
         router.commands["cook"] = cook_command(app.kitchen)
+    if app.messages is not None:
+        from ..messages.commands import tell_command
+
+        router.commands["tell"] = tell_command(app.messages)
+        router.incoming_hooks.append(app.messages.seen)  # the recipient's next message = read
     if app.app_parts is not None:
         from ..app_api.pairing import app_command
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -52,6 +53,7 @@ HELP = (
     "`/shop [add 2 l Milch, Eier|done <name>]` shopping list · `/stock [location|query]` · `/cook` "
     "what to cook (if kitchen enabled)\n"
     "`/app pair|devices|revoke <name>` companion app devices (if enabled)\n"
+    "`/tell [name text]` message another Jarvis (if the messages share point is on)\n"
     "`/help` this list"
 )
 
@@ -96,6 +98,8 @@ class Router:
         self.allowed_users = allowed_users
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
+        self.incoming_hooks: list[Callable[[IncomingMessage], Awaitable[None]]] = []
+        """Called for every allowed incoming message before routing (e.g. messages: mark read)."""
         self._pending: defaultdict[
             str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None, CardSent | None]]
         ] = defaultdict(list)
@@ -134,6 +138,11 @@ class Router:
         if not self.is_allowed(msg):
             log.info("ignored message from non-allowed user %s on %s", msg.user_id, msg.channel)
             return
+        for hook in self.incoming_hooks:
+            try:
+                await hook(msg)
+            except Exception:
+                log.exception("incoming hook failed")
         if self.media and msg.attachments:
             msg = await self._transcribe_voice(msg)
             if msg is None:

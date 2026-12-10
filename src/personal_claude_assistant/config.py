@@ -747,6 +747,18 @@ class KitchenConfig(BaseModel):
     point); made absolute at load time."""
 
 
+class MessagesConfig(BaseModel):
+    """Messages between Jarvis instances on one machine (``messages`` share point, ``docs/instances.md``):
+    `send_message` tool, `/tell`. Active only for a member of ``shared.messages`` in ``instances.yaml``."""
+
+    enabled: bool = True
+    """False: off even for a member."""
+    poll_seconds: float = Field(5.0, ge=1, le=300)
+    """How often the shared db is checked for due messages and delivery/read receipts."""
+    db: Path | None = None
+    """Set at load time: ``<root>/shared/messages/messages.db`` for a member, else None (feature off)."""
+
+
 class InstanceConfig(BaseModel):
     """This Jarvis among several on one machine (``docs/instances.md``); shown by the app."""
 
@@ -797,6 +809,7 @@ class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
+    messages: MessagesConfig = Field(default_factory=MessagesConfig)
     instance: InstanceConfig = Field(default_factory=InstanceConfig)
 
     base_dir: Path = Path(".")
@@ -855,8 +868,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
 
 def _apply_shared(settings: Settings) -> None:
     """Kitchen db and Hue credentials: absolute; under ``<root>/shared/<feature>/`` for a managed instance
-    that is a member of that share point (``instances.yaml`` ``shared:``), else under data_dir."""
-    shared: dict[str, Path | None] = {"kitchen": None, "home": None}
+    that is a member of that share point (``instances.yaml`` ``shared:``), else under data_dir. The messages
+    db is set only for a member (else None: feature off)."""
+    shared: dict[str, Path | None] = {"kitchen": None, "home": None, "messages": None}
     if settings.instance.managed:
         from .instances.shared import shared_dir
 
@@ -866,6 +880,7 @@ def _apply_shared(settings: Settings) -> None:
     kc.db = db if db.is_absolute() else (shared["kitchen"] or settings.data_dir) / db
     cred = hue.credentials.expanduser()
     hue.credentials = cred if cred.is_absolute() else (shared["home"] or settings.data_dir) / cred
+    settings.messages.db = shared["messages"] / "messages.db" if shared["messages"] else None
 
 
 def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -> None:

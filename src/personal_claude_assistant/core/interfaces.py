@@ -207,10 +207,12 @@ async def send_with_actions(
     card: Card | None = None,
     files: list[Path] | None = None,
     importance: Importance | None = None,
+    once: bool = False,
 ) -> list[str]:
     """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
     has no buttons. `card` is passed along for channels that render cards, `files` for uploads,
-    `importance` for channels whose `send_actions` takes it (notification hint)."""
+    `importance` for channels whose `send_actions` takes it (notification hint); `once`: the first
+    click closes the buttons."""
     send_actions = getattr(channel, "send_actions", None)
     if not actions or send_actions is None:
         msg = OutgoingMessage(
@@ -229,6 +231,8 @@ async def send_with_actions(
         extra["files"] = list(files)
     if importance is not None and takes_kwarg(send_actions, "importance"):
         extra["importance"] = importance
+    if once:
+        extra["once"] = True
     return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []
 
 

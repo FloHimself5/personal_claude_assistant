@@ -354,3 +354,7 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
   enabled: false
   expiring_days: 2            # briefing line for items whose best-before is this close
   open_food_facts: true       # barcode lookup on world.openfoodfacts.org (cached locally)
+
+messages:                     # messages between Jarvis instances; only active for a member of the
+  enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell
+  poll_seconds: 5

@@ -174,6 +174,54 @@ def _kitchen_servers(kitchen) -> dict:
     return {"kitchen": create_kitchen_server(kitchen)}
 
 
+def _make_messages(settings, notify, root=None):
+    """MessageService over the shared messages.db when this instance is a member of the ``messages``
+    share point (``settings.messages.db`` set at load time) and it is enabled, else None."""
+    mc = settings.messages
+    if mc.db is None or not mc.enabled:
+        return None
+    from zoneinfo import ZoneInfo
+
+    from ..instances.registry import load
+    from ..instances.shared import members
+    from ..messages.service import MessageService
+    from ..messages.store import MessageStore
+
+    me = settings.base_dir.name
+    try:
+        people = {i.name: i.display_name for i in load(root)}
+    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+        people = {}
+    names = members("messages", root) or [me]
+    post = None
+    if notify is not None:
+
+        async def post(text, actions=None, **kw):
+            if not notify.targets():
+                return []  # no channel now: the poller retries
+            return await notify.send(text, actions, **kw)
+
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    svc = MessageService(
+        MessageStore(mc.db),
+        me,
+        {n: people.get(n) or n.capitalize() for n in names},
+        post,
+        mc.poll_seconds,
+        tz,
+    )
+    log.info("messages on (%s)", svc.others_text())
+    return svc
+
+
+def _messages_servers(messages) -> dict:
+    if messages is None:
+        return {}
+    from ..messages.tools import create_messages_server
+
+    return {"messages": create_messages_server(messages)}
+
+
 def _home_servers(home) -> dict:
     if home is None:
         return {}

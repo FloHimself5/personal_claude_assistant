@@ -58,6 +58,7 @@ class App:
     football: Any = None
     home: Any = None
     kitchen: Any = None
+    messages: Any = None
     wx_warnings: Any = None
     transit: Any = None
     driving: Any = None

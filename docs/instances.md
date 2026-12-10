@@ -5,10 +5,10 @@ tokens and usage stay in that folder; only the Claude login and the run-slot lim
 
 ```
 ~/Jarvis/                        root (override: JARVIS_ROOT)
-  instances.yaml                 registry: name, port, color, enabled
+  instances.yaml                 registry: name, port, color, enabled, person (optional)
   limits.yaml                    shared limits for all instances (optional)
   shared/locks/slot-<n>.lock     run slots (flock), see "Shared Claude login"
-  shared/kitchen/ shared/home/   share points (see "Share points")
+  shared/kitchen/ home/ messages/ share points (see "Share points")
   instances/<name>/              config.yaml agents.yaml .env workspace/ data/
   backups/                       tar.gz made by the migration
   archive/                       removed instances (never deleted)
@@ -66,7 +66,7 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages alice bob [--apply] [--restart]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
@@ -83,6 +83,7 @@ Some features can be shared by several instances; everything else (memory, libra
 shared:
   kitchen: [alice, bob]   # one <root>/shared/kitchen/kitchen.db
   home: [alice, bob]      # one Hue bridge key: <root>/shared/home/hue/credentials.json
+  messages: [alice, bob]  # messages between the members' Jarvis: <root>/shared/messages/messages.db
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
@@ -99,8 +100,32 @@ unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first
 - `home`: the first member's `data/hue/credentials.json` is copied to `shared/home/hue/`; the others' are
   renamed `*.pre-share`.
 
-An existing shared file is kept (all members' own copies are then renamed). Members must be stopped
-(`jarvis-instances stop <name>`), or `--restart` stops the running ones, migrates and starts them again.
+- `messages`: nothing to move; registry entry + `shared/messages/` (the db is created on first use).
+  Running members need not be stopped; restart them to turn it on (or pass `--restart`).
+
+An existing shared file is kept (all members' own copies are then renamed). For kitchen/home, members must be
+stopped (`jarvis-instances stop <name>`), or `--restart` stops the running ones, migrates and starts them again.
+
+### Messages between instances
+
+With `shared.messages`, each member's Jarvis can pass messages to the others (non-members: no tools, no
+command). Optional display names per instance in the registry (default: the name capitalised):
+
+```yaml
+instances:
+  - {name: alice, port: 8787, person: Alice}
+  - {name: bob, port: 8788, person: Robert}
+```
+
+- Send: tell Jarvis ("tell Robert dinner's at 7", "remind Alice at 18:00 to …": tool `send_message` with
+  optional `at` = ISO local time or `HH:MM`) or type `/tell <name> <text>`; `/tell` alone lists the members.
+  Names match the instance or person name, case-insensitive.
+- Receive: every 5 s (`messages.poll_seconds`) each member posts its due messages to its proactive target
+  (`notify.target`) as a card "💬 From Alice: …" with buttons 👍 and "Got it"; a button sends that answer back
+  and marks the message read. Writing to your Jarvis after delivery also counts as read. Answer in words
+  ("tell her …"): Jarvis finds the message (`recent_messages`) and replies with `reply_to`.
+- Sender: "Sent to Robert." at once, then quiet lines (no push) "✓ delivered to Robert" and "👁 read by Robert".
+- `messages.enabled: false` in a member's `config.yaml` turns it off there.
 
 ## Moving an existing repo-root Jarvis
 

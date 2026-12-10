@@ -83,6 +83,8 @@ def _start_alerts(app: App) -> None:
         _bg(app, app.transit.run(stop), "transit")
     if app.location is not None:
         _bg(app, app.location.run(stop), "location")
+    if app.messages is not None:
+        _bg(app, app.messages.run(stop), "messages")
     app.connectivity = _make_connectivity(settings, app.alert, app.location)
     if app.connectivity is not None:
         _bg(app, app.connectivity.run(stop), "connectivity")

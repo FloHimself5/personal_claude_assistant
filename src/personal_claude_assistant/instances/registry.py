@@ -1,5 +1,5 @@
-"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled), single source of truth, and
-the ``shared:`` block (``{feature: [instance names]}``, see ``instances.shared``)."""
+"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled, optional person), single
+source of truth, and the ``shared:`` block (``{feature: [instance names]}``, see ``instances.shared``)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,13 @@ class Instance:
     port: int
     color: str = ""
     enabled: bool = True
+    person: str = ""
+    """Display name of the person this Jarvis belongs to (messages share point); empty: the name
+    capitalised (see ``display_name``)."""
+
+    @property
+    def display_name(self) -> str:
+        return self.person or self.name.capitalize()
 
 
 def registry_path(root: Path | None = None) -> Path:
@@ -47,6 +54,7 @@ def load(root: Path | None = None) -> list[Instance]:
                 port=int(item.get("port") or FIRST_PORT),
                 color=str(item.get("color") or ""),
                 enabled=bool(item.get("enabled", True)),
+                person=str(item.get("person") or "").strip(),
             )
         )
     return out
@@ -72,7 +80,7 @@ def save(
         shared = load_shared(root)
     path = registry_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {"instances": [asdict(i) for i in instances]}
+    data: dict = {"instances": [_entry(i) for i in instances]}
     if shared:
         data["shared"] = {k: list(v) for k, v in shared.items() if v}
     body = "# Jarvis instances (jarvis-instances); one folder each under instances/<name>/\n"
@@ -81,6 +89,13 @@ def save(
     tmp.write_text(body, encoding="utf-8")
     os.replace(tmp, path)
     return path
+
+
+def _entry(inst: Instance) -> dict:
+    d = asdict(inst)
+    if not d["person"]:
+        del d["person"]  # optional; only written when set
+    return d
 
 
 def find(name: str, root: Path | None = None) -> Instance | None:

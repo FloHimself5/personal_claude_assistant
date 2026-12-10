@@ -7,6 +7,8 @@ every touched file to ``<root>/backups/`` first):
   to ``<root>/shared/kitchen/``; the other members' ``kitchen.db`` files are renamed ``*.pre-share``.
 - home: the first member's ``data/hue/credentials.json`` is copied to ``<root>/shared/home/hue/``; the
   other members' copies are renamed ``*.pre-share``.
+- messages: nothing to move; creates ``<root>/shared/messages/`` (``messages.db`` is made on first use).
+  Members need not be stopped; they pick the share point up on their next start.
 
 An existing shared file is kept (then every member's own copy is renamed). Members must be stopped, or
 ``--restart`` stops them, migrates and starts them again. Dry run unless ``apply``."""
@@ -28,6 +30,9 @@ from .shared import FEATURES, feature_dir
 PRE = ".pre-share"
 KITCHEN_DB = "kitchen.db"
 HUE_CREDS = Path("hue/credentials.json")
+MESSAGES_DB = "messages.db"
+NO_DATA = ("messages",)
+"""Share points without per-instance data to bring along (registry entry + folder only)."""
 
 
 @dataclass
@@ -83,6 +88,8 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
     for n in names:
         if find(n, root) is None or not instance_dir(n, root).is_dir():
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
+    if feature in NO_DATA:
+        return SharePlan(feature, names, feature_dir(feature, root) / MESSAGES_DB, move=False)
     rel = KITCHEN_DB if feature == "kitchen" else HUE_CREDS
     target = feature_dir(feature, root) / rel
     p = SharePlan(feature, names, target, move=feature == "kitchen")
@@ -162,6 +169,10 @@ def run(
     running = [n for n in p.names if service(n).loaded()]  # type: ignore[attr-defined]
     for line in p.describe():
         echo(line)
+    if feature in NO_DATA and not restart:
+        if running:
+            echo(f"running: {', '.join(running)}; restart them to enable (or pass --restart)")
+        running = []
     if running and not restart:
         echo(
             f"error: running: {', '.join(running)}. Stop them first "

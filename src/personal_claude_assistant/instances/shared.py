@@ -10,8 +10,9 @@ from pathlib import Path
 from .home import jarvis_root
 from .registry import load_shared
 
-FEATURES = ("kitchen", "home")
-"""kitchen: ``kitchen.db``; home: smart home (Hue credentials under ``hue/``)."""
+FEATURES = ("kitchen", "home", "messages")
+"""kitchen: ``kitchen.db``; home: smart home (Hue credentials under ``hue/``); messages: ``messages.db``
+(messages between the members' Jarvis instances)."""
 
 
 def feature_dir(feature: str, root: Path | None = None) -> Path:
@@ -25,3 +26,11 @@ def shared_dir(feature: str, instance: str, root: Path | None = None) -> Path | 
     except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
         return None
     return feature_dir(feature, root) if instance in members else None
+
+
+def members(feature: str, root: Path | None = None) -> list[str]:
+    """Member instance names of a share point (empty when none or the registry is unreadable)."""
+    try:
+        return list(load_shared(root).get(feature) or [])
+    except Exception:  # noqa: BLE001
+        return []

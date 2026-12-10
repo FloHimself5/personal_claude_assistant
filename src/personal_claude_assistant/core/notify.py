@@ -340,6 +340,7 @@ class Notify:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: Importance | None = None,
+        once: bool = False,
     ) -> list[str]:
         if not self.targets():
             log.warning("notify: no channel to post to")
@@ -353,4 +354,5 @@ class Notify:
             card=card,
             files=files,
             importance=importance,
+            once=once,
         )
