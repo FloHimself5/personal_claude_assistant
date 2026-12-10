@@ -42,6 +42,9 @@ def build_agent(app: App) -> None:
     _agent(app)
     _routines(app)
     _router(app)
+    from .. import demo
+
+    demo.install(app)  # no-op unless JARVIS_DEMO=1 and instance demo
     log.info("workspace: %s | model: %s", app.settings.agent.workspace, app.settings.agent.model or "default")
 
 
@@ -105,7 +108,9 @@ def _agent(app: App) -> None:
         memory_tools = [create_context_tool(app.context)]
     app.turn_servers = _driving_turn_servers(app.driving, app.turn_servers, app.ctx.channels, app.own_key)
     app.turn_servers = chain_turn_servers(app, app.turn_servers)
-    app.agent = MasterAgent(
+    from .. import demo
+
+    app.agent = demo.agent_class(settings, MasterAgent)(
         settings.agent,
         app.store,
         app.fragments,

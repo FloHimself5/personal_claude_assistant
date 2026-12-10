@@ -164,10 +164,12 @@ def _health_sink(settings, health):
 
 def _widget_feed(settings, dctx, transit=None):
     """WidgetFeed for GET /api/v1/widgets: todos, next calendar event (+ leave-by), job-hunt line."""
+    from .. import demo
     from ..app_api.widgets import WidgetFeed, pipeline_line
 
     return WidgetFeed(
         dctx.todo_store,
+        now_fn=demo.now_fn(settings),
         calendar=dctx.calendar,
         transit=transit,
         job_hunt=pipeline_line(dctx.registry, settings.routines.exports_facts),
@@ -181,8 +183,10 @@ def _today_feed(settings, dctx, transit=None, routines=None):
     from ..app_api.today import TodayFeed
 
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    from .. import demo
+
     return TodayFeed(
-        now_fn=lambda: datetime.now(tz).astimezone(tz),
+        now_fn=demo.now_fn(settings) or (lambda: datetime.now(tz).astimezone(tz)),
         todos=dctx.todo_store,
         calendar=dctx.calendar,
         transit=transit,
