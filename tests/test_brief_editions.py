@@ -356,7 +356,8 @@ async def test_evening_shutdown_card_alarm_and_pick(tmp_path):
     t = svc.base_ctx.todos
     done = t.add("Send invoice")
     t.update(done.id, status="done")
-    t._db.execute("UPDATE todos SET done_at=? WHERE id=?", ("2026-03-10T12:00:00+00:00", done.id))
+    noon = datetime(2026, 3, 10, 12, 0).astimezone().isoformat()  # local noon: "today" in any time zone
+    t._db.execute("UPDATE todos SET done_at=? WHERE id=?", (noon, done.id))
     t.add("Call the bank", due="2026-03-10")
     t.add("Read the paper")
     await svc.run_now("evening")

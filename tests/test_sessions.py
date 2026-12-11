@@ -142,11 +142,12 @@ def test_needs_daily_reset_boundaries(tmp_path):
 def test_needs_daily_reset_around_boundary(tmp_path):
     a = make_agent(tmp_path, daily_reset_hour=4)
     a.store.record_turn("k", "s", 0)
-    tz = datetime.now().astimezone().tzinfo
-    base = datetime(2026, 3, 10, 12, 0, tzinfo=tz)
+    # Naive local times: .astimezone() picks the offset valid on that date (not today's), so the
+    # test holds in any time zone and across DST changes.
+    base = datetime(2026, 3, 10, 12, 0).astimezone()
     a.store._db.execute("UPDATE sessions SET created_at = ?", (base.astimezone(UTC).isoformat(),))
-    assert not a.needs_daily_reset("k", datetime(2026, 3, 11, 3, 59, tzinfo=tz))  # before next 04:00
-    assert a.needs_daily_reset("k", datetime(2026, 3, 11, 4, 1, tzinfo=tz))
+    assert not a.needs_daily_reset("k", datetime(2026, 3, 11, 3, 59).astimezone())  # before next 04:00
+    assert a.needs_daily_reset("k", datetime(2026, 3, 11, 4, 1).astimezone())
 
 
 async def test_short_conversation_resets_without_summary_call(tmp_path):

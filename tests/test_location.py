@@ -232,7 +232,8 @@ async def test_where_am_i_and_history(svc, clock):
     assert "near Main St" in text and "km from home" in text and "battery 55%" in text
     await svc.ingest(parse(loc(*HOME, ts=T0 + 60)))
     assert (await svc.where_am_i()).startswith("You are at home")
-    hist = svc.history("2026-12-10")
+    day = datetime.fromtimestamp(T0, svc.tz).strftime("%Y-%m-%d")  # T0's local date, any time zone
+    hist = svc.history(day)
     assert "2 point(s)" in hist and "arrived home" in hist
     assert "Error" in svc.history("someday")
 

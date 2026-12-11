@@ -100,6 +100,7 @@ async def test_briefing_degrades_and_uses_locate(tmp_path):
         KvStore(tmp_path / "s.db"),
         locate,
         transport=httpx.MockTransport(boom),
+        tz=BERLIN,  # the "until 18:00" below is local time: pin it, the host's zone must not matter
         now_fn=lambda: NOW,
     )
     assert await svc.briefing() is None

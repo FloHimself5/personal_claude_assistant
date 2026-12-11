@@ -328,6 +328,4 @@ at most every 12 h). Failures go to the admin as system notices.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery off macOS (`zeroconf`), currently `smarthome.hue.host` or cloud discovery.
-- One test (`tests/test_warnings.py::test_briefing_degrades_and_uses_locate`) assumes a Central European
-  local time zone; set `TZ=Europe/Berlin` when running the suite elsewhere.
 - CI job that builds the image and runs the suite on Linux.
