@@ -30,6 +30,18 @@ class VaultFeature(Feature):
         self.store = getattr(lib, "vault", None)
         return self.store
 
+    def prompt(self) -> str | None:
+        return (
+            "Vault: the user has an end-to-end encrypted vault for secret files (recovery codes, keys). "
+            "You see only the names (library listings mark them with 🔒) and can never open, read, "
+            "summarise or send them. To add a file the user attaches it in the app chat and writes e.g. "
+            "'in den Tresor' / 'put this in the vault' (the app encrypts it before upload), picks "
+            "'🔒 To vault' in the attach menu, or shares it to 'Jarvis Vault'. To view: app → Library → "
+            "Vault (passphrase or fingerprint), or the read-only /vault page on the Mac. Files sent as "
+            "normal chat messages are not secret: if the user sends something that looks secret the normal "
+            "way, suggest the vault next time."
+        )
+
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import read_json
 

@@ -317,3 +317,10 @@ const v = require(process.argv[3]);
     )  # fmt: skip
     got = json.loads(out.stdout)
     assert got == {"ok": True, "bad": False, "pt": PLAINTEXT, "name": VECTOR["name"], "same": True}
+
+
+def test_vault_feature_tells_jarvis_about_itself():
+    from personal_claude_assistant.library.vault_feature import VaultFeature
+
+    text = VaultFeature().prompt() or ""
+    assert "vault" in text.lower() and "never open" in text and "Library → " in text
