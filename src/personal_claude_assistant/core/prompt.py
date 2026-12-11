@@ -14,7 +14,8 @@ How to behave:
 - Use `search` for current info and `fetch` to read a page; cite URLs.
 - Follow the memory rules in AGENTS.md (if present) for what to write down and where.
 - Memory tools: remember (save a note), update_memory (edit MEMORY.md), read_notes (older daily notes).
-  MEMORY.md and the recent daily notes are already shown below; don't re-read them.
+  MEMORY.md and the recent daily notes arrive in a `<memory_context>` block at the start of a new
+  conversation; don't re-read them.
 - Todos: use add_todo/list_todos/update_todo; when the user mentions something they need to do,
   offer to add it.
 - Keep replies short; no preamble, no recap of the question.
@@ -43,30 +44,48 @@ MEDIA_PROMPT = """\
 """
 
 
+MEMORY_FILE = "MEMORY.md"
+"""Volatile: delivered in the user turn (build_memory_context), never in the system prompt."""
+
+MINIMAL_PROMPT = (
+    "You are a careful text-processing assistant. Follow the instructions in the user message exactly."
+)
+
+
+def _file_block(workspace: Path, name: str) -> str | None:
+    path = workspace / name
+    if not path.is_file():
+        return None
+    content = path.read_text(encoding="utf-8").strip()
+    return f'<workspace_file name="{name}">\n{content}\n</workspace_file>' if content else None
+
+
 def build_system_prompt(
     workspace: Path,
     prompt_files: list[str],
     extra_fragments: list[str] | None = None,
     today: date | None = None,
     recent_days: int = 0,
+    *,
+    with_memory: bool = False,
 ) -> str:
+    """Static part first (base prompt, persona files, feature fragments) so it stays cacheable;
+    MEMORY.md and the recent notes only when `with_memory` (stateless one-shots), always last."""
     parts = [BASE_PROMPT]
-
     for name in prompt_files:
-        path = workspace / name
-        if path.is_file():
-            content = path.read_text(encoding="utf-8").strip()
-            if content:
-                parts.append(f'<workspace_file name="{name}">\n{content}\n</workspace_file>')
-
-    if today is not None:
-        for back in range(recent_days - 1, -1, -1):  # oldest first
-            name = f"memory/{today - timedelta(days=back):%Y-%m-%d}.md"
-            path = workspace / name
-            if path.is_file():
-                content = path.read_text(encoding="utf-8").strip()
-                if content:
-                    parts.append(f'<workspace_file name="{name}">\n{content}\n</workspace_file>')
-
+        if name != MEMORY_FILE and (block := _file_block(workspace, name)):
+            parts.append(block)
     parts.extend(f for f in (extra_fragments or []) if f)
+    if with_memory and (ctx := build_memory_context(workspace, prompt_files, today, recent_days)):
+        parts.append(ctx)
     return "\n\n".join(parts)
+
+
+def build_memory_context(
+    workspace: Path, prompt_files: list[str], today: date | None, recent_days: int
+) -> str:
+    """MEMORY.md plus the recent daily notes (oldest first); "" when there is nothing."""
+    names = [MEMORY_FILE] if MEMORY_FILE in prompt_files else []
+    if today is not None:
+        names += [f"memory/{today - timedelta(days=b):%Y-%m-%d}.md" for b in range(recent_days - 1, -1, -1)]
+    return "\n\n".join(b for n in names if (b := _file_block(workspace, n)))

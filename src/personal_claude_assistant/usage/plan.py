@@ -126,6 +126,14 @@ class RateLimitStore:
         rows = self._db.execute("SELECT * FROM rate_limits ORDER BY rate_limit_type").fetchall()
         return [RateLimit(**dict(r)) for r in rows]
 
+    def blocked_until(self, now: datetime | None = None) -> datetime | None:
+        """Latest reset time (aware, UTC) of a window that is currently rejecting calls, else None."""
+        ts = int((now or datetime.now(UTC)).timestamp())
+        row = self._db.execute(
+            "SELECT MAX(resets_at) FROM rate_limits WHERE status = 'rejected' AND resets_at > ?", (ts,)
+        ).fetchone()
+        return datetime.fromtimestamp(row[0], UTC) if row and row[0] else None
+
     def revision(self) -> str:
         row = self._db.execute("SELECT MAX(updated_at), COUNT(*) FROM rate_limits").fetchone()
         return f"{row[0]}/{row[1]}"

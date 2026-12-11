@@ -15,7 +15,7 @@ import contextlib
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -209,3 +209,19 @@ class DailyBudget:
             f"Daily budget for this Jarvis reached (${self.spent():.2f} of ${self.cap_usd:.2f}): "
             "no new tasks or scheduled model runs until midnight."
         )
+
+
+RETRY_AFTER_LIMIT = timedelta(minutes=2)
+RETRY_DEFAULT = timedelta(minutes=30)
+
+
+def retry_delay(rate_limits: Any, now: datetime | None = None) -> timedelta:
+    """How long to wait before retrying a failed night job: until the usage limit resets (+2 min)
+    when RateLimitStore knows it, else 30 minutes."""
+    now = now or datetime.now(UTC)
+    until = None
+    try:
+        until = rate_limits.blocked_until(now) if rate_limits is not None else None
+    except Exception:
+        log.exception("could not read the rate limit reset time")
+    return max(until - now, timedelta(0)) + RETRY_AFTER_LIMIT if until else RETRY_DEFAULT

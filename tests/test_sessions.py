@@ -69,7 +69,7 @@ def test_usage_and_prompt_stored_once(tmp_path):
         "a", "x", 0.1, {"input_tokens": 5, "cache_read_input_tokens": 100, "output_tokens": 3}, "PROMPT2"
     )
     i = s.get("a")
-    assert i.system_prompt == "PROMPT1"
+    assert i.system_prompt == "PROMPT2"  # a rebuilt prompt replaces the stored one
     assert i.input_tokens == 500 + 105 and i.cache_read_tokens == 500 and i.output_tokens == 10
     assert i.last_input_tokens == 105
 

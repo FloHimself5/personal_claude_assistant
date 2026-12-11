@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
+from ..core.limits import retry_delay
 from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
@@ -535,8 +536,15 @@ class RoutineService(Brief2Mixin):
             return b.latest(now.weekday())
         return b.weekdays if now.weekday() < 5 else b.weekends
 
-    async def _memory_upkeep(self) -> None:
-        """Nightly: silent unless it fails (or the budget is reached: skipped, logged)."""
+    UPKEEP_RETRIES = 3
+
+    async def _sleep(self, delay: timedelta) -> None:
+        await asyncio.sleep(delay.total_seconds())
+
+    async def _memory_upkeep(self, attempt: int = 0) -> None:
+        """Nightly: silent unless it fails (or the budget is reached: skipped, logged). A failure is
+        retried (after the usage limit resets when known, else in 30 min) up to 3 times; the error
+        card is posted only after the last failure."""
         ws = self.base_ctx.workspace
         if ws is None or (self.budget is not None and self.budget.reached()):
             log.info("memory upkeep skipped (no workspace or daily budget reached)")
@@ -548,8 +556,17 @@ class RoutineService(Brief2Mixin):
                 )
             )
         except Exception as e:
-            log.exception("memory upkeep failed")
-            await self._post(f"Memory upkeep failed: {type(e).__name__}: {e}")
+            log.exception("memory upkeep failed (attempt %d)", attempt + 1)
+            if attempt >= self.UPKEEP_RETRIES:
+                await self._post(f"Memory upkeep failed: {type(e).__name__}: {e}")
+                return
+            delay = retry_delay(getattr(self.agent, "rate_limit_store", None))
+            log.info("memory upkeep: retry %d/%d in %s", attempt + 1, self.UPKEEP_RETRIES, delay)
+            self._spawn("memory_upkeep_retry", self._upkeep_later(delay, attempt + 1))
+
+    async def _upkeep_later(self, delay: timedelta, attempt: int) -> None:
+        await self._sleep(delay)
+        await self._memory_upkeep(attempt)
 
     # --- proactive drafts -----------------------------------------------------------------------
 
@@ -728,7 +745,7 @@ class RoutineService(Brief2Mixin):
         elif name == "memory_upkeep":
             if self.base_ctx.workspace is None:
                 return "Memory upkeep is not available (no workspace)."
-            await self._memory_upkeep()
+            await self._memory_upkeep(self.UPKEEP_RETRIES)  # manual: no retries
         elif name == "mailreview":
             if not any(b.key == "mailreview" for b in self.builtins()):
                 return "Trash review is not available (needs delegation and the configured agent)."

@@ -85,7 +85,7 @@ def test_system_prompt_includes_recent_notes_oldest_first(tmp_path: Path):
     (mem / "2026-01-02.md").write_text("today note")
     (mem / "2026-01-01.md").write_text("yesterday note")
     (mem / "2025-12-31.md").write_text("too old")
-    prompt = build_system_prompt(tmp_path, [], None, today=date(2026, 1, 2), recent_days=2)
+    prompt = build_system_prompt(tmp_path, [], None, today=date(2026, 1, 2), recent_days=2, with_memory=True)
     assert "too old" not in prompt
     assert prompt.index("yesterday note") < prompt.index("today note")
     assert '<workspace_file name="memory/2026-01-02.md">' in prompt

@@ -274,7 +274,10 @@ class Router:
                         extra["on_text"] = writer.update
                     async with channel.typing(chat_id):
                         if self.agent.needs_daily_reset(key, datetime.now().astimezone()):
-                            await self.agent.summarize_and_reset(key)
+                            try:
+                                await self.agent.summarize_and_reset(key)
+                            except Exception:
+                                log.warning("daily summary failed for %s; session kept", key)
                         reply = await self.agent.run(key, prompt, user_turn=user_turn, is_dm=is_dm, **extra)
                     if writer is None or not await writer.finish(reply.text):
                         out_card = replace(one_card, subtitle=reply.text) if one_card and reply.text else None
@@ -303,7 +306,10 @@ class Router:
 
     async def _cmd_new(self, msg: IncomingMessage, arg: str) -> str:
         async with self._locks[msg.session_key]:  # wait for a running turn
-            summary = await self.agent.summarize_and_reset(msg.session_key)
+            try:
+                summary = await self.agent.summarize_and_reset(msg.session_key)
+            except Exception:
+                return "Couldn't write the summary (model unavailable?). Session kept; try /new again later."
         return "Saved a summary to today's notes. Fresh start." if summary else "Fresh start."
 
     async def _cmd_model(self, msg: IncomingMessage, arg: str) -> str:

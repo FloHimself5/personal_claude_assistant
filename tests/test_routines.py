@@ -93,7 +93,7 @@ class FakeAgent:
         self.fail, self.prompts, self.runs, self.resets = fail, [], [], []
         self.text = text
 
-    async def oneshot(self, prompt, *, source, ref, model=None):
+    async def oneshot(self, prompt, *, source, ref, model=None, **kw):
         if self.fail:
             raise RuntimeError("down")
         self.prompts.append((prompt, source, ref, model))

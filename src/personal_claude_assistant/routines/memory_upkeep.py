@@ -85,7 +85,7 @@ async def run_upkeep(ws: Path, now: datetime, agent: OneShot, model: str | None,
         open=old_open or "(none)",
         notes=blob[-MAX_NOTES_CHARS:],
     )
-    answer = await agent.oneshot(prompt, source="routine", ref="memory_upkeep", model=model)
+    answer = await agent.oneshot(prompt, source="routine", ref="memory_upkeep", model=model, minimal=True)
     if not answer:
         raise RuntimeError("no answer from the model")
     new, open_text = parse_answer(answer)

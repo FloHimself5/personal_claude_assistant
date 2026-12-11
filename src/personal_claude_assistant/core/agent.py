@@ -34,8 +34,8 @@ from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
-from .limits import WAITING_TEXT, DailyBudget, RunSlots, run_slot
-from .prompt import build_system_prompt
+from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
+from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
 from .sessions import SessionStore
 
 log = logging.getLogger(__name__)
@@ -111,6 +111,10 @@ SUMMARY_PROMPT = (
 )
 
 
+class SummaryError(RuntimeError):
+    """The conversation summary failed; the session was kept so nothing is lost."""
+
+
 class MasterAgent:
     """Runs the master agent. Sessions are persisted in a SessionStore (SQLite)."""
 
@@ -145,6 +149,7 @@ class MasterAgent:
         self.usage_store = usage_store
         self.store = store
         self.prompt_fragments = prompt_fragments or []
+        self._summary_retry_at: dict[str, datetime] = {}
         self.turn_servers = turn_servers  # session_key -> (extra MCP servers, allowed tool names)
         cfg.workspace.mkdir(parents=True, exist_ok=True)
         self._memory_server, self._memory_tools = create_memory_server(cfg.workspace, memory_tools)
@@ -200,14 +205,51 @@ class MasterAgent:
     def _model(self, key: str) -> str | None:
         return self.store.get_model(key) or self.cfg.model
 
-    def _build_prompt(self, now: datetime) -> str:
+    def _build_prompt(self, now: datetime, *, with_memory: bool = False) -> str:
+        """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`."""
         return build_system_prompt(
             self.cfg.workspace,
             self.cfg.prompt_files,
             self.prompt_fragments,
             today=now.date(),
             recent_days=self.cfg.recent_notes_days,
+            with_memory=with_memory,
         )
+
+    def _memory_block(self, now: datetime) -> str:
+        """MEMORY.md and recent notes for the first turn of a fresh session (user turn, not system)."""
+        ctx = build_memory_context(
+            self.cfg.workspace, self.cfg.prompt_files, now.date(), self.cfg.recent_notes_days
+        )
+        return f"<memory_context>\n{ctx}\n</memory_context>\n" if ctx else ""
+
+    def reset_reason(self, session_key: str, now: datetime) -> str | None:
+        """Why this chat session should be summarized and restarted before the next message."""
+        info = self.store.get(session_key)
+        if info is None:
+            return None
+        cap, idle = self.cfg.max_turns_per_session, self.cfg.idle_reset_minutes
+        if cap > 0 and info.turns >= cap:
+            return f"{info.turns} turns (max {cap})"
+        if idle > 0 and info.updated_at:
+            last = datetime.fromisoformat(info.updated_at)
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=UTC)
+            if now - last > timedelta(minutes=idle):
+                return f"idle {round((now - last).total_seconds() / 60)} min (max {idle})"
+        return None
+
+    async def _auto_reset(self, session_key: str) -> None:
+        now = datetime.now().astimezone()
+        reason = self.reset_reason(session_key, now)
+        retry_at = self._summary_retry_at.get(session_key)
+        if reason is None or (retry_at is not None and now < retry_at):
+            return
+        log.info("fresh session for %s: %s", session_key, reason)
+        try:
+            await self.summarize_and_reset(session_key)
+        except SummaryError:
+            pass  # session kept; summarize_and_reset scheduled the retry
 
     def _options(
         self,
@@ -273,6 +315,11 @@ class MasterAgent:
                 await on_text(WAITING_TEXT)
 
         try:
+            await self._auto_reset(session_key)
+        except Exception:
+            log.exception("automatic session reset failed for %s", session_key)
+
+        try:
             async with run_slot(self.run_slots, waiting, f"turn {session_key}"):
                 reply = await asyncio.wait_for(
                     self._run(session_key, prompt, user_turn, is_dm, images, on_text),
@@ -322,12 +369,11 @@ class MasterAgent:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
+        system_prompt = self._build_prompt(now)
         frozen = info.system_prompt if info and info.system_prompt else None
-        if frozen and not all(f in frozen for f in self.prompt_fragments if f):
-            # Config changed since the session started (e.g. a new agent): rebuild once, cache resets.
+        if frozen and frozen != system_prompt:
+            # The static part changed (persona file, new agent...): the rebuilt prompt is stored below.
             log.info("system prompt outdated for %s, rebuilding", session_key)
-            frozen = None
-        system_prompt = frozen or self._build_prompt(now)
         texts: list[str] = []
         result: ResultMessage | None = None
 
@@ -339,6 +385,8 @@ class MasterAgent:
         line = await self._context_line(session_key, now, is_dm) if user_turn else None
         context_ms = _ms(t0)
         head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
+        if not resume:  # fresh session: MEMORY.md and notes ride in the user turn, not the system prompt
+            head = self._memory_block(now) + head
         tools: Counter[str] = Counter()
         first_text_ms: int | None = None
         t1 = time.perf_counter()
@@ -424,11 +472,14 @@ class MasterAgent:
         ref: str,
         model: str | None = None,
         images: list[dict[str, Any]] | None = None,
+        minimal: bool = False,
     ) -> str | None:
-        """One stateless, tool-less model call with the persona system prompt. Raises on failure."""
-        options = self._options(
-            None, self._build_prompt(datetime.now().astimezone()), model or self.cfg.model, summary=True
+        """One stateless, tool-less model call with the persona system prompt (incl. MEMORY.md and
+        notes), or a minimal one when `minimal`. Raises on failure."""
+        system = (
+            MINIMAL_PROMPT if minimal else self._build_prompt(datetime.now().astimezone(), with_memory=True)
         )
+        options = self._options(None, system, model or self.cfg.model, summary=True)
         result: ResultMessage | None = None
         async with (
             run_slot(self.run_slots, label=f"{source} {ref}"),
@@ -442,7 +493,8 @@ class MasterAgent:
                 elif isinstance(msg, RateLimitEvent):
                     self._record_rate_limit(msg)
         if result is None or result.is_error:
-            raise RuntimeError("no usable answer from the model")
+            detail = (result.result or result.subtype) if result else "no result"
+            raise RuntimeError(f"no usable answer from the model: {str(detail)[:200]}")
         if self.usage_store is not None:
             try:
                 self.usage_store.record(
@@ -458,7 +510,6 @@ class MasterAgent:
             # Nothing (or too little) to summarize: skip the extra model call.
             self.reset(session_key)
             return None
-        summary: str | None = None
         try:
             options = self._options(
                 info.sdk_session_id,
@@ -477,16 +528,21 @@ class MasterAgent:
                         result = msg
                     elif isinstance(msg, RateLimitEvent):
                         self._record_rate_limit(msg)
-            if result:
-                self._record_usage("summary", session_key, result)
-            text = ((result.result if result else "") or "").strip()
-            if text and text.upper().strip(". ") != "NONE" and not (result and result.is_error):
-                append_daily_summary(self.cfg.workspace, text, datetime.now().astimezone())
-                summary = text
-        except Exception:
-            log.exception("summarize failed for %s", session_key)
-        finally:
-            self.reset(session_key)
+            if result is None or result.is_error:
+                raise RuntimeError(f"summary call failed: {result.subtype if result else 'no result'}")
+            self._record_usage("summary", session_key, result)
+        except Exception as e:
+            delay = retry_delay(self.rate_limit_store)
+            self._summary_retry_at[session_key] = datetime.now().astimezone() + delay
+            log.exception("summarize failed for %s; session kept, retry in %s", session_key, delay)
+            raise SummaryError(str(e)) from e
+        text = (result.result or "").strip()
+        summary = None
+        if text and text.upper().strip(". ") != "NONE":
+            append_daily_summary(self.cfg.workspace, text, datetime.now().astimezone())
+            summary = text
+        self._summary_retry_at.pop(session_key, None)
+        self.reset(session_key)
         return summary
 
     def needs_daily_reset(self, session_key: str, now: datetime) -> bool:

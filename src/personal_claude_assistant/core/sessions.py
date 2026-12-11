@@ -94,7 +94,7 @@ class SessionStore:
                 cost_usd = cost_usd + excluded.cost_usd,
                 turns = turns + 1,
                 updated_at = excluded.updated_at,
-                system_prompt = COALESCE(system_prompt, excluded.system_prompt),
+                system_prompt = COALESCE(excluded.system_prompt, system_prompt),
                 input_tokens = COALESCE(input_tokens, 0) + excluded.input_tokens,
                 cache_read_tokens = COALESCE(cache_read_tokens, 0) + excluded.cache_read_tokens,
                 output_tokens = COALESCE(output_tokens, 0) + excluded.output_tokens,

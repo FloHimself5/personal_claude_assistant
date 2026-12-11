@@ -437,7 +437,10 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             raise HTTPException(503, "agent not available")
         if ctx.session_store.get(key) is None:
             raise HTTPException(404)
-        await ctx.agent.summarize_and_reset(key)
+        try:
+            await ctx.agent.summarize_and_reset(key)
+        except Exception:
+            raise HTTPException(503, "summary failed; session kept") from None
         return await panel_response(request, "glance")
 
     # ---- Web Push -------------------------------------------------------------------------

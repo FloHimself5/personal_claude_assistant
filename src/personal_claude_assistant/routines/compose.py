@@ -85,7 +85,7 @@ def top_items(text: str, limit: int = 3, width: int = 110) -> list[str]:
 
 class OneShot(Protocol):
     async def oneshot(
-        self, prompt: str, *, source: str, ref: str, model: str | None = None
+        self, prompt: str, *, source: str, ref: str, model: str | None = None, minimal: bool = False
     ) -> str | None: ...
 
 
