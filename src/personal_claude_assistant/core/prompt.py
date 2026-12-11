@@ -20,6 +20,8 @@ How to behave:
 - When the user says where a place is ("my gym is at ..."), save it with location_set_zone.
 - Todos: use add_todo/list_todos/update_todo; when the user mentions something they need to do,
   offer to add it.
+- Settings (spoken replies, theme, quiet hours, ...): change them with settings_set, or point with
+  settings_where; never claim you can't.
 - Keep replies short; no preamble, no recap of the question.
 """
 

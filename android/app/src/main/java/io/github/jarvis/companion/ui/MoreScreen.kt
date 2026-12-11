@@ -369,12 +369,16 @@ fun MoreScreen(
         add(SettingsEntry(MorePage.MAP_STYLE, tMap, kw.getValue(MorePage.MAP_STYLE)))
         add(SettingsEntry(MorePage.ASSISTANT, tAssistant, kw.getValue(MorePage.ASSISTANT)))
         add(SettingsEntry(MorePage.UPDATE, tUpdate, kw.getValue(MorePage.UPDATE)))
+        add(SettingsEntry(MorePage.HEALTH, stringResource(R.string.sec_health_title), stringResource(R.string.search_kw_health)))
         cards.forEach { add(SettingsEntry(CONN_PREFIX + it, "$tConn › ${cardTitles.getValue(it)}")) }
     }
     val go: (String) -> Unit = { id ->
         when {
             id == MorePage.ASSISTANT -> AssistSettings.open(ctx)
-            id.startsWith(CONN_PREFIX) -> openConn(id.removePrefix(CONN_PREFIX))
+            id.startsWith(CONN_PREFIX) -> when (val t = EntryPoints.resolve(id)) {
+                is NavTarget.Page -> open(t.id) // Health: the full page
+                else -> openConn(id.removePrefix(CONN_PREFIX))
+            }
             else -> open(id)
         }
     }

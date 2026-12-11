@@ -1443,6 +1443,8 @@ class FastpathIntentsConfig(BaseModel):
 
     workouts: bool = True
     """"bench 3x8 @ 60": logged at once with a card and Undo (needs the workouts feature)."""
+    settings: bool = True
+    """"Sprachausgabe aus", "dark mode on": a settings change with Undo (usersettings/)."""
 
 
 class FastpathConfig(BaseModel):
@@ -1604,6 +1606,11 @@ class MailTriageConfig(BaseModel):
     """Extra addresses or domains (`@example.org`) always sorted as needs reply."""
     redact_names: list[str] = Field(default_factory=list)
     """Names always replaced before a mail goes to Claude (your own, family)."""
+class UserSettingsConfig(BaseModel):
+    """Settings from chat (usersettings/): settings_get / settings_set / settings_where and the fast path
+    ("Sprachausgabe aus", "dark mode on"); allow-list and tiers in usersettings/catalog.py."""
+
+    enabled: bool = True
 
 
 class Settings(BaseModel):
@@ -1670,6 +1677,7 @@ class Settings(BaseModel):
     workouts: WorkoutsConfig = Field(default_factory=WorkoutsConfig)
     mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
     mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
+    usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

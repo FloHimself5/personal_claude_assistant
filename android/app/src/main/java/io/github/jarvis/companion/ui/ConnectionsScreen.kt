@@ -105,7 +105,9 @@ fun ConnectionsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var tick by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<String?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++; ctl.refresh() }
-    LaunchedEffect(ui.openSheet) { ui.openSheet?.let { sheet = it; ctl.openSheet(null) } }
+    // Health is a full page now: its card (and any old "open the Health sheet" request) opens that page
+    val openCard: (String) -> Unit = { key -> if (EntryPoints.resolve(CONN_CARD + key) is NavTarget.Page) vm.goTo(OPEN_PREFIX + key) else sheet = key }
+    LaunchedEffect(ui.openSheet) { ui.openSheet?.let { ctl.openSheet(null); openCard(it) } }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ServerCard(vm)
@@ -117,7 +119,7 @@ fun ConnectionsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 val chip = st?.chip(permissionOk(ctx, c.key) || tick < 0) ?: Chip.OFF
                 val estimate = if (c.key == "driving" && ConnLogic.drivingNote(st) != null) stringResource(R.string.conn_driving_estimate) else null
                 val sub = estimate ?: st?.lastSummary?.let { stringResource(R.string.conn_last, it) } ?: stringResource(connCardBlurbRes(c.key))
-                GlassCard(Modifier.fillMaxWidth(), onClick = { sheet = c.key }) {
+                GlassCard(Modifier.fillMaxWidth(), onClick = { openCard(c.key) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(connCardTitleRes(c.key)), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
@@ -236,5 +238,7 @@ private fun SheetBody(key: String, vm: AppViewModel, ui: ConnUi, st: ConnStatus?
         }
     }
 }
+
+private const val CONN_CARD = "conn:"
 
 internal fun healthSettingsIntent(ctx: Context): Intent = HealthAccess.installOrOpenIntent(ctx, HcAvailability.AVAILABLE)

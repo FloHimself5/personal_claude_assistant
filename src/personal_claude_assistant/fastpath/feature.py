@@ -14,7 +14,7 @@ class FastPathFeature(Feature):
     name = "fastpath"
     config_model = FastpathConfig
     config_section = "fastpath"
-    after = ("device_actions", "notes", "lists", "workouts")
+    after = ("device_actions", "notes", "lists", "workouts", "usersettings")
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -35,6 +35,7 @@ class FastPathFeature(Feature):
             lists=ctx.get("lists"),
             channels=ctx.channels,
             workouts=ctx.get("workouts"),
+            settings=ctx.get("usersettings"),
         )
         return self.svc if self.svc.intents else None
 

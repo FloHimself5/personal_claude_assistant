@@ -975,6 +975,8 @@ while it was offline, expire after `connections.command_ttl_hours`).
 | `media.control` | `{action: play\|pause\|next\|previous\|volume_up\|volume_down}` | `{ok}` | Not queued; no answer within `media_timeout_seconds` -> "Phone not reachable." |
 | `media.now_playing` | `{}` | `{ok, title?, artist?, playing?, app?}` | Same. |
 | `media.open` | `{uri}` (`spotify:playlist:...`) | `{ok}` | Playlist by link or alias (S02). |
+| `settings.set` | `{key, value}` | `{ok, key, value, old}` | Settings from chat (docs/settings.md). Only keys on the app's allow-list (`settings/AppSettings.kt`: `voice.autoplay`, `wake.brief`, `theme.mode`, `theme.accent`, `map.style`, `app.language`, `updates.notify`, `health.write_workouts`) with a value from their schema; anything else acks `{ok: false, error}`. Not queued: offline -> "the app is offline". |
+| `settings.get` | `{keys: [...]}` (empty = all) | `{ok, values: {key: value}}` | Same allow-list. |
 
 Jarvis tools: `calendar_add/update/delete` (phone source), `contact_lookup`, `media_control`,
 `media_now_playing`, `media_play`, `media_alias` (aliases in `data/connections.json`).
@@ -1122,3 +1124,12 @@ Mail: `{id, category, reason, sender, name, subject, date (ISO UTC), unread, sum
 Needs-reply mail also appears in `GET /inbox` (`kind: "mail"`, `open: "post"`). Logs carry counts only. Config: `mail_triage.*`
 (`summaries`, `unsubscribe`, `mark_read_on_archive`, `folders`, `archive_folders`, `sent_folders`, `addresses`, `known_senders`,
 `redact_names`, `poll_minutes`, `keep_days`).
+
+## Deep links: `jarvis://open/<page>[/<section>]`
+Opens a page of the app (from settings replies, notifications, other apps). Card buttons with such a `url` stay in
+the app; the activity also handles them as `VIEW` intents. Pages are the More page ids (`notifications`,
+`appearance`, `map_style`, `language`, `customize`, `update`, `health`, `connections`, `assistant`, ...);
+`connections/<card>` opens a Connections card (`calendar`, `music`, `location`, ...), `health` and
+`health/training` (also `training`) open the full Health page. A notification's `open` may be `health`,
+`training` or a full `jarvis://open/...` link. Mapping: `ui/EntryPoints.kt`.
+

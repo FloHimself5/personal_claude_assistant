@@ -23,7 +23,18 @@ from .matcher import ON_WORDS, Candidate, candidates, minutes
 log = logging.getLogger(__name__)
 
 MARK = "⚡"
-INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes", "lists", "workouts")
+INTENTS = (
+    "lights",
+    "shopping",
+    "timers",
+    "reminders",
+    "stock",
+    "calendar",
+    "notes",
+    "lists",
+    "workouts",
+    "settings",
+)
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
 CLAUSE_WORDS = {
@@ -86,11 +97,13 @@ class FastPath:
         notes: Any = None,
         lists: Any = None,
         workouts: Any = None,
+        settings: Any = None,
     ) -> None:
         self.home, self.kitchen, self.todos = home, kitchen, todos
         self.notes = notes
         self.lists = lists
         self.workouts = workouts
+        self.settings = settings
         self.calendar, self.channels = calendar, channels or {}
         self.timers_on_phone = timers_on_phone
         self.now = now
@@ -103,6 +116,7 @@ class FastPath:
             "notes": notes,
             "lists": lists,
             "workouts": workouts,
+            "settings": settings,
         }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
@@ -130,6 +144,11 @@ class FastPath:
 
             if (wp := workout_intent.plan(self, text, channel, chat_id)) is not None:
                 return wp
+        if "settings" in self.intents:
+            from . import settings_intent
+
+            if (sp := settings_intent.plan(self, text, channel, chat_id)) is not None:
+                return sp
         if "calendar" in self.intents:
             from . import calendar_intent
 
@@ -359,6 +378,7 @@ class FastPath:
             "lists": '"add socks to the packing list" · "Socken auf die Packliste" (existing lists only)',
             "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
             "workouts": '"bench 3x8 @ 60" · "Kniebeuge 5×5 mit 80" · "plank 3x60s" (card with Undo)',
+            "settings": '"Sprachausgabe aus" · "turn off voice replies" · "dark mode on" (card with Undo)',
         }
         lines = [
             f"{MARK} Fast path: these run instantly, without a model turn (anything unsure goes to Claude)."

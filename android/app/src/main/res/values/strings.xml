@@ -1271,4 +1271,7 @@
     <string name="post_reviewed">I have checked the draft</string>
     <string name="post_send">Send</string>
     <string name="post_send_hint">Opens your mail app with the draft</string>
+    <!-- settings from chat / Health page -->
+    <string name="search_kw_health">health training workouts gym steps sleep health connect trends</string>
+    <string name="cs_open_health_page">Open Health page (today, trends, Training)</string>
 </resources>

@@ -83,6 +83,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="jarvis" android:host="pair" />
             </intent-filter>
+            <!-- deep links into a settings page / section (settings replies, notifications): jarvis://open/<page>[/<section>] -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jarvis" android:host="open" />
+            </intent-filter>
             <!-- share target: text, links, photos, PDFs, voice memos, office documents -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -79,14 +79,14 @@ fun CompanionApp(vm: AppViewModel) {
         if (pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { tab = it }
     }
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
+    // Every entry point (deep link, notification, tool, search, card) goes through EntryPoints: Health is a full page.
     val open: (String) -> Unit = { raw ->
-        // Gesundheit and Orte live in the Verbindungen cards now
-        val id = when (raw) {
-            MorePage.HEALTH, MorePage.LOCATION -> { vm.connections.openSheet(raw); MorePage.CONNECTIONS }
-            MorePage.CONNECTION -> MorePage.CONNECTIONS // pairing is the server card at the top of Connections
-            else -> raw
+        val id = when (val t = EntryPoints.resolve(raw)) {
+            is NavTarget.Conn -> { vm.connections.openSheet(t.card); MorePage.CONNECTIONS }
+            is NavTarget.System -> { io.github.jarvis.companion.assist.AssistSettings.open(appCtx); null }
+            is NavTarget.Page -> t.id
         }
-        if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE }
+        if (id != null) { if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE } }
     }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
@@ -114,7 +114,8 @@ fun CompanionApp(vm: AppViewModel) {
     DisposableEffect(server, openDashboard) {
         LinkOpener.base = if (state.paired) server else null
         LinkOpener.inApp = openDashboard
-        onDispose { LinkOpener.inApp = null }
+        LinkOpener.deepLink = { url -> if (EntryPoints.parseLink(url) != null) open(url.removePrefix(EntryPoints.SCHEME)) }
+        onDispose { LinkOpener.inApp = null; LinkOpener.deepLink = null }
     }
 
     // Back: viewer > dashboard history > More sub-page > back to the first tab (later handlers win).
@@ -146,7 +147,8 @@ fun CompanionApp(vm: AppViewModel) {
                 if (state.goTo == "learn_session") vm.learn.requestStart()
                 open(MorePage.LEARN)
             }
-            else -> return@LaunchedEffect
+            "health", "training" -> open(state.goTo!!)
+            else -> state.goTo?.takeIf { it.startsWith(OPEN_PREFIX) }?.let { open(it.removePrefix(OPEN_PREFIX)) } ?: return@LaunchedEffect
         }
         vm.wentTo()
     }
@@ -350,3 +352,6 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
 
 @Composable
 private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), maxLines = 1)
+
+/** `goTo` names with this prefix carry an [EntryPoints] path (deep links from notifications and other apps). */
+const val OPEN_PREFIX = "open:"

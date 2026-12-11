@@ -79,6 +79,9 @@ object CommandRunner {
         "media.control" to { p -> Media.control(ctx, p.optString("action")) },
         "media.now_playing" to { _ -> Media.nowPlaying(ctx) },
         "media.open" to { p -> Media.open(ctx, p.optString("uri")) },
+        // settings from chat (allow-listed in AppSettings; the ack carries the new value)
+        "settings.set" to { p -> io.github.jarvis.companion.settings.AppSettings.set(p, io.github.jarvis.companion.settings.PrefsBackend(ctx)) },
+        "settings.get" to { p -> io.github.jarvis.companion.settings.AppSettings.get(p, io.github.jarvis.companion.settings.PrefsBackend(ctx)) },
     )
 }
 

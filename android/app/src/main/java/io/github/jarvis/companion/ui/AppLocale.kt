@@ -38,6 +38,13 @@ object AppLocale {
         if (!applySystem(activity, t)) activity.recreate() // a changed per-app locale recreates the activity itself
     }
 
+    /** From chat (no activity): save [tag]; Android 13+ applies it at once, older versions on the next start. */
+    fun setFromBackground(ctx: Context, tag: String) {
+        val t = AppLanguage.resolve(tag)
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, t).putBoolean(SYNCED, false).apply()
+        applySystem(ctx.applicationContext, t)
+    }
+
     /** Android 13+: mirror the choice as the per-app locale. True when it changed (the system then recreates). */
     fun applySystem(ctx: Context, tag: String = current(ctx)): Boolean {
         if (Build.VERSION.SDK_INT < 33) return false

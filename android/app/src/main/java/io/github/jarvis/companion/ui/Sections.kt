@@ -138,8 +138,9 @@ object Sections {
         MorePage.NOTES -> features == null || features["notes"] == true
         MorePage.PAPERWORK -> features?.get("paperwork") == true
         MorePage.LISTS -> features == null || features["lists"] == true
-        // Gesundheit and Orte moved into Verbindungen (cards); the old sections stay reachable only through it
-        MorePage.HEALTH, MorePage.LOCATION -> false
+        // Health is a full page again (Health Connect, today, trends, Training); Orte stays a Verbindungen card
+        MorePage.HEALTH -> features == null || features["health"] == true || features["workouts"] == true
+        MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true
         MorePage.DASHBOARD -> hasDashboard
         MorePage.SERVER -> admin && features?.get("instances") == true

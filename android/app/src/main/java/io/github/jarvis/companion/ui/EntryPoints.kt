@@ -1,0 +1,63 @@
+package io.github.jarvis.companion.ui
+
+/** Where an entry point leads: a full page (More page or tab id, optional section), a Connections card sheet, or a system screen. */
+sealed interface NavTarget {
+    data class Page(val id: String, val section: String? = null) : NavTarget
+    data class Conn(val card: String) : NavTarget
+    data class System(val what: String) : NavTarget
+}
+
+/**
+ * One mapping for every way into a page: deep links (`jarvis://open/<page>[/<section>]`, from settings replies and
+ * notifications), `goTo` names, notice `open` values, pinned tools, settings-search hits and Connections cards.
+ * Health is a full page ([MorePage.HEALTH]); its old Connections sheet and the "training" names lead there too.
+ * Pure Kotlin (unit tested).
+ */
+object EntryPoints {
+    const val SCHEME = "jarvis://open/"
+    private const val CONN_PREFIX = "conn:"
+
+    /** Cards that are full pages now (their old sheet is gone). */
+    private val CARD_PAGES = mapOf("health" to MorePage.HEALTH)
+
+    /** Retired / alias page ids. */
+    private val ALIASES = mapOf(
+        "training" to (MorePage.HEALTH to "training"),
+        "workouts" to (MorePage.HEALTH to "training"),
+        MorePage.CONNECTION to (MorePage.CONNECTIONS to null),
+        "shopping" to (MorePage.KITCHEN to null),
+        "voice" to (MorePage.NOTIFICATIONS to "voice"),
+        "settings" to (Sections.MORE to null),
+    )
+
+    /** A raw id (page, `conn:<card>`, `connections/<card>`, `health/training`, alias) as a target. */
+    fun resolve(raw: String): NavTarget {
+        val r = raw.trim().trim('/')
+        if (r.startsWith(CONN_PREFIX)) return card(r.removePrefix(CONN_PREFIX))
+        val parts = r.split('/').filter { it.isNotEmpty() }
+        val head = parts.firstOrNull().orEmpty()
+        val section = parts.getOrNull(1)
+        if (head == MorePage.CONNECTIONS && section != null) return card(section)
+        if (head == MorePage.ASSISTANT) return NavTarget.System(MorePage.ASSISTANT)
+        ALIASES[head]?.let { (id, sec) -> return NavTarget.Page(id, section ?: sec) }
+        // Location still lives in its Connections card
+        if (head == MorePage.LOCATION) return NavTarget.Conn(MorePage.LOCATION)
+        return NavTarget.Page(head, section)
+    }
+
+    private fun card(key: String): NavTarget = CARD_PAGES[key]?.let { NavTarget.Page(it) } ?: NavTarget.Conn(key)
+
+    /** A `jarvis://open/...` link as a target; null for any other URL. */
+    fun parseLink(url: String): NavTarget? {
+        if (!url.startsWith(SCHEME)) return null
+        val path = url.removePrefix(SCHEME).substringBefore('?').substringBefore('#')
+        if (path.isBlank() || !path.all { it.isLetterOrDigit() || it == '_' || it == '/' || it == '-' }) return null
+        return resolve(path)
+    }
+
+    /** A notification's `open` value (or a widget/shortcut goTo name) as a target; null = the chat handles it. */
+    fun ofOpen(open: String): NavTarget? = when (open) {
+        "health", "training" -> resolve(open)
+        else -> if (open.startsWith(SCHEME)) parseLink(open) else null
+    }
+}

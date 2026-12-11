@@ -57,12 +57,21 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent?.getStringExtra(Notifier.EXTRA_MESSAGE_ID)?.let {
             // deep link by notice.open: today / learn / money open their screen, the rest (chat, route, task) the chat
-            val name = NotifyRules.goToName(NotifyRules.routeOf(intent.getStringExtra(Notifier.EXTRA_OPEN).orEmpty()))
+            val open = intent.getStringExtra(Notifier.EXTRA_OPEN).orEmpty()
+            val name = NotifyRules.goToName(NotifyRules.routeOf(open))
+                ?: io.github.jarvis.companion.ui.EntryPoints.ofOpen(open)?.let { io.github.jarvis.companion.ui.OPEN_PREFIX + open.removePrefix(io.github.jarvis.companion.ui.EntryPoints.SCHEME) }
             if (name != null && vm.state.value.paired) vm.goTo(name) else vm.openMessage(it)
             return
         }
         when (intent?.action) {
-            Intent.ACTION_VIEW -> intent.dataString?.let(PairLink::parse)?.let(vm::pair)
+            Intent.ACTION_VIEW -> {
+                val url = intent.dataString.orEmpty()
+                if (io.github.jarvis.companion.ui.EntryPoints.parseLink(url) != null) {
+                    if (vm.state.value.paired) vm.goTo(io.github.jarvis.companion.ui.OPEN_PREFIX + url.removePrefix(io.github.jarvis.companion.ui.EntryPoints.SCHEME))
+                } else {
+                    PairLink.parse(url)?.let(vm::pair)
+                }
+            }
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 if (!vm.state.value.paired) {
                     Toast.makeText(this, R.string.pair_first, Toast.LENGTH_LONG).show()

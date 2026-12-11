@@ -78,7 +78,9 @@ def check(key: str, value: Any) -> Any:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10:
             raise ValueError("max concurrent jobs is a whole number 0-10")
         return value
-    raise ValueError(f"{key!r} cannot be changed from the console")
+    from ..usersettings.catalog import check_overlay  # user settings changed from chat (usersettings/)
+
+    return check_overlay(key, value)
 
 
 def _str_list(value: Any, key: str) -> list[str]:

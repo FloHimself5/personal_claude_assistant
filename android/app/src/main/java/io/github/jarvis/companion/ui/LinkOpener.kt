@@ -22,6 +22,9 @@ object LinkOpener {
 
     @Volatile var base: String? = null
 
+    /** Set by [CompanionApp]: opens a `jarvis://open/...` deep link ([EntryPoints]) inside the app. */
+    @Volatile var deepLink: ((String) -> Unit)? = null
+
     /** Pure routing decision (unit-tested). */
     fun route(base: String?, url: String): LinkRoute {
         if (base == null || !DashboardLinks.sameOrigin(base, url)) return LinkRoute.External
@@ -29,6 +32,11 @@ object LinkOpener {
     }
 
     fun open(ctx: Context, url: String) {
+        val deep = deepLink
+        if (deep != null && url.startsWith(EntryPoints.SCHEME)) {
+            deep(url)
+            return
+        }
         val route = route(base, url)
         val handler = inApp
         if (route is LinkRoute.InApp && handler != null) {

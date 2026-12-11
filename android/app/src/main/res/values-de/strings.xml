@@ -1225,4 +1225,7 @@
     <string name="post_reviewed">Ich habe den Entwurf geprüft</string>
     <string name="post_send">Senden</string>
     <string name="post_send_hint">Öffnet deine Mail-App mit dem Entwurf</string>
+    <!-- settings from chat / Health page -->
+    <string name="search_kw_health">gesundheit training workout fitness schritte schlaf health connect trends</string>
+    <string name="cs_open_health_page">Gesundheit öffnen (heute, Trends, Training)</string>
 </resources>
