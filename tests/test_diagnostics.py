@@ -495,8 +495,23 @@ def test_bundle_masks_everything(tmp_path):
             "location": {"zones": [{"name": "home", "lat": 52.123456, "lon": 13.987654, "radius_m": 150}]},
             "weather": {"city": "Testville"},
             "calendar": {"calendars": ["family-cal-id"]},
+            "security": {"extra_patterns": ["Firstname Lastname", r"192\.168\.7\.\d+"], "enabled": True},
+            "routines": {
+                "football": [{"team": "Sample FC", "leagues": ["bl1"]}],
+                "stocks": [{"symbol": "SMPL.DE"}],
+                "delegations": [{"name": "monthly", "goal": "Send the private list"}],
+            },
+            "mail_listener": {"replies": {"company_aliases": {"SampleCorp": ["ats.example"]}}},
+            "lidl": {"item_map": {"sample milk": "Milch"}, "country": "DE"},
+            "expenses": {"category_rules": {"pets": ["rexdog"]}},
+            "spotify": {"default_device": "Firstname's laptop"},
         }
     )
+    assert cfg["security"] == {"extra_patterns": "<2 entries>", "enabled": True}
+    assert set(cfg["routines"].values()) == {"<1 entries>"} and len(cfg["routines"]) == 3
+    assert cfg["mail_listener"]["replies"]["company_aliases"] == "<1 entries>"
+    assert cfg["lidl"] == {"item_map": "<1 entries>", "country": "DE"}
+    assert cfg["expenses"]["category_rules"] == "<1 entries>" and cfg["spotify"]["default_device"] == "<set>"
     assert cfg["channels"]["discord"]["token"] == "<set>" and cfg["zepp"]["password"] == "<empty>"
     assert cfg["transit"] == {"home": "<set>", "home_stop_id": "<empty>", "enabled": True}
     assert cfg["location"]["zones"] == [{"name": "home", "lat": "<set>", "lon": "<set>", "radius_m": 150}]
@@ -514,6 +529,8 @@ def test_bundle_masks_everything(tmp_path):
     )
     leaks = ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678")
     for leak in (*leaks, "52.1234", "13.9876", "13.1000", "someone", "Sample Street", "Testville", "family"):
+        assert leak not in text, leak
+    for leak in ("Firstname", "192", "Sample FC", "SMPL", "private list", "SampleCorp", "sample milk", "rex"):
         assert leak not in text, leak
     assert "route <coords>:<coords> failed in ~/app/x.py" in text
     assert "DISCORD_TOKEN (set)" in text and "ZEPP_PASSWORD (empty)" in text

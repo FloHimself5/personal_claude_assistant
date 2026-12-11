@@ -31,13 +31,21 @@ def tail(path: Path, n: int = 80) -> list[str]:
 
 
 PERSONAL_KEY = re.compile(
-    r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars)$"
+    r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars"
+    r"|default_device)$"
 )
 """Where the owner lives, goes and who they are: not secret, but nothing a bug report needs."""
+PERSONAL_BLOCK = re.compile(
+    r"(?i)^(extra_patterns|senders|company_aliases|item_map|category_rules|stocks|football|delegations)$"
+)
+"""Lists and maps of personal entries (private patterns, companies, clubs, holdings, task texts): only their
+size is shown, since names sit in their keys and free text."""
 
 
 def mask_config(value: Any, key: str = "") -> Any:
-    """Config dump with secret-looking and personal keys reduced to '<set>' / '<empty>'."""
+    """Config dump with secret-looking and personal keys reduced to '<set>' / '<empty>' / '<n entries>'."""
+    if PERSONAL_BLOCK.match(key) and isinstance(value, (Mapping, list)):
+        return f"<{len(value)} entries>"
     hidden = SECRET_KEY.search(key) or PERSONAL_KEY.match(key)
     if hidden and not isinstance(value, (dict, list, bool)):
         return "<set>" if value else "<empty>"
