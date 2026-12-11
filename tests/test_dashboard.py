@@ -334,9 +334,12 @@ def test_fingerprints_stable_across_time(ctx, monkeypatch):
     from personal_claude_assistant.dashboard import panels
 
     async_panels = ("claudecode", "credits", "portfolio", "calendar")
+    # Pinned mid-hour: the todos panel is keyed on the clock hour on purpose, so an unpinned clock made
+    # this test fail whenever the +47 s crossed an hour boundary.
+    base = panels.now_local().replace(minute=10, second=0, microsecond=0)
+    monkeypatch.setattr(panels, "now_local", lambda: base)
     before = {p: panels.fingerprint(ctx, p) for p in panels.PANELS if p not in async_panels}
-    real = panels.now_local
-    monkeypatch.setattr(panels, "now_local", lambda: real() + timedelta(seconds=47))
+    monkeypatch.setattr(panels, "now_local", lambda: base + timedelta(seconds=47))
     after = {p: panels.fingerprint(ctx, p) for p in before}
     assert before == after
 
