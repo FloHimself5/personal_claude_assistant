@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 (2026-12-12) — works offline, buttons act directly, Health dashboard
+- **Offline**: the app keeps a copy of what it last loaded (with an "as of" marker), queues your changes in one outbox with a sync chip (Retry / Discard), uploads in the background and keeps the chat history; widgets show their age. Mail is never cached.
+- **Buttons act directly**: todos, commute, messages and briefing open their own sheets; lights off with Undo; cookable recipes view; scan entry; Home scene suggestions. New `/todos` endpoints and `POST /messages/send`.
+- **Health dashboard**: native Today | Training | Sync tabs with sleep, steps, resting heart rate and weight (7/30 days), a health card in My day, kept offline (`GET /health/summary`).
+- **Screens**: edit notes; rename lists and edit items; Files pull-to-refresh and multi-select (move, delete); Jarvis did filter by kind and expandable entries; Interests "For you" with Open / More like this / Dismiss and an empty state; Learn "Find my level" starts right away.
+
 ## 0.7.1 (2026-12-11) — fixes after the 0.7.0 survey
 - **Money fully shared**: receipts live in a shared folder and open for both partners (old attachments moved over once); contracts are a shared store with their documents; receipt photos sent in chat attach to the booked expense; "Add receipt" (camera, photo, file) in the expense sheet; contract documents open in the file viewer.
 - **Health page**: one header, Training | Sync switch, Health Connect settings in one card with the write toggle, dismissable Zepp tip, Back from trends returns to Health.
