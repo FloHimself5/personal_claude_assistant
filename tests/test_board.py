@@ -218,6 +218,37 @@ async def test_restart_edits_same_message_and_reposts_when_deleted(env):
     assert len([s for s in ch.sent if s[0] == "99"]) == 2
 
 
+async def test_network_outage_logs_one_warning_no_error(env, caplog):
+    import asyncio
+    import logging
+
+    svc, ch, clock, _ = env
+    await svc.tick()  # board message exists
+    svc.cfg.update_seconds = 0
+    stop = asyncio.Event()
+    calls = {"n": 0}
+
+    async def edit(chat_id, message_id, text):
+        calls["n"] += 1
+        if calls["n"] <= 3:
+            raise OSError(8, "nodename nor servname provided, or not known")
+        stop.set()
+        return True
+
+    async def tick():
+        clock["now"] += timedelta(minutes=1)
+        await BoardService.tick(svc)
+
+    ch.edit_message = edit
+    svc.tick = tick
+    caplog.set_level(logging.INFO)
+    await asyncio.wait_for(svc.run(stop), 5)
+    assert calls["n"] == 4  # kept ticking through the outage
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert sum("skipped (network)" in r.message for r in caplog.records) == 1
+    assert sum("recovered" in r.message for r in caplog.records) == 1
+
+
 async def test_missing_channel_retries_every_10_min(env, caplog):
     svc, ch, _, _ = env
     ch.found = None

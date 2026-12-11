@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
+import aiohttp  # ships with discord.py
 import discord
 
 from ..config import DiscordConfig
@@ -443,6 +444,8 @@ class DiscordChannel:
             await channel.get_partial_message(int(message_id)).edit(content=text[:MAX_LEN])
         except discord.NotFound:
             return False
+        except aiohttp.ClientConnectionError as e:  # e.g. ServerDisconnectedError: callers see OSError
+            raise OSError(f"discord unreachable: {e}") from e
         return True
 
     async def edit_card(self, chat_id: str, message_id: str, card: Card, keep_open: bool = False) -> bool:

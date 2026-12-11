@@ -106,9 +106,17 @@ class BoardService:
 
     async def run(self, stop: asyncio.Event) -> None:
         await self.channel.wait_ready()
+        offline = False
         while not stop.is_set():
             try:
                 await self.tick()
+                if offline:
+                    log.info("board tick recovered (network back)")
+                    offline = False
+            except (OSError, TimeoutError) as e:  # transient network/DNS outage: one warning, no traceback
+                if not offline:
+                    log.warning("board tick skipped (network): %s", e)
+                    offline = True
             except Exception:
                 log.exception("board tick failed")
             with contextlib.suppress(TimeoutError):
