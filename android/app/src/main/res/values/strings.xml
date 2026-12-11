@@ -616,6 +616,9 @@
     <string name="ui_orb_working">Jarvis is working</string>
     <string name="ui_orb_offline">Connecting · hold to talk</string>
     <string name="ui_orb_idle">Hold to talk</string>
+    <string name="ui_orb_speaking">Speaking…</string>
+    <string name="ui_orb_needs_you">Needs you · see the card</string>
+    <string name="ui_orb_agents">Agents at work: %1$d · hold to talk</string>
     <string name="ui_leave_by">leave by %1$s</string>
     <string name="ui_close_map">Close map</string>
     <string name="ui_cancel_agent">Cancel %1$s?</string>

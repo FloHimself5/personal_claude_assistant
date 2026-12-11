@@ -3,8 +3,8 @@ package io.github.jarvis.companion.ui
 import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.os.SystemClock
+import android.os.Build
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableFloatStateOf
@@ -25,16 +25,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,19 +90,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -142,11 +132,7 @@ import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.voice.SpeechInput
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import java.io.File
 
 /** Speech dictation (into the composer) and voice memos for the composer's mic; the orb is push-to-talk. */
@@ -154,6 +140,8 @@ import java.io.File
 class VoiceControls {
     var listening by mutableStateOf(false)
     var partial by mutableStateOf("")
+    /** Mic level 0..1 while dictating (the orb grows with it). */
+    var level by mutableFloatStateOf(0f)
     internal var dictate: () -> Unit = {}
     internal var stopDictation: () -> Unit = {}
     internal var startMemo: () -> Unit = {}
@@ -170,6 +158,7 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
         SpeechInput(
             ctx,
             onPartial = { voice.partial = it },
+            onLevel = { voice.level = it },
             onResult = { text -> voice.listening = false; voice.partial = ""; if (text.isNotBlank()) onText(text) },
             onError = { msg -> voice.listening = false; voice.partial = ""; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() },
         )
@@ -348,8 +337,6 @@ private fun OfflineChip(vm: AppViewModel) {
     }
 }
 
-enum class OrbMode { IDLE, LISTENING, RECORDING, CANCEL, SENDING, WORKING, OFFLINE }
-
 /** "Good morning, Alex" above the orb (name from `/status`; without one just the greeting). */
 @Composable
 private fun GreetingLine(state: UiState, visible: Boolean) {
@@ -387,15 +374,22 @@ private fun OrbHeader(
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
-    val mode = when {
-        state.ptt == PttPhase.CANCEL_ARMED -> OrbMode.CANCEL
-        state.ptt == PttPhase.RECORDING || state.recording -> OrbMode.RECORDING
-        voice.listening -> OrbMode.LISTENING
-        state.sending > 0 -> OrbMode.SENDING
-        state.typing -> OrbMode.WORKING
-        !state.connected -> OrbMode.OFFLINE
-        else -> OrbMode.IDLE
-    }
+    val speaking by SpeechPlayer.playing.collectAsStateWithLifecycle()
+    val inbox by vm.inbox.state.collectAsStateWithLifecycle()
+    val agents = state.jobs.count { it.active }
+    val mode = OrbLogic.resolve(
+        OrbInput(
+            cancelArmed = state.ptt == PttPhase.CANCEL_ARMED,
+            recording = state.ptt == PttPhase.RECORDING || state.recording,
+            listening = voice.listening,
+            speaking = speaking != null,
+            sending = state.sending > 0,
+            typing = state.typing,
+            connected = state.connected,
+            needsYou = OrbLogic.needsYou(state.jobs.count { it.needsYou }, inbox.items.map { it.kind }),
+            agents = agents,
+        ),
+    )
     // live timer + input level while the orb records
     var elapsed by remember { mutableLongStateOf(0L) }
     var level by remember { mutableFloatStateOf(0f) }
@@ -419,21 +413,34 @@ private fun OrbHeader(
         if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
         vm.voiceHint(ctx.getString(if (granted) R.string.ui_orb_hold else R.string.ui_mic_needed))
     }
+    // light haptics: recording starts (push-to-talk already ticks on finger down), a reply arrives, needs-you appears
+    var lastMode by remember { mutableStateOf<OrbState?>(null) }
+    LaunchedEffect(mode) {
+        val before = lastMode
+        lastMode = mode
+        if (before != null && OrbLogic.buzz(before, mode) && !(mode == OrbState.RECORDING && pttActive)) {
+            view.performHapticFeedback(
+                if (mode == OrbState.NEEDS_YOU && Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK,
+            )
+        }
+    }
     val label = when (mode) {
-        OrbMode.RECORDING -> if (pttActive) stringResource(R.string.ui_orb_recording, PushToTalk.clock(elapsed)) else stringResource(R.string.ui_orb_memo)
-        OrbMode.CANCEL -> stringResource(R.string.ui_orb_release)
-        OrbMode.SENDING -> stringResource(R.string.ui_orb_sending)
-        OrbMode.LISTENING -> voice.partial.ifBlank { stringResource(R.string.ui_orb_listening) }
-        OrbMode.WORKING -> state.voiceHint ?: stringResource(R.string.ui_orb_working)
-        OrbMode.OFFLINE -> state.voiceHint ?: stringResource(R.string.ui_orb_offline)
-        OrbMode.IDLE -> state.voiceHint ?: stringResource(R.string.ui_orb_idle)
+        OrbState.RECORDING -> if (pttActive) stringResource(R.string.ui_orb_recording, PushToTalk.clock(elapsed)) else stringResource(R.string.ui_orb_memo)
+        OrbState.CANCEL -> stringResource(R.string.ui_orb_release)
+        OrbState.LISTENING -> voice.partial.ifBlank { stringResource(R.string.ui_orb_listening) }
+        OrbState.SPEAKING -> stringResource(R.string.ui_orb_speaking)
+        OrbState.THINKING -> state.voiceHint ?: stringResource(if (state.typing) R.string.ui_orb_working else R.string.ui_orb_sending)
+        OrbState.NEEDS_YOU -> state.voiceHint ?: stringResource(R.string.ui_orb_needs_you)
+        OrbState.TOOLS -> state.voiceHint ?: stringResource(R.string.ui_orb_agents, agents)
+        OrbState.OFFLINE -> state.voiceHint ?: stringResource(R.string.ui_orb_offline)
+        OrbState.IDLE -> state.voiceHint ?: stringResource(R.string.ui_orb_idle)
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Orb(
             mode,
             diameter = orbSize,
-            level = level,
-            satellites = state.jobs.count { it.active }.coerceAtMost(3),
+            level = if (mode == OrbState.LISTENING) voice.level else level,
+            agents = agents,
             onDown = {
                 val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 when (vm.pttDown(granted)) {
@@ -450,8 +457,9 @@ private fun OrbHeader(
             label,
             Modifier.padding(horizontal = 24.dp),
             color = when (mode) {
-                OrbMode.RECORDING, OrbMode.CANCEL -> Jarvis.Error
-                OrbMode.IDLE -> if (state.voiceHint != null) Jarvis.Accent else Jarvis.TextMuted
+                OrbState.RECORDING, OrbState.CANCEL -> Jarvis.Error
+                OrbState.NEEDS_YOU -> Jarvis.Warn
+                OrbState.IDLE -> if (state.voiceHint != null) Jarvis.Accent else Jarvis.TextMuted
                 else -> Jarvis.Accent
             },
         )
@@ -459,154 +467,10 @@ private fun OrbHeader(
             Box(Modifier.padding(top = 4.dp).width(96.dp).height(4.dp).background(Jarvis.BorderSoft, RoundedCornerShape(2.dp))) {
                 Box(
                     Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0.02f, 1f))
-                        .background(if (mode == OrbMode.CANCEL) Jarvis.TextMuted else Jarvis.Error, RoundedCornerShape(2.dp)),
+                        .background(if (mode == OrbState.CANCEL) Jarvis.TextMuted else Jarvis.Error, RoundedCornerShape(2.dp)),
                 )
             }
         }
-    }
-}
-
-/**
- * The glowing orb, push-to-talk: recording starts on finger down ([onDown] returns whether it did), finger
- * movement reports the distance from the down point to [onMove] (cancel threshold 120 dp), release → [onUp];
- * a cancelled gesture or the orb leaving the screen → [onAbort].
- */
-@Composable
-fun Orb(
-    mode: OrbMode,
-    level: Float,
-    onDown: () -> Boolean,
-    onMove: (distance: Float, threshold: Float) -> Unit,
-    onUp: () -> Unit,
-    onAbort: () -> Unit,
-    modifier: Modifier = Modifier,
-    satellites: Int = 0,
-    diameter: Dp = NowStrip.ORB_FULL.dp,
-) {
-    val down by rememberUpdatedState(onDown)
-    val move by rememberUpdatedState(onMove)
-    val up by rememberUpdatedState(onUp)
-    val abort by rememberUpdatedState(onAbort)
-    val reduced = LocalReducedMotion.current
-    val period = when (mode) {
-        OrbMode.LISTENING -> 900
-        OrbMode.RECORDING -> 650
-        OrbMode.SENDING -> 1000
-        OrbMode.WORKING -> 1500
-        else -> 3200
-    }
-    val pulse = if (reduced) {
-        0.5f
-    } else {
-        val t = rememberInfiniteTransition(label = "orb")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(period / 2), RepeatMode.Reverse), label = "pulse").value
-    }
-    // sub-agents at work: small dots orbiting the core (static positions with reduced motion)
-    val orbit = if (reduced || satellites == 0) {
-        0.15f
-    } else {
-        val t = rememberInfiniteTransition(label = "orbit")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(7_000, easing = LinearEasing)), label = "angle").value
-    }
-    val grow by animateFloatAsState(
-        when (mode) {
-            OrbMode.RECORDING -> 1.12f + 0.18f * level
-            OrbMode.CANCEL -> 0.9f
-            else -> 1f
-        },
-        tween(if (reduced) 0 else 120),
-        label = "grow",
-    )
-    val glow = when (mode) {
-        OrbMode.RECORDING -> Jarvis.Error
-        OrbMode.OFFLINE, OrbMode.CANCEL -> Jarvis.TextMuted
-        else -> Jarvis.Accent
-    }
-    val core = when (mode) {
-        OrbMode.RECORDING -> listOf(Color(0xFFFFC2CC), Color(0xFFBF1D45), Color(0xFF50101E))
-        OrbMode.OFFLINE, OrbMode.CANCEL -> listOf(Color(0xFFB7CCD6), Color(0xFF3F6A80), Color(0xFF14232D))
-        else -> Jarvis.Accent.let { a -> listOf(lerp(a, Color.White, 0.55f), lerp(a, Color.Black, 0.3f), lerp(a, Color.Black, 0.72f)) }
-    }
-    val active = mode == OrbMode.LISTENING || mode == OrbMode.RECORDING || mode == OrbMode.SENDING
-    val voiceCd = stringResource(R.string.ui_cd_voice_ptt)
-    Canvas(
-        modifier
-            .size(diameter)
-            .pointerInput(Unit) {
-                val threshold = 120.dp.toPx()
-                awaitEachGesture {
-                    val first = awaitFirstDown(requireUnconsumed = false)
-                    first.consume()
-                    if (!down()) {
-                        waitForUpOrCancellation()
-                        return@awaitEachGesture
-                    }
-                    var done = false
-                    try {
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val c = ev.changes.firstOrNull { it.id == first.id }
-                            if (c == null) break // pointer gone without an up: treat as cancelled
-                            if (!c.pressed) {
-                                c.consume()
-                                done = true
-                                up()
-                                break
-                            }
-                            if (c.isConsumed) break // a parent took over the gesture
-                            move((c.position - first.position).getDistance(), threshold)
-                            c.consume()
-                        }
-                    } finally {
-                        // also runs when the orb leaves the composition (keyboard opened, tab switched)
-                        if (!done) abort()
-                    }
-                }
-            }
-            .semantics {
-                role = Role.Button
-                contentDescription = voiceCd
-                stateDescription = mode.name.lowercase()
-            },
-    ) {
-        val c = Offset(size.width / 2, size.height / 2)
-        val r = size.minDimension * 0.33f * grow
-        val amp = if (active) 0.35f else 0.18f
-        val glowR = r * (1.25f + amp * pulse)
-        drawCircle(
-            Brush.radialGradient(
-                0f to glow.copy(alpha = 0.45f + 0.15f * pulse),
-                0.55f to glow.copy(alpha = 0.18f),
-                1f to Color.Transparent,
-                center = c,
-                radius = glowR * 1.25f,
-            ),
-            radius = glowR * 1.25f,
-            center = c,
-        )
-        val ringR = size.minDimension * 0.44f
-        val dot = size.minDimension / NowStrip.ORB_FULL.dp.toPx() // satellites scale with the orb
-        // a tilted ring: the lower half passes in front of the core, the upper half behind it
-        fun drawSatellites(front: Boolean) = repeat(satellites) { i ->
-            val a = 2.0 * PI * (orbit + i.toFloat() / satellites)
-            if ((sin(a) > 0) != front) return@repeat
-            val p = Offset(c.x + ringR * cos(a).toFloat(), c.y + ringR * 0.42f * sin(a).toFloat())
-            drawCircle(Jarvis.Accent.copy(alpha = if (front) 0.35f else 0.18f), radius = 7.dp.toPx() * dot, center = p)
-            drawCircle(lerp(Jarvis.Accent, Color.White, 0.75f).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx() * dot, center = p)
-        }
-        drawSatellites(false)
-        drawCircle(
-            Brush.radialGradient(
-                0f to core[0],
-                0.55f to core[1],
-                1f to core[2],
-                center = Offset(c.x - r * 0.2f, c.y - r * 0.3f),
-                radius = r * 1.3f,
-            ),
-            radius = r * (1f + if (active) 0.04f * pulse else 0f),
-            center = c,
-        )
-        drawSatellites(true)
     }
 }
 

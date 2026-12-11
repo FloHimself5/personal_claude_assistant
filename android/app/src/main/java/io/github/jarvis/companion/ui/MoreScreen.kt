@@ -207,8 +207,11 @@ private fun StatusHeader(state: UiState, onClick: () -> Unit) {
         broken -> Jarvis.Warn
         else -> st?.instanceArgb?.let { Color(it) } ?: Jarvis.Accent
     }
+    // hidden debug: long-press the version line to cycle every orb state
+    var orbGallery by remember { mutableStateOf(false) }
+    if (orbGallery) androidx.compose.ui.window.Dialog(onDismissRequest = { orbGallery = false }) { OrbGallery() }
     Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), onClick = onClick, border = if (broken) Jarvis.Warn else Jarvis.BorderSoft, padding = 12.dp) {
+        GlassCard(Modifier.fillMaxWidth(), onClick = onClick, onLongClick = { orbGallery = true }, border = if (broken) Jarvis.Warn else Jarvis.BorderSoft, padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlowDot(Modifier.size(10.dp), color = dot)
                 Text(line, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (broken) Jarvis.Warn else Jarvis.Text)

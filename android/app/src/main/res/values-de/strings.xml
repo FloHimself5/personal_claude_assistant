@@ -570,6 +570,9 @@
     <string name="ui_orb_working">Jarvis arbeitet</string>
     <string name="ui_orb_offline">Verbindet · halten zum Sprechen</string>
     <string name="ui_orb_idle">Halten zum Sprechen</string>
+    <string name="ui_orb_speaking">Spricht…</string>
+    <string name="ui_orb_needs_you">Braucht dich · siehe Karte</string>
+    <string name="ui_orb_agents">Agenten arbeiten: %1$d · halten zum Sprechen</string>
     <string name="ui_leave_by">Abfahrt %1$s</string>
     <string name="ui_close_map">Karte schließen</string>
     <string name="ui_cancel_agent">%1$s abbrechen?</string>

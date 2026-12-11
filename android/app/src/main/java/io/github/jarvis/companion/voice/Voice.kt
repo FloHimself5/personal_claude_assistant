@@ -97,6 +97,8 @@ class SpeechInput(
     private val onPartial: (String) -> Unit,
     private val onResult: (String) -> Unit,
     private val onError: (String) -> Unit,
+    /** Mic level 0..1 from the recognizer's RMS (about -2..10 dB), for the orb. */
+    private val onLevel: (Float) -> Unit = {},
 ) {
     private var recognizer: SpeechRecognizer? = null
 
@@ -115,7 +117,7 @@ class SpeechInput(
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
