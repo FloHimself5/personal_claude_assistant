@@ -198,9 +198,12 @@ def home_json(home: Home, aliases: dict[str, list[str]] | None = None) -> dict[s
             ],
         }
 
+    from .service import shadowed_groups
+
     folded = [a for a in (alias(n, m) for n, m in (aliases or {}).items()) if a["lights"]]
+    hidden = shadowed_groups(home, aliases)
     return {
-        "groups": [group(g) for g in home.groups] + folded,
+        "groups": [group(g) for g in home.groups if g.id not in hidden] + folded,
         "other_lights": [light(lt) for lt in home.loose_lights()],
         "all": {"grouped_light": home.all.grouped_light, "on": home.all.on} if home.all else None,
         "any_on": any(lt.on for lt in home.lights.values()),

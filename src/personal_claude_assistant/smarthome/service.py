@@ -172,6 +172,13 @@ def alias_lights(home: Home, members: list[str]) -> list[Light]:
     return list(found.values())
 
 
+def shadowed_groups(home: Home, aliases: dict[str, list[str]] | None) -> set[str]:
+    """Rooms/zones with exactly an alias's lights: the alias replaces them in lists (name still works)."""
+    sets = [frozenset(lt.id for lt in alias_lights(home, m)) for m in (aliases or {}).values()]
+    sets = [x for x in sets if x]
+    return {g.id for g in home.groups if g.kind != "all" and g.lights and frozenset(g.lights) in sets}
+
+
 def alias_rooms(home: Home, members: list[str]) -> list[Group]:
     """Rooms/zones whose scenes belong to an alias: the rooms its lights are in (or the named groups)."""
     out: list[Group] = []
@@ -260,7 +267,10 @@ def status_text(home: Home, aliases: dict[str, list[str]] | None = None) -> str:
     if not home.lights:
         return "No Hue lights found."
     lines = [alias_line(home, n, m) for n, m in (aliases or {}).items()]
+    hidden = shadowed_groups(home, aliases)
     for g in home.groups:
+        if g.id in hidden:
+            continue
         state = "off"
         if g.on:
             state = f"on {g.brightness}%" if g.brightness is not None else "on"

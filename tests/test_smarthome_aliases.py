@@ -221,3 +221,20 @@ def test_overlay_validates_aliases(tmp_path):
     with pytest.raises(ValueError):
         overrides.check(KEY, ["a"])
     assert overrides.check(KEY, {" TV lights ": [" Lamp One "]}) == {"TV lights": ["Lamp One"]}
+
+
+def test_alias_hides_the_room_it_duplicates(bridge):
+    """An alias with exactly a room's lights replaces that room in lists; the room still resolves by name."""
+    from personal_claude_assistant.smarthome.commands import status_card
+
+    home = build_home(bridge.res)
+    room = home.rooms()[0]
+    same = {"Living": [home.lights[x].name for x in room.lights]}
+    js = home_json(home, same)
+    assert room.id not in {g["id"] for g in js["groups"]}
+    assert any(g["kind"] == "alias" and g["name"] == "Living" for g in js["groups"])
+    assert f"{room.name} (room)" not in status_text(home, same)
+    assert all(not s.heading.startswith(room.name) for s in status_card(home, same).sections)
+    assert resolve(home, room.name) is not None
+    # a partial alias (ALIASES) keeps every room
+    assert room.id in {g["id"] for g in home_json(home, ALIASES)["groups"]}

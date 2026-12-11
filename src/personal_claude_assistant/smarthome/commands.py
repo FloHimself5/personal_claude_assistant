@@ -16,7 +16,7 @@ from typing import Any
 from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage
 from .hue import HueError
 from .model import Home
-from .service import HomeService, alias_lights, parse_color, status_text
+from .service import HomeService, alias_lights, parse_color, shadowed_groups, status_text
 
 USAGE = "Usage: /light [on|off [target]] · /light 50% [target] · /light <color|scene> [target]"
 ON_WORDS = {"on": True, "an": True, "ein": True, "off": False, "aus": False}
@@ -33,7 +33,10 @@ def status_card(home: Home, aliases: dict[str, list[str]] | None = None) -> Card
             sections.append(
                 CardSection(f"{name} · group · {state}", [f"{'●' if x.on else '○'} {x.name}" for x in lts])
             )
+    hidden = shadowed_groups(home, aliases)
     for g in home.groups:
+        if g.id in hidden:
+            continue
         lines = []
         for lid in g.lights:
             lt = home.lights.get(lid)
