@@ -107,8 +107,10 @@ def resolve_token(data_dir: Path) -> str:
         pass
     tok = secrets.token_urlsafe(24)
     data_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(tok)
-    path.chmod(0o600)
+    # created owner-only (not written first and narrowed afterwards)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(tok)
+    path.chmod(0o600)  # an existing, wider file
     return tok
 
 

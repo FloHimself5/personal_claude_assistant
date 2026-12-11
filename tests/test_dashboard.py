@@ -303,6 +303,16 @@ def test_token_resolution(tmp_path, monkeypatch):
     assert resolve_token(tmp_path) == "from-env"
 
 
+def test_token_file_is_created_private(tmp_path, monkeypatch):
+    """Owner-only from the first moment: the mode must not depend on the later chmod."""
+    from pathlib import Path
+
+    monkeypatch.delenv("DASHBOARD_TOKEN", raising=False)
+    monkeypatch.setattr(Path, "chmod", lambda self, mode: None)
+    resolve_token(tmp_path)
+    assert (tmp_path / "dashboard_token").stat().st_mode & 0o077 == 0
+
+
 def test_log_buffer():
     buf = LogBuffer(capacity=3)
     log = logging.getLogger("dash_test")

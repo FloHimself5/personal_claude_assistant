@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -30,6 +31,8 @@ def load_or_create(path: Path) -> tuple[Vapid02, str]:
     pem = vapid.private_pem().decode()
     public = _public_b64(vapid)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"private_pem": pem, "public_key": public}))
-    path.chmod(0o600)
+    # created owner-only (not written first and narrowed afterwards)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump({"private_pem": pem, "public_key": public}, f)
+    path.chmod(0o600)  # an existing, wider file
     return vapid, public

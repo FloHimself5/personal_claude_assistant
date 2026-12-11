@@ -195,6 +195,16 @@ def test_vapid_generated_once_and_private(tmp_path):
     assert pub == pub2 and len(pub) > 80
 
 
+def test_vapid_file_is_created_private(tmp_path, monkeypatch):
+    """Owner-only from the first moment: the mode must not depend on the later chmod."""
+    from pathlib import Path
+
+    monkeypatch.setattr(Path, "chmod", lambda self, mode: None)
+    p = tmp_path / "vapid.json"
+    load_or_create(p)
+    assert stat.S_IMODE(p.stat().st_mode) & 0o077 == 0
+
+
 # ---- hooks ------------------------------------------------------------------------------------
 
 
