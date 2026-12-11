@@ -76,7 +76,8 @@ fun MoreScreen(
         add(Entry("Make Jarvis your assistant", "Long-press power to talk · Samsung: Device assistance app") {
             io.github.jarvis.companion.assist.AssistSettings.open(ctx)
         })
-        add(Entry("App update", update?.let { "Update ${it.version} bereit" } ?: "Die App ist aktuell") { open(MorePage.UPDATE) })
+        val installed = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+        add(Entry("App-Version $installed", update?.let { "Update ${it.version} bereit" } ?: "Die App ist aktuell") { open(MorePage.UPDATE) })
         add(Entry("Notifications", "Background connection and alerts") { open(MorePage.NOTIFICATIONS) })
         add(Entry("Connection & pairing", if (state.status != null) "Connected · ${state.serverUrl ?: ""}" else "Status, VPN, unpair") {
             open(MorePage.CONNECTION)

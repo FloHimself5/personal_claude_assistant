@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.6 (2026-12-11)
+- **More**: the update row now shows the installed app version ("App-Version 0.4.6").
+
 ## 0.4.5 (2026-12-11)
 - **Notifications v2 (app)**: three channels by tier (Jetzt handeln / Für dich / Irgendwann; the old Alerts/Messages channels are removed on upgrade). Titles and bodies come from the notice, no generic Reply chip; approvals with all three buttons (Deny in red), reminders with Erledigt / Snooze 30 min / Morgen, the briefing as three lines with Tag planen / Anhören / Öffnen, the learning quiz with an inline answer field.
 - Sub-agent questions and results are conversations (one Person per agent) with inline reply to that task; one silent ongoing progress notification per task; grouping per channel with a summary; lock screen shows content only for time-critical and safety items; taps open Today / Learn / Money / chat.
