@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>Expenses</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body{% if in_app %} class="in-app"{% endif %}>
+<header class="top">
+  <h1>Expenses</h1>{% with current = "expenses" %}{% include "_nav.html" %}{% endwith %}
+</header>
+<main class="grid">
+  <section class="card wide" aria-label="Filters">
+    <form class="toolbar" method="get" action="/expenses" role="search">
+      <input class="input" type="search" name="q" value="{{ d.q.get('q', '') }}" placeholder="Text…" aria-label="Text contains">
+      <input class="input" type="text" name="period" value="{{ d.q.get('period', '') }}" placeholder="Period: 2025, last month, jan-mar" aria-label="Period" size="22">
+      <select class="input" name="category" aria-label="Category">
+        <option value="">All categories</option>
+        {% for c in d.categories %}<option value="{{ c }}"{% if c == d.q.get('category') %} selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+      <select class="input" name="payer" aria-label="Payer">
+        <option value="">Anyone</option>
+        {% for k, n in d.people %}<option value="{{ k }}"{% if k == d.q.get('payer') %} selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+      <input class="input" type="text" inputmode="decimal" name="min" value="{{ d.q.get('min', '') }}" placeholder="Min" size="6" aria-label="Minimum amount">
+      <input class="input" type="text" inputmode="decimal" name="max" value="{{ d.q.get('max', '') }}" placeholder="Max" size="6" aria-label="Maximum amount">
+      <input type="hidden" name="sort" value="{{ d.sort }}"><input type="hidden" name="order" value="{{ d.order }}">
+      <button class="btn" type="submit">Filter</button>
+      <a class="btn" href="/expenses">Reset</a>
+      <a class="btn" href="{{ d.export }}" download>CSV</a>
+    </form>
+    {% if d.error %}<p class="neg" role="alert">{{ d.error }}</p>{% endif %}
+    <p class="muted num">{{ d.total }} entr{{ 'y' if d.total == 1 else 'ies' }}{% for t in d.totals %} · {{ t.text }} ({{ t.count }}){% endfor %}</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-cats">
+    <h2 id="h-cats">By category</h2>
+    {% for c in d.cats %}
+    <div class="num"><a href="/expenses?category={{ c.key | urlencode }}">{{ c.key }}</a> <span class="muted">{{ c.text }} · {{ c.n }}x</span></div>
+    <div class="meter" role="img" aria-label="{{ c.key }}: {{ c.text }}"><span style="width: {{ c.pct }}%"></span></div>
+    {% else %}<p class="muted">Nothing matches.</p>{% endfor %}
+  </section>
+
+  <section class="card" aria-labelledby="h-months">
+    <h2 id="h-months">By month</h2>
+    {{ d.chart }}
+  </section>
+
+  <section class="card wide" aria-labelledby="h-list">
+    <h2 id="h-list">Entries</h2>
+    <div class="scroll">
+    <table>
+      <thead><tr>
+        {% for h in d.heads %}<th scope="col"{% if h.right %} class="r"{% endif %}><a href="{{ h.href }}">{{ h.col | capitalize }}{{ h.mark }}</a></th>{% endfor %}
+        <th scope="col">ID</th>
+      </tr></thead>
+      <tbody>
+      {% for r in d.rows %}
+        <tr><td class="num">{{ r.date }}</td><td>{{ r.description }}</td><td>{{ r.category }}</td><td>{{ r.payer_name }}</td><td class="r num{% if r.value < 0 %} pos{% endif %}">{{ r.amount }}</td><td class="muted num">{{ r.short }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">No entries.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <nav class="toolbar" aria-label="Pages">
+      {% if d.prev %}<a class="btn" href="{{ d.prev }}">Previous</a>{% endif %}
+      <span class="muted num">Page {{ d.page }} / {{ d.pages }}</span>
+      {% if d.next %}<a class="btn" href="{{ d.next }}">Next</a>{% endif %}
+    </nav>
+  </section>
+</main>
+</body>
+</html>

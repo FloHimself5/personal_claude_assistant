@@ -1,6 +1,7 @@
 <nav class="nav" aria-label="Sections">
   <a href="/"{% if current == 'home' %} aria-current="page"{% endif %}>Overview</a>
   {% if ctx.health_archive %}<a href="/health-data"{% if current == 'health' %} aria-current="page"{% endif %}>Health</a>{% endif %}
+  {% if ctx.expenses %}<a href="/expenses"{% if current == 'expenses' %} aria-current="page"{% endif %}>Expenses</a>{% endif %}
   <a href="/files"{% if current == 'files' %} aria-current="page"{% endif %}>Files</a>
   {% if current == 'home' %}<a href="#h-jobs">Jobs</a> <a href="#h-errors">Errors</a>{% else %}<a href="/#h-jobs">Jobs</a> <a href="/#h-errors">Errors</a>{% endif %}
 </nav>

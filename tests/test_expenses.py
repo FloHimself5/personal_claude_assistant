@@ -417,4 +417,4 @@ def test_tools_server_builds(tmp_path):
     from personal_claude_assistant.expenses.tools import NAMES, create_expenses_server
 
     server, names = create_expenses_server(svc(tmp_path))
-    assert names == NAMES and len(names) == 13 and server is not None
+    assert names == NAMES and len(names) == 19 and server is not None

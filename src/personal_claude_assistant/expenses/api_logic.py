@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import analysis, insights
 from .service import ExpenseService, parse_cents
 from .split import SplitError
 
@@ -91,4 +92,60 @@ def post_settle(svc: ExpenseService, data: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "entry": entry_json(svc, e), "summary": summary_payload(svc, e["group_id"])}
 
 
-__all__ = ["SplitError", "entries_payload", "entry_json", "post_entry", "post_settle", "summary_payload"]
+def _row_json(svc: ExpenseService, r: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": r["id"], "group": r["group_id"], "date": r["date"], "description": r["description"],
+        "category": r["category"], "type": r["type"], "payer": r["payer"],
+        "payer_name": insights.name_of(svc, r["payer"]), "amount_cents": r["value"], "currency": r["currency"],
+    }  # fmt: skip
+
+
+def query_payload(svc: ExpenseService, q: dict[str, Any]) -> dict[str, Any]:
+    """Query-string dict -> `{rows, total, totals, offset, limit, more}`; same filters as `expenses_query`."""
+    f = insights.make_filters(
+        svc, group=q.get("group"), period=q.get("period"), since=q.get("since"), until=q.get("until"),
+        category=q.get("category"), payer=q.get("payer"), member=q.get("member") or None, text=q.get("q") or q.get("text"),
+        min_amount=q.get("min"), max_amount=q.get("max"), type=q.get("type"),
+    )  # fmt: skip
+    page = analysis.query_entries(
+        svc.store, f, q.get("sort") or "date", str(q.get("order", "desc")).casefold() != "asc",
+        int(q.get("limit") or 50), int(q.get("offset") or 0),
+    )  # fmt: skip
+    return {**page, "rows": [_row_json(svc, r) for r in page["rows"]]}
+
+
+def breakdown_payload(svc: ExpenseService, q: dict[str, Any]) -> dict[str, Any]:
+    """`by=category|month|payer|weekday|description`, `metric=sum|count|avg`, `mom=1` (month-over-month rows),
+    `persons=1` (paid vs consumed), `recurring=1` (habits)."""
+    f = insights.make_filters(
+        svc, group=q.get("group"), period=q.get("period"), since=q.get("since"), until=q.get("until"),
+        category=q.get("category"), payer=q.get("payer"), member=q.get("member") or None, text=q.get("q") or q.get("text"),
+        type=q.get("type"),
+    )  # fmt: skip
+    if q.get("mom"):
+        return {"months": analysis.month_over_month(svc.store, f)}
+    if q.get("persons"):
+        return {"persons": analysis.paid_vs_consumed(svc.store, f)}
+    if q.get("recurring"):
+        return {"recurring": analysis.recurring_like(svc.store, f, int(q.get("min_count") or 3))}
+    rows = analysis.aggregate(svc.store, f, q.get("by") or "category", q.get("metric") or "sum")
+    return {"by": q.get("by") or "category", "rows": rows}
+
+
+def top_payload(svc: ExpenseService, q: dict[str, Any]) -> dict[str, Any]:
+    return query_payload(
+        svc, {**q, "sort": "amount", "order": "desc", "limit": min(int(q.get("n") or 10), 100)}
+    )
+
+
+__all__ = [
+    "breakdown_payload",
+    "query_payload",
+    "top_payload",
+    "SplitError",
+    "entries_payload",
+    "entry_json",
+    "post_entry",
+    "post_settle",
+    "summary_payload",
+]

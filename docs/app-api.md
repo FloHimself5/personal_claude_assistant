@@ -569,7 +569,7 @@ changes. The launcher may take a few seconds to refresh (or briefly show no icon
 Icons are rendered from `assets/icons/*.svg` with `uv run --with resvg-py --with pillow python scripts/make_icons.py`.
 
 
-## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST /money/entries`, `POST /money/settle`
+## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST /money/entries`, `POST /money/settle`, `GET /money/query|breakdown|top`
 
 Active when `expenses.enabled`; `features.expenses` in `/status`. Amounts are integer cents (`*_cents`), dates
 `YYYY-MM-DD`; the viewer is this instance ("me"). An entry JSON: `{id, group, date, description, category,
@@ -585,5 +585,19 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
   the server) -> `{ok, duplicate, entry}`. Idempotent by `uuid`: a retry from the offline queue returns the
   stored entry with `duplicate: true`. `split` is `{"mode": "equal"|"shares"|"percent"|"amounts"|"mixed", ...}`
   (default: the group's). 400 on a bad body, 404 for an unknown member/group.
+- Analysis (read-only, fixed queries; default scope: every group incl. archived; transfers excluded unless
+  `type=transfer|any`). Shared filters: `group` (id/name or `all`), `period` (`2025`, `last month`, `this year`,
+  `jan-mar`) or `since`/`until`, `category`, `payer`, `member` (amounts become that member's share), `q` (words
+  contained in the description), `min`/`max` (decimal amounts), `type` (`expense|income|transfer|any`). Amounts are
+  signed cents (income/refunds negative). 400 on a bad period/amount, 404 on an unknown member/group.
+  - `GET /money/query?sort=date|amount|category|description|payer&order=desc|asc&limit=50&offset=0` -> `{rows: [{id,
+    group, date, description, category, type, payer, payer_name, amount_cents, currency}], total, totals: [{currency,
+    cents, count}], offset, limit (<=200), more}`.
+  - `GET /money/breakdown?by=category|month|payer|weekday|description&metric=sum|count|avg` -> `{by, rows: [{key,
+    currency, sum_cents, count, avg_cents, value, share_pct}]}` (months/weekdays in calendar order, else biggest
+    first). `mom=1` -> `{months: [{month, currency, sum_cents, count, delta_cents, delta_pct}]}`; `persons=1` ->
+    `{persons: [{member, currency, paid_cents, consumed_cents, net_cents}]}`; `recurring=1[&min_count=3]` ->
+    `{recurring: [{key, currency, count, sum_cents, avg_cents, first, last, months, cadence}]}`.
+  - `GET /money/top?n=10` -> like `query`, sorted by amount descending.
 - `POST /money/settle` body `{to, amount? | amount_cents?, from? (default me), group?}` records that `from` paid
   `to` (amount defaults to the planned transfer) -> `{ok, entry, summary}`.

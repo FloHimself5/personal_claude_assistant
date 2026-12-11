@@ -51,6 +51,8 @@ class DashboardContext:
     health_archive: Any | None = None
     """health.archive.HealthArchive for the Health page; None hides it."""
     """library.store.LibraryStore; None hides the Files page's data."""
+    expenses: Any | None = None
+    """expenses.service.ExpenseService; set by the feature when it adds its page (shows the nav link)."""
     open_file: Callable[[str, bool], Awaitable[str]] | None = None
     """(ref, reveal) -> status: `open_on_mac` bound to the containment check; None hides "Open on Mac"."""
     discord_connected: Callable[[], bool | None] = field(default=lambda: None)

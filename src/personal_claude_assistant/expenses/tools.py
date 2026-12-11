@@ -14,6 +14,7 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage
 from .service import ExpenseService, dec, money, parse_cents
 from .split import SplitError
+from .tools_analysis import ANALYSIS_NAMES, ANALYSIS_PROMPT, analysis_tools
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ NAMES = [
         "add list balance settle mark_paid edit delete undo query trip_start trip_end recurring_add "
         "recurring_list"
     ).split()
-]
+] + ANALYSIS_NAMES
 EXPENSES_PROMPT = (
     "Shared expenses (Tricount-style ledger, integer cents): when the user says they paid something "
     '("I paid 42.50 for groceries, 50/50", "ich hab 12 für Pizza bezahlt") call expense_add with text = their '
@@ -33,7 +34,7 @@ EXPENSES_PROMPT = (
     'use expense_balance/expense_settle/expense_mark_paid; for "how much did we spend on X" use '
     "expense_query (aggregates only). Never request the raw ledger. split: {mode: equal|shares|percent|"
     "amounts|mixed, ...} or text like '60/40', 'only me'."
-)
+) + ANALYSIS_PROMPT
 
 
 def _text(s: str) -> dict[str, Any]:
@@ -326,7 +327,7 @@ def create_expenses_server(
     tools = [
         expense_add, expense_list, expense_balance, expense_settle, expense_mark_paid, expense_edit,
         expense_delete, expense_undo, expense_query, expense_trip_start, expense_trip_end,
-        expense_recurring_add, expense_recurring_list,
+        expense_recurring_add, expense_recurring_list, *analysis_tools(svc),
     ]  # fmt: skip
     return create_sdk_mcp_server(name="expenses", tools=tools), list(NAMES)
 

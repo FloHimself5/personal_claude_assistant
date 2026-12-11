@@ -107,7 +107,15 @@ class ExpensesFeature(Feature):
 
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import SMALL_BODY, read_json
-        from .api_logic import entries_payload, post_entry, post_settle, summary_payload
+        from .api_logic import (
+            breakdown_payload,
+            entries_payload,
+            post_entry,
+            post_settle,
+            query_payload,
+            summary_payload,
+            top_payload,
+        )
 
         Authed = Annotated[Any, Depends(deps.auth)]
         svc = self.svc
@@ -130,6 +138,18 @@ class ExpensesFeature(Feature):
         ) -> dict[str, Any]:
             return guarded(lambda: entries_payload(svc, group or None, limit, before))
 
+        @router.get("/money/query")
+        async def money_query(request: Request, device: Authed) -> dict[str, Any]:
+            return guarded(lambda: query_payload(svc, dict(request.query_params)))
+
+        @router.get("/money/breakdown")
+        async def money_breakdown(request: Request, device: Authed) -> dict[str, Any]:
+            return guarded(lambda: breakdown_payload(svc, dict(request.query_params)))
+
+        @router.get("/money/top")
+        async def money_top(request: Request, device: Authed) -> dict[str, Any]:
+            return guarded(lambda: top_payload(svc, dict(request.query_params)))
+
         @router.post("/money/entries")
         async def money_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)
@@ -139,6 +159,11 @@ class ExpensesFeature(Feature):
         async def money_settle(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)
             return guarded(lambda: post_settle(svc, data))
+
+    def dashboard_routes(self, app: Any) -> None:
+        from .web import register
+
+        register(app, self.svc)
 
     async def close(self) -> None:
         if self.svc is not None:

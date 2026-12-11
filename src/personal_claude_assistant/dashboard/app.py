@@ -185,6 +185,9 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         if request.headers.get("hx-request") != "true":
             raise HTTPException(403, "HX-Request header required")
 
+    app.state.require_auth = require_auth  # for feature pages (Feature.dashboard_routes)
+    app.state.dashboard_ctx = ctx
+
     @app.exception_handler(401)
     async def _unauth(request: Request, exc: HTTPException) -> Response:
         return HTMLResponse(
@@ -201,6 +204,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     def render(request: Request, name: str, **data) -> HTMLResponse:
         in_app = APP_UA in request.headers.get("user-agent", "")  # companion app WebView: own nav chips
         return templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})
+
+    app.state.render = render
 
     async def panel_response(request: Request, panel: str) -> HTMLResponse:
         if panel == "plan":

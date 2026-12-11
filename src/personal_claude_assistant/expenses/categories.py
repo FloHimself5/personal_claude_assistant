@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import re
 
-CATEGORIES = ("groceries", "restaurant", "home", "transport", "trip", "gifts", "health", "fun", "other")
+CATEGORIES = (
+    "groceries", "restaurant", "home", "transport", "trip", "gifts", "health", "fun", "shopping", "other"
+)  # fmt: skip
 
 RULES: dict[str, tuple[str, ...]] = {
     "groceries": (
@@ -186,6 +188,65 @@ RULES: dict[str, tuple[str, ...]] = {
         "abo",
     ),
 }
+EXTRA_RULES: dict[str, tuple[str, ...]] = {
+    "groceries": (
+        "getränke", "getraenke", "drinks markt", "metzger", "fleischerei", "wochenmarkt", "hofladen", "tegut",
+        "denn's", "alnatura", "biomarkt", "bio markt", "marktkauf", "globus", "famila", "nahkauf",         "migros", "coop", "carrefour", "tesco", "trader", "whole foods", "supermarket", "grocery", "groceries",
+        "lebensmittel", "gemüse", "kartoffeln", "nudeln", "pasta", "eier", "butter", "joghurt", "wasser kasten",
+        "tafel", "kiosk", "späti", "spaeti", "backshop", "brötchen", "broetchen", "semmel", "kuchen",
+    ),
+    "restaurant": (
+        "mensa", "imbiss", "bistro", "kneipe", "pub", "cocktail", "cocktails", "bierhaus", "biergarten", "gaststätte",
+        "gaststaette", "wirtshaus", "trattoria", "pizzeria", "ramen", "thai", "indisch", "chinese", "vietnam",
+        "mcdonald", "mcdonalds", "burger king", "kfc", "subway", "starbucks", "bubble tea", "eiscafe", "eisdiele",
+        "snack", "mittag", "abendbrot", "essen gehen", "essen gegangen", "streetfood", "street food", "falafel",
+        "currywurst", "tapas", "wolt", "uber eats", "foodora", "delivery", "to go", "ausgehen",
+    ),
+    "home": (
+        "telefon", "handy", "mobilfunk", "vodafone", "telekom", "o2", "1&1", "dsl", "gez", "beitragsservice",
+        "stadtwerke", "heizung", "heizkosten", "müll", "muell", "hausrat", "matratze", "bett", "lampe", "regal",
+        "stuhl", "sofa", "vorhang", "teppich", "glühbirne", "gluehbirne", "batterien", "werkzeug",
+        "farbe", "schrauben", "dübel", "kaution", "hausratversicherung", "haftpflicht", "kitchenware", "küche",
+        "putzmittel", "spülmittel", "spuelmittel", "müllbeutel", "schlüssel", "schluessel", "handwerker",
+        "maintenance", "furnish", "mortgage", "darlehen",
+    ),
+    "transport": (
+        "db", "flixbus", "flixtrain", "sixt", "europcar", "carsharing", "car sharing", "share now", "miles",
+        "bolt", "shell", "aral", "esso", "tankstelle", "bvg", "vrr", "rmv", "mvv",
+        "hvv", "ticket", "monatskarte", "jahreskarte", "bahncard", "autobahn", "werkstatt", "tüv", "tuev", "reifen",
+        "kfz", "inspektion", "mietwagen", "rental car", "scooter", "e-roller", "roller", "ice", "regio", "ryanair",
+        "lufthansa", "easyjet", "eurowings", "vignette", "gas station", "fuel",
+    ),
+    "trip": (
+        "unterkunft", "ferienwohnung", "ferienhaus", "pension", "jugendherberge", "resort", "lodge", "bnb", "b&b",
+        "check-in", "city tax", "kurtaxe", "touristensteuer", "ausflug", "tour", "excursion", "reisekasse", "mietauto",
+        "campingplatz", "stellplatz", "skipass", "ski pass", "liftkarte", "hotelzimmer", "reiseversicherung",
+    ),
+    "gifts": ("geschenke", "mitbringsel", "souvenir", "gutschein", "voucher", "hochzeit", "wedding", "spende", "donation"),
+    "health": (
+        "arztbesuch", "praxis", "zuzahlung", "rezept", "krankenkasse", "physio", "massage", "brille", "kontaktlinsen",
+        "zahn", "tierarzt", "vet", "ibuprofen", "vitamine", "supplement", "impfung", "covid",
+        "krankenhaus", "hospital", "friseur", "haircut", "barber", "kosmetik",
+    ),
+    "fun": (
+        "steam", "playstation", "xbox", "nintendo", "disney", "prime video", "amazon prime", "youtube", "hbo",
+        "dazn", "audible", "kindle", "bowling", "billard", "minigolf", "escape room", "zoo", "freizeitpark",
+        "schwimmbad", "therme", "sauna", "fitnessstudio", "fitness", "yoga", "kletter", "tickets", "eintritt",
+        "oper", "comedy", "ausstellung", "exhibition", "brettspiel", "puzzle", "lego", "bücher", "buecher",
+        "magazin", "zeitschrift", "abonnement", "mitgliedschaft", "membership", "verein",
+    ),
+    "shopping": (
+        "amazon", "zalando", "ebay", "otto", "h&m", "zara", "uniqlo", "primark", "c&a", "decathlon", "mediamarkt",
+        "media markt", "saturn", "kleidung", "klamotten", "schuhe", "hose", "jacke", "pullover", "shirt",
+        "mantel", "tasche", "rucksack", "clothes", "shoes", "jacket", "elektronik", "electronics", "kabel", "ladegerät",
+        "laptop", "kopfhörer", "headphones", "smartphone", "tablet", "shopping", "online bestellung", "bestellung",
+        "paket", "geschäft", "kaufhaus", "galeria", "tk maxx", "tedi", "flying tiger", "müller",
+        "mueller", "thalia", "buchhandlung", "schreibwaren", "uhr", "schmuck", "sonnenbrille",
+    ),
+}  # fmt: skip
+for _cat, _keys in EXTRA_RULES.items():
+    RULES[_cat] = RULES.get(_cat, ()) + _keys
+
 """Prefix match on lower-cased words (so "groceries" matches "grocer", "Einkäufe" matches "einkauf")."""
 
 _WORD = re.compile(r"[\w'äöüß]+", re.IGNORECASE)
@@ -212,9 +273,22 @@ def categorize(
             return extra_words[w], True
     for cat, keys in RULES.items():
         for k in keys:
-            if " " in k:
+            if not re.fullmatch(r"[\w'äöüß]+", k):
                 if k in description.casefold():
                     return cat, True
             elif any(w == k or (len(k) >= 4 and w.startswith(k)) for w in words):
                 return cat, True
     return "other", False
+
+
+WEAK = ("", "other", "uncategorized", "uncategorised", "sonstiges", "sonstige", "misc")
+
+
+def is_weak(category: str) -> bool:
+    return category.strip().casefold() in WEAK
+
+
+def suggest(description: str, user_rules: dict[str, list[str]] | None = None) -> str | None:
+    """A confident category for the description, else None (never "other")."""
+    cat, sure = categorize(description, user_rules)
+    return cat if sure and cat != "other" else None
