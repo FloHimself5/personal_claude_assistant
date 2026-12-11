@@ -30,10 +30,32 @@ import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSummary
 
 fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController) {
+    item(key = "add") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.ui_recipe_add), strong = true) { kitchen.recipeAdd.open() }
+        }
+    }
+    if (ui.drafts.isNotEmpty()) {
+        item(key = "drafts") { MonoLabel(stringResource(R.string.ui_recipe_drafts)) }
+        items(ui.drafts, key = { "d${it.id}" }) { d ->
+            GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, border = Jarvis.Border, onClick = { kitchen.recipeAdd.openDraft(d.id) }) {
+                Text(d.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.ui_recipe_draft_meta, d.ingredients, stringResource(originLabel(d.origin))), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn)
+            }
+        }
+    }
     if (ui.recipes.isEmpty()) emptyHint(if (ui.loaded) "No recipes yet. Ask Jarvis to save one." else "Pull down to load.")
     // Best coverage first.
     val sorted = ui.recipes.sortedByDescending { ui.cookable[it.id]?.share ?: -1.0 }
     items(sorted, key = { "r${it.id}" }) { RecipeCard(it, ui.cookable[it.id], kitchen) }
+}
+
+private fun originLabel(origin: String) = when (origin) {
+    "link" -> R.string.ui_recipe_link
+    "photo" -> R.string.ui_recipe_photo
+    "manual" -> R.string.ui_recipe_manual
+    "chat" -> R.string.ui_recipe_chat
+    else -> R.string.ui_recipe_text
 }
 
 @Composable

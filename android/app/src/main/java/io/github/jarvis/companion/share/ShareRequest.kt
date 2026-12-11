@@ -7,6 +7,8 @@ enum class Destination(val label: String) {
     JOB("Job ad → JobHunt"),
     RECEIPT("Add as expense"),
     LIDL("Lidl receipt"),
+    /** Kitchen recipe draft: a link, recipe text or photos → the Recipes tab's review (no chat turn). */
+    RECIPE("Save as recipe"),
 }
 
 /** One shared stream: a content URI (string, so this stays plain JVM and unit-testable) and its type. */
@@ -24,6 +26,12 @@ object ShareParser {
     const val MAX_FILES = 10
     /** Chat text of a receipt photo: the model reads it and shows a confirm card before anything is saved. */
     const val RECEIPT_PROMPT = "This is a receipt. Read the total, date, shop and category and propose it as an expense for me to confirm."
+
+    /** Chat fallback of "Save as recipe" (servers without recipe drafts): the agent imports it as a draft. */
+    const val RECIPE_PROMPT = "Save this recipe (import it as a draft for me to review)."
+
+    /** Image shares a recipe draft can read (photos of a cookbook page or card, screenshots). */
+    fun isImage(item: SharedItem) = item.mime?.startsWith("image/") == true
 
     /**
      * Lidl receipt: the same confirm card as [RECEIPT_PROMPT], tagged so the kitchen stock can follow. The items go
@@ -67,6 +75,7 @@ object ShareParser {
             Destination.JOB -> if (body.isEmpty()) "Job ad:" else "Job ad: $body"
             Destination.RECEIPT -> RECEIPT_PROMPT + if (body.isEmpty()) "" else "\n$body"
             Destination.LIDL -> LIDL_PROMPT + if (body.isEmpty()) "" else "\n$body"
+            Destination.RECIPE -> RECIPE_PROMPT + if (body.isEmpty()) "" else "\n$body"
         }
     }
 

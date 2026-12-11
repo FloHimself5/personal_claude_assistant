@@ -402,6 +402,52 @@ class Api(private val baseUrl: String, private val token: String?) {
             qty?.let { put("qty", it) }
         })).let { KitchenParse.stock(it) to KitchenParse.locations(it) }
 
+    /** `POST /kitchen/recipe-drafts` with `{"url"}`, `{"text"}` or `{"manual"}`: a draft to review (may fetch a page / ask the model). */
+    suspend fun recipeDraftCreate(body: JSONObject): RecipeDraft = withContext(Dispatchers.IO) {
+        uploadHttp.newCall(post("/kitchen/recipe-drafts", body)).execute().use { r -> RecipeDraftLogic.parse(JSONObject(checked(r))) }
+    }
+
+    /** `POST /kitchen/recipe-drafts/photo`: 1-3 photos of a cookbook page or card (deleted on the server after reading). */
+    suspend fun recipeDraftPhoto(files: List<java.io.File>): RecipeDraft {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            files.forEach { f -> addFormDataPart("file", f.name, f.asRequestBody("image/jpeg".toMediaTypeOrNull())) }
+        }.build()
+        val req = request("/kitchen/recipe-drafts/photo").post(form).build()
+        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> RecipeDraftLogic.parse(JSONObject(checked(r))) } }
+    }
+
+    private fun checked(r: okhttp3.Response): String {
+        val b = r.body.string()
+        if (!r.isSuccessful) {
+            val detail = runCatching { JSONObject(b).optString("detail") }.getOrNull()
+            throw ApiException(r.code, detail?.ifEmpty { null } ?: "HTTP ${r.code}")
+        }
+        return b
+    }
+
+    suspend fun recipeDrafts(): List<DraftSummary> = RecipeDraftLogic.parseList(call(request("/kitchen/recipe-drafts").build()))
+
+    suspend fun recipeDraft(id: String): RecipeDraft = RecipeDraftLogic.parse(call(request("/kitchen/recipe-drafts/$id").build()))
+
+    suspend fun recipeDraftPatch(id: String, body: JSONObject): RecipeDraft =
+        RecipeDraftLogic.parse(call(request("/kitchen/recipe-drafts/$id").patch(body.toString().toRequestBody(JSON)).build()))
+
+    /** Save; a flagged duplicate without [update] returns ok=false and the draft (ask: update or keep both). */
+    suspend fun recipeDraftSave(id: String, update: Boolean? = null): JSONObject =
+        call(post("/kitchen/recipe-drafts/$id/save", JSONObject().apply { update?.let { put("update", it) } }))
+
+    suspend fun recipeDraftDiscard(id: String) {
+        call(request("/kitchen/recipe-drafts/$id").delete().build())
+    }
+
+    /** `POST /kitchen/ingredients/parse`: the server's local line parser ("200g Mehl" → 200 g Mehl + product match). */
+    suspend fun kitchenParseLines(lines: List<String>): List<DraftLine> =
+        RecipeDraftLogic.parseLines(call(post("/kitchen/ingredients/parse", JSONObject().put("lines", JSONArray(lines.take(200))))))
+
+    /** `GET /kitchen/products?q=`: the "change product" picker. */
+    suspend fun kitchenProducts(q: String): List<ProductRef> =
+        RecipeDraftLogic.parseProducts(call(request("/kitchen/products?limit=30&q=" + java.net.URLEncoder.encode(q, "UTF-8")).build()))
+
     /** Hue rooms/zones/lights/scenes (`GET /home`; refresh = ask the bridge instead of the 30 s cache). */
     suspend fun home(refresh: Boolean = false): HomeState =
         parseHome(call(request("/home" + if (refresh) "?refresh=1" else "").build()))

@@ -48,6 +48,8 @@ data class KitchenUi(
     val duplicates: List<DuplicateRow> = emptyList(),
     /** "Use it up": stock expiring soon and the top recipes for it (null = not loaded / older server). */
     val useItUp: UseItUp? = null,
+    /** Recipe drafts waiting for review (Recipes tab; older servers: none). */
+    val drafts: List<io.github.jarvis.companion.data.DraftSummary> = emptyList(),
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -73,6 +75,22 @@ class KitchenController(
     /** The guided stock take (Kitchen → Stock take). */
     val stockTake = StockTakeController(scope, api, str) { refresh() }
 
+    /** Add recipe (Link · Photo · Text · Manual) and the draft review. */
+    val recipeAdd = RecipeAddController(scope, api, str) { reloadRecipes() }
+
+    /** Recipes, cookable and pending drafts after a draft was made, saved or discarded. */
+    fun reloadRecipes() {
+        val a = api() ?: return
+        scope.launch {
+            runCatching {
+                val rec = a.kitchenRecipes()
+                val cook = a.kitchenCookable().associateBy { c -> c.recipeId }
+                val drafts = runCatching { a.recipeDrafts() }.getOrDefault(emptyList())
+                _state.update { it.copy(recipes = rec, cookable = cook, drafts = drafts) }
+            }
+        }
+    }
+
     fun refresh() {
         val a = api() ?: return
         _state.update { it.copy(loading = true) }
@@ -87,6 +105,7 @@ class KitchenController(
                 val cook = async { a.kitchenCookable() }
                 val dups = async { runCatching { a.kitchenDuplicates() }.getOrDefault(emptyList()) } // older servers: none
                 val useUp = async { runCatching { a.kitchenUseItUp() }.getOrNull() } // older servers: no section
+                val drafts = async { runCatching { a.recipeDrafts() }.getOrDefault(emptyList()) } // older servers: none
                 val (rows, locs) = stock.await()
                 _state.update {
                     it.copy(
@@ -98,6 +117,7 @@ class KitchenController(
                         cookable = cook.await().associateBy { c -> c.recipeId },
                         duplicates = dups.await(),
                         useItUp = useUp.await(),
+                        drafts = drafts.await(),
                         loaded = true,
                         loading = false,
                         error = null,

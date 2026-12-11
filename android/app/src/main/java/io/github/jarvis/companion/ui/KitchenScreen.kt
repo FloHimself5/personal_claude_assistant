@@ -93,6 +93,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     ui.candidate?.let { ScanConfirmSheet(it, kitchen, scanNext = scan) }
     ui.detail?.let { RecipeDetailDialog(it, kitchen) }
     StockTakeSheet(kitchen.stockTake)
+    RecipeAddSheet(kitchen.recipeAdd)
 }
 
 @Composable

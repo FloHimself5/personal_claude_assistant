@@ -44,6 +44,7 @@ object InboxLogic {
         "calendar" -> R.string.inbox_kind_calendar
         "nightshift" -> R.string.inbox_kind_nightshift
         "digest" -> R.string.inbox_kind_digest
+        "recipe" -> R.string.inbox_kind_recipe
         else -> R.string.inbox_kind_other
     }
 
@@ -60,6 +61,7 @@ object InboxLogic {
     /** Where a tap on an item goes: a section id for "money"/"chat"/"task:..." targets, else null. */
     fun target(open: String): String? = when {
         open == "money" -> "money"
+        open == "recipes" -> "recipes"
         open == "chat" || open.startsWith("task:") -> "jarvis"
         else -> null
     }

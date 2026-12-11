@@ -487,6 +487,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun submitShare() {
         val d = _state.value.share ?: return
         if (d.busy) return
+        if (d.dest == Destination.RECIPE && _state.value.status?.features?.get("kitchen") == true) return shareRecipe(d)
         val text = ShareParser.message(d.dest, d.note, d.request.text)
         if (d.request.items.isEmpty()) {
             if (text.isBlank()) return cancelShare()
@@ -509,6 +510,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 handleError(e)
             } finally {
                 Staging.discard(staged)
+            }
+        }
+    }
+
+    /** "Save as recipe": photos or the link/text go straight to a recipe draft; the Recipes tab opens on its review. */
+    private fun shareRecipe(d: ShareDraft) {
+        val ctx = getApplication<Application>()
+        val images = d.request.items.filter(ShareParser::isImage).take(3)
+        val text = listOf(d.note.trim(), d.request.text.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+        _state.update { it.copy(share = d.copy(busy = true)) }
+        viewModelScope.launch {
+            try {
+                val staged = if (images.isEmpty()) emptyList() else Staging.stage(ctx, images, uploadCap())
+                kitchen.recipeAdd.fromShare(text, staged.map { it.file }) // deletes the staged photos when done
+                _state.update { it.copy(share = null) }
+                goTo("recipes")
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(share = s.share?.copy(busy = false)) }
+                handleError(e)
             }
         }
     }
