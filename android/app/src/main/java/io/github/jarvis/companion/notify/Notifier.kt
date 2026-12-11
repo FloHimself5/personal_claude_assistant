@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.notify
 
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.appStrings
 
 import android.Manifest
 import android.app.AlarmManager
@@ -333,7 +334,7 @@ object Notifier {
         )
         val n = NotificationCompat.Builder(ctx, NotifyRules.JOBS)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
-            .setContentTitle(Jobs.ongoingText(job, now))
+            .setContentTitle(Jobs.ongoingText(job, now, ctx.appStrings()))
             .setContentText(if (job.needsYou) io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.badge_needs_you) else job.activity.ifBlank { job.title })
             .setContentIntent(open)
             .setOngoing(true)

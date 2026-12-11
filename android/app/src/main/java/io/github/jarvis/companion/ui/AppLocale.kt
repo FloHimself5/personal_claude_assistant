@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import io.github.jarvis.companion.data.Strings
 import java.util.Locale
 
 /**
@@ -56,3 +57,6 @@ object AppLocale {
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SYNCED, true).apply()
     }
 }
+
+/** [Strings] in the app's chosen language (resolved per call, so a language switch applies at once). */
+fun Context.appStrings(): Strings = Strings { id, args -> AppLocale.wrap(this).getString(id, *args) }

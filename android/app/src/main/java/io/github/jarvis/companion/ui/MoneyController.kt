@@ -3,8 +3,11 @@ package io.github.jarvis.companion.ui
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.data.MoneyOp
 import io.github.jarvis.companion.data.MoneyOutbox
 import io.github.jarvis.companion.data.MoneyOverlay
@@ -27,16 +30,17 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
-enum class MoneyPeriod(val label: String, val param: String?) {
-    THIS_MONTH("This month", "this month"),
-    LAST_MONTH("Last month", "last month"),
-    THIS_YEAR("This year", "this year"),
-    ALL("All", null),
+/** The server's period phrase; the visible label comes from string resources (`labelRes()` in MoneyScreen). */
+enum class MoneyPeriod(val param: String?) {
+    THIS_MONTH("this month"),
+    LAST_MONTH("last month"),
+    THIS_YEAR("this year"),
+    ALL(null),
 }
 
 data class MoneySnack(val message: String, val undoEntryId: String? = null, val nonce: Long = System.nanoTime())
 
-enum class MoneySort(val label: String, val param: String) { DATE("Date", "date"), AMOUNT("Amount", "amount"), CATEGORY("Category", "category") }
+enum class MoneySort(val param: String) { DATE("date"), AMOUNT("amount"), CATEGORY("category") }
 
 data class MoneyUi(
     val summary: MoneySummary? = null,
@@ -75,6 +79,7 @@ class MoneyController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
     private val outbox: MoneyOutbox,
+    private val str: Strings,
 ) {
     private val _state = MutableStateFlow(MoneyUi(pending = outbox.all()))
     private val flushLock = Mutex()
@@ -229,14 +234,20 @@ class MoneyController(
     }
 
     /** Record an expense; [split] is the server split spec, [category] null = server decides. */
-    fun add(description: String, amountCents: Long, date: String, payer: String, category: String?, split: JSONObject?) {
+    fun add(description: String, amountCents: Long, date: String, payer: String, category: String?, split: JSONObject?, source: String = "app") {
         val id = UUID.randomUUID().toString()
         val body = JSONObject().put("uuid", id).put("description", description.trim()).put("amount_cents", amountCents)
-            .put("date", date).put("payer", payer).put("source", "app")
+            .put("date", date).put("payer", payer).put("source", source)
         category?.let { body.put("category", it) }
         split?.let { body.put("split", it) }
-        _state.update { it.copy(snack = MoneySnack("Added: ${description.trim()}")) }
+        _state.update { it.copy(snack = MoneySnack(str.get(R.string.ui_money_added, description.trim()))) }
         enqueue("add", id, body)
+    }
+
+    /** The kitchen's "Add 23,40 € groceries?": books the usual trip amount as the user's own expense (source "kitchen"). */
+    fun addOffer(o: ExpenseOffer) {
+        val me = _state.value.summary?.meKey ?: return
+        add(MoneyFormat.category(o.category), o.cents, LocalDate.now().toString(), me, o.category, null, "kitchen")
     }
 
     /** Edit an entry: [changes] holds only the changed fields (description, amount_cents, date, category, payer, split). */
@@ -250,7 +261,7 @@ class MoneyController(
             publish()
             flush()
         } else enqueue("patch", id, changes)
-        _state.update { it.copy(snack = MoneySnack("Saved"), detail = null) }
+        _state.update { it.copy(snack = MoneySnack(str.get(R.string.ui_money_saved)), detail = null) }
     }
 
     fun delete(row: MoneyRow) {
@@ -258,10 +269,10 @@ class MoneyController(
         if (pendingAdd) { // never reached the server: just forget it
             outbox.removeEntry(row.id)
             publish()
-            _state.update { it.copy(snack = MoneySnack("Deleted"), detail = null) }
+            _state.update { it.copy(snack = MoneySnack(str.get(R.string.ui_money_deleted)), detail = null) }
             return
         }
-        _state.update { it.copy(snack = MoneySnack("Deleted \u00b7 ${row.description}", undoEntryId = row.id), detail = null) }
+        _state.update { it.copy(snack = MoneySnack(str.get(R.string.ui_money_deleted_row, row.description), undoEntryId = row.id), detail = null) }
         enqueue("delete", row.id)
     }
 
@@ -335,7 +346,7 @@ class MoneyController(
                 // you owe -> you pay the partner; partner owes you -> partner pays you.
                 val body = if (s.youCents < 0) JSONObject().put("to", partner.key) else JSONObject().put("to", s.me).put("from", partner.key)
                 a.moneySettle(body)
-                _state.update { it.copy(sending = false, snack = MoneySnack("Settled up")) }
+                _state.update { it.copy(sending = false, snack = MoneySnack(str.get(R.string.ui_money_settled))) }
                 refresh()
             } catch (e: Exception) {
                 _state.update { it.copy(sending = false, error = e.message ?: "$e") }

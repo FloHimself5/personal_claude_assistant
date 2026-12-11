@@ -254,6 +254,7 @@ def _mount_app_api(
             apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
             features={
                 "streaming": settings.agent.stream_replies,
+                "inbox": True,  # the app's action inbox (`GET /api/v1/inbox`)
                 # the app's admin-only Server tab (instances overview + restart)
                 "instances": settings.instance.role != "user" and settings.instance.managed,
                 **{a.feature.app_capability: True for a in features if a.feature.app_capability},
@@ -269,6 +270,7 @@ def _mount_app_api(
             messages=messages,
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
+            inbox_sources=[a.feature.inbox_items for a in features if overrides(a.feature, "inbox_items")],
             extra_routes=[a.feature.api_routes for a in features if overrides(a.feature, "api_routes")],
             set_home=getattr(conn, "set_home", None),
             on_ingest=getattr(conn, "touch", None),

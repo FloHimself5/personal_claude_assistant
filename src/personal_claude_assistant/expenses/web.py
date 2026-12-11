@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
@@ -104,6 +104,35 @@ def build_view(svc: ExpenseService, q: dict[str, str]) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def stats_view(svc: ExpenseService, today: date | None = None) -> dict[str, Any]:
+    """The stats page: the last 12 months (totals, categories, paid vs consumed, largest entries)."""
+    today = today or svc.today()
+    first = date(today.year - 1, today.month, 1) if today.month < 12 else date(today.year, 1, 1)
+    f = analysis.Filters(since=first.isoformat(), until=today.isoformat(), currency=svc.currency)
+    cats = analysis.aggregate(svc.store, f, "category")
+    total = sum(c["sum_cents"] for c in cats)
+    count = sum(c["count"] for c in cats)
+    series = analysis.monthly_matrix(svc.store, f)
+    top = max((c["sum_cents"] for c in cats), default=0) or 1
+    this_m = today.strftime("%Y-%m")
+    prev_m = (date(today.year, today.month, 1) - timedelta(days=1)).strftime("%Y-%m")
+    by_m = dict(series)
+    mf = analysis.Filters(since=this_m + "-01", until=today.isoformat(), currency=svc.currency)
+    mcats = analysis.aggregate(svc.store, mf, "category")
+    delta = by_m.get(this_m, 0) - by_m.get(prev_m, 0)
+    paid = analysis.paid_vs_consumed(svc.store, f)
+    return {
+        "year_total": money(total, svc.currency), "year_count": count,
+        "month_avg": money(round(total / max(1, len(series))), svc.currency), "chart": month_chart(series),
+        "cats": [{"key": c["key"], "text": money(c["sum_cents"], c["currency"]), "pct": round(c.get("share_pct", 0)), "bar": max(1, round(100 * max(c["sum_cents"], 0) / top))} for c in cats[:12]],
+        "label": today.strftime("%B %Y"), "month_total": money(by_m.get(this_m, 0), svc.currency),
+        "month_delta": ("+" if delta >= 0 else "-") + money(abs(delta), svc.currency),
+        "month_cats": [{"key": c["key"], "text": money(c["sum_cents"], c["currency"])} for c in mcats[:6]],
+        "paid": [{"name": insights.name_of(svc, r["member"]), "paid": money(r["paid_cents"], r["currency"]), "consumed": money(r["consumed_cents"], r["currency"]), "net": money(r["net_cents"], r["currency"])} for r in paid],
+        "top": [{"date": r["date"], "description": r["description"], "category": r["category"], "amount": money(r["value"], r["currency"])} for r in analysis.top_expenses(svc.store, f, 10)],
+    }  # fmt: skip
+
+
 def export_csv(svc: ExpenseService, q: dict[str, str]) -> str:
     f = insights.make_filters(
         svc, group=q.get("group"), period=q.get("period"), category=q.get("category"), payer=q.get("payer"),
@@ -146,6 +175,10 @@ def register(app: Any, svc: ExpenseService) -> None:
         view["error"] = error
         view["today"] = date.today().year
         return app.state.render(request, "expenses.html", d=view)
+
+    @app.get("/expenses/stats", response_class=HTMLResponse, dependencies=[auth])
+    async def expenses_stats(request: Request) -> HTMLResponse:
+        return app.state.render(request, "expenses_stats.html", d=stats_view(svc))
 
     @app.get("/expenses/export.csv", dependencies=[auth])
     async def expenses_csv(request: Request) -> Response:

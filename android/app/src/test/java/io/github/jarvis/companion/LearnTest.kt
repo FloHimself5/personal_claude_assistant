@@ -48,7 +48,7 @@ class LearnTest {
     fun goalAndRisk() {
         val t = today()
         assertEquals(25, LearnLogic.goalPct(t))
-        assertEquals("2/10 min", LearnLogic.goalLabel(t))
+        assertEquals("2/10 min", LearnLogic.goalLabel(t, S))
         assertTrue(LearnLogic.streakAtRisk(t))
         assertTrue(LearnLogic.showCard(t))
         assertFalse(LearnLogic.showCard(null))
@@ -56,7 +56,7 @@ class LearnTest {
         assertFalse(LearnLogic.showCard(done))
         assertEquals(60, LearnLogic.goalPct(done))
         assertEquals("🔥 4 · ❄️ 1", LearnLogic.streakLine(t.streak))
-        assertEquals("2 cards due · 🔥 4-day streak at risk", LearnLogic.cardText(t))
+        assertEquals("2 cards due · 🔥 4-day streak at risk", LearnLogic.cardText(t, S))
     }
 
     @Test
@@ -117,8 +117,8 @@ class LearnTest {
     fun widgetAndHelpers() {
         val t = today()
         assertEquals("🔥 4 · ❄️ 1", LearnWidgetLogic.title(t))
-        assertEquals("2 due · 25% of goal", LearnWidgetLogic.detail(t))
-        assertEquals("Start session · 2 due + 1 new", LearnLogic.startLabel(t))
+        assertEquals("2 due · 25% of goal", LearnWidgetLogic.detail(t, S))
+        assertEquals("Start session · 2 due + 1 new", LearnLogic.startLabel(t, S))
         assertEquals(1, LearnLogic.seconds(0, 100))
         assertEquals(120, LearnLogic.seconds(0, 900_000))
     }

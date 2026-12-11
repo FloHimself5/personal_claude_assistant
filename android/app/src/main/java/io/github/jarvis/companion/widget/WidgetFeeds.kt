@@ -1,7 +1,9 @@
 package io.github.jarvis.companion.widget
 
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.HomeState
 import io.github.jarvis.companion.data.LiveJob
+import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.data.TodayItem
 import io.github.jarvis.companion.data.parseJobs
 import org.json.JSONObject
@@ -48,9 +50,10 @@ object CommuteFormat {
         d != null && d.active && nowHm < d.until && (d.car != null || d.trains.isNotEmpty())
 
     /** "34 min" or "34 min · +6 traffic". */
-    fun carLine(c: CommuteCar): String = "${c.minutes} min" + if (c.trafficMin > 0) " · +${c.trafficMin} traffic" else ""
+    fun carLine(c: CommuteCar, s: Strings): String =
+        s.get(R.string.w_commute_min, c.minutes) + if (c.trafficMin > 0) s.get(R.string.w_commute_traffic, c.trafficMin) else ""
 
-    fun leaveChip(c: CommuteCar): String? = c.leaveBy?.let { "leave $it" }
+    fun leaveChip(c: CommuteCar, s: Strings): String? = c.leaveBy?.let { s.get(R.string.w_commute_leave, it) }
 
     /** The first train that has not left yet, else the first listed. */
     fun nextTrain(trains: List<CommuteTrain>, nowHm: String): CommuteTrain? = trains.firstOrNull { it.dep >= nowHm } ?: trains.firstOrNull()
@@ -59,7 +62,8 @@ object CommuteFormat {
     fun trainLine(t: CommuteTrain): String = "${t.dep} → ${t.arr}" + if (t.line.isNotEmpty()) " · ${t.line}" else ""
 
     /** "+2 min" (alert) or "on time". */
-    fun trainChip(t: CommuteTrain): Pair<String, Boolean> = if (t.delayMin > 0) "+${t.delayMin} min" to true else "on time" to false
+    fun trainChip(t: CommuteTrain, s: Strings): Pair<String, Boolean> =
+        if (t.delayMin > 0) s.get(R.string.w_commute_delay, t.delayMin) to true else s.get(R.string.w_commute_on_time) to false
 
     /** The next appointment under the divider: the first unfinished timed row. */
     fun nextAppointment(items: List<TodayItem>): TodayItem? = items.firstOrNull { !it.done && it.time != null }
@@ -93,13 +97,13 @@ object RoomsLogic {
     }
 
     /** "80%" / "on" / "off"; a plug shows its power ("850 W") while on. */
-    fun value(r: RoomRow): String = when {
-        !r.on -> "off"
-        r.plug -> r.watts?.let { "$it W" } ?: "on"
-        else -> r.pct?.let { "$it%" } ?: "on"
+    fun value(r: RoomRow, s: Strings): String = when {
+        !r.on -> s.get(R.string.w_off)
+        r.plug -> r.watts?.let { s.get(R.string.w_watts, it) } ?: s.get(R.string.w_on)
+        else -> r.pct?.let { s.get(R.string.ui_percent, it) } ?: s.get(R.string.w_on)
     }
 
-    fun pill(r: RoomRow): String = if (r.on) "ON" else "OFF"
+    fun pill(r: RoomRow, s: Strings): String = s.get(if (r.on) R.string.w_pill_on else R.string.w_pill_off)
 
     /** The `POST /home` body that flips a row. */
     fun toggleBody(r: RoomRow): JSONObject =
@@ -119,14 +123,14 @@ object AgentsLogic {
     }
 
     /** "jobhunt · searching": the label and a short state word of the first running job. */
-    fun line(s: AgentsSummary): String {
-        val j = s.running.firstOrNull() ?: return if (s.pending > 0) "Waiting for you" else "No agents running"
-        return "${j.agent} · ${io.github.jarvis.companion.data.Jobs.state(j)}"
+    fun line(a: AgentsSummary, s: Strings): String {
+        val j = a.running.firstOrNull() ?: return s.get(if (a.pending > 0) R.string.w_agents_waiting else R.string.w_agents_none)
+        return "${j.agent} · ${io.github.jarvis.companion.data.Jobs.state(j, s)}"
     }
 
-    fun more(s: AgentsSummary): String? = (s.running.size - 1).takeIf { it > 0 }?.let { "+$it more running" }
+    fun more(a: AgentsSummary, s: Strings): String? = (a.running.size - 1).takeIf { it > 0 }?.let { s.get(R.string.w_agents_more, it) }
 
-    fun chip(s: AgentsSummary): String? = s.pending.takeIf { it > 0 }?.let { "$it pending" }
+    fun chip(a: AgentsSummary, s: Strings): String? = a.pending.takeIf { it > 0 }?.let { s.get(R.string.w_agents_pending, it) }
 }
 
 // ---- Latest message (`GET /messages/latest`) ----
@@ -153,23 +157,28 @@ object ParkingLogic {
             ParkedCar(it.optDouble("ts"), it.str("address") ?: "", it.optBoolean("left"), if (it.isNull("walk_min")) null else it.optInt("walk_min"), it.str("maps_url") ?: "", it.str("by"))
         }
 
-    fun ago(tsSeconds: Double, nowMs: Long): String {
+    fun ago(tsSeconds: Double, nowMs: Long, s: Strings): String {
         val min = ((nowMs - (tsSeconds * 1000).toLong()).coerceAtLeast(0) / 60_000).toInt()
         return when {
-            min < 1 -> "just now"
-            min < 60 -> "$min min ago"
-            min < 24 * 60 -> "${min / 60} h ago"
-            else -> "${min / (24 * 60)} d ago"
+            min < 1 -> s.get(R.string.w_ago_now)
+            min < 60 -> s.get(R.string.w_ago_min, min)
+            min < 24 * 60 -> s.get(R.string.w_ago_h, min / 60)
+            else -> s.get(R.string.w_ago_d, min / (24 * 60))
         }
     }
 
     /** "Parked 2 h ago", "Last parked 2 h ago" while the car is in use; "Parked by Sam 2 h ago" (shared car). */
-    fun title(p: ParkedCar, nowMs: Long): String =
-        (if (p.left) "Last parked " else "Parked ") + (p.by?.let { "by $it " } ?: "") + ago(p.ts, nowMs)
+    fun title(p: ParkedCar, nowMs: Long, s: Strings): String {
+        val ago = ago(p.ts, nowMs, s)
+        return when {
+            p.by != null -> s.get(if (p.left) R.string.w_park_last_by else R.string.w_park_by, p.by, ago)
+            else -> s.get(if (p.left) R.string.w_park_last else R.string.w_park, ago)
+        }
+    }
 
     /** "Main St 1 · 6 min walk" (just the address when the position is unknown). */
-    fun detail(p: ParkedCar): String =
-        listOf(p.address, p.walkMin?.let { "$it min walk" }).filterNotNull().filter { it.isNotEmpty() }.joinToString(" · ")
+    fun detail(p: ParkedCar, s: Strings): String =
+        listOf(p.address, p.walkMin?.let { s.get(R.string.w_walk_min, it) }).filterNotNull().filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 // ---- Briefing (`GET /briefing/today`) ----
@@ -183,5 +192,5 @@ object BriefingLogic {
         return BriefingToday((0 until (arr?.length() ?: 0)).map { arr!!.optString(it) }.filter { it.isNotBlank() }.take(3), o.str("next_at"))
     }
 
-    fun empty(b: BriefingToday): String = "Briefing at ${b.nextAt ?: "08:00"}"
+    fun empty(b: BriefingToday, s: Strings): String = s.get(R.string.w_brief_at, b.nextAt ?: "08:00")
 }

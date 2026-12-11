@@ -127,7 +127,7 @@ private fun GoalRing(pct: Int, label: String, modifier: Modifier = Modifier) {
             drawArc(Jarvis.Accent, -90f, 360f * pct / 100f, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$pct%", style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            Text(stringResource(R.string.ui_percent, pct), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             Text(label, style = Jarvis.Label, color = Jarvis.TextMuted)
         }
     }
@@ -145,10 +145,10 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
                     Pill(stringResource(R.string.learn_five_min), Modifier.padding(top = 6.dp), enabled = LearnLogic.canStart(t)) { learn.startShortSession() }
                 }
             }
-            GoalRing(LearnLogic.goalPct(t), LearnLogic.goalLabel(t))
+            GoalRing(LearnLogic.goalPct(t), LearnLogic.goalLabel(t, LocalContext.current.appStrings()))
         }
     }
-    Pill(LearnLogic.startLabel(t), Modifier.fillMaxWidth(), strong = true, enabled = LearnLogic.canStart(t)) { learn.startSession() }
+    Pill(LearnLogic.startLabel(t, LocalContext.current.appStrings()), Modifier.fillMaxWidth(), strong = true, enabled = LearnLogic.canStart(t)) { learn.startSession() }
     if (!t.placed) {
         GlassCard(Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.ui_not_placed_yet), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
@@ -162,7 +162,7 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
 fun LearnTodayCard(t: LearnToday, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     GlassCard(modifier, onClick = onOpen) {
         MonoLabel(stringResource(R.string.sec_learn_title), color = Jarvis.Accent)
-        Text(LearnLogic.cardText(t), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+        Text(LearnLogic.cardText(t, LocalContext.current.appStrings()), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
     }
 }
 
@@ -265,7 +265,7 @@ private fun ProgressPane(p: LearnProgress) {
         MonoLabel(stringResource(R.string.ui_this_week))
         val w = p.week
         Text(
-            "${w.minutes.toInt()} min · ${w.newWords} new words · recall ${w.recallPct?.let { "$it%" } ?: "–"}",
+            stringResource(R.string.ui_learn_week_detail, w.minutes.toInt(), w.newWords, w.recallPct?.let { stringResource(R.string.ui_percent, it) } ?: "–"),
             Modifier.padding(top = 6.dp),
             color = Jarvis.Text,
         )

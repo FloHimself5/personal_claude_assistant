@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.data
 
+import io.github.jarvis.companion.R
 import org.json.JSONObject
 
 /** One activity line of a sub-agent job (`log` entry of `GET /jobs`). */
@@ -90,17 +91,17 @@ object Jobs {
     }
 
     /** Short state word for a job ("searching", "needs you", "done"). */
-    fun state(job: LiveJob): String = when {
-        job.needsYou -> "needs you"
-        job.status == "queued" -> "queued"
-        job.done -> "done"
+    fun state(job: LiveJob, s: Strings): String = when {
+        job.needsYou -> s.get(R.string.ui_job_needs_you)
+        job.status == "queued" -> s.get(R.string.ui_job_queued)
+        job.done -> s.get(R.string.ui_job_done)
         !job.active -> job.status
-        SEARCH.any { job.activity.startsWith(it) } -> "searching"
-        else -> job.activity.substringBefore(' ').trimEnd(':').ifBlank { "working" }
+        SEARCH.any { job.activity.startsWith(it) } -> s.get(R.string.ui_job_searching)
+        else -> job.activity.substringBefore(' ').trimEnd(':').ifBlank { s.get(R.string.ui_job_working) }
     }
 
     /** Ongoing notification line: "jobhunt · searching · 2:10". */
-    fun ongoingText(job: LiveJob, nowMs: Long): String = "${job.agent} · ${state(job)} · ${clock(job.elapsedAt(nowMs))}"
+    fun ongoingText(job: LiveJob, nowMs: Long, s: Strings): String = "${job.agent} · ${state(job, s)} · ${clock(job.elapsedAt(nowMs))}"
 
     fun wantsOngoing(job: LiveJob, nowMs: Long): Boolean = job.active && job.elapsedAt(nowMs) > ONGOING_AFTER_S
 

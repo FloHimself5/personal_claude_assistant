@@ -225,7 +225,7 @@ class NoticeGate:
         sent = False
         if built is not None:
             title, body = built
-            notice = make_notice(REPORT, FOR_YOU, "chat", title, body)
+            notice = make_notice(REPORT, FOR_YOU, "chat", title, body, inbox="digest")
             await send(f"{title}\n{body}", notice=notice)
             sent = True
         with closing(self._db()) as db:

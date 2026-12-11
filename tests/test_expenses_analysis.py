@@ -288,6 +288,8 @@ def test_dashboard_page_sort_filter_export(dash):
         and "do not understand" in dash.get("/expenses?period=whenever").text
     )
     assert "<script" not in dash.get("/expenses?q=%3Cscript%3E").text
+    stats = dash.get("/expenses/stats")
+    assert stats.status_code == 200 and "Last 12 months" in stats.text and "Largest entries" in stats.text
     r = dash.get("/expenses/export.csv?q=pizza")
     assert (
         r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]

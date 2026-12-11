@@ -14,6 +14,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.stringResource
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.InboxLogic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -92,6 +93,10 @@ fun CompanionApp(vm: AppViewModel) {
     }
 
     val badges = if (state.paired) rememberMoreBadges(vm) else emptyMap()
+    val inboxUi by vm.inbox.state.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { if (state.paired) vm.inbox.refresh() }
+    LaunchedEffect(state.status?.features?.get("inbox")) { vm.inbox.refresh() }
+    val inboxCount = inboxUi.items.size
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     pins.admin = admin
     var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
@@ -167,18 +172,19 @@ fun CompanionApp(vm: AppViewModel) {
             }, pins = pins, onTool = openTool, onAllTools = openTools)
             Sections.TODAY -> TodayScreen(vm.today, brief = vm.brief, update = vm.update, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob, onRoute = { vm.launch(Launch.CHAT) })
             Sections.HOME -> HomeScreen(vm.home)
-            Sections.MONEY -> MoneyScreen(vm.money)
+            Sections.MONEY -> MoneyScreen(vm.money, onScanReceipt = vm::scanReceipt)
+            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { open(if (it == "money") Sections.MONEY else Sections.JARVIS) })
             MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
-            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab)
+            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.LOCATION -> LocationSection(vm)
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
         }
     }
-    val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY)
+    val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
     val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN) + native
 
@@ -190,7 +196,7 @@ fun CompanionApp(vm: AppViewModel) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (state.paired) {
-                    BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, { open(Sections.CUSTOMIZE) }) {
+                    BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, inboxCount, { open(Sections.CUSTOMIZE) }) {
                         if (it == Sections.MORE && tab == Sections.MORE) page = null
                         tab = it
                     }
@@ -260,7 +266,7 @@ private fun MorePane(
 }
 
 @Composable
-private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBadge>, onCustomize: () -> Unit, select: (String) -> Unit) {
+private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBadge>, inboxCount: Int, onCustomize: () -> Unit, select: (String) -> Unit) {
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = Jarvis.Accent,
         selectedTextColor = Jarvis.Accent,
@@ -294,10 +300,15 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
                 {
                     when {
                         id == Sections.MORE -> BadgedBox(badge = {
-                            if (BadgeLogic.anyBadge(badges)) {
+                            val n = InboxLogic.badge(inboxCount)
+                            if (n != null) Badge(containerColor = Jarvis.Warn) { Text(n) }
+                            else if (BadgeLogic.anyBadge(badges)) {
                                 Badge(containerColor = if (badges.containsValue(RowBadge.NEEDS_YOU)) Jarvis.Warn else Jarvis.Accent)
                             }
                         }) { Icon(Icons.Default.Menu, null) }
+                        (id == Sections.TODAY || id == Sections.INBOX) && InboxLogic.badge(inboxCount) != null -> BadgedBox(badge = {
+                            Badge(containerColor = Jarvis.Warn) { Text(InboxLogic.badge(inboxCount).orEmpty()) }
+                        }) { if (sec?.icon == null) TabIconDot(sel) else Icon(sec.icon, null) }
                         sec?.icon == null -> TabIconDot(sel)
                         else -> Icon(sec.icon, null)
                     }

@@ -192,3 +192,18 @@ __all__ = [
     "post_settle",
     "summary_payload",
 ]
+
+
+def suggest_payload(svc: ExpenseService, category: str = "groceries", sample: int = 5) -> dict[str, Any]:
+    """The usual amount for a category (median of the last few entries of the user's group), for the
+    "Add 23.40 € groceries?" offer after a shopping trip. `amount_cents` is None without history."""
+    g = svc.group(None)
+    cat = " ".join(category.split()).casefold() or "groceries"
+    recent = [
+        e["amount_cents"]
+        for e in svc.store.list_entries(g["id"], 200)
+        if e["category"] == cat and e["type"] == "expense" and e["currency"] == g["default_currency"]
+    ][:sample]
+    recent.sort()
+    cents = recent[len(recent) // 2] if recent else None
+    return {"category": cat, "amount_cents": cents, "currency": g["default_currency"], "group": g["id"]}

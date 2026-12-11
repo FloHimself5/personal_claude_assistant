@@ -1073,6 +1073,17 @@ class ExpensesConfig(BaseModel):
     """Tell the other members (quietly) when an entry that affects them is added/edited."""
     poll_seconds: float = Field(10.0, ge=1, le=3600)
     """How often notices and due recurring entries are processed."""
+    monthly_report: bool = True
+    """On the 1st: a report card for last month plus a PDF in the library's Finances folder."""
+    report_hour: int = Field(8, ge=0, le=23)
+
+
+class FeedbackConfig(BaseModel):
+    """Weekly review of the thumbs-down replies (one model call, admin only; skipped without feedback)."""
+
+    enabled: bool = True
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
+    time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class SpeakerConfig(BaseModel):
@@ -1177,6 +1188,23 @@ class LocationConfig(BaseModel):
     max_body_kb: int = Field(64, ge=1, le=1024)
     rate_per_minute: int = Field(60, ge=1)
     nominatim_url: str = "https://nominatim.openstreetmap.org"
+
+
+class RegressionConfig(BaseModel):
+    """Weekly tool-choice regression (regression/requests.yaml): each request goes through the real agent
+    as a dry run (tools recorded and denied). Runs on the admin instance only; reports only on changes."""
+
+    enabled: bool = True
+    """Default on for the admin instance; never runs on a user instance."""
+    model: str | None = "haiku"
+    """Model for the sweep (a cheap one); None = the agent's model."""
+    weekday: int = Field(6, ge=0, le=6)
+    """0 = Monday ... 6 = Sunday."""
+    hour: int = Field(23, ge=0, le=23)
+    max_requests: int = Field(20, ge=1, le=50)
+    skip_above_percent: float = Field(70, ge=0, le=100)
+    """Skip the run when a plan window (5-hour / 7-day) is used above this."""
+    requests_file: Path = Path("regression/requests.yaml")
 
 
 class ConnectivityConfig(BaseModel):
@@ -1352,6 +1380,7 @@ class Settings(BaseModel):
     jokes: JokesConfig = Field(default_factory=JokesConfig)
     nightshift: NightShiftConfig = Field(default_factory=NightShiftConfig)
     security: SecurityCheckConfig = Field(default_factory=SecurityCheckConfig)
+    feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
     backup: BackupConfig = Field(default_factory=BackupConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
@@ -1360,6 +1389,7 @@ class Settings(BaseModel):
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)
+    regression: RegressionConfig = Field(default_factory=RegressionConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)

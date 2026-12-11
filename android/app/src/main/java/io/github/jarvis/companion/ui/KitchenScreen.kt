@@ -43,7 +43,7 @@ private val TABS = listOf(R.string.ui_tab_shopping, R.string.ui_tab_stock, R.str
 /** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0) {
+fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0, onAddExpense: (ExpenseOffer) -> Unit = {}) {
     val ui by kitchen.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, TABS.lastIndex)) }
     val pager = rememberPagerState(initialPage = tab) { TABS.size }
@@ -61,6 +61,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
             Pill(stringResource(R.string.tool_scan_name), strong = true) { scan() }
         }
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }
+        ui.expenseOffer?.let { o -> ExpenseOfferCard(o, { onAddExpense(o); kitchen.dismissOffer() }, kitchen::dismissOffer) }
         if (ui.purchases.isNotEmpty()) PurchasesCard(ui, kitchen, scan)
         PrimaryTabRow(selectedTabIndex = pager.targetPage, containerColor = Color.Transparent, contentColor = Jarvis.Accent) {
             TABS.forEachIndexed { i, t ->
@@ -142,4 +143,16 @@ fun AddItemRow(label: String, onAdd: (name: String, qty: Double?, unit: String?)
 
 fun LazyListScope.emptyHint(text: String) = item {
     Text(text, Modifier.padding(16.dp), color = Jarvis.TextMuted)
+}
+
+/** "Add 23,40 € groceries?" after a finished shopping trip. */
+@Composable
+private fun ExpenseOfferCard(o: ExpenseOffer, add: () -> Unit, dismiss: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), padding = 12.dp, border = Jarvis.Border) {
+        Text(stringResource(R.string.ui_kitchen_offer, io.github.jarvis.companion.data.MoneyFormat.cents(o.cents, o.currency), io.github.jarvis.companion.data.MoneyFormat.category(o.category)), color = Jarvis.Text)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.ui_kitchen_offer_add), strong = true) { add() }
+            Pill(stringResource(R.string.ui_kitchen_offer_no)) { dismiss() }
+        }
+    }
 }

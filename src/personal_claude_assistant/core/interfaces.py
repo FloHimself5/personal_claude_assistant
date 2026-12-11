@@ -156,6 +156,8 @@ class Notice:
     live: dict[str, Any] | None = None
     """Live leave-by: {"id", "depart_at", ...} (see docs/app-api.md); the same id updates one notification
     in place, state "done" ends it. Only the app shows it."""
+    inbox: str = ""
+    """Action inbox kind (approval | question | calendar | nightshift | digest | invite); "" = derived."""
     auto_open: float | None = None
     """Files in this message open on the phone by themselves up to this size in MB (app only)."""
 

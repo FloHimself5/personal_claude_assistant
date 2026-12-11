@@ -319,7 +319,7 @@ class ChatBridge:
 
         actions = {o: (lambda o=o: on_choice(o)) for o in options or []}
         title, body = question_text(agent_label(job.agent), question, self.lang)
-        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body)
+        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
         try:
             ids = await self._post_prompt(job, title, body, actions, notice)
             text = f"{title}\n{body}"
@@ -343,7 +343,7 @@ class ChatBridge:
             await self._push("approval", title, body, "/#tasks")
             text = f"{title}\n{body}"
             options = list(approval_options(self.lang))
-            notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body)
+            notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
             ids = await self._post_buttons(
                 job.origin_channel,
                 job.origin_chat_id,
@@ -459,7 +459,9 @@ class ChatBridge:
             else t(self.lang, "question_title", agent=agent)
         )
         text = p.text or f"{title}\n{p.summary}"
-        notice = make_notice("needs_you", open=f"task:{job.id}", title=text.split("\n", 1)[0], body=p.summary)
+        notice = make_notice(
+            "needs_you", open=f"task:{job.id}", title=text.split("\n", 1)[0], body=p.summary, inbox="approval"
+        )
         try:
             if p.options:
                 ids = await self._post_buttons(channel, chat_id, text, p.options, p.resolve, timeout, notice)

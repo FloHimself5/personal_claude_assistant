@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS app_events (
     ts REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS app_events_chat ON app_events (chat_id, id);
+CREATE TABLE IF NOT EXISTS app_feedback (
+    message_id INTEGER PRIMARY KEY,
+    rating INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_files (
     id TEXT PRIMARY KEY,
     path TEXT NOT NULL,
@@ -116,6 +122,58 @@ class AppLog:
             (chat_id, before if before is not None else 2**62, limit),
         ).fetchall()
         return [_row(r) for r in reversed(rows)]
+
+    # ---- feedback (thumbs on replies) -------------------------------------------------------
+
+    def set_feedback(self, chat_id: str, message_id: int | str, rating: int, note: str = "") -> bool:
+        """Thumbs on an assistant reply (+1 / -1; 0 clears it). False when there is no such reply."""
+        m = self.message(chat_id, message_id)
+        if m is None or m["role"] != "assistant":
+            return False
+        if rating == 0:
+            self._db.execute("DELETE FROM app_feedback WHERE message_id = ?", (m["id"],))
+        else:
+            self._db.execute(
+                "INSERT OR REPLACE INTO app_feedback (message_id, rating, note, created) VALUES (?,?,?,?)",
+                (m["id"], rating, note, self.clock()),
+            )
+        self._db.commit()
+        return True
+
+    def rating(self, message_id: int | str) -> int:
+        row = self._db.execute(
+            "SELECT rating FROM app_feedback WHERE message_id = ?", (int(message_id),)
+        ).fetchone()
+        return int(row[0]) if row else 0
+
+    def feedback_since(self, since: float, rating: int = -1) -> list[dict[str, Any]]:
+        """Rated turns since `since`, oldest first: {id, rating, note, reply, request} where `request` is the
+        user message right before the reply (None-safe: empty string)."""
+        rows = self._db.execute(
+            "SELECT f.message_id, f.rating, f.note, m.text, m.chat_id FROM app_feedback f "
+            "JOIN app_messages m ON m.id = f.message_id "
+            "WHERE f.created >= ? AND f.rating = ? AND m.deleted = 0 "
+            "ORDER BY f.message_id",
+            (since, rating),
+        ).fetchall()
+        out = []
+        for r in rows:
+            prev = self._db.execute(
+                "SELECT text FROM app_messages "
+                "WHERE chat_id = ? AND id < ? AND role = 'user' AND deleted = 0 "
+                "ORDER BY id DESC LIMIT 1",
+                (r["chat_id"], r["message_id"]),
+            ).fetchone()
+            out.append(
+                {
+                    "id": r["message_id"],
+                    "rating": r["rating"],
+                    "note": r["note"],
+                    "reply": r["text"],
+                    "request": prev[0] if prev else "",
+                }
+            )
+        return out
 
     # ---- events -----------------------------------------------------------------------------
 

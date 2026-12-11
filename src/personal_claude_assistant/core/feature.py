@@ -147,6 +147,11 @@ class Feature:
         """Items for the phone Today feed (``{time, kind, title, detail, done}``); [] = none."""
         return []
 
+    def inbox_items(self) -> list[dict[str, Any]]:
+        """Things waiting for the user's decision that are not chat cards (action inbox):
+        ``{id, kind, title, body, actions: [], open}``; [] = none."""
+        return []
+
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:
         """A line added to the user's turn (like the day context), e.g. `[immersion: ...]`; None = nothing."""
         return None

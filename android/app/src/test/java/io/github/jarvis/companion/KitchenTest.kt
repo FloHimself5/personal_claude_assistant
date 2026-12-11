@@ -43,9 +43,9 @@ class KitchenTest {
     fun badgeAndMissing() {
         val full = Coverage(1, 1.0, 2, emptyList(), emptyList())
         val part = Coverage(1, 0.666, 2, listOf(Missing("Milch", 200.0, "ml")), emptyList())
-        assertEquals("Cookable", KitchenFormat.badge(full))
-        assertEquals("66%", KitchenFormat.badge(part))
-        assertNull(KitchenFormat.badge(null))
+        assertEquals("Cookable", KitchenFormat.badge(full, S))
+        assertEquals("66%", KitchenFormat.badge(part, S))
+        assertNull(KitchenFormat.badge(null, S))
         assertTrue(KitchenFormat.isMissing(RecipeIngredient("milch", 200.0, "ml", false, null), part))
         assertFalse(KitchenFormat.isMissing(RecipeIngredient("Mehl", 200.0, "g", false, null), part))
     }

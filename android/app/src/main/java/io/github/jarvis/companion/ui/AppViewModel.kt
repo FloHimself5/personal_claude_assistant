@@ -142,10 +142,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val home = HomeController(viewModelScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(viewModelScope, { api }, ::handleError) { _state.value.status?.instanceName.orEmpty() }
+    val kitchen = KitchenController(viewModelScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
-    val money = MoneyController(viewModelScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json"))).also { it.watchNetwork(app) }
+    val money = MoneyController(viewModelScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
+
+    /** Action inbox (`/inbox`), shown when the server reports `features.inbox`. */
+    val inbox = InboxController(viewModelScope, { api }, { _state.value.status?.features?.get("inbox") == true }, ::handleError)
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(viewModelScope, { api })
@@ -451,6 +454,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isNotEmpty()) startShare(ShareRequest("", uris.take(ShareParser.MAX_FILES).map { SharedItem(it, mime) }))
     }
 
+    /** A receipt photo (Money > Scan receipt) goes through the normal share sheet, preset to "Add as expense". */
+    fun scanReceipt(uri: String) {
+        attach(listOf(uri), "image/*")
+        editShare(dest = Destination.RECEIPT)
+    }
+
+    /** Thumbs on a reply (tapping the same thumb again clears it); shown at once, undone when the server refuses. */
+    fun rate(m: Message, rating: Int) {
+        val a = api ?: return
+        val next = if (m.rating == rating) 0 else rating
+        upsert(m.copy(rating = next))
+        viewModelScope.launch {
+            try {
+                a.chatFeedback(m.id, next)
+            } catch (e: Exception) {
+                upsert(m)
+                handleError(e)
+            }
+        }
+    }
+
     fun editShare(dest: Destination? = null, note: String? = null) = _state.update { s ->
         s.copy(share = s.share?.let { d -> d.copy(dest = dest ?: d.dest, note = note ?: d.note) })
     }
@@ -753,6 +777,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (type) {
                 "message.created", "message.edited" -> parseMessage(json).let { m ->
                     upsert(m)
+                    if (!m.isUser) inbox.refreshSoon()
                     maybeAutoPlay(m)
                     if (type == "message.created") maybeAutoOpen(m)
                     m.notice.live?.let { io.github.jarvis.companion.data.LiveStore.update(getApplication(), it) }

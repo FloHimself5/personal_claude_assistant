@@ -751,6 +751,24 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
             ) { MessageBody(m, vm) }
         }
         if (m.actionsOpen && m.actions.isNotEmpty()) ButtonRow(m.actions, m, vm, Modifier.padding(top = 6.dp))
+        if (!m.isUser && m.card == null && m.text.isNotBlank() && !m.pending && m.id.toLongOrNull() != null) RatingRow(m, vm)
+    }
+}
+
+/** Small thumbs under a Jarvis reply; the weekly review reads the thumbs-down ones. */
+@Composable
+private fun RatingRow(m: Message, vm: AppViewModel) {
+    val up = stringResource(R.string.chat_thumb_up)
+    val down = stringResource(R.string.chat_thumb_down)
+    Row(Modifier.padding(start = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "👍", Modifier.clickable { vm.rate(m, 1) }.padding(horizontal = 8.dp, vertical = 4.dp).semantics { contentDescription = up },
+            style = MaterialTheme.typography.bodySmall, color = Jarvis.Text.copy(alpha = if (m.rating == 1) 1f else 0.35f),
+        )
+        Text(
+            "👎", Modifier.clickable { vm.rate(m, -1) }.padding(horizontal = 8.dp, vertical = 4.dp).semantics { contentDescription = down },
+            style = MaterialTheme.typography.bodySmall, color = Jarvis.Text.copy(alpha = if (m.rating == -1) 1f else 0.35f),
+        )
     }
 }
 

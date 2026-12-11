@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -99,13 +100,13 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
             )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VocabChip(stringResource(R.string.ui_vocab_all, VocabLogic.allCount(page)), ui.status == null) { learn.setStatus(null) }
-                VocabLogic.STATUSES.forEach { (key, label) ->
-                    VocabChip("$label ${page?.statusCounts?.get(key) ?: 0}", ui.status == key) { learn.setStatus(if (ui.status == key) null else key) }
+                VocabLogic.STATUSES.forEach { (key, labelId) ->
+                    VocabChip("${stringResource(labelId)} ${page?.statusCounts?.get(key) ?: 0}", ui.status == key) { learn.setStatus(if (ui.status == key) null else key) }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VocabLogic.SOURCES.forEach { (key, label) ->
-                    VocabChip("$label ${page?.sourceCounts?.get(key) ?: 0}", ui.source == key) { learn.setSource(key) }
+                VocabLogic.SOURCES.forEach { (key, labelId) ->
+                    VocabChip("${stringResource(labelId)} ${page?.sourceCounts?.get(key) ?: 0}", ui.source == key) { learn.setSource(key) }
                 }
             }
         }
@@ -129,7 +130,7 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
             }
         }
         if (selecting) {
-            Pill(VocabLogic.practiceLabel(ui.selected.size), Modifier.fillMaxWidth().padding(16.dp), strong = true) { learn.practiceSelected() }
+            Pill(VocabLogic.practiceLabel(ui.selected.size, LocalContext.current.appStrings()), Modifier.fillMaxWidth().padding(16.dp), strong = true) { learn.practiceSelected() }
         }
     }
     open?.let { c -> VocabSheet(c, base, speak, close = { open = null }, practice = { open = null; learn.practice(setOf(c.id)) }) }
@@ -164,6 +165,7 @@ private fun VocabRow(c: VocabCard, base: String, selected: Boolean, selecting: B
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun VocabSheet(c: VocabCard, base: String, speak: (String) -> Unit, close: () -> Unit, practice: () -> Unit) {
+    val strs = LocalContext.current.appStrings()
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +188,7 @@ private fun VocabSheet(c: VocabCard, base: String, speak: (String) -> Unit, clos
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(9.dp).background(statusColor(c.status), CircleShape))
                 Text(
-                    VocabLogic.statusLabel(c.status) + " · " + VocabLogic.sourceLabel(c.source) + " · ${c.reviews}× geübt",
+                    VocabLogic.statusLabel(c.status, strs) + " · " + VocabLogic.sourceLabel(c.source, strs) + " · " + stringResource(R.string.ui_vocab_reviews, c.reviews),
                     style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
                 )
             }

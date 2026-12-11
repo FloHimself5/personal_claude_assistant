@@ -68,6 +68,11 @@ class ExpensesFeature(Feature):
     def __init__(self) -> None:
         self.svc: Any = None
         self.channels: dict[str, Any] = {}
+        self.monthly: Any = None
+        self.agent: Any = None
+        self._notify: Any = None
+        self._cfg: ExpensesConfig | None = None
+        self._state: Path | None = None
 
     def build(self, ctx: FeatureContext, cfg: ExpensesConfig) -> Any:
         notify = ctx.notify
@@ -88,12 +93,34 @@ class ExpensesFeature(Feature):
                 await tagged(ctx.alert, "nudge", open="money")(text)
 
         self.channels = ctx.channels
+        self._notify, self._cfg, self._state = notify, cfg, ctx.settings.data_dir / "expenses_reports.json"
         self.svc = make_service(ctx.settings, cfg, post, ctx.tz)
+        self._make_monthly()
         log.info(
             "expenses on (%s)",
             "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",
         )
         return self.svc
+
+    def started(self, ctx: FeatureContext) -> None:
+        self.agent = ctx.agent
+
+    def _make_monthly(self) -> None:
+        if self._notify is None or self._cfg is None or not self._cfg.monthly_report:
+            return
+        from .reports import MonthlyReport
+
+        notify = self._notify
+
+        async def post(text: str, card: Any) -> None:
+            await notify.send(text, None, card=card, kind="report", open="money")
+
+        async def comment(prompt: str) -> str | None:
+            if self.agent is None:
+                return None
+            return await self.agent.oneshot(prompt, source="routine", ref="money_report", minimal=True)
+
+        self.monthly = MonthlyReport(self.svc, post, comment, self._state, self._cfg.report_hour)  # type: ignore[arg-type]
 
     def prompt(self) -> str:
         from .tools import EXPENSES_PROMPT
@@ -111,7 +138,7 @@ class ExpensesFeature(Feature):
         return {"money": money_command(self.svc)}
 
     def background(self) -> list[BackgroundTask]:
-        return [self.svc.run]
+        return [self.svc.run] + ([self.monthly.run] if self.monthly is not None else [])
 
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import SMALL_BODY, read_json
@@ -123,6 +150,7 @@ class ExpensesFeature(Feature):
             post_entry,
             post_settle,
             query_payload,
+            suggest_payload,
             summary_payload,
             top_payload,
             undo_entry,
@@ -179,10 +207,19 @@ class ExpensesFeature(Feature):
         async def money_undo(entry_id: str, device: Authed) -> dict[str, Any]:
             return guarded(lambda: undo_entry(svc, entry_id))
 
+        @router.get("/money/suggest")
+        async def money_suggest(device: Authed, category: str = "groceries") -> dict[str, Any]:
+            return guarded(lambda: suggest_payload(svc, category))
+
         @router.post("/money/settle")
         async def money_settle(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)
             return guarded(lambda: post_settle(svc, data))
+
+    def inbox_items(self) -> list[dict[str, Any]]:
+        from .insights import inbox_items
+
+        return inbox_items(self.svc)
 
     def dashboard_routes(self, app: Any) -> None:
         from .web import register

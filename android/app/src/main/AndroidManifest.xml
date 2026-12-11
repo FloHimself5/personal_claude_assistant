@@ -126,6 +126,17 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- small add-expense dialog: tile and "€+" widget -->
+        <activity
+            android:name=".money.QuickAddActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/qa_title"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Companion.Sheet"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+
         <!-- quick capture sheet: tile, shortcut, "+" widget, share sheet (text) -->
         <activity
             android:name=".capture.CaptureActivity"
@@ -222,6 +233,17 @@
         </service>
 
         <service
+            android:name=".tile.ExpenseTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_jarvis"
+            android:label="@string/tile_expense_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".tile.CaptureTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile_mic"
@@ -235,6 +257,10 @@
         <!-- the alarm clock changed: an alarm that rang and went away means you are awake (brief delivery) -->
         <receiver android:name=".briefing.NextAlarmReceiver" android:exported="false">
             <intent-filter><action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".money.ExpenseReceiver" android:exported="true" android:label="@string/widget_expense">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_expense" />
         </receiver>
         <receiver android:name=".capture.CaptureReceiver" android:exported="true" android:label="@string/widget_capture">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

@@ -198,6 +198,7 @@ def app_api_router(
     settings_file: Path | None = None,
     notice_defaults: tuple[str, list[str]] | None = None,
     admin_ops: Any | None = None,
+    inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -337,6 +338,22 @@ def app_api_router(
             raise HTTPException(400, "reply_to must be a message id")
         need_ready()
         return {"message": with_urls(await channel.incoming(device.user_id, text, cid, reply_to=reply_to))}
+
+    @router.post("/chat/feedback")
+    async def chat_feedback(request: Request, device: Authed) -> dict[str, Any]:
+        """Thumbs on a Jarvis reply: {message_id, rating: 1 | -1 | 0 (clear), note?}. Kept in the instance db;
+        the weekly review reads the thumbs-down turns."""
+        data = await read_json(request, SMALL_BODY)
+        mid, rating, note = data.get("message_id"), data.get("rating"), data.get("note") or ""
+        if not isinstance(mid, str | int) or isinstance(mid, bool):
+            raise HTTPException(400, "message_id required")
+        if rating not in (-1, 0, 1) or isinstance(rating, bool):
+            raise HTTPException(400, "rating must be 1, -1 or 0")
+        if not isinstance(note, str) or len(note) > 500:
+            raise HTTPException(400, "note must be a short string")
+        if not channel.log.set_feedback(channel.chat_id, mid, rating, note.strip()):
+            raise HTTPException(404, "no such reply")
+        return {"ok": True, "rating": rating}
 
     @router.post("/dashboard-session")
     async def dashboard_session(request: Request, device: Authed) -> dict[str, Any]:
@@ -761,6 +778,24 @@ def app_api_router(
         from ..kitchen.api import add_kitchen_routes
 
         add_kitchen_routes(router, kitchen, Authed, read_json, CHAT_BODY)
+
+    @router.get("/inbox")
+    async def get_inbox(device: Authed) -> dict[str, Any]:
+        """Everything waiting for a decision: [{id, kind, title, body, actions[], open}] and a count.
+        An action is {label, action_id, message_id}: send it to `POST /actions` like a chat button."""
+        from .inbox import build_inbox
+
+        return build_inbox(channel, list(inbox_sources))
+
+    @router.post("/inbox/read")
+    async def inbox_read(request: Request, device: Authed) -> dict[str, Any]:
+        from .inbox import mark_read
+
+        data = await read_json(request, SMALL_BODY)
+        item = data.get("id")
+        if not isinstance(item, str) or not mark_read(channel, item):
+            raise HTTPException(404, "no such digest")
+        return {"ok": True}
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

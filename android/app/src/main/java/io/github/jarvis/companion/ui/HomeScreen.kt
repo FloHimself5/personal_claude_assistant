@@ -173,6 +173,6 @@ private fun BrightnessSlider(brightness: Int?, on: Boolean, onSet: (Int) -> Unit
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Text("${value.toInt()}%", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(40.dp))
+        Text(stringResource(R.string.ui_percent, value.toInt()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(40.dp))
     }
 }

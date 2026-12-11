@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.BarcodeHit
 import io.github.jarvis.companion.data.Coverage
@@ -8,6 +9,7 @@ import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSummary
 import io.github.jarvis.companion.data.ShopEntry
 import io.github.jarvis.companion.data.StockRow
+import io.github.jarvis.companion.data.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,15 +37,27 @@ data class KitchenUi(
     val candidate: ScanCandidate? = null,
     val purchases: List<PurchaseItem> = emptyList(),
     val sending: Boolean = false,
+    /** "Add 23.40 € groceries?" after the last item of a shopping trip was checked off. */
+    val expenseOffer: ExpenseOffer? = null,
     /** This instance's name (`/status`), to mark rows another instance added. */
     val me: String = "",
 )
+
+/** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
+data class ExpenseOffer(val cents: Long, val currency: String, val category: String = "groceries")
+
+/** Pure rule: a trip is done when the last open item was just checked off. */
+object KitchenOffer {
+    fun tripFinished(before: Int, after: Int) = before > 0 && after == 0
+}
 
 /** Kitchen page state: loads `/kitchen/...` and runs the scan-purchases session. */
 class KitchenController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
     private val onError: (Exception) -> Unit,
+    private val str: Strings,
+    private val offerEnabled: () -> Boolean = { false },
     private val me: () -> String = { "" },
 ) {
     private val _state = MutableStateFlow(KitchenUi())
@@ -96,9 +110,24 @@ class KitchenController(
 
     /** Ticks an entry off (bought → into stock); the row disappears right away. */
     fun check(id: Int) {
+        val before = _state.value.shopping.size
         _state.update { s -> s.copy(shopping = s.shopping.filter { it.id != id }) }
         shop(JSONObject().put("action", "check").put("id", id), refreshStock = true)
+        if (KitchenOffer.tripFinished(before, _state.value.shopping.size)) suggestExpense()
     }
+
+    /** Looks up the usual grocery amount and offers to book it (only when the Money tab exists). */
+    private fun suggestExpense() {
+        val a = api() ?: return
+        if (!offerEnabled()) return
+        scope.launch {
+            runCatching { a.moneySuggest("groceries") }.getOrNull()?.let { (cents, cur) ->
+                if (cents != null && cents > 0) _state.update { it.copy(expenseOffer = ExpenseOffer(cents, cur)) }
+            }
+        }
+    }
+
+    fun dismissOffer() = _state.update { it.copy(expenseOffer = null) }
 
     fun removeShopping(id: Int) {
         _state.update { s -> s.copy(shopping = s.shopping.filter { it.id != id }) }
@@ -149,7 +178,7 @@ class KitchenController(
 
     fun cooked(id: Int) = run { a ->
         a.kitchenCooked(id)
-        _state.update { it.copy(notice = "Cooked — ingredients taken from stock.") }
+        _state.update { it.copy(notice = str.get(R.string.ui_kitchen_cooked)) }
         reloadStock(a)
         _state.update { it.copy(detail = a.kitchenRecipe(id)) }
     }
@@ -158,7 +187,7 @@ class KitchenController(
         val before = _state.value.shopping.size
         val items = a.kitchenShopMissing(id)
         val added = (items.size - before).coerceAtLeast(0)
-        _state.update { it.copy(shopping = items, notice = if (added > 0) "$added item(s) put on the shopping list." else "Shopping list updated.") }
+        _state.update { it.copy(shopping = items, notice = if (added > 0) str.get(R.string.ui_kitchen_added_items, added) else str.get(R.string.ui_kitchen_list_updated)) }
     }
 
     // --- scan purchases ---

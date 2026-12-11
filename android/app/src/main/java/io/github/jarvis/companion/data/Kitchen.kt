@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.data
 
+import io.github.jarvis.companion.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -92,11 +93,13 @@ object KitchenFormat {
     fun parseQty(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
 
     /** Badge for a recipe: "Cookable" when everything is there, else the covered percentage. */
-    fun badge(c: Coverage?): String? = when {
+    fun badge(c: Coverage?, s: Strings): String? = when {
         c == null -> null
-        c.missing.isEmpty() || c.share >= 0.999 -> "Cookable"
-        else -> "${(c.share * 100).toInt()}%"
+        cookable(c) -> s.get(R.string.ui_cookable)
+        else -> s.get(R.string.ui_percent, (c.share * 100).toInt())
     }
+
+    fun cookable(c: Coverage?): Boolean = c != null && (c.missing.isEmpty() || c.share >= 0.999)
 
     /** Whether an ingredient is listed as missing (case-insensitive name match). */
     fun isMissing(ing: RecipeIngredient, c: Coverage?): Boolean =

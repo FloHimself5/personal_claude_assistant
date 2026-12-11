@@ -104,7 +104,14 @@ internal fun Divider() {
     Box(GlanceModifier.fillMaxWidth().height(1.dp).background(Glass.divider)) {}
 }
 
-/** A string in the app's chosen language (widgets are drawn outside the activity, so the locale is applied by hand). */
+/** The app's chosen language as [Strings] (widgets are drawn outside the activity, so the locale is applied by hand). */
+@Composable
+internal fun strs(): io.github.jarvis.companion.data.Strings {
+    val c = io.github.jarvis.companion.ui.AppLocale.wrap(LocalContext.current)
+    return io.github.jarvis.companion.data.Strings { id, a -> c.getString(id, *a) }
+}
+
+/** A string in the app's chosen language. */
 @Composable
 internal fun L(id: Int, vararg args: Any): String = io.github.jarvis.companion.ui.AppLocale.wrap(LocalContext.current).getString(id, *args)
 
@@ -138,10 +145,10 @@ class AgentsWidget : FeedWidget() {
                 s == null -> Hint(L(R.string.w_load_agents))
                 else -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
-                        Text(AgentsLogic.line(s), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
-                        AgentsLogic.more(s)?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
+                        Text(AgentsLogic.line(s, strs()), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
+                        AgentsLogic.more(s, strs())?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
                     }
-                    AgentsLogic.chip(s)?.let { Chip(it, "warn") }
+                    AgentsLogic.chip(s, strs())?.let { Chip(it, "warn") }
                 }
             }
         }
@@ -203,8 +210,8 @@ class ParkingWidget : FeedWidget() {
                 raw == null -> Hint(L(R.string.w_load))
                 spot == null -> Hint(L(R.string.w_no_parking))
                 else -> Column(GlanceModifier.fillMaxWidth()) {
-                    Text(ParkingLogic.title(spot, System.currentTimeMillis()), style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
-                    Text(ParkingLogic.detail(spot), style = Glass.t(Glass.muted, 11), maxLines = 1)
+                    Text(ParkingLogic.title(spot, System.currentTimeMillis(), strs()), style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
+                    Text(ParkingLogic.detail(spot, strs()), style = Glass.t(Glass.muted, 11), maxLines = 1)
                 }
             }
         }
@@ -231,7 +238,7 @@ class BriefingWidget : FeedWidget() {
                 when {
                     off -> Hint(L(R.string.w_briefing_off))
                     b == null -> Hint(L(R.string.w_load_briefing))
-                    b.items.isEmpty() -> Text(BriefingLogic.empty(b), style = Glass.t(Glass.muted, 14))
+                    b.items.isEmpty() -> Text(BriefingLogic.empty(b, strs()), style = Glass.t(Glass.muted, 14))
                     else -> b.items.forEachIndexed { i, item ->
                         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             Text("${i + 1}", modifier = GlanceModifier.width(16.dp), style = Glass.mono(Glass.accent, 12))
@@ -275,9 +282,9 @@ class RoomsWidget : GlanceAppWidget() {
                         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(RoomsLogic.icon(r), modifier = GlanceModifier.width(26.dp), style = Glass.t(Glass.text, 15))
                             Text(r.name, modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
-                            Text(RoomsLogic.value(r), modifier = GlanceModifier.padding(end = 8.dp), style = Glass.mono(if (r.on) Glass.accent else Glass.muted, 12), maxLines = 1)
+                            Text(RoomsLogic.value(r, strs()), modifier = GlanceModifier.padding(end = 8.dp), style = Glass.mono(if (r.on) Glass.accent else Glass.muted, 12), maxLines = 1)
                             Chip(
-                                RoomsLogic.pill(r),
+                                RoomsLogic.pill(r, strs()),
                                 if (r.on) "accent" else "off",
                                 GlanceModifier.clickable(
                                     actionRunCallback<RoomToggleAction>(
@@ -343,7 +350,7 @@ class LearnWidget : FeedWidget() {
                             when {
                                 t.due > 0 -> L(R.string.w_learn_due, t.due, LearnLogic.goalPct(t))
                                 LearnLogic.goalPct(t) >= 100 -> L(R.string.w_learn_goal_reached)
-                                else -> L(R.string.w_learn_goal_today, LearnLogic.goalLabel(t))
+                                else -> L(R.string.w_learn_goal_today, LearnLogic.goalLabel(t, strs()))
                             },
                             style = Glass.t(Glass.muted, 11), maxLines = 1,
                         )

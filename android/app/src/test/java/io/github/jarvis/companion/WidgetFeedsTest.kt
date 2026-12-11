@@ -29,13 +29,13 @@ class WidgetFeedsTest {
     @Test
     fun commuteLinesAndChips() {
         val car = commute.car!!
-        assertEquals("34 min · +6 traffic", CommuteFormat.carLine(car))
-        assertEquals("34 min", CommuteFormat.carLine(car.copy(trafficMin = 0)))
-        assertEquals("leave 07:50", CommuteFormat.leaveChip(car))
+        assertEquals("34 min · +6 traffic", CommuteFormat.carLine(car, S))
+        assertEquals("34 min", CommuteFormat.carLine(car.copy(trafficMin = 0), S))
+        assertEquals("leave 07:50", CommuteFormat.leaveChip(car, S))
         val t = commute.trains[0]
         assertEquals("07:42 → 08:31 · S6", CommuteFormat.trainLine(t))
-        assertEquals("+2 min" to true, CommuteFormat.trainChip(t))
-        assertEquals("on time" to false, CommuteFormat.trainChip(commute.trains[1]))
+        assertEquals("+2 min" to true, CommuteFormat.trainChip(t, S))
+        assertEquals("on time" to false, CommuteFormat.trainChip(commute.trains[1], S))
     }
 
     @Test
@@ -69,14 +69,14 @@ class WidgetFeedsTest {
         val rows = RoomsLogic.rows(home)
         assertEquals(listOf("Living room", "Bedroom", "Coffee machine"), rows.map { it.name })
         assertEquals(listOf("🛋", "🛏", "🔌"), rows.map(RoomsLogic::icon))
-        assertEquals(listOf("80%", "off", "850 W"), rows.map(RoomsLogic::value))
-        assertEquals(listOf("ON", "OFF", "ON"), rows.map(RoomsLogic::pill))
+        assertEquals(listOf("80%", "off", "850 W"), rows.map { RoomsLogic.value(it, S) })
+        assertEquals(listOf("ON", "OFF", "ON"), rows.map { RoomsLogic.pill(it, S) })
         val body = RoomsLogic.toggleBody(rows[0])
         assertEquals("gl1", body.getString("id"))
         assertEquals("grouped_light", body.getString("type"))
         assertFalse(body.getBoolean("on"))
         assertEquals("plug", RoomsLogic.toggleBody(rows[2]).getString("type"))
-        assertEquals("on", RoomsLogic.value(RoomRow("x", "room", "Hall", true, null, null)))
+        assertEquals("on", RoomsLogic.value(RoomRow("x", "room", "Hall", true, null, null), S))
         assertEquals(1, RoomsLogic.slots(40))
         assertEquals(3, RoomsLogic.slots(120))
     }
@@ -88,13 +88,13 @@ class WidgetFeedsTest {
             {"id":"c","agent":"docs","status":"running","activity":"reading file"},
             {"id":"d","agent":"old","status":"done"}]}"""
         val s = AgentsLogic.parse(json)
-        assertEquals("jobhunt · searching", AgentsLogic.line(s))
-        assertEquals("+1 more running", AgentsLogic.more(s))
-        assertEquals("1 pending", AgentsLogic.chip(s))
+        assertEquals("jobhunt · searching", AgentsLogic.line(s, S))
+        assertEquals("+1 more running", AgentsLogic.more(s, S))
+        assertEquals("1 pending", AgentsLogic.chip(s, S))
         val idle = AgentsLogic.parse("""{"jobs":[]}""")
-        assertEquals("No agents running", AgentsLogic.line(idle))
-        assertNull(AgentsLogic.chip(idle))
-        assertEquals("Waiting for you", AgentsLogic.line(AgentsLogic.parse("""{"jobs":[{"id":"b","agent":"m","status":"waiting"}]}""")))
+        assertEquals("No agents running", AgentsLogic.line(idle, S))
+        assertNull(AgentsLogic.chip(idle, S))
+        assertEquals("Waiting for you", AgentsLogic.line(AgentsLogic.parse("""{"jobs":[{"id":"b","agent":"m","status":"waiting"}]}"""), S))
     }
 
     @Test
@@ -111,15 +111,15 @@ class WidgetFeedsTest {
     fun parkingTexts() {
         val p = ParkingLogic.parse("""{"spot":{"ts":1000.0,"address":"Main St 1","left":false,"walk_min":6,"maps_url":"https://m"}}""")!!
         val now = 1000_000L + 2 * 3600_000L
-        assertEquals("Parked 2 h ago", ParkingLogic.title(p, now))
-        assertEquals("Last parked 2 h ago", ParkingLogic.title(p.copy(left = true), now))
-        assertEquals("Main St 1 · 6 min walk", ParkingLogic.detail(p))
-        assertEquals("Main St 1", ParkingLogic.detail(p.copy(walkMin = null)))
-        assertEquals("just now", ParkingLogic.ago(1000.0, 1000_000L))
-        assertEquals("5 min ago", ParkingLogic.ago(1000.0, 1000_000L + 5 * 60_000))
-        assertEquals("2 d ago", ParkingLogic.ago(1000.0, 1000_000L + 49 * 3600_000L))
+        assertEquals("Parked 2 h ago", ParkingLogic.title(p, now, S))
+        assertEquals("Last parked 2 h ago", ParkingLogic.title(p.copy(left = true), now, S))
+        assertEquals("Main St 1 · 6 min walk", ParkingLogic.detail(p, S))
+        assertEquals("Main St 1", ParkingLogic.detail(p.copy(walkMin = null), S))
+        assertEquals("just now", ParkingLogic.ago(1000.0, 1000_000L, S))
+        assertEquals("5 min ago", ParkingLogic.ago(1000.0, 1000_000L + 5 * 60_000, S))
+        assertEquals("2 d ago", ParkingLogic.ago(1000.0, 1000_000L + 49 * 3600_000L, S))
         assertNull(ParkingLogic.parse("""{"spot":null}"""))
-        assertEquals("Parked by Sam 2 h ago", ParkingLogic.title(p.copy(by = "Sam"), now))
+        assertEquals("Parked by Sam 2 h ago", ParkingLogic.title(p.copy(by = "Sam"), now, S))
         assertEquals("Sam", ParkingLogic.parse("""{"spot":{"ts":1.0,"by":"Sam"}}""")!!.by)
     }
 
@@ -128,7 +128,7 @@ class WidgetFeedsTest {
         val b = BriefingLogic.parse("""{"items":["a","b","c","d"],"at":null,"next_at":"07:30"}""")
         assertEquals(listOf("a", "b", "c"), b.items)
         val empty = BriefingLogic.parse("""{"items":[],"at":null,"next_at":null}""")
-        assertEquals("Briefing at 08:00", BriefingLogic.empty(empty))
-        assertEquals("Briefing at 07:30", BriefingLogic.empty(b.copy(items = emptyList())))
+        assertEquals("Briefing at 08:00", BriefingLogic.empty(empty, S))
+        assertEquals("Briefing at 07:30", BriefingLogic.empty(b.copy(items = emptyList()), S))
     }
 }

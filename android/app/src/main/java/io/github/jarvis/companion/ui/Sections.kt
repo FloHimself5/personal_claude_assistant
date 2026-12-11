@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
@@ -47,6 +48,7 @@ object Sections {
     const val HOME = "home"
     const val MONEY = "money"
     const val MORE = "more"
+    const val INBOX = "inbox"
     const val CUSTOMIZE = "customize"
     const val MAX_PINNED = 5
 
@@ -55,6 +57,7 @@ object Sections {
         Section(TODAY, "Today", "Timeline of your day", Icons.Default.DateRange),
         Section(HOME, "Home", "Lights", Icons.Default.Home),
         Section(MONEY, "Money", "Shared expenses, balance, analysis", WalletIcon),
+        Section(INBOX, "Inbox", "Decisions waiting for you", Icons.Default.Notifications),
         Section(MorePage.KITCHEN, "Kitchen", "Shopping list, stock, recipes, scan", Icons.Default.ShoppingCart),
         Section(MorePage.LEARN, "Learn", "Practice sessions", Icons.Default.Star),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
@@ -75,6 +78,7 @@ object Sections {
         TODAY -> R.string.sec_today_title
         HOME -> R.string.sec_home_title
         MONEY -> R.string.sec_money_title
+        INBOX -> R.string.sec_inbox_title
         MorePage.KITCHEN -> R.string.sec_kitchen_title
         MorePage.LEARN -> R.string.sec_learn_title
         MorePage.HEALTH -> R.string.sec_health_title
@@ -91,6 +95,7 @@ object Sections {
         TODAY -> R.string.sec_today_detail
         HOME -> R.string.sec_home_detail
         MONEY -> R.string.sec_money_detail
+        INBOX -> R.string.sec_inbox_detail
         MorePage.KITCHEN -> R.string.sec_kitchen_detail
         MorePage.LEARN -> R.string.sec_learn_detail
         MorePage.HEALTH -> R.string.sec_health_detail
@@ -106,6 +111,7 @@ object Sections {
     fun available(id: String, features: Map<String, Boolean>?, hasDashboard: Boolean, admin: Boolean = true): Boolean = when (id) {
         HOME -> features == null || features["home"] == true
         MONEY -> features == null || features["expenses"] == true
+        INBOX -> features == null || features["inbox"] == true
         MorePage.KITCHEN -> features == null || features["kitchen"] == true
         MorePage.LEARN -> features == null || features["learning"] == true
         // Gesundheit and Orte moved into Verbindungen (cards); the old sections stay reachable only through it

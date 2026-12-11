@@ -732,6 +732,29 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
 - `POST /money/settle` body `{to, amount? | amount_cents?, from? (default me), group?}` records that `from` paid
   `to` (amount defaults to the planned transfer) -> `{ok, entry, summary}`.
 
+## Action inbox: `GET /inbox`, `POST /inbox/read` (`features.inbox`)
+
+`GET /inbox` lists everything waiting for the user's decision: `{items: [{id, kind, title, body, actions[], open}], count}`.
+Items come from open chat cards (sub-agent approvals and questions, calendar write confirmations, the night-shift merge card,
+Us questions) and from features (`Feature.inbox_items`: money to settle, uncategorised entries) and unread digests.
+`kind`: `approval | question | money | invite | calendar | nightshift | digest | other`. An action is
+`{label, action_id, message_id}`: send it to `POST /actions {message_id, action_id}`, exactly like pressing the card button
+(the same callback runs; an expired one answers 410). `open` is the deep-link target (`chat`, `money`, `task:<id>`).
+`POST /inbox/read {id}` marks a digest (`msg:<id>`) read; other items leave when they are answered.
+
+## Thumbs: `POST /chat/feedback`
+
+Body `{message_id, rating: 1 | -1 | 0, note?}` (0 clears). Only assistant replies; kept in the instance's `app.db`. Messages carry
+their `rating`. Once a week (`feedback.day`/`feedback.time`, default Sunday 19:00) the thumbs-down turns (request and reply text,
+redacted locally) go to the model in one call that suggests at most five fixes; the result is one report card to the admin only
+(`audience="system"`). Nothing is sent without feedback.
+
+### `GET /money/suggest?category=groceries`
+
+`{category, amount_cents | null, currency}`: the median of the last five entries of the category, for the kitchen's
+"Add 23.40 EUR groceries?" offer after a shopping trip (booked with `source: "kitchen"`). A receipt photo
+goes through the chat: the model reads it and calls `expense_propose`, which shows a confirm card (Save / Discard).
+
 ## Connections (services linked from the phone)
 
 Bearer auth like every route. Services: `calendar`, `health`, `location`, `home`, `hue`, `mail`, `music`,

@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jarvis.companion.data.Jobs
@@ -106,6 +107,7 @@ fun AgentsStrip(jobs: List<LiveJob>, onOpen: (LiveJob) -> Unit, onNeedsYou: (Liv
 fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min = 150.dp, max = 240.dp), onClick: () -> Unit) {
     val color = jobColor(job)
     val shape = RoundedCornerShape(14.dp)
+    val stateText = Jobs.state(job, LocalContext.current.appStrings())
     Column(
         modifier
             .clip(shape)
@@ -113,7 +115,7 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
             .border(1.dp, color.copy(alpha = 0.45f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
-            .semantics { contentDescription = "${job.label}: ${Jobs.state(job)}" },
+            .semantics { contentDescription = "${job.label}: $stateText" },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(job, color)
@@ -176,7 +178,7 @@ fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(job, jobColor(job))
                 Spacer(Modifier.width(8.dp))
-                MonoLabel("${job.label} · ${Jobs.state(job)}", color = jobColor(job))
+                MonoLabel("${job.label} · ${Jobs.state(job, LocalContext.current.appStrings())}", color = jobColor(job))
             }
             Text(job.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
             MonoLabel(

@@ -99,6 +99,25 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/capture/undo", JSONObject().put("undo_token", token)))
     }
 
+    /** Everything waiting for a decision (`GET /inbox`). */
+    suspend fun inbox(): List<InboxItem> = InboxLogic.parse(call(request("/inbox").build()))
+
+    /** Marks an unread digest as read (`POST /inbox/read`). */
+    suspend fun inboxRead(id: String) {
+        call(post("/inbox/read", JSONObject().put("id", id)))
+    }
+
+    /** Thumbs on a reply: [rating] 1, -1 or 0 (clear). */
+    suspend fun chatFeedback(messageId: String, rating: Int, note: String? = null) {
+        call(post("/chat/feedback", JSONObject().put("message_id", messageId).put("rating", rating).apply { if (!note.isNullOrBlank()) put("note", note) }))
+    }
+
+    /** The usual amount for a category ("Add 23.40 € groceries?"): cents or null without history. */
+    suspend fun moneySuggest(category: String): Pair<Long?, String> =
+        call(request("/money/suggest?category=" + java.net.URLEncoder.encode(category, "UTF-8")).build()).let { o ->
+            (if (o.isNull("amount_cents")) null else o.optLong("amount_cents")) to o.optString("currency", "EUR")
+        }
+
     suspend fun action(messageId: String, actionId: String) {
         call(post("/actions", JSONObject().put("message_id", messageId).put("action_id", actionId)))
     }

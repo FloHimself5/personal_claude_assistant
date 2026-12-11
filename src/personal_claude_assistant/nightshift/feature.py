@@ -10,6 +10,7 @@ from typing import Any
 from ..config import NightShiftConfig
 from ..core.feature import BackgroundTask, DashboardPanel, Feature, FeatureContext, IncomingHook
 from ..core.interfaces import Card, CommandHandler, admin_only
+from ..core.notice import make_notice
 from ..debugger.nightly import FileLock
 
 log = logging.getLogger("assistant")
@@ -32,7 +33,13 @@ class NightShiftFeature(Feature):
             return None
 
         async def post(text: str, actions: Any, card: Card) -> None:
-            await notify.send(text, actions, card=card, importance="normal", kind="report", open="chat")
+            await notify.send(
+                text,
+                actions,
+                card=card,
+                importance="normal",
+                notice=make_notice("report", open="chat", inbox="nightshift"),
+            )
 
         repo = (cfg.repo or settings.base_dir).expanduser()
         from ..core.limits import RunSlots

@@ -33,10 +33,10 @@ class JobsTest {
 
     @Test
     fun stateAndOngoingLine() {
-        assertEquals("searching", Jobs.state(job(activity = "web search: python jobs")))
-        assertEquals("reading", Jobs.state(job()))
-        assertEquals("needs you", Jobs.state(job(status = "waiting")))
-        assertEquals("jobhunt · searching · 2:10", Jobs.ongoingText(job(activity = "web search: x", elapsed = 130), 1_000))
+        assertEquals("searching", Jobs.state(job(activity = "web search: python jobs"), S))
+        assertEquals("reading", Jobs.state(job(), S))
+        assertEquals("needs you", Jobs.state(job(status = "waiting"), S))
+        assertEquals("jobhunt · searching · 2:10", Jobs.ongoingText(job(activity = "web search: x", elapsed = 130), 1_000, S))
         assertFalse(Jobs.wantsOngoing(job(elapsed = 20), 1_000))
         assertTrue(Jobs.wantsOngoing(job(elapsed = 20), 12_000))
         assertFalse(Jobs.wantsOngoing(job(status = "done", elapsed = 100), 1_000))

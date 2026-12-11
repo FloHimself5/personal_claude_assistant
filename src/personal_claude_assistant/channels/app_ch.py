@@ -71,6 +71,8 @@ def _notice_json(n: Notice) -> dict[str, Any]:
         d["job"] = n.job
     if n.live:
         d["live"] = n.live
+    if n.inbox:
+        d["inbox"] = n.inbox
     return d
 
 
@@ -360,6 +362,11 @@ class AppChannel:
     def present(self, message: dict[str, Any]) -> dict[str, Any]:
         return self._present(message)
 
+    def actionable(self, message_id: int | str) -> bool:
+        """The message's buttons still do something (a callback is waiting and has not expired)."""
+        p = self._pending.get((self.chat_id, int(message_id)))
+        return p is not None and self.clock() <= p.expires
+
     def subscribe(self, chat_id: str) -> asyncio.Queue[dict[str, Any]]:
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1000)
         self._subs[chat_id].add(q)
@@ -439,6 +446,7 @@ class AppChannel:
             "actions_open": bool(b.get("actions_open", False)),
             "files": b.get("files", []),
             "audio": b.get("audio"),
+            "rating": self.log.rating(m["id"]) if m["role"] == "assistant" else 0,
             "importance": b.get("importance") or importance(m["role"], m["text"], b.get("card")),
             **_notice_fields(b.get("notice")),
         }

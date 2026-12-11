@@ -86,7 +86,7 @@ private val OnAccent = Color(0xFF07090D)
 /** Money tab (`features.expenses`): balance, then Entries / Analysis with one compact filter row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier) {
+fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, onScanReceipt: (String) -> Unit = {}) {
     val ui by money.state.collectAsStateWithLifecycle()
     var sub by rememberSaveable { mutableIntStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -94,6 +94,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier) {
     var settling by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val receiptPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onScanReceipt(it.toString()) } }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { if (!ui.loaded) money.refresh() }
     val nearEnd by remember { derivedStateOf { val l = listState.layoutInfo; (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 4 } }
@@ -119,7 +120,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                item { HeaderCard(ui.summary, ui.loaded, ui.pending.size, { settling = true }, { adding = true }) }
+                item { HeaderCard(ui.summary, ui.loaded, ui.pending.size, { settling = true }, { adding = true }) { receiptPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
                 item { Segmented(listOf(stringResource(R.string.ui_money_tab_entries), stringResource(R.string.ui_money_tab_analysis)), sub) { sub = it } }
                 item { ControlRow(ui, money, showFilter = sub == 0) { filtering = true } }
                 if (sub == 0) entriesSection(ui, rows, ui.total + delta, money, currency) else analysisSection(ui, money, currency)
@@ -159,7 +160,7 @@ private fun TopBar(ui: MoneyUi, money: MoneyController) {
 }
 
 @Composable
-private fun HeaderCard(s: MoneySummary?, loaded: Boolean, pending: Int, settle: () -> Unit, add: () -> Unit) {
+private fun HeaderCard(s: MoneySummary?, loaded: Boolean, pending: Int, settle: () -> Unit, add: () -> Unit, scan: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth(), padding = 18.dp) {
         if (s == null) {
             if (loaded) Text(stringResource(R.string.ui_no_data), color = Jarvis.TextMuted) else CircularProgressIndicator(Modifier.padding(8.dp), color = Jarvis.Accent)
@@ -180,6 +181,7 @@ private fun HeaderCard(s: MoneySummary?, loaded: Boolean, pending: Int, settle: 
                 ActionButton(stringResource(R.string.ui_settle_up), Modifier.weight(1f), filled = false, enabled = s.youCents != 0L && s.partner != null, onClick = settle)
                 ActionButton(stringResource(R.string.ui_add_expense), Modifier.weight(1f), filled = true, onClick = add)
             }
+            ActionButton(stringResource(R.string.ui_scan_receipt), Modifier.fillMaxWidth().padding(top = 10.dp), filled = false, onClick = scan)
         }
     }
 }

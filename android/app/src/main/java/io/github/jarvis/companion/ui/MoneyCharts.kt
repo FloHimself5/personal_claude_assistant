@@ -90,7 +90,7 @@ fun CategoryDonut(rows: List<MoneyBucket>, currency: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(12.dp).clip(CircleShape).background(c))
                     Text(n, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
-                    Text("${(100.0 * v / total).roundToInt()}%", Modifier.padding(end = 12.dp), color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
+                    Text(stringResource(R.string.ui_percent, (100.0 * v / total).roundToInt()), Modifier.padding(end = 12.dp), color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
                     Text(MoneyFormat.cents(v, currency), color = Jarvis.Text, style = Tnum.merge(MaterialTheme.typography.bodyMedium))
                 }
             }

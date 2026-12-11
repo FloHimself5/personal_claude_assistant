@@ -32,6 +32,7 @@
       <button class="btn" type="submit">Filter</button>
       <a class="btn" href="/expenses">Reset</a>
       <a class="btn" href="{{ d.export }}" download>CSV</a>
+      <a class="btn" href="/expenses/stats">Stats</a>
     </form>
     {% if d.error %}<p class="neg" role="alert">{{ d.error }}</p>{% endif %}
     <p class="muted num">{{ d.total }} entr{{ 'y' if d.total == 1 else 'ies' }}{% for t in d.totals %} · {{ t.text }} ({{ t.count }}){% endfor %}</p>

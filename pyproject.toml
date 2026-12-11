@@ -1,6 +1,6 @@
 [project]
 name = "personal-claude-assistant"
-version = "0.4.11"  # keep equal to VERSION (tests/test_version.py)
+version = "0.4.13"  # keep equal to VERSION (tests/test_version.py)
 description = "Self-hosted Claude personal assistant on Discord that delegates to Claude Code project agents"
 authors = [
     { name = "FloHimself5", email = "44257508+FloHimself5@users.noreply.github.com" }

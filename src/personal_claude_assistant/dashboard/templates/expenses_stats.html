@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>Expense stats</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body{% if in_app %} class="in-app"{% endif %}>
+<header class="top">
+  <h1>Expense stats</h1>{% with current = "expenses" %}{% include "_nav.html" %}{% endwith %}
+</header>
+<main class="grid">
+  <section class="card wide" aria-labelledby="h-months">
+    <h2 id="h-months">Last 12 months</h2>
+    <p class="muted num">{{ d.year_total }} in {{ d.year_count }} entries · average {{ d.month_avg }} per month</p>
+    {{ d.chart }}
+    <p><a class="btn" href="/expenses">All entries</a></p>
+  </section>
+
+  <section class="card" aria-labelledby="h-cats">
+    <h2 id="h-cats">Categories (12 months)</h2>
+    {% for c in d.cats %}
+    <div class="num"><a href="/expenses?category={{ c.key | urlencode }}">{{ c.key }}</a> <span class="muted">{{ c.text }} · {{ c.pct }}%</span></div>
+    <div class="meter" role="img" aria-label="{{ c.key }}: {{ c.text }}"><span style="width: {{ c.bar }}%"></span></div>
+    {% else %}<p class="muted">No expenses yet.</p>{% endfor %}
+  </section>
+
+  <section class="card" aria-labelledby="h-month">
+    <h2 id="h-month">{{ d.label }}</h2>
+    <p class="num">{{ d.month_total }} <span class="muted">({{ d.month_delta }} vs the month before)</span></p>
+    {% for c in d.month_cats %}<div class="num">{{ c.key }} <span class="muted">{{ c.text }}</span></div>{% else %}<p class="muted">Nothing this month.</p>{% endfor %}
+  </section>
+
+  <section class="card" aria-labelledby="h-paid">
+    <h2 id="h-paid">Paid vs. consumed (12 months)</h2>
+    {% for r in d.paid %}<div class="num">{{ r.name }} <span class="muted">paid {{ r.paid }} · consumed {{ r.consumed }} · net {{ r.net }}</span></div>{% else %}<p class="muted">No data.</p>{% endfor %}
+  </section>
+
+  <section class="card wide" aria-labelledby="h-top">
+    <h2 id="h-top">Largest entries (12 months)</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col" class="r">Amount</th></tr></thead>
+      <tbody>{% for r in d.top %}<tr><td class="num">{{ r.date }}</td><td>{{ r.description }}</td><td>{{ r.category }}</td><td class="r num">{{ r.amount }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No entries.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

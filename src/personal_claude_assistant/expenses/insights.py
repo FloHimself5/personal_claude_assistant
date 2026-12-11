@@ -217,3 +217,41 @@ def find_entries(
 ) -> list[dict[str, Any]]:
     f = make_filters(svc, group=group, text=pattern, category=category or None, type="any")
     return analysis.query_entries(svc.store, f, "date", True, analysis.MAX_ROWS)["rows"]
+
+
+def inbox_items(svc: ExpenseService, limit: int = 200) -> list[dict[str, Any]]:
+    """Money that needs the user's action (action inbox): a settle-up transfer the user owes, and entries
+    still in a weak category ("other"/empty). Counts only; the Money tab does the work."""
+    out: list[dict[str, Any]] = []
+    try:
+        for cur, plan in svc.settle_plan().items():
+            for tr in plan:
+                if tr.payer == svc.me:
+                    to = svc.display(svc.group()["id"], tr.receiver)
+                    out.append(
+                        {
+                            "id": f"money:settle:{cur}:{tr.receiver}",
+                            "kind": "money",
+                            "title": f"Settle up: pay {to} {money(tr.cents, cur)}",
+                            "body": "",
+                            "open": "money",
+                        }
+                    )
+    except (LookupError, ValueError):
+        pass
+    weak = svc.store._db.execute(
+        "SELECT COUNT(*) FROM (SELECT category FROM entries WHERE deleted_at IS NULL AND type != 'transfer' "
+        "ORDER BY date DESC LIMIT ?) WHERE category IN ('', 'other')",
+        (limit,),
+    ).fetchone()[0]
+    if weak:
+        out.append(
+            {
+                "id": "money:uncategorized",
+                "kind": "money",
+                "title": f"{weak} expense{'s' if weak != 1 else ''} without a category",
+                "body": "",
+                "open": "money",
+            }
+        )
+    return out

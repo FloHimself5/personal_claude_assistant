@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +48,7 @@ private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenControlle
                     Text(stringResource(R.string.ui_uses_up, it.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn, maxLines = 1)
                 }
             }
-            KitchenFormat.badge(c)?.let { Badge(it, ok = it == "Cookable") }
+            KitchenFormat.badge(c, LocalContext.current.appStrings())?.let { Badge(it, ok = KitchenFormat.cookable(c)) }
         }
     }
 }
@@ -72,7 +73,7 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
         title = { Text(d.summary.title) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                KitchenFormat.badge(d.coverage)?.let { Badge(it, ok = it == "Cookable") }
+                KitchenFormat.badge(d.coverage, LocalContext.current.appStrings())?.let { Badge(it, ok = KitchenFormat.cookable(d.coverage)) }
                 MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
                 d.ingredients.forEach { ing ->
                     val missing = KitchenFormat.isMissing(ing, d.coverage)

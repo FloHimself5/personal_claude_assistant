@@ -11,7 +11,7 @@ from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
-from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage
+from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage, send_with_actions
 from ..core.notice import make_notice
 from .service import ExpenseService, dec, money, parse_cents
 from .split import SplitError
@@ -23,13 +23,14 @@ NAMES = [
     f"mcp__expenses__expense_{n}"
     for n in (
         "add list balance settle mark_paid edit delete undo query trip_start trip_end recurring_add "
-        "recurring_list"
+        "recurring_list propose"
     ).split()
 ] + ANALYSIS_NAMES
 EXPENSES_PROMPT = (
     'Shared expenses (Tricount-style ledger): when the user says they paid something ("I paid 42.50 for '
     'groceries, 50/50") call expense_add with text = their sentence unchanged. Never ask for confirmation '
-    "first: it is saved and a card with Edit/Undo is shown. Balances, settling, trips, recurring costs and "
+    "first: it is saved and a card with Edit/Undo is shown. A photo of a receipt: read the total, date, shop "
+    "and a category from it and call expense_propose (not expense_add): the user confirms on a card first. Balances, settling, trips, recurring costs and "
     "spending analysis: the other expense_*/expenses_* tools (search them). Never request the raw ledger."
 )
 
@@ -86,6 +87,43 @@ def _split_arg(svc: ExpenseService, raw: Any, group_hint: str | None) -> dict | 
     p = Parsed(0, None, "", split=_parse_split(str(raw)))
     gid = svc.group(group_hint)["id"] if group_hint else svc.active_trip() and svc.active_trip()["id"]  # type: ignore[index]
     return svc.spec_from_parsed(p, gid or svc.group()["id"], svc.me)
+
+
+async def propose_receipt(
+    svc: ExpenseService, channel: Channel | None, chat_id: str, a: dict[str, Any]
+) -> str:
+    """The receipt flow: a confirm card (Save / Discard); the entry exists only after Save."""
+    shop = " ".join(str(a.get("shop") or "").split())[:80]
+    cents = parse_cents(a.get("amount"))
+    if not shop or cents <= 0:
+        raise ValueError("need shop and a positive amount")
+    day = str(a["date"]) if a.get("date") else None
+    if day:
+        date.fromisoformat(day)
+    cat = " ".join(str(a.get("category") or "other").split()).casefold()
+    cur = str(a["currency"]).upper() if a.get("currency") else svc.currency
+    text = f"Receipt: {shop} {money(cents, cur)}"
+
+    async def save() -> None:
+        e = svc.add(shop, cents, day=day, category=cat, currency=cur, source="receipt")
+        await post_entry_card(channel, chat_id, svc, e)
+
+    async def discard() -> None:
+        return None
+
+    card = Card(
+        title=text,
+        subtitle=f"{day or svc.today().isoformat()} · {cat}",
+        accent="attention",
+        footer="Save this expense?",
+    )
+    if channel is None or not chat_id:
+        raise ValueError("no chat to confirm in")
+    await send_with_actions(
+        channel, chat_id, text + "\nSave this expense?", {"Save": save, "Discard": discard},
+        card=card, once=True, notice=make_notice("needs_you", open="money", inbox="money"),
+    )  # fmt: skip
+    return "A confirm card is shown; it is saved only when the user taps Save."
 
 
 def create_expenses_server(
@@ -145,6 +183,22 @@ def create_expenses_server(
             await post_entry_card(channel, chat_id, svc, e)
         note = "" if e.get("category_sure", True) else " Category unsure: set one with expense_edit."
         return _text(f"{'Already saved' if e.get('duplicate') else 'Saved'}: {svc.describe(e)}.{note}")
+
+    @tool(
+        "expense_propose",
+        "A receipt photo -> expense: shows a confirm card (Save / Discard) with what you read from the "
+        "receipt; nothing is saved until the user taps Save. shop = the merchant, amount = the total "
+        "(decimal), date YYYY-MM-DD (the receipt's date), category (groceries, restaurant, home, transport, "
+        "shopping, health, fun, other, ...), optional currency.",
+        {
+            "type": "object",
+            "properties": {"shop": S, "amount": N, "date": S, "category": S, "currency": S},
+            "required": ["shop", "amount"],
+        },
+    )
+    @guard
+    async def expense_propose(a: dict[str, Any]) -> dict[str, Any]:
+        return _text(await propose_receipt(svc, channel, chat_id, a))
 
     @tool(
         "expense_list",
@@ -323,7 +377,7 @@ def create_expenses_server(
         )
 
     tools = [
-        expense_add, expense_list, expense_balance, expense_settle, expense_mark_paid, expense_edit,
+        expense_add, expense_propose, expense_list, expense_balance, expense_settle, expense_mark_paid, expense_edit,
         expense_delete, expense_undo, expense_query, expense_trip_start, expense_trip_end,
         expense_recurring_add, expense_recurring_list, *analysis_tools(svc),
     ]  # fmt: skip

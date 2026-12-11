@@ -218,12 +218,12 @@ class TodayWidget : GlanceAppWidget() {
             c.car?.let { car ->
                 Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🚗", modifier = GlanceModifier.width(24.dp), style = Glass.t(Glass.text, 14))
-                    Text(CommuteFormat.carLine(car), modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
-                    CommuteFormat.leaveChip(car)?.let { Chip(it) }
+                    Text(CommuteFormat.carLine(car, strs()), modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
+                    CommuteFormat.leaveChip(car, strs())?.let { Chip(it) }
                 }
             }
             CommuteFormat.nextTrain(c.trains, nowHm)?.let { t ->
-                val (chip, alert) = CommuteFormat.trainChip(t)
+                val (chip, alert) = CommuteFormat.trainChip(t, strs())
                 Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🚆", modifier = GlanceModifier.width(24.dp), style = Glass.t(Glass.text, 14))
                     Text(CommuteFormat.trainLine(t), modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)

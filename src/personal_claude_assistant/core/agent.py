@@ -543,6 +543,23 @@ class MasterAgent:
                 log.exception("could not record usage")
         return (result.result or "").strip() or None
 
+    async def probe(
+        self, prompt: str, hook: Callable[..., Awaitable[dict[str, Any]]], *, model: str | None = None
+    ) -> None:
+        """One throwaway turn (no stored session, no usage row) with `hook` as the only PreToolUse hook,
+        so the caller can record and deny every tool call (tool-choice regression, regression/)."""
+        now = datetime.now().astimezone()
+        options = self._options(
+            None, self._build_prompt(now), model or self.cfg.model, session_key="regression:probe"
+        )
+        options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]}
+        options.max_turns = min(options.max_turns or 6, 6)
+        async with run_slot(self.run_slots, label="regression"), ClaudeSDKClient(options=options) as client:
+            await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
+            async for msg in client.receive_response():
+                if isinstance(msg, RateLimitEvent):
+                    self._record_rate_limit(msg)
+
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
         if not info or not info.sdk_session_id or info.turns < self.cfg.summary_min_turns:

@@ -1,0 +1,45 @@
+# Weekly tool-choice regression set (see docs/plugins.md, feature "regression").
+# expect: tool names (without the mcp__server__ prefix) the model should call. "a|b" = either one.
+# expect: [] means small talk: no tool call at all. ToolSearch is never counted.
+# instances: which instance roles run the request (default: all).
+requests:
+  - text: What's on my shopping list?
+    expect: [shopping_list]
+  - text: Add milk
+    expect: [shopping_add]
+  - text: Remind me tomorrow at 9 to call the bike shop
+    expect: [add_routine|add_todo|set_alarm]
+  - text: When do I need to leave for my next appointment?
+    expect: [calendar_list|commute_now|journey]
+  - text: Turn off the living-room light
+    expect: [light_set]
+  - text: How much did we spend on groceries this month?
+    expect: [expense_query|expense_list]
+  - text: Start a French lesson
+    expect: [learn_start]
+  - text: What did I say about the garden last week?
+    expect: [recall]
+  - text: Send me my rental contract
+    expect: [file_find]
+  - text: Remember that my locker code is on the blue card
+    expect: [remember]
+  - text: What's on my calendar tomorrow?
+    expect: [calendar_list]
+  - text: Add a todo to renew the library card
+    expect: [add_todo]
+  - text: What are my open todos?
+    expect: [list_todos]
+  - text: How do I get to the central station by train?
+    expect: [journey]
+  - text: Play some jazz
+    expect: [music_play]
+  - text: Where did I park the car?
+    expect: [where_did_i_park]
+  - text: Do I have eggs at home?
+    expect: [stock_query]
+  - text: Good morning, how are you?
+    expect: []
+  - text: Thanks, that was helpful
+    expect: []
+  - text: Tell me a short joke about cats
+    expect: []

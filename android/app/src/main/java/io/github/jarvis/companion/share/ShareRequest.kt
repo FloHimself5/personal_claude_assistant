@@ -5,6 +5,7 @@ enum class Destination(val label: String) {
     ASK("Ask Jarvis"),
     LIBRARY("Save to library"),
     JOB("Job ad → JobHunt"),
+    RECEIPT("Add as expense"),
 }
 
 /** One shared stream: a content URI (string, so this stays plain JVM and unit-testable) and its type. */
@@ -20,6 +21,8 @@ object ShareParser {
     const val ACTION_SEND = "android.intent.action.SEND"
     const val ACTION_SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
     const val MAX_FILES = 10
+    /** Chat text of a receipt photo: the model reads it and shows a confirm card before anything is saved. */
+    const val RECEIPT_PROMPT = "This is a receipt. Read the total, date, shop and category and propose it as an expense for me to confirm."
 
     /**
      * `action`/`type` of the intent, its subject/text extras and the stream URIs with their per-item types
@@ -55,6 +58,7 @@ object ShareParser {
             Destination.ASK -> body
             Destination.LIBRARY -> if (body.isEmpty()) "Save this to my library." else "Save this to my library.\n$body"
             Destination.JOB -> if (body.isEmpty()) "Job ad:" else "Job ad: $body"
+            Destination.RECEIPT -> RECEIPT_PROMPT + if (body.isEmpty()) "" else "\n$body"
         }
     }
 

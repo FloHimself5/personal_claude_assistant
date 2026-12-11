@@ -456,6 +456,11 @@ security:                     # nightly local scan (no model): insecure files ma
   ignore: []                  # globs of known-fine files, e.g. ["*/fixtures/*"]
   extra_patterns: []          # private regexes that must not be in the repo, e.g. ["<your-name>", "<your-ip>"]; keep real values in config.yaml only
 
+feedback:                     # weekly review of thumbs-down replies (one model call, admin only; skipped without feedback)
+  enabled: true
+  day: sun                    # mon..sun
+  time: "19:00"
+
 backup:                       # nightly local backup of all *.db (sqlite backup API) + small state files; /backup, /backup now
   enabled: true
   time: "03:00"

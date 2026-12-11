@@ -85,6 +85,8 @@ data class Message(
     val importance: String = "normal",
     /** Notifications v2 fields (empty on older servers/messages). */
     val notice: Notice = Notice(),
+    /** Thumbs on this reply: 1, -1 or 0 (none). */
+    val rating: Int = 0,
 ) {
     val isUser get() = role == "user"
     /** Numeric order key; local (unsent) messages sort last. */
@@ -163,6 +165,7 @@ fun parseMessage(o: JSONObject): Message = Message(
     audioUrl = o.optJSONObject("audio")?.str("url")?.ifEmpty { null },
     importance = o.str("importance").ifEmpty { "normal" },
     notice = parseNotice(o),
+    rating = o.optInt("rating", 0),
 )
 
 fun parseStatus(o: JSONObject) =

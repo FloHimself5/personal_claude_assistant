@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.data
 
+import io.github.jarvis.companion.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -218,11 +219,11 @@ data class LearnSession(
 
 /** Vocabulary list filters and labels (German UI). */
 object VocabLogic {
-    val STATUSES = listOf("new" to "Neu", "learning" to "Lernen", "known" to "Gelernt", "due" to "Fällig")
-    val SOURCES = listOf("lesson" to "Lektion", "life" to "Alltag", "mistake" to "Fehler")
+    val STATUSES = listOf("new" to R.string.ui_vs_new, "learning" to R.string.ui_vs_learning, "known" to R.string.ui_vs_known, "due" to R.string.ui_vs_due)
+    val SOURCES = listOf("lesson" to R.string.ui_vsrc_lesson, "life" to R.string.ui_vsrc_life, "mistake" to R.string.ui_vsrc_mistake)
     const val PAGE = 100
 
-    fun statusLabel(s: String) = STATUSES.firstOrNull { it.first == s }?.second ?: s
+    fun statusLabel(s: String, str: Strings) = STATUSES.firstOrNull { it.first == s }?.let { str.get(it.second) } ?: s
 
     /** "Alle" chip count: every card under the current search and source filter. */
     fun allCount(p: VocabPage?) = p?.statusCounts?.values?.sum() ?: 0
@@ -249,9 +250,9 @@ object VocabLogic {
         return if (other == primary(c, base)) "" else other
     }
 
-    fun sourceLabel(s: String) = SOURCES.firstOrNull { it.first == s }?.second ?: s
+    fun sourceLabel(s: String, str: Strings) = SOURCES.firstOrNull { it.first == s }?.let { str.get(it.second) } ?: s
 
-    fun practiceLabel(n: Int) = "Diese üben ($n)"
+    fun practiceLabel(n: Int, str: Strings) = str.get(R.string.ui_vocab_practice, n)
 }
 
 object LearnLogic {
@@ -268,25 +269,25 @@ object LearnLogic {
         return Math.round(p.coerceIn(0.0, 1.0) * 100).toInt()
     }
 
-    fun goalLabel(t: LearnToday) = "${t.minutesToday.toInt()}/${t.goalMin} min"
+    fun goalLabel(t: LearnToday, s: Strings) = s.get(R.string.ui_learn_goal_label, t.minutesToday.toInt(), t.goalMin)
 
     fun streakAtRisk(t: LearnToday) = t.streak.current > 0 && t.minutesToday < STREAK_MINUTES
 
     /** The Today-tab card shows when cards are due or the streak is at risk. */
     fun showCard(t: LearnToday?) = t != null && (t.due > 0 || streakAtRisk(t))
 
-    fun cardText(t: LearnToday): String = buildList {
-        if (t.due > 0) add("${t.due} cards due")
-        if (streakAtRisk(t)) add("🔥 ${t.streak.current}-day streak at risk")
+    fun cardText(t: LearnToday, s: Strings): String = buildList {
+        if (t.due > 0) add(s.get(R.string.ui_learn_cards_due, t.due))
+        if (streakAtRisk(t)) add(s.get(R.string.ui_learn_streak_risk, t.streak.current))
     }.joinToString(" · ")
 
     fun streakLine(s: LearnStreak) = "🔥 ${s.current}" + if (s.freezes > 0) " · ❄️ ${s.freezes}" else ""
 
-    fun startLabel(t: LearnToday): String = when {
-        t.due > 0 && t.newItem != null -> "Start session · ${t.due} due + 1 new"
-        t.due > 0 -> "Start session · ${t.due} due"
-        t.newItem != null -> "Start session · 1 new"
-        else -> "Nothing due"
+    fun startLabel(t: LearnToday, s: Strings): String = when {
+        t.due > 0 && t.newItem != null -> s.get(R.string.ui_learn_start_due_new, t.due)
+        t.due > 0 -> s.get(R.string.ui_learn_start_due, t.due)
+        t.newItem != null -> s.get(R.string.ui_learn_start_new)
+        else -> s.get(R.string.ui_learn_nothing_due)
     }
 
     /** A "5 min" session: about 30 s per card. */
@@ -342,10 +343,10 @@ object LearnWidgetLogic {
 
     fun title(t: LearnToday) = LearnLogic.streakLine(t.streak)
 
-    fun detail(t: LearnToday) = when {
-        t.due > 0 -> "${t.due} due · ${LearnLogic.goalPct(t)}% of goal"
-        LearnLogic.goalPct(t) >= 100 -> "Goal reached"
-        else -> "${LearnLogic.goalLabel(t)} today"
+    fun detail(t: LearnToday, s: Strings) = when {
+        t.due > 0 -> s.get(R.string.w_learn_due, t.due, LearnLogic.goalPct(t))
+        LearnLogic.goalPct(t) >= 100 -> s.get(R.string.w_learn_goal_reached)
+        else -> s.get(R.string.w_learn_goal_today, LearnLogic.goalLabel(t, s))
     }
 
     const val ACTION = "▶ 5 min"
