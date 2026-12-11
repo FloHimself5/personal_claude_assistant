@@ -43,10 +43,6 @@ import io.github.jarvis.companion.car.DriveMode
 @Composable
 fun DriveScreen(vm: AppViewModel) {
     val close = { DriveMode.screen = false }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun go(a: DriveAction) {
-        val p = a.promptRes?.let { ctx.getString(it) } ?: a.prompt
-        if (p == null) vm.launch(Launch.VOICE) else vm.send(p)
     val ctx = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     var listening by remember { mutableStateOf(false) }
@@ -70,7 +66,7 @@ fun DriveScreen(vm: AppViewModel) {
         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
     fun go(a: DriveAction) {
-        val p = a.prompt
+        val p = a.promptRes?.let { ctx.getString(it) } ?: a.prompt
         if (p == null) talk() else vm.send(p)
     }
     val reply = state.messages.lastOrNull { !it.isUser && it.card == null && it.text.isNotBlank() && !ChatRows.hidden(it) }
