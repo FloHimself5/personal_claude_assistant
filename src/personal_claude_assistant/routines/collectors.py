@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+COORD_DECIMALS = 2
+"""Position sent for the forecast, rounded to ~1 km (the grid is coarser); the exact spot stays local."""
 
 DAILY = ("temperature_2m_max", "temperature_2m_min", "precipitation_probability_max", "weather_code")
 WEATHER_CODES = {
@@ -244,8 +246,8 @@ async def weather(ctx: CollectCtx, kind: str) -> Any:
             r = await c.get(
                 FORECAST_URL,
                 params={
-                    "latitude": lat,
-                    "longitude": lon,
+                    "latitude": round(lat, COORD_DECIMALS),
+                    "longitude": round(lon, COORD_DECIMALS),
                     "daily": ",".join(DAILY),
                     "timezone": "auto",
                     "forecast_days": 1,
