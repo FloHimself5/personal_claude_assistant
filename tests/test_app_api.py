@@ -15,7 +15,7 @@ from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router, event_stream, sse
 from personal_claude_assistant.app_api.devices import CODE_ALPHABET, DeviceStore
-from personal_claude_assistant.app_api.pairing import app_command, pair_link
+from personal_claude_assistant.app_api.pairing import USAGE, app_command, pair_link
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.core.interfaces import Card, CardButton, IncomingMessage, OutgoingMessage
@@ -131,7 +131,7 @@ async def test_app_command_pair_posts_qr_and_refuses_from_app(parts, tmp_path):
     app_msg = IncomingMessage("app", USER, USER, "/app pair")
     assert "from Discord" in await handle(app_msg, "pair")
     assert "No paired devices" in await handle(m, "devices")
-    assert await handle(m, "bogus") == "Usage: /app pair | /app devices | /app revoke <name>"
+    assert await handle(m, "bogus") == USAGE
 
 
 def test_pair_link_and_qr_helpers():
@@ -656,6 +656,28 @@ async def test_app_update_unavailable_and_cache(parts, clock, tmp_path):
     first = src.info()
     src._hashed = (src._hashed[0], src._hashed[1], "cached")  # same mtime: served from the cache
     assert src.info()["sha256"] == "cached" and first["sha256"] != "cached"
+
+
+async def test_app_update_follows_channel(parts, clock, tmp_path):
+    from personal_claude_assistant.app_api.release import release_build
+
+    ch, devices = parts
+    auth = pair(devices)
+    apk = make_apk(tmp_path, code=10, name="0.5.1")
+    data = tmp_path / "data"
+    kw = {"apk_path": apk, "release_data_dir": data}
+    async with make_client(ch, devices, clock, tmp_path, role="user", **kw) as c:  # default: major
+        r = (await c.get("/api/v1/app/update", headers=auth)).json()
+        assert r["available"] is False and "major only" in r["channel_label"]
+        assert (await c.get("/api/v1/app/apk", headers=auth)).status_code == 404
+        release_build(apk, data / "app_release")
+        make_apk(tmp_path, code=11, name="0.5.2")  # newer build, same minor: not offered
+        info = (await c.get("/api/v1/app/update", headers=auth)).json()
+        assert info["version"] == "0.5.1" and info["channel"] == "major"
+        make_apk(tmp_path, code=20, name="0.6.0")
+        assert (await c.get("/api/v1/app/update", headers=auth)).json()["version"] == "0.6.0"
+    async with make_client(ch, devices, clock, tmp_path, role="user", update_channel="every", **kw) as c:
+        assert (await c.get("/api/v1/app/update", headers=auth)).json()["channel"] == "every"
 
 
 def test_apk_path_falls_back_to_code_checkout(tmp_path):

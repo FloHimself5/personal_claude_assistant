@@ -20,6 +20,7 @@ from typing import Any
 
 from ..instances import control as ictl
 from ..instances import overrides
+from ..instances.appupdate import release_to
 from ..instances.home import instance_dir
 from ..instances.ops import spawn_restart
 from ..instances.registry import ROLES, find
@@ -27,9 +28,10 @@ from . import views
 
 SELF_RESTART_DELAY = 1.5
 RESTART_WAIT = 900  # seconds: a restart waits for running jobs first
-DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect"})
+DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect", "apprelease"})
 INSTANCE_ACTIONS = frozenset(
     {"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect", "scan", "backup"}
+    | {"apprelease"}
 )
 SLOW_OP_TIMEOUT = 600.0  # seconds: a scan or a backup runs on the instance before it answers
 ACTIONS = INSTANCE_ACTIONS | {"revoke"}
@@ -88,7 +90,9 @@ class Controller:
         clock: Callable[[], float] = time.time,
         own: Callable[[], str] | None = None,
         self_delay: float = SELF_RESTART_DELAY,
+        release: Callable[..., str] = release_to,
     ) -> None:
+        self.release = release
         self.svc, self.rows, self.root = svc, rows, root
         self.send, self.set_role, self.restart = send, set_role, restart
         self.clock = clock
@@ -192,6 +196,9 @@ class Controller:
             lines = await asyncio.to_thread(self.set_role, target, role, self.root)
             return ("; ".join(lines) + "; restart needed", {"role": role},
                     f"Your admin set your Jarvis to role {role}{later}.")  # fmt: skip
+        if action == "apprelease":
+            line = await asyncio.to_thread(self.release, target, self.root, actor, audit=False)
+            return line, {}, "Your admin released a new app version to your phone; update from the app."
         if action == "restart":
             self.restarts[target] = self.clock()
             if self.own is not None and target == self.own():

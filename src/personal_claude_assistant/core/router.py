@@ -73,7 +73,8 @@ TELL_BUTTON = "Yes, tell them"
 def admin_arg_only(name: str, arg: str) -> bool:
     """Admin-only uses of an otherwise shared command: ``/app pair <other instance>``."""
     verb, _, rest = arg.strip().partition(" ")
-    return name == "app" and verb.lower() == "pair" and bool(rest.strip())
+    verb = verb.lower()
+    return name == "app" and (verb == "release" or (verb == "pair" and bool(rest.strip())))
 
 
 def help_text(hidden: set[str]) -> str:

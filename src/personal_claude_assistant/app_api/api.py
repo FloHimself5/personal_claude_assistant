@@ -179,6 +179,8 @@ def app_api_router(
     location_body: int = 64 * 1024,
     rate_per_minute: int = 120,
     apk_path: Path | None = None,
+    release_data_dir: Path | None = None,
+    update_channel: str | None = None,
     features: dict[str, bool] | None = None,
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
@@ -309,13 +311,18 @@ def app_api_router(
         if not channel.ready:
             raise HTTPException(503, "assistant is not ready")
 
-    apk = ApkSource(apk_path) if apk_path is not None else None
+    apk: Any = ApkSource(apk_path) if apk_path is not None else None
+    if apk is not None and release_data_dir is not None:
+        from .release import UpdateOffer, effective_channel
+
+        apk = UpdateOffer(apk, release_data_dir, effective_channel(update_channel, role))
     apk_watch = ApkWatcher(apk, channel) if apk is not None else None
 
     @router.get("/app/update")
     async def app_update(device: Authed) -> dict[str, Any]:
         info = await asyncio.to_thread(apk.info) if apk else None
-        return info or {"available": False}
+        extra = {"channel": apk.channel, "channel_label": apk.label} if hasattr(apk, "channel") else {}
+        return {**info, **extra} if info else {"available": False, **extra}
 
     @router.get("/app/apk")
     async def app_apk(device: Authed) -> Response:

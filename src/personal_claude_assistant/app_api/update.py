@@ -67,6 +67,9 @@ class ApkWatcher:
 
     def check(self) -> bool:
         """True when a change was announced. The first look only sets the baseline."""
+        refresh = getattr(self.src, "refresh", None)
+        if refresh is not None:
+            refresh()  # a `major` offer may release a minor bump first
         sig = self.signature()
         if sig is None or sig == self._seen:
             return False

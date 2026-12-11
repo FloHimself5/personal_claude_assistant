@@ -222,6 +222,18 @@ def cmd_role(args, root: Path) -> int:
     return 0
 
 
+def cmd_app_release(args, root: Path) -> int:
+    """Copy the newest app build into an instance's release store (its phone is offered that copy)."""
+    from .appupdate import release_to
+
+    try:
+        print(release_to(args.name, root, actor="cli"))  # audited inside
+    except LookupError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_share(args, root: Path) -> int:
     from .share import run as share_run
 
@@ -255,6 +267,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("role", help="set an instance's role (admin gets system notices; docs/instances.md)")
     p.add_argument("name")
     p.add_argument("role", choices=ROLES)
+    p = sub.add_parser(
+        "app-release", help="release the newest app build to an instance's phone (update channels)"
+    )
+    p.add_argument("name")
+    p.add_argument("--latest", action="store_true", help="the newest build (the default; kept for clarity)")
     p = sub.add_parser("remove", help="stop, unload and archive an instance (never deletes)")
     p.add_argument("name")
     p = sub.add_parser("share", help="share a feature between instances (dry run by default)")
@@ -268,7 +285,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = (args.root or jarvis_root()).expanduser().resolve()
-    handlers = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove, "share": cmd_share, "role": cmd_role}
+    handlers = {
+        "new": cmd_new,
+        "list": cmd_list,
+        "remove": cmd_remove,
+        "share": cmd_share,
+        "role": cmd_role,
+        "app-release": cmd_app_release,
+    }
     handler = handlers.get(args.cmd, cmd_start_stop)
     return handler(args, root)
 

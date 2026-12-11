@@ -9,6 +9,7 @@
   {% for k, v in args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   <p>{% if action == "role" %}Set <b>{{ target }}</b> to role <b>{{ args.role }}</b> (after its next restart).
   {% elif action == "restart" %}Restart <b>{{ target }}</b> (it waits for running jobs first).
+  {% elif action == "apprelease" %}Release the newest app build to <b>{{ target }}</b>'s phone (it keeps that copy until you release again).
   {% elif action == "revoke" %}Revoke the console device <b>{{ target }}</b>; it has to pair again.
   {% elif action == "disconnect" %}Disconnect <b>{{ args.service }}</b> on <b>{{ target }}</b> and delete what was stored for it.
   {% else %}{{ action }} {{ target }}{% endif %}</p>

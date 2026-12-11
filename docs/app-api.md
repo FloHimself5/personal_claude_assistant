@@ -82,6 +82,14 @@ normal device token. The source is `app.app_update.apk_path` (default
 version and code come from `output-metadata.json` beside it, the sha256 is cached by mtime. The app compares
 `versionCode` with its own, downloads, verifies the hash and installs via the system installer.
 
+**Update channels** (`app.app_update.channel`, per instance): `every` (default for the admin instance) serves the
+moving build output; `major` (default for a user instance) serves a copy in `<data_dir>/app_release/` and releases
+the newest build into it by itself only when its minor/major part is higher than the released one (0.5.x ->
+0.6.0); `manual` serves only what the admin released. A released copy does not change when a later build
+appears. Before the first release, `major`/`manual` offer nothing. With the release store in play the response
+also has `channel` and `channel_label` (e.g. "updates: major only (released by admin)"), also when `available`
+is false. The `app_update` ping follows the same rule: it fires when the served file changes, not on every build.
+
 ### `POST /chat`
 
 Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100

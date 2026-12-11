@@ -257,6 +257,8 @@ def _mount_app_api(
             admin_ops=dctx,
             notice_defaults=(settings.notifications.quiet, list(settings.notifications.digests)),
             apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
+            release_data_dir=settings.data_dir,
+            update_channel=upd.channel,
             features={
                 "streaming": settings.agent.stream_replies,
                 "inbox": True,  # the app's action inbox (`GET /api/v1/inbox`)

@@ -199,12 +199,20 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         dev = device_of(request)
         if dev is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        from ..instances.appupdate import state as app_state
         from ..instances.registry import load_shared
 
         rows = await instance_rows(ctx())
         shared = load_shared() if ctx() is not None and ctx().instances is not None else {}
+        users = views.users(rows, shared)
+        for u in users:
+            try:
+                s = app_state(u["name"], ctl.root)
+            except ValueError:
+                s = {"offered": "", "released_by": "", "build": ""}
+            u.update(app_offered=s["offered"], app_released_by=s["released_by"], app_build=s["build"])
         return page(
-            "users.html", active="users", device=dev.name, users=views.users(rows, shared),
+            "users.html", active="users", device=dev.name, users=users,
             devices=svc.list_devices(), msg=msg[:300], ok=ok, roles=ROLES,
         )  # fmt: skip
 

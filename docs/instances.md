@@ -78,6 +78,16 @@ uv run jarvis-instances role alice admin|user
 - `role`: sets `role:` on the instance (see Roles); `admin` also sets the top-level `admin:` (one admin: a
   previous admin becomes a user). Restart the instance to apply.
 
+## App update channels
+
+Each instance's phone is offered builds per `app.app_update.channel`: `every` (admin default), `major` (user
+default: only a higher minor/major version, e.g. 0.5.x -> 0.6.0, released into the instance by itself) or `manual`
+(only what the admin released). Releasing copies the newest build (`android/app/build/outputs/apk/debug`) into
+`<instance>/data/app_release/`; the phone is offered that copy until the next release. Release with
+`uv run jarvis-instances app-release <name> [--latest]`, the console's Users & roles page ("App updates" panel,
+typed confirmation) or the admin chat command `/app release <name>`; all are audited (`app.release`). A user can
+ask `/app updates` to see their channel.
+
 ## Roles
 
 One person runs the machine and the code (the **admin**); others have an instance of their own (a **user**).

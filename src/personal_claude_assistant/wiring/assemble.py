@@ -287,6 +287,8 @@ def _router(app: App) -> None:
             settings.dashboard.public_url,
             ctx.channels,
             settings.data_dir / "tmp",
+            update_label=_update_label(settings),
+            release=_release_fn(settings),
         )
     router_contributions(app, router)
     if app.bridge is not None:
@@ -294,3 +296,22 @@ def _router(app: App) -> None:
     from .roles import wire_roles
 
     wire_roles(app)
+
+
+def _update_label(settings):
+    from ..app_api.release import LABELS, effective_channel
+
+    def label() -> str:
+        return LABELS[effective_channel(settings.app.app_update.channel, settings.instance.role)]
+
+    return label
+
+
+def _release_fn(settings):
+    """``/app release <name>`` (admin-only): release the newest app build to an instance (audited)."""
+    from ..instances.appupdate import release_to
+
+    def release(name: str) -> str:
+        return release_to(name, actor="chat")
+
+    return release if settings.instance.managed else None

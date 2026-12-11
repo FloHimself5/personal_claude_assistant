@@ -23,6 +23,20 @@
 </table>
 </section>
 <section class="card" style="overflow-x:auto">
+<h2>App updates</h2>
+<table>
+  <thead><tr><th>Instance</th><th>Offered</th><th>Newest build</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr><td>{{ u.name }}</td><td>{{ u.app_offered or "build output (every build)" }}{% if u.app_released_by %} <span class="note">· released by {{ u.app_released_by }}</span>{% endif %}</td><td>{{ u.app_build or "–" }}</td>
+      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="apprelease"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/users"><button class="plain" type="submit"{% if not u.app_build %} disabled{% endif %}>Release to {{ u.name }}</button></form></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="note">Channel per instance: <code>app.app_update.channel</code> (every, major, manual; default admin every, user
+major). A released copy is what that phone is offered until you release again. Typed confirmation, audited.</p>
+</section>
+<section class="card" style="overflow-x:auto">
 <h2>Console devices</h2>
 <table>
   <thead><tr><th>Name</th><th>Paired</th><th>Last seen</th><th></th></tr></thead>

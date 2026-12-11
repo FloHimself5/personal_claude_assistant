@@ -1304,6 +1304,9 @@ class AppUpdateConfig(BaseModel):
     enabled: bool = True
     apk_path: Path = Path("android/app/build/outputs/apk/debug/app-debug.apk")
     """Relative paths resolve against the base dir; ``output-metadata.json`` sits next to the APK."""
+    channel: Literal["every", "major", "manual"] | None = None
+    """Which builds this instance's phone is offered: every (default for admin), major (default for a user
+    instance: only a higher minor/major version, or one the admin released), manual (only released ones)."""
 
 
 class AppConfig(BaseModel):

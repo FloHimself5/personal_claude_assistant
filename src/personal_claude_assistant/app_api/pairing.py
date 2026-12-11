@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import secrets
 import sys
@@ -17,7 +18,7 @@ from .devices import CODE_TTL, DeviceStore
 
 log = logging.getLogger(__name__)
 
-USAGE = "Usage: /app pair | /app devices | /app revoke <name>"
+USAGE = "Usage: /app pair | /app devices | /app revoke <name> | /app updates | /app release <name> (admin)"
 APP_CHANNEL = "app"
 
 
@@ -56,6 +57,8 @@ def app_command(
     public_url: str,
     channels: Mapping[str, Channel],
     tmp_dir: Path,
+    update_label: Callable[[], str] | None = None,
+    release: Callable[[str], str] | None = None,
 ) -> Callable[[IncomingMessage, str], Awaitable[str]]:
     """Router handler for `/app`. Pairing and revoking are refused from the app itself."""
 
@@ -64,6 +67,15 @@ def app_command(
         verb = verb.lower()
         if verb == "devices":
             return devices_text(store)
+        if verb == "updates":
+            return update_label() if update_label else "App updates are not configured."
+        if verb == "release":  # admin-only: the router refuses it on a user instance
+            if release is None or not rest.strip():
+                return "Usage: /app release <instance name>"
+            try:
+                return await asyncio.to_thread(release, rest.strip())
+            except (LookupError, ValueError) as e:
+                return str(e)
         if verb in ("pair", "revoke") and msg.channel == APP_CHANNEL:
             return "Pair or revoke devices from Discord or `uv run app-pair`."
         if verb == "revoke":
