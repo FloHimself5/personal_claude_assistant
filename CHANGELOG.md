@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8 (2026-12-11) — 0.6 waves 3–4
+- **Workout tracking** (both instances, private per person): Training in Health with an active-workout logger (last time's values, +/- steppers, mic per exercise, rest timer notification, PR badge), history and exercise charts (weight, e1RM, volume, reps; 4W/3M/1Y/All), templates from sessions, optional Health Connect write, optional partner summary (sessions per week only, off by default). Chat and fast path: "Bankdrücken 3×8 mit 60" with Undo.
+- **Lists**: named checklists by chat or app (More → Lists), quick adds on the fast path, optional per-list sharing with the partner.
+- **Paperwork scanner**: scan a letter (on-device ML Kit scanner), confirm the fields, filed into the library by type and year, deadline reminders 7 days and 1 day ahead, letter search.
+- **Notes and journal**: quick notes ("notiz: …"), optional evening journal line, search.
+- **Recipe import from PDF and files**, multi-page photos.
+- **Offline queue**: messages, shopping adds and notes typed while the server is unreachable are sent once it's back (server-side de-duplication).
+
 ## 0.5.7 (2026-12-11) — 0.6 wave 2 + extras
 - **Recipes in, smoothly**: Recipes → Add recipe (Link · Photo · Text · Manual) and "Save as recipe" in the share sheet. Links read schema.org data locally (model only without it), photos are read once and deleted, ingredient lines ("200 g Mehl", "1/2 TL Salz") are parsed locally. Every path ends in one review draft with product matching and a duplicate check.
 - **What Jarvis learned**: weekly card (Sunday 18:00) with Keep / Edit / Forget per new fact; `/learned`.
