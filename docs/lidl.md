@@ -36,10 +36,19 @@ Disconnecting (app, or `DELETE /api/v1/connections/lidl`) deletes the token and 
 
 - Expense cards (Save / Discard) wait until quiet hours are over. `lidl.auto_confirm_expenses: true` saves
   without asking. A receipt is never imported or booked twice.
-- Receipt names the kitchen does not know go to a review list instead of being dropped:
-  `/lidl review`, then `/lidl map <receipt name> = <product>` (learned for next time) or
-  `/lidl ignore <receipt name>`. Deposit, bags and discounts are skipped (`lidl.skip_words`).
-- `/lidl status`, `/lidl pending` (post unanswered expense cards again, e.g. after a restart).
+- **Name matching is local** (no model by default). Receipt names are normalized (abbreviations, pack sizes,
+  brands, origin) and matched in this order: your `/lidl map`, then existing kitchen products (exact, token set,
+  similarity >= 0.85), then food and drinks become new stock items (kg for weighed goods). Non-food is ignored
+  (`lidl.stock_nonfood: true` stocks it). Only names without a category go to the review list.
+  `lidl.model_normalize: true` sends just those bare names to the model, one call per sync.
+- `/lidl review`, then `/lidl map <receipt name> = <product>` (learned for next time) or
+  `/lidl ignore <receipt name>`; `/lidl reprocess` runs the matching over the review list again. Deposit, bags and
+  discounts are skipped (`lidl.skip_words`).
+- `/lidl status`, `/lidl pending` (post unanswered expense cards again, e.g. after a restart). The `/lidl`
+  commands also work on user instances.
+- **Sync now:** the Lidl Plus card in the app has a button (`POST /api/v1/connections/lidl/sync`, 60 s cooldown).
+- `lidl.first_sync_days` (default 0): on a fresh connection older receipts get no expense card. A discarded
+  receipt is not saved again from an old card.
 
 ## When it breaks
 

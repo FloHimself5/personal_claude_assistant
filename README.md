@@ -44,6 +44,23 @@ plain code. The model is called when language is actually needed, and every call
 - **Night shift (opt-in).** While you sleep, headless Claude Code works through portability, privacy and
   efficiency follow-ups in a git worktree and leaves a branch plus a morning card to merge or discard
   ([docs/nightshift.md](docs/nightshift.md)).
+- **Notifications that respect you.** Every message has a kind and a tier (act now, for you, whenever); quiet
+  hours, digests and a driving hold keep the phone calm ([docs/notifications.md](docs/notifications.md)).
+- **Connections from the phone.** Calendar sync and writes, contacts lookup, music control, home, Hue pairing and
+  a mail wizard are set up in the app; disconnecting deletes the data again. More tab, action Inbox, setup card.
+- **Roles.** One admin instance, the others are users: admin-only commands, system notices go to the admin
+  ([docs/instances.md](docs/instances.md)).
+- **Memory that scales.** A stable prompt, SDK tool search (a small core tool set instead of every schema), a
+  local fact store with a `recall` tool, topic files and a short profile.
+- **Money and learning.** Shared expenses with receipt photos (confirm card first), a monthly report and stats
+  page; French learning with a vocabulary list and widget.
+- **Maps, appearance, driving mode.** Route cards with a map preview, map styles, accent colours and theme mode;
+  a Drive screen and short answers while the car Bluetooth is connected.
+- **Lidl Plus sync (unofficial, off by default).** Receipts become stock items and expense cards; it can break and
+  may conflict with Lidl's terms ([docs/lidl.md](docs/lidl.md)).
+- **Guarded operations.** A nightly local security check, nightly backups with a monthly restore test, a smoke
+  test after start, a weekly tool-choice regression set and a weekly review of thumbs-down replies.
+- **Self-updating app.** The app finds a new APK on the server, verifies its checksum and installs it.
 - **Observable.** A FastAPI + HTMX dashboard (installable as a PWA) shows usage, plan limits, tasks, todos,
   health and errors; logs are redacted at write time.
 
@@ -223,6 +240,13 @@ the same `Feature` contract, and third parties add theirs through entry points (
   the device token, which the app keeps encrypted with an Android Keystore key and excludes from backups.
   Requests are rate limited per device; file links are HMAC-signed and expire. Discord access is limited to an
   allowlist of user IDs.
+- **Roles.** Each instance is an admin or a user. Admin-only commands refuse politely on user instances, system
+  notices (errors, security, backup, plan alerts) go to the admin, and the admin's instance overview shows counts
+  only, never chat, memory, health or money.
+- **Security check and backups.** A nightly local scan (no model) looks for secrets in new files, loose
+  permissions, repo leaks and symlinks leaving the workspace. Nightly backups stay on the machine, skip secret
+  files, and are restore-tested monthly; an off-machine copy is not built yet.
+- **Unofficial integrations.** The Lidl Plus sync is off by default and documented as a risk.
 - **Least privilege for agents.** Every sub-agent tool call is matched against its rules; unmatched calls need
   confirmation by default. Bash rules match command globs and never match commands containing shell
   metacharacters. Budgets and turn limits apply per task, per day and per instance.
@@ -236,6 +260,12 @@ See also [PRIVACY.md](PRIVACY.md).
 | Feature | What it does |
 |---|---|
 | Chat and memory | Per-chat Agent SDK sessions, streamed replies, daily reset with summaries into daily notes, memory tools |
+| Memory recall | Local fact store over the memory files with a `recall` tool, topic files and profile, nightly upkeep |
+| Tool search | A small always-loaded core tool set; the rest is found on demand (`agent.tool_search`) |
+| Notifications | Kinds and tiers, quiet hours, digests, deep links, per-tier Android channels ([docs/notifications.md](docs/notifications.md)) |
+| Money | Shared expenses, receipt photo to confirm card, monthly report (card + PDF), stats page, quick-add tile |
+| Learning | French cards (FSRS), lessons, immersion, vocabulary list with search, Learn widget |
+| Lidl Plus (unofficial) | Receipt sync into stock and expenses; off by default ([docs/lidl.md](docs/lidl.md)) |
 | Day context | One computed line per day (short night, busy day, …) and a compact glance of todos and next events |
 | Todos and reminders | Deadlines, timed reminders and a morning list without model calls |
 | Calendar | Google Calendar read access; writes only after confirmation |
@@ -253,6 +283,10 @@ See also [PRIVACY.md](PRIVACY.md).
 | Widgets | Next up, Todos, Today, Ask, Shopping, Scenes, Rooms, Agents, Messages, Parking, Briefing, Job hunt |
 | System integration | Share target, quick settings tile, shortcuts, notifications over its own background connection |
 | Sensors | Location sharing with geofences, car Bluetooth events for parking, Health Connect sync |
+| Connections | Calendar, contacts, music, home, Hue, mail and health linked from the phone; disconnect deletes the data |
+| More and Inbox | Areas / Settings / Help groups, setup card, settings search, one Inbox of everything waiting for you |
+| Maps and look | Route-card map preview, map styles, accent colours, theme mode, English and German |
+| Driving mode | Drive screen on car Bluetooth, short answers, held notices, live leave-by notification |
 
 **Home and environment**
 
@@ -301,6 +335,13 @@ See also [PRIVACY.md](PRIVACY.md).
 | Error tracking | Grouped error fingerprints, notes for new error kinds, masked debug bundles (`assistant-debug`) |
 | Debugger agent | Investigate, fix in a worktree with regression test, apply with readiness check and automatic revert |
 | Instances | `jarvis-instances` creates, starts, stops, shares and archives instances (launchd) |
+| Roles | Admin and user instances; admin-only commands and panels, system notices routed to the admin |
+| Backup | Nightly sqlite backup (7 daily, 4 weekly), monthly restore test, `/backup`, smoke test after start, disk watch |
+| Security check | Nightly local scan (no model) for secrets in new files, loose permissions, repo leaks; `/security` |
+| Regression set | Weekly dry run of sample requests through the real agent; reports only changes in tool choice |
+| Feedback | Thumbs on replies; a weekly model review of the thumbs-down turns, to the admin only |
+| Night shift | Opt-in overnight repo work on a branch, merge or discard in the morning |
+| Self-update | App update check and install from the server (`GET /app/update`) |
 | Messages | Messages and todos between household instances with delivery and read receipts |
 
 ## Tech stack
@@ -403,7 +444,9 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Components, message flow, delegation, concurrency, storage |
 | [docs/setup.md](docs/setup.md) | Installation, Discord bot, Claude access |
-| [docs/instances.md](docs/instances.md) | Several instances, run slots, share points, messages |
+| [docs/instances.md](docs/instances.md) | Several instances, roles, run slots, share points, messages |
+| [docs/notifications.md](docs/notifications.md) | Notification kinds and tiers, quiet hours, digests, routing, language |
+| [docs/lidl.md](docs/lidl.md) | Lidl Plus receipt sync (unofficial): risks, setup, matching |
 | [docs/platforms.md](docs/platforms.md) | macOS/Linux/Windows/Docker: support matrix, dependencies, migration |
 | [docs/app-api.md](docs/app-api.md) | Companion app API (`/api/v1`) |
 | [docs/plugins.md](docs/plugins.md) | Writing a feature or plugin |
@@ -418,6 +461,8 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 - More channels behind the existing channel interface.
 - More built-ins moved onto the `Feature` plugin interface.
 - Health trend analysis once enough history exists.
+- After 0.5: developer verification for sideloaded apps, presence, an off-machine backup, a Play internal track,
+  a Raspberry Pi as always-on host, Spotify/TomTom/Claude login from the app, push without a permanent notification.
 
 ## License
 

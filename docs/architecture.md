@@ -181,6 +181,10 @@ Routines, reminders, alerts, job results and messages from other instances are p
 later takes effect without a restart and an unusable channel falls back to the next one. A one-shot button
 answered in one channel is closed in the others.
 
+Each post carries a notification kind and tier; `core/noticegate.py` holds items during quiet hours or driving and
+collects low-tier ones into digests ([notifications.md](notifications.md)). System notices of a user instance go to
+the admin instance ([instances.md](instances.md)).
+
 ### Background services
 
 | Service | Model calls | What it does |
@@ -195,6 +199,11 @@ answered in one channel is closed in the others.
 | Mail listener | only for mail the rules don't cover | IMAP IDLE, batch sort by rules, rest to the mail agent |
 | Nightly self-check | debugger agent runs | Diagnoses top recent errors, prepares fixes, one summary card |
 | Discord board | none | Auto-edited status message and daily usage chart |
+| Backup | none | Nightly sqlite backup with rotation, monthly restore test, smoke test after start, disk watch |
+| Security check | none | Nightly local scan for secrets, loose permissions and repo leaks in new files |
+| Regression set | one cheap dry run per request, weekly | Admin only; reports only when tool choice changed |
+| Feedback review | one call per week | Thumbs-down turns, redacted, to the admin; skipped without feedback |
+| Lidl sync | none (optional bare-name call) | Off by default; nightly receipt import ([lidl.md](lidl.md)) |
 
 ## 6. Several instances on one machine
 
@@ -242,6 +251,7 @@ answered in one channel is closed in the others.
 
 ## 8. Security boundaries
 
+- **Roles:** an instance is admin or user; the admin operates other instances through counts only and never reads their data ([instances.md](instances.md)).
 - **Who can talk to it:** Discord user allowlist; paired app devices (bearer token, SHA-256 hash at rest,
   per-device rate limits, a global lockout after repeated failed token checks); dashboard token.
 - **Where it is reachable:** `127.0.0.1` only; remote access through the owner's tailnet (`tailscale serve`).

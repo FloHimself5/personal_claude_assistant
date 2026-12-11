@@ -302,6 +302,20 @@ What to change in `config.yaml`:
 - `debugger/service.py`: restart through `systemctl --user` on Linux.
 - `doctor/platform.py`: the Platform check.
 
+## Backup and smoke test
+
+The `backup` feature (default on, `backup:` in `config.yaml`) is the same on every platform: nightly at
+`backup.time` (03:00) it copies every `*.db` of the instance's data folder (and the shared folder when present)
+with the sqlite3 backup API, plus small JSON/YAML state files. Secret-looking files are skipped. Target:
+`<jarvis root>/backups/<instance>/` (`backup.dir` overrides; folders 0700, files 0600); 7 daily and 4 weekly
+copies are kept. Once a month a restore test opens the copies; `/backup` (admin) shows the status, `/backup now`
+runs it and the restore test. The doctor has a "Backup: last success" check. The copy is local only; an
+off-machine encrypted copy is not built yet.
+
+Two quiet checks run beside it: a smoke test 20 s after start (state db, `/healthz`, the public Tailscale URL
+when configured, the agent object; it posts only on failure) and a disk watch (alert below `backup.disk_min_gb`,
+at most every 12 h). Failures go to the admin as system notices.
+
 ## Follow-ups (not done)
 
 - Bluetooth speaker chain on Linux (`bluetoothctl` + `pactl`/`wpctl`) behind the existing speaker interface.

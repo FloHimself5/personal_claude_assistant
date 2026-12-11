@@ -10,32 +10,43 @@ added as plugins. Intended as a lightweight, self-built alternative to framework
 
 ## 0. Status (updated as work lands)
 
-Done:
-- Phase 1 + 2: Discord bot, personality/memory files, per-chat sessions in SQLite, busy batching, `/new` + daily
-  04:00 reset with summaries, `/model`, token-efficient setup (frozen per-session prompt, compact memory/web tools).
-- Phase 3: delegation to project agents (`agents.yaml`, strict per-agent MCP, allow/confirm/deny rules with
-  Discord buttons, task messages inline in the chat — reply to answer), `/tasks`, `/cancel`, `/rules`.
-- Extras: todo list with deadlines + zero-token reminders; usage tracking (per-turn events, ccusage-style
-  Claude Code log reader, account-wide plan usage via the Claude Code status line); dashboard (FastAPI + HTMX,
-  live) with desktop app (macOS), installable PWA for the phone (via Tailscale), Discord `#dashboard` board +
-  daily chart + plan alerts. App blueprints for Windows/Linux/Android: `docs/apps-blueprint.md`.
-- Routines (morning briefing, evening wrap-up, weekly review, mail sort), credits tracking, portfolio tracker
-  (holdings, avg cost, P/L), Phase 4 calendar (Google Calendar, OAuth desktop flow), Phase 5 service
-  (`scripts/install_service.py`, launchd; interrupted jobs resume after a restart).
+Current release: 0.4.17 (0.5 in preparation). Design details live in the sections below and in `docs/`.
 
-Open to-dos:
-- **Push notifications (PWA / Web Push)** — implemented but not working on Android yet. Findings: sending works
-  (a desktop Chrome subscription was accepted by FCM); the Android PWA's subscriptions are reported by FCM as
-  "unsubscribed or expired" (410) right after subscribing, i.e. the phone side cancels them. Next steps: test in a
-  plain Chrome tab vs. the installed app, check Android-level notification permission for the installed app and
-  Chrome, check site notification settings; consider ntfy as fallback (`docs/apps-blueprint.md` §4 Stage A).
-  Until then Discord stays the notification channel.
-- **Health data backup route (Health Connect):** the Zepp integration uses Zepp's unofficial cloud API, which may
-  break. Fallback: Zepp → Android Health Connect → a small companion app (part of the Android app,
-  `docs/apps-blueprint.md`) that reads Health Connect and POSTs daily summaries to the assistant over Tailscale.
-- More agents (JobHunt, FotoOrganizer). OpenClaw cutover dropped (OpenClaw was never fully set up).
-- Next: daily self-check (`doctor`), voice memos + photos → todos/appointments/notes. Later: health patterns
-  (after 2–3 weeks of data), price alerts, email draft replies + deadlines from mail, monthly look back.
+Done before 0.4:
+- Phases 1-5: Discord bot, personality/memory files, per-chat sessions, delegation to project agents (`agents.yaml`,
+  allow/confirm/deny rules, approvals as buttons), Google Calendar, service install (launchd/systemd).
+- Extras: todos and reminders, usage tracking, dashboard (FastAPI + HTMX, PWA), routines, portfolio, voice and
+  photo intake, kitchen, transit, driving, Hue, location, health, debugger agent, doctor, error tracking,
+  several instances with share points, the `Feature` plugin framework, the Android companion app, Spotify,
+  learning (French), shared expenses and the "Us" share point.
+
+Done in 0.4.x (see `CHANGELOG.md`):
+- Notifications v2: kinds and tiers, quiet hours, digests, deep links, app notification channels (`docs/notifications.md`).
+- Connections from the phone: calendar sync and writes, contacts, music control, set home, Hue pairing, mail wizard,
+  zones-only location without a permanent notification; More tab, Inbox (`GET /api/v1/inbox`), Setup card.
+- Roles admin/user per instance (admin-only commands, system notices to the admin, admin panels in the app).
+- Memory: stable system prompt, SDK tool search with a small core tool set, local fact store with `recall`,
+  topic files and profile, recall eval.
+- Money: receipt photo to confirm card, shopping-trip expense offer, monthly report (card, PDF, stats page);
+  Learn vocabulary list; briefing v2; maps (route card preview, map styles); Appearance; driving mode and live leave-by.
+- Lidl Plus receipt sync (unofficial, off by default; `docs/lidl.md`).
+- Ops: nightly local backup with restore test, smoke test after start, disk watch; nightly security check;
+  weekly tool-choice regression set; thumbs feedback with a weekly review; night shift; app self-update;
+  log and error redaction; one `VERSION` file for server and app.
+
+Next, after 0.5:
+- Developer verification for sideloaded apps (Android's new rules for apps outside the Play Store).
+- Presence (who is home) as an input for the briefing and the smart home.
+- Off-machine encrypted backup (the local backup is done; the copy elsewhere is not).
+- Google Play internal test track for the app.
+- Raspberry Pi as an always-on host (long-term goal; Linux/systemd/Docker paths exist, see `docs/platforms.md`).
+- Spotify, TomTom and Claude login from inside the app instead of on the server.
+- Push without a permanent notification (the app keeps an SSE connection; a UnifiedPush/FCM route would drop it;
+  the old Web Push route on the Android PWA never worked).
+
+Open from earlier plans:
+- Health data: the Zepp cloud API is unofficial; Health Connect through the app is the supported route.
+- More agents (JobHunt, FotoOrganizer). Later: health patterns, price alerts, email draft replies, monthly look back.
 
 ## 1. Scope
 

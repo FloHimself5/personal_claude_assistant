@@ -25,6 +25,14 @@ transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntra
 (IMAP IDLE; system-Python bridge) · library (file library) · media (voice/photo/PDF intake) · todos · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
 notify (web push) · context (day facts) · util/qr
+**Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·
+notifications (digest loop) + `core/notice.py` (kinds, tiers, texts) + `core/noticegate.py` (quiet hours, digests, driving hold) ·
+security (nightly local scan, `/security`) · backup (nightly sqlite backup, restore test, smoke test, disk watch, `/backup`) ·
+regression (weekly dry-run tool-choice set, `regression/requests.yaml`) · feedback (thumbs, weekly review) · lidl (receipt
+sync, unofficial, off by default; `docs/lidl.md`) · memory (local fact store, topics, recall eval; tool search in
+`core/tool_search.py`) · roles + instances ops (`instances/ops.py`, `admin_only`; `docs/instances.md`) · driving
+(TomTom, keyless estimate, live leave-by; `core/driving.py` = driving-mode flag) · `app_api/update.py` (app self-update) ·
+nightshift · expenses · learning · spotify · `docs/notifications.md`
 **Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,
 AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, notify/, files/ · API contract: `docs/app-api.md`
 **Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only, never real network; shared fakes (`FakeChannel`, `FakeAgent`) live in `tests/fakes.py` (imported by `tests/conftest.py`) — extend them, don't re-declare; `tests/test_app_boot.py` boots the whole app offline and must stay green
