@@ -220,6 +220,14 @@ def autonomy() -> Autonomy | None:
     return _service
 
 
+def autonomy_blocks(kind: str) -> bool:
+    """True when autonomy is running but does not allow [kind] (level off, kill switch, caps): the
+    feature's old direct behavior must stop too. False when the feature is absent or switched off
+    (``autonomy.enabled: false``), so those instances keep the direct behavior."""
+    svc = _service
+    return svc is not None and svc.policy.enabled and not svc.policy.decide(kind).allowed
+
+
 def set_autonomy(svc: Autonomy | None) -> None:
     global _service
     _service = svc

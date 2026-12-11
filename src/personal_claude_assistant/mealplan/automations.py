@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from ..core.autonomy import ActionKind, register_kind
-from ..core.autonomy_service import autonomy
+from ..core.autonomy_service import autonomy, autonomy_blocks
 from ..kitchen.useitup import expiring_items, rank_recipes
 from .planner import Day, monday_of
 
@@ -88,7 +88,10 @@ def register(svc: Any) -> None:
 
 async def auto_fill(svc: Any, plan: Any) -> bool:
     """After an accept: hand the missing items to autonomy. True when autonomy took it over (acted or
-    asked); False when the caller should do what it did before (the confirm card)."""
+    asked); False when the caller should do what it did before (the confirm card). Also True when autonomy
+    is running but off for this kind: then neither it nor the confirm card acts."""
+    if autonomy_blocks(FILL_KIND):
+        return True
     auto = autonomy()
     if auto is None or not auto.policy.decide(FILL_KIND).allowed:
         return False

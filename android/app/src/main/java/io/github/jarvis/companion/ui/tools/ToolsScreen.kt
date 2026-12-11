@@ -1,13 +1,9 @@
 package io.github.jarvis.companion.ui.tools
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,15 +11,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,7 +28,6 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.GlassCard
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.MonoLabel
-import io.github.jarvis.companion.ui.glass
 import io.github.jarvis.companion.ui.ScreenTitle
 
 /** The Tools page: search, grouped tiles with a pin toggle, and the tools this server does not offer (collapsed). */
@@ -104,47 +96,6 @@ private fun ToolTile(tool: Tool, pinned: Boolean, enabled: Boolean, onOpen: () -
                 )
             }
         }
-    }
-}
-
-/** The "Pinned" row under the orb: compact tiles, long-press for unpin / move, and an "All tools" tile at the end. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun PinnedRow(
-    features: Map<String, Boolean>,
-    pins: ToolPinStore,
-    onOpen: (Tool) -> Unit,
-    onAll: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tools = pins.pinned(features)
-    Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tools.forEachIndexed { i, t ->
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                CompactTile(t.icon, t.localName(LocalContext.current), Modifier.combinedClickable(onClick = { onOpen(t) }, onLongClick = { menu = true }))
-                DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
-                    if (i > 0) DropdownMenuItem({ Text(stringResource(R.string.tools_move_left)) }, { menu = false; pins.move(t.id, -1, features) })
-                    if (i < tools.lastIndex) DropdownMenuItem({ Text(stringResource(R.string.tools_move_right)) }, { menu = false; pins.move(t.id, 1, features) })
-                    DropdownMenuItem({ Text(stringResource(R.string.tools_unpin)) }, { menu = false; pins.toggle(t.id, features) })
-                }
-            }
-        }
-        CompactTile("⊞", stringResource(R.string.tools_all), Modifier.clickable(onClick = onAll))
-    }
-}
-
-@Composable
-private fun CompactTile(icon: String, label: String, modifier: Modifier) {
-    Column(
-        modifier.width(76.dp).glass().padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(icon, style = MaterialTheme.typography.titleLarge)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Jarvis.Text, maxLines = 1)
     }
 }
 

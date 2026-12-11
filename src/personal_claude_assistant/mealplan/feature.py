@@ -10,9 +10,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import MealPlanConfig
+from ..core.autonomy_service import autonomy_blocks
 from ..core.feature import ApiDeps, BackgroundTask, Collector, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
-from .automations import auto_fill
+from .automations import FILL_KIND, auto_fill
 from .automations import register as register_automations
 from .planner import COOKS, monday_of, weekday_name
 
@@ -187,7 +188,9 @@ def register(svc: Any) -> None:
         if plan is None:
             return
         svc.accept(plan)
-        if not await auto_fill(svc, plan) and not await svc.post_missing_confirm(plan):
+        if autonomy_blocks(FILL_KIND):  # autonomy is off for this: no confirm card either
+            await svc._post("Meal plan accepted.", quiet=True)
+        elif not await auto_fill(svc, plan) and not await svc.post_missing_confirm(plan):
             await svc._post("Meal plan accepted. Everything is at home or on the list.", quiet=True)
 
     async def add_missing(p: dict[str, Any]) -> None:

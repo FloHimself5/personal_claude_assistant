@@ -6,7 +6,9 @@
   entries. `propose_receipt()` is called by the receipt sources (Lidl sync). Undo takes the amounts back out
   of stock and puts the ticked entries back on the list.
 
-While autonomy is off or the policy does not allow the action, the store/sync keep their direct behavior."""
+When autonomy is running but its level for the kind is off (or paused), the old direct behavior stops too:
+nothing is added or stocked. Only an instance without the autonomy feature (or ``autonomy.enabled: false``)
+keeps the direct behavior."""
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import logging
 from typing import Any
 
 from ..core.autonomy import ActionKind, register_kind
-from ..core.autonomy_service import autonomy
+from ..core.autonomy_service import autonomy, autonomy_blocks
 from .units import fmt_qty
 
 log = logging.getLogger("assistant")
@@ -93,6 +95,8 @@ def register(kitchen: Any) -> None:
 def _low_hook(store: Any) -> Any:
     def hook(p: Any, need: float, unit: str) -> bool:
         """True when autonomy took the refill over (acting, asking, or already queued)."""
+        if autonomy_blocks(LOW_KIND):
+            return True  # autonomy is off for this kind: no list entry either
         auto = autonomy()
         d = auto.policy.decide(LOW_KIND) if auto is not None else None
         if auto is None or d is None or not d.allowed:
@@ -135,7 +139,10 @@ def receipt_stocker(kitchen: Any, source: str = "photo") -> Any:
 
 async def propose_receipt(kitchen: Any, rows: list[dict[str, Any]], source: str = "receipt") -> str:
     """Offer a receipt's stock lines to autonomy. Returns "done" / "pending" when autonomy took it over,
-    "" when the caller should stock directly (no autonomy, not allowed, failed)."""
+    "off" when autonomy is running but off for receipts (the caller must not stock either), "" when the caller
+    should stock directly (no autonomy feature, nothing to do)."""
+    if rows and autonomy_blocks(RECEIPT_KIND):
+        return "off"
     auto = autonomy()
     if auto is None or not rows or not auto.policy.decide(RECEIPT_KIND).allowed:
         return ""

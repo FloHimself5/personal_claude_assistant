@@ -1450,4 +1450,20 @@
     <string name="md_brief">Full briefing</string>
     <string name="md_brief_title">Briefing</string>
     <string name="md_hide_card">Hide this card</string>
+    <string name="sg_route">Leave by?</string>
+    <string name="sg_shopping">Shopping list</string>
+    <string name="sg_briefing">Briefing</string>
+    <string name="sg_commute">Route to work</string>
+    <string name="sg_tomorrow">Tomorrow</string>
+    <string name="sg_tomorrow_prompt">What is on tomorrow?</string>
+    <string name="cmd_title">Commands</string>
+    <string name="cmd_open">Open commands</string>
+    <string name="cmd_quick">Quick actions</string>
+    <string name="cmd_pinned">Pinned</string>
+    <string name="cmd_all">All tools</string>
+    <string name="cmd_edit">Edit pins</string>
+    <string name="cmd_done">Done</string>
+    <string name="cmd_no_pins">Nothing pinned yet. Tap Edit pins to choose.</string>
+    <string name="cmd_pins_full">At most %1$d pins.</string>
+    <string name="shortcut_tool_long">Open %1$s</string>
 </resources>

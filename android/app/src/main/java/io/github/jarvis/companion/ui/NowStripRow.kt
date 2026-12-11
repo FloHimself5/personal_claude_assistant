@@ -47,7 +47,7 @@ import java.time.LocalTime
 
 /** Wall clock (epoch ms) refreshed every 30 s: enough for leave-by windows and the morning briefing. */
 @Composable
-private fun rememberWallClock(): Long {
+fun rememberWallClock(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {

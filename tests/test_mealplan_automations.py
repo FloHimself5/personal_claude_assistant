@@ -64,7 +64,9 @@ async def test_accept_fill_ask_level_then_off_falls_back(env, auto):  # noqa: F8
     assert pending[0]["kind"] == FILL and "Do it" in auto.notify_.sent[0][1]
     assert await auto.approve(pending[0]["id"]) == "done"
     assert len(svc.kstore.shopping()) > 0
-    auto.policy.levels[FILL] = "off"  # off: the plan's own confirm card stays the fallback
+    auto.policy.levels[FILL] = "off"  # off means off: no auto-add and no confirm card
+    assert await auto_fill(svc, svc.store.get(plan.week)) is True
+    auto.policy.enabled = False  # autonomy.enabled false: the plan's own confirm card stays the fallback
     assert await auto_fill(svc, svc.store.get(plan.week)) is False
 
 

@@ -85,12 +85,22 @@ async def test_low_stock_ask_level_queues_once_then_do(kitchen, auto):
     assert [i.text for i in st.shopping()] == ["Milk"]
 
 
-async def test_low_stock_off_or_no_autonomy_keeps_direct_behavior(kitchen, auto):
+async def test_low_stock_off_adds_nothing_but_no_autonomy_keeps_direct_behavior(kitchen, auto):
     st = kitchen.store
     auto.policy.levels[LOW_KIND] = "off"
     low_milk(st)
     await settle()
-    assert [i.text for i in st.shopping()] == ["Milk"] and auto.notify_.sent == []  # legacy direct add
+    assert st.shopping() == [] and auto.notify_.sent == []  # off means off: no direct add either
+    auto.policy.levels[LOW_KIND] = "tell"
+    auto.policy.kill_switch = True  # paused: same
+    st.stock_remove("Milk", 0.1)
+    await settle()
+    assert st.shopping() == []
+    auto.policy.kill_switch = False
+    auto.policy.enabled = False  # autonomy.enabled false: the old direct behavior
+    st.stock_remove("Milk", 0.1)
+    await settle()
+    assert [i.text for i in st.shopping()] == ["Milk"]
     st.shopping_remove("Milk")
     set_autonomy(None)
     st.stock_remove("Milk", 0.5)
@@ -126,7 +136,8 @@ async def test_receipt_levels(kitchen, auto):
     assert await auto.approve(auto.log.pending()[0]["id"]) == "done"
     assert st.total(st.find_product("Butter").id, "pcs") == 1
     auto.policy.levels[RECEIPT_KIND] = "off"
-    assert await propose_receipt(kitchen, [{"name": "Jam", "qty": 1}]) == ""  # caller stocks directly
+    assert await propose_receipt(kitchen, [{"name": "Jam", "qty": 1}]) == "off"  # caller stocks nothing
+    assert st.find_product("Jam") is None
     set_autonomy(None)
     assert await propose_receipt(kitchen, [{"name": "Jam", "qty": 1}]) == ""
 
@@ -154,3 +165,11 @@ async def test_lidl_sync_without_autonomy_stocks_directly(tmp_path, kitchen):
     r = Receipt("T1", "2026-12-10", "Lidl", 500, [Item("Bananen", 0.7, "kg")])
     assert await sync._kitchen([r]) == (1, 0)
     assert kitchen.store.find_product("Bananen") is not None
+
+
+async def test_lidl_sync_autonomy_off_stocks_nothing(tmp_path, kitchen, auto):
+    auto.policy.levels[RECEIPT_KIND] = "off"
+    sync = make_sync(tmp_path, kitchen)
+    r = Receipt("T1", "2026-12-10", "Lidl", 500, [Item("Bananen", 0.7, "kg")])
+    assert await sync._kitchen([r]) == (0, 0)
+    assert kitchen.store.find_product("Bananen") is None

@@ -192,7 +192,7 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
 }
 
 /**
- * The Jarvis tab: greeting, orb, [shortcuts] (quick chips, pinned tools), the "Now" strip and active agents on top, the
+ * The Jarvis tab: greeting, orb, the "Now" strip and active agents on top, the
  * chat below. The orb shrinks while you scroll back through older messages and grows again at the newest.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -201,7 +201,7 @@ fun ChatScreen(
     state: UiState,
     vm: AppViewModel,
     modifier: Modifier = Modifier,
-    shortcuts: (@Composable () -> Unit)? = null,
+    commands: CommandHost? = null,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -274,14 +274,6 @@ fun ChatScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 GreetingLine(state, visible = !readingOlder)
                 OrbHeader(state, vm, voice, orbSize)
-                // quick chips and pinned tools sit below the orb; they fold away while reading older messages
-                if (shortcuts != null) {
-                    AnimatedVisibility(
-                        visible = !readingOlder,
-                        enter = fadeIn(tween(motionMs(200))) + expandVertically(tween(motionMs(200))),
-                        exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
-                    ) { shortcuts() }
-                }
             }
         }
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -334,7 +326,8 @@ fun ChatScreen(
         }
         if (state.recording) RecordingBar(vm)
         OfflineChip(vm)
-        Composer(state, vm, voice, input, { input = it }, focus)
+        if (commands != null) SuggestionRow(commands, vm)
+        Composer(state, vm, voice, input, { input = it }, focus, commands)
     }
 }
 
@@ -626,8 +619,10 @@ private fun Composer(
     input: String,
     setInput: (String) -> Unit,
     focus: FocusRequester,
+    commands: CommandHost?,
 ) {
     val ctx = LocalContext.current
+    var sheet by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var menu by remember { mutableStateOf(false) }
@@ -668,6 +663,12 @@ private fun Composer(
     }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (commands != null) {
+            IconButton(onClick = { sheet = true }) {
+                Text("⊞", color = Jarvis.TextMuted, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = ctx.getString(R.string.cmd_open) })
+            }
+            if (sheet) CommandSheet(commands) { sheet = false }
+        }
         Box {
             IconButton(onClick = { menu = true }) {
                 Icon(painterResource(R.drawable.ic_attach), contentDescription = stringResource(R.string.ui_attach), tint = Jarvis.TextMuted)

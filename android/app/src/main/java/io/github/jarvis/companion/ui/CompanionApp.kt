@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.Roles
 import io.github.jarvis.companion.ui.tools.Tool
+import io.github.jarvis.companion.ui.tools.LauncherPins
 import io.github.jarvis.companion.ui.tools.ToolAction
+import io.github.jarvis.companion.ui.tools.ToolRegistry
 import io.github.jarvis.companion.ui.tools.ToolPinStore
 import io.github.jarvis.companion.ui.tools.ToolsScreen
 
@@ -114,6 +116,11 @@ fun CompanionApp(vm: AppViewModel) {
         }
     }
     val openTools = { kitchenTab = 0; open(MorePage.TOOLS) }
+    // launcher shortcuts follow the pins (re-published when pins, features or role change)
+    val pinnedNow = pins.pinned(state.status?.features.orEmpty())
+    LaunchedEffect(pinnedNow.map { it.id }, state.paired) {
+        if (state.paired) LauncherPins.publish(appCtx, pinnedNow)
+    }
     DisposableEffect(server, openDashboard) {
         LinkOpener.base = if (state.paired) server else null
         LinkOpener.inApp = openDashboard
@@ -151,7 +158,11 @@ fun CompanionApp(vm: AppViewModel) {
                 open(MorePage.LEARN)
             }
             "health", "training" -> open(state.goTo!!)
-            else -> state.goTo?.takeIf { it.startsWith(OPEN_PREFIX) }?.let { open(it.removePrefix(OPEN_PREFIX)) } ?: return@LaunchedEffect
+            else -> {
+                val tool = LauncherPins.toolIdOf(state.goTo)?.let(ToolRegistry::find)
+                if (tool != null) openTool(tool)
+                else state.goTo?.takeIf { it.startsWith(OPEN_PREFIX) }?.let { open(it.removePrefix(OPEN_PREFIX)) } ?: return@LaunchedEffect
+            }
         }
         vm.wentTo()
     }
@@ -175,12 +186,10 @@ fun CompanionApp(vm: AppViewModel) {
         when (id) {
             Sections.JARVIS -> ChatScreen(
                 state, vm,
-                shortcuts = {
-                    ShortcutsSection(
-                        state.status?.features.orEmpty(), pins, openTool, openTools,
-                        onSend = vm::send, onPrefill = vm::prefill, showLabel = false,
-                    )
-                },
+                commands = CommandHost(
+                    state.status?.features.orEmpty(), pins, openTool, openTools,
+                    onSend = vm::send, onPrefill = vm::prefill,
+                ),
             )
             Sections.TODAY -> TodayScreen(
                 vm.today, brief = vm.brief,

@@ -220,8 +220,11 @@ class LidlSync:
                     n = Norm(clean, cat)
                     rows[i] = (r, it, decide(it.name, self.store, kstore, self.cfg, norm=n))
         stockable = [(it, d) for _, it, d in rows if d.kind not in ("review", "ignore")]
-        if stockable and await self._auto_stock([stock_row(d, it) for it, d in stockable]):
-            stocked = len(stockable)  # autonomy stocked them (or asked); review lines still go below
+        auto = await self._auto_stock([stock_row(d, it) for it, d in stockable]) if stockable else ""
+        if (
+            auto
+        ):  # autonomy took the lines over (or is off: then nothing is stocked); review lines still go below
+            stocked = 0 if auto == "off" else len(stockable)
             rows = [x for x in rows if x[2].kind == "review"]
         for r, it, d in rows:
             try:
@@ -237,15 +240,16 @@ class LidlSync:
                 reviewed += 1
         return stocked, reviewed
 
-    async def _auto_stock(self, rows: list[dict[str, Any]]) -> bool:
-        """One autonomy action for the sync's stock lines (kitchen/automations.py); False: stock directly."""
+    async def _auto_stock(self, rows: list[dict[str, Any]]) -> str:
+        """One autonomy action for the sync's stock lines (kitchen/automations.py): "done" / "pending" / "off"
+        (autonomy is off for receipts: stock nothing); "": stock directly."""
         from ..kitchen.automations import propose_receipt
 
         try:
-            return bool(await propose_receipt(self.kitchen, rows, source="lidl"))
+            return await propose_receipt(self.kitchen, rows, source="lidl")
         except Exception:
             log.exception("lidl: autonomy hand-off failed; stocking directly")
-            return False
+            return ""
 
     async def reprocess_review(self) -> dict[str, int]:
         return await reprocess_review(self.store, self.kitchen, self.cfg)

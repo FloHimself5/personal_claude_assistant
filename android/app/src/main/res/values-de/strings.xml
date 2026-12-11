@@ -1404,4 +1404,20 @@
     <string name="md_brief">Ganzes Briefing</string>
     <string name="md_brief_title">Briefing</string>
     <string name="md_hide_card">Karte ausblenden</string>
+    <string name="sg_route">Wann los?</string>
+    <string name="sg_shopping">Einkaufsliste</string>
+    <string name="sg_briefing">Briefing</string>
+    <string name="sg_commute">Weg zur Arbeit</string>
+    <string name="sg_tomorrow">Morgen</string>
+    <string name="sg_tomorrow_prompt">Was steht morgen an?</string>
+    <string name="cmd_title">Befehle</string>
+    <string name="cmd_open">Befehle öffnen</string>
+    <string name="cmd_quick">Schnellaktionen</string>
+    <string name="cmd_pinned">Angeheftet</string>
+    <string name="cmd_all">Alle Werkzeuge</string>
+    <string name="cmd_edit">Pins bearbeiten</string>
+    <string name="cmd_done">Fertig</string>
+    <string name="cmd_no_pins">Noch nichts angeheftet. Tippe auf Pins bearbeiten.</string>
+    <string name="cmd_pins_full">Höchstens %1$d Pins.</string>
+    <string name="shortcut_tool_long">%1$s öffnen</string>
 </resources>
