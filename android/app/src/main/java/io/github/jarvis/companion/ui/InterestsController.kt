@@ -27,6 +27,8 @@ data class InterestsUi(
     val why: InterestWhy? = null,
     /** Spoiler items the user tapped to reveal (`interestId:title`); forgotten with the screen. */
     val revealed: Set<String> = emptySet(),
+    /** For you lines the user dismissed (`interestId:title`); only for this visit. */
+    val dismissed: Set<String> = emptySet(),
 ) {
     val detail: Interest? get() = interests.firstOrNull { it.id == detailId }
 }
@@ -124,6 +126,15 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
                 fail(e)
             }
         }
+    }
+
+    fun dismissForYou(item: ForYouItem) = _state.update { it.copy(dismissed = it.dismissed + key(item)) }
+
+    /** "More like this": one star more for the interest behind the line (up to the maximum). */
+    fun moreLikeThis(item: ForYouItem) {
+        val i = _state.value.interests.firstOrNull { it.id == item.interestId } ?: return
+        if (i.strength >= InterestsLogic.MAX_STRENGTH) return
+        change { it.interestPatch(i.id, org.json.JSONObject().put("strength", i.strength + 1)) }
     }
 
     fun reveal(key: String) = _state.update { it.copy(revealed = it.revealed + key) }

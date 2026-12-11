@@ -74,9 +74,16 @@ fun InterestsScreen(c: InterestsController, modifier: Modifier = Modifier) {
         } else if (!ui.loaded) {
             item { if (ui.loading) CircularProgressIndicator(color = Jarvis.Accent) }
         } else {
-            if (ui.forYou.isNotEmpty()) {
+            val forYou = ui.forYou.filter { InterestsController.key(it) !in ui.dismissed }
+            if (forYou.isNotEmpty()) {
                 item { SectionLabel(stringResource(R.string.int_for_you)) }
-                items(ui.forYou, key = { "fy-" + InterestsController.key(it) }) { ForYouRow(it, InterestsController.key(it) in ui.revealed) { c.reveal(InterestsController.key(it)) } }
+                items(forYou, key = { "fy-" + InterestsController.key(it) }) {
+                    val maxed = ui.interests.firstOrNull { i -> i.id == it.interestId }?.let { i -> i.strength >= InterestsLogic.MAX_STRENGTH } ?: true
+                    ForYouRow(it, InterestsController.key(it) in ui.revealed, maxed, { c.reveal(InterestsController.key(it)) }, { c.dismissForYou(it) }, { c.moreLikeThis(it) })
+                }
+            } else if (ui.interests.isNotEmpty()) {
+                item { SectionLabel(stringResource(R.string.int_for_you)) }
+                item { Text(stringResource(R.string.int_for_you_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
             }
             if (ui.interests.isEmpty()) {
                 item { Text(stringResource(R.string.int_none), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
@@ -157,7 +164,8 @@ private fun WatchChip(text: String) {
 
 /** A For you line; a result behind the spoiler guard stays hidden until tapped. */
 @Composable
-private fun ForYouRow(item: ForYouItem, revealed: Boolean, onReveal: () -> Unit) {
+private fun ForYouRow(item: ForYouItem, revealed: Boolean, maxed: Boolean, onReveal: () -> Unit, onDismiss: () -> Unit, onMore: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val hidden = InterestsLogic.hidden(item.spoiler, revealed)
     GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, border = Jarvis.Border, onClick = if (hidden) onReveal else null) {
         Text(item.interest, color = Jarvis.TextMuted, style = MaterialTheme.typography.labelMedium)
@@ -165,6 +173,14 @@ private fun ForYouRow(item: ForYouItem, revealed: Boolean, onReveal: () -> Unit)
             if (hidden) stringResource(R.string.int_result_available) else InterestsLogic.shownTitle(item.title, item.fullTitle, item.spoiler, revealed),
             color = Jarvis.Text, style = MaterialTheme.typography.titleSmall,
         )
+        if (!hidden) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val url = item.url?.takeIf { it.startsWith("http") }
+            if (url != null) Pill(stringResource(R.string.int_fy_open)) {
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            }
+            if (!maxed) Pill(stringResource(R.string.int_fy_more), onClick = onMore)
+            Pill(stringResource(R.string.int_fy_dismiss), onClick = onDismiss)
+        }
     }
 }
 

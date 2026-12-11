@@ -1606,6 +1606,10 @@
     <string name="int_edit_title">Edit interest</string>
     <string name="int_offline">Can\'t reach Jarvis right now. Your interests are safe; try again in a moment.</string>
     <string name="int_for_you">For you</string>
+    <string name="int_for_you_empty">Nothing new for you yet. Jarvis adds items as it finds them.</string>
+    <string name="int_fy_open">Open</string>
+    <string name="int_fy_more">More like this</string>
+    <string name="int_fy_dismiss">Dismiss</string>
     <string name="int_none">Nothing followed yet. Add a club, a band, a show or a topic, or tell Jarvis "I like …".</string>
     <string name="int_muted_until">Muted until %1$s</string>
     <string name="int_spoiler_chip">Spoiler-free</string>

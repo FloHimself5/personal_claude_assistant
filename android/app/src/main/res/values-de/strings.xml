@@ -1560,6 +1560,10 @@
     <string name="int_edit_title">Interesse bearbeiten</string>
     <string name="int_offline">Jarvis ist gerade nicht erreichbar. Deine Interessen sind sicher; versuch es gleich nochmal.</string>
     <string name="int_for_you">Für dich</string>
+    <string name="int_for_you_empty">Noch nichts Neues für dich. Jarvis ergänzt Einträge, sobald er etwas findet.</string>
+    <string name="int_fy_open">Öffnen</string>
+    <string name="int_fy_more">Mehr davon</string>
+    <string name="int_fy_dismiss">Ausblenden</string>
     <string name="int_none">Noch nichts verfolgt. Füge einen Verein, eine Band, eine Serie oder ein Thema hinzu, oder sag Jarvis „Ich mag …“.</string>
     <string name="int_muted_until">Stumm bis %1$s</string>
     <string name="int_spoiler_chip">Spoilerfrei</string>
