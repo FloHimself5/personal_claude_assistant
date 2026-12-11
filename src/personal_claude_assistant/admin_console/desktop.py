@@ -1,6 +1,6 @@
 """``jarvis-admin``: the Mac admin app. A client only: it never starts a Jarvis, it opens the admin
 instance's ``/admin`` console (here, on the tailnet, or later on a Raspberry Pi) in a pywebview window and
-puts a status menu in the macOS menu bar.
+puts a status item with a popover in the macOS menu bar (live via ``/admin/events``).
 
     uv run jarvis-admin pair <pair link>     # from /console in chat or the dashboard's /admin/pairing
     uv run jarvis-admin                      # window + menu bar (unpaired: pairs itself with an admin
@@ -124,64 +124,199 @@ def menu_lines(payload: dict[str, Any] | None) -> tuple[str, list[str]]:
     return title, lines
 
 
+def popover_model(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """What the menu-bar popover shows: one row per instance (status, spend today), what needs the admin."""
+    title, _ = menu_lines(payload)
+    if payload is None:
+        return {"title": title, "headline": "Admin instance not reachable", "instances": [], "needs": [],
+                "reachable": False}  # fmt: skip
+    rows = []
+    for i in payload.get("instances") or []:
+        cap = i.get("cap")
+        spend = f"${float(i.get('spend') or 0):.2f}" + (f" of ${float(cap):.2f}" if cap else "")
+        rows.append({"name": str(i.get("name", "?")), "role": str(i.get("role", "")),
+                     "status": str(i.get("status", "?")), "spend": spend})  # fmt: skip
+    up, total = payload.get("up", 0), payload.get("total", 0)
+    spent = float(payload.get("spend_usd") or 0)
+    return {
+        "title": title,
+        "headline": f"{up} of {total} up · ${spent:.2f} today",
+        "instances": rows,
+        "needs": [str(n) for n in payload.get("needs") or []],
+        "reachable": True,
+    }
+
+
+def sse_events(lines: Any) -> Any:
+    """Event names from a server-sent-events line stream (comments and pings are skipped)."""
+    name = ""
+    for raw in lines:
+        line = raw.rstrip("\r")
+        if line.startswith("event:"):
+            name = line[6:].strip()
+        elif line == "":
+            if name:
+                yield name
+            name = ""
+
+
+def watch(
+    cfg: dict[str, str],
+    on_change: Callable[[], None],
+    stop: threading.Event,
+    stream: Callable[..., Any] = httpx.stream,
+    retry_s: float = POLL_SECONDS,
+) -> None:
+    """Refresh on every ``overview`` event of ``/admin/events``; when the stream is unavailable (older
+    console, network gone), fall back to polling every `retry_s` seconds and try the stream again."""
+    on_change()
+    while not stop.is_set():
+        try:
+            with stream("GET", f"{cfg['url']}/admin/events", headers=_auth(cfg["token"]),
+                        timeout=httpx.Timeout(10, read=90)) as r:  # fmt: skip
+                if r.status_code != 200:
+                    raise httpx.HTTPError(f"status {r.status_code}")
+                for name in sse_events(r.iter_lines()):
+                    if stop.is_set():
+                        return
+                    if name == "overview":
+                        on_change()
+        except httpx.HTTPError:
+            pass
+        if stop.wait(retry_s):
+            return
+        on_change()
+
+
 # ---- macOS UI (not unit-tested: AppKit / pywebview) ------------------------------------------------
 
+STATUS_COLORS = {"up": (0.18, 0.62, 0.35), "down": (0.86, 0.27, 0.24), "disabled": (0.55, 0.57, 0.6)}
 
-class ConsoleMenu:
-    """NSStatusItem whose menu lists each instance, what needs the admin, Open console and Quit."""
+
+class ConsolePopover:
+    """NSStatusItem with a popover: each instance's status and spend today, what needs the admin,
+    Open console and Quit. Refreshed live from ``/admin/events`` (polling as the fallback)."""
+
+    WIDTH = 300
 
     def __init__(self, cfg: dict[str, str], actions: dict[str, Callable[[], None]]) -> None:
         self.cfg, self.actions = cfg, actions
         self._stop = threading.Event()
         self._item: Any = None
         self._handler: Any = None
+        self._pop: Any = None
+        self._vc: Any = None
+        self._model: dict[str, Any] = popover_model(None)
 
     def start(self) -> bool:
         try:
-            from AppKit import NSObject, NSStatusBar
+            import objc
+            from AppKit import NSObject, NSPopover, NSStatusBar, NSViewController
             from PyObjCTools import AppHelper
         except ImportError:
             return False
-        actions = self.actions
+        owner = self
 
-        class Handler(NSObject):
+        class JarvisAdminPopoverHandler(NSObject):
+            @objc.typedSelector(b"v@:@")
+            def toggle_(self, sender):  # noqa: N802 - Cocoa selector
+                owner.toggle()
+
+            @objc.typedSelector(b"v@:@")
             def fire_(self, sender):  # noqa: N802 - Cocoa selector
-                fn = actions.get(str(sender.representedObject()))
+                owner.close()
+                fn = owner.actions.get(str(sender.identifier()))
                 if fn:
                     fn()
 
-        self._handler = Handler.alloc().init()
+        self._handler = JarvisAdminPopoverHandler.alloc().init()
         self._item = NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
+        button = self._item.button()
+        button.setTarget_(self._handler)
+        button.setAction_("toggle:")
+        self._pop = NSPopover.alloc().init()
+        self._pop.setBehavior_(1)  # transient: closes on a click elsewhere
+        self._pop.setAnimates_(True)
+        self._vc = NSViewController.alloc().init()
+        self._pop.setContentViewController_(self._vc)
         self._call_after = AppHelper.callAfter
         self._apply(None)
-        threading.Thread(target=self._poll, daemon=True, name="admin-menubar").start()
+        refresh = lambda: self._call_after(self._apply, fetch_menubar(self.cfg))  # noqa: E731
+        threading.Thread(target=watch, args=(self.cfg, refresh, self._stop), daemon=True,
+                         name="admin-menubar").start()  # fmt: skip
         return True
 
-    def _poll(self) -> None:
-        while not self._stop.is_set():
-            self._call_after(self._apply, fetch_menubar(self.cfg))
-            self._stop.wait(POLL_SECONDS)
+    def toggle(self) -> None:
+        if self._pop.isShown():
+            self.close()
+            return
+        self._render()
+        button = self._item.button()
+        try:
+            from AppKit import NSApplication
+
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        except ImportError:
+            pass
+        self._pop.showRelativeToRect_ofView_preferredEdge_(button.bounds(), button, 1)  # below the item
+
+    def close(self) -> None:
+        if self._pop is not None and self._pop.isShown():
+            self._pop.performClose_(None)
 
     def _apply(self, payload: dict[str, Any] | None) -> None:
-        from AppKit import NSMenu, NSMenuItem
+        self._model = popover_model(payload)
+        self._item.button().setTitle_(self._model["title"])
+        if self._pop.isShown():
+            self._render()
 
-        title, lines = menu_lines(payload)
-        self._item.button().setTitle_(title)
-        menu = NSMenu.alloc().init()
+    def _render(self) -> None:
+        from AppKit import NSButton, NSColor, NSFont, NSStackView, NSTextField
 
-        def add(text: str, key: str | None = None) -> None:
-            mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(text, "fire:" if key else None, "")
-            if key:
-                mi.setTarget_(self._handler)
-                mi.setRepresentedObject_(key)
-            menu.addItem_(mi)
+        m = self._model
+        inner = self.WIDTH - 28
 
-        for line in lines:
-            add(line)
-        menu.addItem_(NSMenuItem.separatorItem())
-        add("Open console", "open")
-        add("Quit", "quit")
-        self._item.setMenu_(menu)
+        def label(text: str, size: float = 12, bold: bool = False, muted: bool = False, wrap: bool = False):
+            t = NSTextField.wrappingLabelWithString_(text) if wrap else NSTextField.labelWithString_(text)
+            t.setFont_(NSFont.boldSystemFontOfSize_(size) if bold else NSFont.systemFontOfSize_(size))
+            if muted:
+                t.setTextColor_(NSColor.secondaryLabelColor())
+            if wrap:
+                t.setPreferredMaxLayoutWidth_(inner)
+            return t
+
+        def hstack(views: list) -> Any:
+            h = NSStackView.stackViewWithViews_(views)
+            h.setOrientation_(0)
+            h.setSpacing_(6)
+            return h
+
+        views = [label("Jarvis Admin", 13, bold=True), label(m["headline"], 11, muted=True)]
+        for i in m["instances"]:
+            dot = label("●", 11)
+            r, g, b = STATUS_COLORS.get(i["status"], STATUS_COLORS["disabled"])
+            dot.setTextColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(r, g, b, 1.0))
+            views.append(hstack([dot, label(f"{i['name']} ({i['role']})", 12, bold=True),
+                                 label(f"{i['status']} · {i['spend']}", 12, muted=True)]))  # fmt: skip
+        views.append(label("Needs you" if m["needs"] else "Nothing needs you", 11, bold=bool(m["needs"]),
+                           muted=not m["needs"]))  # fmt: skip
+        views += [label(f"• {n}", 11, wrap=True) for n in m["needs"]]
+        buttons = []
+        for key, title in (("open", "Open console"), ("quit", "Quit")):
+            btn = NSButton.buttonWithTitle_target_action_(title, self._handler, "fire:")
+            btn.setIdentifier_(key)
+            buttons.append(btn)
+        buttons[0].setKeyEquivalent_("\r")
+        views.append(hstack(buttons))
+        stack = NSStackView.stackViewWithViews_(views)
+        stack.setOrientation_(1)  # vertical
+        stack.setAlignment_(1)  # leading
+        stack.setSpacing_(6)
+        stack.setEdgeInsets_((12, 14, 12, 14))
+        stack.widthAnchor().constraintEqualToConstant_(self.WIDTH).setActive_(True)
+        self._vc.setView_(stack)
+        stack.layoutSubtreeIfNeeded()
+        self._pop.setContentSize_(stack.fittingSize())
 
 
 # ---- pairing without Terminal ----------------------------------------------------------------------
@@ -393,7 +528,7 @@ def open_app(cfg: dict[str, str] | None, path: Path) -> None:
     def start_menu() -> None:
         if not on_mac or state["menu"] is not None or not state["cfg"]:
             return
-        menu = ConsoleMenu(state["cfg"], {"open": show, "quit": quit_app})
+        menu = ConsolePopover(state["cfg"], {"open": show, "quit": quit_app})
         state["menu"] = menu
         _KEEP.append(menu)  # a collected status item vanishes from the menu bar
         try:

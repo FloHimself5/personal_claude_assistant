@@ -146,8 +146,8 @@ rule above holds: states, counts, versions, feature names and costs, never conte
 - **Mac app**: `uv run jarvis-admin install-app` creates `~/Applications/Jarvis Admin.app` (generated on this
   Mac, never committed: its launcher holds the repo and `uv` paths, no token). Open it from Launchpad,
   Spotlight or the Dock: it runs the repo's `uv run --extra desktop` and then the console window as the app's
-  own process (Jarvis icon in the Dock, a status item in the menu bar with each instance's status and spend
-  and what needs the admin). Closing the window keeps it in the menu bar; clicking the app again shows it;
+  own process (Jarvis icon in the Dock, a status item in the menu bar whose popover shows each instance's
+  status and spend and what needs the admin). Closing the window keeps it in the menu bar; clicking the app again shows it;
   Cmd-Q quits. `uv run jarvis-admin` opens the same window from Terminal. An unpaired Mac pairs itself with
   the admin Jarvis on the same machine (`POST /admin/api/v1/pair/local`: loopback only, the dashboard token
   from the instance folder as Bearer), else the window asks for the pair link. It never starts a Jarvis, so
@@ -181,8 +181,24 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   JSON: `POST /admin/api/v1/control {action, target, args}` answers `{ok: false, confirm: {nonce, phrase}}`;
   send it again with `confirm` and `typed`. The affected user gets one plain line through the messages share
   point ("Your admin turned kitchen off for your Jarvis (from the next restart).").
-- Screens today: Overview, Users & roles, Permissions, Features, Connections. Insights, Agents & jobs,
-  Security & backups and Audit come next (P3).
+- **Monitor (P3)**: Insights (spend, sub-agent runs and notifications sent per day, 7 or 30 days, inline SVG;
+  per instance also runs, held notifications and kind totals), Agents & jobs (queued / running / waiting and
+  the latest jobs: id, agent, status, mode, times, turns, cost; never the task, result, error or chat),
+  Security & backups (last scan: time, files, new and known findings; last backup; restore test result
+  without its detail; free disk space against `backup.disk_min_gb`) and Audit log (filter by actor, action and
+  text, hash-chain status, CSV export with spreadsheet formulas neutralised). JSON: `/admin/api/v1/{insights,
+  agents,security}`; `/admin/api/v1/audit` takes `q`, `actor`, `action`. The summary carries the new parts as
+  `insights` (30-day series) and `jobs`; `backup` gains `restore` and `disk`. Notifications are counted per
+  day, kind, tier and outcome (sent / held for quiet hours or a digest) in `data/notices.db`
+  (`core/notice_count.py`, counts only, 120 days).
+- **Live updates**: `GET /admin/events` (console token, network guard) is a server-sent-events stream with
+  `overview` (states, spend, needs, job counts changed) and `audit` (a new audit row). Console pages swap in a
+  fresh page body on an event; the Mac app's menu-bar popover refreshes on `overview` and falls back to
+  polling every 30 s when the stream is unavailable.
+- **Menu-bar popover**: clicking the status item opens a panel (AppKit `NSPopover` via the PyObjC that
+  pywebview already brings): each instance with status and spend today, what needs the admin, Open console
+  and Quit.
+- **Dashboard revoke**: Revoke on `/admin/pairing` also asks to type the device name first.
 
 ## Share points
 

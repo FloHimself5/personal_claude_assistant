@@ -5,14 +5,20 @@ need a console device token (Bearer header, or the httponly cookie the window ge
 nonce). Pairing codes are created from the dashboard (admin login) or with ``/console`` in chat.
 Data comes only from ``instances/ops.overview`` rows (counts-only summaries) and the registry."""
 
+import asyncio
 import base64
+import csv
+import hashlib
+import io
+import json
 import secrets
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..instances.registry import ROLES
@@ -30,13 +36,14 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 SCREENS = [
-    ("Monitor", [("overview", "Overview", "/admin"), ("insights", "Insights", None),
-                 ("agents", "Agents & jobs", None), ("security", "Security & backups", None)]),
+    ("Monitor", [("overview", "Overview", "/admin"), ("insights", "Insights", "/admin/insights"),
+                 ("agents", "Agents & jobs", "/admin/agents"),
+                 ("security", "Security & backups", "/admin/security")]),
     ("Manage", [("users", "Users & roles", "/admin/users"),
                 ("permissions", "Permissions", "/admin/permissions"),
                 ("features", "Features", "/admin/features"),
                 ("connections", "Connections", "/admin/connections")]),
-    ("Record", [("audit", "Audit log", None)]),
+    ("Record", [("audit", "Audit log", "/admin/audit")]),
 ]  # fmt: skip
 """Sidebar: screens without a path come in later phases (shown, not clickable)."""
 
@@ -71,6 +78,54 @@ def _back(path: str) -> str:
 
 
 FORM_ARGS = ("feature", "on", "key", "value", "role", "service")
+EVENTS_TICK = 10.0
+PING_EVERY = 20.0
+
+
+def live_marks(rows: list[dict[str, Any]]) -> str:
+    """What the Overview and the menu bar show, as a hash: states, spend, needs and job counts. Uptimes and
+    other always-moving numbers are left out so an unchanged console sends no event."""
+    mb = views.menubar(rows, limit=50)
+    jobs = [(a["name"], a["queued"], a["running"], a["waiting"]) for a in views.agents(rows)]
+    body = json.dumps([mb, jobs], sort_keys=True, default=str)
+    return hashlib.sha256(body.encode()).hexdigest()[:16]
+
+
+async def event_stream(
+    marks: Callable[[], Awaitable[dict[str, str]]],
+    disconnected: Callable[[], Awaitable[bool]],
+    tick: float = EVENTS_TICK,
+    max_ticks: int | None = None,
+) -> AsyncIterator[str]:
+    """``event: <name>`` whenever a mark changes (``overview``, ``audit``), a comment ping otherwise.
+    Each event carries only the word ``changed``: clients fetch what they show."""
+    seen = await marks()
+    yield "retry: 5000\n\n"
+    quiet = 0.0
+    n = 0
+    while max_ticks is None or n < max_ticks:
+        n += 1
+        await asyncio.sleep(tick)
+        if await disconnected():
+            return
+        try:
+            now = await marks()
+        except Exception:  # noqa: BLE001 - one failed fetch is not an event
+            continue
+        changed = [k for k, v in now.items() if seen.get(k) != v]
+        seen = now
+        for k in changed:
+            yield f"event: {k}\ndata: changed\n\n"
+        quiet = 0.0 if changed else quiet + tick
+        if quiet >= PING_EVERY:
+            quiet = 0.0
+            yield ": ping\n\n"
+
+
+def _csv_safe(value: Any) -> str:
+    """No spreadsheet formulas from audit text (a target or result starting with = + - @)."""
+    text = str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
 
 
 def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = None) -> None:
@@ -131,7 +186,7 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         if dev is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
         rows = await instance_rows(ctx())
-        return page("overview.html", active="overview", device=dev.name, ov=views.overview(rows))
+        return page("overview.html", active="overview", device=dev.name, ov=views.overview(rows), live=True)
 
     @app.get("/admin/users", response_class=HTMLResponse)
     async def console_users(request: Request, msg: str = "", ok: int = 1) -> Response:
@@ -171,6 +226,79 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
         cx = views.connections(await instance_rows(ctx()))
         return page("connections.html", active="connections", device=dev.name, cx=cx, msg=msg[:300], ok=ok)
+
+    @app.get("/admin/insights", response_class=HTMLResponse)
+    async def console_insights(request: Request, days: int = 7) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        ins = views.insights(await instance_rows(ctx()), days)
+        return page("insights.html", active="insights", device=dev.name, ins=ins, live=True)
+
+    @app.get("/admin/agents", response_class=HTMLResponse)
+    async def console_agents(request: Request) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        ag = views.agents(await instance_rows(ctx()))
+        return page("agents.html", active="agents", device=dev.name, ag=ag, live=True)
+
+    @app.get("/admin/security", response_class=HTMLResponse)
+    async def console_security(request: Request) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        sx = views.security(await instance_rows(ctx()))
+        return page("security.html", active="security", device=dev.name, sx=sx, live=True)
+
+    @app.get("/admin/audit", response_class=HTMLResponse)
+    async def console_audit(
+        request: Request, q: str = "", actor: str = "", action: str = "", limit: int = 200
+    ) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        au = views.audit(svc.audit.recent(limit), q[:80], actor[:40], action[:60])
+        return page("audit.html", active="audit", device=dev.name, au=au, verified=svc.audit.verify(),
+                    q=q[:80], actor=actor[:40], action=action[:60], limit=limit, live=True,
+                    live_events="audit")  # fmt: skip
+
+    @app.get("/admin/audit.csv")
+    async def console_audit_csv(
+        request: Request, q: str = "", actor: str = "", action: str = "", limit: int = 1000
+    ) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            raise HTTPException(401, "console token required")
+        au = views.audit(svc.audit.recent(limit), q[:80], actor[:40], action[:60])
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["id", "at", "actor", "action", "target", "detail", "result"])
+        for e in au["entries"]:
+            cells = [
+                e["id"],
+                e["at"],
+                e["actor"],
+                e["action"],
+                e["target"],
+                json.dumps(e["detail"]),
+                e["result"],
+            ]
+            w.writerow([_csv_safe(c) for c in cells])
+        headers = {**HEADERS, "Content-Disposition": 'attachment; filename="jarvis-admin-audit.csv"'}
+        return Response(buf.getvalue(), media_type="text/csv", headers=headers)
+
+    async def marks() -> dict[str, str]:
+        last = svc.audit.recent(1)
+        return {"overview": live_marks(await instance_rows(ctx())), "audit": str(last[0].id if last else 0)}
+
+    @app.get("/admin/events")
+    async def console_events(request: Request) -> Response:
+        """Server-sent events for the console pages and the Mac menu bar: ``overview`` / ``audit``."""
+        require_device(request)
+        stream = event_stream(marks, request.is_disconnected, tick=getattr(svc, "events_tick", EVENTS_TICK))
+        return StreamingResponse(stream, media_type="text/event-stream",
+                                 headers={**HEADERS, "X-Accel-Buffering": "no"})  # fmt: skip
 
     @app.post("/admin/do", response_class=HTMLResponse)
     async def console_do(request: Request) -> Response:
@@ -241,8 +369,20 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return page("pairing.html", code=code, url=url, qr=qr, devices=svc.list_devices())
 
     @app.post("/admin/pairing/revoke", response_class=HTMLResponse)
-    async def console_pairing_revoke(request: Request, name: str = Form("")) -> Response:
+    async def console_pairing_revoke(
+        request: Request, name: str = Form(""), typed: str = Form("")
+    ) -> Response:
+        """Two steps: the first post asks to type the device name, the second revokes when it matches."""
         dashboard_admin(request)
+        devices = svc.list_devices()
+        if name not in {d.name for d in devices}:
+            return page("pairing.html", status=404, code=None, devices=devices, error="No such device.")
+        if not typed:
+            return page("pairing.html", code=None, devices=devices, confirm=name)
+        if not secrets.compare_digest(typed.strip().encode(), name.encode()):
+            svc.audit.record("dashboard", "console.revoke", name, result="refused: not confirmed")
+            return page("pairing.html", status=400, code=None, devices=devices, confirm=name,
+                        error="The typed name did not match; nothing was revoked.")  # fmt: skip
         svc.revoke(name, "dashboard")
         return RedirectResponse("/admin/pairing", status_code=303, headers=HEADERS)
 
@@ -318,10 +458,27 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return JSONResponse(views.menubar(await instance_rows(ctx())), headers=HEADERS)
 
     @app.get("/admin/api/v1/audit")
-    async def api_audit(request: Request, limit: int = 100) -> JSONResponse:
+    async def api_audit(
+        request: Request, limit: int = 100, q: str = "", actor: str = "", action: str = ""
+    ) -> JSONResponse:
         require_device(request)
-        entries = [e.as_dict() for e in svc.audit.recent(limit)]
-        return JSONResponse({"entries": entries, "verified": svc.audit.verify()}, headers=HEADERS)
+        au = views.audit(svc.audit.recent(limit), q[:80], actor[:40], action[:60])
+        return JSONResponse({"entries": au["entries"], "verified": svc.audit.verify()}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/insights")
+    async def api_insights(request: Request, days: int = 7) -> JSONResponse:
+        require_device(request)
+        return JSONResponse(views.insights(await instance_rows(ctx()), days), headers=HEADERS)
+
+    @app.get("/admin/api/v1/agents")
+    async def api_agents(request: Request) -> JSONResponse:
+        require_device(request)
+        return JSONResponse({"instances": views.agents(await instance_rows(ctx()))}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/security")
+    async def api_security(request: Request) -> JSONResponse:
+        require_device(request)
+        return JSONResponse({"instances": views.security(await instance_rows(ctx()))}, headers=HEADERS)
 
     @app.get("/admin/api/v1/features")
     async def api_features(request: Request) -> JSONResponse:

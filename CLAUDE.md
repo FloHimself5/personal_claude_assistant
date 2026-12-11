@@ -33,8 +33,8 @@ sync, unofficial, off by default; `docs/lidl.md`) · memory (local fact store, t
 `core/tool_search.py`) · roles + instances ops (`instances/ops.py`, `admin_only`; `docs/instances.md`) · driving
 (TomTom, keyless estimate, live leave-by; `core/driving.py` = driving-mode flag) · `app_api/update.py` (app self-update) ·
 nightshift · expenses · learning · spotify · `docs/notifications.md`
-· admin_console (Mac admin app: `/admin` console + API, `jarvis-admin` + `install-app` bundle, audit log, control;
-`instances/overrides.py` overlay + `instances/control.py` `/ops/control`; `docs/instances.md`)
+· admin_console (Mac admin app: `/admin` console + API, `jarvis-admin` + `install-app` bundle + menu-bar popover, audit log, control, monitor screens, `/admin/events` SSE;
+`instances/overrides.py` overlay + `instances/control.py` `/ops/control`; `core/notice_count.py` sent counter; `docs/instances.md`)
 **Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,
 AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, notify/, files/ · API contract: `docs/app-api.md`
 **Tests:** `tests/test_<feature>.py` (pytest, asyncio auto); fakes only, never real network; shared fakes (`FakeChannel`, `FakeAgent`) live in `tests/fakes.py` (imported by `tests/conftest.py`) — extend them, don't re-declare; `tests/test_app_boot.py` boots the whole app offline and must stay green

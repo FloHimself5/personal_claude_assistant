@@ -1,0 +1,11 @@
+{# one bar chart: c = views.bars(...); title; unit #}
+<section class="card">
+  <div class="row"><h2>{{ title }}</h2><span class="note" style="margin-left:auto">{{ total_label }}</span></div>
+  {% if c.bars and c.total %}
+  <svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h + 16 }}" role="img" aria-label="{{ title }}, {{ c.first }} to {{ c.last }}">
+    <line x1="0" x2="{{ c.w }}" y1="{{ c.h }}" y2="{{ c.h }}"/>
+    {% for b in c.bars %}<g><rect x="{{ b.x }}" y="0" width="{{ b.w }}" height="{{ c.h }}" fill="transparent"><title>{{ b.tip }}</title></rect>{% if b.h %}<rect class="b" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"><title>{{ b.tip }}</title></rect>{% endif %}</g>{% endfor %}
+    <text x="0" y="{{ c.h + 13 }}">{{ c.first }}</text><text x="{{ c.w }}" y="{{ c.h + 13 }}" text-anchor="end">{{ c.last }}</text>
+  </svg>
+  {% else %}<p class="note">No data for this period.</p>{% endif %}
+</section>

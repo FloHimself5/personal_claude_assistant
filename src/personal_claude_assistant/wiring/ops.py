@@ -69,10 +69,22 @@ def _make_notify(settings, ctx, app_parts):
     notify = Notify(ctx.channels, settings.notify.target, chats, direct=frozenset({"discord"}))
     notify.role = settings.instance.role
     notify.gate = _make_gate(settings)
+    notify.counter = _make_counter(settings)
     notify.install()  # jobs/routines may keep "notify" as their channel (also across restarts)
     if settings.notify.target != "discord" and app_parts is None:
         log.warning("notify.target=%s needs app.enabled; using Discord", settings.notify.target)
     return notify
+
+
+def _make_counter(settings):
+    """Sent/held notification counts per day (admin console Insights); None when the file can't be made."""
+    from ..core.notice_count import NoticeCounter
+
+    try:
+        return NoticeCounter(settings.data_dir / "notices.db")
+    except Exception as e:  # noqa: BLE001 - counting is optional
+        log.warning("notify: no notification counter (%s)", e)
+        return None
 
 
 def _make_gate(settings):

@@ -109,7 +109,7 @@ def test_summary_v2_states_only(tmp_path):
     assert summary["backup"]["ok"] is False and summary["backup"]["last_success"].startswith(
         "2026-12-10T03:10"
     )
-    assert summary["security"] == {"at": "2026-12-10T02:40:00", "files": 312, "new": 2}
+    assert summary["security"] == {"at": "2026-12-10T02:40:00", "files": 312, "new": 2, "findings": None}
     assert summary["usage_7d"][-1] == 0.5 and len(summary["usage_7d"]) == 7
     assert SECRET not in json.dumps(summary)
 
@@ -288,8 +288,14 @@ def test_browser_pair_form_and_revoke(tmp_path):
         assert c.get("/admin").status_code == 200
         c.cookies.set("dashboard_token", DASH_TOKEN)
         assert "Browser" in c.get("/admin/pairing").text
-        c.post("/admin/pairing/revoke", data={"name": "Browser"})
+        ask = c.post("/admin/pairing/revoke", data={"name": "Browser"})
+        assert ask.status_code == 200 and 'name="typed"' in ask.text  # typed confirmation first
+        assert c.get("/admin/api/v1/overview").status_code == 200
+        bad = c.post("/admin/pairing/revoke", data={"name": "Browser", "typed": "browser"})
+        assert bad.status_code == 400 and c.get("/admin/api/v1/overview").status_code == 200
+        c.post("/admin/pairing/revoke", data={"name": "Browser", "typed": "Browser"})
         assert c.get("/admin/api/v1/overview").status_code == 401
+        assert c.post("/admin/pairing/revoke", data={"name": "Nobody"}).status_code == 404
     assert {e.action for e in svc.audit.recent()} >= {"console.pair_code", "console.paired", "console.revoke"}
 
 

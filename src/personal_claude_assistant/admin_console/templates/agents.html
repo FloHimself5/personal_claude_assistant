@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Agents &amp; jobs · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Agents &amp; jobs</h1><span class="sub">sub-agent jobs per instance · updates live</span></div>
+{% for a in ag %}
+<section class="card">
+  <div class="row"><span class="dot {{ a.status }}"></span><h2>{{ a.name }}</h2>
+    <span class="pill {{ 'admin' if a.role == 'admin' }}">{{ a.role }}</span>
+    {% if a.known %}<span style="margin-left:auto" class="row">
+      <span class="pill {{ 'ok' if a.running }}">{{ a.running }} running</span>
+      <span class="pill {{ 'warn' if a.waiting }}">{{ a.waiting }} waiting</span>
+      <span class="pill">{{ a.queued }} queued</span></span>{% endif %}</div>
+  {% if not a.known %}<p class="note">No job data (instance down, older version or sub-agents off).</p>
+  {% elif a.recent %}
+  <table>
+    <tr><th>Job</th><th>Agent</th><th>Status</th><th>Mode</th><th>Started</th><th>Updated</th><th>Turns</th><th>Cost</th></tr>
+    {% for j in a.recent %}
+    <tr><td class="mono">{{ j.id }}</td><td>{{ j.agent }}</td>
+      <td><span class="pill {{ {'running':'ok','waiting':'warn','failed':'bad'}.get(j.status, '') }}">{{ j.status }}</span></td>
+      <td>{{ j.mode or "–" }}</td><td class="note">{{ (j.created_at or "")[:16]|replace("T", " ") }}</td>
+      <td class="note">{{ (j.updated_at or "")[:16]|replace("T", " ") }}</td><td>{{ j.turns }}</td><td>${{ "%.2f"|format(j.cost_usd or 0) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="note">No jobs yet.</p>{% endif %}
+</section>
+{% endfor %}
+<p class="note">Status and metadata only (times UTC). Job tasks, results, errors and chats stay on each instance.</p>
+{% endblock %}

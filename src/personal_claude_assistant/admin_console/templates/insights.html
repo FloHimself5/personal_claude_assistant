@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Insights · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Insights</h1><span class="sub">all instances · last {{ ins.days }} days</span>
+  <span class="seg" style="margin-left:auto"><a href="/admin/insights?days=7" aria-current="{{ 'true' if ins.days == 7 else 'false' }}">7 days</a><a href="/admin/insights?days=30" aria-current="{{ 'true' if ins.days == 30 else 'false' }}">30 days</a></span></div>
+<div class="cards">
+{% with c=ins.spend, title="Spend per day", total_label="$%.2f total"|format(ins.spend.total) %}{% include "_chart.html" %}{% endwith %}
+{% with c=ins.agent_runs, title="Sub-agent runs per day", total_label="%d runs"|format(ins.agent_runs.total) %}{% include "_chart.html" %}{% endwith %}
+{% with c=ins.notices, title="Notifications sent per day", total_label="%d sent"|format(ins.notices.total) %}{% include "_chart.html" %}{% endwith %}
+</div>
+<section class="card">
+  <h2>Per instance</h2>
+  <table>
+    <tr><th>Instance</th><th>Spend</th><th>Per day</th><th>Runs</th><th>Sub-agent runs</th><th>Notifications sent</th><th>Held (quiet / digest)</th><th>By kind</th></tr>
+    {% for i in ins.instances %}
+    <tr><td><span class="dot {{ i.status }}"></span> {{ i.name }} <span class="pill {{ 'admin' if i.role == 'admin' }}">{{ i.role }}</span></td>
+      {% if i.has_data %}
+      <td>${{ "%.2f"|format(i.spend) }}</td><td>${{ "%.2f"|format(i.avg) }}</td><td>{{ i.runs }}</td><td>{{ i.agent_runs }}</td>
+      <td>{{ i.sent }}</td><td>{{ i.held }}</td>
+      <td class="note">{% for k, n in i.by_kind %}{{ k }} {{ n }}{{ ", " if not loop.last }}{% else %}–{% endfor %}</td>
+      {% else %}<td colspan="7" class="note">no data (instance down or older version)</td>{% endif %}</tr>
+    {% endfor %}
+  </table>
+  <p class="note">Counts and costs only. Notification counts start with this version; kind totals cover 30 days.</p>
+</section>
+{% endblock %}

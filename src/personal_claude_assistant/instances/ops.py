@@ -47,8 +47,16 @@ SUMMARY_KEYS = frozenset(
         "usage_7d",
         # P2: pending overrides, "restart needed", permission settings (instances/control.control_state)
         "control",
+        # P3: 30-day series (spend, runs, sub-agent runs, notifications) and job metadata
+        "insights",
+        "jobs",
     }
 )
+JOB_STATUSES = frozenset({"queued", "running", "waiting", "done", "failed", "cancelled", "interrupted"})
+JOB_FIELDS = ("id", "agent", "status", "mode", "created_at", "updated_at", "cost_usd", "turns")
+"""What the console sees of a job: never its task, summary, report, error or chat ids."""
+RECENT_JOBS = 12
+INSIGHT_DAYS = 30
 CONNECTION_STATES = frozenset({"on", "basic", "off", "needs_action", "paused", "error"})
 """Every key a summary may carry (tests assert nothing else leaks in)."""
 
@@ -70,6 +78,7 @@ def make_summary(
     backup: Any = None,
     security: Any = None,
     control: Callable[[], dict[str, Any]] | None = None,
+    notices: Any = None,
     clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
 ) -> Callable[[], dict[str, Any]]:
     """A function returning this instance's counts-only summary (each part None when unavailable).
@@ -100,6 +109,8 @@ def make_summary(
             "devices_count": None,
             "usage_7d": None,
             "control": None,
+            "insights": None,
+            "jobs": None,
         }
         try:
             if errors is not None:
@@ -126,6 +137,8 @@ def make_summary(
             ("backup", lambda: _backup(backup)),
             ("security", lambda: _security(security)),
             ("control", lambda: control() if control is not None else None),
+            ("insights", lambda: _insights(usage_store, notices, now)),
+            ("jobs", lambda: _jobs(jobs)),
         ):
             try:
                 out[key] = part()
@@ -183,7 +196,17 @@ def _backup(svc: Any) -> dict[str, Any] | None:
     if svc is None:
         return None
     ok, _detail = svc.healthy()  # the detail line may name paths: not passed on
-    return {"ok": bool(ok), "last_success": _iso(svc.last_success())}
+    out: dict[str, Any] = {"ok": bool(ok), "last_success": _iso(svc.last_success())}
+    restore = (getattr(svc, "state", None) or {}).get("restore")
+    if isinstance(restore, dict):  # its detail may name db files: only time and result
+        out["restore"] = {"at": _iso(restore.get("at")), "ok": bool(restore.get("ok"))}
+    disk = getattr(svc, "disk", None)
+    if callable(disk):
+        d = disk()
+        if d:
+            out["disk"] = {"free_gb": round(float(d["free_gb"]), 1), "min_gb": float(d["min_gb"]),
+                           "low": bool(d["low"])}  # fmt: skip
+    return out
 
 
 def _security(svc: Any) -> dict[str, Any] | None:
@@ -194,7 +217,53 @@ def _security(svc: Any) -> dict[str, Any] | None:
         "at": _iso(last.get("at")),
         "files": int(last.get("files") or 0),
         "new": int(last.get("new") or 0),
+        "findings": int(last["findings"]) if isinstance(last.get("findings"), int) else None,
     }
+
+
+def _insights(usage_store: Any, notices: Any, now: datetime) -> dict[str, Any] | None:
+    """30-day series, oldest first: spend, all runs, sub-agent runs, notifications sent/held (+ kind and
+    tier totals). Numbers only."""
+    if usage_store is None and notices is None:
+        return None
+    days = [(now.date() - timedelta(days=i)).isoformat() for i in range(INSIGHT_DAYS - 1, -1, -1)]
+    out: dict[str, Any] = {"days": days}
+    if usage_store is not None:
+        spend, runs, agent = (dict.fromkeys(days, 0.0), dict.fromkeys(days, 0), dict.fromkeys(days, 0))
+        for r in usage_store.daily(INSIGHT_DAYS, tz=now.tzinfo):
+            d = r["date"]
+            if d not in spend:
+                continue
+            spend[d] += float(r.get("cost_usd") or 0)
+            runs[d] += int(r.get("runs") or 0)
+            if r.get("source") == "agent":
+                agent[d] += int(r.get("runs") or 0)
+        out.update(spend=[round(spend[d], 2) for d in days], runs=[runs[d] for d in days],
+                   agent_runs=[agent[d] for d in days])  # fmt: skip
+    if notices is not None:
+        n = notices.daily(INSIGHT_DAYS)
+        out.update(notices_sent=[int(x) for x in n["sent"]], notices_held=[int(x) for x in n["held"]],
+                   notices_by_kind={str(k): int(v) for k, v in n["by_kind"].items()},
+                   notices_by_tier={str(k): int(v) for k, v in n["by_tier"].items()})  # fmt: skip
+    return out
+
+
+def _jobs(store: Any) -> dict[str, Any] | None:
+    """Counts by active state + the most recent jobs' metadata (no task text, no results, no errors)."""
+    if store is None:
+        return None
+    counts = {"queued": 0, "running": 0, "waiting": 0}
+    for j in store.list(active_only=True, limit=200):
+        if j.status in counts:
+            counts[j.status] += 1
+    recent = []
+    for j in store.list(limit=RECENT_JOBS):
+        row = {k: getattr(j, k, None) for k in JOB_FIELDS}
+        row["status"] = row["status"] if row["status"] in JOB_STATUSES else "other"
+        row["cost_usd"] = round(float(row["cost_usd"] or 0), 2)
+        row["turns"] = int(row["turns"] or 0)
+        recent.append(row)
+    return {**counts, "recent": recent}
 
 
 def feature_flags(settings: Any) -> dict[str, bool]:

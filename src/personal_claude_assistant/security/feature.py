@@ -64,7 +64,12 @@ class SecurityCheck:
         new = [f for f in res.findings if f.key not in seen]
         for f in res.findings:
             seen[f.key] = now.isoformat()
-        self.last = {"at": now.isoformat(), "files": res.files, "new": len(new)}
+        self.last = {
+            "at": now.isoformat(),
+            "files": res.files,
+            "new": len(new),
+            "findings": len(res.findings),
+        }
         self._save({"seen": seen, "last": self.last})
         return res, new
 

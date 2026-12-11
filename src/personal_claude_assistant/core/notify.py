@@ -363,6 +363,8 @@ class Notify:
         """``user``: system notices are handed to `system_sink` instead of being posted here."""
         self.system_sink: Callable[[str], Awaitable[bool]] | None = None
         """User instance: hands a system notice's text to the admin (True when handed over)."""
+        self.counter: Any = None
+        """core/notice_count.NoticeCounter: sent/held counts per day, kind and tier (admin Insights)."""
 
     async def to_admin(self, text: str) -> bool:
         """Hand a system notice to the admin instance; False when there is no way to (logged)."""
@@ -430,8 +432,10 @@ class Notify:
         if importance is None:
             importance = importance_of(notice)
         if self.gate is not None and self.gate.consider(text, notice, card, bool(actions)):
+            self._count(notice, "held")
             return []
         await self.fanout.wait_ready()
+        self._count(notice, "sent")
         return await send_with_actions(
             self.fanout,  # type: ignore[arg-type]
             MAIN,
@@ -443,3 +447,11 @@ class Notify:
             once=once,
             notice=notice,
         )
+
+    def _count(self, notice: Notice | None, outcome: str) -> None:
+        if self.counter is None:
+            return
+        try:
+            self.counter.add(notice.kind if notice else None, notice.tier if notice else None, outcome)
+        except Exception as e:  # noqa: BLE001 - a count never blocks a message
+            log.warning("notify: count not stored: %s", e)

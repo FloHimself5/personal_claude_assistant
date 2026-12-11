@@ -51,6 +51,10 @@ def issues(row: dict[str, Any]) -> list[str]:
     backup = s.get("backup")
     if backup is not None and not backup.get("ok"):
         out.append("backup is not healthy")
+    if backup is not None and (backup.get("restore") or {}).get("ok") is False:
+        out.append("restore test failed")
+    if backup is not None and (backup.get("disk") or {}).get("low"):
+        out.append(f"low disk space ({_num(backup['disk'].get('free_gb')):.1f} GB free)")
     sec = s.get("security") or {}
     if int(_num(sec.get("new"))):
         out.append(f"security scan: {int(_num(sec.get('new')))} new finding(s)")
@@ -208,3 +212,134 @@ def connections(rows: list[dict[str, Any]]) -> dict[str, Any]:
                           "last_sync": conn.get("last_sync") if conn else None})  # fmt: skip
         out_rows.append({"service": n, "cells": cells})
     return {"instances": _columns(rows), "rows": out_rows}
+
+
+# ---- P3 monitor screens (numbers, states and job metadata only) -----------------------------------------
+
+CHART_W, CHART_H = 600, 120
+
+
+def _series(s: dict[str, Any], key: str, days: int) -> list[float]:
+    v = (s.get("insights") or {}).get(key)
+    return [_num(x) for x in v[-days:]] if isinstance(v, list) else []
+
+
+def _add(total: list[float], part: list[float]) -> list[float]:
+    if not part:
+        return total
+    if not total:
+        return list(part)
+    n = min(len(total), len(part))
+    return [total[-n + i] + part[-n + i] for i in range(n)]
+
+
+def bars(values: list[float], days: list[str], unit: str = "") -> dict[str, Any]:
+    """Inline-SVG bar geometry for one series (one bar per day, a tooltip per bar)."""
+    n = len(values)
+    top = max(values, default=0) or 1.0
+    slot = CHART_W / max(n, 1)
+    width = max(2.0, slot - 2)  # a 2px gap between bars
+    out = []
+    for i, v in enumerate(values):
+        h = 0 if v <= 0 else max(2.0, v / top * (CHART_H - 4))
+        label = f"${v:.2f}" if unit == "$" else f"{int(v)}"
+        out.append({"x": round(i * slot + 1, 1), "y": round(CHART_H - h, 1), "w": round(width, 1),
+                    "h": round(h, 1), "tip": f"{days[i] if i < len(days) else ''}: {label}"})  # fmt: skip
+    return {"bars": out, "w": CHART_W, "h": CHART_H, "max": top, "total": sum(values),
+            "first": days[0] if days else "", "last": days[-1] if days else ""}  # fmt: skip
+
+
+def insights(rows: list[dict[str, Any]], days: int = 7) -> dict[str, Any]:
+    """Spend, runs, sub-agent runs and notifications per instance over the last `days` days."""
+    days = 30 if days >= 30 else 7
+    per = []
+    total_spend: list[float] = []
+    total_agent: list[float] = []
+    total_sent: list[float] = []
+    dates: list[str] = []
+    for r in rows:
+        s = r.get("summary") or {}
+        ins = s.get("insights") or {}
+        if isinstance(ins.get("days"), list) and len(ins["days"]) > len(dates):
+            dates = [str(d) for d in ins["days"]]
+        spend = _series(s, "spend", days) or [_num(x) for x in (s.get("usage_7d") or [])][-days:]
+        runs, agent = _series(s, "runs", days), _series(s, "agent_runs", days)
+        sent, held = _series(s, "notices_sent", days), _series(s, "notices_held", days)
+        total_spend, total_agent, total_sent = (
+            _add(total_spend, spend),
+            _add(total_agent, agent),
+            _add(total_sent, sent),
+        )
+        per.append({
+            "name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
+            "has_data": bool(ins) or bool(spend),
+            "spend": round(sum(spend), 2), "avg": round(sum(spend) / len(spend), 2) if spend else 0.0,
+            "runs": int(sum(runs)), "agent_runs": int(sum(agent)),
+            "sent": int(sum(sent)), "held": int(sum(held)),
+            "by_kind": sorted(((k, int(_num(v))) for k, v in (ins.get("notices_by_kind") or {}).items()),
+                              key=lambda kv: -kv[1]),
+        })  # fmt: skip
+    dates = dates[-days:]
+    return {
+        "days": days,
+        "instances": per,
+        "spend": bars(total_spend, dates, "$"),
+        "agent_runs": bars(total_agent, dates),
+        "notices": bars(total_sent, dates),
+    }
+
+
+def agents(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per instance: queued / running / waiting counts and the latest jobs' metadata (never content)."""
+    from ..instances.ops import JOB_FIELDS
+
+    out = []
+    for r in rows:
+        j = (r.get("summary") or {}).get("jobs")
+        j = j if isinstance(j, dict) else None
+        recent = [
+            {k: x.get(k) for k in JOB_FIELDS} for x in (j or {}).get("recent") or [] if isinstance(x, dict)
+        ]
+        out.append({
+            "name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
+            "known": j is not None,
+            "queued": int(_num((j or {}).get("queued"))), "running": int(_num((j or {}).get("running"))),
+            "waiting": int(_num((j or {}).get("waiting"))), "recent": recent,
+        })  # fmt: skip
+    return out
+
+
+def security(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per instance: last security scan, backup, restore test and disk watch (states and times only)."""
+    out = []
+    for r in rows:
+        s = r.get("summary") or {}
+        sec = s.get("security") if isinstance(s.get("security"), dict) else None
+        b = s.get("backup") if isinstance(s.get("backup"), dict) else None
+        out.append({
+            "name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
+            "scan": sec, "backup": b,
+            "restore": (b or {}).get("restore"), "disk": (b or {}).get("disk"),
+        })  # fmt: skip
+    return out
+
+
+def audit(entries: list[Any], q: str = "", actor: str = "", action: str = "") -> dict[str, Any]:
+    """Audit rows filtered by free text (target/result), actor prefix and action prefix."""
+    q, actor, action = q.strip().lower(), actor.strip().lower(), action.strip().lower()
+    rows = []
+    for e in entries:
+        d = e.as_dict() if hasattr(e, "as_dict") else dict(e)
+        if actor and not str(d["actor"]).lower().startswith(actor):
+            continue
+        if action and not str(d["action"]).lower().startswith(action):
+            continue
+        if q and q not in f"{d['target']} {d['result']} {d['detail']}".lower():
+            continue
+        rows.append(d)
+    all_rows = [e.as_dict() if hasattr(e, "as_dict") else dict(e) for e in entries]
+    return {
+        "entries": rows,
+        "actors": sorted({str(d["actor"]).split(":")[0] for d in all_rows}),
+        "actions": sorted({str(d["action"]) for d in all_rows}),
+    }

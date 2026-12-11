@@ -241,6 +241,15 @@ class BackupService:
             return False, self.state.get("error", "failing")
         return True, f"{ls:%Y-%m-%d %H:%M}"
 
+    def disk(self, usage: Callable[[Path], Any] = shutil.disk_usage) -> dict[str, Any] | None:
+        """Free space where the data lives, against the disk watch limit (admin console)."""
+        try:
+            free = usage(self.data_dir).free / 1024**3
+        except OSError:
+            return None
+        limit = float(self.cfg.disk_min_gb)
+        return {"free_gb": free, "min_gb": limit, "low": bool(limit and free < limit)}
+
     def seconds_until(self) -> float:
         now = self.clock()
         hh, mm = (int(x) for x in self.cfg.time.split(":"))

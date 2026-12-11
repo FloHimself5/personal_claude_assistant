@@ -119,6 +119,7 @@ def wire_ops(app: App) -> None:
         backup=_service(app, "backup"),
         security=_service(app, "security"),
         control=lambda: control_state(settings),
+        notices=getattr(app.notify, "counter", None),
     )
     if dash is not None:
         dash.ops_summary = summary

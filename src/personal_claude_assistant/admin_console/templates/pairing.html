@@ -11,6 +11,15 @@
   {% else %}
     <form method="post" action="/admin/pairing"><button type="submit">Create a pairing code</button></form>
   {% endif %}
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  {% if confirm %}
+  <form method="post" action="/admin/pairing/revoke" class="card" style="display:flex;flex-direction:column;gap:8px">
+    <input type="hidden" name="name" value="{{ confirm }}">
+    <p>Revoke the console device <b>{{ confirm }}</b>? It has to pair again.</p>
+    <label>Type <code>{{ confirm }}</code> to confirm<br><input name="typed" autocomplete="off" autofocus required></label>
+    <div class="row"><button type="submit">Revoke</button><a href="/admin/pairing">Cancel</a></div>
+  </form>
+  {% endif %}
   <h2 style="font-size:15px;margin:10px 0 0">Paired console devices</h2>
   <table>
     {% for d in devices %}

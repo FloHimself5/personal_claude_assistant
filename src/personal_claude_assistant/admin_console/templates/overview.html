@@ -1,9 +1,8 @@
 {% extends "base.html" %}
-{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
 {% block title %}Overview · Jarvis Admin{% endblock %}
 {% block main %}
 {% set k = ov.kpis %}
-<div class="head"><h1>Overview</h1><span class="sub">{{ k.total }} instance{{ "s" if k.total != 1 }} · refreshes every minute</span></div>
+<div class="head"><h1>Overview</h1><span class="sub">{{ k.total }} instance{{ "s" if k.total != 1 }} · updates live</span></div>
 <div class="kpis">
   <div class="kpi"><div class="l">Instances up</div><div class="v">{{ k.up }} / {{ k.total }}</div></div>
   <div class="kpi"><div class="l">Spend today</div><div class="v">${{ "%.2f"|format(k.spend) }}</div><div class="d">{% if k.cap %}caps total ${{ "%.2f"|format(k.cap) }}{% else %}no caps set{% endif %}</div></div>
