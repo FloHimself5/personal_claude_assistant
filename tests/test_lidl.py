@@ -440,3 +440,11 @@ async def test_lidl_command_and_doctor(app_rig):
     check = await feature.doctor_checks()["Lidl sync: last ok"]()
     assert check.name == "Lidl sync: last ok" and not check.ok
     assert "app" in await handler(None, "login")
+
+
+def test_lidl_is_built_after_connections():
+    """Lidl registers itself with the connections service at build time, so it must come later."""
+    from personal_claude_assistant.core.features_registry import BUILTIN
+
+    order = [entry.split(":")[0] for entry in BUILTIN]
+    assert order.index("lidl.feature") > order.index("connections.feature")

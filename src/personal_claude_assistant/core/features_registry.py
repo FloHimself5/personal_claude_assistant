@@ -29,13 +29,13 @@ BUILTIN: list[str] = [
     "jokes.feature:JokesFeature",
     "us.feature:UsFeature",
     "expenses.feature:ExpensesFeature",
-    "lidl.feature:LidlFeature",
     "nightshift.feature:NightShiftFeature",
     "security.feature:SecurityFeature",
     "feedback.feature:FeedbackFeature",
     "backup.feature:BackupFeature",
     "notifications.feature:NotificationsFeature",
     "connections.feature:ConnectionsFeature",
+    "lidl.feature:LidlFeature",  # after connections: registers itself as a connection
     "regression.feature:RegressionFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
