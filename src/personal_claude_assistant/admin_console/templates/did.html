@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_ui.html" import about %}
+{% block title %}Jarvis did · Jarvis Admin{% endblock %}
+{% block heading %}Jarvis did{% endblock %}
+{% block sub %}automatic actions of every instance · {{ fd["items"]|length }} shown · updates live{% endblock %}
+{% block tools %}
+<form method="get" action="/admin/activity/did" class="row">
+  <label class="sr" for="f-person">Person</label>
+  <select id="f-person" name="person"><option value="">Everyone</option>{% for n in fd.people %}<option value="{{ n }}"{% if n == person %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+  <label class="sr" for="f-kind">Kind</label>
+  <select id="f-kind" name="kind"><option value="">All kinds</option>{% for k in fd.kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ fd.labels[k] }}</option>{% endfor %}</select>
+  <label class="sr" for="f-state">State</label>
+  <select id="f-state" name="state"><option value="">Any state</option>{% for s in fd.states %}<option value="{{ s }}"{% if s == state %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  <button type="submit">Filter</button>
+</form>
+{% call about() %}<p>Kind, level, state, time and the short title each action already carries. No payloads, no undo data, no chats. Read from each instance's own log, read-only.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {% set STATE = {'done':'ok','approved':'ok','undone':'warn','pending':'warn','failed':'bad','denied':''} %}
+  <div class="tablewrap"><table>
+    <thead><tr><th>When</th><th>Person</th><th>Automation</th><th>Level</th><th>State</th><th>Title</th></tr></thead>
+    <tbody>
+    {% for i in fd["items"] %}
+      <tr><td>{{ i.at|ago }}</td><td><a href="/admin/people/{{ i.person }}/automations">{{ i.person }}</a></td><td>{{ i.label }}</td><td>{{ i.level }}</td>
+        <td><span class="pill {{ STATE.get(i.state, '') }}">{{ i.state }}</span></td><td>{{ i.title }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Nothing here yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

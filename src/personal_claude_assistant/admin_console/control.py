@@ -24,14 +24,14 @@ from ..instances.appupdate import release_to
 from ..instances.home import instance_dir
 from ..instances.ops import spawn_restart
 from ..instances.registry import ROLES, find
-from . import views
+from . import automations, views
 
 SELF_RESTART_DELAY = 1.5
 RESTART_WAIT = 900  # seconds: a restart waits for running jobs first
-DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect", "apprelease"})
+DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect", "apprelease", "autokill"})
 INSTANCE_ACTIONS = frozenset(
     {"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect", "scan", "backup"}
-    | {"apprelease"}
+    | {"apprelease", "autolevel", "autokill"}
 )
 SLOW_OP_TIMEOUT = 600.0  # seconds: a scan or a backup runs on the instance before it answers
 ACTIONS = INSTANCE_ACTIONS | {"revoke"}
@@ -189,6 +189,15 @@ class Controller:
                 raise ValueError(f"{key!r} is not a console setting")
             await self._overrides(target, {"remove": [key]})
             return f"{target}: {key} back to config.yaml; restart needed", {"reset": key}, ""
+        if action == "autolevel":
+            return await self._autolevel(target, args, row)
+        if action == "autokill":
+            on = _bool(args.get("on"))
+            await self._overrides(target, {"set": {automations.KILL_KEY: on}})
+            state = "on" if on else "off"
+            return (f"{target}: automations kill switch {state}; restart needed",
+                    {automations.KILL_KEY: on},
+                    f"Your admin turned the automations kill switch {state}{later}.")  # fmt: skip
         if action == "role":
             role = str(args.get("role", ""))
             if role not in ROLES:
@@ -232,6 +241,37 @@ class Controller:
         # revoke (a console device)
         n = self.svc.revoke(target, actor)
         return f"{n} console device(s) named {target!r} revoked", {}, ""
+
+    async def _autolevel(
+        self, target: str, args: dict[str, Any], row: dict[str, Any]
+    ) -> tuple[str, dict[str, Any], str]:
+        """One automation kind to a level (or back to the config file when ``level`` is empty): the whole
+        ``autonomy.levels`` map is rewritten from what is in effect, capped at the kind's cap."""
+        name, level = str(args.get("kind", "")), str(args.get("level", ""))
+        try:
+            base = instance_dir(target, self.root)
+        except ValueError as e:
+            raise ValueError(str(e)) from None
+        levels, _kill = automations.effective_levels(row, base)
+        if level:
+            automations.check_change(name, level, levels)
+            levels[name] = level
+        elif name in (automations.overlay_of(row, base).get(automations.LEVELS_KEY) or {}):
+            levels.pop(name)
+            cfg = automations.config_levels(base)
+            if name in cfg:
+                levels[name] = cfg[name]  # back to the config file's value
+        else:
+            raise ValueError(f"{name} has no console setting to undo")
+        label = automations.kind_label(name)
+        shown = automations.LEVEL_NAMES.get(level, "as in config.yaml")
+        body: dict[str, Any] = {"set": {automations.LEVELS_KEY: levels}}
+        if levels == automations.config_levels(base):
+            body = {"remove": [automations.LEVELS_KEY]}
+        await self._overrides(target, body)
+        return (f"{target}: {label} → {shown}; restart needed", {"kind": name, "level": level or None},
+                f"Your admin set “{label}” to “{shown}” for your Jarvis (from the next restart).",
+                )  # fmt: skip
 
     def _restart_self(self, target: str) -> str:
         """The console lives in the instance it restarts: answer first, restart a moment later."""

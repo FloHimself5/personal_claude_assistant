@@ -10,6 +10,7 @@
     {% elif a == "restart" %}Restart <b>{{ t }}</b>. It waits for running jobs first and applies all pending changes.
     {% elif a == "apprelease" %}Release the newest app build to <b>{{ t }}</b>'s phone. It keeps that copy until you release again.
     {% elif a == "revoke" %}Revoke the console device <b>{{ t }}</b>. It has to pair again.
+    {% elif a == "autokill" %}{% if sheet.args.on == "true" %}Pause <b>every</b> automatic action of <b>{{ t }}</b> (asks still queue). It takes effect after the next restart.{% else %}Let <b>{{ t }}</b>'s Jarvis run its automatic actions again, after the next restart.{% endif %}
     {% elif a == "disconnect" %}Disconnect <b>{{ sheet.args.service }}</b> on <b>{{ t }}</b> and delete what was stored for it.
     {% else %}{{ a }} {{ t }}{% endif %}</p>
     <label class="field"><span>Type <code>{{ sheet.phrase }}</code> to confirm</span><input class="wide" name="typed" data-phrase="{{ sheet.phrase }}" autocomplete="off" spellcheck="false" autofocus required></label>

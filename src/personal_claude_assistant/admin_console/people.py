@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import views
+from . import automations, views
 
 TABS = (
     ("status", "Status"),
     ("features", "Features"),
     ("permissions", "Permissions"),
+    ("automations", "Automations"),
     ("connections", "Connections"),
     ("secrets", "Secrets"),
     ("phone", "Phone & app"),
@@ -149,7 +150,7 @@ def person(rows: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
     jobs = next((a for a in views.agents([row])), None)
     return {
         **c,
-        "pending": views.pending_changes(row),
+        "pending": views.pending_changes(row) + automations.pending_items(row),
         "needs": views.attention_items([row]),
         "features": feature_groups(row),
         "perms": perm_options(row),

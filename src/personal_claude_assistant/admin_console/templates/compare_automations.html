@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_ui.html" import dot, about, flash %}
+{% block title %}Automations · Jarvis Admin{% endblock %}
+{% block heading %}Automations{% endblock %}
+{% block sub %}{{ ax.rows|length }} kinds · what each Jarvis may do on its own{% endblock %}
+{% block tools %}
+<input type="search" placeholder="Search automations" aria-label="Search automations" data-filter="#ax">
+{% call about() %}<p>Levels in effect after each person's next restart (config file plus console overrides). Edit them on the person's Automations tab. Only kind names and levels are shown.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  <div class="tablewrap"><table id="ax">
+    <thead><tr><th>Automation</th>{% for p in ax.people %}<th class="c"><a href="/admin/people/{{ p.name }}/automations">{{ p.name }}</a>{% if p.kill %} <span class="pill warn">paused</span>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in ax.rows %}
+      <tr data-text="{{ r.label }} {{ r.name }}"><td>{{ r.label }} <span class="note mono">{{ r.name }}</span></td>
+      {% for c in r.cells %}<td class="c">{% if c is none %}<span class="muted">–</span>
+        {% else %}<span class="pill {{ {'off':'', 'ask':'warn', 'tell':'ok', 'silent':'ok'}.get(c.level, '') }}">{{ ax.level_names.get(c.level, c.level) }}</span>
+          {% if c.locked %}<div class="note">locked</div>{% elif c.lowered %}<div class="note" style="color:var(--warn)">lowered</div>{% endif %}
+        {% endif %}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ ax.people|length + 1 }}" class="muted">No automation kinds known.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

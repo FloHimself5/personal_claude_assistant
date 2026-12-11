@@ -511,6 +511,7 @@ def nav(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "items": [
                     item("compare/features", "Features", "features"),
                     item("compare/permissions", "Permissions", "permissions"),
+                    item("compare/automations", "Automations", "features"),
                     item(
                         "compare/connections",
                         "Connections",
@@ -525,6 +526,7 @@ def nav(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "title": "Activity",
                 "items": [
                     item("activity/jobs", "Jobs", "jobs", jobs, "acc", "active"),
+                    item("activity/did", "Jarvis did", "jobs"),
                     item("activity/usage", "Usage", "usage"),
                     item("activity/audit", "Audit log", "audit"),
                 ],

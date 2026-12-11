@@ -181,8 +181,9 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   "Needs attention" first, each with a link to where it is fixed; one compact row per person with status
   and spend against the cap; a Today strip; the Ideas list), **People** (one page per instance,
   `/admin/people/<name>/<tab>`: header with role and the one Restart button, tabs Status, Features,
-  Permissions, Connections, Secrets, Phone & app), **Compare** (Features, Permissions, Connections side by
-  side), **Activity** (Jobs in one table with a person filter, Usage with a 7/30-day range, Audit log) and
+  Permissions, Automations, Connections, Secrets, Phone & app), **Compare** (Features, Permissions,
+  Automations, Connections side by side), **Activity** (Jobs in one table with a person filter, Jarvis did,
+  Usage with a 7/30-day range, Audit log) and
   **System** (Health: scan, backup, restore test, disk; Updates: server update checks and app releases;
   This Mac & devices: console devices and pairing). Count badges show what needs the admin. The first
   layout's paths (`/admin/users`, `/admin/features`, `/admin/permissions`, `/admin/connections`,
@@ -221,6 +222,16 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   JSON: `POST /admin/api/v1/control {action, target, args}` answers `{ok: false, confirm: {nonce, phrase}}`;
   send it again with `confirm` and `typed`. The affected user gets one plain line through the messages share
   point ("Your admin turned kitchen off for your Jarvis (from the next restart).").
+- **Automations** (`admin_console/automations.py`): the person's Automations tab lists every automation kind with a
+  plain label, the level in effect after the next restart, its cap (hard-never kinds are locked), hints (lowered
+  itself after undos / could go one level up) and the last action. A level is changed with a select limited to
+  the cap (`autolevel` action: the whole `autonomy.levels` map is rewritten from config + overlay, an empty level
+  is "Undo"), the kill switch with a typed confirmation (`autokill`). Both go to the person's overlay (also the
+  other instance's: it applies when that instance restarts; the apply bar offers the restart), with an audit
+  entry and a note to the person. Compare › Automations is the kinds × people matrix. Activity › Jarvis did
+  merges every instance's `autonomy.db` (opened read-only; kind, level, state, time and the content-free title
+  only) with person / kind / state filters. The Overview's "Needs attention" adds asks waiting more than 24 h and
+  kinds that lowered themselves.
 - **Monitor (P3)**: Activity › Usage (spend, sub-agent runs and notifications sent per day, 7 or 30 days, inline SVG;
   per instance also runs, held notifications and kind totals), Activity › Jobs (queued / running / waiting and
   the latest jobs: id, agent, status, mode, times, turns, cost; never the task, result, error or chat),

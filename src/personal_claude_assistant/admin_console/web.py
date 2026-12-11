@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..instances.registry import ROLES
-from . import people, views
+from . import automations, people, views
 from .control import Controller
 from .netguard import allowed, is_loopback
 from .service import ConsoleService
@@ -93,7 +93,7 @@ def _with(back: str, params: dict[str, Any]) -> str:
     return back + ("&" if "?" in back else "?") + urlencode(params)
 
 
-FORM_ARGS = ("feature", "on", "key", "value", "role", "service")
+FORM_ARGS = ("feature", "on", "key", "value", "role", "service", "kind", "level")
 EVENTS_TICK = 10.0
 PING_EVERY = 20.0
 
@@ -238,7 +238,8 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
 
         return screen(
             "overview.html", dev, rows, "overview", ov=views.overview(rows), live=True,
-            needs=views.attention_items(rows), ideas=collect(ctx(), rows), msg=msg[:300], ok=ok,
+            needs=views.attention_items(rows) + automations.attention(rows, ctl.root),
+            ideas=collect(ctx(), rows), msg=msg[:300], ok=ok,
         )  # fmt: skip
 
     async def users_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -282,6 +283,9 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         elif tab == "secrets":
             found = await ctl.secrets(only=name)
             data["secrets"] = found[0] if found else None
+        elif tab == "automations":
+            row = people.find(rows, name) or {}
+            data["auto"] = automations.person_kinds(name, row, ctl.root)
         elif tab == "phone":
             u = next((u for u in await users_of(rows) if u["name"] == name), {})
             data["app"] = {"offered": u.get("app_offered", ""), "released_by": u.get("app_released_by", ""),
@@ -360,6 +364,25 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return screen("compare_permissions.html", dev, rows, "compare/permissions",
                       perms=views.permissions(rows), fields=list(views.PERM_FIELDS.items()),
                       names=views.PERM_NAMES, shown=views.shown, msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.get("/admin/compare/automations", response_class=HTMLResponse)
+    async def console_automations(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("compare_automations.html", dev, rows, "compare/automations",
+                      ax=automations.matrix(rows, ctl.root), msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.get("/admin/activity/did", response_class=HTMLResponse)
+    async def console_did(request: Request, person: str = "", kind: str = "", state: str = "") -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        fd = automations.feed(rows, ctl.root, person[:60], kind[:80], state[:20])
+        return screen("did.html", dev, rows, "activity/did", fd=fd, person=person[:60], kind=kind[:80],
+                      state=state[:20], live=True)  # fmt: skip
 
     @app.get("/admin/compare/connections", response_class=HTMLResponse)
     async def console_connections(request: Request, sel: str = "", msg: str = "", ok: int = 1) -> Response:

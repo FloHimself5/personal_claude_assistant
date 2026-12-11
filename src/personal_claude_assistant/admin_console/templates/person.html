@@ -29,7 +29,7 @@
   <div class="applybar" role="region" aria-label="Pending changes">
     {% set n = p.pending|length %}
     <div class="what"><b>{% if n == 1 %}1 change waits{% elif n %}{{ n }} changes wait{% else %}Settings changed; they wait{% endif %} for a restart</b>
-      <ul>{% for c in p.pending %}<li>{{ c.label }} → <b>{{ c.to }}</b> {{ act("reset", p.name, back, "Undo", {"key": c.key}, "plain", title="back to config.yaml") }}</li>
+      <ul>{% for c in p.pending %}<li>{{ c.label }} → <b>{{ c.to }}</b> {% if c.kind == "autolevel" %}{{ act("autolevel", p.name, back, "Undo", {"kind": c.akind, "level": ""}, "plain", title="back to config.yaml") }}{% else %}{{ act("reset", p.name, back, "Undo", {"key": c.key}, "plain", title="back to config.yaml") }}{% endif %}</li>
       {% else %}<li>The role or the overrides file changed since the last start.</li>{% endfor %}</ul></div>
     {{ act("restart", p.name, back, "Restart " ~ p.name ~ " to apply…", cls="primary", sheet=true) }}
   </div>
@@ -151,6 +151,36 @@
     <p class="help">A key counts as set when it is non-empty; for .env keys the date is that of the .env file; for the Claude login it is the last check (log in again from the app: Server &gt; Claude).</p>
   </section>
   {% endif %}
+
+{% elif tab == "automations" %}
+  {% set a = auto %}
+  <section class="section"><div class="st"><h2>Kill switch</h2><span class="note">pauses every automatic action; asks still queue</span></div>
+    <div class="list"><div class="li"><div class="lab">Automations {{ "paused" if a.kill else "running" }}<small>{% if a.kill_set %}set by the console{% else %}from config.yaml{% endif %}</small></div>
+      {{ act("autokill", p.name, back, "Resume automations…" if a.kill else "Pause all automations…", {"on": "false" if a.kill else "true"}, sheet=true) }}</div></div>
+  </section>
+  <section class="section"><div class="st"><h2>What {{ p.name }}'s Jarvis may do on its own</h2><span class="note">{{ a.kinds|length }} kinds · changes apply after a restart</span></div>
+    <div class="row"><input type="search" placeholder="Search automations" aria-label="Search automations" data-filter="#autos" style="width:240px"></div>
+    <div class="list" id="autos">
+      {% for k in a.kinds %}
+      <div class="li" data-text="{{ k.label }} {{ k.name }}" style="align-items:flex-start">
+        <div class="lab">{{ k.label }} <small class="mono">{{ k.name }}</small>
+          <small>Now: <b>{{ a.level_names.get(k.level, k.level) }}</b> · up to {{ a.level_names.get(k.cap, k.cap) }}{% if k.overridden %} · set by the console{% endif %}{% if k.locked %} · locked: {{ k.never|join(", ")|replace("_", " ") or "never automatic" }}{% endif %}</small>
+          {% if k.lowered %}<small style="color:var(--warn)">Lowered itself one level after being undone often.</small>{% endif %}
+          {% if k.suggest %}<small style="color:var(--ok)">Approved every time lately; could go one level up.</small>{% endif %}
+          <small>Last: {% if k.last %}{{ k.last.state }} · {{ k.last.at|ago }}{% if k.last.title %} · {{ k.last.title }}{% endif %}{% else %}nothing yet{% endif %}</small></div>
+        {% if k.locked %}<span class="pill">locked</span>
+        {% else %}
+        <form method="post" action="/admin/do" class="inline row">{{ hidden("autolevel", p.name, back, {"kind": k.name}) }}
+          <label class="sr" for="lv-{{ loop.index }}">Level of {{ k.label }}</label>
+          <select id="lv-{{ loop.index }}" name="level">{% for lv in k.choices %}<option value="{{ lv }}"{% if lv == k.level %} selected{% endif %}>{{ a.level_names[lv] }}</option>{% endfor %}</select>
+          <button type="submit">Change</button></form>
+        {% if k.overridden %}{{ act("autolevel", p.name, back, "Undo", {"kind": k.name, "level": ""}, "plain", title="back to config.yaml") }}{% endif %}
+        {% endif %}
+      </div>
+      {% else %}<div class="empty">No automation kinds known to this console.</div>{% endfor %}
+    </div>
+    <p class="help">A level can be lowered freely and raised up to what the kind allows; paying, deleting data and partner data stay locked, outside mail always asks first. Changes go to the overrides file of {{ p.name }}'s folder; they apply when that instance next restarts (use the restart button above).</p>
+  </section>
 
 {% elif tab == "phone" %}
   <section class="section"><div class="st"><h2>Phones</h2></div>
