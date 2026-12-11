@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.data.Notice
 import io.github.jarvis.companion.location.Uploader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,28 +14,64 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** Inline reply (RemoteInput → POST /chat) and card buttons (POST /actions, `say:` → POST /chat). */
+/**
+ * Notification buttons: card buttons (POST /actions, `say:` → POST /chat), the quiz answer (typed → matching button
+ * or chat), the inline reply to a sub-agent (POST /chat with `reply_to`), reminder Done / Snooze / Morgen.
+ */
 class NotifyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
         val mid = intent.getStringExtra(Notifier.EXTRA_MESSAGE_ID) ?: return
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
+        val note = Message(
+            mid, "assistant", body, System.currentTimeMillis() / 1000.0,
+            notice = Notice(
+                intent.getStringExtra(EXTRA_KIND).orEmpty(), intent.getStringExtra(EXTRA_TIER).orEmpty(),
+                intent.getStringExtra(Notifier.EXTRA_OPEN).orEmpty(), title, body,
+            ),
+        )
+        if (intent.action == ACTION_SNOOZE_FIRE) {
+            Notifier.repost(ctx, note)
+            return
+        }
         val api = Uploader.api(ctx) ?: return
         val pending = goAsync()
         scope.launch {
             val status = try {
                 when (intent.action) {
-                    ACTION_REPLY -> {
-                        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()
-                        if (text.isNullOrEmpty()) null else {
-                            api.chat(text, UUID.randomUUID().toString())
-                            "Sent: $text"
+                    ACTION_JOB_REPLY -> {
+                        val text = typed(intent)
+                        if (text == null) null else {
+                            api.chat(text, UUID.randomUUID().toString(), replyTo = mid)
+                            "Gesendet: $text"
+                        }
+                    }
+                    ACTION_QUIZ_REPLY -> {
+                        val text = typed(intent)
+                        if (text == null) null else {
+                            val hit = NotifyRules.matchOption(intent.getStringArrayExtra(EXTRA_OPTS)?.toList().orEmpty(), text)
+                            if (hit != null) api.action(mid, hit) else api.chat(text, UUID.randomUUID().toString())
+                            "Gesendet: $text"
                         }
                     }
                     ACTION_BUTTON -> {
                         val aid = intent.getStringExtra(EXTRA_ACTION_ID).orEmpty()
-                        if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
-                        else api.action(mid, aid)
-                        "Done"
+                        when (intent.getStringExtra(EXTRA_BTN)) {
+                            "SNOOZE" -> {
+                                Notifier.snooze(ctx, note)
+                                "In ${NotifyRules.SNOOZE_MINUTES} min wieder da"
+                            }
+                            "TOMORROW" -> {
+                                api.chat("Erinnere mich morgen: ${title.ifBlank { body }}", UUID.randomUUID().toString())
+                                "Auf morgen verschoben"
+                            }
+                            else -> {
+                                if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
+                                else if (aid.isNotEmpty()) api.action(mid, aid)
+                                "Erledigt"
+                            }
+                        }
                     }
                     else -> null
                 }
@@ -50,7 +88,17 @@ class NotifyReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_REPLY = "io.github.jarvis.companion.notify.REPLY"
+        const val ACTION_JOB_REPLY = "io.github.jarvis.companion.notify.JOB_REPLY"
+        const val ACTION_QUIZ_REPLY = "io.github.jarvis.companion.notify.QUIZ_REPLY"
+        const val ACTION_SNOOZE_FIRE = "io.github.jarvis.companion.notify.SNOOZE_FIRE"
+        const val EXTRA_OPTS = "opts"
+        const val EXTRA_BTN = "btn"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_BODY = "body"
+        const val EXTRA_KIND = "kind"
+        const val EXTRA_TIER = "tier"
+        private fun typed(intent: Intent) =
+            RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         const val ACTION_BUTTON = "io.github.jarvis.companion.notify.BUTTON"
         const val EXTRA_ACTION_ID = "action_id"
         const val KEY_REPLY = "reply"

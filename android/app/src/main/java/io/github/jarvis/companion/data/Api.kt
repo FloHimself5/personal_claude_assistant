@@ -83,8 +83,12 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun status(): Status = parseStatus(call(request("/status").build()))
 
-    suspend fun chat(text: String, clientMsgId: String): Message =
-        parseMessage(call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId))).getJSONObject("message"))
+    /** [replyTo]: id of a message to answer (a sub-agent's question or result goes to that task). */
+    suspend fun chat(text: String, clientMsgId: String, replyTo: String? = null): Message =
+        parseMessage(
+            call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId).apply { replyTo?.let { put("reply_to", it) } }))
+                .getJSONObject("message"),
+        )
 
     suspend fun capture(text: String): io.github.jarvis.companion.capture.CaptureResult =
         io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text))))

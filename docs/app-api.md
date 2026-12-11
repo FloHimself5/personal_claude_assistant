@@ -83,6 +83,8 @@ Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `cli
 chars). Returns `{"message": <Message>}` (the stored user message) at once; the reply arrives as events.
 Repeating a `client_msg_id` returns the stored message without sending it again (safe retries).
 Text starting with `/` is a command (`/status`, `/new`, `/todos`, …) like in Discord.
+Optional `reply_to` (a message id, ≤ 40 chars): the text answers that message, e.g. a sub-agent's question
+(the same as replying to it in Discord); it reaches that task instead of the master agent.
 
 ### `GET /events` (server-sent events)
 

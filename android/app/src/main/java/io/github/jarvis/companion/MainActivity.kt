@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import io.github.jarvis.companion.data.PairLink
 import io.github.jarvis.companion.notify.Notifier
+import io.github.jarvis.companion.notify.NotifyRules
 import io.github.jarvis.companion.share.Staging
 import io.github.jarvis.companion.ui.AppViewModel
 import io.github.jarvis.companion.ui.Launch
@@ -49,7 +50,9 @@ class MainActivity : ComponentActivity() {
     /** Deep links, shares from other apps, and shortcut / tile / widget actions. */
     private fun handleIntent(intent: Intent?) {
         intent?.getStringExtra(Notifier.EXTRA_MESSAGE_ID)?.let {
-            vm.openMessage(it)
+            // deep link by notice.open: today / learn / money open their screen, the rest (chat, route, task) the chat
+            val name = NotifyRules.goToName(NotifyRules.routeOf(intent.getStringExtra(Notifier.EXTRA_OPEN).orEmpty()))
+            if (name != null && vm.state.value.paired) vm.goTo(name) else vm.openMessage(it)
             return
         }
         when (intent?.action) {

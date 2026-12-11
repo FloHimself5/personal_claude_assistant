@@ -287,6 +287,7 @@ class AppChannel:
         text: str,
         client_msg_id: str | None = None,
         attachments: list[Attachment] | None = None,
+        reply_to: str | None = None,
     ) -> dict[str, Any]:
         """Store the user's message, broadcast it, and hand it to the router in the background.
         A repeated `client_msg_id` returns the stored message without routing it again."""
@@ -308,6 +309,7 @@ class AppChannel:
                 is_dm=True,
                 attachments=atts,
                 session=self.session,
+                reply_to_id=reply_to or None,
             )
         )
         return stored
@@ -343,6 +345,10 @@ class AppChannel:
 
     def unsubscribe(self, chat_id: str, q: asyncio.Queue) -> None:
         self._subs[chat_id].discard(q)
+
+    def has_listeners(self) -> bool:
+        """True while at least one app event stream is open (the phone is online)."""
+        return any(self._subs.get(self.chat_id, ()))
 
     def broadcast(self, type_: str, data: dict[str, Any]) -> None:
         """Ephemeral live event (no id, not replayed) to every open stream of the user's chat."""

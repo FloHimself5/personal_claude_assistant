@@ -98,7 +98,7 @@ object DeviceActionRunner {
         val run = PendingIntent.getActivity(
             ctx, id, intent(ctx, first).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(ctx, NotifyRules.ALERTS)
+        val n = NotificationCompat.Builder(ctx, NotifyRules.NOW)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle(first.summary)
             .setContentText(if (first is DeviceAction.OpenApp) "Tap to open ${first.app.replaceFirstChar { it.uppercase() }}" else "Tap to set it on this phone")

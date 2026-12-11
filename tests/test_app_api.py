@@ -271,6 +271,23 @@ async def test_chat_routes_through_router_and_events_replay(parts, clock, tmp_pa
         assert [m["text"] for m in older.json()["messages"]] == ["hi"]
 
 
+async def test_chat_reply_to_reaches_the_router(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    seen: list[str | None] = []
+
+    async def handle(msg):
+        seen.append(msg.reply_to_id)
+
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, handle):
+        ok = await c.post("/api/v1/chat", headers=auth, json={"text": "yes", "reply_to": "7"})
+        assert ok.status_code == 200
+        bad = await c.post("/api/v1/chat", headers=auth, json={"text": "yes", "reply_to": 7})
+        assert bad.status_code == 400
+        await ch.drain()
+    assert seen == ["7"]
+
+
 async def test_chat_before_start_is_503(parts, clock, tmp_path):
     ch, devices = parts
     async with make_client(ch, devices, clock, tmp_path) as c:

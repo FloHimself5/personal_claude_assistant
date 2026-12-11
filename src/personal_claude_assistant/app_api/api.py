@@ -11,7 +11,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 
@@ -164,6 +164,8 @@ def app_api_router(
     briefing: Callable[[], dict[str, Any]] | None = None,
     brief_prefs: Any | None = None,
     extra_routes: Sequence[Callable[[APIRouter, Any], None]] = (),
+    set_home: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+    on_ingest: Callable[[str, str], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
@@ -296,8 +298,11 @@ def app_api_router(
             raise HTTPException(400, f"text required (max {MAX_TEXT} chars)")
         if cid is not None and (not isinstance(cid, str) or len(cid) > 100):
             raise HTTPException(400, "client_msg_id must be a short string")
+        reply_to = data.get("reply_to")
+        if reply_to is not None and (not isinstance(reply_to, str) or len(reply_to) > 40):
+            raise HTTPException(400, "reply_to must be a message id")
         need_ready()
-        return {"message": with_urls(await channel.incoming(device.user_id, text, cid))}
+        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, reply_to=reply_to))}
 
     @router.post("/dashboard-session")
     async def dashboard_session(request: Request, device: Authed) -> dict[str, Any]:
@@ -387,6 +392,8 @@ def app_api_router(
         except (ValueError, PayloadError):
             return JSONResponse({"error": "invalid payload"}, status_code=400)
         await location.ingest(msg)
+        if on_ingest is not None:
+            on_ingest("location", "position update")
         return JSONResponse([])
 
     @router.post("/health")
@@ -410,6 +417,8 @@ def app_api_router(
             "spo2": len(up.spo2),
         }
         counts = health.ingest(up)
+        if on_ingest is not None:
+            on_ingest("health", f"{received['days']} days")
         log.info("app: health sync from %r: received %s, stored %s", device.name, received, counts)
         return {"ok": True, "stored": counts}
 
@@ -586,8 +595,15 @@ def app_api_router(
         or {"action": "scene", "id"}; returns the confirmation and the new state."""
         from ..smarthome.hue import HueError
 
-        svc = need_home()
         data = await read_json(request, SMALL_BODY)
+        if "lat" in data or "lon" in data:  # "Set home here": weather, DWD area, transit home stop
+            if set_home is None:
+                raise HTTPException(404, "connections are disabled (connections.enabled)")
+            try:
+                return await set_home(data)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+        svc = need_home()
         action, rid = data.get("action"), data.get("id")
         if not isinstance(rid, str) or not rid:
             raise HTTPException(400, "id required")

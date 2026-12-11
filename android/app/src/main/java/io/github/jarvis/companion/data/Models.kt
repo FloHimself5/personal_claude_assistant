@@ -37,6 +37,31 @@ data class Card(
 ) {
     val isQuiet get() = kind == "quiet"
 }
+/** `job` of a progress notice: one running sub-agent task. */
+data class NoticeJob(val id: String, val agent: String, val state: String, val elapsed: Int, val done: Boolean)
+
+/** Notification fields of a message: kind, tier (act_now | for_you | whenever), deep link, title and body. */
+data class Notice(
+    val kind: String = "",
+    val tier: String = "",
+    val open: String = "",
+    val title: String = "",
+    val body: String = "",
+    val job: NoticeJob? = null,
+) {
+    val present get() = kind.isNotEmpty() || tier.isNotEmpty()
+}
+
+fun parseNotice(o: JSONObject): Notice {
+    // flat fields (docs) or a nested `notice` object
+    val n = o.optJSONObject("notice") ?: o
+    val j = n.optJSONObject("job")
+    return Notice(
+        kind = n.str("kind"), tier = n.str("tier"), open = n.str("open"), title = n.str("title"), body = n.str("body"),
+        job = j?.let { NoticeJob(it.str("id"), it.str("agent"), it.str("state"), it.optInt("elapsed"), it.optBoolean("done")) },
+    )
+}
+
 data class FileRef(val name: String, val size: Long, val url: String?)
 
 data class Message(
@@ -54,6 +79,8 @@ data class Message(
     val pending: Boolean = false,
     /** Server hint for notifications: alert | job | normal | low (never notifies). */
     val importance: String = "normal",
+    /** Notifications v2 fields (empty on older servers/messages). */
+    val notice: Notice = Notice(),
 ) {
     val isUser get() = role == "user"
     /** Numeric order key; local (unsent) messages sort last. */
@@ -127,6 +154,7 @@ fun parseMessage(o: JSONObject): Message = Message(
     files = o.optJSONArray("files").map { f -> FileRef(f.str("name"), f.optLong("size"), f.str("url").ifEmpty { null }) },
     audioUrl = o.optJSONObject("audio")?.str("url")?.ifEmpty { null },
     importance = o.str("importance").ifEmpty { "normal" },
+    notice = parseNotice(o),
 )
 
 fun parseStatus(o: JSONObject) =

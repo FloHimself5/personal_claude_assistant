@@ -69,9 +69,9 @@ class HealthNotifyTest {
 
     @Test
     fun notificationRules() {
-        assertEquals(NotifyRules.ALERTS, NotifyRules.channelFor("alert"))
-        assertEquals(NotifyRules.JOBS, NotifyRules.channelFor("job"))
-        assertEquals(NotifyRules.MESSAGES, NotifyRules.channelFor("normal"))
+        assertEquals(NotifyRules.NOW, NotifyRules.channelFor(msg("x")))
+        assertEquals(NotifyRules.JOBS, NotifyRules.channelFor(msg("x").copy(importance = "job")))
+        assertEquals(NotifyRules.FOR_YOU, NotifyRules.channelFor(msg("x").copy(importance = "normal")))
         assertTrue(NotifyRules.shouldPost("message.created", msg("hi"), false, 1001.0))
         assertFalse(NotifyRules.shouldPost("message.created", msg("partial ▌"), false, 1001.0))
         assertFalse(NotifyRules.shouldPost("message.created", msg("hi", role = "user"), false, 1001.0))

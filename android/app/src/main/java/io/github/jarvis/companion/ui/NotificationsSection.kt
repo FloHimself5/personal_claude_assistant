@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +26,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.location.LocationController
 import io.github.jarvis.companion.notify.Notifier
+import io.github.jarvis.companion.notify.NotifyRules
 import io.github.jarvis.companion.notify.NotifySettings
 import io.github.jarvis.companion.voice.SpokenSettings
 
@@ -68,6 +71,35 @@ fun NotificationsSection(vm: AppViewModel) {
         },
         trailingContent = { Switch(checked = conn.enabled, onCheckedChange = { vm.setBackgroundConnection(it) }) },
     )
+    Text("Benachrichtigungen", style = MaterialTheme.typography.titleSmall)
+    Notifier.CHANNEL_NAMES.forEach { (id, name) ->
+        ClearListItem(
+            headlineContent = { Text(name) },
+            supportingContent = {
+                Text(
+                    when (id) {
+                        NotifyRules.NOW -> "Freigaben, Fragen, Erinnerungen, Warnungen: Ton und Einblendung"
+                        NotifyRules.FOR_YOU -> "Nachrichten, Briefing, Ergebnisse"
+                        else -> "Lernen und Berichte: still"
+                    },
+                )
+            },
+            trailingContent = {
+                Row {
+                    OutlinedButton(onClick = { Notifier.ensureChannels(ctx); Notifier.test(ctx, id) }, enabled = canPost) { Text("Test senden") }
+                    TextButton(onClick = {
+                        runCatching {
+                            Notifier.ensureChannels(ctx)
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                    .putExtra(Settings.EXTRA_CHANNEL_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }) { Text("Kanal") }
+                }
+            },
+        )
+    }
     if (!canPost) {
         OutlinedButton(onClick = {
             if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
