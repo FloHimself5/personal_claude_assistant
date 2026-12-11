@@ -205,6 +205,7 @@ fun CompanionApp(vm: AppViewModel) {
                         "money" -> open(Sections.MONEY)
                         "learn" -> open(MorePage.LEARN)
                         "us" -> open(MorePage.US)
+                        "interests" -> open(MorePage.INTERESTS)
                         "paperwork" -> open(MorePage.PAPERWORK)
                         "did" -> open(MorePage.DID)
                         else -> open(Sections.JARVIS)
@@ -228,6 +229,7 @@ fun CompanionApp(vm: AppViewModel) {
                 ideasOn = features?.get("ideas") == true, learnedOn = features?.get("learned") == true,
             )
             MorePage.LISTS -> ListsScreen(vm.lists)
+            MorePage.INTERESTS -> InterestsScreen(vm.interests)
             MorePage.US -> UsScreen(vm.us)
             MorePage.LOCATION -> LocationSection(vm)
             MorePage.CAR -> CarSection()
@@ -238,7 +240,7 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US, MorePage.INTERESTS) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)

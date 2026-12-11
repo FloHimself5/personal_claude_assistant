@@ -290,6 +290,31 @@ async def test_spoiler_hides_result(tmp_path):
     assert svc.for_you()[0].line() == "team · hidden"
 
 
+async def test_spoiler_guard_everywhere(tmp_path):
+    svc, _ = make(tmp_path)
+    it = svc.add("Example FC", "team", 3, spoiler=True)
+    other = svc.add("Other FC", "team", 3)
+    ev = [(it, "r1"), (other, "r2")]
+    svc.store.put_events([Event(i.id, "result", f"{i.name} won 2–1", NOW.timestamp(), k) for i, k in ev])
+    # brief line + for-you API item + My day item hide the score and carry the reveal text
+    assert "2–1" not in svc.for_you()[0].line() + svc.for_you()[1].line().replace("Other FC won 2–1", "")
+    items = {d["interest"]: d for d in (p.as_dict() for p in svc.ranked())}
+    assert items["Example FC"]["spoiler"] is True
+    assert items["Example FC"]["full_title"] == "Example FC won 2–1"
+    assert "2–1" not in items["Example FC"]["title"] and "Result available" in items["Example FC"]["title"]
+    assert items["Other FC"]["spoiler"] is False and "full_title" not in items["Other FC"]
+    day = {d["interest_id"]: d for d in svc.today_items(NOW)}
+    assert "2–1" not in day[it.id]["title"] and day[it.id]["spoiler"] is True
+    assert day[other.id]["spoiler"] is False
+    # "why" and its text never leak it either
+    w = svc.why(it.id)
+    assert all("2–1" not in e["title"] and e["spoiler"] for e in w["events"])
+    assert "2–1" not in svc.why_text("Example FC")
+    # switching the guard off shows it again
+    svc.store.update(it.id, spoiler=False)
+    assert "2–1" in svc.for_you(mark=False)[0].line() + svc.for_you(mark=False)[-1].line()
+
+
 async def test_collector_and_today_items(tmp_path):
     t = NOW.timestamp()
     src = FakeSource({"Show B": [("episode", "episode tonight", t + 12 * 3600, "b1")]})

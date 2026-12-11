@@ -28,11 +28,20 @@ FOR_YOU_ONLY = ("move", "high52", "low52")
 """Market events go to For you only, never to My day."""
 
 
+def spoils(it: Interest, e: Event) -> bool:
+    return bool(it.spoiler and e.type == "result")
+
+
 @dataclass
 class Pick:
     interest: Interest
     event: Event
     score: Score
+
+    @property
+    def hidden(self) -> bool:
+        """Spoiler guard (I7): a flagged interest's result never shows its score outside the app's reveal."""
+        return spoils(self.interest, self.event)
 
     def line(self) -> str:
         title = self.event.title
@@ -40,6 +49,8 @@ class Pick:
             title = str(sp)
         elif self.interest.spoiler and self.event.type == "result":
             title = f"{self.interest.name}: result is in."
+        if self.hidden:
+            title = str(self.event.payload.get("spoiler_title") or f"{self.interest.name}: Result available")
         return f"{KINDS.get(self.interest.kind, self.interest.kind).split(' /')[0]} · {title}"
 
     def as_dict(self) -> dict[str, Any]:
@@ -47,6 +58,8 @@ class Pick:
             "interest_id": self.interest.id, "interest": self.interest.name, "kind": self.interest.kind,
             "type": self.event.type, "title": self.line(), "ts": self.event.ts, "url": self.event.url,
             "source": self.event.source, **self.score.as_dict(),
+            "spoiler": self.hidden,
+            **({"full_title": self.event.title} if self.hidden else {}),
         }  # fmt: skip
 
 
@@ -202,7 +215,8 @@ class InterestsService:
             out.append({
                 "time": when.isoformat() if p.event.type.startswith("match") else None,
                 "kind": "interest", "title": p.line(), "detail": f"For you · {p.interest.name}",
-                "done": False, "interest_id": p.interest.id,
+                "done": False, "interest_id": p.interest.id, "spoiler": p.hidden,
+                **({"full_title": p.event.title} if p.hidden else {}),
             })  # fmt: skip
         from .watch import watch_tonight
 
@@ -229,8 +243,11 @@ class InterestsService:
         items = []
         for e in sorted(self.store.events(iid), key=lambda e: -e.ts):
             s = score(it, e, now)
+            hide = spoils(it, e)
             items.append({
-                "type": e.type, "title": e.title, "ts": e.ts, "source": e.source, "url": e.url,
+                "type": e.type, "title": f"{it.name}: Result available" if hide else e.title,
+                "spoiler": hide, **({"full_title": e.title} if hide else {}),
+                "ts": e.ts, "source": e.source, "url": e.url,
                 **s.as_dict(), "passes": s.value >= self.cfg.threshold, "shown": self.store.shown_day(e.key),
             })  # fmt: skip
         return {

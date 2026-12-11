@@ -379,6 +379,22 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun contractSuggestion(action: String, key: String): JSONObject =
         call(post("/contracts/suggestions/$action", JSONObject().put("key", key)))
 
+    // --- Interests (`/interests...`, `features.interests`) ---
+    suspend fun interests(): InterestsData = InterestsLogic.parse(call(request("/interests").build()))
+
+    suspend fun interestsForYou(): List<ForYouItem> = InterestsLogic.forYou(call(request("/interests/for-you").build()))
+
+    suspend fun interestWhy(id: Int): InterestWhy = InterestsLogic.why(call(request("/interests/$id/why").build()))
+
+    suspend fun interestAdd(body: JSONObject): JSONObject = call(post("/interests", body))
+
+    suspend fun interestPatch(id: Int, body: JSONObject): JSONObject =
+        call(request("/interests/$id").patch(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun interestMute(id: Int, days: Int): JSONObject = call(post("/interests/$id/mute", JSONObject().put("days", days)))
+
+    suspend fun interestForget(id: Int): JSONObject = call(request("/interests/$id").delete().build())
+
     // --- Jarvis did (`/autonomy/...`, `features.autonomy`) ---
 
     suspend fun autonomyFeed(limit: Int = 80): DidFeed = AutonomyLogic.parseFeed(call(request("/autonomy/feed?limit=$limit").build()))

@@ -181,6 +181,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val us = UsController(safeScope, { api })
     /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
     val contracts = ContractsController(safeScope, { api })
+    /** Interests page (`/interests*`), shown when the server reports `features.interests`. */
+    val interests = InterestsController(safeScope, { api })
     /** "Jarvis did" page and My day card (`/autonomy/...`), shown when the server reports `features.autonomy`. */
     val autonomy = AutonomyController(safeScope, { api })
     val lists = ListsController(safeScope, { api }, offlineCache).also { it.offline = offline }
@@ -274,6 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lists.clear()
         us.clear()
         contracts.clear()
+        interests.clear()
         autonomy.clear()
         training.clear()
         post.clear()

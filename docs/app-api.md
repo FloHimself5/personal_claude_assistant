@@ -1420,6 +1420,8 @@ Scoring: `strength x event weight x freshness x nearness` (weights e.g. match to
 freshness halves every 24 h). An event shown in the brief is not shown again on a later day for `dedupe_days` (30). Today feed:
 items with kind `interest` for today's events scoring at least `today_threshold`. Stock/crypto interests (`interests.markets_enabled`, Yahoo quotes, no key) add `move` events (daily change of `move_pct_stock` 5 % / `move_pct_crypto` 8 %, up or down) and new 52-week highs/lows (`market_52w`); For you only, never My day. Spoiler mode replaces a result with "the result
 is in". Chat: "I like X" / "ich mag X" / "follow X" / "I'm a fan of X" (one confirm card: Add · Kind · Strength · Not now; nothing
+items with kind `interest` for today's events scoring at least `today_threshold`. Spoiler mode replaces a result with "Result available" (brief, My day, for-you, why);
+the API items then carry `spoiler: true` and the real text in `full_title` for the app's tap-to-reveal. Chat: "I like X" / "ich mag X" / "follow X" / "I'm a fan of X" (one confirm card: Add · Kind · Strength · Not now; nothing
 is saved without a tap), "forget X as interest", `/interests [add|mute|unmute|forget|why|spoiler]`, tools `interest_add`,
 `interests_list`, `interest_mute`, `interest_forget`. Football: the clubs in `routines.football` are seeded once as `team` interests
 (big fan) and their lines move from the Football section into For you; `/football` keeps working. Switch: `interests.enabled`.

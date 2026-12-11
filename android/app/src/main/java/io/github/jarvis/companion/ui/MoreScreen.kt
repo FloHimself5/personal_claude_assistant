@@ -79,6 +79,7 @@ object MorePage {
     const val SERVER = "server"
     const val PAPERWORK = "paperwork"
     const val DID = "did"
+    const val INTERESTS = "interests"
 
     @Composable
     fun title(page: String): String = when (page) {

@@ -63,6 +63,7 @@ import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.PresenceInfo
 import io.github.jarvis.companion.data.TodayActionKind
 import io.github.jarvis.companion.data.TodayData
+import io.github.jarvis.companion.data.InterestsLogic
 import io.github.jarvis.companion.data.TodayItem
 import io.github.jarvis.companion.data.parseToday
 import io.github.jarvis.companion.widget.NextUp
@@ -252,7 +253,7 @@ fun TodayScreen(
     }
 
     when (sheet) {
-        DaySheet.AGENDA -> AgendaSheet(data?.items.orEmpty(), runAction) { sheet = null }
+        DaySheet.AGENDA -> AgendaSheet(data?.items.orEmpty(), runAction, onInterests = { sheet = null; onOpen("interests") }) { sheet = null }
         DaySheet.WEEK -> WeekSheet(data?.week.orEmpty(), now.toLocalDate()) { sheet = null }
         DaySheet.SHUTDOWN -> ShutdownSheet(data?.items.orEmpty(), brief, onPlan = { sheet = null; onAsk(ctx.getString(R.string.md_shutdown_plan_prompt)) }) { sheet = null }
         DaySheet.BRIEF -> if (brief != null) BriefSheet(brief) { sheet = null } else sheet = null
@@ -411,7 +412,10 @@ internal fun dayLabel(iso: String, today: LocalDate): String {
 
 /** One row of the agenda (the former timeline): time, a dot on the rail, title, detail and the row's action. */
 @Composable
-internal fun TimelineRow(item: TodayItem, last: Boolean, onAction: () -> Unit) {
+internal fun TimelineRow(item: TodayItem, last: Boolean, onInterests: (() -> Unit)? = null, onAction: () -> Unit) {
+    // Spoiler guard (interests): a result stays hidden until the row is tapped
+    var revealed by rememberSaveable(item.title) { mutableStateOf(false) }
+    val hidden = InterestsLogic.hidden(item.spoiler, revealed)
     val accent = when (item.kind) {
         "leave", "decision", "job" -> Jarvis.Warn
         "todo" -> if (item.time == null) Jarvis.Error else Jarvis.Accent
@@ -430,11 +434,16 @@ internal fun TimelineRow(item: TodayItem, last: Boolean, onAction: () -> Unit) {
             if (!last) Box(Modifier.width(1.dp).height(56.dp).background(Jarvis.BorderSoft))
         }
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall, color = Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (hidden) stringResource(R.string.int_result_available) else InterestsLogic.shownTitle(item.title, item.fullTitle, item.spoiler, revealed),
+                Modifier.then(if (hidden) Modifier.clickable { revealed = true } else Modifier),
+                style = MaterialTheme.typography.titleSmall, color = Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
             if (item.detail.isNotEmpty()) {
                 Text(item.detail, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             item.action?.let { a -> Pill(a.label, Modifier.padding(top = 6.dp), onClick = onAction) }
+            if (item.kind == "interest" && onInterests != null) Pill(stringResource(R.string.int_open), Modifier.padding(top = 6.dp), onClick = onInterests)
         }
         if (item.done) Box(Modifier.padding(top = 16.dp).size(6.dp).background(Jarvis.TextMuted, CircleShape))
     }

@@ -16,6 +16,9 @@ data class TodayItem(
     val detail: String,
     val done: Boolean,
     val action: TodayAction?,
+    /** Spoiler guard (interests): [title] is already masked, [fullTitle] is the real text shown after a tap. */
+    val spoiler: Boolean = false,
+    val fullTitle: String? = null,
 ) {
     /** "HH:MM" in the server's wall time, or a short tag for untimed rows. */
     val clock: String
@@ -69,6 +72,8 @@ fun parseToday(o: JSONObject): TodayData {
             detail = it.optString("detail"),
             done = it.optBoolean("done"),
             action = action,
+            spoiler = it.optBoolean("spoiler"),
+            fullTitle = if (it.isNull("full_title")) null else it.optString("full_title").ifEmpty { null },
         )
     }
     val w = o.optJSONArray("week")

@@ -70,6 +70,7 @@ object Sections {
         Section(MorePage.PAPERWORK, "Paperwork", "Scan letters, deadlines, archive", Icons.Default.Email),
         Section(MorePage.DID, "Jarvis did", "What Jarvis did on its own, undo, levels", Icons.Default.Done),
         Section(MorePage.LISTS, "Lists", "Packing lists, films to watch, gift ideas", Icons.Default.Check),
+        Section(MorePage.INTERESTS, "Interests", "What you follow, For you, spoiler guard", Icons.Default.Star),
         Section(MorePage.US, "Us", "Bucket list and date night", Icons.Default.Favorite),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
         Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
@@ -101,6 +102,7 @@ object Sections {
         MorePage.PAPERWORK -> R.string.sec_paperwork_title
         MorePage.DID -> R.string.sec_did_title
         MorePage.LISTS -> R.string.sec_lists_title
+        MorePage.INTERESTS -> R.string.sec_interests_title
         MorePage.US -> R.string.sec_us_title
         MorePage.HEALTH -> R.string.sec_health_title
         MorePage.LOCATION -> R.string.sec_location_title
@@ -124,6 +126,7 @@ object Sections {
         MorePage.PAPERWORK -> R.string.sec_paperwork_detail
         MorePage.DID -> R.string.sec_did_detail
         MorePage.LISTS -> R.string.sec_lists_detail
+        MorePage.INTERESTS -> R.string.sec_interests_detail
         MorePage.US -> R.string.sec_us_detail
         MorePage.HEALTH -> R.string.sec_health_detail
         MorePage.LOCATION -> R.string.sec_location_detail
@@ -146,6 +149,7 @@ object Sections {
         MorePage.PAPERWORK -> features?.get("paperwork") == true
         MorePage.DID -> features?.get("autonomy") == true
         MorePage.LISTS -> features == null || features["lists"] == true
+        MorePage.INTERESTS -> features?.get("interests") == true
         MorePage.US -> features?.get("us") == true
         // Health is a full page again (Health Connect, today, trends, Training); Orte stays a Verbindungen card
         MorePage.HEALTH -> features == null || features["health"] == true || features["workouts"] == true

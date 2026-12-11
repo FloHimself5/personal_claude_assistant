@@ -69,10 +69,10 @@ private fun DaySheetFrame(title: String, onDismiss: () -> Unit, content: @Compos
 
 /** The full agenda (the former timeline), with each row's action. */
 @Composable
-fun AgendaSheet(items: List<TodayItem>, onAction: (TodayItem) -> Unit, onDismiss: () -> Unit) {
+fun AgendaSheet(items: List<TodayItem>, onAction: (TodayItem) -> Unit, onInterests: (() -> Unit)? = null, onDismiss: () -> Unit) {
     DaySheetFrame(stringResource(R.string.md_agenda_title), onDismiss) {
         if (items.isEmpty()) Text(stringResource(R.string.today_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
-        items.forEachIndexed { i, item -> TimelineRow(item, last = i == items.lastIndex) { onAction(item) } }
+        items.forEachIndexed { i, item -> TimelineRow(item, last = i == items.lastIndex, onInterests = onInterests) { onAction(item) } }
     }
 }
 
