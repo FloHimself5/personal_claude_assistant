@@ -19,6 +19,19 @@ from personal_claude_assistant.wiring.core import build_core
 from personal_claude_assistant.wiring.run import run_app
 from personal_claude_assistant.wiring.tools import build_tools
 
+
+@pytest.fixture(autouse=True)
+def _no_real_claude(monkeypatch):
+    """The boot loop runs routines whose phrasing calls the model; never spawn the real Claude CLI here (it
+    also left a subprocess transport behind: "Event loop is closed" at interpreter exit)."""
+    from personal_claude_assistant.core.agent import MasterAgent
+
+    async def offline(self, *a, **k):
+        raise RuntimeError("offline test: no model calls")
+
+    monkeypatch.setattr(MasterAgent, "oneshot", offline)
+
+
 AGENTS_YAML = """
 agents:
   helper:
