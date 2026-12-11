@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Regenerate the auto blocks in README.md (features table, stats, readme-for marker).
+
+uv run python scripts/readme_refresh.py          # rewrite README.md
+uv run python scripts/readme_refresh.py --check  # exit 1 when the blocks are stale
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tomllib
+from importlib import import_module
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+FEATURES = ("<!-- auto:features -->", "<!-- /auto:features -->")
+STATS = ("<!-- auto:stats -->", "<!-- /auto:stats -->")
+MARKER = re.compile(r"<!-- readme-for: [^>]*-->")
+
+
+def major_minor(version: str) -> str:
+    return ".".join(version.split(".")[:2])
+
+
+def project_version(root: Path = ROOT) -> str:
+    return tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+
+
+def app_version(root: Path = ROOT) -> str:
+    text = (root / "android/app/build.gradle.kts").read_text()
+    m = re.search(r'versionName\s*=\s*"([^"]+)"', text)
+    return m.group(1) if m else "?"
+
+
+def _first_line(doc: str | None) -> str:
+    for line in (doc or "").strip().splitlines():
+        if line.strip():
+            return line.strip().rstrip(".").replace("|", "/")
+    return ""
+
+
+def builtin_features() -> list[tuple[str, str]]:
+    """(name, one-line description) of each built-in feature."""
+    from personal_claude_assistant.core.features_registry import BUILTIN
+
+    rows = []
+    for spec in BUILTIN:
+        module, _, attr = spec.partition(":")
+        mod = import_module(f"personal_claude_assistant.{module}")
+        cls = getattr(mod, attr)
+        own = cls.__doc__ if "__doc__" in vars(cls) else None
+        rows.append((cls.name, _first_line(own) or _first_line(mod.__doc__)))
+    return rows
+
+
+def count_tools(root: Path = ROOT) -> int:
+    return sum(len(re.findall(r"^\s*@tool\(", p.read_text(), re.M)) for p in (root / "src").rglob("*.py"))
+
+
+def count_tests(root: Path = ROOT) -> int:
+    return sum(len(re.findall(r"def test_", p.read_text())) for p in (root / "tests").rglob("test_*.py"))
+
+
+def features_block(rows: list[tuple[str, str]]) -> str:
+    lines = ["| Feature | What it does |", "|---|---|"]
+    lines += [f"| `{name}` | {desc} |" for name, desc in rows]
+    return "\n".join(lines)
+
+
+def stats_block(root: Path = ROOT, n_features: int | None = None) -> str:
+    n = n_features if n_features is not None else len(builtin_features())
+    return (
+        f"Version **{project_version(root)}** (Android app {app_version(root)}) · "
+        f"{n} pluggable built-in features · about {count_tools(root)} MCP tools · "
+        f"about {count_tests(root)} tests"
+    )
+
+
+def _replace(text: str, markers: tuple[str, str], body: str) -> str:
+    start, end = markers
+    pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
+    if not pattern.search(text):
+        return text
+    return pattern.sub(lambda _: f"{start}\n{body}\n{end}", text, count=1)
+
+
+def refresh_text(text: str, root: Path = ROOT, rows: list[tuple[str, str]] | None = None) -> str:
+    rows = builtin_features() if rows is None else rows
+    text = _replace(text, FEATURES, features_block(rows))
+    text = _replace(text, STATS, stats_block(root, len(rows)))
+    marker = f"<!-- readme-for: {major_minor(project_version(root))} -->"
+    return MARKER.sub(marker, text, count=1)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--check", action="store_true", help="exit 1 if the auto blocks are stale")
+    ap.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    args = ap.parse_args(argv)
+    old = args.readme.read_text()
+    new = refresh_text(old)
+    if args.check:
+        if new != old:
+            print("README auto blocks are stale: run scripts/readme_refresh.py", file=sys.stderr)
+            return 1
+        return 0
+    if new != old:
+        args.readme.write_text(new)
+        print(f"updated {args.readme}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

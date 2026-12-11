@@ -73,6 +73,11 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 ## Architecture
 
+<!-- readme-for: 0.4 -->
+<!-- auto:stats -->
+Version **0.4.0** (Android app 0.4.4) · 12 pluggable built-in features · about 121 MCP tools · about 1350 tests
+<!-- /auto:stats -->
+
 ```mermaid
 flowchart LR
     subgraph Clients
@@ -86,7 +91,8 @@ flowchart LR
         CH[Channel adapters<br/>discord · app]
         API[App API /api/v1<br/>FastAPI · SSE]
         R[Router<br/>allowlist · /commands · per-chat lock]
-        MA[Master agent<br/>Claude Agent SDK session per chat]
+        MA[Master agent<br/>Claude Agent SDK, subscription login, no API key]
+        FR[Feature registry<br/>one Feature per package: tools, commands, routes, tasks]
         G[Workspace guard<br/>PreToolUse hook]
         T[In-process MCP tools<br/>memory · web · calendar · todos · files · home · transit · kitchen …]
         D[Delegation<br/>registry · job manager · approval bridge · watchdog]
@@ -111,6 +117,7 @@ flowchart LR
     WEB --> API
     CH --> R --> MA
     MA --> G --> WS
+    FR -. contributes .-> T & BG & API
     MA --> T
     MA --> D --> A1 & A2
     D -- cards, questions, approvals --> N
@@ -123,6 +130,23 @@ flowchart LR
     MA --> CL([Claude via Claude Code CLI])
 ```
 
+### Memory and context
+
+The system prompt is static (base prompt, persona files, feature fragments), so Claude's prompt cache stays
+valid across turns. Everything that changes lives in the user turn:
+
+- **First turn of a fresh session:** `MEMORY.md` and the last 2 days of daily notes arrive as one
+  `<memory_context>` block.
+- **Every user turn:** the day facts line and the `[glance: ...]` block (open todos, next events).
+- **Session resets:** a chat session is summarized into the daily note and restarted after 40 turns, after
+  180 minutes idle and at the nightly reset. If the summary call fails the session is kept and retried, so
+  nothing is lost.
+- **Nightly memory upkeep:** one model call merges the notes into `MEMORY.md` (backup and shrink guard first),
+  retries when a usage limit is hit, and moves old notes to `memory/archive/` instead of deleting them.
+- **Overnight jobs:** the [night shift](docs/nightshift.md) improves the repo in a worktree, the nightly
+  self-check diagnoses recent errors, and the nightly security check scans new files locally (no model) and
+  only posts when it finds something; a clean night is one line in the briefing.
+
 Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 
 - **Channel-agnostic core.** Channels and features depend only on `core/interfaces.py` (`IncomingMessage`,
@@ -134,6 +158,8 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 - **Delegation registry.** Sub-agents are separate Agent SDK sessions started in their own folders with their
   own `CLAUDE.md`, MCP servers and permissions. The master only sees summaries, which keeps its context small and
   each agent's credentials isolated.
+- **Local first.** Deterministic code (collectors, reminders, transcription, TTS) runs on the machine; only what a
+  question needs is sent to Claude or a third party.
 - **Per-instance isolation.** Each instance has its own folder (`config.yaml`, `.env`, `workspace/`, `data/`),
   process, port, launchd job and logs. Only the Claude login and explicitly opted-in share points are shared.
 - **Cross-process turn slots.** All instances share one subscription's rate limits, so every Claude run takes
@@ -143,6 +169,28 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
   busy timeout so two processes can write.
 - **Workspace guard.** A `PreToolUse` hook locks the master agent's file tools to its workspace, with symlinks
   resolved; individual extra files can be allow-listed. The master has no shell.
+
+### Built-in features
+
+<!-- auto:features -->
+| Feature | What it does |
+|---|---|
+| `parking` | The parking feature: car Bluetooth events -> spot; `where_did_i_park` tool, `/park`, `/api/v1/car/*` |
+| `learning` | The learning feature: tools, /learn, immersion, rescue, quiz notifications, briefing, app API |
+| `tts` | The tts feature: spoken replies (local Piper). `/speak on/off/voice`; the reply to a voice message is |
+| `device_actions` | The device_actions feature: `set_timer` / `set_alarm` / `suggest_wake_alarm` tools; the phone app runs the |
+| `capture` | The capture feature: `POST /api/v1/capture {text}` -> {routed_to, id, undo_token}; `POST /capture/undo` |
+| `routines_care` | The routines_care feature: medication/routine reminders with a Taken button (`/meds`; local) |
+| `spotify` | The spotify feature: music tools, /music, /api/v1/music/*, OAuth callback, briefing autoplay, doctor check |
+| `jokes` | The jokes feature: shared inside-jokes database (share point `jokes`), tools, `/jokes`, `/api/v1/jokes` |
+| `us` | The us feature: two Jarvis, one couple (share point `us`, ``<root>/shared/us/us.db``) |
+| `expenses` | The expenses feature: shared ledger (share point `expenses`), tools, `/money`, `/api/v1/money/*` |
+| `nightshift` | The night shift feature: `/night`, a background scheduler, an incoming hook (good night / first morning |
+| `security` | Security check feature: nightly scan (04:30) + `/security`. Local only, zero tokens |
+<!-- /auto:features -->
+
+Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use
+the same `Feature` contract, and third parties add theirs through entry points ([docs/plugins.md](docs/plugins.md)).
 
 ## Privacy and security model
 
@@ -327,11 +375,14 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 
 ## Quality
 
-- About **1,100 pytest tests** (`uv run pytest -q`), fakes only and no real network, plus about 110 JVM unit
+- About **1,500 pytest tests** (`uv run pytest -q`), fakes only and no real network, plus about 110 JVM unit
   tests in the Android app (`./gradlew testDebugUnitTest`).
 - An **offline boot test** (`tests/test_app_boot.py`) runs the real wiring phases on a feature-complete config
   to catch integration regressions that unit tests miss.
 - `uv run ruff check . --fix && uv run ruff format .` on every change; type hints throughout.
+- `scripts/readme_refresh.py` regenerates the auto blocks (feature table, stats, version marker) in this
+  README; `--check` reports stale blocks. A 0.x version bump fails `tests/test_readme.py` until the README is
+  refreshed and its Architecture section reviewed.
 - No CI pipeline yet; tests and lint run locally.
 
 ### Documentation
