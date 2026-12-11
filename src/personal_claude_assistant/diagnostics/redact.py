@@ -101,6 +101,8 @@ def redact(text: str) -> str:
 
 _HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
+_LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
+"""A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
 
 
 def hide_home(text: str, home: str | None = None) -> str:
@@ -114,7 +116,8 @@ def hide_home(text: str, home: str | None = None) -> str:
 def hide_personal(text: str, home: str | None = None) -> str:
     """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
     folders become `~` and precise coordinate pairs `<coords>`. Log files keep both: they stay local."""
-    return _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
+    text = _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
+    return _LATLON.sub(lambda m: m[1] + "<coord>", text)
 
 
 class RedactFilter(logging.Filter):

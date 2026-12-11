@@ -424,6 +424,23 @@ def test_hide_personal_keeps_ordinary_numbers():
 
     for s in ("took 1.5 s, 2.25 MB", "version 1.2.3, build 10.0.1", "ratio 0.75/0.25", "at 10:30, 12.5 °C"):
         assert hide_personal(s, home="/nonexistent") == s
+    for s in ("lat=<coord>", "latency: 12.345 ms", "lon=7 lat: 52.1", "plat=52.12345"):
+        assert hide_personal(s, home="/nonexistent") == s
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        ("fix lat=52.123456 lon=-13.987654 acc=12", "fix lat=<coord> lon=<coord> acc=12"),
+        ('{"latitude": 52.1234, "longitude": 13.9876}', '{"latitude": <coord>, "longitude": <coord>}'),
+        ("point lng: 13.987 ok", "point lng: <coord> ok"),
+    ],
+)
+def test_hide_personal_masks_named_coordinates(raw, masked):
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    out = hide_personal(raw, home="/nonexistent")
+    assert out == masked and hide_personal(out, home="/nonexistent") == out
 
 
 # --- /errors, doctor ----------------------------------------------------------------------------
