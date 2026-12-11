@@ -80,7 +80,7 @@ DROPPED_ERROR = "dropped after a restart"
 @dataclass
 class DelegationLimits:
     max_concurrent: int = 2
-    default_max_turns: int = 40
+    default_max_turns: int = 20
     default_max_budget_usd: float = 1.0
     daily_budget_usd: float = 5.0
     max_buffer_mb: float = 20

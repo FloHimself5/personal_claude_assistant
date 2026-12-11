@@ -109,9 +109,9 @@ class AgentConfig(BaseModel):
     summary_model: str | None = "haiku"
     """Model for summary calls: an alias from `models` or a model ID. None/empty = the session's model."""
     """Conversations shorter than this are reset without a summary call."""
-    max_turns_per_session: int = 40
+    max_turns_per_session: int = 20
     """A chat session with this many turns is summarized and restarted before the next message (0 = off)."""
-    idle_reset_minutes: int = 180
+    idle_reset_minutes: int = 60
     """A chat session idle this long is summarized and restarted before the next message (0 = off)."""
     """Daily notes of today and the previous days are included in the system prompt."""
     max_turns: int = 10
@@ -160,7 +160,7 @@ class DelegationConfig(BaseModel):
     registry: Path = Path("agents.yaml")
     """Agent registry file; relative paths resolve against the config directory."""
     max_concurrent: int = 2
-    default_max_turns: int = 40
+    default_max_turns: int = 20
     default_max_budget_usd: float = 1.0
     daily_budget_usd: float = 5.0
     max_buffer_mb: float = 20
