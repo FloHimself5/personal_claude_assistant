@@ -149,7 +149,8 @@ class MemoService:
             try:
                 kind = await self._save_one(it)
             except Exception as e:  # one bad item must not lose the rest
-                log.warning("memo: could not save %r: %s", it.text, e)
+                # the item's text is the user's own words: it goes to the chat reply, not to the log
+                log.warning("memo: could not save a %s item: %s", it.type, type(e).__name__)
                 failed.append(it.text)
                 continue
             done[kind] += 1

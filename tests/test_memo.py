@@ -160,6 +160,21 @@ async def test_save_all_routes_each_type(env):
     assert "Call the plumber" in {t.text for t in todos.list()}
 
 
+async def test_failed_item_is_named_in_chat_but_not_in_the_log(env, caplog):
+    from personal_claude_assistant.memo.split import MemoItem
+
+    svc, _, _, kitchen, _, _ = env
+
+    def boom(name, qty=None, unit=None):
+        raise RuntimeError(f"cannot store {name}")
+
+    kitchen.shopping_add = boom
+    with caplog.at_level("WARNING"):
+        out = await svc.save([MemoItem("shopping", "Secret gift for Sam", None, None)])
+    assert "Could not save: Secret gift for Sam" in out
+    assert "could not save a shopping item: RuntimeError" in caplog.text and "Sam" not in caplog.text
+
+
 async def test_discard_saves_nothing_and_closes_card(env):
     svc, chan, todos, kitchen, _, _ = env
     await svc.propose(chan, "c", "t")
