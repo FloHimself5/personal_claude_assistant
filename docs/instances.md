@@ -31,6 +31,7 @@ Per instance (defaults when running with `JARVIS_HOME`; explicit config values w
 | Dashboard port | `port` from `instances.yaml` |
 | launchd label | `com.personal-claude-assistant.<name>` (`debugger.service_label`) |
 | systemd unit (Linux) | `personal-claude-assistant-<name>.service` (user unit; see [platforms.md](platforms.md)) |
+| Task Scheduler task (Windows) | `personal-claude-assistant-<name>` (starts at logon; see [platforms.md](platforms.md)) |
 | Service log | `~/Library/Logs/personal-claude-assistant-<name>.log` |
 | App logs | `~/Library/Logs/personal-claude-assistant-<name>/` (`logging.dir`) |
 | Tailscale serve | HTTPS port 443 for dashboard port 8787, else the dashboard port (`connectivity.serve_https_port`) |
@@ -72,7 +73,7 @@ uv run jarvis-instances role alice admin|user
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
-  launchd job (macOS) or systemd user unit (Linux) installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
+  launchd job (macOS), systemd user unit (Linux) or Task Scheduler task (Windows) installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
 - `role`: sets `role:` on the instance (see Roles); `admin` also sets the top-level `admin:` (one admin: a

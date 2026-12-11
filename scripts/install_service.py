@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Install the assistant (classic mode: the repo itself) as a service that starts at login and restarts
-after a crash: a macOS LaunchAgent, or a systemd user unit on Linux (Windows: docs/platforms.md).
+after a crash: a macOS LaunchAgent, a systemd user unit on Linux, or a Task Scheduler task on Windows.
 Several instances: use ``jarvis-instances`` instead (docs/instances.md).
 
   python3 scripts/install_service.py            # install (or update) and start
@@ -9,7 +9,9 @@ Several instances: use ``jarvis-instances`` instead (docs/instances.md).
 
 Restart after a code change (macOS):  launchctl kickstart -k gui/$(id -u)/com.personal-claude-assistant.bot
                              (Linux):  systemctl --user restart personal-claude-assistant.service
-Logs: ~/Library/Logs/personal-claude-assistant.log (macOS), ~/.local/state/… (Linux). Stdlib only.
+                           (Windows):  schtasks /End /TN personal-claude-assistant, then schtasks /Run /TN …
+Logs: ~/Library/Logs/personal-claude-assistant.log (macOS), ~/.local/state/… (Linux), %LOCALAPPDATA%
+(Windows). Stdlib only.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from personal_claude_assistant.instances.service import make_service, service_ki
 
 SERVICE = make_service(repo=REPO) if service_kind() else make_service()
 LABEL = SERVICE.label
-PLIST = getattr(SERVICE, "plist_path", None) or getattr(SERVICE, "unit_path", None)
+PLIST = next((p for a in ("plist_path", "unit_path", "task_path") if (p := getattr(SERVICE, a, None))), None)
 LOG = SERVICE.log
 
 

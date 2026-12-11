@@ -1,5 +1,5 @@
-"""Platform switches: OS info, file locks, service managers (launchd/systemd/none), speech-to-text backend,
-keyring fallback, stop signals and the doctor's Platform check. Fakes only."""
+"""Platform switches: OS info, file locks, service managers (launchd/systemd/Task Scheduler/none),
+speech-to-text backend, keyring fallback, stop signals and the doctor's Platform check. Fakes only."""
 
 from __future__ import annotations
 
@@ -17,10 +17,11 @@ from personal_claude_assistant.config import KeychainItem, MailListenerConfig, M
 from personal_claude_assistant.debugger.service import restart_command
 from personal_claude_assistant.doctor.platform import check_platform, platform_report
 from personal_claude_assistant.instances import cli
-from personal_claude_assistant.instances.home import log_file, unit_for_label, unit_name
+from personal_claude_assistant.instances.home import log_file, task_name, unit_for_label, unit_name
 from personal_claude_assistant.instances.launchd import Service
-from personal_claude_assistant.instances.service import WINDOWS_HINT, NoService, make_service, service_kind
+from personal_claude_assistant.instances.service import NO_SERVICE_HINT, NoService, make_service, service_kind
 from personal_claude_assistant.instances.systemd import SystemdService, quote
+from personal_claude_assistant.instances.taskscheduler import TaskSchedulerService, py_literal
 from personal_claude_assistant.mail_listener.imap import PasswordError, resolve_password
 from personal_claude_assistant.media import transcribe
 from personal_claude_assistant.util import filelock
@@ -135,11 +136,14 @@ def _repo(tmp_path: Path) -> Path:
 
 
 def test_service_kind_and_factory(tmp_path):
-    assert [service_kind(p) for p in ("darwin", "linux", "win32")] == ["launchd", "systemd", None]
+    kinds = [service_kind(p) for p in ("darwin", "linux", "win32", "freebsd14")]
+    assert kinds == ["launchd", "systemd", "taskscheduler", None]
     assert isinstance(make_service("bob", tmp_path, platform="darwin"), Service)
     assert isinstance(make_service("bob", tmp_path, platform="linux"), SystemdService)
-    none = make_service("bob", tmp_path, platform="win32")
-    assert isinstance(none, NoService) and none.install() == WINDOWS_HINT and none.start() == WINDOWS_HINT
+    assert isinstance(make_service("bob", tmp_path, platform="win32"), TaskSchedulerService)
+    none = make_service("bob", tmp_path, platform="freebsd14")
+    assert isinstance(none, NoService)
+    assert none.install() == NO_SERVICE_HINT and none.start() == NO_SERVICE_HINT
     assert none.status() == {} and not none.loaded() and none.installed()
 
 
@@ -224,12 +228,168 @@ def test_cli_uses_systemd_on_linux(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_without_service_manager(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "SERVICE_KW", {"platform": "win32"})
+    monkeypatch.setattr(cli, "SERVICE_KW", {"platform": "freebsd14"})
     root = tmp_path / "root"
     assert cli.main(["--root", str(root), "new", "alice"]) == 0  # the folder is still created
     assert "service not installed" in capsys.readouterr().err
     assert (root / "instances/alice/config.yaml").is_file()
     assert cli.main(["--root", str(root), "start", "alice"]) == 1
+
+
+# --- Task Scheduler (Windows) -------------------------------------------------------------------
+
+TASK_NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+TASK_MOD = "personal_claude_assistant.instances.taskscheduler"
+
+
+class FakeTasks:
+    """Stands in for ``schtasks`` and the PowerShell state query; records every command line."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.known: set[str] = set()
+        self.running: set[str] = set()
+        self.fail: str | None = None
+        self.lingers = 0
+        """How many state queries after ``/End`` still say "Running"."""
+
+    def __call__(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        self.calls.append(argv)
+        if argv[0] == "powershell":
+            task = argv[-1].split("-TaskName '", 1)[1].split("'", 1)[0]
+            if task not in self.known:
+                return subprocess.CompletedProcess(argv, 1, "", "no such task")
+            running = task in self.running or self.lingers > 0
+            self.lingers = max(0, self.lingers - 1)
+            out = f"state={'Running' if running else 'Ready'}\r\nlast exit code=0\r\n"
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        assert argv[0] == "schtasks" and argv[2] == "/TN"
+        verb, task = argv[1], argv[3]
+        if verb == self.fail:
+            return subprocess.CompletedProcess(argv, 1, "", "boom")
+        if verb == "/Create":
+            self.known.add(task)
+        elif verb == "/Run":
+            self.running.add(task)
+        elif verb == "/End":
+            self.running.discard(task)
+        elif verb == "/Delete":
+            self.known.discard(task)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def verbs(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "schtasks"]
+
+
+def _win_repo(tmp_path: Path, windowless: bool = True) -> Path:
+    repo = tmp_path / "repo"
+    (repo / ".venv/Scripts").mkdir(parents=True, exist_ok=True)
+    for exe in ("python.exe", "pythonw.exe") if windowless else ("python.exe",):
+        (repo / ".venv/Scripts" / exe).write_text("")
+    return repo
+
+
+def _task(tmp_path: Path, monkeypatch, **kw) -> tuple[TaskSchedulerService, FakeTasks]:
+    monkeypatch.setattr(f"{TASK_MOD}.log_file", lambda n: tmp_path / "logs" / "l.log")
+    monkeypatch.setattr(f"{TASK_MOD}.shutil.which", lambda t: "C:/Windows/System32/" + t)
+    tasks = FakeTasks()
+    kw.setdefault("repo", _win_repo(tmp_path))
+    args = {"run": tasks, "task_dir": tmp_path / "tasks", "user": "BOX\\me", "sleep": lambda s: None}
+    return TaskSchedulerService(**(args | kw)), tasks
+
+
+def test_task_names_and_literal():
+    assert task_name(None) == "personal-claude-assistant"
+    assert task_name("bob") == "personal-claude-assistant-bob"
+    path = 'C:\\Users\\o\'neil\\Jarvis "x"'
+    lit = py_literal(path)
+    assert '"' not in lit and eval(lit) == path
+
+
+def test_task_xml(tmp_path, monkeypatch):
+    import xml.etree.ElementTree as ET
+
+    home = tmp_path / "Jarvis root/instances/bob"
+    svc, _ = _task(tmp_path, monkeypatch, name="bob", home=home)
+    xml = svc.build_xml()
+    assert xml.startswith('<?xml version="1.0" encoding="UTF-16"?>')
+    root = ET.fromstring(xml.split("?>", 1)[1])
+
+    def text(path: str) -> str | None:
+        return root.findtext("/".join(TASK_NS + p for p in path.split("/")))
+
+    assert root.tag == TASK_NS + "Task" and text("RegistrationInfo/Description").endswith("(bob)")
+    assert text("Triggers/LogonTrigger/UserId") == "BOX\\me" == text("Principals/Principal/UserId")
+    assert text("Principals/Principal/LogonType") == "InteractiveToken"
+    assert text("Settings/ExecutionTimeLimit") == "PT0S" and text("Settings/RestartOnFailure/Count") == "999"
+    assert text("Settings/DisallowStartIfOnBatteries") == "false"
+    assert text("Actions/Exec/Command").endswith("pythonw.exe")
+    assert text("Actions/Exec/WorkingDirectory") == str(home)
+    args = text("Actions/Exec/Arguments")
+    code = args[4:-1]
+    assert args.startswith('-c "') and args.endswith('"') and '"' not in code
+    assert f"os.environ['JARVIS_HOME'] = '{home}'" in code and f"os.chdir('{home}')" in code
+    assert code.index("sys.stderr = open(") < code.index("bootguard.run()") < code.index("main import run")
+    compile(code, "<task>", "exec")
+
+    plain = _win_repo(tmp_path / "plain", windowless=False)
+    classic, _ = _task(tmp_path, monkeypatch, repo=plain, user="")
+    xml = classic.build_xml()
+    assert classic.label == "personal-claude-assistant" and "JARVIS_HOME" not in xml and "UserId" not in xml
+    assert "python.exe</Command>" in xml and "pythonw" not in xml
+
+
+def test_task_install_start_stop_uninstall(tmp_path, monkeypatch):
+    svc, tasks = _task(tmp_path, monkeypatch, name="bob", home=tmp_path)
+    assert svc.status() == {} and not svc.installed() and not svc.loaded()
+    assert svc.start().startswith("not installed")
+    assert svc.install() == ""
+    assert svc.task_path.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff")  # UTF-16 with a byte-order mark
+    assert svc.task_path.read_text(encoding="utf-16").startswith("<?xml")
+    assert tasks.verbs() == ["/End", "/Create", "/Run"]
+    create = next(c for c in tasks.calls if c[1] == "/Create")
+    assert create[2:] == ("/TN", "personal-claude-assistant-bob", "/XML", str(svc.task_path), "/F")
+    assert svc.loaded() and svc.status() == {"state": "running", "last exit code": "0"}
+    svc.stop()
+    assert not svc.loaded() and svc.installed() and svc.status()["state"] == "ready"
+    assert svc.start() == "" and svc.loaded()
+    assert svc.restart() == "" and svc.loaded() and tasks.verbs()[-2:] == ["/End", "/Run"]
+    svc.uninstall()
+    assert not svc.task_path.exists() and tasks.verbs()[-2:] == ["/End", "/Delete"] and svc.status() == {}
+
+
+def test_task_restart_waits_until_the_old_run_ended(tmp_path, monkeypatch):
+    naps: list[float] = []
+    svc, tasks = _task(tmp_path, monkeypatch, sleep=naps.append)
+    assert svc.install() == "" and naps == []
+    tasks.lingers = 2  # the scheduler reports "Running" for two more polls after /End
+    assert svc.restart() == "" and naps == [0.5, 0.5] and tasks.verbs()[-2:] == ["/End", "/Run"]
+
+
+def test_task_install_errors(tmp_path, monkeypatch):
+    svc, tasks = _task(tmp_path, monkeypatch, repo=tmp_path / "none")
+    assert svc.install() == "run `uv sync` first"
+    svc, tasks = _task(tmp_path, monkeypatch)
+    tasks.fail = "/Create"
+    assert svc.install() == "schtasks /Create failed: boom"
+    monkeypatch.setattr(f"{TASK_MOD}.shutil.which", lambda t: None)
+    assert svc.install().startswith("schtasks not found")
+
+
+def test_cli_uses_task_scheduler_on_windows(tmp_path, monkeypatch, capsys):
+    svc, tasks = _task(tmp_path, monkeypatch)
+    kw = {"platform": "win32", "run": tasks, "task_dir": tmp_path / "tasks", "repo": svc.repo, "user": ""}
+    monkeypatch.setattr(cli, "SERVICE_KW", kw)
+    root = tmp_path / "root"
+    assert cli.main(["--root", str(root), "new", "alice"]) == 0
+    out = capsys.readouterr().out
+    assert "taskscheduler personal-claude-assistant-alice installed" in out and "log on" in out
+    assert (tmp_path / "tasks/personal-claude-assistant-alice.xml").is_file()
+    assert cli.main(["--root", str(root), "restart", "alice", "--force"]) == 0
+    assert tasks.verbs()[-2:] == ["/End", "/Run"]
+    assert cli.main(["--root", str(root), "stop", "alice"]) == 0
+    assert cli.main(["--root", str(root), "list"]) == 0
+    assert "ready" in capsys.readouterr().out
 
 
 def test_restart_command_per_os():

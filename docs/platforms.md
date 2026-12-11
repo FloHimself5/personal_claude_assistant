@@ -32,8 +32,8 @@ fails only when an enabled feature is missing a tool or package.
 | Mail listener (IMAP IDLE) | yes | yes | yes¹ | yes (`password_env`) |
 | Mail password from the OS secret store | Keychain (`security`) | Secret Service/KWallet via `keyring` (`--extra secrets`) | Credential Manager via `keyring`¹ | no (use `password_env`) |
 | `imap_via: system_python` (LibreSSL workaround) | yes | not needed (use `native`) | no | no |
-| Run as a service | launchd | systemd user unit | Task Scheduler / NSSM by hand | `restart: unless-stopped` |
-| `jarvis-instances` (several instances) | yes | yes | folders only, no service | one container per instance |
+| Run as a service | launchd | systemd user unit | Task Scheduler task (generated)¹ | `restart: unless-stopped` |
+| `jarvis-instances` (several instances) | yes | yes | yes¹ | one container per instance |
 | Tailscale watchdog (`connectivity`) | yes (starts the app, re-adds serve) | yes (checks, re-adds serve; cannot start `tailscaled`) | no | no (host or sidecar does it) |
 | Debugger self-fixes + boot rollback | yes | yes (git checkout + systemd) | no restart hook | no (no git checkout in the image) |
 | Spotify control (Web API) | yes | yes | yes¹ | yes |
@@ -69,7 +69,7 @@ without it; everything else only matters for the named feature.
 | 11b | Qwen3-TTS models + reference clips | Base + VoiceDesign models (~4 GB, `~/.cache/huggingface`) on first use or `/voice redesign`; designed reference clips in `data/tts/qwen3` | Apple Silicon only | copy both to skip the download/redesign | optional |
 | 12 | `security` (Keychain CLI) | mail password (`mail_listener.password_keychain`) | macOS | `keyring` library (`--extra secrets`) or `password_env` | optional |
 | 13 | `/usr/bin/python3` (system Python, LibreSSL) | IMAP bridge for servers that reject the venv's OpenSSL (`imap_via: system_python`) | macOS | not needed; use `imap_via: native` | optional |
-| 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler/NSSM on Windows | optional |
+| 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler task on Windows (generated, no debugger restart) | optional |
 | 15 | Tailscale + its CLI | private HTTPS URL for the phone app/dashboard; connectivity watchdog | all (watchdog: macOS, Linux) | apt/winget; any reverse proxy with HTTPS also works | optional (needed for the phone app away from home) |
 | 16 | Node.js (`node`, `npx`) | MCP servers of sub-agents that start with npx/node | all | apt / winget `OpenJS.NodeJS.LTS` | optional |
 | 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | Linux: `avahi-browse` (`apt install avahi-utils`); or set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
@@ -183,15 +183,24 @@ uv run jarvis-claude auth login
 uv run assistant -v
 ```
 
-Windows service (no generator yet; both run as your user so the Claude login is found):
+Service (a Task Scheduler task; generated, tested with fakes, not yet run on a real Windows machine):
 
-- Task Scheduler: `schtasks /Create /TN Jarvis /SC ONLOGON /TR "cmd /c cd /d C:\path\to\repo && uv run assistant"`
-  and enable "restart on failure" in the task's settings.
-- NSSM: `nssm install Jarvis C:\path\to\repo\.venv\Scripts\assistant.exe`, set `AppDirectory` to the repo (or
-  an instance folder plus `AppEnvironmentExtra JARVIS_HOME=<folder>`), and set the service's log-on account to
-  your user (`nssm set Jarvis ObjectName .\<user> <password>`).
+```powershell
+python scripts\install_service.py            # classic single instance: task personal-claude-assistant
+uv run jarvis-instances new alice            # or one task per instance: personal-claude-assistant-alice
+schtasks /Query /TN personal-claude-assistant-alice
+```
 
-`jarvis-instances new <name>` creates the folders and registry entry on Windows but installs no service.
+The task starts when you log on, runs as you in your session (no stored password, so the Claude login is
+found), has no time limit and is restarted by the scheduler one minute after a failure. It runs the venv's
+`pythonw.exe` (no console window); output goes to `%LOCALAPPDATA%\personal-claude-assistant[-<name>].log`, the
+task definition is kept in `%LOCALAPPDATA%\personal-claude-assistant\`. Two differences from launchd and
+systemd: stopping or restarting ends the process without a graceful shutdown (`schtasks /End`), and the
+debugger cannot restart the assistant by itself (restart with `jarvis-instances restart <name>`).
+
+By hand instead, with NSSM: `nssm install Jarvis C:\path\to\repo\.venv\Scripts\assistant.exe`, set
+`AppDirectory` to the repo (or an instance folder plus `AppEnvironmentExtra JARVIS_HOME=<folder>`), and set the
+service's log-on account to your user (`nssm set Jarvis ObjectName .\<user> <password>`).
 
 ### Docker
 
@@ -298,8 +307,9 @@ What to change in `config.yaml`:
 - `util/osinfo.py`: OS name, Apple Silicon, container detection, per-OS log folder.
 - `util/filelock.py`: `fcntl.flock` on macOS/Linux, `msvcrt.locking` on Windows (single-instance guard, run
   slots, nightly debugger lock).
-- `instances/service.py`: `make_service()` returns launchd (`launchd.py`), systemd (`systemd.py`) or a
-  stand-in that explains what to do (Windows). `jarvis-instances` and `scripts/install_service.py` use it.
+- `instances/service.py`: `make_service()` returns launchd (`launchd.py`), systemd (`systemd.py`), Task
+  Scheduler (`taskscheduler.py`) or, on any other OS, a stand-in that explains what to do. `jarvis-instances`
+  and `scripts/install_service.py` use it.
 - `media/transcribe.py`: `media.stt_backend` (`auto` | `mlx` | `faster-whisper`).
 - `mail_listener/imap.py`: `password_keychain` goes through `keyring` off macOS.
 - `connectivity/tailscale.py`: the watchdog also runs on Linux.
@@ -325,8 +335,9 @@ at most every 12 h). Failures go to the admin as system notices.
 - Bluetooth speaker chain on Linux: the `bluetoothctl` + `pactl` path exists and is tested with fakes; run it
   on a real box, and decide how a headless player (librespot/spotifyd, which shows up as "Speaker", not
   "Computer") is picked.
-- Windows service generator (Task Scheduler XML or NSSM) and a real test run on Windows; `.venv/bin/python`
-  paths in the service code are POSIX-only.
+- Windows: a real test run, including the generated Task Scheduler task (`instances/taskscheduler.py`: XML
+  import, state query through PowerShell, `pythonw.exe` with output sent to the log). Still missing there: a
+  graceful stop, and the debugger's restart after an applied fix.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses

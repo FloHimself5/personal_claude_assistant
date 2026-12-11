@@ -74,6 +74,11 @@ def unit_name(name: str | None) -> str:
     return f"personal-claude-assistant-{name}.service" if name else "personal-claude-assistant.service"
 
 
+def task_name(name: str | None) -> str:
+    """Task Scheduler task (Windows) for an instance, or for the classic single service."""
+    return f"personal-claude-assistant-{name}" if name else "personal-claude-assistant"
+
+
 def unit_for_label(label: str) -> str:
     """The systemd unit that corresponds to a launchd label (anything else is taken as a unit name)."""
     prefix = "com.personal-claude-assistant."
