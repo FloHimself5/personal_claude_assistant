@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.5 (2026-12-11)
+- **Map looks**: Auto uses "OSM Soft" in light theme (calmer colours, close to the old CARTO Voyager look) and a brighter inverted dark look; the plain tiles stay available as "OpenStreetMap classic". Cached previews are redrawn.
+
 ## 0.5.4 (2026-12-11)
 - **Maps on OpenStreetMap**: CARTO basemaps now require an API key, so map previews and the fullscreen map use standard OSM tiles (no key); dark theme darkens them in the app. Specific User-Agent, 7-day tile cache, attribution shown.
 - **Get help**: the help button opens a sheet — "What's wrong?" plus a topic (App, Kitchen, Money, Learning, Lidl, Calendar, Other); the admin gets one message with the text and a short status note (`POST /api/v1/help-request`).

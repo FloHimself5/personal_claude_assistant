@@ -246,7 +246,7 @@ private fun RouteMap(route: RouteData, modifier: Modifier) {
         configureOsmdroid(ctx)
         val source = XYTileSource(spec.name, 0, spec.maxZoom, 256, ".png", spec.bases.toTypedArray(), spec.attribution)
         MapView(ctx, MapTileProviderBasic(ctx, source)).apply {
-            MapTiles.darkMatrix(spec)?.let { overlayManager.tilesOverlay.setColorFilter(ColorMatrixColorFilter(ColorMatrix(it))) }
+            MapTiles.colorMatrix(spec)?.let { overlayManager.tilesOverlay.setColorFilter(ColorMatrixColorFilter(ColorMatrix(it))) }
             setMultiTouchControls(true)
             setBuiltInZoomControls(false)
             isHorizontalMapRepetitionEnabled = false

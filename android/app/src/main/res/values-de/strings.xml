@@ -806,8 +806,9 @@
     <string name="mode_light">Hell</string>
     <string name="mode_dark">Dunkel</string>
     <string name="map_style_auto">Auto (folgt dem Design)</string>
-    <string name="map_style_osm">OpenStreetMap hell</string>
-    <string name="map_style_dark">OpenStreetMap dunkel</string>
+    <string name="map_style_osm">OpenStreetMap hell (sanft)</string>
+    <string name="map_style_dark">OpenStreetMap dunkel (heller)</string>
+    <string name="map_style_classic">OpenStreetMap klassisch</string>
     <string name="map_style_hot">Humanitarian</string>
     <string name="map_style_topo">OpenTopoMap</string>
     <string name="map_style_note">Die Karten kommen von OpenStreetMap-, Humanitarian- oder OpenTopoMap-Servern und werden auf dem Telefon zwischengespeichert.</string>

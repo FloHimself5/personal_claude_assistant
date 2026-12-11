@@ -1,5 +1,6 @@
 package io.github.jarvis.companion
 
+import io.github.jarvis.companion.ui.MapLook
 import io.github.jarvis.companion.ui.MapStyle
 import io.github.jarvis.companion.ui.MapTiles
 import org.junit.Assert.assertEquals
@@ -15,11 +16,33 @@ class MapStyleTest {
         assertEquals("https://tile.openstreetmap.org/3/4/5.png", MapTiles.tileUrl(light.bases[0], 3, 4, 5))
         assertEquals(light.bases, dark.bases)
         assertTrue(light.attribution.contains("OpenStreetMap contributors"))
-        assertNull(MapTiles.darkMatrix(light))
-        assertEquals(20, MapTiles.darkMatrix(dark)!!.size)
-        assertNull(MapTiles.darkMatrix(MapTiles.resolve(MapStyle.OSM, true)))
-        assertNotNull(MapTiles.darkMatrix(MapTiles.resolve(MapStyle.DARK, false)))
-        assertNull(MapTiles.darkMatrix(MapTiles.resolve(MapStyle.TOPO, true)))
+        assertEquals(MapLook.SOFT, light.look)
+        assertEquals(MapLook.DARK, dark.look)
+        assertEquals(20, MapTiles.colorMatrix(dark)!!.size)
+        assertNotNull(MapTiles.colorMatrix(MapTiles.resolve(MapStyle.OSM, true)))
+        assertNull(MapTiles.colorMatrix(MapTiles.resolve(MapStyle.CLASSIC, false)))
+        assertNotNull(MapTiles.colorMatrix(MapTiles.resolve(MapStyle.DARK, false)))
+        assertNull(MapTiles.colorMatrix(MapTiles.resolve(MapStyle.TOPO, true)))
+    }
+
+    private fun apply(m: FloatArray, r: Int, g: Int, b: Int): IntArray = IntArray(3) { i ->
+        (m[i * 5] * r + m[i * 5 + 1] * g + m[i * 5 + 2] * b + m[i * 5 + 4]).coerceIn(0f, 255f).toInt()
+    }
+
+    private fun near(exp: IntArray, got: IntArray) = exp.indices.forEach { assertEquals("channel $it ${got.toList()}", exp[it].toDouble(), got[it].toDouble(), 2.0) }
+
+    @Test fun softLookMatchesTheCssFilter() {
+        val m = MapTiles.colorMatrix(MapTiles.resolve(MapStyle.OSM, false))!!
+        near(intArrayOf(255, 255, 255), apply(m, 255, 255, 255))
+        near(intArrayOf(10, 10, 10), apply(m, 0, 0, 0))
+        near(intArrayOf(205, 154, 93), apply(m, 255, 140, 0)) // road orange
+    }
+
+    @Test fun darkLookMatchesTheCssFilter() {
+        val m = MapTiles.colorMatrix(MapTiles.resolve(MapStyle.DARK, false))!!
+        near(intArrayOf(13, 13, 13), apply(m, 255, 255, 255))
+        near(intArrayOf(255, 255, 255), apply(m, 0, 0, 0))
+        near(intArrayOf(208, 96, 0), apply(m, 255, 140, 0))
     }
 
     @Test fun userAgentNamesAppAndVersion() {

@@ -85,6 +85,7 @@ fun MapStyleSection() {
             listOf(
                 MapStyle.AUTO to R.string.map_style_auto,
                 MapStyle.OSM to R.string.map_style_osm,
+                MapStyle.CLASSIC to R.string.map_style_classic,
                 MapStyle.DARK to R.string.map_style_dark,
                 MapStyle.HOT to R.string.map_style_hot,
                 MapStyle.TOPO to R.string.map_style_topo,

@@ -852,8 +852,9 @@
     <string name="mode_light">Light</string>
     <string name="mode_dark">Dark</string>
     <string name="map_style_auto">Auto (follows the theme)</string>
-    <string name="map_style_osm">OpenStreetMap light</string>
-    <string name="map_style_dark">OpenStreetMap dark (darkened in the app)</string>
+    <string name="map_style_osm">OpenStreetMap light (soft)</string>
+    <string name="map_style_dark">OpenStreetMap dark (brighter)</string>
+    <string name="map_style_classic">OpenStreetMap classic</string>
     <string name="map_style_hot">Humanitarian</string>
     <string name="map_style_topo">OpenTopoMap</string>
     <string name="map_style_note">Tiles come from OpenStreetMap, Humanitarian or OpenTopoMap servers; they are cached on the phone.</string>

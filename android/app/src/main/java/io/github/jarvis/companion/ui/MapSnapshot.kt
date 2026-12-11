@@ -47,7 +47,7 @@ object MapSnapshot {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    fun key(pts: List<LatLon>, spec: TileSpec, w: Int, h: Int, style: Style) = "${spec.name}|${spec.darken}|$w|$h|${style.hashCode()}|${pts.hashCode()}"
+    fun key(pts: List<LatLon>, spec: TileSpec, w: Int, h: Int, style: Style) = "v2|${spec.name}|${spec.look}|$w|$h|${style.hashCode()}|${pts.hashCode()}"
 
     fun cached(key: String): Bitmap? = cache.get(key)
 
@@ -74,7 +74,7 @@ object MapSnapshot {
                 val c = Canvas(out)
                 c.scale(s, s)
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                MapTiles.darkMatrix(spec)?.let { paint.colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) }
+                MapTiles.colorMatrix(spec)?.let { paint.colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) }
                 for ((t, b) in tiles) {
                     b ?: continue
                     val l = t.left.toFloat()
