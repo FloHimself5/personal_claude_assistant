@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4 (2026-12-11) — animated orb, orb icons, light groups, on/off overview
+- **Animated orb**: breathing body, orbiting dots or both, chosen per state (idle, listening, recording, thinking, speaking, tools, needs-you, offline); crossfades between states, light haptics when recording starts, a reply arrives or Jarvis needs you; follows the accent colour; reduced motion keeps it still. Long-press the version line in More to preview all states.
+- **Orb app icons**: six new orb icons (one per accent) next to the classic cyan and rose ones; optional "App icon matches accent".
+- **Light groups**: name lights that always go together ("TV lights") and control them as one, in chat, the fast path and the app; arrival/leave lights use them.
+- **On/off overview**: `/status all` shows features, automations with their levels, settings and sharing; "set X to ask first" changes an automation level with Undo.
+
 ## 0.6.3 (2026-12-11) — automations group 2, mail automations, new voice, shortcuts
 - **New voice**: a designed "butler" voice (Qwen3-TTS on Apple Silicon, optional extra `voice-mlx`), cloned from one saved reference clip so it stays the same; Piper Thorsten high and the phone voice as fallbacks; times, dates, units and money are spoken properly; `/voice`, `/voice redesign`.
 - **Shortcuts**: the rows under the orb are gone; a ⊞ button in the input bar opens a command sheet (quick actions, pins, all tools, edit pins); up to 3 suggestion chips appear only when time or place fits; pins also become launcher shortcuts.
