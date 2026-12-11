@@ -98,6 +98,14 @@ private fun LidlLoginDialog(authUrl: String, onCallback: (String) -> Unit, onClo
             // the Lidl sign-in page is a script app: without DOM storage it renders blank
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            // Lidl's sign-in page shows only its skip link to embedded views: present as the normal mobile browser
+            settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex(" Version/[0-9.]+"), "")
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(android.graphics.Color.WHITE)
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.allowFileAccess = false

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.16 (2026-12-11)
+- **Lidl Plus login**: the sign-in page showed only its skip link inside the app; the login view now presents as the normal mobile browser, fills the screen and uses a white page background.
+
 ## 0.4.15 (2026-12-11)
 - **Lidl Plus login**: the in-app sign-in page rendered blank; the login view now enables DOM storage and cookies the page needs.
 - **Fix**: the Lidl feature is built after Connections, so it registers as a connection (the app said "not found").
