@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 from .logsetup import ERRORS_FILE
-from .redact import redact
+from .redact import hide_personal
 from .tracker import ErrorGroup
 
 SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|api_?key|credential|cookie|auth")
@@ -30,9 +30,16 @@ def tail(path: Path, n: int = 80) -> list[str]:
         return []
 
 
+PERSONAL_KEY = re.compile(
+    r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars)$"
+)
+"""Where the owner lives, goes and who they are: not secret, but nothing a bug report needs."""
+
+
 def mask_config(value: Any, key: str = "") -> Any:
-    """Config dump with secret-looking keys reduced to '<set>' / '<empty>'."""
-    if SECRET_KEY.search(key) and not isinstance(value, (dict, list, bool)):
+    """Config dump with secret-looking and personal keys reduced to '<set>' / '<empty>'."""
+    hidden = SECRET_KEY.search(key) or PERSONAL_KEY.match(key)
+    if hidden and not isinstance(value, (dict, list, bool)):
         return "<set>" if value else "<empty>"
     if isinstance(value, Mapping):
         return {k: mask_config(v, str(k)) for k, v in value.items()}
@@ -77,8 +84,7 @@ def git_head(cwd: Path) -> str:
 
 
 def mask(text: str, home: str | None = None) -> str:
-    text = _SNOWFLAKE.sub("<id>", redact(text))
-    return text.replace(home, "~") if home else text
+    return _SNOWFLAKE.sub("<id>", hide_personal(text, home))
 
 
 def focus_section(

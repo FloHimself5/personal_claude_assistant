@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -17,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from ..diagnostics.redact import redact
+from ..diagnostics.redact import hide_home, redact
 from .store import ACTIVE, Job
 
 log = logging.getLogger(__name__)
@@ -35,8 +34,6 @@ Listener = Callable[[str, dict[str, Any]], None]
 Resolve = Callable[[str], Awaitable[None]]
 """(event type, data)."""
 
-_HOME = str(Path.home())
-
 
 def short(text: str, n: int) -> str:
     text = " ".join(str(text).split())
@@ -45,10 +42,7 @@ def short(text: str, n: int) -> str:
 
 def scrub(text: str) -> str:
     """No secrets in the live view: masked tokens/emails, home paths shown as ~."""
-    text = redact(text or "")
-    if _HOME and _HOME != "/":
-        text = text.replace(_HOME, "~")
-    return re.sub(r"/(?:Users|home)/[^/\s]+", "~", text)
+    return hide_home(redact(text or ""))
 
 
 def _name(path: Any) -> str:

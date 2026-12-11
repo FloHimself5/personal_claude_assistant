@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
 MASK = "<redacted>"
 _KEYS = (
@@ -72,6 +73,24 @@ def redact(text: str) -> str:
     text = _KV.sub(_kv, text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
+
+
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
+_COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
+
+
+def hide_home(text: str, home: str | None = None) -> str:
+    """Home folders shown as `~` (they carry the account name); `home` defaults to this user's."""
+    home = str(Path.home()) if home is None else home
+    if home and home not in ("/", "\\"):
+        text = text.replace(home, "~")
+    return _HOME_DIR.sub("~", text)
+
+
+def hide_personal(text: str, home: str | None = None) -> str:
+    """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
+    folders become `~` and precise coordinate pairs `<coords>`. Log files keep both: they stay local."""
+    return _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
 
 
 class RedactFilter(logging.Filter):

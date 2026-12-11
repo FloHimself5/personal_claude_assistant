@@ -359,6 +359,19 @@ def test_note_text_is_short():
     assert text.startswith("⚠️ mail: ") and "(×3) · error #7" in text and len(text) < 200
 
 
+def test_note_text_hides_home_folder_and_coordinates():
+    msg = r"no route from 52.123456, 13.987654; see /Users/someone/app/x.py and C:\Users\someone\y.py"
+    text = note_text(SimpleNamespace(component="drive", message=msg, count=1, id=1))  # type: ignore[arg-type]
+    assert "no route from <coords>; see ~/app/x.py and ~\\y.py" in text
+
+
+def test_hide_personal_keeps_ordinary_numbers():
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    for s in ("took 1.5 s, 2.25 MB", "version 1.2.3, build 10.0.1", "ratio 0.75/0.25", "at 10:30, 12.5 °C"):
+        assert hide_personal(s, home="/nonexistent") == s
+
+
 # --- /errors, doctor ----------------------------------------------------------------------------
 
 
@@ -421,9 +434,17 @@ def test_bundle_masks_everything(tmp_path):
             "channels": {"discord": {"allowed_users": [123456789012345678], "token": "t0k"}},
             "dashboard": {"port": 8787},
             "zepp": {"password": ""},
+            "transit": {"home": "Sample Street 7", "home_stop_id": None, "enabled": True},
+            "location": {"zones": [{"name": "home", "lat": 52.123456, "lon": 13.987654, "radius_m": 150}]},
+            "weather": {"city": "Testville"},
+            "calendar": {"calendars": ["family-cal-id"]},
         }
     )
     assert cfg["channels"]["discord"]["token"] == "<set>" and cfg["zepp"]["password"] == "<empty>"
+    assert cfg["transit"] == {"home": "<set>", "home_stop_id": "<empty>", "enabled": True}
+    assert cfg["location"]["zones"] == [{"name": "home", "lat": "<set>", "lon": "<set>", "radius_m": 150}]
+    assert cfg["weather"]["city"] == "<set>" and cfg["calendar"]["calendars"] == ["<set>"]
+    s.record("drive", "b", "route 52.123456,13.987654:52.400001,13.100002 failed in /home/someone/app/x.py")
     text = build_bundle(
         errors_log=["2026-12-10 ERROR x: GET https://h/c/a%40b.com?token=qqq failed"],
         groups=s.top(10),
@@ -434,8 +455,10 @@ def test_bundle_masks_everything(tmp_path):
         head="abc1234",
         home="/Users/someone",
     )
-    for leak in ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678"):
+    leaks = ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678")
+    for leak in (*leaks, "52.1234", "13.9876", "13.1000", "someone", "Sample Street", "Testville", "family"):
         assert leak not in text, leak
+    assert "route <coords>:<coords> failed in ~/app/x.py" in text
     assert "DISCORD_TOKEN (set)" in text and "ZEPP_PASSWORD (empty)" in text
     assert "## Failed jobs" in text and "`j1` coder · mode build" in text and "y" * 201 not in text
     assert "git HEAD: abc1234" in text and "port: 8787" in text
