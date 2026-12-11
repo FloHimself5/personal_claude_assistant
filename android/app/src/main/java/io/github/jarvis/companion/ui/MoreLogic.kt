@@ -33,10 +33,10 @@ object BadgeLogic {
 
     /**
      * Badges of the Apps space tiles, derived from the row badges: Papers when a connection needs you (deadlines of letters
-     * join in via [MorePage.PAPERWORK] when the app has that data), Jarvis when asks wait in the inbox or the system has issues.
+     * join in via [MorePage.PAPERWORK] when the app has that data; [fileDeadlines] = files with an open deadline), Jarvis when asks wait in the inbox or the system has issues.
      */
-    fun spaces(badges: Map<String, RowBadge>, inboxCount: Int): Map<String, RowBadge> = buildMap {
-        val papers = badges[MorePage.PAPERWORK] ?: badges[MorePage.CONNECTIONS]?.takeIf { it == RowBadge.NEEDS_YOU }
+    fun spaces(badges: Map<String, RowBadge>, inboxCount: Int, fileDeadlines: Int = 0): Map<String, RowBadge> = buildMap {
+        val papers = (if (fileDeadlines > 0) RowBadge.NEEDS_YOU else null) ?: badges[MorePage.PAPERWORK] ?: badges[MorePage.CONNECTIONS]?.takeIf { it == RowBadge.NEEDS_YOU }
         if (papers != null) put(Spaces.PAPERS, papers)
         if (inboxCount > 0 || badges[MorePage.SERVER] == RowBadge.NEEDS_YOU) put(Spaces.JARVIS, RowBadge.NEEDS_YOU)
     }

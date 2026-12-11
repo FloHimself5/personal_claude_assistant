@@ -30,6 +30,18 @@ object FileCache {
         return f
     }
 
+    /** Cached copy of a library file (`/library/{id}/download`, needs the device token); [id] is the library id. */
+    suspend fun getLibrary(ctx: Context, api: Api, id: String, name: String): File {
+        val f = File(dir(ctx), FileKinds.cacheName("/library/$id/download", name))
+        if (f.isFile && f.length() > 0) {
+            f.setLastModified(System.currentTimeMillis())
+            return f
+        }
+        api.libraryDownload(id, f)
+        trim(ctx)
+        return f
+    }
+
     suspend fun trim(ctx: Context) = withContext(Dispatchers.IO) {
         val files = dir(ctx).listFiles()?.filter { it.isFile } ?: return@withContext
         val drop = FileKinds.evict(files.map { Triple(it.name, it.length(), it.lastModified()) }, CAP).toSet()

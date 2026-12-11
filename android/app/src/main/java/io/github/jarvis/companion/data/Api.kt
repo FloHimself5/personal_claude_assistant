@@ -379,6 +379,51 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun contractSuggestion(action: String, key: String): JSONObject =
         call(post("/contracts/suggestions/$action", JSONObject().put("key", key)))
 
+    // --- Files (`/library...`, `features.files`) ---
+    suspend fun libraryList(query: String): LibPage = FilesLogic.parsePage(call(request("/library?$query").build()))
+
+    suspend fun librarySearch(q: String, limit: Int = 30): LibPage = FilesLogic.parsePage(call(request("/library/search?q=${enc(q)}&limit=$limit").build()))
+
+    suspend fun libraryFacets(): LibFacets = FilesLogic.parseFacets(call(request("/library/facets").build()))
+
+    suspend fun libraryRecents(limit: Int = 20): List<LibItem> = FilesLogic.items(call(request("/library/recents?limit=$limit").build()).optJSONArray("items"))
+
+    suspend fun libraryAttention(): List<LibItem> = FilesLogic.items(call(request("/library/attention").build()).optJSONArray("items"))
+
+    suspend fun libraryStorage(): LibStorage = FilesLogic.parseStorage(call(request("/library/storage").build()))
+
+    suspend fun libraryTrash(): List<LibTrashItem> = FilesLogic.parseTrash(call(request("/library/trash").build()))
+
+    suspend fun librarySeen(id: String) { call(post("/library/$id/seen", JSONObject())) }
+
+    suspend fun libraryPatch(id: String, body: JSONObject): JSONObject = call(request("/library/$id").patch(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun libraryDelete(id: String): JSONObject = call(request("/library/$id").delete().build())
+
+    suspend fun libraryRestore(id: String): JSONObject = call(post("/library/$id/restore", JSONObject()))
+
+    suspend fun libraryEmptyTrash(): JSONObject = call(post("/library/trash/empty", JSONObject()))
+
+    suspend fun libraryAsk(id: String, text: String? = null): JSONObject =
+        call(post("/library/$id/ask", JSONObject().apply { if (!text.isNullOrBlank()) put("text", text) }))
+
+    /** JPEG bytes of a thumbnail, or null when the server has none (404): the screen shows a type icon. */
+    suspend fun libraryThumbnail(id: String): ByteArray? = withContext(Dispatchers.IO) {
+        http.newCall(request("/library/$id/thumbnail").build()).execute().use { r ->
+            if (r.code == 404) null else if (!r.isSuccessful) throw ApiException(r.code, "HTTP ${r.code}") else r.body.bytes()
+        }
+    }
+
+    /** Streams the library file (inline download, marks it seen) into [dest]. */
+    suspend fun libraryDownload(id: String, dest: java.io.File) = withContext(Dispatchers.IO) {
+        uploadHttp.newCall(request("/library/$id/download").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(r.body.string()).optString("detail") }.getOrNull()?.ifEmpty { null } ?: "HTTP ${r.code}")
+            val tmp = java.io.File(dest.path + ".part")
+            r.body.byteStream().use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+            if (!tmp.renameTo(dest)) throw IOException("Can't save ${dest.name}")
+        }
+    }
+
     // --- Interests (`/interests...`, `features.interests`) ---
     suspend fun interests(): InterestsData = InterestsLogic.parse(call(request("/interests").build()))
 

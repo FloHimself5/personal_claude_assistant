@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import io.github.jarvis.companion.ui.tools.ToolAction
 import org.junit.Test
 
 class SpacesTest {
@@ -110,8 +111,9 @@ class SpacesTest {
         assertEquals(NavTarget.Page(MorePage.SETTINGS), EntryPoints.resolve("settings"))
         assertEquals(NavTarget.Page(MorePage.KITCHEN), EntryPoints.resolve("shopping"))
         assertEquals(NavTarget.Page("space_household"), EntryPoints.parseLink("jarvis://open/space_household"))
-        // Files: one place, currently the library tool
-        assertEquals(NavTarget.Tool("library"), EntryPoints.resolve(MorePage.FILES))
+        // Files: one native page; the vault stays its own screen; Contracts is a section of Money
+        assertEquals(NavTarget.Page(MorePage.FILES), EntryPoints.resolve(MorePage.FILES))
+        assertEquals(NavTarget.Page(Sections.MONEY, "contracts"), EntryPoints.resolve("money/contracts"))
         assertEquals(NavTarget.Tool("vault"), EntryPoints.resolve("vault"))
         // every former More page id still resolves to itself
         listOf(MorePage.HEALTH, MorePage.KITCHEN, MorePage.NOTES, MorePage.LISTS, MorePage.US, MorePage.PAPERWORK, MorePage.DID, MorePage.INTERESTS, MorePage.SERVER, MorePage.UPDATE, MorePage.LANGUAGE, MorePage.APPEARANCE, MorePage.MAP_STYLE, MorePage.NOTIFICATIONS, MorePage.CONNECTIONS)
@@ -127,7 +129,7 @@ class SpacesTest {
         assertNull(stock.barSection) // a kitchen tab is not a bar section
         assertEquals("stock", stock.launcherTool)
         val files = ItemMenu.of(AppItem.tool("library"))
-        assertNull(files.barSection)
+        assertEquals(MorePage.FILES, files.barSection)
         assertEquals("library", files.launcherTool)
         assertEquals(Sections.HOME, ItemMenu.of(AppItem.tool("home")).barSection)
         val none = ItemMenu.of("junk")
@@ -182,5 +184,22 @@ class SpacesTest {
         // the Files search plugs in later
         val files = SearchProvider { q -> listOf(SettingsEntry("file:1", "Report $q")) }
         assertEquals(listOf("file:1"), AppsSearch.match("zzz", entries, listOf(files)).map { it.id })
+    }
+
+    @Test
+    fun papersHoldsFilesAndContractsAndOnTheGoHoldsDrive() {
+        val feats = mapOf("files" to true, "contracts" to true, "paperwork" to true, "mail" to true)
+        val avail: (String) -> Boolean = { Sections.available(it, feats, false, true) }
+        val papers = Spaces.byId(Spaces.PAPERS)!!
+        assertTrue(MorePage.FILES in Spaces.areas(papers, true, avail))
+        val tools = Spaces.tools(papers, feats, true, avail).map { it.id }
+        assertTrue("contracts" in tools)
+        assertFalse("library" in tools) // duplicates the Files row
+        val contracts = ToolRegistry.find("contracts")!!
+        assertEquals(ToolAction.Page("money/contracts"), contracts.action)
+        assertEquals("drive", Spaces.byId(Spaces.ON_THE_GO)!!.tools.first { it == "drive" })
+        assertEquals(ToolAction.Drive, ToolRegistry.find("drive")!!.action)
+        // without the files flag the Files row is gone
+        assertFalse(Sections.available(MorePage.FILES, emptyMap(), false))
     }
 }

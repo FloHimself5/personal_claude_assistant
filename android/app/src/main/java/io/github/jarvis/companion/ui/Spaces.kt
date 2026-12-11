@@ -26,10 +26,10 @@ object Spaces {
 
     val ALL = listOf(
         SpaceDef(HOUSEHOLD, "🏠", listOf(MorePage.KITCHEN, MorePage.LISTS, Sections.MONEY, Sections.HOME), listOf("shopping", "stock", "recipes", "scan", "cook", "home", "lights_off", "todos")),
-        SpaceDef(PAPERS, "🗂", listOf(Sections.POST, MorePage.PAPERWORK), listOf("library", "vault", "paperwork", "photo")),
+        SpaceDef(PAPERS, "🗂", listOf(Sections.POST, MorePage.PAPERWORK, MorePage.FILES), listOf("library", "vault", "contracts", "paperwork", "photo")),
         SpaceDef(PEOPLE, "💞", listOf(MorePage.US), listOf("messages")),
         SpaceDef(ME, "🌱", listOf(MorePage.HEALTH, MorePage.LEARN, MorePage.INTERESTS, MorePage.NOTES), listOf("today", "ask_today", "health", "learn", "voice_memo")),
-        SpaceDef(ON_THE_GO, "🚗", listOf(MorePage.CAR, MorePage.LOCATION), listOf("commute", "car", "location")),
+        SpaceDef(ON_THE_GO, "🚗", listOf(MorePage.CAR, MorePage.LOCATION), listOf("commute", "car", "drive", "location")),
         SpaceDef(JARVIS, "🤖", listOf(MorePage.DID, Sections.INBOX, MorePage.SERVER), listOf("agents", "dashboard", "status")),
     )
 

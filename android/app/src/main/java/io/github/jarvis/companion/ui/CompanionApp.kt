@@ -114,6 +114,7 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(a.text) }
             is ToolAction.Start -> vm.launch(a.launch)
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
+            ToolAction.Drive -> io.github.jarvis.companion.car.DriveMode.screen = true
         }
     }
     val openTools = { kitchenTab = 0; open(Sections.MORE) } // the Tools screen is the Apps tab now
@@ -229,6 +230,12 @@ fun CompanionApp(vm: AppViewModel) {
                 ideasOn = features?.get("ideas") == true, learnedOn = features?.get("learned") == true,
             )
             MorePage.LISTS -> ListsScreen(vm.lists)
+            MorePage.FILES -> FilesScreen(
+                vm.files,
+                onOpen = { vm.openFile("", it.filename.ifBlank { it.title }, it.mime, libraryId = it.id) },
+                onChat = { open(Sections.JARVIS) },
+                onVault = { io.github.jarvis.companion.vault.VaultActivity.open(appCtx) },
+            )
             MorePage.INTERESTS -> InterestsScreen(vm.interests)
             MorePage.US -> UsScreen(vm.us)
             MorePage.LOCATION -> LocationSection(vm)
@@ -240,10 +247,10 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US, MorePage.INTERESTS) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US, MorePage.INTERESTS, MorePage.FILES) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
-    if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
+    if (state.paired && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
     Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,

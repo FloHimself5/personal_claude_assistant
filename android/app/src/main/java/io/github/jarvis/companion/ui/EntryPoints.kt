@@ -35,8 +35,8 @@ object EntryPoints {
         "apps" to (Sections.MORE to null),
     )
 
-    /** Ids that open a tool instead of a page. Files is the library for now; a native screen replaces it later (change it here). */
-    private val TOOL_PAGES = mapOf(MorePage.FILES to "library", "vault" to "vault")
+    /** Ids that open a tool instead of a page (the vault is its own secure activity; Files is a native page). */
+    private val TOOL_PAGES = mapOf("vault" to "vault")
 
     /** A raw id (page, `conn:<card>`, `connections/<card>`, `health/training`, alias) as a target. */
     fun resolve(raw: String): NavTarget {

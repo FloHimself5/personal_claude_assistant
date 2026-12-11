@@ -60,7 +60,7 @@ import io.github.jarvis.companion.notify.Notifier
 object MorePage {
     /** Retired: the Tools screen is part of Apps now (the id still routes there, see [EntryPoints]). */
     const val TOOLS = "tools"
-    /** Files: not a page of its own yet, [EntryPoints] opens the library tool for it. */
+    /** Files: the native library page (`/library`). */
     const val FILES = "files"
     const val SETTINGS = "settings"
     const val DASHBOARD = "dashboard"

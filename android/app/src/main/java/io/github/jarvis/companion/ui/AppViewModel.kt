@@ -183,6 +183,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val contracts = ContractsController(safeScope, { api })
     /** Interests page (`/interests*`), shown when the server reports `features.interests`. */
     val interests = InterestsController(safeScope, { api })
+    /** Files page (`/library*`), shown when the server reports `features.files`; also feeds the Apps search and the Papers badge. */
+    val files = FilesController(safeScope, { api }, offlineCache).also { f -> io.github.jarvis.companion.ui.AppsSearch.providers.removeAll { it is FilesController.Search }; io.github.jarvis.companion.ui.AppsSearch.providers.add(FilesController.Search(f)) }
     /** "Jarvis did" page and My day card (`/autonomy/...`), shown when the server reports `features.autonomy`. */
     val autonomy = AutonomyController(safeScope, { api })
     val lists = ListsController(safeScope, { api }, offlineCache).also { it.offline = offline }
@@ -277,6 +279,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         us.clear()
         contracts.clear()
         interests.clear()
+        files.clear()
         autonomy.clear()
         training.clear()
         post.clear()
@@ -780,14 +783,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- file viewer ----
 
     /** Opens a server file in the viewer (images, PDFs, text) or hands it to another app. */
-    fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null) {
+    fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null, libraryId: String? = null) {
         val a = api ?: return setError(str(R.string.vm_not_paired))
         val ctx = getApplication<Application>()
         val kind = FileKinds.kind(name, mime)
         _state.update { it.copy(viewer = ViewerState(name, kind, mime)) }
         viewModelScope.launch {
             try {
-                val f = FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(name), cookie)
+                val f = if (libraryId != null) FileCache.getLibrary(ctx, a, libraryId, FileKinds.safe(name)) else FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(name), cookie)
                 if (kind == FileKind.OTHER) {
                     _state.update { it.copy(viewer = null) }
                     FileCache.openExternally(ctx, f, name, mime)

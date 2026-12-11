@@ -21,6 +21,8 @@ sealed interface ToolAction {
     data class Start(val launch: Launch) : ToolAction
     /** The vault screen (its own secure activity). */
     data object Vault : ToolAction
+    /** The big-button Drive screen (also reachable without the car). */
+    data object Drive : ToolAction
 }
 
 /**
@@ -47,7 +49,8 @@ object ToolRegistry {
         Tool("ask_today", "What's on today?", "💬", ToolGroup.DAILY, "Ask Jarvis for today's overview", ToolAction.Send("What's on today?")),
         Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Send("/todos")),
         Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Prefill("Message to the other Jarvis: "), "messages"),
-        Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Dashboard("/files"), "dashboard"),
+        Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Page(MorePage.FILES), "files"),
+        Tool("contracts", "Contracts", "📑", ToolGroup.DAILY, "Subscriptions, contracts and their notice periods", ToolAction.Page("money/contracts"), "contracts"),
         Tool("vault", "Vault", "🔒", ToolGroup.DAILY, "Encrypted files only you can open", ToolAction.Vault, "vault", hiddenUnlessKnown = true),
         Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
         Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
@@ -65,6 +68,7 @@ object ToolRegistry {
 
         Tool("commute", "Route to work", "🚆", ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Send("Route to work"), "commute"),
         Tool("car", "Car & parking", "🚗", ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
+        Tool("drive", "Drive mode", "🚘", ToolGroup.ON_THE_MOVE, "Big buttons for the car", ToolAction.Drive),
         Tool("location", "Location", "📍", ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),
 
         Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs", adminOnly = true),

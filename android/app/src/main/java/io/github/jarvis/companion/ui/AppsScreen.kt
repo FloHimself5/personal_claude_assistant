@@ -40,6 +40,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Roles
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.data.FilesLogic
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.ToolPinStore
 import io.github.jarvis.companion.ui.tools.ToolPins
@@ -252,7 +255,10 @@ fun AppsScreen(
     val spaces = Spaces.visible(host.features, host.admin, host.avail)
     val entries = searchEntries(host, spaces)
     val goSetting = rememberOpenSetting(vm, host.open)
-    val spaceBadges = BadgeLogic.spaces(badges, inboxCount)
+    val files by vm.files.state.collectAsStateWithLifecycle()
+    val filesOn = host.features["files"] == true
+    LaunchedEffect(filesOn) { if (filesOn) vm.files.refreshAttention() }
+    val spaceBadges = BadgeLogic.spaces(badges, inboxCount, if (filesOn) FilesLogic.deadlineCount(files.attention) else 0)
     val cols = columns()
 
     val scroll = rememberScrollState()

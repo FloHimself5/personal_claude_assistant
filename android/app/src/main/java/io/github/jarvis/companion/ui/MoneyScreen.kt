@@ -92,6 +92,12 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
     var addingContract by rememberSaveable { mutableStateOf(false) }
     var editingContract by rememberSaveable { mutableStateOf(false) }
     var sub by rememberSaveable { mutableIntStateOf(0) }
+    // `jarvis://open/money/contracts` (Papers > Contracts) lands on the Contracts section
+    val focus = LocalSettingsFocus.current
+    val ask = focus.request
+    LaunchedEffect(ask, contracts != null) {
+        if (ask != null && contracts != null && SettingsFocus.matches(ask.key, "money/contracts")) { sub = 2; focus.consume(ask) }
+    }
     var adding by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var settling by rememberSaveable { mutableStateOf(false) }
