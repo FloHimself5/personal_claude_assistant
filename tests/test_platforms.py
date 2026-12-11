@@ -421,6 +421,19 @@ async def test_check_platform(tmp_path):
     assert not bad.ok and "faster-whisper" in bad.detail and "platforms.md" in bad.fix_hint
 
 
+def test_platform_qwen3_voice(tmp_path):
+    s = _settings(tmp_path, tts={"enabled": True, "engine": "qwen3"})
+    _w, inactive, problems = _report(s, platform="linux", apple_silicon=False)
+    assert problems == [] and any("Qwen3 voice (Apple Silicon only" in i for i in inactive)
+    _w, inactive, _p = _report(
+        s, platform="darwin", apple_silicon=True, has_module=lambda m: m != "mlx_audio"
+    )
+    assert any("--extra voice-mlx" in i for i in inactive)
+    assert _report(s, platform="darwin", apple_silicon=True)[1] == []
+    piper = _settings(tmp_path, tts={"enabled": True, "engine": "piper"})
+    assert _report(piper, platform="linux", apple_silicon=False)[1] == []
+
+
 # --- jarvis-claude ------------------------------------------------------------------------------
 
 

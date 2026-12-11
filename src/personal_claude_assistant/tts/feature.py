@@ -1,5 +1,6 @@
-"""The tts feature: spoken replies (local Piper). `/speak on|off|voice`; the reply to a voice message is
-synthesized in the background and attached to the posted message (channels with `attach_audio`, the app)."""
+"""The tts feature: spoken replies (Qwen3 voice or Piper, locally). `/speak on|off|voice`,
+`/voice [redesign]`; the reply to a voice message is synthesized in the background and attached
+to the posted message (channels with `attach_audio`, the app)."""
 
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ class TtsFeature(Feature):
 
     # -- contributions ---------------------------------------------------------------------------
     def commands(self) -> dict[str, CommandHandler]:
-        return {"speak": self._cmd_speak}
+        return {"speak": self._cmd_speak, "voice": self._cmd_voice}
 
     def incoming_hooks(self) -> list[IncomingHook]:
         return [self._on_incoming]
@@ -46,6 +47,8 @@ class TtsFeature(Feature):
 
     async def close(self) -> None:
         await self.drain()
+        if self.svc is not None:
+            await self.svc.close()
 
     async def drain(self) -> None:
         """Wait for pending spoken replies (tests, shutdown)."""
@@ -93,3 +96,25 @@ class TtsFeature(Feature):
         if mode in ("", "status"):
             return f"Spoken replies: {self.svc.mode(chat)}. Usage: /speak on|off|voice"
         return "Usage: /speak on|off|voice"
+
+    async def _cmd_voice(self, msg: IncomingMessage, arg: str) -> str:
+        from .service import TtsError
+
+        sub = arg.strip().lower()
+        if sub in ("", "status"):
+            return (
+                "Voices (the first that works speaks; otherwise the phone reads aloud):\n"
+                + self.svc.describe()
+            )
+        if sub == "redesign":
+            try:
+                made = await self.svc.redesign()
+            except TtsError as e:
+                return str(e)
+            except Exception as e:  # noqa: BLE001 - model errors come back as text
+                log.warning("voice redesign failed: %s", e)
+                return f"Couldn't design the voice: {e}"
+            return (
+                f"New voice designed ({', '.join(made) or 'nothing to do'}); the next spoken reply uses it."
+            )
+        return "Usage: /voice [status|redesign]"

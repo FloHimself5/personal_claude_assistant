@@ -601,12 +601,53 @@ class MediaConfig(BaseModel):
     """Files in data/inbox older than this are deleted on startup."""
 
 
+BUTLER_PROMPT = (
+    "A calm, warm, older male voice with a refined, butler-like manner: deep and smooth, unhurried and "
+    "polite, quietly reassuring, with clear and precise articulation."
+)
+
+
+class TtsQwen3Config(BaseModel):
+    """Qwen3-TTS voice via mlx-audio (Apple Silicon, `uv sync --extra voice-mlx`). The voice is designed once
+    from a text prompt into a reference clip, then every reply is cloned from that clip."""
+
+    model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
+    """Base model that speaks every reply in the voice of the reference clip (Hugging Face repo id)."""
+    design_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit"
+    """VoiceDesign model that turns `design_prompts` into the reference clip (used once per voice)."""
+    voices: dict[str, str] = {"de": "butler", "en": "butler"}
+    """Designed voice per reply language (language code -> name in `design_prompts`)."""
+    design_prompts: dict[str, str] = {"butler": BUTLER_PROMPT}
+    """Voice name -> description the voice is designed from."""
+    reference_texts: dict[str, str] = {
+        "de": "Guten Abend. Ich habe alles vorbereitet: Dein Kalender für morgen ist übersichtlich, "
+        "das Wetter bleibt freundlich, und die Bahn fährt pünktlich um acht Uhr zwölf.",
+        "en": "Good evening. Everything is prepared: your calendar for tomorrow is light, the weather stays "
+        "mild, and your train leaves on time at eight twelve.",
+    }
+    """What the reference clip says, per language (about ten seconds of speech)."""
+    reference_dir: str | None = None
+    """Where the reference clips live (`<voice>.<lang>.wav` + `.txt`); default `<data_dir>/tts/qwen3`."""
+    seed: int | None = 7
+    """Random seed for designing; the same seed and prompt give the same voice."""
+    idle_unload_min: float = Field(default=15, gt=0)
+    """Models are freed after this many minutes without a spoken reply."""
+    subprocess: bool = True
+    """Run the models in a worker process (a crash there leaves the assistant up)."""
+    timeout_s: float = Field(default=600, gt=0)
+    """Longest wait for one synthesis (the first one also downloads the models)."""
+
+
 class TtsConfig(BaseModel):
-    """Spoken replies (local Piper voices): replies to voice messages also come as audio in the app."""
+    """Spoken replies: replies to voice messages also come as audio in the app. Engine chain: the Qwen3
+    voice (`engine: qwen3`, Apple Silicon) -> Piper -> the phone's own text-to-speech."""
 
     enabled: bool = False
+    engine: Literal["piper", "qwen3"] = "qwen3"
+    """qwen3: the designed voice on Apple Silicon, Piper elsewhere and when it fails; piper: Piper only."""
+    qwen3: TtsQwen3Config = Field(default_factory=TtsQwen3Config)
     voices: dict[str, str] = {
-        "de": "de_DE-thorsten-medium",
+        "de": "de_DE-thorsten-high",
         "en": "en_GB-alan-medium",
         "fr": "fr_FR-siwis-medium",
     }

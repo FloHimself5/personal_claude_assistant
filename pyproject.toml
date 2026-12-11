@@ -55,6 +55,10 @@ voice-mac = [
     # speech-to-text on Apple Silicon; already a default dependency there, listed for explicit installs
     "mlx-whisper>=0.4 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
+voice-mlx = [
+    # spoken replies in the designed Qwen3-TTS voice (tts.engine: qwen3); Apple Silicon only, ~4 GB of models
+    "mlx-audio>=0.6.10 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+]
 secrets = [
     "keyring>=25",  # mail password from the OS secret store on Linux/Windows (macOS uses `security`)
 ]

@@ -81,8 +81,16 @@ def platform_report(
         elif backend == "faster-whisper" and not has_module("faster_whisper"):
             problems.append("voice memos: faster-whisper is not installed (`uv sync --extra voice`)")
     tts = getattr(settings, "tts", None)
-    if tts is not None and getattr(tts, "enabled", False) and which("ffmpeg") is None:
-        inactive.append("Opus spoken replies (no ffmpeg: WAV instead)")
+    if tts is not None and getattr(tts, "enabled", False):
+        if which("ffmpeg") is None:
+            inactive.append("Opus spoken replies (no ffmpeg: WAV instead)")
+        if getattr(tts, "engine", "piper") == "qwen3":
+            if not silicon:
+                inactive.append("Qwen3 voice (Apple Silicon only: Piper speaks instead)")
+            elif not has_module("mlx_audio"):
+                inactive.append(
+                    "Qwen3 voice (mlx-audio missing, `uv sync --extra voice-mlx`: Piper speaks instead)"
+                )
     return where, inactive, problems
 
 

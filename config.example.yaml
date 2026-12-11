@@ -257,9 +257,24 @@ media:
 # Spoken replies (app): replies to voice messages also come as audio, made locally with Piper (offline, free).
 # Voices download on first use into data/tts/voices; `/speak on|off|voice` sets the mode per chat. Needs ffmpeg for
 # small Ogg/Opus files (else WAV).
+# Chain: Qwen3 voice (Apple Silicon + `uv sync --extra voice-mlx`) -> Piper -> the phone reads aloud itself.
+# `/voice` shows the chain; `/voice redesign` designs a new Qwen3 voice (also a good first run: it downloads
+# both models, ~4 GB into ~/.cache/huggingface, and stores the reference clips).
 tts:
   enabled: false
-  voices: {de: de_DE-thorsten-medium, en: en_GB-alan-medium}   # reply language -> Piper voice
+  engine: qwen3               # qwen3 | piper (qwen3 falls back to Piper off Apple Silicon or when it fails)
+  qwen3:
+    voices: {de: butler, en: butler}          # reply language -> designed voice (key in design_prompts)
+    design_prompts:
+      butler: "A calm, warm, older male voice with a refined, butler-like manner: deep and smooth, unhurried and polite, quietly reassuring, with clear and precise articulation."
+    # model: mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit                # clones every reply from the clip
+    # design_model: mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit  # designs the clip once
+    # reference_dir: data/tts/qwen3   # <voice>.<lang>.wav + .txt (default <data_dir>/tts/qwen3)
+    # reference_texts: {de: "…", en: "…"}   # what the ~10 s reference clip says
+    # seed: 7                     # same seed + prompt = same voice
+    # idle_unload_min: 15         # models are freed after this long without speaking
+    # subprocess: true            # models run in a worker process (a crash there leaves Jarvis up)
+  voices: {de: de_DE-thorsten-high, en: en_GB-alan-medium}   # reply language -> Piper voice (fallback)
   speed: 1.0
   max_chars: 1500             # longer replies are cut with "…"
 

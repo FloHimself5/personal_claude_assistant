@@ -28,6 +28,7 @@ fails only when an enabled feature is missing a tool or package.
 | Philips Hue | yes (mDNS discovery via `dns-sd`) | yes (set `smarthome.hue.host`, or Philips' cloud discovery) | yes¹ (same) | yes (same) |
 | Voice memos (speech-to-text) | mlx-whisper on Apple Silicon; faster-whisper on Intel | faster-whisper (`--extra voice`) | faster-whisper (`--extra voice`)¹ | faster-whisper (in the image) |
 | Spoken replies (Piper TTS) | yes | yes | yes¹ | yes |
+| Spoken replies in the designed Qwen3 voice (`tts.engine: qwen3`) | Apple Silicon (`--extra voice-mlx`); Piper on Intel | Piper instead | Piper instead | Piper instead |
 | Mail listener (IMAP IDLE) | yes | yes | yes¹ | yes (`password_env`) |
 | Mail password from the OS secret store | Keychain (`security`) | Secret Service/KWallet via `keyring` (`--extra secrets`) | Credential Manager via `keyring`¹ | no (use `password_env`) |
 | `imap_via: system_python` (LibreSSL workaround) | yes | not needed (use `native`) | no | no |
@@ -64,6 +65,8 @@ without it; everything else only matters for the named feature.
 | 9 | Whisper model download | first voice memo downloads the model from Hugging Face (`~/.cache/huggingface`) | all | — | optional |
 | 10 | Piper TTS (`piper-tts`, onnxruntime) | spoken replies | all | pip wheels for all three OSes | optional (`tts.enabled`) |
 | 11 | Piper voice downloads | `.onnx` + `.onnx.json` per language into `data/tts/voices` on first use | all | copy the folder to skip the download | optional |
+| 11a | mlx-audio (`--extra voice-mlx`) | Qwen3-TTS voice for spoken replies, run in a worker process | Apple Silicon only | Piper (automatic fallback), then the phone's own TTS | optional (`tts.engine: qwen3`) |
+| 11b | Qwen3-TTS models + reference clips | Base + VoiceDesign models (~4 GB, `~/.cache/huggingface`) on first use or `/voice redesign`; designed reference clips in `data/tts/qwen3` | Apple Silicon only | copy both to skip the download/redesign | optional |
 | 12 | `security` (Keychain CLI) | mail password (`mail_listener.password_keychain`) | macOS | `keyring` library (`--extra secrets`) or `password_env` | optional |
 | 13 | `/usr/bin/python3` (system Python, LibreSSL) | IMAP bridge for servers that reject the venv's OpenSSL (`imap_via: system_python`) | macOS | not needed; use `imap_via: native` | optional |
 | 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler/NSSM on Windows | optional |
@@ -101,6 +104,7 @@ without it; everything else only matters for the named feature.
 | *(none)* | the server; plus mlx-whisper automatically on Apple Silicon | always |
 | `voice` | faster-whisper | voice memos on Linux, Windows, Intel Macs, Docker |
 | `voice-mac` | mlx-whisper (already a default dependency on Apple Silicon) | explicit installs |
+| `voice-mlx` | mlx-audio (Qwen3-TTS) | spoken replies in the designed voice on Apple Silicon (`tts.engine: qwen3`) |
 | `secrets` | keyring | mail password from the OS secret store on Linux/Windows |
 | `speakers` | bleak | Ultimate Ears power-on (macOS speaker chain) |
 | `desktop` | pywebview, Pillow | `jarvis-desktop` window |
