@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.10 (2026-12-11) — interests, vault rework
+- **Interests**: tell Jarvis what you like ("ich mag X" → confirm card); `/interests`; a "For you" block in the morning brief (max 3, scored locally, no push); the football club is the first interest (`/football` kept). Sources: football (results, next match, table), TV shows (TVmaze: episode tonight, premieres, show ended; "Watch tonight" on My day from 17:00), stocks/crypto (big daily moves, 52-week highs/lows). Match-day live card on My day. Interests screen in the app (stars, watch-for, mute, forget, "why did I get this?") with a spoiler guard ("Result available — tap to reveal").
+- **Vault**: readable in light and dark mode (contrast-tested), app-style layout (list, Add sheet, item sheet, menu), labelled setup checkbox; Jarvis can list vault names (`vault_list`, `/vault`) but never read them.
+
 ## 0.6.9 (2026-12-11) — automation control
 - **Jarvis did (app)**: everything Jarvis did on its own, by day, with Undo countdown and Do it / Skip for open asks; on/paused switch; usage line; a Levels page; a My day card (amber when asks wait).
 - **Admin app**: Automations tab per person (levels up to each cap, kill switch with confirm, apply bar), Compare › Automations matrix, Activity › Jarvis did across both instances, old asks under Needs attention.
