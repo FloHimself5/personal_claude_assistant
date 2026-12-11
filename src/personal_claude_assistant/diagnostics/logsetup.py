@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import logging.handlers
+import os
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -44,6 +46,25 @@ def install_reconnect_filter() -> None:
             lg.addFilter(NetworkReconnectFilter())
 
 
+def open_private(path: Path, encoding: str = "utf-8", errors: str | None = None) -> TextIO:
+    """Opens a log file for appending, readable by its owner only. Logs are masked for secrets but still
+    name devices, people and what was done, so other accounts on the machine should not read them. A file
+    from before this rule is narrowed too. (Windows keeps access rules in ACLs: no effect there.)"""
+    stream = open(  # noqa: SIM115 - the handler keeps it open
+        path, "a", encoding=encoding, errors=errors, opener=lambda p, flags: os.open(p, flags, 0o600)
+    )
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
+    return stream
+
+
+class PrivateRotatingFileHandler(logging.handlers.TimedRotatingFileHandler):
+    """`TimedRotatingFileHandler` with owner-only files (a rotated file keeps the mode: it is renamed)."""
+
+    def _open(self) -> TextIO:
+        return open_private(Path(self.baseFilename), self.encoding or "utf-8", self.errors)
+
+
 class DailyFileHandler(logging.Handler):
     """Writes to `<dir>/<prefix>-YYYY-MM-DD.log`, new file at local midnight; keeps `keep_days` files."""
 
@@ -65,7 +86,7 @@ class DailyFileHandler(logging.Handler):
         if self._stream is not None:
             self._stream.close()
         self.dir.mkdir(parents=True, exist_ok=True)
-        self._stream = self.path_for(day).open("a", encoding="utf-8")
+        self._stream = open_private(self.path_for(day))
         self._day = day
         self.prune(day)
 
@@ -124,7 +145,7 @@ def setup_logging(cfg, verbose: bool = False, stream: TextIO | None = None) -> l
     buffer, error tracker) are kept and get the redaction filter too. Returns the handlers it added."""
     root = logging.getLogger()
     for h in list(root.handlers):
-        if type(h) in (logging.StreamHandler, DailyFileHandler, logging.handlers.TimedRotatingFileHandler):
+        if type(h) in (logging.StreamHandler, DailyFileHandler, PrivateRotatingFileHandler):
             root.removeHandler(h)
             h.close()
     fmt = logging.Formatter(FORMAT)
@@ -133,7 +154,7 @@ def setup_logging(cfg, verbose: bool = False, stream: TextIO | None = None) -> l
     daily = DailyFileHandler(cfg.dir, cfg.keep_days)
     daily.setLevel(logging.DEBUG if verbose else getattr(logging, cfg.level))
     Path(cfg.dir).mkdir(parents=True, exist_ok=True)
-    errors = logging.handlers.TimedRotatingFileHandler(
+    errors = PrivateRotatingFileHandler(
         Path(cfg.dir) / ERRORS_FILE, when="midnight", backupCount=cfg.keep_days, encoding="utf-8"
     )
     errors.setLevel(logging.ERROR)

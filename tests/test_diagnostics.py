@@ -298,6 +298,25 @@ def test_discord_network_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
     log("Attempting a reconnect in %.2fs", ValueError("bad payload"))
     log("Gateway failed %s", OSError("down"))
     assert len(store.top(10)) == 2
+def test_log_files_are_readable_by_the_owner_only(tmp_path, clean_root):
+    """Logs name devices, people and actions: other accounts on the machine must not read them. A file
+    left world-readable by an older version is narrowed when it is opened again."""
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("Windows keeps access rules in ACLs")
+    today = tmp_path / f"assistant-{datetime.now().date().isoformat()}.log"
+    today.write_text("old line\n", encoding="utf-8")
+    today.chmod(0o644)
+    _, daily, errors = setup_logging(LoggingConfig(dir=tmp_path), stream=io.StringIO())
+    logging.getLogger("personal_claude_assistant.test").error("boom")
+    for p in (today, tmp_path / "errors.log"):
+        assert p.stat().st_mode & 0o077 == 0, p.name
+    assert today.read_text(encoding="utf-8").startswith("old line\n")  # appended, not replaced
+    errors.doRollover()
+    logging.getLogger("personal_claude_assistant.test").error("again")
+    rotated = [p for p in tmp_path.iterdir() if p.name.startswith("errors.log")]
+    assert len(rotated) == 2 and all(p.stat().st_mode & 0o077 == 0 for p in rotated)
 
 
 def test_logging_config_defaults():
