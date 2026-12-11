@@ -18,6 +18,7 @@ import io.github.jarvis.companion.data.InboxLogic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -118,7 +119,7 @@ fun CompanionApp(vm: AppViewModel) {
 
     // Back: viewer > dashboard history > More sub-page > back to the first tab (later handlers win).
     BackHandler(enabled = state.paired && tab != tabs.first() && page == null) { tab = tabs.first() }
-    BackHandler(enabled = tab == Sections.MORE && page != null) { page = null }
+    val (backProgress, backEdge) = SubPageBackHandler(tab == Sections.MORE && page != null) { page = null }
     BackHandler(enabled = page == MorePage.DASHBOARD && tab == Sections.MORE && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = tab == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
@@ -213,8 +214,9 @@ fun CompanionApp(vm: AppViewModel) {
             bottomBar = {
                 if (state.paired) {
                     BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, inboxCount, { open(Sections.CUSTOMIZE) }) {
-                        if (it == Sections.MORE && tab == Sections.MORE) page = null
-                        tab = it
+                        val next = Navigation.onTabTap(NavState(tab, page), it)
+                        page = next.page
+                        tab = next.tab
                     }
                 }
             },
@@ -228,11 +230,17 @@ fun CompanionApp(vm: AppViewModel) {
                     state = pager,
                     modifier = mod,
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = state.viewer == null && !(tab == Sections.MORE && page != null),
+                    userScrollEnabled = Navigation.pagerSwipeEnabled(state.viewer != null, SwipeGate.holds),
                     key = { tabsNow.value.getOrElse(it) { "x$it" } },
                 ) { t ->
                     val id = tabsNow.value.getOrNull(t)
-                    Box(Modifier.fillMaxSize()) {
+                    val slide = if (id == Sections.MORE && backProgress > 0f) {
+                        Modifier.graphicsLayer {
+                            translationX = backProgress * size.width * 0.15f * (if (backEdge == 0) 1 else -1)
+                            alpha = 1f - 0.3f * backProgress
+                        }
+                    } else Modifier
+                    Box(Modifier.fillMaxSize().then(slide)) {
                         when {
                             id == null -> {}
                             id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, badges, store, avail, pinned, content, selfScroll) { open(Sections.JARVIS); vm.send(it) }

@@ -283,7 +283,7 @@ private fun RouteMap(route: RouteData, modifier: Modifier) {
         }
     }
     Box(modifier) {
-        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize().blocksPagerSwipe())
         Text(
             spec.attribution,
             Modifier.align(Alignment.BottomEnd).background(Jarvis.Panel.copy(alpha = 0.7f)).padding(horizontal = 4.dp),

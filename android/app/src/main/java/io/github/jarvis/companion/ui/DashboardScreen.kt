@@ -310,7 +310,7 @@ private fun DashboardBody(host: DashboardHost, modifier: Modifier) {
                 (host.refresh.parent as? ViewGroup)?.removeView(host.refresh)
                 host.refresh
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().blocksPagerSwipe(),
         )
         if (host.signedOut && host.error == null) {
             Card(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth()) {

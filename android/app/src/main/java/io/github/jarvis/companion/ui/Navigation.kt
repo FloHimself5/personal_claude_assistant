@@ -1,0 +1,72 @@
+package io.github.jarvis.companion.ui
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CancellationException
+
+/** Result of tapping a bottom-bar tab: which tab and More sub-page are showing afterwards. */
+data class NavState(val tab: String, val page: String?)
+
+object Navigation {
+    /** Tapping the active More tab pops the open sub-page to the More list; other taps keep the remembered sub-page. */
+    fun onTabTap(current: NavState, tapped: String): NavState =
+        if (tapped == Sections.MORE && current.tab == Sections.MORE) NavState(Sections.MORE, null)
+        else current.copy(tab = tapped)
+
+    /** The pager may be swiped unless the viewer is open or a child (map, WebView, scrubber) holds a pointer. */
+    fun pagerSwipeEnabled(viewerOpen: Boolean, holds: Int): Boolean = !viewerOpen && holds <= 0
+}
+
+/** Counts pointers currently held inside areas that need horizontal gestures; the pager is locked while > 0. */
+object SwipeGate {
+    var holds by mutableIntStateOf(0)
+        private set
+
+    fun hold() { holds++ }
+    fun release() { if (holds > 0) holds-- }
+}
+
+/** Marks an area (map, WebView, chart, stepper) as owning horizontal drags: the tab pager stays put while a finger is down. Never consumes. */
+fun Modifier.blocksPagerSwipe(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        SwipeGate.hold()
+        try {
+            do {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+            } while (e.changes.any { it.pressed })
+        } finally {
+            SwipeGate.release()
+        }
+    }
+}
+
+/** Predictive back for a More sub-page: returns (progress 0..1, swipe edge) so the page can slide while the gesture runs. */
+@Composable
+fun SubPageBackHandler(enabled: Boolean, onBack: () -> Unit): Pair<Float, Int> {
+    var progress by remember { mutableFloatStateOf(0f) }
+    var edge by remember { mutableIntStateOf(0) }
+    val current by rememberUpdatedState(onBack)
+    PredictiveBackHandler(enabled) { events ->
+        try {
+            events.collect { progress = it.progress; edge = it.swipeEdge }
+            current()
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            progress = 0f
+        }
+    }
+    return progress to edge
+}
