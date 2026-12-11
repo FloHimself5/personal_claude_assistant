@@ -1652,6 +1652,29 @@ class ClaudeLoginConfig(BaseModel):
     """A started login waits this long for the code, then is cancelled."""
     test_call: bool = True
     """After a login: one tiny `claude -p` call to prove it works (uses the subscription, a few tokens)."""
+class UpdateCanaryConfig(BaseModel):
+    """Update canary: weekly, in a git worktree with its own venv, `uv lock --upgrade` + sync + tests + lint;
+    one report card offers Apply / Skip. Never auto-applies, never pushes (docs/update-canary.md). Admin only."""
+
+    enabled: bool = False
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
+    """Weekday of the run. Default Sunday 06:00 = the end of Saturday night, after the night shift."""
+    time: str = Field("06:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    repo: Path | None = None
+    """Git repo to work on (default: the config directory)."""
+    base_branch: str = "main"
+    worktrees_dir: Path = Path("~/.cache/personal-claude-assistant/update-canary")
+    max_minutes: int = Field(60, ge=5)
+    """Runtime cap for the whole run; a step that would exceed it is cut off and the run counts as failed."""
+    keep_days: int = Field(7, ge=1)
+    """Worktrees and `deps/<date>` branches older than this are removed."""
+    lock_command: list[str] = Field(default_factory=lambda: ["uv", "lock", "--upgrade"])
+    sync_command: list[str] = Field(default_factory=lambda: ["uv", "sync"])
+    test_command: list[str] = Field(default_factory=lambda: ["uv", "run", "pytest", "-q"])
+    lint_command: list[str] = Field(default_factory=lambda: ["uv", "run", "ruff", "check", "."])
+    gradle_command: list[str] = Field(default_factory=list)
+    """Optional report-only check of outdated Android dependencies (run in `android/`; empty = off)."""
+    poll_seconds: float = Field(60.0, ge=0.05)
 
 
 class Settings(BaseModel):
@@ -1722,6 +1745,7 @@ class Settings(BaseModel):
     usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
     claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)
+    update_canary: UpdateCanaryConfig = Field(default_factory=UpdateCanaryConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
