@@ -139,6 +139,7 @@ fun CompanionApp(vm: AppViewModel) {
             "shopping" -> open(MorePage.KITCHEN)
             "recipes" -> { kitchenTab = 2; open(MorePage.KITCHEN) }
             "paperwork" -> open(MorePage.PAPERWORK)
+            "mealplan" -> { kitchenTab = 3; vm.kitchen.week.refresh(); open(MorePage.KITCHEN) }
             "learn", "learn_session" -> {
                 if (state.goTo == "learn_session") vm.learn.requestStart()
                 open(MorePage.LEARN)
@@ -187,6 +188,8 @@ fun CompanionApp(vm: AppViewModel) {
                 if (state.status?.features?.get("workouts") == true) TrainingSection(vm.training) { HcWriteRow() }
             }
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
+            MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
+            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.NOTES -> NotesScreen(vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null)
             MorePage.LISTS -> ListsScreen(vm.lists)

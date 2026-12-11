@@ -38,13 +38,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.KitchenFormat
 
-private val TABS = listOf(R.string.ui_tab_shopping, R.string.ui_tab_stock, R.string.ui_tab_recipes)
+private val BASE_TABS = listOf(R.string.ui_tab_shopping, R.string.ui_tab_stock, R.string.ui_tab_recipes)
 
-/** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning. */
+/** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning;
+ *  a fourth tab "Week" (the meal plan) when [weekOn] (`features.mealplan`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0, onAddExpense: (ExpenseOffer) -> Unit = {}) {
+fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, initialTab: Int = 0, onAddExpense: (ExpenseOffer) -> Unit = {}, weekOn: Boolean = false) {
     val ui by kitchen.state.collectAsStateWithLifecycle()
+    val weekUi by kitchen.week.state.collectAsStateWithLifecycle()
+    val TABS = if (weekOn) BASE_TABS + R.string.ui_tab_week else BASE_TABS
+    LaunchedEffect(weekOn) { if (weekOn && !weekUi.loaded) kitchen.week.refresh() }
     var tab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, TABS.lastIndex)) }
     val pager = rememberPagerState(initialPage = tab) { TABS.size }
     LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
@@ -70,7 +74,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                 Tab(selected = sel, onClick = { tab = i }, text = { Text(stringResource(t), color = if (sel) Jarvis.Accent else Jarvis.TextMuted) })
             }
         }
-        PullToRefreshBox(isRefreshing = ui.loading, onRefresh = kitchen::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
+        PullToRefreshBox(isRefreshing = ui.loading || weekUi.loading, onRefresh = { kitchen.refresh(); if (weekOn) kitchen.week.refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Swipe between Shopping / Stock / Recipes; each page keeps its own list scroll and inputs.
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = TABS.size - 1, key = { it }) { page ->
                 LazyColumn(
@@ -84,7 +88,8 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                     when (page) {
                         0 -> shoppingTab(ui, kitchen)
                         1 -> stockTab(ui, kitchen)
-                        else -> recipesTab(ui, kitchen)
+                        2 -> recipesTab(ui, kitchen)
+                        else -> weekTab(weekUi, kitchen.week)
                     }
                 }
             }
@@ -92,6 +97,10 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     }
     ui.candidate?.let { ScanConfirmSheet(it, kitchen, scanNext = scan) }
     ui.detail?.let { RecipeDetailDialog(it, kitchen) }
+    if (weekOn) {
+        MealDaySheet(weekUi, kitchen.week, openRecipe = kitchen::openRecipe)
+        MealAcceptSheet(weekUi, kitchen.week)
+    }
     StockTakeSheet(kitchen.stockTake)
     RecipeAddSheet(kitchen.recipeAdd)
 }

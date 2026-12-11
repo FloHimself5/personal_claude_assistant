@@ -50,6 +50,7 @@ object NotifyRules {
         data object Today : Route
         data object Learn : Route
         data object Money : Route
+        data object MealPlan : Route
         data object Chat : Route
         data class Task(val id: String) : Route
     }
@@ -58,6 +59,7 @@ object NotifyRules {
         open == "today" -> Route.Today
         open == "learn" -> Route.Learn
         open == "money" -> Route.Money
+        open == "mealplan" -> Route.MealPlan
         open.startsWith("task:") && open.length > 5 -> Route.Task(open.removePrefix("task:"))
         else -> Route.Chat // chat, route (its card sits in the chat), empty, unknown
     }
@@ -67,6 +69,7 @@ object NotifyRules {
         Route.Today -> "today"
         Route.Learn -> "learn"
         Route.Money -> "money"
+        Route.MealPlan -> "mealplan"
         else -> null // there is no task detail screen: tasks live in the chat
     }
 

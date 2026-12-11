@@ -408,6 +408,26 @@ class Api(private val baseUrl: String, private val token: String?) {
             StockTakeLogic.parseDuplicates(JSONObject().put("items", it.optJSONArray("duplicates") ?: JSONArray()))
         }
 
+    // --- Meal plan (`/kitchen/mealplan`, `features.mealplan`) ---
+    suspend fun mealPlan(): MealPlanResult = MealPlanParse.result(call(request("/kitchen/mealplan").build()))
+
+    /** `POST /kitchen/mealplan/propose`; a `hint` instead of a plan when there are too few recipes. */
+    suspend fun mealPlanPropose(week: String?, regenerate: Boolean): MealPlanResult =
+        MealPlanParse.result(call(post("/kitchen/mealplan/propose", JSONObject().put("regenerate", regenerate).apply { week?.let { put("week", it) } })))
+
+    suspend fun mealPlanAccept(week: String, addMissing: Boolean): MealPlanResult =
+        MealPlanParse.result(call(post("/kitchen/mealplan/accept", JSONObject().put("week", week).put("add_missing", addMissing))))
+
+    suspend fun mealPlanAddMissing(week: String): MealPlanResult =
+        MealPlanParse.result(call(post("/kitchen/mealplan/add-missing", JSONObject().put("week", week))))
+
+    /** `POST /kitchen/mealplan/days/<date>` with `{action, ...}` (swap, recipe, swap_with, cook, kind, cooked, ask). */
+    suspend fun mealPlanDay(date: String, body: JSONObject): MealPlanResult =
+        MealPlanParse.result(call(post("/kitchen/mealplan/days/$date", body)))
+
+    suspend fun mealPlanAlternatives(date: String): List<MealAlternative> =
+        MealPlanParse.alternatives(call(request("/kitchen/mealplan/days/$date/alternatives").build()))
+
     /** `POST /kitchen/stock/move`: moves a product's stock to another place (all of it, or [qty]). */
     suspend fun kitchenStockMove(name: String, to: String, from: String? = null, qty: Double? = null): Pair<List<StockRow>, List<String>> =
         call(post("/kitchen/stock/move", JSONObject().put("name", name).put("to_location", to).apply {
