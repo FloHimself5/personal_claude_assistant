@@ -3,12 +3,14 @@ and a `lidl` entry in GET /connections. Off by default; see docs/lidl.md for the
 
 import asyncio
 import logging
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
 from ..config import LidlConfig
 from ..core.feature import ApiDeps, BackgroundTask, DoctorCheck, Feature, FeatureContext
-from ..core.interfaces import CommandHandler, admin_only
+from ..core.interfaces import CommandHandler
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -16,6 +18,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("assistant")
 
 PROPOSE_EVERY_SECONDS = 600
+SYNC_COOLDOWN_SECONDS = 60
 
 
 class LidlConnection:
@@ -58,6 +61,9 @@ class LidlFeature(Feature):
         self.cfg: LidlConfig | None = None
         self.ctx: FeatureContext | None = None
         self.sync: Any = None
+        self.sync_lock = asyncio.Lock()
+        self.synced_at: float | None = None
+        self.clock: Callable[[], float] = time.monotonic  # tests: a fake clock
         self.logins: Any = None
         self.data_dir: Any = None
         self.transport: Any = None  # tests: an httpx.MockTransport
@@ -85,12 +91,24 @@ class LidlFeature(Feature):
             say_admin=self._say_admin,
             post_card=self._post_card,
             quiet=quiet,
+            oneshot=self._oneshot,
             on_ok=(lambda s: conn.touch("lidl", s)) if conn is not None and hasattr(conn, "touch") else None,
         )
         if conn is not None and hasattr(conn, "register"):
             conn.register("lidl", LidlConnection(self))
         log.info("lidl sync on (%s, nightly %s)", cfg.country, cfg.time)
         return self.sync
+
+    async def _oneshot(self, prompt: str) -> str | None:
+        agent = self.ctx.agent if self.ctx else None
+        if agent is None or not hasattr(agent, "oneshot"):
+            return None
+        return await agent.oneshot(prompt, source="lidl", ref="normalize", minimal=True)
+
+    def cooldown_left(self) -> float:
+        if self.synced_at is None:
+            return 0.0
+        return max(0.0, SYNC_COOLDOWN_SECONDS - (self.clock() - self.synced_at))
 
     # -- plumbing ----------------------------------------------------------------------------------
     def _client(self, refresh: str | None) -> Any:
@@ -178,7 +196,7 @@ class LidlFeature(Feature):
     def commands(self) -> dict[str, CommandHandler]:
         from .commands import lidl_command
 
-        return {"lidl": admin_only(lidl_command(self))} if self.sync else {}
+        return {"lidl": lidl_command(self)} if self.sync else {}
 
     def doctor_checks(self) -> dict[str, DoctorCheck]:
         from ..doctor.checks import Check
@@ -205,6 +223,22 @@ class LidlFeature(Feature):
         async def lidl_auth(device: Authed) -> dict[str, Any]:
             assert feature.cfg is not None
             return feature.logins.start(feature.cfg.country, feature.cfg.language)
+
+        @router.post("/connections/lidl/sync")
+        async def lidl_sync(device: Authed) -> dict[str, Any]:
+            """Sync now (the instance's own connection; any paired device). 60 s cooldown."""
+            wait = feature.cooldown_left()
+            if wait > 0:
+                raise HTTPException(
+                    429, f"Try again in {int(wait) + 1} s", headers={"Retry-After": str(int(wait) + 1)}
+                )
+            feature.synced_at = feature.clock()
+            async with feature.sync_lock:
+                await feature.sync.run_once()
+            err = feature.sync.store.meta("last_error")
+            if err:
+                raise HTTPException(502, err)
+            return dict(feature.sync.last)
 
         @router.post("/connections/lidl/callback")
         async def lidl_callback(request: Request, device: Authed) -> dict[str, Any]:

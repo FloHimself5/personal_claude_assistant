@@ -35,4 +35,10 @@ class LidlLogicTest {
         assertFalse(LidlLogic.canOpen("javascript:alert(1)"))
         assertFalse(LidlLogic.canOpen(""))
     }
+
+    @Test fun syncResultLine() {
+        assertEquals(listOf("new_many" to 2, "confirm" to 1), LidlLogic.resultParts(2, 1, 0))
+        assertEquals(listOf("new_one" to 1, "review" to 3), LidlLogic.resultParts(1, 0, 3))
+        assertEquals(listOf("none" to 0), LidlLogic.resultParts(0, 0, 0))
+    }
 }

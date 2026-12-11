@@ -100,6 +100,10 @@ class LidlStore:
         rows = self._db.execute("SELECT id, receipt_id, name, qty, unit FROM review ORDER BY id")
         return [{"id": r[0], "receipt_id": r[1], "name": r[2], "qty": r[3], "unit": r[4]} for r in rows]
 
+    def review_delete(self, row_id: int) -> None:
+        self._db.execute("DELETE FROM review WHERE id=?", (row_id,))
+        self._db.commit()
+
     def review_take(self, name: str) -> list[dict[str, Any]]:
         """Remove and return the open review lines with this (case-insensitive) name."""
         hits = [r for r in self.review() if name_key(r["name"]) == name_key(name)]

@@ -814,6 +814,13 @@
     <string name="cs_lidl_risk_title">Inoffizielle Verbindung</string>
     <string name="cs_lidl_risk">Inoffizielle Verbindung; sie kann jederzeit aufhören zu funktionieren. Du meldest dich auf der Seite von Lidl an; das Passwort erreicht Jarvis nie.</string>
     <string name="cs_lidl_disconnect_note">Trennen löscht die gespeicherten Kassenbons.</string>
+    <string name="cs_lidl_sync_now">Jetzt synchronisieren</string>
+    <string name="cs_lidl_res_new_one">%1$d neuer Kassenbon</string>
+    <string name="cs_lidl_res_new_many">%1$d neue Kassenbons</string>
+    <string name="cs_lidl_res_confirm">%1$d zu bestätigen</string>
+    <string name="cs_lidl_res_review">%1$d zu prüfen</string>
+    <string name="cs_lidl_res_none">Nichts Neues</string>
+    <string name="cs_lidl_res_wait">Gerade erst synchronisiert; versuche es in einer Minute erneut</string>
     <string name="cs_lidl_loading">Lädt...</string>
     <string name="cs_lidl_done">Lidl Plus verbunden (%1$s)</string>
     <string name="cs_lidl_failed">Lidl Plus konnte nicht verbunden werden</string>

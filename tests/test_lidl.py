@@ -119,7 +119,7 @@ def no_keyring(monkeypatch):
 
 @pytest.fixture
 def rig(tmp_path):
-    cfg = LidlConfig(enabled=True)
+    cfg = LidlConfig(enabled=True, first_sync_days=30)
     api = FakeLidl([ticket("T2", "2026-12-10"), ticket("T1", "2026-12-08")])
     kstore = KitchenStore(tmp_path / "kitchen.db")
     kstore.ensure_product("Vollmilch")
@@ -217,13 +217,12 @@ async def test_sync_maps_to_kitchen_and_reviews_unknown(rig):
     assert await sync.run_once() == "Lidl sync ok: 2 new receipt(s)."
     milk = kstore.find_product("Vollmilch")
     assert milk is not None and kstore.total(milk.id, kstore.stock_of(milk.id)[0].unit) == 4  # 2 receipts x 2
-    review = sorted({r["name"] for r in sync.store.review()})
-    assert review == ["Bananen", "Zitronenkuchen"]  # unknown: kept, not dropped; deposit + discount skipped
+    assert sync.store.review() == []  # bananas / cake are recognised locally; deposit + discount skipped
     assert not admin
-    # learning a name puts the open review lines into stock
-    assert await sync.map_item("Zitronenkuchen", "Kuchen") == 2
-    assert kstore.find_product("Kuchen") is not None and sync.store.mapped("zitronenkuchen") == "Kuchen"
-    assert await sync.map_item("Bananen", "") == 2 and sync.store.review() == []
+    banana = kstore.find_product("Bananen")
+    assert banana is not None and banana.category == "fruit"
+    assert kstore.stock_of(banana.id)[0].unit == "g"  # kg is kept in the base unit
+    assert kstore.find_product("Zitronenkuchen").category == "bakery"
 
 
 async def test_expense_card_needs_confirmation(rig):
@@ -475,3 +474,172 @@ def test_html_receipt_counts_each_article_once():
         ("Eggs 10", 299),
         ("Eggs 10", 299),
     ]
+
+
+# -- normalizer + matching ---------------------------------------------------------------------------
+
+from personal_claude_assistant.lidl.match import decide, match_existing, reprocess_review  # noqa: E402
+from personal_claude_assistant.lidl.normalize import normalize  # noqa: E402
+
+NORM_CASES = [
+    ("H-Milch 1,5%", "Milch", "dairy"),
+    ("Jasmin Reis", "Jasmin Reis", "pantry"),
+    ("Bioland Eier OKT 6er", "Eier", "eggs"),
+    ("Del.Kochhinterschin.", "Delikatess Kochhinterschinken", "meat"),
+    ("Naturjoghurt mild", "Naturjoghurt", "dairy"),
+    ("Passierte Tomaten", "Passierte Tomaten", "pantry"),
+    ("Gelderl. Käse 48%", "Gelderländer Käse", "dairy"),
+    ("Norweg. Lachsfilet 250g", "Lachsfilet", "fish"),
+    ("Frischk. Natur", "Frischkäse Natur", "dairy"),
+    ("Bio Bananen", "Bananen", "fruit"),
+    ("Zucchini 500g", "Zucchini", "vegetables"),
+    ("Vollkorntoast", "Vollkorntoast", "bakery"),
+    ("TK Rahmspinat 450g", "TK Rahmspinat", "frozen"),
+    ("Milchschokolade 100g", "Milchschokolade", "sweets"),
+    ("Mineralwasser 1,5l", "Mineralwasser", "drinks"),
+    ("Spülmittel Zitrone", "Spülmittel Zitrone", "household"),
+    ("Zahncreme", "Zahncreme", "hygiene"),
+    ("Puzzle 100 Teile", "Puzzle Teile", "toys"),
+    ("Kokosmilch 400ml", "Kokosmilch", "pantry"),
+    ("Eiernudeln 500g", "Eiernudeln", "pantry"),
+    ("Bio Äpfel 1kg", "Äpfel", "fruit"),
+    ("Butter 250g", "Butter", "dairy"),
+    ("Hähnchenbrust 1kg", "Hähnchenbrust", "meat"),
+    ("Mozzar. 125g", "Mozzarella", "dairy"),
+    ("Xyzzy Plonk", "Xyzzy Plonk", None),
+]
+
+
+@pytest.mark.parametrize(("raw", "name", "cat"), NORM_CASES)
+def test_normalize(raw, name, cat):
+    n = normalize(raw)
+    assert (n.name, n.category) == (name, cat)
+
+
+def test_match_existing_exact_tokens_fuzzy():
+    class P:
+        def __init__(self, name, aliases=()):
+            self.name, self.aliases = name, list(aliases)
+
+    prods = [P("Vollmilch"), P("Rote Linsen"), P("Hinterschinken", ["Schinken"])]
+    assert match_existing("vollmilch", prods) == "Vollmilch"
+    assert match_existing("Linsen Rote", prods) == "Rote Linsen"
+    assert match_existing("Hinterschinke", prods) == "Hinterschinken"
+    assert match_existing("Milch", prods) is None
+
+
+def test_decide_order(tmp_path):
+    ks = KitchenStore(tmp_path / "k.db")
+    ks.ensure_product("Milch")
+    st = LidlStore(tmp_path / "l.db")
+    cfg = LidlConfig(item_map={"Spülmittel Zitrone": "Spüli", "Xyzzy Plonk": ""})
+    assert decide("H-Milch 1,5%", st, ks, cfg).name == "Milch"  # (b) existing product
+    st.map("H-Milch 1,5%", "Drink")
+    assert decide("H-Milch 1,5%", st, ks, cfg) == decide("H-Milch 1,5%", st, ks, cfg)
+    assert decide("H-Milch 1,5%", st, ks, cfg).name == "Drink"  # (a) learned map wins
+    assert decide("Spülmittel Zitrone", st, ks, cfg).name == "Spüli"  # (a) config map wins over non-food
+    assert decide("Xyzzy Plonk", st, ks, cfg).kind == "ignore"
+    assert decide("Bio Bananen", st, ks, cfg).kind == "new"  # (c)
+    assert decide("Zahncreme", st, ks, cfg).kind == "ignore"  # (d)
+    assert decide("Zahncreme", st, ks, LidlConfig(stock_nonfood=True)).kind == "new"
+    assert decide("Xyzzy Plonk", st, ks, LidlConfig()).kind == "review"  # (e)
+
+
+async def test_sync_new_items_nonfood_and_review(rig):
+    sync, api, kstore, *_ = rig
+    lines = [
+        {"description": "Bioland Eier OKT 6er", "quantity": "1", "originalAmount": "2,29", "isWeight": False},
+        {"description": "Zahncreme", "quantity": "1", "originalAmount": "1,29", "isWeight": False},
+        {"description": "Xyzzy Plonk", "quantity": "1", "originalAmount": "1,00", "isWeight": False},
+        {"description": "Bio Bananen", "quantity": "0,692", "originalAmount": "0,82", "isWeight": True},
+    ]
+    api.tickets[:] = [ticket("T9", "2026-12-10", lines)]
+    await sync.run_once()
+    eggs = kstore.find_product("Eier")
+    assert eggs.category == "eggs" and kstore.stock_of(eggs.id)[0].qty == 1
+    assert kstore.find_product("Zahncreme") is None
+    assert [r["name"] for r in sync.store.review()] == ["Xyzzy Plonk"]
+    assert kstore.stock_of(kstore.find_product("Bananen").id)[0].unit == "g"  # kg is kept in the base unit
+
+
+async def test_reprocess_moves_rows_out_of_review(rig):
+    sync, _, kstore, *_ = rig
+    from personal_claude_assistant.lidl.parse import Item
+
+    for n in ("H-Milch 1,5%", "Zahncreme", "Naturjoghurt mild", "Xyzzy Plonk"):
+        sync.store.review_add("T0", Item(n, 2, None))
+    out = await reprocess_review(sync.store, sync.kitchen, sync.cfg)
+    assert out == {"stocked": 2, "ignored": 1, "still_review": 1}
+    assert [r["name"] for r in sync.store.review()] == ["Xyzzy Plonk"]
+    assert kstore.find_product("Naturjoghurt").category == "dairy"
+    assert await sync.reprocess_review() == {"stocked": 0, "ignored": 0, "still_review": 1}
+
+
+async def test_model_fallback_off_by_default_and_names_only(rig):
+    sync, api, kstore, *_ = rig
+    assert LidlConfig().model_normalize is False
+    prompts: list[str] = []
+
+    async def oneshot(p):
+        prompts.append(p)
+        return '{"Xyzzy Plonk": ["Plonk Saft", "drinks"]}'
+
+    lines = [{"description": "Xyzzy Plonk", "quantity": "1", "originalAmount": "1,00", "isWeight": False}]
+    api.tickets[:] = [ticket("T8", "2026-12-10", lines)]
+    sync.oneshot = oneshot
+    await sync.run_once()  # off: no call
+    assert prompts == [] and [r["name"] for r in sync.store.review()] == ["Xyzzy Plonk"]
+    sync.store.clear()
+    sync.cfg = sync.cfg.model_copy(update={"model_normalize": True})
+    api.tickets[:] = [ticket("T7", "2026-12-10", lines)]
+    await sync.run_once()
+    assert len(prompts) == 1 and "Xyzzy Plonk" in prompts[0]
+    for secret in ("1,00", "2026", "Sampletown", "T7"):
+        assert secret not in prompts[0]
+    assert kstore.find_product("Plonk Saft").category == "drinks" and sync.store.review() == []
+
+
+async def test_discarded_receipt_cannot_be_saved(rig):
+    sync, *_ = rig
+    await sync.run_once()
+    sync.store.set_expense("T1", "discarded")
+    assert sync.save_expense("T1") is None
+
+
+async def test_old_receipts_get_no_card_on_first_sync(rig):
+    sync, *_, cards = rig
+    sync.cfg = sync.cfg.model_copy(update={"first_sync_days": 0})
+    await sync.run_once()  # receipts are from 12-10 / 12-08, clock is 12-11
+    assert cards == [] and sync.store.expense_status("T1") == "off"
+
+
+async def test_sync_now_endpoint_and_cooldown(app_rig, tmp_path):
+    feature, conn, http, api = app_rig
+    now = [1000.0]
+    feature.clock = lambda: now[0]
+    tokmod.save_token(tmp_path, REFRESH)
+    r = await http.post("/api/v1/connections/lidl/sync")
+    assert r.status_code == 200
+    assert set(r.json()) == {"new_receipts", "proposed", "to_stock", "to_review"}
+    assert r.json()["new_receipts"] == 1
+    again = await http.post("/api/v1/connections/lidl/sync")
+    assert again.status_code == 429 and int(again.headers["Retry-After"]) >= 1
+    now[0] += 61
+    ok = await http.post("/api/v1/connections/lidl/sync")
+    assert ok.status_code == 200 and ok.json()["new_receipts"] == 0
+
+
+async def test_sync_now_reports_failure(app_rig):
+    feature, _, http, api = app_rig  # no token: the run stops with a reason
+    r = await http.post("/api/v1/connections/lidl/sync")
+    assert r.status_code == 502 and "not logged in" in r.json()["detail"]
+
+
+async def test_lidl_commands_work_on_user_instances(app_rig):
+    from personal_claude_assistant.core.interfaces import is_admin_only
+
+    feature, *_ = app_rig
+    handler = feature.commands()["lidl"]
+    assert not is_admin_only(handler)
+    assert "reprocess" in await handler(None, "help")
+    assert "0 still to review" in await handler(None, "reprocess")

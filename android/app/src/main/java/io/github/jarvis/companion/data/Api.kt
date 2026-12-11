@@ -396,6 +396,9 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(request("/connections/lidl/auth").build()).let { it.getString("auth_url") to it.getString("state") }
 
     /** Hands the intercepted redirect URL to the server; answers `{connected, account}`. */
+    /** "Sync now": `{new_receipts, proposed, to_stock, to_review}`; 429 (ApiException.code) inside the 60 s cooldown. */
+    suspend fun lidlSync(): JSONObject = call(post("/connections/lidl/sync", JSONObject()))
+
     suspend fun lidlCallback(state: String, url: String): JSONObject =
         call(post("/connections/lidl/callback", JSONObject().put("state", state).put("url", url)))
 

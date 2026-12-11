@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.17 (2026-12-11)
+- **Lidl receipts, local name matching**: receipt names are normalized without a model (abbreviations, pack sizes, brands, origin) and get a category guess. Matching order: your `/lidl map`, then existing kitchen products (exact, token set, difflib >= 0.85), then food and drinks become new stock items (kg for weighed goods), non-food is ignored (`lidl.stock_nonfood`), and only names without a category go to `/lidl review`. `/lidl reprocess` (and `reprocess_review()`) re-runs this over the review list. Optional `lidl.model_normalize` sends only the bare unclear names in one call per sync.
+- **Lidl expenses**: `lidl.first_sync_days` (default 0): on a fresh connection older receipts get no expense card; a discarded receipt can no longer be saved from an old card.
+- **Lidl "Sync now"**: `POST /api/v1/connections/lidl/sync` (any paired device, 60 s cooldown, 429 when too soon) and a button on the Lidl Plus card with a short result line; `/lidl` commands now work on user instances.
+
 ## 0.4.16 (2026-12-11)
 - **Lidl Plus login**: the sign-in page showed only its skip link inside the app; the login view now presents as the normal mobile browser, fills the screen and uses a white page background.
 

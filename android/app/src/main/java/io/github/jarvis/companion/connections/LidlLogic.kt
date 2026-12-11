@@ -38,4 +38,13 @@ object LidlLogic {
 
     /** Only https auth pages are loaded into the login view. */
     fun canOpen(authUrl: String) = scheme(authUrl) == "https"
+
+    /** Result line parts of "Sync now": (kind, count) pairs, kind = key of a string; nothing new = "none". */
+    fun resultParts(newReceipts: Int, proposed: Int, toReview: Int): List<Pair<String, Int>> {
+        val out = mutableListOf<Pair<String, Int>>()
+        if (newReceipts > 0) out += (if (newReceipts == 1) "new_one" else "new_many") to newReceipts
+        if (proposed > 0) out += "confirm" to proposed
+        if (toReview > 0) out += "review" to toReview
+        return if (out.isEmpty()) listOf("none" to 0) else out
+    }
 }

@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +60,11 @@ fun LidlSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     LastSent(st)
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
         Pill(stringResource(if (on) R.string.cs_lidl_reconnect else R.string.cs_lidl_connect), strong = true, enabled = !ui.busy) { risk = true }
+        if (on) Pill(stringResource(R.string.cs_lidl_sync_now), enabled = !ui.lidlSyncing && !ui.busy) { vm.connections.lidlSync() }
         if (on) Pill(stringResource(R.string.cs_disconnect)) { vm.connections.disconnect("lidl") {} }
     }
+    if (ui.lidlSyncing) CircularProgressIndicator(Modifier.padding(top = 8.dp).size(20.dp), strokeWidth = 2.dp, color = Jarvis.Accent)
+    ui.lidlResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 6.dp)) }
     if (on) Text(stringResource(R.string.cs_lidl_disconnect_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     if (risk) {
         AlertDialog(

@@ -1090,7 +1090,13 @@ class LidlConfig(BaseModel):
     app_version: str = "16.43.4"
     """`App-Version` header the API expects; bump it here when the API starts rejecting the sync."""
     kitchen: bool = True
-    """Put bought items into kitchen stock (unknown names go to `/lidl review`)."""
+    """Put bought items into kitchen stock (names are normalized locally; only unclear ones go to
+    `/lidl review`)."""
+    stock_nonfood: bool = False
+    """Also stock household / hygiene / toy lines (default: ignored, never reviewed)."""
+    model_normalize: bool = False
+    """Ask the model about unclear names: one batched call per sync, bare names only (no prices, dates or
+    store). Default off: everything stays local."""
     expenses: bool = True
     """Propose a household expense per receipt (confirm card)."""
     auto_confirm_expenses: bool = False
@@ -1103,7 +1109,9 @@ class LidlConfig(BaseModel):
         default_factory=lambda: ["pfand", "leergut", "tragetasche", "rabatt", "coupon"]
     )
     first_days: int = Field(14, ge=1, le=365)
-    """The first sync imports only receipts from the last N days."""
+    """The first sync imports only receipts from the last N days (for stock)."""
+    first_sync_days: int = Field(0, ge=0, le=365)
+    """First sync: receipts older than N days get no expense card (0 = from the connect day on)."""
     max_pages: int = Field(5, ge=1, le=50)
     stale_hours: float = Field(50, gt=0)
     """Doctor: "last ok" older than this is a warning."""

@@ -4,7 +4,9 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.connections.ConnLogic
 import io.github.jarvis.companion.connections.ConnStatus
 import io.github.jarvis.companion.connections.HueLogic
+import io.github.jarvis.companion.connections.LidlLogic
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,10 @@ data class ConnUi(
     val loaded: Boolean = false,
     val message: String? = null,
     val busy: Boolean = false,
+    /** Lidl "Sync now" is running (spinner). */
+    val lidlSyncing: Boolean = false,
+    /** Short result of the last Lidl sync, shown under the button. */
+    val lidlResult: String? = null,
     val hue: HueUi? = null,
     /** Sheet to open on arrival (onboarding ends at the calendar picker). */
     val openSheet: String? = null,
@@ -67,6 +73,35 @@ class ConnectionsController(
                 }
                 .onFailure { e -> say(e.message ?: text(R.string.cs_lidl_failed, emptyArray())) }
             _state.update { it.copy(busy = false) }
+            refresh()
+        }
+    }
+
+    /** "Sync now": runs the server sync, then shows e.g. "2 new receipts · 1 to confirm". */
+    fun lidlSync() {
+        val a = api() ?: return
+        if (_state.value.lidlSyncing) return
+        scope.launch {
+            _state.update { it.copy(lidlSyncing = true, lidlResult = null) }
+            runCatching { a.lidlSync() }
+                .onSuccess { r ->
+                    val parts = LidlLogic.resultParts(r.optInt("new_receipts"), r.optInt("proposed"), r.optInt("to_review"))
+                    val line = parts.joinToString(" · ") { (k, n) ->
+                        when (k) {
+                            "new_one" -> text(R.string.cs_lidl_res_new_one, arrayOf(n))
+                            "new_many" -> text(R.string.cs_lidl_res_new_many, arrayOf(n))
+                            "confirm" -> text(R.string.cs_lidl_res_confirm, arrayOf(n))
+                            "review" -> text(R.string.cs_lidl_res_review, arrayOf(n))
+                            else -> text(R.string.cs_lidl_res_none, emptyArray())
+                        }
+                    }
+                    _state.update { it.copy(lidlResult = line) }
+                }
+                .onFailure { e ->
+                    val wait = (e as? ApiException)?.code == 429
+                    _state.update { it.copy(lidlResult = if (wait) text(R.string.cs_lidl_res_wait, emptyArray()) else (e.message ?: text(R.string.cs_lidl_failed, emptyArray()))) }
+                }
+            _state.update { it.copy(lidlSyncing = false) }
             refresh()
         }
     }

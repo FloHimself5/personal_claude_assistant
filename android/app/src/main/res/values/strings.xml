@@ -860,6 +860,13 @@
     <string name="cs_lidl_risk_title">Unofficial connection</string>
     <string name="cs_lidl_risk">Unofficial connection; it may stop working. You sign in on Lidl\'s own page; the password never reaches Jarvis.</string>
     <string name="cs_lidl_disconnect_note">Disconnecting deletes the stored receipts.</string>
+    <string name="cs_lidl_sync_now">Sync now</string>
+    <string name="cs_lidl_res_new_one">%1$d new receipt</string>
+    <string name="cs_lidl_res_new_many">%1$d new receipts</string>
+    <string name="cs_lidl_res_confirm">%1$d to confirm</string>
+    <string name="cs_lidl_res_review">%1$d to review</string>
+    <string name="cs_lidl_res_none">Nothing new</string>
+    <string name="cs_lidl_res_wait">Just synced; try again in a minute</string>
     <string name="cs_lidl_loading">Loading...</string>
     <string name="cs_lidl_done">Lidl Plus connected (%1$s)</string>
     <string name="cs_lidl_failed">Could not connect Lidl Plus</string>

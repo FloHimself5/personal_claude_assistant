@@ -6,6 +6,7 @@ tries again; a success clears it)."""
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -15,6 +16,8 @@ from typing import Any
 
 from ..core.interfaces import Card
 from ..core.notice import make_notice
+from .match import Decision, decide, put_in_stock, reprocess_review
+from .normalize import CATEGORIES_ALL, Norm
 from .parse import Item, LidlError, Receipt, parse_list, parse_ticket
 from .store import LidlStore, name_key
 
@@ -24,11 +27,6 @@ NS = uuid.UUID("6f1b8a52-3c1e-4d0a-9a51-2f0c1d7e4b11")  # ledger uuid = uuid5(NS
 STOPPED = "Lidl sync stopped: {reason}. Until fixed, share the receipt screenshot as 'Lidl receipt'"
 
 Post = Callable[..., Awaitable[Any]]
-
-
-def clean_name(name: str) -> str:
-    """'Bio Vollmilch 3,8% 1l' -> 'Bio Vollmilch' (drops tokens with digits / %)."""
-    return " ".join(t for t in name.split() if not re.search(r"[\d%]", t))
 
 
 def ledger_uuid(receipt_id: str) -> str:
@@ -49,7 +47,10 @@ class LidlSync:
         quiet: Callable[[], bool] = lambda: False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         on_ok: Callable[[str], None] | None = None,
+        oneshot: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> None:
+        self.last: dict[str, int] = {}  # result of the latest run_once (the app's Sync now answer)
+        self.oneshot = oneshot  # bare-name model fallback (lidl.model_normalize)
         self.on_ok = on_ok  # e.g. connections.touch("lidl", summary): last_sync in GET /connections
         self.cfg, self.store, self.make_client = cfg, store, make_client
         self.kitchen, self.expenses = kitchen, expenses
@@ -74,10 +75,12 @@ class LidlSync:
 
     async def run_once(self) -> str:
         """One sync. Returns a short status line (also the /lidl sync answer)."""
+        self.last = {}
         try:
             client = self.make_client()
         except LidlError as e:
             return await self._fail(str(e))
+        first = self.store.count() == 0
         try:
             receipts = await self._fetch(client)
         except LidlError as e:
@@ -85,20 +88,26 @@ class LidlSync:
         finally:
             await client.aclose()
         added = 0
+        new: list[Receipt] = []
+        cutoff = (self.clock().date() - timedelta(days=self.cfg.first_sync_days)).isoformat()
         for r in receipts:
             status = "pending" if self._expenses_on() else "off"
+            if first and r.date < cutoff:
+                status = "off"  # old receipts: stock only, no expense card
             if not self.store.add(r, status):
                 continue  # already imported: never twice
             added += 1
-            await self._kitchen(r)
+            new.append(r)
             if status == "pending" and self.cfg.auto_confirm_expenses:
                 self.save_expense(r.id)
+        stocked, reviewed = await self._kitchen(new)
         self.store.set_meta("last_ok", self.clock().isoformat(timespec="seconds"))
         self.store.set_meta("last_error", None)
         self.store.set_meta("failure_posted", None)
         if self.on_ok is not None:
             self.on_ok(f"{added} new receipt(s)")
-        await self.propose_pending()
+        proposed = await self.propose_pending()
+        self.last = {"new_receipts": added, "proposed": proposed, "to_stock": stocked, "to_review": reviewed}
         log.info("lidl: sync ok, %d new receipt(s)", added)
         return f"Lidl sync ok: {added} new receipt(s)."
 
@@ -120,44 +129,64 @@ class LidlSync:
         key = name_key(it.name)
         return it.price_cents < 0 or any(w in key for w in self.cfg.skip_words)
 
-    def product_for(self, name: str) -> str | None:
-        """Kitchen product name for a receipt line; "" = ignore it; None = unknown (review list)."""
-        learned = self.store.mapped(name)
-        if learned is not None:
-            return learned
-        conf = {name_key(k): v for k, v in self.cfg.item_map.items()}
-        if (hit := conf.get(name_key(name))) is not None:
-            return hit
-        store = getattr(self.kitchen, "store", None)
-        if store is None:
-            return None
-        for cand in dict.fromkeys((name, clean_name(name))):
-            if cand and (p := store.find_product(cand)) is not None:
-                return p.name
-        return None
+    def decide(self, name: str) -> Decision:
+        return decide(name, self.store, getattr(self.kitchen, "store", None), self.cfg)
 
     async def add_to_kitchen(self, product: str, it: Item) -> None:
-        qty: Any = it.qty if it.unit else (int(it.qty) if float(it.qty).is_integer() else it.qty)
-        try:
-            await self.kitchen.purchases_add([{"name": product, "qty": qty, "unit": it.unit}])
-        except ValueError:  # unit clash (kg vs pieces): count it once instead of dropping it
-            await self.kitchen.purchases_add([{"name": product}])
+        await put_in_stock(self.kitchen, Decision("product", product), it)
 
-    async def _kitchen(self, r: Receipt) -> None:
+    async def _ask_model(self, names: list[str]) -> dict[str, tuple[str, str]]:
+        """Optional fallback: bare unclear names only -> {name: (clean name, category)}."""
+        if not names or self.oneshot is None:
+            return {}
+        cats = ", ".join(CATEGORIES_ALL)
+        prompt = (
+            "Grocery receipt abbreviations (German discounter). For each name give a clean product name and "
+            f"one category of: {cats}. Answer ONLY a JSON object name -> [clean name, category].\n"
+            + "\n".join(f"- {n}" for n in names)
+        )
+        try:
+            data = json.loads(re.search(r"\{.*\}", await self.oneshot(prompt) or "", re.S).group(0))  # type: ignore[union-attr]
+        except Exception:
+            log.warning("lidl: model normalize gave no usable answer")
+            return {}
+        out: dict[str, tuple[str, str]] = {}
+        for k, v in data.items():
+            if k in names and isinstance(v, list | tuple) and len(v) == 2 and v[1] in CATEGORIES_ALL and v[0]:
+                out[k] = (str(v[0]).strip(), v[1])
+        return out
+
+    async def _kitchen(self, receipts: list[Receipt]) -> tuple[int, int]:
+        """Put the new receipts' lines into stock. Returns (lines stocked, lines sent to review)."""
+        stocked = reviewed = 0
         if self.kitchen is None or not self.cfg.kitchen:
-            return
-        for it in r.items:
-            if self._skip(it):
-                continue
+            return 0, 0
+        rows = [(r, it, self.decide(it.name)) for r in receipts for it in r.items if not self._skip(it)]
+        if self.cfg.model_normalize:
+            unclear = sorted({it.name for _, it, d in rows if d.kind == "review"})
+            guesses = await self._ask_model(unclear)
+            kstore = getattr(self.kitchen, "store", None)
+            for i, (r, it, d) in enumerate(rows):
+                if d.kind == "review" and it.name in guesses:
+                    clean, cat = guesses[it.name]
+                    n = Norm(clean, cat)
+                    rows[i] = (r, it, decide(it.name, self.store, kstore, self.cfg, norm=n))
+        for r, it, d in rows:
             try:
-                product = self.product_for(it.name)
-                if product is None:
+                if d.kind == "review":
                     self.store.review_add(r.id, it)
-                elif product:
-                    await self.add_to_kitchen(product, it)
+                    reviewed += 1
+                elif d.kind != "ignore":
+                    await put_in_stock(self.kitchen, d, it)
+                    stocked += 1
             except Exception:
                 log.exception("lidl: kitchen import of one line failed; kept for review")
                 self.store.review_add(r.id, it)
+                reviewed += 1
+        return stocked, reviewed
+
+    async def reprocess_review(self) -> dict[str, int]:
+        return await reprocess_review(self.store, self.kitchen, self.cfg)
 
     async def map_item(self, name: str, product: str) -> int:
         """Learn `name` -> `product` ("" = ignore) and put the open review lines into stock. Returns count."""
@@ -175,7 +204,11 @@ class LidlSync:
     def save_expense(self, receipt_id: str) -> dict[str, Any] | None:
         """Book the receipt once (status + a stable ledger uuid guard against doubles)."""
         r = self.store.receipt(receipt_id)
-        if r is None or self.expenses is None or self.store.expense_status(receipt_id) == "saved":
+        if (
+            r is None
+            or self.expenses is None
+            or self.store.expense_status(receipt_id) in ("saved", "discarded")
+        ):
             return None
         e = self.expenses.add(
             self.cfg.payee,

@@ -9,7 +9,8 @@ from ..core.interfaces import CommandHandler, IncomingMessage
 
 HELP = (
     "/lidl status · /lidl sync · /lidl review · /lidl map <receipt name> = <product> · "
-    "/lidl ignore <receipt name> · /lidl pending (re-post unanswered expense cards) · /lidl login"
+    "/lidl ignore <receipt name> · /lidl reprocess (re-match the review list) · "
+    "/lidl pending (re-post unanswered expense cards) · /lidl login"
 )
 LOGIN = (
     "Connect Lidl in the app (Connections → Lidl). Fallback on the server: `uv run lidl-login`. "
@@ -50,6 +51,12 @@ def lidl_command(feature: Any) -> CommandHandler:
                 return "Usage: /lidl ignore <receipt name>"
             n = await sync.map_item(rest, "")
             return f"Ignoring {rest} from now on ({n} line(s) dropped from review)."
+        if verb == "reprocess":
+            r = await sync.reprocess_review()
+            return (
+                f"Reprocessed: {r['stocked']} put into stock, {r['ignored']} ignored, "
+                f"{r['still_review']} still to review."
+            )
         if verb == "pending":
             sync.repost()
             n = await sync.propose_pending()
