@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS messages_from ON messages(from_instance, delivered_no
 """,
 )
 _MIGRATIONS = {"kind": "TEXT NOT NULL DEFAULT 'text'", "due": "TEXT"}
-KINDS = ("text", "todo", "system", "ask")
+KINDS = ("text", "todo", "system", "ask", "date")
 
 
 def iso(dt: datetime) -> str:

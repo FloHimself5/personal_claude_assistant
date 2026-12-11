@@ -8,7 +8,7 @@ import logging
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import UsConfig
 from ..core.feature import ApiDeps, BackgroundTask, Feature, FeatureContext, McpServer
@@ -74,6 +74,10 @@ class UsFeature(Feature):
             ctx.get("calendar"),
             QuietHours(q.start, q.end) if q is not None else None,
         )
+        self.svc.messages = ctx.get("messages")
+        warnings = ctx.get("warnings")
+        if warnings is not None:
+            self.svc.weather = warnings.briefing
         log.info("us on (%d members)", len(names))
         return self.svc
 
@@ -109,6 +113,60 @@ class UsFeature(Feature):
             if svc.paused:
                 return {"countdowns": []}
             return {"countdowns": svc.countdowns(horizon=max(1, min(days, 800)))}
+
+        @router.get("/us/bucket")
+        async def us_bucket(device: Authed) -> dict[str, Any]:
+            """{deck, matches, done} for this person; never the partner's votes."""
+            b = svc.bucket
+            return {
+                "deck": b.deck(),
+                "matches": b.matches(),
+                "done": [r for r in b.matches(True) if r["done_at"]],
+            }
+
+        @router.post("/us/bucket")
+        async def us_bucket_add(body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            try:
+                i = svc.bucket.add(
+                    str(body.get("title", "")),
+                    str(body.get("kind", "try")),
+                    svc.now(),
+                    str(body.get("link", "")),
+                )
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+            return {"id": i}
+
+        @router.post("/us/bucket/{item_id}/swipe")
+        async def us_bucket_swipe(item_id: int, body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            try:
+                return {"match": svc.bucket.swipe(item_id, str(body.get("vote", "")), svc.now())}
+            except (ValueError, LookupError) as e:
+                raise HTTPException(400, str(e)) from e
+
+        @router.post("/us/bucket/{item_id}/done")
+        async def us_bucket_done(item_id: int, body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            try:
+                return svc.bucket.done(
+                    item_id, svc.now(), str(body.get("note", "")), str(body.get("link", ""))
+                )
+            except (ValueError, LookupError) as e:
+                raise HTTPException(400, str(e)) from e
+
+        @router.get("/us/date/proposals")
+        async def us_date_proposals(device: Authed) -> dict[str, Any]:
+            return {"proposals": await svc.planner.propose()}
+
+        @router.post("/us/date/ask")
+        async def us_date_ask(body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            props = await svc.planner.propose()
+            n = int(body.get("n", 1))
+            if not 1 <= n <= len(props):
+                raise HTTPException(400, "no such proposal")
+            try:
+                return {"text": await svc.planner.ask(props[n - 1], bool(body.get("surprise")))}
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
 
     async def close(self) -> None:
         if self.svc is not None:

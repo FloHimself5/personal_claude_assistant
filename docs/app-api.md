@@ -1221,3 +1221,20 @@ the app; the activity also handles them as `VIEW` intents. Pages are the More pa
 `health/training` (also `training`) open the full Health page. A notification's `open` may be `health`,
 `training` or a full `jarvis://open/...` link. Mapping: `ui/EntryPoints.kt`.
 
+
+## Us: bucket list and date night (`features.us`)
+
+Only for a member of the `us` share point. Votes are private: a swipe row is visible to its owner only, the match
+is computed on write and is the only thing the partner's instance ever sees.
+
+- `GET /us/bucket` -> `{deck, matches, done}`, each a list of `{id, title, kind, link, done_at, done_note}`. `deck` = ideas
+  you have not swiped yet. Never contains anyone's vote.
+- `POST /us/bucket` `{title, kind?, link?}` -> `{id}` (kind: trip, restaurant, activity, try; your own vote is yes).
+- `POST /us/bucket/{id}/swipe` `{vote: yes|maybe|no}` -> `{match: bool}`. Match rule: `us.bucket_match` (`yes`, or `yes_maybe`).
+- `POST /us/bucket/{id}/done` `{note?, link?}` -> the item with `done_at` (only matches can be ticked off).
+- `GET /us/date/proposals` -> `{proposals: [{day, start, end, title, item_id, link, hints}]}`: evenings free in your OWN
+  calendar (`us.date_evening`, `us.date_days`), with bucket matches, `us.date_budget` and a weather warning hint. `link` is a
+  hand-off link (map or the idea's own link); nothing is ever booked.
+- `POST /us/date/ask` `{n, surprise?}` (n = 1-based proposal) -> `{text}`. Sends the partner "Date Friday? ..." with
+  Yes / Other day / No; on Yes you get an "Add to calendar" confirm. `surprise: true`: the partner only gets
+  "Keep Friday evening free", and your calendar entry is private (busy only).

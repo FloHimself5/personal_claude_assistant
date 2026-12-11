@@ -198,6 +198,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.NOTES -> NotesScreen(vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null)
             MorePage.LISTS -> ListsScreen(vm.lists)
+            MorePage.US -> UsScreen(vm.us)
             MorePage.LOCATION -> LocationSection(vm)
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
@@ -206,7 +207,7 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS, MorePage.US) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)

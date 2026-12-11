@@ -68,6 +68,7 @@ object Sections {
         Section(MorePage.NOTES, "Notes", "Quick notes and journal", Icons.Default.Edit),
         Section(MorePage.PAPERWORK, "Paperwork", "Scan letters, deadlines, archive", Icons.Default.Email),
         Section(MorePage.LISTS, "Lists", "Packing lists, films to watch, gift ideas", Icons.Default.Check),
+        Section(MorePage.US, "Us", "Bucket list and date night", Icons.Default.Favorite),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
         Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
         Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
@@ -97,6 +98,7 @@ object Sections {
         MorePage.NOTES -> R.string.sec_notes_title
         MorePage.PAPERWORK -> R.string.sec_paperwork_title
         MorePage.LISTS -> R.string.sec_lists_title
+        MorePage.US -> R.string.sec_us_title
         MorePage.HEALTH -> R.string.sec_health_title
         MorePage.LOCATION -> R.string.sec_location_title
         MorePage.CAR -> R.string.sec_car_title
@@ -118,6 +120,7 @@ object Sections {
         MorePage.NOTES -> R.string.sec_notes_detail
         MorePage.PAPERWORK -> R.string.sec_paperwork_detail
         MorePage.LISTS -> R.string.sec_lists_detail
+        MorePage.US -> R.string.sec_us_detail
         MorePage.HEALTH -> R.string.sec_health_detail
         MorePage.LOCATION -> R.string.sec_location_detail
         MorePage.CAR -> R.string.sec_car_detail
@@ -138,6 +141,7 @@ object Sections {
         MorePage.NOTES -> features == null || features["notes"] == true
         MorePage.PAPERWORK -> features?.get("paperwork") == true
         MorePage.LISTS -> features == null || features["lists"] == true
+        MorePage.US -> features?.get("us") == true
         // Health is a full page again (Health Connect, today, trends, Training); Orte stays a Verbindungen card
         MorePage.HEALTH -> features == null || features["health"] == true || features["workouts"] == true
         MorePage.LOCATION -> false

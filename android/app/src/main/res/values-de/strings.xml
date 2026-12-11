@@ -1312,4 +1312,21 @@
     <string name="cl_token_save">Token speichern</string>
     <string name="cl_token_stored">Auf dem Server ist ein Langzeit-Token gespeichert.</string>
     <string name="cl_api_key_refused">Das ist ein API-Schlüssel. Jarvis nutzt nur dein Claude-Abo.</string>
+    <string name="sec_us_title">Wir</string>
+    <string name="sec_us_detail">Bucket List und Date Night</string>
+    <string name="us_match">Ein Match!</string>
+    <string name="us_add_hint">Zu unserer Bucket List</string>
+    <string name="us_add">Hinzufügen</string>
+    <string name="us_deck">Wischen</string>
+    <string name="us_deck_empty">Gerade nichts zum Wischen.</string>
+    <string name="us_private_note">Deine Stimme bleibt privat. Nur ein Match wird gezeigt.</string>
+    <string name="us_yes">Ja</string>
+    <string name="us_maybe">Vielleicht</string>
+    <string name="us_no">Nein</string>
+    <string name="us_matches">Beide haben Ja gesagt</string>
+    <string name="us_done">Erledigt</string>
+    <string name="us_date_night">Date Night</string>
+    <string name="us_no_evening">Bald kein freier Abend in deinem Kalender.</string>
+    <string name="us_ask_partner">Partner fragen</string>
+    <string name="us_surprise">Überraschung</string>
 </resources>

@@ -64,7 +64,19 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS matches (item_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, "
     "visible_to TEXT NOT NULL, created TEXT NOT NULL)",
 )
-TABLES = ("dates", "qasked", "qstate", "answers", "notes", "settings", "seen", "crossed", "bucket", "swipes", "matches")
+TABLES = (
+    "dates",
+    "qasked",
+    "qstate",
+    "answers",
+    "notes",
+    "settings",
+    "seen",
+    "crossed",
+    "bucket",
+    "swipes",
+    "matches",
+)
 
 
 def _iso(dt: datetime) -> str:

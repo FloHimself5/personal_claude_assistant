@@ -14,6 +14,7 @@ NAMES = [
     for n in (
         "date_add", "date_list", "date_remove", "question_answer", "question_skip", "thanks_send",
         "surprise_create", "surprise_list", "surprise_cancel", "pause",
+        "bucket_add", "bucket_deck", "bucket_swipe", "bucket_matches", "bucket_done", "date_propose", "date_ask",
     )
 ]  # fmt: skip
 US_PROMPT = (
@@ -24,7 +25,11 @@ US_PROMPT = (
     "it is delivered at a calm moment. Surprises (us_surprise_create) exist only for this user: never mention "
     "them to the partner or in shared places; they are asked 'reveal now?' at the reveal time. "
     "A line [us: ...] in a turn says the user is answering the question of the day: call us_question_answer or "
-    "us_question_skip. Skipping is silent. No streaks, no scores, no extra nagging."
+    "us_question_skip. Skipping is silent. No streaks, no scores, no extra nagging. "
+    "Bucket list: us_bucket_add for 'add to our bucket list'; swipes are private (us_bucket_swipe), never guess or "
+    "reveal the partner's vote; us_bucket_matches answers 'what did we both say yes to?'; us_bucket_done ticks "
+    "a match off. Date night: us_date_propose fits the user's own calendar; us_date_ask asks the partner "
+    "(surprise=true only if the user wants a surprise). Bookings are links only, never book anything."
 )
 
 
@@ -149,11 +154,105 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
         svc.set_paused(bool(a.get("on")))
         return _text("Paused." if a.get("on") else "Back on.")
 
+    def _err(fn):
+        async def run(a: dict[str, Any]) -> dict[str, Any]:
+            try:
+                return _text(await fn(a))
+            except (ValueError, LookupError) as e:
+                return _text(f"Error: {e}")
+
+        return run
+
+    @tool(
+        "us_bucket_add",
+        "Add an idea to the couple's bucket list: title, kind (trip, restaurant, activity, try), optional link.",
+        {"type": "object", "properties": {"title": S, "kind": S, "link": S}, "required": ["title"]},
+    )
+    async def us_bucket_add(a: dict[str, Any]) -> dict[str, Any]:
+        async def go(a):
+            i = svc.bucket.add(
+                str(a.get("title", "")), str(a.get("kind", "try")), svc.now(), str(a.get("link", ""))
+            )
+            return f"Added #{i} (your own vote is yes)."
+
+        return await _err(go)(a)
+
+    @tool("us_bucket_deck", "Ideas this user has not swiped yet.", {"type": "object", "properties": {}})
+    async def us_bucket_deck(_a: dict[str, Any]) -> dict[str, Any]:
+        return _text(
+            "\n".join(f"#{r['id']} {r['title']} ({r['kind']})" for r in svc.bucket.deck())
+            or "Nothing to swipe."
+        )
+
+    @tool(
+        "us_bucket_swipe",
+        "Private vote on an idea (id or title): yes, maybe or no. Only a mutual match becomes visible.",
+        {"type": "object", "properties": {"idea": S, "vote": S}, "required": ["idea", "vote"]},
+    )
+    async def us_bucket_swipe(a: dict[str, Any]) -> dict[str, Any]:
+        async def go(a):
+            item = svc.bucket.find(str(a.get("idea", "")))
+            if item is None:
+                raise LookupError("no such idea")
+            hit = svc.bucket.swipe(item["id"], str(a.get("vote", "")), svc.now())
+            return "Saved. It's a match!" if hit else "Saved (private)."
+
+        return await _err(go)(a)
+
+    @tool(
+        "us_bucket_matches",
+        "Ideas you both said yes to (and the done ones with date).",
+        {"type": "object", "properties": {}},
+    )
+    async def us_bucket_matches(_a: dict[str, Any]) -> dict[str, Any]:
+        return _text(svc.bucket.matches_text() + "\n\nDone:\n" + svc.bucket.done_text())
+
+    @tool(
+        "us_bucket_done",
+        "Tick off a match (id or title) with today's date and an optional note / photo link.",
+        {"type": "object", "properties": {"idea": S, "note": S, "link": S}, "required": ["idea"]},
+    )
+    async def us_bucket_done(a: dict[str, Any]) -> dict[str, Any]:
+        async def go(a):
+            item = svc.bucket.find(str(a.get("idea", "")))
+            if item is None:
+                raise LookupError("no such idea")
+            svc.bucket.done(item["id"], svc.now(), str(a.get("note", "")), str(a.get("link", "")))
+            return "Ticked off."
+
+        return await _err(go)(a)
+
+    @tool(
+        "us_date_propose",
+        "Propose free evenings from the user's OWN calendar with the bucket list matches, a budget hint and weather.",
+        {"type": "object", "properties": {}},
+    )
+    async def us_date_propose(_a: dict[str, Any]) -> dict[str, Any]:
+        return _text(svc.planner.text(await svc.planner.propose()))
+
+    @tool(
+        "us_date_ask",
+        "Ask the partner about proposal number n (1-3) of the last us_date_propose. surprise=true: the partner "
+        "only gets 'Keep <day> evening free'.",
+        {"type": "object", "properties": {"n": {"type": "integer"}, "surprise": B}, "required": ["n"]},
+    )
+    async def us_date_ask(a: dict[str, Any]) -> dict[str, Any]:
+        async def go(a):
+            props = await svc.planner.propose()
+            n = int(a.get("n", 1))
+            if not 1 <= n <= len(props):
+                raise ValueError("no such proposal")
+            return await svc.planner.ask(props[n - 1], bool(a.get("surprise")))
+
+        return await _err(go)(a)
+
     server = create_sdk_mcp_server(
         name="us",
         tools=[
             us_date_add, us_date_list, us_date_remove, us_question_answer, us_question_skip, us_thanks_send,
             us_surprise_create, us_surprise_list, us_surprise_cancel, us_pause,
+            us_bucket_add, us_bucket_deck, us_bucket_swipe, us_bucket_matches, us_bucket_done,
+            us_date_propose, us_date_ask,
         ],
     )  # fmt: skip
     return server, list(NAMES)

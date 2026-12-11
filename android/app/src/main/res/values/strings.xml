@@ -1358,4 +1358,21 @@
     <string name="cl_token_save">Save token</string>
     <string name="cl_token_stored">A long-lived token is stored on the server.</string>
     <string name="cl_api_key_refused">That is an API key. Jarvis only uses your Claude subscription.</string>
+    <string name="sec_us_title">Us</string>
+    <string name="sec_us_detail">Bucket list and date night</string>
+    <string name="us_match">It is a match!</string>
+    <string name="us_add_hint">Add to our bucket list</string>
+    <string name="us_add">Add</string>
+    <string name="us_deck">Swipe</string>
+    <string name="us_deck_empty">Nothing to swipe right now.</string>
+    <string name="us_private_note">Your vote stays private. Only a match is shown.</string>
+    <string name="us_yes">Yes</string>
+    <string name="us_maybe">Maybe</string>
+    <string name="us_no">No</string>
+    <string name="us_matches">We both said yes</string>
+    <string name="us_done">Done</string>
+    <string name="us_date_night">Date night</string>
+    <string name="us_no_evening">No free evening in your calendar soon.</string>
+    <string name="us_ask_partner">Ask partner</string>
+    <string name="us_surprise">Surprise</string>
 </resources>

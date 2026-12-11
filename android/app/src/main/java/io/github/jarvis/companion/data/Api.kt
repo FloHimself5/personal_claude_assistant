@@ -597,6 +597,25 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/jobs/$id/cancel", JSONObject()))
     }
 
+    // --- Us (`/us/bucket*`, `/us/date/*`, `features.us`) ---
+    suspend fun usBucket(): BucketState = UsParse.bucket(call(request("/us/bucket").build()))
+
+    suspend fun usBucketAdd(title: String, kind: String) {
+        call(post("/us/bucket", JSONObject().put("title", title).put("kind", kind)))
+    }
+
+    suspend fun usSwipe(id: Int, vote: String): Boolean =
+        call(post("/us/bucket/$id/swipe", JSONObject().put("vote", vote))).optBoolean("match")
+
+    suspend fun usDone(id: Int, note: String) {
+        call(post("/us/bucket/$id/done", JSONObject().put("note", note)))
+    }
+
+    suspend fun usProposals(): List<DateProposal> = UsParse.proposals(call(request("/us/date/proposals").build()))
+
+    suspend fun usAsk(n: Int, surprise: Boolean): String =
+        call(post("/us/date/ask", JSONObject().put("n", n).put("surprise", surprise))).optString("text")
+
     // --- Learning (`/learn/...`, `features.learning`) ---
     suspend fun learnToday(): LearnToday = LearnParse.today(call(request("/learn/today").build()))
 

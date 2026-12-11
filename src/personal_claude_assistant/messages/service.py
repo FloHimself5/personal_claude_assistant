@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 QUICK_REPLIES = ("👍", "Got it")
 ASK_REPLIES = ("Yes", "Something else", "Not home")
+DATE_REPLIES = ("Yes", "Other day", "No")
+"""Answers to a date-night ask (kind ``date``, from the us date planner)."""
 """The answer buttons of an ``ask`` message (one tap on the recipient's side)."""
 SNIPPET = 40
 
@@ -185,6 +187,10 @@ class MessageService:
         message (`store.replies(id)`)."""
         return self.store.add(self.me, self.resolve(to), " ".join(text.split()), kind="ask")
 
+    def ask_date(self, to: str, text: str) -> Message:
+        """A date-night question with Yes / Other day / No buttons (`DATE_REPLIES`)."""
+        return self.store.add(self.me, self.resolve(to), " ".join(text.split()), kind="date")
+
     def _todo_marker(self, m: Message) -> str:
         return f"{m.text} (from {self.person(m.from_instance)})"
 
@@ -226,10 +232,12 @@ class MessageService:
     # ---- receiving ---------------------------------------------------------------------------
 
     def _is_ack(self, m: Message) -> bool:
-        return m.reply_to is not None and (m.text in QUICK_REPLIES or m.text in ASK_REPLIES)
+        return m.reply_to is not None and (
+            m.text in QUICK_REPLIES or m.text in ASK_REPLIES or m.text in DATE_REPLIES
+        )
 
     def _replies_for(self, m: Message) -> tuple[str, ...]:
-        return ASK_REPLIES if m.kind == "ask" else QUICK_REPLIES
+        return {"ask": ASK_REPLIES, "date": DATE_REPLIES}.get(m.kind, QUICK_REPLIES)
 
     def card(self, m: Message) -> tuple[str, Card]:
         who = self.person(m.from_instance)

@@ -17,6 +17,8 @@ from typing import Any
 from ..core.interfaces import Card, CardButton, CardSection
 from ..core.quiet import QuietHours, parse_hhmm
 from . import pool
+from .bucket import Bucket
+from .dateplan import DatePlanner
 from .store import PrivateStore, UsStore
 
 log = logging.getLogger(__name__)
@@ -100,6 +102,12 @@ class UsService:
         self._now = now_fn
         self.answering = False
         """The user pressed "Answer": their next message is the answer (`turn_context`)."""
+        self.messages: Any = None
+        """The messages service (set by the feature; None: no "ask partner")."""
+        self.weather: Callable[[], Awaitable[str | None]] | None = None
+        """A weather/warning line for today, or None (set by the feature)."""
+        self.bucket = Bucket(store, list(self.members), getattr(cfg, "bucket_match", "yes"))
+        self.planner = DatePlanner(self)
 
     # -- basics --------------------------------------------------------------------------------
     def now(self) -> datetime:
@@ -559,6 +567,20 @@ class UsService:
                 return await self.answer(rest)
             if verb == "skip":
                 return self.skip()
+            if verb == "bucket":
+                sub, _, arg2 = rest.partition(" ")
+                if sub == "add":
+                    return f"Added #{self.bucket.add(arg2, 'try', self.now())}."
+                if sub in ("matches", ""):
+                    return self.bucket.matches_text()
+                if sub == "done":
+                    ref, _, note = arg2.partition(" ")
+                    item = self.bucket.find(ref)
+                    if item is None:
+                        return "No such idea."
+                    self.bucket.done(item["id"], self.now(), note)
+                    return "Ticked off."
+                return "/us bucket add <idea> | matches | done <id> [note]"
             if verb in ("thanks", "danke"):
                 return self.send_note(rest)
         except (ValueError, LookupError) as e:
@@ -576,6 +598,7 @@ class UsService:
         for step in (
             self.announce_reveals, lambda: self.ask_if_due(now), lambda: self.remind_dates(now),
             lambda: self.deliver_notes(now), lambda: self.check_surprises(now), lambda: self.weekly_prompt(now),
+            self.planner.poll,
         ):  # fmt: skip
             try:
                 await step()

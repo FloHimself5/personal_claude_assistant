@@ -1,0 +1,108 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.UsParse
+
+/** Us: private swipe deck (drag right = yes, left = no, or tap), matches, done items and date-night proposals. */
+@Composable
+fun UsScreen(us: UsController) {
+    val ui by us.state.collectAsState()
+    LaunchedEffect(Unit) { us.refresh() }
+    var draft by rememberSaveable { mutableStateOf("") }
+    val b = ui.bucket
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ui.error?.let { e -> item { Text(e, style = MaterialTheme.typography.bodySmall) } }
+        ui.message?.let { m ->
+            item {
+                Text(if (m == "match") stringResource(R.string.us_match) else m, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        item {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })
+                TextButton(onClick = { if (draft.isNotBlank()) { us.add(draft, "try"); draft = "" } }) { Text(stringResource(R.string.us_add)) }
+            }
+        }
+        item { Text(stringResource(R.string.us_deck), style = MaterialTheme.typography.titleMedium) }
+        val top = b?.deck?.firstOrNull()
+        if (top == null) {
+            item { Text(stringResource(R.string.us_deck_empty), style = MaterialTheme.typography.bodySmall) }
+        } else {
+            item(key = "deck-${top.id}") {
+                var dx by remember { mutableFloatStateOf(0f) }
+                Card(
+                    Modifier.fillMaxWidth().pointerInput(top.id) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { UsParse.swipeVote(dx / density)?.let { us.swipe(top.id, it) }; dx = 0f },
+                            onDragCancel = { dx = 0f },
+                        ) { _, d -> dx += d }
+                    },
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(top.title, style = MaterialTheme.typography.titleLarge)
+                        Text(top.kind, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.us_private_note), style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton({ us.swipe(top.id, "no") }) { Text(stringResource(R.string.us_no)) }
+                            OutlinedButton({ us.swipe(top.id, "maybe") }) { Text(stringResource(R.string.us_maybe)) }
+                            Button({ us.swipe(top.id, "yes") }) { Text(stringResource(R.string.us_yes)) }
+                        }
+                    }
+                }
+            }
+        }
+        item { Text(stringResource(R.string.us_matches), style = MaterialTheme.typography.titleMedium) }
+        items(b?.matches.orEmpty(), key = { "m${it.id}" }) { m ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(m.title, Modifier.weight(1f))
+                TextButton({ us.done(m.id, "") }) { Text(stringResource(R.string.us_done)) }
+            }
+        }
+        items(b?.done.orEmpty(), key = { "d${it.id}" }) { d ->
+            Text("${d.doneAt}  ${d.title}" + if (d.doneNote.isNotEmpty()) " - ${d.doneNote}" else "", style = MaterialTheme.typography.bodySmall)
+        }
+        item { Text(stringResource(R.string.us_date_night), style = MaterialTheme.typography.titleMedium) }
+        if (ui.proposals.isEmpty()) item { Text(stringResource(R.string.us_no_evening), style = MaterialTheme.typography.bodySmall) }
+        items(ui.proposals.withIndex().toList(), key = { "p${it.index}" }) { (i, p) ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${p.day} ${UsParse.time(p.start)}: ${p.title}", style = MaterialTheme.typography.titleSmall)
+                    if (p.hints.isNotEmpty()) Text(p.hints.joinToString("; "), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ us.ask(i + 1, false) }) { Text(stringResource(R.string.us_ask_partner)) }
+                        OutlinedButton({ us.ask(i + 1, true) }) { Text(stringResource(R.string.us_surprise)) }
+                    }
+                }
+            }
+        }
+    }
+}
