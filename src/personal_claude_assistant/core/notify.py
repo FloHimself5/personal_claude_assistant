@@ -22,13 +22,16 @@ from .interfaces import (
     Channel,
     Importance,
     MessageHandler,
+    Notice,
     OutgoingMessage,
     send_with_actions,
     takes_kwarg,
 )
+from .notice import importance_of, make_notice
 
 log = logging.getLogger(__name__)
 
+APP = "app"
 FANOUT = "notify"
 MAIN = "main"
 BOTH = "both"
@@ -155,19 +158,43 @@ class FanoutChannel:
                 found = True
         return f"#{name}" if found else None
 
+    def _silent_for(self, live: list[tuple[Target, Any]], channel: str) -> bool:
+        """The app got the notification: every other target gets a silent copy (no ping)."""
+        return channel != APP and any(t.channel == APP for t, _ in live)
+
+    def _copy_notice(self, notice: Notice | None, silent: bool) -> Notice | None:
+        if not silent:
+            return notice
+        return replace(notice, silent=True) if notice is not None else Notice(silent=True)
+
     async def send(self, msg: OutgoingMessage) -> list[str]:
         posted = []
         owner = self._owner(msg.reply_to)
-        for t, ch in self._live():
+        live = self._live()
+        for t, ch in live:
             chat = self._chat(t, msg.chat_id)
             reply_to = msg.reply_to if owner == t.channel else None
+            notice = self._copy_notice(msg.notice, self._silent_for(live, t.channel))
             try:
-                ids = await ch.send(replace(msg, chat_id=chat, reply_to=reply_to)) or []
+                ids = await ch.send(replace(msg, chat_id=chat, reply_to=reply_to, notice=notice)) or []
             except Exception:
                 log.exception("notify: posting to %s failed", t.channel)
                 continue
             posted.append((t.channel, chat, list(ids)))
         return self._remember(posted)
+
+    async def progress(
+        self, chat_id: str, job_id: str, agent: str, state: str, elapsed: int = 0, done: bool = False
+    ) -> None:
+        """A job's progress entry on the targets that show one (the app); others show nothing."""
+        for t, ch in self._live():
+            fn = getattr(ch, "progress", None)
+            if fn is None:
+                continue
+            try:
+                await fn(self._chat(t, chat_id), job_id, agent, state, elapsed, done)
+            except Exception:
+                log.exception("notify: progress on %s failed", t.channel)
 
     @asynccontextmanager
     async def typing(self, chat_id: str) -> AsyncIterator[None]:
@@ -231,9 +258,10 @@ class FanoutChannel:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: Importance | None = None,
+        notice: Notice | None = None,
     ) -> list[str]:
         return await self._post_actions(
-            chat_id, text, actions, on_action, timeout, once, False, reply_to, card, files, importance
+            chat_id, text, actions, on_action, timeout, once, False, reply_to, card, files, importance, notice
         )
 
     async def _post_actions(
@@ -249,6 +277,7 @@ class FanoutChannel:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: Importance | None = None,
+        notice: Notice | None = None,
     ) -> list[str]:
         posted: list[tuple[str, str, list[str]]] = []
         answered = False
@@ -263,7 +292,8 @@ class FanoutChannel:
             await on_action(label)
 
         owner = self._owner(reply_to)
-        for t, ch in self._live():
+        live = self._live()
+        for t, ch in live:
             chat = self._chat(t, chat_id)
             try:
                 if ask and getattr(ch, "close_actions", None) is None:
@@ -274,6 +304,9 @@ class FanoutChannel:
                     extra["files"] = list(files)
                 if importance is not None and takes_kwarg(ch.send_actions, "importance"):
                     extra["importance"] = importance
+                n = self._copy_notice(notice, self._silent_for(live, t.channel))
+                if n is not None and takes_kwarg(ch.send_actions, "notice"):
+                    extra["notice"] = n
                 if owner == t.channel:
                     extra["reply_to"] = reply_to
                 ids = await ch.send_actions(chat, text, actions, handler, timeout=timeout, once=once, **extra)
@@ -311,6 +344,8 @@ class Notify:
         self.direct = direct
         """Channels that, as the only target, are routed directly (their usability never changes)."""
         self.fanout = FanoutChannel(channels, self.targets)
+        self.gate: Any = None
+        """core/noticegate.NoticeGate (quiet hours, digests); None = every message goes out at once."""
 
     def targets(self) -> list[Target]:
         chats = {k: v for k, v in self.chats().items() if k in self.channels and k != FANOUT}
@@ -341,9 +376,22 @@ class Notify:
         files: list[Path] | None = None,
         importance: Importance | None = None,
         once: bool = False,
+        notice: Notice | None = None,
+        kind: str | None = None,
+        tier: str | None = None,
+        open: str = "",  # noqa: A002
+        title: str = "",
     ) -> list[str]:
+        """Post now to the current targets. `kind` / `tier` / `open` / `title` (or a ready `notice`) say what
+        the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it."""
         if not self.targets():
             log.warning("notify: no channel to post to")
+            return []
+        if notice is None:
+            notice = make_notice(kind, tier, open, title)
+        if importance is None:
+            importance = importance_of(notice)
+        if self.gate is not None and self.gate.consider(text, notice, card, bool(actions)):
             return []
         await self.fanout.wait_ready()
         return await send_with_actions(
@@ -355,4 +403,5 @@ class Notify:
             files=files,
             importance=importance,
             once=once,
+            notice=notice,
         )

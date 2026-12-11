@@ -16,6 +16,7 @@ class Chan:
     def __init__(self):
         self.sent: list[tuple[str, str]] = []
         self.buttons: list[tuple[str, str, list[str], object]] = []
+        self.progress_calls: list[tuple] = []
         self.n = 0
 
     async def send(self, msg):
@@ -29,6 +30,9 @@ class Chan:
 
     async def ask_buttons(self, chat_id, text, options, on_choice, timeout=600):
         self.buttons.append((chat_id, text, options, on_choice))
+
+    async def progress(self, chat_id, job_id, agent, state, elapsed=0, done=False):
+        self.progress_calls.append((chat_id, job_id, agent, state, done))
 
     def texts(self, chat_id):
         return [t for c, t in self.sent if c == chat_id]
@@ -52,6 +56,7 @@ class Agent:
 def build(tmp_path, runner=None, **bridge_kw):
     ch = Chan()
     bridge = ChatBridge({"fake": ch}, **bridge_kw)
+    bridge.lang = "en"
     folder = tmp_path / "p"
     folder.mkdir(exist_ok=True)
     reg = {"a": AgentSpec(name="a", path=folder, description="d")}
@@ -96,10 +101,12 @@ async def test_delegate_starts_without_confirmation(tmp_path):
     r = out(await fns["delegate"]({"agent": "a", "task": "do x"}))
     assert r.startswith("Started task") and not ch.buttons
     job = mgr.store.list()[0]
-    pre = f"[a · {job.id}] "
-    assert f"{pre}▶️ started: do x" in ch.texts("D1")
+    pre = "A: "
+    assert ch.progress_calls[0] == ("D1", job.id, "A", "Starting", False)  # an entry, not a message
+    assert not any("started" in t or "▶" in t for t in ch.texts("D1"))
     await mgr.wait(job.id)
     assert f"{pre}all done" in ch.texts("D1")
+    assert ch.progress_calls[-1] == ("D1", job.id, "A", "Done", True)
     assert "Unknown agent" in out(await fns["delegate"]({"agent": "zz", "task": "t"}))
     assert "done" in out(await fns["list_tasks"]({}))
     assert out(await fns["cancel_task"]({"id": "nope"})) == "No such active task."
@@ -121,11 +128,10 @@ async def test_reply_to_question_resolves(tmp_path):
     router = make_router(bridge, agent)
     await tool_fns(mgr, bridge, ch, reg)["delegate"]({"agent": "a", "task": "t"})
     await asyncio.sleep(0.05)
-    job = mgr.store.list()[0]
-    assert f"[a · {job.id}] ❓ which?" in ch.texts("D1")
+    assert "A asks\nwhich?" in ch.texts("D1")
     await router.handle(msg("D1", "no reply"))  # plain message goes to the master
     assert agent.prompts == ["no reply"] and not release.is_set()
-    await router.handle(msg("D1", "blue", reply=ch.id_of("❓")))
+    await router.handle(msg("D1", "blue", reply=ch.id_of("which?")))
     await release.wait()
     assert answers == ["blue"] and agent.prompts == ["no reply"]
 
@@ -139,14 +145,14 @@ async def test_ask_user_timeout(tmp_path):
 async def test_approval(tmp_path):
     ch, bridge, mgr, reg = build(tmp_path, approval_timeout=0.05)
     job = mgr.store.create("a", "t", "fake", "D1")
-    cases = (("Allow", "allow"), ("Allow rest of this task", "allow_rest"), ("Deny", "deny"))
+    cases = (("Allow", "allow"), ("Allow for this task", "allow_rest"), ("Deny", "deny"))
     for label, expected in cases:
         ch.buttons.clear()
         task = asyncio.create_task(bridge.request_approval(job, "Bash", {"command": "x" * 500}))
         await asyncio.sleep(0.01)
         chat, text, opts, cb = ch.buttons[0]
-        assert chat == "D1" and opts == ["Allow", "Allow rest of this task", "Deny"]
-        assert text.startswith(f"[a · {job.id}] Allow Bash?") and len(text) < 280
+        assert chat == "D1" and opts == ["Allow", "Allow for this task", "Deny"]
+        assert text.startswith("A wants to run a command\nxxx") and "{" not in text and len(text) < 280
         await cb(label)
         assert await task == expected
     assert await bridge.request_approval(job, "Bash", {}) == "timeout"
@@ -166,10 +172,10 @@ async def test_reply_to_info_goes_to_manager(tmp_path):
     await tool_fns(mgr, bridge, ch, reg)["delegate"]({"agent": "a", "task": "t"})
     job = mgr.store.list()[0]
     await mgr.wait(job.id)
-    for fragment in ("started", "all done"):
+    for fragment in ("all done",):
         await router.handle(msg("D1", "more please", reply=ch.id_of(fragment)))
-    assert sent == [(job.id, "more please")] * 2 and agent.prompts == []
-    assert f"[a · {job.id}] Sent." in ch.texts("D1")
+    assert sent == [(job.id, "more please")] and agent.prompts == []
+    assert "A: Sent." in ch.texts("D1")
     await router.handle(msg("D1", "hello"))
     await router.handle(msg("D1", "hi", reply="unknown"))
     assert agent.prompts == ["hello", "hi"]
@@ -180,8 +186,8 @@ async def test_on_finished_variants(tmp_path):
     j = mgr.store.create("a", "t", "fake", "D1")
     await bridge.on_finished(mgr.store.update(j.id, status="failed", error="boom"))
     await bridge.on_finished(mgr.store.update(j.id, status="cancelled"))
-    assert f"[a · {j.id}] failed: boom" in ch.texts("D1")
-    assert f"[a · {j.id}] cancelled" in ch.texts("D1")
+    assert "A: failed: boom" in ch.texts("D1")
+    assert "A: cancelled" in ch.texts("D1")
     err = "CLIJSONDecodeError: Failed to decode JSON: JSON message exceeded maximum buffer size of 1048576"
     await bridge.on_finished(mgr.store.update(j.id, status="failed", error=err + "\nTraceback ..."))
     last = ch.texts("D1")[-1]
@@ -220,6 +226,6 @@ async def test_bridge_restart_messages(tmp_path):
     await mgr.resume_interrupted()
     await mgr.wait(job.id)
     texts = ch.texts("D1")
-    assert f"[a · {job.id}] resumed after restart" in texts
-    assert any(lost.id in t and "ask again" in t for t in texts)
-    assert any(job.id in t and "all done" in t for t in texts)
+    assert "A: resumed after restart" in texts
+    assert any("ask again" in t for t in texts)
+    assert any("all done" in t for t in texts)

@@ -10,7 +10,7 @@ from ..todos.store import TodoStore
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .features import _make_health, _make_library
-from .ops import _make_apply_guard, _make_error_tracking, _make_notify
+from .ops import _make_apply_guard, _make_error_tracking, _make_notify, app_paired
 from .state import App
 from .web import _make_app_channel
 
@@ -101,5 +101,6 @@ def build_core(settings) -> App | None:
             settings.notifications.vapid_subject,
             settings.notifications.push_kinds,
         )
+        app.notifier.skip_when = app_paired(app.app_parts)  # web push only without a paired app device
     app.library = _make_library(settings)
     return app

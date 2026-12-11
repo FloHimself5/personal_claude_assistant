@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..core.limits import retry_delay
+from ..core.notice import make_notice
 from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
@@ -386,6 +387,7 @@ class RoutineService(Brief2Mixin):
             actions,
             card=card,
             importance="normal",  # a routine report, not an alert, even with an attention accent
+            notice=make_notice("report", "for_you", "today"),
         )
 
     @property

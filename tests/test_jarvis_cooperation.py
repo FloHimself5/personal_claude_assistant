@@ -40,6 +40,7 @@ class Chan:
         self.edits: list[tuple[str, str]] = []
         self.actions: list[tuple[str, list[str], object]] = []
         self.cards: list[object] = []
+        self.progress_calls: list[tuple] = []
         self.n = 0
 
     async def send(self, msg):
@@ -50,6 +51,9 @@ class Chan:
     async def edit(self, chat_id, message_id, text):
         self.edits.append((message_id, text))
         return True
+
+    async def progress(self, chat_id, job_id, agent, state, elapsed=0, done=False):
+        self.progress_calls.append((job_id, state, done))
 
     async def send_actions(
         self, chat_id, text, actions, on_action, timeout=86400, once=False, reply_to=None, card=None
@@ -161,7 +165,7 @@ async def test_finished_job_is_relayed_through_jarvis(tmp_path):
     assert card.subtitle == text and card.accent == "attention" and card.footer == ""
     assert card.kind == "report" and card.header.startswith("🤖 A · ") and card.chip == "needs you"
     await on_action(labels[0])
-    assert ch.sent[-1][1] == f"[a · {job.id}] \n{REPORT}"
+    assert ch.sent[-1][1] == f"A: \n{REPORT}"
     # reply to the details message is a follow-up for the agent, not Jarvis
     assert mgr.store.job_for_message(f"m{ch.n}") == (job.id, "info")
 
@@ -189,7 +193,7 @@ async def test_fallback_without_relay_and_failure_is_template(tmp_path):
     ch, bridge, mgr, _ = build(tmp_path, report_runner)
     job = await mgr.start("a", "t", "fake", "D1")
     await mgr.wait(job.id)
-    assert ch.actions[-1][0].startswith(f"[a · {job.id}] Moved 12 mails")
+    assert ch.actions[-1][0].startswith("A: Moved 12 mails")
 
     async def boom(job, spec, prompt, hooks):
         raise RuntimeError("x")
@@ -243,16 +247,17 @@ async def test_progress_line_throttled_and_final(tmp_path):
     job = await mgr.start("a", "sort mail", "fake", "D1")
     await bridge.on_started(job)
     await mgr.wait(job.id)
-    edits = [t for mid, t in ch.edits if mid == "m1"]
-    assert "⏳ 1 tool · list_messages" in edits[0]
-    assert "⏳ 2 tools · move_messages · 3/5 folders" in edits[-2]
-    assert edits[-1].startswith(f"[a · {job.id}] sort mail · ✓ done · ")
+    states = [st for _, st, _ in ch.progress_calls]
+    assert states[0] == "Startet" and "list messages" in states[1]
+    assert any(st.endswith("· 3/5 folders") for st in states)  # note rides along
+    assert ch.progress_calls[-1] == (job.id, "Fertig", True)
+    assert ch.edits == [] and not any("started" in t for _, t in ch.sent)  # never a message of its own
 
     ch, bridge, mgr, _ = build(tmp_path / "slow", runner, progress_interval=60)
     job = await mgr.start("a", "t", "fake", "D1")
     await bridge.on_started(job)
     await mgr.wait(job.id)
-    assert len(ch.edits) == 2 and "✓ done" in ch.edits[-1][1]  # first update + final
+    assert len(ch.progress_calls) == 3 and ch.progress_calls[-1][2] is True  # start, first update, final
 
 
 async def test_progress_quiet_job_posts_nothing(tmp_path):
@@ -300,7 +305,7 @@ async def test_auto_answer_flow(tmp_path):
     await mgr.wait(job.id)
     assert answers == ["Archive"] and "Options: Archive | Keep" in seen[0]
     note = next(t for t in ch.texts() if "Jarvis answered" in t)
-    assert "Archive" in note and "reply to override" in note
+    assert "Archive" in note and "Reply to override" in note
     note_id = next(f"m{i + 1}" for i, t in enumerate(ch.texts()) if "Jarvis answered" in t)
     assert mgr.store.job_for_message(note_id) == (job.id, "auto")
 

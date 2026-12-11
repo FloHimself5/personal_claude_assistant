@@ -115,11 +115,11 @@ async def test_status_shows_what_and_where_a_job_waits(tmp_path):
     assert f"{job.id} jobhunt [scan] waiting" in out
     assert "reading search.md" in out
     assert "approval of Bash (command=rm -rf build; description=clean)" in out
-    assert "waiting 2m00s" in out and "posted in disc message d2 (buttons open" in out
+    assert "waiting 2m00s" in out and "posted in disc message d1 (buttons open" in out
     p = mgr.live.get(job.id)["pending"]
-    assert p["channel"] == "disc" and p["message_id"] == "d2" and p["buttons_open"]
+    assert p["channel"] == "disc" and p["message_id"] == "d1" and p["buttons_open"]
     assert text(await fns["task_status"]({"id": "nope"})) == "Unknown task."
-    await origin.buttons["d2"]("Allow")
+    await origin.buttons["d1"]("Allow")
     await mgr.wait(job.id)
     assert answers == ["allow"] and mgr.live.get(job.id)["pending"] is None
     assert text(await fns["task_status"]({})) == "No active tasks."
@@ -133,8 +133,8 @@ async def test_repost_moves_the_card_to_the_notify_target(tmp_path):
     await settle()
     out = text(await fns["task_repost_prompt"]({"id": job.id}))
     assert "to app" in out
-    assert app.sent[-1][0] == "A1" and "Allow Bash?" in app.sent[-1][1]
-    assert origin.closed == ["d2"] and "re-posted" in origin.edits[-1][1]
+    assert app.sent[-1][0] == "A1" and "Jobhunt möchte einen Befehl ausführen" in app.sent[-1][1]
+    assert origin.closed == ["d1"] and "re-posted" in origin.edits[-1][1]
     p = mgr.live.get(job.id)["pending"]
     assert (p["channel"], p["message_id"], p["reposts"]) == ("app", "a1", 1)
     await app.buttons["a1"]("Deny")
@@ -206,7 +206,7 @@ async def test_watchdog_reminds_once_then_cancels_waiting(tmp_path):
     clock.mins(2)
     assert await dog.tick() == [f"remind {job.id}"]
     assert notes == [f"jobhunt ({job.id}) is waiting for your approval: Bash"]
-    assert "Allow Bash?" in app.sent[-1][1] and origin.closed == ["d2"]
+    assert "Jobhunt möchte einen Befehl ausführen" in app.sent[-1][1] and origin.closed == ["d1"]
     clock.mins(5)
     assert await dog.tick() == [] and len(notes) == 1
     clock.mins(22)  # 31 min waiting

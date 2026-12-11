@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..config import JokesConfig
 from ..core.feature import ApiDeps, BackgroundTask, Collector, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
+from ..core.notice import tagged
 
 log = logging.getLogger("assistant")
 
@@ -54,7 +55,7 @@ class JokesFeature(Feature):
             me,
             people.get(me) or me.capitalize(),
             {n: people.get(n) or n.capitalize() for n in names},
-            ctx.alert,
+            tagged(ctx.alert, "nudge", open="chat"),
             cfg.poll_seconds,
             cfg.repeat_days,
             cfg.frequency.per_replies,

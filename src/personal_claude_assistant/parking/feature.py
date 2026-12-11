@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..config import ParkingConfig
 from ..core.feature import ApiDeps, ChatRef, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
+from ..core.notice import tagged
 
 log = logging.getLogger("assistant")
 
@@ -76,7 +77,7 @@ class ParkingFeature(Feature):
             geo.reverse,
             driving=ctx.get("driving"),
             calendar=ctx.get("calendar"),
-            post=ctx.alert,
+            post=tagged(ctx.alert, "nudge", open="today"),
             instance=instance,
             person=person,
         )

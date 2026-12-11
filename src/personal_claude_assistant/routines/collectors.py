@@ -784,6 +784,12 @@ async def slept(ctx: CollectCtx, kind: str) -> Any:
                 out["security"] = line
         except Exception:
             log.exception("security info failed")
+    if (held := getattr(ctx.extra.get("notifications"), "morning_info", None)) is not None:
+        try:
+            if lines := held():
+                out["held"] = list(lines)
+        except Exception:
+            log.exception("held notifications failed")
     if ctx.jobs is None:
         return out or None
     since = ctx.now.replace(hour=18, minute=0, second=0, microsecond=0) - timedelta(days=1)

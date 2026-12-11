@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from ..config import SpotifyConfig
 from ..core.feature import ApiDeps, Collector, DoctorCheck, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
+from ..core.notice import tagged
 from .auth import AuthError, SpotifyAuth
 from .client import SpotifyClient, SpotifyError
 from .service import SpotifyService
@@ -55,7 +56,7 @@ class SpotifyFeature(Feature):
 
             self.svc.speakers = Speakers(cfg)
         self.channels = ctx.channels
-        self.alert = ctx.alert
+        self.alert = tagged(ctx.alert, "nudge", open="chat")
         self.cfg = cfg
         self.learning = ctx.get("learning")
         if not cfg.client_id:

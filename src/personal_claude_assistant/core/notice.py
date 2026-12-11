@@ -1,0 +1,190 @@
+"""Notifications v2: kinds, tiers, the severity ladder and the fixed system texts.
+
+Producers send a *kind* (what the message is), not a shared "alert". The tier (how loud) follows from the
+kind unless the producer knows better (the briefing is a report that is "for you"). Fixed system texts
+(titles, buttons) come from one small table per language; learning content is never translated here."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from .interfaces import Importance, Notice
+
+NEEDS_YOU = "needs_you"
+TIME_CRITICAL = "time_critical"
+SAFETY = "safety"
+CONVERSATION = "conversation"
+REPORT = "report"
+NUDGE = "nudge"
+PROGRESS = "progress"
+KINDS = (NEEDS_YOU, TIME_CRITICAL, SAFETY, CONVERSATION, REPORT, NUDGE, PROGRESS)
+
+ACT_NOW, FOR_YOU, WHENEVER = "act_now", "for_you", "whenever"
+TIERS = (ACT_NOW, FOR_YOU, WHENEVER)
+
+DEFAULT_TIER = {
+    NEEDS_YOU: ACT_NOW,
+    TIME_CRITICAL: ACT_NOW,
+    SAFETY: ACT_NOW,
+    CONVERSATION: FOR_YOU,
+    REPORT: WHENEVER,
+    NUDGE: WHENEVER,
+    PROGRESS: WHENEVER,
+}
+"""Tier by kind. Producers override it (briefing: report + for_you)."""
+
+OPEN_TARGETS = ("today", "learn", "money", "chat", "route")
+"""Deep-link targets besides ``task:<id>``."""
+
+PASS_QUIET = (SAFETY, NEEDS_YOU)
+"""Kinds that are never held during quiet hours."""
+
+DIGESTIBLE = (NUDGE, REPORT)
+"""Kinds that, in the whenever tier, are collected into the next digest."""
+
+
+def valid_open(target: str) -> bool:
+    return target in OPEN_TARGETS or (target.startswith("task:") and len(target) > 5)
+
+
+def make_notice(
+    kind: str | None = None,
+    tier: str | None = None,
+    open: str = "",  # noqa: A002 - the wire name
+    title: str = "",
+    body: str = "",
+    **extra: Any,
+) -> Notice | None:
+    """A `Notice` (tier defaulting by kind); None when there is nothing to say (legacy callers)."""
+    if not kind and not tier and not open and not title and not extra:
+        return None
+    if kind and kind not in KINDS:
+        raise ValueError(f"unknown notification kind {kind!r}")
+    if tier and tier not in TIERS:
+        raise ValueError(f"unknown notification tier {tier!r}")
+    tier = tier or DEFAULT_TIER.get(kind or "", "")
+    return Notice(kind=kind or "", tier=tier, open=open, title=title, body=body, **extra)
+
+
+def importance_of(notice: Notice | None) -> Importance | None:
+    """The older importance hint derived from a notice (for channels that only know that)."""
+    if notice is None or not notice.kind:
+        return None
+    if notice.kind == PROGRESS:
+        return "low"
+    return "alert" if notice.tier == ACT_NOW else "normal"
+
+
+def ladder(level: str, *, actionable: bool = False) -> tuple[str, str]:
+    """Severity ladder -> (kind, tier): only safety and actionable errors are act_now; limits, minor
+    warnings and the self-check are a report that waits for a digest."""
+    if level == "safety":
+        return SAFETY, ACT_NOW
+    if level == "error" and actionable:
+        return TIME_CRITICAL, ACT_NOW
+    return REPORT, WHENEVER
+
+
+Alert = Callable[..., Awaitable[None]]
+
+
+def tagged(
+    alert: Alert | None,
+    kind: str,
+    tier: str | None = None,
+    open: str = "",  # noqa: A002
+) -> Alert | None:
+    """Wrap the shared `alert` sender so one producer's posts carry its kind / tier / deep link.
+    Senders that know no `notice` keyword are called as before."""
+    if alert is None:
+        return None
+    notice = make_notice(kind, tier, open)
+
+    async def send(text: str, actions: Any = None, **kw: Any) -> None:
+        try:
+            await alert(text, actions, notice=kw.pop("notice", notice), **kw)
+        except TypeError as e:
+            if "notice" not in str(e):
+                raise
+            await alert(text, actions, **kw)
+
+    return send
+
+
+# ---- fixed system texts: one small table per language --------------------------------------------
+
+DEFAULT_LANGUAGE = "de"
+
+TEXTS: dict[str, dict[str, str]] = {
+    "de": {
+        "allow": "Erlauben",
+        "allow_task": "Für diese Aufgabe erlauben",
+        "deny": "Ablehnen",
+        "approval_title": "{agent} möchte {action}",
+        "question_title": "{agent} fragt",
+        "result_title": "{agent}: {what}",
+        "result_done": "Aufgabe erledigt",
+        "result_failed": "Aufgabe fehlgeschlagen",
+        "result_cancelled": "Aufgabe abgebrochen",
+        "act_mail": "eine E-Mail senden",
+        "act_shell": "einen Befehl ausführen",
+        "act_write": "eine Datei schreiben",
+        "act_edit": "eine Datei ändern",
+        "act_web": "eine Webseite abrufen",
+        "act_search": "im Web suchen",
+        "act_other": "{tool} verwenden",
+        "state_start": "Startet",
+        "state_work": "Arbeitet",
+        "state_done": "Fertig",
+        "state_failed": "Fehlgeschlagen",
+        "state_cancelled": "Abgebrochen",
+        "state_resumed": "Läuft weiter",
+        "digest_title": "Zusammenfassung",
+        "digest_count": "{n} neue Meldungen",
+        "digest_one": "1 neue Meldung",
+        "digest_more": "… und {n} weitere",
+        "slept_line": "Nachts zurückgehalten: {n}",
+        "to": "an",
+        "subject": "Betreff",
+    },
+    "en": {
+        "allow": "Allow",
+        "allow_task": "Allow for this task",
+        "deny": "Deny",
+        "approval_title": "{agent} wants to {action}",
+        "question_title": "{agent} asks",
+        "result_title": "{agent}: {what}",
+        "result_done": "task finished",
+        "result_failed": "task failed",
+        "result_cancelled": "task cancelled",
+        "act_mail": "send an email",
+        "act_shell": "run a command",
+        "act_write": "write a file",
+        "act_edit": "change a file",
+        "act_web": "open a web page",
+        "act_search": "search the web",
+        "act_other": "use {tool}",
+        "state_start": "Starting",
+        "state_work": "Working",
+        "state_done": "Done",
+        "state_failed": "Failed",
+        "state_cancelled": "Cancelled",
+        "state_resumed": "Resumed",
+        "digest_title": "Digest",
+        "digest_count": "{n} new items",
+        "digest_one": "1 new item",
+        "digest_more": "… and {n} more",
+        "slept_line": "Held overnight: {n}",
+        "to": "to",
+        "subject": "subject",
+    },
+}
+LANGUAGES = tuple(TEXTS)
+
+
+def t(lang: str | None, key: str, **kw: Any) -> str:
+    """A fixed system text in `lang` (unknown language or key: the default language, then the key)."""
+    table = TEXTS.get(lang or DEFAULT_LANGUAGE) or TEXTS[DEFAULT_LANGUAGE]
+    text = table.get(key) or TEXTS[DEFAULT_LANGUAGE].get(key) or key
+    return text.format(**kw) if kw else text

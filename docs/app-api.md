@@ -124,7 +124,9 @@ Polling alternative: `GET /events?stream=0` (with `Last-Event-ID` / `last_event_
   "actions_open": true,
   "files": [{"id": "abc", "name": "report.pdf", "size": 12345, "url": "/api/v1/files/abc?exp=…&sig=…"}],
   "audio": {"id": "def", "name": "9f3a.ogg", "size": 6380, "url": "/api/v1/files/def?exp=…&sig=…"},
-  "importance": "normal"
+  "importance": "normal",
+  "kind": "report", "tier": "for_you", "open": "task:ab12",
+  "title": "Mail: 12 mails sorted", "body": "Two need your answer.", "job": null
 }
 ```
 
@@ -138,6 +140,36 @@ weather, leave-by, location, connectivity, new errors — are `alert`; the brief
 are `normal`); otherwise it is guessed: `alert` (card accent `error`/`attention`, or the first line
 starts with ⚠/❌/🚨/⏱, mentions leave-by or "something went wrong"/"failed"), `job` (task cards: footer
 `<agent> · <job id> · <status>`), else `normal`. User messages are always `normal`.
+
+#### Notification fields (notifications v2)
+
+Every message carries these (empty strings / `null` for messages that are not notifications, e.g. user
+messages and older ones). Use them to pick the Android channel, group and open the right screen.
+
+| field | values |
+|---|---|
+| `kind` | `needs_you` (approval or question of a task) · `time_critical` (reminders, leave-by, actionable errors) · `safety` (DWD severe, security findings) · `conversation` (partner messages) · `report` (briefing, task results, night shift, mail) · `nudge` (quiz, jokes, Us, expenses, parking, Spotify, location) · `progress` (a task's progress entry) |
+| `tier` | `act_now` (needs_you, time_critical, safety) · `for_you` (conversation, the briefing, task results) · `whenever` (nudge, other reports, progress). The three Android channels. |
+| `open` | deep link on tap: `today` · `learn` · `money` · `chat` · `route` · `task:<job id>` ("" = the chat) |
+| `title` / `body` | the notification title and one or two short sentences. Approvals: `<Agent> möchte <action>` + a one-line summary (no JSON); questions: `<Agent> fragt` + the question; results: `<Agent>: <what is done>`. Empty = derive from `text`/`card`. |
+| `job` | only for `kind: "progress"`: `{"id", "agent", "state", "elapsed", "done"}` |
+
+`importance` stays for older apps and is derived from the tier (`act_now` = `alert`, `for_you`/`whenever` =
+`normal`, `progress` = `low`).
+
+**Progress entries.** A running task has one message with `kind: "progress"` (`importance: "low"`, never
+notify): the server updates it in place (`message.edited`, same `id`), `job.done` becomes `true` at the end.
+Collapse them per `job.id` (Q07); they are not sent to Discord. Only the result notifies.
+
+**Approvals.** Buttons are, in this order, `Erlauben` / `Für diese Aufgabe erlauben` / `Ablehnen` (English
+instance: `Allow` / `Allow for this task` / `Deny`); Deny is always last. Click them with `POST /actions`
+like any button. Title and button texts follow `notifications.language` (`de` default, `en`).
+
+**Quiet hours and digests** (`notifications: {quiet: "22:00-07:00", digests: ["12:30", "18:30"]}`): the server
+holds items itself. During quiet hours only `safety` and `needs_you` arrive; low-tier reports and nudges
+arrive as one digest message (`kind: "report"`, `tier: "for_you"`, `title: "Zusammenfassung"`, a bullet list
+in `body`). Held night items show in the briefing's "while you slept" block. With target `both`, Discord gets a
+silent copy; web push only goes out while no app device is paired.
 
 `card` (optional rich layout; `text` is always the full fallback):
 

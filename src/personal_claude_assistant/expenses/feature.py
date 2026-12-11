@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..config import ExpensesConfig
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
+from ..core.notice import tagged
 
 log = logging.getLogger("assistant")
 
@@ -75,9 +76,16 @@ class ExpensesFeature(Feature):
             if notify is not None and notify.targets():
                 from ..core.interfaces import Card
 
-                await notify.send(text, None, card=Card(title=text, kind="quiet"), importance="low")
+                await notify.send(
+                    text,
+                    None,
+                    card=Card(title=text, kind="quiet"),
+                    importance="low",
+                    kind="nudge",
+                    open="money",
+                )
             elif ctx.alert is not None:
-                await ctx.alert(text)
+                await tagged(ctx.alert, "nudge", open="money")(text)
 
         self.channels = ctx.channels
         self.svc = make_service(ctx.settings, cfg, post, ctx.tz)

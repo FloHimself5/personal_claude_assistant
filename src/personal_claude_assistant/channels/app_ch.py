@@ -23,8 +23,10 @@ from ..core.interfaces import (
     CardButton,
     IncomingMessage,
     MessageHandler,
+    Notice,
     OutgoingMessage,
 )
+from ..core.notice import importance_of
 from .app_log import AppLog
 
 log = logging.getLogger(__name__)
@@ -61,6 +63,40 @@ def importance(role: str, text: str, card: dict[str, Any] | None) -> str:
     if _JOB_FOOTER.match(card.get("footer") or ""):
         return "job"
     return "normal"
+
+
+def _notice_json(n: Notice) -> dict[str, Any]:
+    d = {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
+    if n.job:
+        d["job"] = n.job
+    return d
+
+
+def _notice_fields(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """The v2 notification fields of a message: always present (empty for older messages)."""
+    raw = raw or {}
+    return {
+        "kind": raw.get("kind", ""),
+        "tier": raw.get("tier", ""),
+        "open": raw.get("open", ""),
+        "title": raw.get("title", ""),
+        "body": raw.get("body", ""),
+        "job": raw.get("job"),
+    }
+
+
+def _card_notice(card: Card | None) -> Notice | None:
+    """A notice carried inside a card (results relayed through the master agent keep their kind/title)."""
+    raw = (card.data or {}).get("notice") if card is not None else None
+    if not isinstance(raw, dict):
+        return None
+    return Notice(
+        kind=str(raw.get("kind", "")),
+        tier=str(raw.get("tier", "")),
+        open=str(raw.get("open", "")),
+        title=str(raw.get("title", "")),
+        body=str(raw.get("body", "")),
+    )
 
 
 def card_json(card: Card | None) -> dict[str, Any] | None:
@@ -101,6 +137,7 @@ class AppChannel:
         self._subs: defaultdict[str, set[asyncio.Queue[dict[str, Any]]]] = defaultdict(set)
         self._pending: dict[tuple[str, int], _Pending] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._progress: dict[tuple[str, str], int] = {}
 
     # ---- Channel protocol --------------------------------------------------------------------
 
@@ -124,7 +161,32 @@ class AppChannel:
         return self._stopped.is_set()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
-        return [self._post(msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to, msg.importance)]
+        return [
+            self._post(
+                msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to, msg.importance, msg.notice
+            )
+        ]
+
+    async def progress(
+        self, chat_id: str, job_id: str, agent: str, state: str, elapsed: int = 0, done: bool = False
+    ) -> str:
+        """One progress entry per job, updated in place (kind progress: never a notification). The first
+        call stores the message, later calls edit it; the app collapses them per job."""
+        job = {"id": job_id, "agent": agent, "state": state, "elapsed": int(elapsed), "done": done}
+        notice = Notice(
+            kind="progress", tier="whenever", open=f"task:{job_id}", title=agent, body=state, job=job
+        )
+        mid = self._progress.get((chat_id, job_id))
+        text = f"{agent}: {state}"
+        if mid is not None and (m := self.log.message(chat_id, mid)) is not None:
+            self.log.update_message(
+                chat_id, mid, text=text, body={**m["body"], "notice": _notice_json(notice)}
+            )
+            self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, mid)))
+            return str(mid)
+        new = self._post(chat_id, text, None, [], [], None, "low", notice)
+        self._progress[(chat_id, job_id)] = int(new)
+        return new
 
     async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
         m = self.log.message(chat_id, message_id)
@@ -183,10 +245,11 @@ class AppChannel:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: str | None = None,
+        notice: Notice | None = None,
     ) -> list[str]:
         placed = {b.key for b in card.all_buttons()} if card else set()
         extra = [a for a in actions if a not in placed]
-        mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance)
+        mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance, notice)
         keys = set(actions) | {k for k in placed if not k.startswith(SAY_PREFIX)}
         self._pending[(chat_id, int(mid))] = _Pending(on_action, keys, once, self.clock() + timeout)
         return [mid]
@@ -301,7 +364,11 @@ class AppChannel:
         files: list[Path],
         reply_to: str | None,
         importance_: str | None = None,
+        notice: Notice | None = None,
     ) -> str:
+        notice = notice or _card_notice(card)
+        if importance_ is None:
+            importance_ = importance_of(notice)
         refs = [self.log.add_file(Path(f)) for f in files]
         body: dict[str, Any] = {
             "card": card_json(card),
@@ -312,6 +379,8 @@ class AppChannel:
         }
         if importance_ in ("alert", "job", "normal", "low"):
             body["importance"] = importance_
+        if notice is not None:
+            body["notice"] = _notice_json(notice)
         mid = self.log.add_message(chat_id, "assistant", text, body)
         self._event(chat_id, "message.created", self._present(self.log.message(chat_id, mid)))
         return str(mid)
@@ -341,6 +410,7 @@ class AppChannel:
             "files": b.get("files", []),
             "audio": b.get("audio"),
             "importance": b.get("importance") or importance(m["role"], m["text"], b.get("card")),
+            **_notice_fields(b.get("notice")),
         }
 
     def _event(self, chat_id: str, type_: str, data: dict[str, Any]) -> None:

@@ -17,6 +17,7 @@ from ..core.interfaces import (
     OutgoingMessage,
     send_with_actions,
 )
+from ..core.notice import make_notice
 from . import brief_editions as editions
 from . import brief_timing as timing
 from .brief import HEADINGS, WHY, Action, build_brief
@@ -27,6 +28,10 @@ from .collectors import BRIEF2_EXTRA, BRIEF2_FRESH, BRIEF2_SKIP, REGISTRY, colle
 log = logging.getLogger(__name__)
 
 EVENING_CHOICES = 4
+
+
+BRIEF = make_notice("report", "for_you", "today")
+"""The briefing: a report that is for you (not held for a digest), opens Today."""
 
 
 class Brief2Mixin:
@@ -162,6 +167,7 @@ class Brief2Mixin:
                 text=text,
                 card=Card(title=text, kind="quiet"),
                 importance="normal",
+                notice=make_notice("time_critical", open="route"),
             )
         )
 
@@ -204,7 +210,13 @@ class Brief2Mixin:
         actions = {**self._draft_actions(), **self._brief_actions(brief.actions, brief.one)}
         brief.card.buttons = [CardButton(label) for label in actions] + brief.card.buttons
         await send_with_actions(
-            self.channel, await self.target(), brief.text, actions, card=brief.card, importance="normal"
+            self.channel,
+            await self.target(),
+            brief.text,
+            actions,
+            card=brief.card,
+            importance="normal",
+            notice=BRIEF,
         )
 
     def _snapshot(self, brief: Any, now: datetime, edition: str) -> None:
@@ -380,7 +392,7 @@ class Brief2Mixin:
         text = "\n".join([title, subtitle, *(f"{s.heading}: " + "; ".join(s.lines) for s in lines)])
         self._save_evening(card, now)
         await send_with_actions(
-            self.channel, await self.target(), text, actions, card=card, importance="normal"
+            self.channel, await self.target(), text, actions, card=card, importance="normal", notice=BRIEF
         )
 
     async def _tomorrow_leave(self, now: datetime) -> str | None:
@@ -421,7 +433,13 @@ class Brief2Mixin:
         """The phone app runs the alarm (device action ``set_alarm``)."""
         text, card = action_card([set_alarm(at, "Jarvis")], auto=True)
         await self.channel.send(
-            OutgoingMessage(chat_id=await self.target(), text=text, card=card, importance="normal")
+            OutgoingMessage(
+                chat_id=await self.target(),
+                text=text,
+                card=card,
+                importance="normal",
+                notice=make_notice("nudge", open="today"),
+            )
         )
 
 

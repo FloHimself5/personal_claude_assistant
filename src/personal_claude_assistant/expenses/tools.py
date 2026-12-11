@@ -12,6 +12,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage
+from ..core.notice import make_notice
 from .service import ExpenseService, dec, money, parse_cents
 from .split import SplitError
 from .tools_analysis import ANALYSIS_NAMES, ANALYSIS_PROMPT, analysis_tools
@@ -69,7 +70,11 @@ async def post_entry_card(
         return
     text, card = entry_card(svc, e)
     try:
-        await channel.send(OutgoingMessage(chat_id, text, card=card, importance="low"))
+        await channel.send(
+            OutgoingMessage(
+                chat_id, text, card=card, importance="low", notice=make_notice("nudge", open="money")
+            )
+        )
     except Exception:  # noqa: BLE001 - a card is a bonus
         log.exception("could not post the expense card")
 

@@ -7,6 +7,7 @@ import logging
 import signal
 
 from ..core.interfaces import Channel
+from ..core.notice import tagged
 from .features import _make_connectivity
 from .features_loop import close_features, doctor_contributions, start_feature_tasks
 from .ops import (
@@ -86,7 +87,11 @@ def _start_alerts(app: App) -> None:
         from ..reminders.service import ReminderService, ReminderStore
 
         reminders = ReminderService(
-            app.todo_store, ReminderStore(settings.data_dir / "state.db"), app.alert, rc, app.notifier
+            app.todo_store,
+            ReminderStore(settings.data_dir / "state.db"),
+            tagged(app.alert, "time_critical", open="today"),
+            rc,
+            app.notifier,
         )
         _bg(app, reminders.run(stop), "reminders")
         log.info(
@@ -102,7 +107,7 @@ def _start_alerts(app: App) -> None:
         _bg(app, app.location.run(stop), "location")
     if app.messages is not None:
         _bg(app, app.messages.run(stop), "messages")
-    app.connectivity = _make_connectivity(settings, app.alert, app.location)
+    app.connectivity = _make_connectivity(settings, tagged(app.alert, "report", open="chat"), app.location)
     if app.connectivity is not None:
         _bg(app, app.connectivity.run(stop), "connectivity")
     from ..connectivity.phone import phone_command

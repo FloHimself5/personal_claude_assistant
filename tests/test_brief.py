@@ -494,3 +494,25 @@ def test_brief_command_and_prefs_api(tmp_path):
     assert svc.brief_command("less nope").startswith("Usage")
     assert "markets=off" in svc.brief_command("prefs")
     assert svc.brief_command("on markets") == "markets: normal." and svc.prefs.get() == {}
+
+
+async def test_brief_renders_held_notices_in_while_you_slept(tmp_path):
+    facts = {"slept": {"held": ["Reminder: call Sam", "Quiz: 1 word"]}}
+    b = await build_brief(
+        facts, TUE, prefs(tmp_path), BriefingConfig(style="brief2", template_only=True), None, None
+    )
+    by = {s.key: s for s in b.card.sections}
+    assert by["slept"].lines == ["Reminder: call Sam", "Quiz: 1 word"]
+
+
+async def test_slept_collector_reads_the_gate_hook():
+    from types import SimpleNamespace
+
+    from personal_claude_assistant.routines.collectors import slept
+
+    class Gate:
+        def morning_info(self):
+            return ["Reminder: call Sam"]
+
+    ctx = SimpleNamespace(extra={"notifications": Gate()}, jobs=None, now=TUE, cfg=None)
+    assert (await slept(ctx, "briefing")) == {"held": ["Reminder: call Sam"]}

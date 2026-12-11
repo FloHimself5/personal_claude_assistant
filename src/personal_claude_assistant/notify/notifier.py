@@ -35,10 +35,14 @@ class Notifier:
         self.store, self.vapid, self.public_key, self.subject = store, vapid, public_key, subject
         self.kinds = set(kinds)
         self._send = sender or _webpush
+        self.skip_when: Callable[[], bool] | None = None
+        """Web push is the fallback: skipped while this says True (an app device is paired)."""
 
     async def notify(self, kind: str, title: str, body: str, url: str = "/") -> int:
         """Push to all devices if `kind` is enabled ("test" always is). Returns how many were delivered."""
         if kind != "test" and kind not in self.kinds:
+            return 0
+        if kind != "test" and self.skip_when is not None and self.skip_when():
             return 0
         try:
             return await asyncio.to_thread(self._send_all, kind, title, body, url)

@@ -136,6 +136,26 @@ class Card:
 
 
 @dataclass
+class Notice:
+    """How a proactive message should notify (notifications v2). Every field is optional; channels that
+    know nothing about it ignore it. See `core/notice.py` for the kinds, tiers and defaults."""
+
+    kind: str = ""
+    """needs_you | time_critical | safety | conversation | report | nudge | progress."""
+    tier: str = ""
+    """act_now | for_you | whenever (default by kind)."""
+    open: str = ""
+    """Where a tap goes: today | learn | money | chat | task:<id> | a route."""
+    title: str = ""
+    """Notification title (the message text is the body); empty = the channel derives one."""
+    body: str = ""
+    silent: bool = False
+    """A silent copy: no ping, no mention (Discord copy when the app got the notification)."""
+    job: dict[str, Any] | None = None
+    """Progress entries: {"id", "agent", "state", "elapsed", "done"}; updated in place, never buzzes."""
+
+
+@dataclass
 class OutgoingMessage:
     chat_id: str
     text: str
@@ -146,6 +166,8 @@ class OutgoingMessage:
     """Local files to upload with the message (channels without uploads ignore them)."""
     importance: Importance | None = None
     """Notification hint for channels that notify (e.g. the app); None = the channel decides."""
+    notice: Notice | None = None
+    """Kind / tier / deep link of a proactive message (optional; older producers leave it None)."""
 
 
 MessageHandler = Callable[[IncomingMessage], Awaitable[None]]
@@ -220,6 +242,7 @@ async def send_with_actions(
     files: list[Path] | None = None,
     importance: Importance | None = None,
     once: bool = False,
+    notice: Notice | None = None,
 ) -> list[str]:
     """Post `text` with buttons (label -> callback); plain `send` when there are none or the channel
     has no buttons. `card` is passed along for channels that render cards, `files` for uploads,
@@ -228,7 +251,13 @@ async def send_with_actions(
     send_actions = getattr(channel, "send_actions", None)
     if not actions or send_actions is None:
         msg = OutgoingMessage(
-            chat_id, text, reply_to=reply_to, card=card, files=list(files or []), importance=importance
+            chat_id,
+            text,
+            reply_to=reply_to,
+            card=card,
+            files=list(files or []),
+            importance=importance,
+            notice=notice,
         )
         return await channel.send(msg) or []
     acts = dict(actions)
@@ -243,6 +272,8 @@ async def send_with_actions(
         extra["files"] = list(files)
     if importance is not None and takes_kwarg(send_actions, "importance"):
         extra["importance"] = importance
+    if notice is not None and takes_kwarg(send_actions, "notice"):
+        extra["notice"] = notice
     if once:
         extra["once"] = True
     return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []

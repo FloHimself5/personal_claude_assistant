@@ -199,7 +199,9 @@ async def test_job_result_with_buttons_in_the_app(app, tmp_path):
     await mgr.wait(job.id)
     ch = app[0]
     result = next(m for m in app_messages(ch) if "found 3 flats" in m["text"])
-    assert result["text"].startswith(f"[a · {job.id}]")
+    assert result["text"].startswith("A: ")
+    assert result["kind"] == "report" and result["open"] == f"task:{job.id}"
+    assert result["title"].startswith("A: ") and "[" not in result["title"] and "{" not in result["body"]
     details = next(a["action_id"] for a in result["actions"] if a["action_id"].startswith("Details"))
 
     assert await ch.click(USER, result["id"], details) == "ok"  # what POST /actions does

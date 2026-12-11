@@ -8,6 +8,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel, OutgoingMessage
+from ..core.notice import make_notice
 from ..driving.card import destination_card
 from .service import ParkingService
 
@@ -35,7 +36,15 @@ def create_parking_server(
         if spot is not None and channel is not None and chat_id:
             card_text, card = destination_card("🅿️ Parked car", text, (spot.lat, spot.lon), "Walk to the car")
             try:
-                await channel.send(OutgoingMessage(chat_id, card_text, card=card, importance="low"))
+                await channel.send(
+                    OutgoingMessage(
+                        chat_id,
+                        card_text,
+                        card=card,
+                        importance="low",
+                        notice=make_notice("nudge", open="chat"),
+                    )
+                )
             except Exception:  # a card is a bonus
                 log.exception("could not post the parking card")
         return {"content": [{"type": "text", "text": text}]}

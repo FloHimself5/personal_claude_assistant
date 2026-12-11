@@ -31,6 +31,7 @@ BUILTIN: list[str] = [
     "expenses.feature:ExpensesFeature",
     "nightshift.feature:NightShiftFeature",
     "security.feature:SecurityFeature",
+    "notifications.feature:NotificationsFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

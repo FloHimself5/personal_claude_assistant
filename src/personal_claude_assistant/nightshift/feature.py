@@ -32,7 +32,7 @@ class NightShiftFeature(Feature):
             return None
 
         async def post(text: str, actions: Any, card: Card) -> None:
-            await notify.send(text, actions, card=card, importance="normal")
+            await notify.send(text, actions, card=card, importance="normal", kind="report", open="chat")
 
         repo = (cfg.repo or settings.base_dir).expanduser()
         from ..core.limits import RunSlots

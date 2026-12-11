@@ -151,7 +151,7 @@ class SecurityFeature(Feature):
         if notify is not None:
 
             async def post(text: str, actions: Any, card: Card) -> None:
-                await notify.send(text, actions, card=card, importance="alert")
+                await notify.send(text, actions, card=card, importance="alert", kind="safety", open="chat")
 
         self.svc = SecurityCheck(cfg, make_scanner(ctx.settings), ctx.data_dir / "security_state.json", post)
         log.info("security check on (%s, last %g h)", cfg.time, cfg.window_hours)

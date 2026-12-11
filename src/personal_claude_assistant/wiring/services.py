@@ -7,6 +7,8 @@ import logging
 import os
 from datetime import datetime
 
+from ..core.notice import tagged
+
 log = logging.getLogger("assistant")
 
 
@@ -38,10 +40,10 @@ def _make_warnings_transit(settings, alert, calendar, todo_store, location=None)
     tz = ZoneInfo(rt.timezone) if rt.timezone else None
     kv = KvStore(settings.data_dir / "state.db")
 
-    async def send(text: str, actions=None) -> None:
-        await alert(text, actions)
-
-    sender = send if alert is not None else None
+    safe = tagged(alert, "safety", open="today")  # severe DWD warnings
+    minor = tagged(alert, "report", open="today")  # minor ones wait for a digest
+    leave = tagged(alert, "time_critical", open="route")  # leave-by and connections
+    sender = leave
     wx = tr = None
     if wc.enabled:
         from ..routines.collectors import CollectCtx, _locate
@@ -53,10 +55,14 @@ def _make_warnings_transit(settings, alert, calendar, todo_store, location=None)
             return (loc[0], loc[1]) if loc else None
 
         async def send_text(text: str) -> None:
-            await send(text)
+            await safe(text)
+
+        async def send_minor(text: str) -> None:
+            await minor(text)
 
         here = location.warn_position if location is not None else None
         wx = WarningsService(wc, kv, locate, send_text if sender else None, tz, here=here)
+        wx.send_minor = send_minor if sender else None
         log.info("weather warnings on (min %s, notify %s)", wc.min_severity, wc.notify_severity)
     if tc.enabled:
         from ..transit.client import RateLimiter, TransitClient

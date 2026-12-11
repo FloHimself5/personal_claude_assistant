@@ -1,13 +1,14 @@
 """ChatBridge: connects delegated jobs to chat (questions, approvals, summaries, follow-ups).
 
-No threads: job messages go to the origin chat with a ``[agent · id]`` prefix; the user answers or
-follows up by replying to one of them."""
+No threads: job messages go to the origin chat as "<Agent>: ..." notifications; the user answers or
+follows up by replying to one of them. Progress is not a message: one progress entry per job is updated
+in place (never a ping, not posted to Discord). Approvals, questions and results read like normal
+notifications (see phrasing.py): a title, one short line, no brackets, no JSON."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -24,9 +25,11 @@ from ..core.interfaces import (
     Channel,
     Importance,
     IncomingMessage,
+    Notice,
     send_with_actions,
     takes_kwarg,
 )
+from ..core.notice import DEFAULT_LANGUAGE, make_notice, t
 from ..core.quiet import QuietHours
 from .exports import with_context
 from .hold import ResultHold
@@ -43,6 +46,15 @@ from .items import (
     select_all,
 )
 from .manager import DelegationError
+from .phrasing import (
+    approval_options,
+    approval_text,
+    clean,
+    decision_for,
+    progress_state,
+    question_text,
+    result_title,
+)
 from .preapprove import TrashDraft
 from .registry import AgentSpec, ItemAction, ItemActions, item_action_sets
 from .report import (
@@ -79,7 +91,8 @@ AutoAnswer = Callable[[Job, str, list[str] | None], Awaitable[str | None]]
 
 log = logging.getLogger(__name__)
 
-APPROVAL_OPTIONS = {"Allow": "allow", "Allow rest of this task": "allow_rest", "Deny": "deny"}
+APPROVAL_OPTIONS = approval_options("en")
+"""Button label -> decision in English (the bridge's own language is `ChatBridge.lang`)."""
 NO_ANSWER = "No answer from the user. Stop, don't change anything, and finish with a summary."
 DRAFT_KINDS = ("draft", "revise")
 """Message kinds whose replies are revision requests for the job's saved draft."""
@@ -97,6 +110,10 @@ DISCARD_TEXT = (
 def draft_ref(d: dict[str, str]) -> str:
     uid = f"uid {d['uid']}, " if d.get("uid") else ""
     return f"({uid}subject {d.get('subject', '?')!r})"
+
+
+def _notice_dict(n: Notice) -> dict[str, str]:
+    return {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
 
 
 def short(text: str, n: int) -> str:
@@ -158,6 +175,8 @@ class ChatBridge:
         progress_interval: float = 10.0,
     ) -> None:
         self.notifier = notifier
+        self.lang = DEFAULT_LANGUAGE
+        """Language of titles and buttons (`notifications.language`)."""
         self.progress_interval = progress_interval
         self.relay: Relay | None = None
         """Set by the app: lets the master agent tell the user about finished jobs."""
@@ -194,7 +213,7 @@ class ChatBridge:
 
     @staticmethod
     def prefix(job: Job) -> str:
-        return f"[{job.agent} · {job.id}] "
+        return f"{agent_label(job.agent)}: "
 
     async def post(
         self,
@@ -206,16 +225,20 @@ class ChatBridge:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: Importance | None = None,
+        notice: Notice | None = None,
+        plain: bool = False,
     ) -> list[str]:
-        """Post `text` (prefixed) to the job's origin chat and remember the message ids for reply routing."""
+        """Post `text` ("<Agent>: " prefixed unless `plain`) to the job's origin chat and remember the
+        message ids for reply routing."""
         try:
             extra: dict[str, Any] = {"files": files} if files else {}
             if importance is not None:
                 extra["importance"] = importance
+            extra["notice"] = notice or make_notice("report", open=f"task:{job.id}")
             ids = await send_with_actions(
                 self.channels[job.origin_channel],
                 chat_id or job.origin_chat_id,
-                self.prefix(job) + text,
+                text if plain else self.prefix(job) + text,
                 actions,
                 card=card,
                 **extra,
@@ -231,50 +254,51 @@ class ChatBridge:
     async def on_started(self, job: Job) -> None:
         if job.quiet:
             return
-        ids = await self.post(job, f"▶️ started: {short(job.task, 80)}")
-        if ids:
-            self._lines[job.id] = _Line(ids[-1], time.monotonic())
+        self._lines[job.id] = _Line("", time.monotonic())
+        await self._progress(job, self._lines[job.id], t(self.lang, "state_start"))
 
-    # ---- live progress line ------------------------------------------------------
+    # ---- progress entry (one per job, updated in place, never a message of its own) -------------
 
-    def _line_text(self, job: Job, state: str) -> str:
-        return f"{self.prefix(job)}{short(job.task, 60)} · {state}"
-
-    async def _edit_line(self, job: Job, line: _Line, state: str) -> None:
-        edit = getattr(self.channels.get(job.origin_channel), "edit", None)
-        if edit is None:
+    async def _progress(self, job: Job, line: _Line, state: str, done: bool = False) -> None:
+        """Update the job's progress entry on the channel (the app); channels without one show nothing."""
+        fn = getattr(self.channels.get(job.origin_channel), "progress", None)
+        if fn is None:
             return
         try:
-            await edit(job.origin_chat_id, line.message_id, self._line_text(job, state))
+            await fn(
+                job.origin_chat_id,
+                job.id,
+                agent_label(job.agent),
+                state,
+                int(time.monotonic() - line.started),
+                done,
+            )
         except Exception:
-            log.exception("could not edit progress line for job %s", job.id)
+            log.exception("could not update the progress entry of job %s", job.id)
 
     async def on_progress(self, job: Job, p: Progress) -> None:
         if job.quiet:
             return
         line = self._lines.get(job.id)
         now = time.monotonic()
-        if line is None:  # follow-up or resumed run: start a fresh line
-            ids = await self.post(job, f"▶️ {short(job.task, 60)}")
-            if not ids:
-                return
-            line = self._lines[job.id] = _Line(ids[-1], p.started)
+        if line is None:  # follow-up or resumed run: start a fresh entry
+            line = self._lines[job.id] = _Line("", p.started)
         if line.closed or now - line.last_edit < self.progress_interval:
             return
         line.last_edit = now
-        parts = [f"⏳ {p.tools} tool{'s' if p.tools != 1 else ''}"]
-        parts += [x for x in (p.step, p.note) if x]
-        parts.append(elapsed(now - line.started))
-        await self._edit_line(job, line, " · ".join(parts))
+        state = progress_state(p.step, self.lang)
+        await self._progress(job, line, f"{state} · {p.note}" if p.note else state)
 
     async def _close_line(self, job: Job) -> None:
         line = self._lines.pop(job.id, None)
         if line is None or line.closed:
             return
         line.closed = True
-        took = elapsed(time.monotonic() - line.started)
-        state = {"done": f"✓ done · {took}", "cancelled": "✗ cancelled"}.get(job.status, f"✗ failed · {took}")
-        await self._edit_line(job, line, state)
+        state = {
+            "done": t(self.lang, "state_done"),
+            "cancelled": t(self.lang, "state_cancelled"),
+        }.get(job.status, t(self.lang, "state_failed"))
+        await self._progress(job, line, state, done=True)
 
     # ---- JobEvents ----------------------------------------------------------
 
@@ -283,7 +307,7 @@ class ChatBridge:
             answer = await self.auto_answer(job, question, options)
             if answer:
                 await self.post(
-                    job, f"🤖 Jarvis answered the agent: {short(answer, 150)} — reply to override", "auto"
+                    job, f"Jarvis answered for you: {short(answer, 150)}. Reply to override.", "auto"
                 )
                 return answer
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
@@ -294,11 +318,13 @@ class ChatBridge:
                 fut.set_result(label)
 
         actions = {o: (lambda o=o: on_choice(o)) for o in options or []}
+        title, body = question_text(agent_label(job.agent), question, self.lang)
+        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body)
         try:
-            ids = await self.post(job, f"❓ {question}", "question", actions=actions)
-            text = self.prefix(job) + f"❓ {question}"
+            ids = await self._post_prompt(job, title, body, actions, notice)
+            text = f"{title}\n{body}"
             self._record(job, ids, text, options or [], self.ask_timeout, on_choice)
-            await self._push("task_question", f"{job.agent} asks", question, "/#tasks")
+            await self._push("task_question", title, body, "/#tasks")
             return await asyncio.wait_for(fut, self.ask_timeout)
         except TimeoutError:
             return NO_ANSWER
@@ -313,18 +339,23 @@ class ChatBridge:
                 fut.set_result(label)
 
         try:
-            detail = short(json.dumps(tool_input, ensure_ascii=False, default=str), 200)
-            await self._push(
-                "approval", f"{job.agent}: approval needed", f"Allow {tool_name}? {detail}", "/#tasks"
-            )
-            text = f"{self.prefix(job)}Allow {tool_name}? {detail}"
-            options = list(APPROVAL_OPTIONS)
+            title, body = approval_text(agent_label(job.agent), tool_name, tool_input, self.lang)
+            await self._push("approval", title, body, "/#tasks")
+            text = f"{title}\n{body}"
+            options = list(approval_options(self.lang))
+            notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body)
             ids = await self._post_buttons(
-                job.origin_channel, job.origin_chat_id, text, options, on_choice, self.approval_timeout
+                job.origin_channel,
+                job.origin_chat_id,
+                text,
+                options,
+                on_choice,
+                self.approval_timeout,
+                notice,
             )
             self._record(job, ids, text, options, self.approval_timeout, on_choice)
             label = await asyncio.wait_for(fut, self.approval_timeout)
-            return APPROVAL_OPTIONS.get(label, "deny")
+            return decision_for(label, self.lang)
         except TimeoutError:
             return "timeout"
         except Exception:
@@ -341,12 +372,14 @@ class ChatBridge:
         options: list[str],
         on_choice: Callable[[str], Awaitable[None]],
         timeout: float,
+        notice: Notice | None = None,
     ) -> list[str]:
         """One-shot buttons; message ids when the channel returns them (`send_actions`)."""
         ch = self.channels[channel]
         send_actions = getattr(ch, "send_actions", None)
         if send_actions is not None:
-            ids = await send_actions(chat_id, text, options, on_choice, timeout=timeout, once=True)
+            extra = {"notice": notice} if notice is not None and takes_kwarg(send_actions, "notice") else {}
+            ids = await send_actions(chat_id, text, options, on_choice, timeout=timeout, once=True, **extra)
             return list(ids or [])
         await ch.ask_buttons(chat_id, text, options, on_choice, timeout=timeout)
         return []
@@ -419,13 +452,21 @@ class ChatBridge:
         default = self.approval_timeout if p.kind == "approval" else self.ask_timeout
         timeout = max(60.0, p.expires_at - now) if p.expires_at is not None else default
         old = (p.channel, p.chat_id, p.message_id)
-        ask = f"Allow {p.tool}? {p.summary}" if p.kind == "approval" else f"❓ {p.summary}"
-        text = p.text or self.prefix(job) + ask
+        agent = agent_label(job.agent)
+        title = (
+            t(self.lang, "approval_title", agent=agent, action=p.tool)
+            if p.kind == "approval"
+            else t(self.lang, "question_title", agent=agent)
+        )
+        text = p.text or f"{title}\n{p.summary}"
+        notice = make_notice("needs_you", open=f"task:{job.id}", title=text.split("\n", 1)[0], body=p.summary)
         try:
             if p.options:
-                ids = await self._post_buttons(channel, chat_id, text, p.options, p.resolve, timeout)
+                ids = await self._post_buttons(channel, chat_id, text, p.options, p.resolve, timeout, notice)
             else:
-                ids = list(await send_with_actions(self.channels[channel], chat_id, text) or [])
+                ids = list(
+                    await send_with_actions(self.channels[channel], chat_id, text, notice=notice) or []
+                )
         except Exception as e:
             log.exception("could not re-post the prompt of job %s", job_id)
             return f"Could not re-post: {e}"
@@ -437,6 +478,14 @@ class ChatBridge:
         p.expires_at = now + timeout
         p.reposts += 1
         return f"Re-posted the {p.kind} prompt of {job_id} to {channel}."
+
+    async def _post_prompt(
+        self, job: Job, title: str, body: str, actions: dict[str, ActionCallback], notice: Notice
+    ) -> list[str]:
+        """A question as a notification: the title, then the question itself."""
+        return await self.post(
+            job, f"{title}\n{body}".strip(), "question", actions=actions, notice=notice, plain=True
+        )
 
     async def on_resumed(self, job: Job) -> None:
         ids = await self.post(job, "resumed after restart")
@@ -509,8 +558,11 @@ class ChatBridge:
             await self._report_failure(job)
             return
         if job.status != "done":
-            await self.post(job, "cancelled")
-            await self._push("task_finished", f"{job.agent} {job.status}", "cancelled", "/#tasks")
+            title = result_title(agent_label(job.agent), "", self.lang, "cancelled")
+            await self.post(
+                job, "cancelled", notice=make_notice("report", "whenever", f"task:{job.id}", title)
+            )
+            await self._push("task_finished", title, "", "/#tasks")
             return
         report = self.report_of(job)
         groups = select_all(self._item_actions(job), report.items) if report.items else []
@@ -541,7 +593,8 @@ class ChatBridge:
     ) -> None:
         """Routine result: one muted line (no notification, no Jarvis turn); tap opens the full report."""
         card = quiet_card(agent_icon(job.agent, spec.icon if spec else ""), report, url)
-        await self.post(job, card.title, actions=actions or None, card=card, importance="low")
+        notice = self._result_notice(job, report, "whenever")
+        await self.post(job, card.title, actions=actions or None, card=card, importance="low", notice=notice)
         if full is not None and not url:
             await self.post_files(job, f"📎 full report: {full.name}", [full])
 
@@ -577,16 +630,18 @@ class ChatBridge:
             url=url,
         )
         card = replace(card, footer=items_footer(report, sum(len(s.shown) for _, s in shown)))
-        posted = self._cards[job.id] = _Posted(card)
         body = fallback_body(report)
+        notice = self._result_notice(job, report, "for_you", body)
+        card = replace(card, data={**card.data, "notice": _notice_dict(notice)})
+        posted = self._cards[job.id] = _Posted(card)
 
         async def on_sent(ids: list[str] | None, sent: Card | None) -> None:
             if ids is None or sent is None:  # batched with other notes: post the card ourselves
                 sent = replace(card, subtitle=body)
-                ids = await self.post(job, report_title(report), actions=actions, card=sent)
+                ids = await self.post(job, report_title(report), actions=actions, card=sent, notice=notice)
             posted.ids, posted.card = list(ids), sent
 
-        await self._push("task_finished", f"{job.agent} done", short(report.headline, 200), "/#tasks")
+        await self._push("task_finished", notice.title, notice.body, "/#tasks")
         relayed = False
         if self.relay is not None:
             note = (
@@ -601,7 +656,7 @@ class ChatBridge:
         if not relayed:
             text = summary_text(report) or "(no summary)"
             posted.card = replace(card, subtitle=body)
-            posted.ids = await self.post(job, text, actions=actions, card=posted.card)
+            posted.ids = await self.post(job, text, actions=actions, card=posted.card, notice=notice)
         for new in new_jobs:
             await self.on_started(new)
         if res_actions or picked.files or picked.skipped:
@@ -612,6 +667,12 @@ class ChatBridge:
             await self.post_files(job, f"📎 full report: {full.name}", [full])
         if report.draft:
             await self.post_draft(job, report.draft)
+
+    def _result_notice(self, job: Job, report: Report, tier: str, body: str = "") -> Notice:
+        """The one clean notification of a finished job: "<Agent>: <what is done>" and 1-2 short sentences."""
+        title = result_title(agent_label(job.agent), report.headline or "", self.lang, "done")
+        text = clean(body or fallback_body(report) or report.headline or "")
+        return make_notice("report", tier, f"task:{job.id}", title, text)  # type: ignore[return-value]
 
     @staticmethod
     def _header(job: Job, spec: AgentSpec | None) -> str:
@@ -701,8 +762,10 @@ class ChatBridge:
     async def _report_failure(self, job: Job) -> None:
         """Template failure note posted directly (no master-agent turn, so it arrives even if that fails)."""
         text = failure_text(job.error)
-        await self.post(job, text)
-        await self._push("task_finished", f"{job.agent} failed", short(text, 200), "/#tasks")
+        title = result_title(agent_label(job.agent), "", self.lang, "failed")
+        notice = make_notice("report", "for_you", f"task:{job.id}", title, clean(job.error or "", 140))
+        await self.post(job, text, notice=notice)
+        await self._push("task_finished", title, notice.body if notice else "", "/#tasks")
 
     # ---- result attachments and result actions -------------------------------------
 

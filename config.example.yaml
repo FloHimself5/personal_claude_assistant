@@ -95,7 +95,10 @@ dashboard:
 # Web Push to phones that enabled notifications in the dashboard (in addition to Discord messages).
 notifications:
   vapid_subject: "mailto:admin@localhost"   # contact sent to push services; use your own address if you like
-  push_kinds: [reminder, plan_alert, task_finished, task_question, approval]
+  push_kinds: [reminder, plan_alert, task_finished, task_question, approval]   # web push only while no app device is paired
+  # quiet: "22:00-07:00"            # only safety and approvals get through; the rest waits (briefing "while you slept")
+  # digests: ["12:30", "18:30"]     # low-tier reports and nudges arrive as one list at these times ([] = at once)
+  # language: de                    # titles and buttons: de | en (learning content is not affected)
 
 # Discord status board (no model calls): one auto-edited message + a daily chart in a text channel you create
 # (same server as the main channel), plus plan-usage alerts in the main channel. Needs Discord.

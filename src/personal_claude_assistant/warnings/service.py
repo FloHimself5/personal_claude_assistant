@@ -119,6 +119,8 @@ class WarningsService:
         """here: the phone's fresh position (location service), preferred over the configured place."""
         self.cfg, self.kv, self._locate, self.send, self.tz = cfg, kv, locate, send, tz
         self._here = here
+        self.send_minor: Send | None = None
+        """Where warnings below "severe" go (a digest-grade report); None = `send`."""
         self.transport = transport
         self._now = now_fn or (lambda: datetime.now(tz).astimezone())
 
@@ -186,7 +188,8 @@ class WarningsService:
             if a.instruction:
                 text += f"\n{a.instruction[:300]}"
             if self.send is not None:
-                await self.send(text)
+                severe = rank(a.severity) >= rank("severe")
+                await (self.send_minor if self.send_minor is not None and not severe else self.send)(text)
             seen.add(a.id)
             sent.append(text)
         # Keep only ids that are still active: ended warnings are forgotten quietly.

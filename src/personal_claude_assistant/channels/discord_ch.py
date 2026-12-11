@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import io
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
@@ -22,6 +23,7 @@ from ..core.interfaces import (
     CardButton,
     IncomingMessage,
     MessageHandler,
+    Notice,
     OutgoingMessage,
 )
 from .discord_cards import build_view, card_buttons, disable_buttons, quiet_text
@@ -34,6 +36,10 @@ MAX_LEN = 2000
 MAX_FILES = 10
 CARD_CLICKS_MAX = 200
 """Card messages with decision rows whose click handler is kept for row edits."""
+
+
+_SILENT: contextvars.ContextVar[bool] = contextvars.ContextVar("discord_silent", default=False)
+"""Set while posting a silent copy (see `Notice.silent`)."""
 
 
 class DiscordChannel:
@@ -66,7 +72,19 @@ class DiscordChannel:
     async def stop(self) -> None:
         await self.client.close()
 
+    @staticmethod
+    def _quiet() -> dict[str, bool]:
+        """`silent=True` (no ping) for the copy of a notification the app already delivered."""
+        return {"silent": True} if _SILENT.get() else {}
+
     async def send(self, msg: OutgoingMessage) -> list[str]:
+        token = _SILENT.set(bool(msg.notice and msg.notice.silent))
+        try:
+            return await self._send_all(msg)
+        finally:
+            _SILENT.reset(token)
+
+    async def _send_all(self, msg: OutgoingMessage) -> list[str]:
         if msg.files and msg.card is None and msg.text.strip() and msg.reply_to not in self._interactions:
             return await self._send_text_with_files(msg)
         ids = await self._send(msg)
@@ -77,13 +95,13 @@ class DiscordChannel:
         channel = await self._get_channel(msg.chat_id)
         paths = [Path(f) for f in msg.files][:MAX_FILES]
         chunks = split_message(msg.text, MAX_LEN)
-        ids = [str((await channel.send(c)).id) for c in chunks[:-1]]
+        ids = [str((await channel.send(c, **self._quiet())).id) for c in chunks[:-1]]
         try:
             files = [discord.File(str(p), filename=p.name) for p in paths]
-            sent = await channel.send(chunks[-1], files=files)
+            sent = await channel.send(chunks[-1], files=files, **self._quiet())
         except (OSError, discord.HTTPException):
             log.exception("could not upload %d file(s)", len(paths))
-            sent = await channel.send(chunks[-1])
+            sent = await channel.send(chunks[-1], **self._quiet())
         return [*ids, str(sent.id)]
 
     async def _send_files(self, chat_id: str, files: Iterable[Path] | None) -> list[str]:
@@ -94,7 +112,9 @@ class DiscordChannel:
             return []
         channel = await self._get_channel(chat_id)
         try:
-            sent = await channel.send(files=[discord.File(str(p), filename=p.name) for p in paths])
+            sent = await channel.send(
+                files=[discord.File(str(p), filename=p.name) for p in paths], **self._quiet()
+            )
         except (OSError, discord.HTTPException):
             log.exception("could not upload %d file(s)", len(paths))
             return []
@@ -119,7 +139,7 @@ class DiscordChannel:
             )
         ids: list[str] = []
         for i, chunk in enumerate(split_message(msg.text, MAX_LEN)):
-            sent = await channel.send(chunk, reference=reference if i == 0 else None)
+            sent = await channel.send(chunk, reference=reference if i == 0 else None, **self._quiet())
             ids.append(str(sent.id))
         return ids
 
@@ -199,9 +219,14 @@ class DiscordChannel:
         card: Card | None = None,
         files: list[Path] | None = None,
         importance: str | None = None,  # notification hint for other channels; Discord has none
+        notice: Notice | None = None,
     ) -> list[str]:
-        ids = await self._send_actions(chat_id, text, actions, on_action, timeout, once, reply_to, card)
-        return ids + await self._send_files(chat_id, files)
+        token = _SILENT.set(bool(notice and notice.silent))
+        try:
+            ids = await self._send_actions(chat_id, text, actions, on_action, timeout, once, reply_to, card)
+            return ids + await self._send_files(chat_id, files)
+        finally:
+            _SILENT.reset(token)
 
     async def _send_actions(
         self,
@@ -279,7 +304,10 @@ class DiscordChannel:
         for i, chunk in enumerate(chunks):
             final = i == len(chunks) - 1
             sent = await channel.send(
-                chunk, reference=reference if i == 0 else None, **({"view": view} if final else {})
+                chunk,
+                reference=reference if i == 0 else None,
+                **({"view": view} if final else {}),
+                **self._quiet(),
             )
             ids.append(str(sent.id))
             if final:
@@ -330,7 +358,7 @@ class DiscordChannel:
                 reference = discord.MessageReference(
                     message_id=int(reply_to), channel_id=channel.id, fail_if_not_exists=False
                 )
-            sent = await channel.send(view=view, reference=reference)
+            sent = await channel.send(view=view, reference=reference, **self._quiet())
 
         async def on_timeout() -> None:
             disable_buttons(view)

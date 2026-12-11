@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from ..config import LearningConfig
 from ..core.feature import ApiDeps, Collector, Feature, FeatureContext, IncomingHook, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
+from ..core.notice import tagged
 from .detect import is_french
 from .nudges import briefing_lines, loop
 from .service import VOCAB_SOURCES, VOCAB_STATUSES, LearningService
@@ -59,7 +60,7 @@ class LearningFeature(Feature):
             cfg,
             store,
             ctx.tz,
-            alert=ctx.alert,
+            alert=tagged(ctx.alert, "nudge", open="learn"),
             calendar=ctx.get("calendar"),
             transit=ctx.get("transit"),
             kitchen=ctx.get("kitchen"),

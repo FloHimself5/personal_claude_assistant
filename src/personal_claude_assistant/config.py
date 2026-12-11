@@ -1224,6 +1224,18 @@ class InstanceConfig(BaseModel):
         return v
 
 
+class NoticeConfig(NotificationsConfig):
+    """Notifications v2 (per instance): quiet hours, digests and the language of fixed system texts."""
+
+    quiet: str = Field("", pattern=r"^(([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)?$")
+    """Quiet window ``"22:00-07:00"`` ("" = off): only safety and approvals get through; the rest is held
+    and listed in the briefing's "while you slept" block or in a digest."""
+    digests: list[str] = Field(default_factory=list)
+    """Digest times (``["12:30", "18:30"]``): low-tier reports and nudges wait for them ([] = no digests)."""
+    language: Literal["de", "en"] = "de"
+    """Language of titles and buttons (learning content is unaffected)."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1235,7 +1247,7 @@ class Settings(BaseModel):
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     desktop: DesktopConfig = Field(default_factory=DesktopConfig)
     discord_board: DiscordBoardConfig = Field(default_factory=DiscordBoardConfig)
-    notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
+    notifications: NoticeConfig = Field(default_factory=NoticeConfig)
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
     credits: CreditsConfig = Field(default_factory=CreditsConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)

@@ -227,7 +227,7 @@ async def test_bridge_hooks(tmp_path):
     bridge.notifier = fake = FakeNotifier()
     job = mgr.store.create("a", "t", "fake", "D1")
     await bridge.ask_user(job, "which one?")
-    assert fake.calls[0] == ("task_question", "a asks", "which one?", "/#tasks")
+    assert fake.calls[0] == ("task_question", "A asks", "which one?", "/#tasks")
     await bridge.request_approval(job, "Bash", {"command": "ls"})
     assert fake.calls[1][0] == "approval" and fake.calls[1][3] == "/#tasks"
     await bridge.on_finished(mgr.store.update(job.id, status="done", summary="ok"))

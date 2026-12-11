@@ -214,7 +214,9 @@ class MessageService:
                         log.exception("messages: quick reply failed")
 
                 actions[q] = answer
-        ids = await self.post(text, actions or None, card=card, importance="normal", once=True)
+        ids = await self.post(
+            text, actions or None, card=card, importance="normal", once=True, kind="conversation", open="chat"
+        )
         if not ids:
             return False
         self.store.mark_delivered(m.id)
@@ -225,7 +227,7 @@ class MessageService:
     async def _note(self, text: str) -> None:
         if self.post is not None:
             card = Card(title=text, accent="ok", kind="quiet")
-            await self.post(text, None, card=card, importance="low", once=False)
+            await self.post(text, None, card=card, importance="low", once=False, kind="nudge", open="chat")
 
     async def poll_once(self, now: str | None = None) -> None:
         for m in self.store.due(self.me, now or now_iso()):

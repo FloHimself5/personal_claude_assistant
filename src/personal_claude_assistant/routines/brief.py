@@ -115,6 +115,10 @@ def _slept_lines(
         out.append(f"Night shift: {n.get('commits', 0)} commit(s), {tests}{q}{hint}")
     if line := s.get("security"):
         out.append(str(line))
+    for held in (s.get("held") or [])[:5]:  # notifications held during quiet hours
+        out.append(str(held))
+    if len(s.get("held") or []) > 5:
+        out.append(f"… +{len(s['held']) - 5}")
     seen = set()
     for d in [*(s.get("delegation") or []), *absorbed]:
         if d["job"] in seen:

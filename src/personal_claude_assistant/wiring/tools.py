@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from ..core.notice import tagged
 from .features import _make_dynamic_agents, _make_location
 from .ops import _alert_sender, _make_debugger, _wire_investigate
 from .services import _make_calendar
@@ -39,6 +40,7 @@ def _delegation(app: App) -> None:
     registry = app.registry = load_registry(d.registry)
     fragments, own_key = app.fragments, app.own_key
     bridge = app.bridge = ChatBridge(ctx.channels, notifier=app.notifier)
+    bridge.lang = settings.notifications.language
     manager = app.manager = JobManager(
         registry,
         JobStore(settings.data_dir / "state.db"),
@@ -215,7 +217,7 @@ def _credits_routines_alert(app: App) -> None:
 
 
 def _location_tools(app: App) -> None:
-    location = app.location = _make_location(app.settings, app.alert)
+    location = app.location = _make_location(app.settings, tagged(app.alert, "nudge", open="today"))
     if location is None:
         return
     # saved-place tools confirm with buttons in the asking chat

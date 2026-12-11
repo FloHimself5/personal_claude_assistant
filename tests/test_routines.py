@@ -431,7 +431,7 @@ async def test_trash_review_is_a_friday_job_with_items(tmp_path):
     assert "Trash" in job.task and "items:" in job.task and "id=" in job.task
     assert "ask_user" not in job.task and "style.md" in job.task
     texts = [t for _, t in chan.sent]
-    assert any("started" in t for t in texts) and any("rescued 1" in t for t in texts)
+    assert any("rescued 1" in t for t in texts)
     assert await svc.run_now("mailreview") == "Done."
 
 
@@ -453,7 +453,7 @@ async def test_quiet_jobs_post_no_started_or_finished(tmp_path):
     loud = await mgr.start("email", "t", "fake", "1")
     await bridge.on_started(loud)
     await mgr.wait(loud.id)
-    assert len(chan.sent) == 2 and mgr.store.get(loud.id).quiet is False
+    assert len(chan.sent) == 1 and mgr.store.get(loud.id).quiet is False
 
 
 def test_job_store_adds_quiet_column_to_old_db(tmp_path):

@@ -9,6 +9,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel, OutgoingMessage
+from ..core.notice import make_notice
 from .card import route_card, route_key
 from .service import DriveResult, DrivingService
 
@@ -33,7 +34,11 @@ class RouteCards:
         self.posted.add(key)
         text, card = route_card(res)
         try:
-            await self.channel.send(OutgoingMessage(self.chat_id, text, card=card, importance="low"))
+            await self.channel.send(
+                OutgoingMessage(
+                    self.chat_id, text, card=card, importance="low", notice=make_notice("nudge", open="route")
+                )
+            )
         except Exception:  # a card is a bonus; never break the tool answer
             log.exception("could not post the route card")
             return False

@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from ..core.notice import importance_of, ladder
 from ..core.router import Router
 
 log = logging.getLogger("assistant")
@@ -24,7 +25,8 @@ def _make_error_tracking(settings, notify):
     if lc.notify_errors and notify.route() is not None:
 
         async def send(text: str) -> None:
-            await notify.send(text, importance="alert")
+            kind, tier = ladder("error", actionable=True)
+            await notify.send(text, importance="alert", kind=kind, tier=tier, open="chat")
 
     tracker = ErrorTracker(store, send, lc.notify_per_hour, timedelta(hours=lc.requiet_hours))
     tracker.start()
@@ -54,10 +56,38 @@ def _make_notify(settings, ctx, app_parts):
         return out
 
     notify = Notify(ctx.channels, settings.notify.target, chats, direct=frozenset({"discord"}))
+    notify.gate = _make_gate(settings)
     notify.install()  # jobs/routines may keep "notify" as their channel (also across restarts)
     if settings.notify.target != "discord" and app_parts is None:
         log.warning("notify.target=%s needs app.enabled; using Discord", settings.notify.target)
     return notify
+
+
+def _make_gate(settings):
+    """Quiet hours + digests (core/noticegate.py) from `notifications`; None when both are off."""
+    from zoneinfo import ZoneInfo
+
+    from ..core.noticegate import NoticeGate
+
+    nc = settings.notifications
+    if not nc.quiet and not nc.digests:
+        return None
+    tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
+    return NoticeGate(settings.data_dir / "notices.db", nc.quiet, nc.digests, tz, nc.language)
+
+
+def app_paired(app_parts) -> Callable[[], bool]:
+    """Whether an app device is paired (web push is only for installs without one)."""
+
+    def paired() -> bool:
+        if app_parts is None:
+            return False
+        try:
+            return bool(app_parts[1].list())
+        except Exception:
+            return False
+
+    return paired
 
 
 def _make_watchdog(settings, manager, bridge, notify):
@@ -90,18 +120,25 @@ def _alert_sender(settings, ctx, notify):
         if notify.route() is None:
             return None
 
-        async def send(text: str, actions=None) -> None:
-            await notify.send(text, actions, importance="alert")
+        async def send(text: str, actions=None, *, notice=None, **_) -> None:
+            await notify.send(text, actions, importance="alert" if notice is None else None, notice=notice)
 
         return send
     channel = ctx.channels.get(rc.channel)
     if channel is None:
         return None
 
-    async def send_fixed(text: str, actions=None) -> None:
+    async def send_fixed(text: str, actions=None, *, notice=None, **_) -> None:
         if hasattr(channel, "wait_ready"):
             await channel.wait_ready()
-        await send_with_actions(channel, str(rc.chat_id), text, actions, importance="alert")
+        await send_with_actions(
+            channel,
+            str(rc.chat_id),
+            text,
+            actions,
+            importance="alert" if notice is None else importance_of(notice),
+            notice=notice,
+        )
 
     return send_fixed
 
@@ -154,7 +191,9 @@ def _wire_investigate(tracker, debugger, notify, proactive) -> None:
     channel, chat_id = proactive
 
     async def send_actions(text: str, actions) -> None:
-        await notify.send(text, actions, importance="alert")
+        await notify.send(
+            text, actions, importance="alert", kind="time_critical", tier="act_now", open="chat"
+        )
 
     async def investigate(error_id: int) -> None:
         await debugger.investigate_error(channel, chat_id, error_id)

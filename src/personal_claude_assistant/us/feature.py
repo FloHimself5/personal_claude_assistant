@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 from ..config import UsConfig
 from ..core.feature import ApiDeps, BackgroundTask, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
+from ..core.notice import tagged
 
 log = logging.getLogger("assistant")
 
@@ -55,9 +56,11 @@ class UsFeature(Feature):
 
         async def post(text, actions=None, *, card=None, importance=None, once=False):
             if notify is not None:
-                return await notify.send(text, actions, card=card, importance=importance, once=once)
+                return await notify.send(
+                    text, actions, card=card, importance=importance, once=once, kind="nudge", open="chat"
+                )
             if ctx.alert is not None:
-                await ctx.alert(text, actions)
+                await tagged(ctx.alert, "nudge", open="chat")(text, actions)
             return []
 
         self.svc = UsService(
