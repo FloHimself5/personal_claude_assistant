@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.9 (2026-12-11) — automation control
+- **Jarvis did (app)**: everything Jarvis did on its own, by day, with Undo countdown and Do it / Skip for open asks; on/paused switch; usage line; a Levels page; a My day card (amber when asks wait).
+- **Admin app**: Automations tab per person (levels up to each cap, kill switch with confirm, apply bar), Compare › Automations matrix, Activity › Jarvis did across both instances, old asks under Needs attention.
+- **Post tab**: reply drafts show in the editor (persisted across restarts), sent only after "I checked the draft"; Discard draft.
+- **Scans**: a scan that filed itself shows "Filed as …" with Undo instead of the form.
+- **Contracts**: a real keep / cancel / unused choice (chat + app); cancellation letters use it; German Kündigung template.
+
 ## 0.6.8 (2026-12-11)
 - **Vault**: any non-empty passphrase is accepted (no minimum length); Jarvis now knows the vault exists and explains how to add and open files.
 
