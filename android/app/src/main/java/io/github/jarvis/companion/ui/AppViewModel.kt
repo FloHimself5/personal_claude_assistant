@@ -828,6 +828,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens the chat with `text` in the composer (not sent). */
     fun prefill(text: String) = _state.update { it.copy(draft = text, launch = Launch.CHAT) }
 
+    /** Opens the chat and sends `text` right away (no tap on Send). */
+    fun sendInChat(text: String) {
+        _state.update { it.copy(launch = Launch.CHAT) }
+        send(text)
+    }
+
     fun draftUsed() = _state.update { it.copy(draft = null) }
 
     /** Last message from the other instance (`GET /messages/latest`) for the Now strip; null when none or unreachable. */

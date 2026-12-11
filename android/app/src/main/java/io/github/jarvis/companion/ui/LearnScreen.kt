@@ -74,7 +74,7 @@ private fun rememberFrenchSpeaker(): (String) -> Unit {
 }
 
 @Composable
-fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, onStartPlacement: (String) -> Unit = onChat, modifier: Modifier = Modifier) {
     val ui by learn.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val speak = rememberFrenchSpeaker()
@@ -102,7 +102,7 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when (tab) {
-                            0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel(stringResource(R.string.ui_loading))
+                            0 -> ui.today?.let { TodayPane(it, learn, onChat, onStartPlacement) } ?: MonoLabel(stringResource(R.string.ui_loading))
                             2 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel(stringResource(R.string.ui_loading))
                             else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel(stringResource(R.string.ui_loading))
                         }
@@ -134,7 +134,7 @@ private fun GoalRing(pct: Int, label: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) -> Unit) {
+private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) -> Unit, onStartPlacement: (String) -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -153,7 +153,7 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
         GlassCard(Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.ui_not_placed_yet), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
             Text(stringResource(R.string.ui_a_short_chat_with_jarvis_f), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-            Pill(stringResource(R.string.ui_find_my_level), Modifier.padding(top = 8.dp)) { onChat(LearnLogic.PLACEMENT_PROMPT) }
+            Pill(stringResource(R.string.ui_find_my_level), Modifier.padding(top = 8.dp)) { onStartPlacement(LearnLogic.PLACEMENT_PROMPT) }
         }
     }
 }

@@ -244,7 +244,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
-            MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
+            MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) }, onStartPlacement = { vm.sendInChat(it) })
             MorePage.NOTES -> NotesScreen(
                 vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null,
                 ideasOn = features?.get("ideas") == true, learnedOn = features?.get("learned") == true,
