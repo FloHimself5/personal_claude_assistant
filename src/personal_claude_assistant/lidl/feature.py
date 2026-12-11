@@ -38,6 +38,7 @@ class LidlConnection:
         else:
             state = "error" if err else "on"
         extra = {"account": f.sync.store.meta("account"), "receipts": f.sync.store.count(), "last_error": err}
+        extra["review"] = len(f.sync.store.review_groups())
         if state != "off" and (others := f.accounts.others()):
             from .accounts import WARNING
 
@@ -272,6 +273,28 @@ class LidlFeature(Feature):
             if err:
                 raise HTTPException(502, err)
             return dict(feature.sync.last)
+
+        @router.get("/lidl/review")
+        async def lidl_review(device: Authed) -> dict[str, Any]:
+            """Unmatched receipt names: `{items: [{name, clean, count, qty, unit, suggestions}]}`."""
+            return {"items": feature.sync.review_items()}
+
+        @router.post("/lidl/review")
+        async def lidl_review_resolve(request: Request, device: Authed) -> dict[str, Any]:
+            """`{name, action: "map"|"new"|"ignore", product?}`: remembers the name for next time and puts the
+            open lines into stock (map = existing product, new = create it). -> `{resolved, remaining}`."""
+            data = await read_json(request, SMALL_BODY)
+            name = str(data.get("name") or "").strip()
+            action, product = data.get("action"), str(data.get("product") or "").strip()[:80]
+            if not name or action not in ("map", "new", "ignore"):
+                raise HTTPException(400, "name and action (map|new|ignore) are required")
+            if action != "ignore" and not product:
+                raise HTTPException(400, "product is required")
+            async with feature.sync_lock:
+                n = await feature.sync.map_item(
+                    name, "" if action == "ignore" else product, new=action == "new"
+                )
+            return {"resolved": n, "remaining": len(feature.sync.store.review_groups())}
 
         @router.post("/connections/lidl/callback")
         async def lidl_callback(request: Request, device: Authed) -> dict[str, Any]:

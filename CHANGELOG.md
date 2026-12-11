@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-11)
+- **Lidl review**: unclear receipt items can be mapped to a stock product, added as new, or ignored — from chat (`/lidl review` now shows "maybe" matches; `/lidl map` creates a missing product) and in the app (Connections → Lidl → Review). Mappings are remembered. New API `GET/POST /api/v1/lidl/review`; the Lidl status carries a `review` count. Matching tolerates umlaut spellings and more receipt abbreviations.
+- **Kitchen**: the storage place is called "Pantry" / "Vorrat" in the app and in chat.
+
 ## 0.5.0 (2026-12-11)
 **Ready for a second person, and steady on its own.** Summary of 0.4.1–0.4.18:
 - **Roles**: admin and user instances; operator notices (errors, security, backup, disk) go to the admin, the user gets plain status lines; admin-only commands, dashboard panels and an Instances page with counts only; the app shows a System section and Server tab to the admin.

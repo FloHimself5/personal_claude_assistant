@@ -65,6 +65,8 @@ fun LidlSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
         Pill(stringResource(if (on) R.string.cs_lidl_reconnect else R.string.cs_lidl_connect), strong = true, enabled = !ui.busy) { risk = true }
         if (on) Pill(stringResource(R.string.cs_lidl_sync_now), enabled = !ui.lidlSyncing && !ui.busy) { vm.connections.lidlSync() }
+        val review = st?.settings?.optInt("review") ?: 0
+        if (on && review > 0) Pill(stringResource(R.string.cs_lidl_review_btn, review)) { vm.connections.lidlReviewOpen() }
         if (on) Pill(stringResource(R.string.cs_disconnect)) { vm.connections.disconnect("lidl") {} }
     }
     if (ui.lidlSyncing) CircularProgressIndicator(Modifier.padding(top = 8.dp).size(20.dp), strokeWidth = 2.dp, color = Jarvis.Accent)
@@ -84,6 +86,7 @@ fun LidlSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
             dismissButton = { TextButton(onClick = { risk = false }) { Text(stringResource(R.string.cs_later)) } },
         )
     }
+    ui.lidlReview?.let { items -> LidlReviewDialog(items, vm) }
     login?.let { (url, state) ->
         LidlLoginDialog(url, onCallback = { full -> login = null; vm.connections.lidlFinish(state, full) }, onClose = { login = null })
     }
@@ -157,4 +160,30 @@ private fun LidlLoginDialog(authUrl: String, onCallback: (String) -> Unit, onClo
             }
         }
     }
+}
+
+/** Map each unmatched receipt name to a stock product (tap a suggestion), add it as new, or ignore it. */
+@Composable
+private fun LidlReviewDialog(items: List<LidlReviewItem>, vm: AppViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.connections.lidlReviewClose() },
+        title = { Text(stringResource(R.string.cs_lidl_review_title)) },
+        confirmButton = { TextButton(onClick = { vm.connections.lidlReviewClose() }) { Text(stringResource(R.string.cs_lidl_review_done)) } },
+        text = {
+            if (items.isEmpty()) Text(stringResource(R.string.cs_lidl_review_empty), color = Jarvis.TextMuted)
+            else androidx.compose.foundation.lazy.LazyColumn {
+                items(items.size) { i ->
+                    val it = items[i]
+                    Column(Modifier.padding(bottom = 12.dp)) {
+                        Text(if (it.count > 1) "${it.name} ×${it.count}" else it.name, color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                            it.suggestions.forEach { s -> Pill(s) { vm.connections.lidlResolve(it, "map", s) } }
+                            if (it.clean.isNotBlank()) Pill(stringResource(R.string.cs_lidl_review_new, it.clean), strong = true) { vm.connections.lidlResolve(it, "new", it.clean) }
+                            Pill(stringResource(R.string.cs_lidl_review_ignore)) { vm.connections.lidlResolve(it, "ignore", "") }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }

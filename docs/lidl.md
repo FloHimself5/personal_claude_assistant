@@ -44,6 +44,10 @@ Disconnecting (app, or `DELETE /api/v1/connections/lidl`) deletes the token and 
 - `/lidl review`, then `/lidl map <receipt name> = <product>` (learned for next time) or
   `/lidl ignore <receipt name>`; `/lidl reprocess` runs the matching over the review list again. Deposit, bags and
   discounts are skipped (`lidl.skip_words`).
+- **Review in the app:** `GET /api/v1/lidl/review` lists the unmatched receipt names (grouped, with similar stock
+  products as suggestions); `POST /api/v1/lidl/review` with `{name, action: map|new|ignore, product?}` maps a name to an
+  existing product, creates a new one, or ignores it. Every choice is remembered (receipt name -> product) so the
+  same line is matched automatically next time. The Lidl card in Connections shows the open count and a Review button.
 - `/lidl status`, `/lidl pending` (post unanswered expense cards again, e.g. after a restart). The `/lidl`
   commands also work on user instances.
 - **Sync now:** the Lidl Plus card in the app has a button (`POST /api/v1/connections/lidl/sync`, 60 s cooldown).

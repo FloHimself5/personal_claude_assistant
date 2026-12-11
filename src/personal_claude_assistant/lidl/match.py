@@ -24,16 +24,47 @@ class Decision:
     category: str | None = None
 
 
+_FOLD = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "s"})
+
+
+def fold(s: str) -> str:
+    """Matching key: casefolded, umlauts and ae/oe/ue spellings equal ("Käse" == "Kaese" == "Kase")."""
+    k = name_key(s)
+    for a, b in (("ae", "a"), ("oe", "o"), ("ue", "u"), ("ss", "s")):
+        k = k.replace(a, b)
+    return k.translate(_FOLD)
+
+
 def _tokens(s: str) -> frozenset[str]:
-    return frozenset(name_key(s).split())
+    return frozenset(fold(s).split())
+
+
+def suggest(name: str, products: list[Any], limit: int = 3) -> list[str]:
+    """Existing kitchen products that look like this receipt name, best first (for the review list)."""
+    n = normalize(name).name or name
+    key = fold(n)
+    if not key:
+        return []
+    toks = _tokens(n)
+    scored: dict[str, float] = {}
+    for p in products:
+        for label in (p.name, *p.aliases):
+            k = fold(label)
+            ltoks = _tokens(label)
+            r = difflib.SequenceMatcher(None, key, k).ratio()
+            if toks and ltoks and (toks <= ltoks or ltoks <= toks):
+                r = max(r, 0.7)  # one name contains the other ("Milch" / "Vollmilch Bio")
+            if r >= 0.5:
+                scored[p.name] = max(scored.get(p.name, 0.0), r)
+    return [k for k, _ in sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
 
 
 def match_existing(name: str, products: list[Any]) -> str | None:
     """Existing kitchen product for a normalized name: exact, token set, then difflib ratio >= 0.85."""
-    key = name_key(name)
+    key = fold(name)
     if not key:
         return None
-    labels = [(name_key(label), p.name) for p in products for label in (p.name, *p.aliases)]
+    labels = [(fold(label), p.name) for p in products for label in (p.name, *p.aliases)]
     for k, pname in labels:
         if k == key:
             return pname

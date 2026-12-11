@@ -909,4 +909,11 @@
     <string name="ui_stock_n_of_m">%1$d of %2$d items</string>
     <string name="ui_stock_no_match">Nothing in stock matches \'%1$s\'</string>
     <string name="ui_stock_add_to_list">Add \'%1$s\' to shopping list</string>
+    <string name="ui_stock_loc_storage">Pantry</string>
+    <string name="cs_lidl_review_btn">Review (%1$d)</string>
+    <string name="cs_lidl_review_title">Unknown Lidl items</string>
+    <string name="cs_lidl_review_done">Done</string>
+    <string name="cs_lidl_review_empty">All items matched.</string>
+    <string name="cs_lidl_review_new">New: %1$s</string>
+    <string name="cs_lidl_review_ignore">Ignore</string>
 </resources>

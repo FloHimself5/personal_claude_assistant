@@ -100,6 +100,21 @@ class LidlStore:
         rows = self._db.execute("SELECT id, receipt_id, name, qty, unit FROM review ORDER BY id")
         return [{"id": r[0], "receipt_id": r[1], "name": r[2], "qty": r[3], "unit": r[4]} for r in rows]
 
+    def review_groups(self) -> list[dict[str, Any]]:
+        """Open review lines grouped by receipt name: [{name, count, qty, unit}], most frequent first."""
+        groups: dict[str, dict[str, Any]] = {}
+        for r in self.review():
+            g = groups.setdefault(
+                name_key(r["name"]), {"name": r["name"], "count": 0, "qty": 0.0, "unit": r["unit"]}
+            )
+            g["count"] += 1
+            g["qty"] += r["qty"] or 1
+        return sorted(groups.values(), key=lambda g: (-g["count"], g["name"].casefold()))
+
+    def mappings(self) -> list[dict[str, str]]:
+        rows = self._db.execute("SELECT key, product FROM item_map ORDER BY key")
+        return [{"name": r[0], "product": r[1]} for r in rows]
+
     def review_delete(self, row_id: int) -> None:
         self._db.execute("DELETE FROM review WHERE id=?", (row_id,))
         self._db.commit()

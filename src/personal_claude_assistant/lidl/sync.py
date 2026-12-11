@@ -18,7 +18,7 @@ from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card
 from ..core.notice import make_notice
 from .match import Decision, decide, put_in_stock, reprocess_review
-from .normalize import CATEGORIES_ALL, Norm
+from .normalize import CATEGORIES_ALL, Norm, normalize
 from .parse import Item, LidlError, Receipt, parse_list, parse_ticket
 from .store import LidlStore, name_key
 
@@ -202,13 +202,28 @@ class LidlSync:
     async def reprocess_review(self) -> dict[str, int]:
         return await reprocess_review(self.store, self.kitchen, self.cfg)
 
-    async def map_item(self, name: str, product: str) -> int:
-        """Learn `name` -> `product` ("" = ignore) and put the open review lines into stock. Returns count."""
+    def review_items(self) -> list[dict[str, Any]]:
+        """The review list grouped by receipt name, each with a clean name
+        guess and similar stock products."""
+        from .match import suggest
+
+        kstore = getattr(self.kitchen, "store", None)
+        products = kstore.products() if kstore is not None else []
+        out = []
+        for g in self.store.review_groups():
+            n = normalize(g["name"])
+            out.append({**g, "clean": n.name, "suggestions": suggest(g["name"], products)})
+        return out
+
+    async def map_item(self, name: str, product: str, new: bool = False) -> int:
+        """Learn `name` -> `product` ("" = ignore) and put the open review lines into stock. Returns count.
+        `new`: the product does not exist yet; it is created, category guessed from the receipt name."""
         self.store.map(name, product)
         lines = self.store.review_take(name)
         if product and self.kitchen is not None:
+            d = Decision("new", product, normalize(name).category) if new else Decision("product", product)
             for ln in lines:
-                await self.add_to_kitchen(product, Item(ln["name"], ln["qty"] or 1, ln["unit"]))
+                await put_in_stock(self.kitchen, d, Item(ln["name"], ln["qty"] or 1, ln["unit"]))
         return len(lines)
 
     # -- expenses ------------------------------------------------------------------------------------

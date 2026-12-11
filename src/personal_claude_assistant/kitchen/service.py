@@ -10,7 +10,7 @@ from .off import LookupFailed, OpenFoodFacts, valid_code
 from .store import Cookable, KitchenStore, Product, Recipe, ShopItem, StockItem
 from .units import fmt_qty
 
-LOCATION_LABEL = {"storage": "Storage", "fridge": "Fridge", "freezer": "Freezer"}
+LOCATION_LABEL = {"storage": "Pantry", "fridge": "Fridge", "freezer": "Freezer"}
 MAX_BATCH = 100
 
 

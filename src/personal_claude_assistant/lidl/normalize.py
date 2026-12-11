@@ -49,13 +49,23 @@ ABBREV: list[tuple[str, str]] = [
     (r"\bvollk\.?(?=\W|$)", "Vollkorn"),
     (r"\bschoko\.?(?=\W|$)", "Schokolade"),
     (r"\bmilchschnitt\b", "Milchschnitte"),
+    (r"\bvollm\.?(?=\W|$)", "Vollmilch"),
+    (r"\bfrischm\.?(?=\W|$)", "Frischmilch"),
+    (r"\bbrötch\.?(?=\W|$)", "Brötchen"),
+    (r"\bk[äa]se\s*aufschn\.?(?=\W|$)", "Käse Aufschnitt"),
+    (r"\bgurk\.?(?=\W|$)", "Gurke"),
+    (r"\btomat\.?(?=\W|$)", "Tomaten"),
+    (r"\bpaprik\.?(?=\W|$)", "Paprika"),
+    (r"\bzwieb\.?(?=\W|$)", "Zwiebeln"),
+    (r"\bchamp\.?(?=\W|$)", "Champignons"),
+    (r"\bnat\.?(?=\W|$)", "Natur"),
 ]
 DROP = {
     "bio", "bioland", "naturland", "demeter", "norweg", "deutsch", "deutsche", "regional", "italien",
     "spanien", "mild", "fein", "classic", "original", "extra", "frisch", "frische", "eur", "stk",
     "kg", "g", "ml", "l", "er", "okt", "jan", "feb", "mrz", "apr", "mai", "jun", "jul", "aug", "sep",
     "nov", "dez", "kl", "klasse", "m", "xl", "mini", "xxl", "ca", "und", "mit", "ohne", "von", "st",
-    "btl",
+    "btl", "pck", "pk", "x", "beutel", "becher", "flasche",
 }  # fmt: skip
 SMALL = {"und", "mit", "ohne", "von", "in", "im", "aus", "gerieben", "getrocknet", "gemahlen"}
 
@@ -120,10 +130,19 @@ class Norm:
         return self.category in NONFOOD
 
 
+def _fold(s: str) -> str:
+    return s.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))
+
+
+_FOLDED = [(cat, tuple(_fold(w) for w in words)) for cat, words in CATEGORIES]
+
+
 def categorize(name: str) -> str | None:
+    """First category with a keyword in the name; umlauts also match their ae/oe/ue spelling."""
     low = name.casefold() + " "
-    for cat, words in CATEGORIES:
-        if any(w in low for w in words):
+    low2 = _fold(low)
+    for cat, words in _FOLDED:
+        if any(w in low2 for w in words):
             return cat
     return None
 

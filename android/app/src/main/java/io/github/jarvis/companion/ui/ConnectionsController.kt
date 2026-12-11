@@ -19,7 +19,12 @@ data class HueUi(val state: String = "idle", val secondsLeft: Int = 0, val error
     fun text(ctx: android.content.Context) = HueLogic.text(state, secondsLeft, error) { id, args -> ctx.getString(id, *args) }
 }
 
+/** One unmatched Lidl receipt name with similar stock products. */
+data class LidlReviewItem(val name: String, val clean: String, val count: Int, val suggestions: List<String>)
+
 data class ConnUi(
+    /** Open Lidl review list; null = dialog closed. */
+    val lidlReview: List<LidlReviewItem>? = null,
     val statuses: Map<String, ConnStatus> = emptyMap(),
     val loaded: Boolean = false,
     val message: String? = null,
@@ -103,6 +108,37 @@ class ConnectionsController(
                 }
             _state.update { it.copy(lidlSyncing = false) }
             refresh()
+        }
+    }
+
+    fun lidlReviewOpen() {
+        val a = api() ?: return
+        scope.launch {
+            runCatching { a.lidlReview().getJSONArray("items") }
+                .onSuccess { arr ->
+                    val items = (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        val sg = o.optJSONArray("suggestions")
+                        LidlReviewItem(o.getString("name"), o.optString("clean"), o.optInt("count", 1), (0 until (sg?.length() ?: 0)).map { sg!!.getString(it) })
+                    }
+                    _state.update { it.copy(lidlReview = items) }
+                }
+                .onFailure { e -> _state.update { it.copy(message = e.message) } }
+        }
+    }
+
+    fun lidlReviewClose() {
+        _state.update { it.copy(lidlReview = null) }
+        refresh()
+    }
+
+    /** Resolves one name; the choice is remembered server-side for the next receipt. */
+    fun lidlResolve(item: LidlReviewItem, action: String, product: String) {
+        val a = api() ?: return
+        scope.launch {
+            runCatching { a.lidlResolve(item.name, action, product) }
+                .onSuccess { _state.update { st -> st.copy(lidlReview = st.lidlReview?.filter { it.name != item.name }) } }
+                .onFailure { e -> _state.update { it.copy(message = e.message) } }
         }
     }
 

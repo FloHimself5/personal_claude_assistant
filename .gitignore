@@ -64,3 +64,4 @@ android/local.properties
 # docker (docker-compose.yml): instance data and container env
 /jarvis-data/
 docker.env
+.coverage

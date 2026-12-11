@@ -18,6 +18,11 @@ LOGIN = (
 )
 
 
+def feature_products(sync: Any) -> list[Any]:
+    kstore = getattr(sync.kitchen, "store", None)
+    return kstore.products() if kstore is not None else []
+
+
 def lidl_command(feature: Any) -> CommandHandler:
     async def handler(msg: IncomingMessage, args: str) -> str:
         from .token import load_token
@@ -36,15 +41,18 @@ def lidl_command(feature: Any) -> CommandHandler:
             lines = sync.store.review()
             if not lines:
                 return "Nothing to review."
-            names = sorted({ln["name"] for ln in lines})
-            return "Unknown receipt items (map them with /lidl map <name> = <product>):\n" + "\n".join(
-                f"• {n}" for n in names
-            )
+            rows = []
+            for g in sync.review_items():
+                hint = f" (maybe: {', '.join(g['suggestions'])})" if g["suggestions"] else ""
+                rows.append(f"• {g['name']}{hint}")
+            return "Unknown receipt items (map them with /lidl map <name> = <product>):\n" + "\n".join(rows)
         if verb == "map":
             name, sep, product = rest.partition("=")
             if not sep or not name.strip() or not product.strip():
                 return "Usage: /lidl map <receipt name> = <product>"
-            n = await sync.map_item(name.strip(), product.strip())
+            known = {p.name.casefold() for p in feature_products(sync)}
+            new = product.strip().casefold() not in known
+            n = await sync.map_item(name.strip(), product.strip(), new=new)
             return f"Learned: {name.strip()} → {product.strip()} ({n} line(s) put into stock)."
         if verb == "ignore":
             if not rest:

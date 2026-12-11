@@ -426,6 +426,13 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun lidlCallback(state: String, url: String): JSONObject =
         call(post("/connections/lidl/callback", JSONObject().put("state", state).put("url", url)))
 
+    /** Unmatched Lidl receipt names: `{items: [{name, clean, count, suggestions}]}`. */
+    suspend fun lidlReview(): JSONObject = call(request("/lidl/review").build())
+
+    /** [action] map (existing [product]) | new (create [product]) | ignore. */
+    suspend fun lidlResolve(name: String, action: String, product: String): JSONObject =
+        call(post("/lidl/review", JSONObject().put("name", name).put("action", action).put("product", product)))
+
     suspend fun deleteConnection(name: String): JSONObject = call(request("/connections/$name").delete().build())
 
     suspend fun calendarSync(body: JSONObject): JSONObject = call(post("/calendar/sync", body))

@@ -863,4 +863,11 @@
     <string name="ui_stock_n_of_m">%1$d von %2$d Artikeln</string>
     <string name="ui_stock_no_match">Nichts im Vorrat passt zu \'%1$s\'</string>
     <string name="ui_stock_add_to_list">\'%1$s\' auf die Einkaufsliste</string>
+    <string name="ui_stock_loc_storage">Vorrat</string>
+    <string name="cs_lidl_review_btn">Prüfen (%1$d)</string>
+    <string name="cs_lidl_review_title">Unbekannte Lidl-Artikel</string>
+    <string name="cs_lidl_review_done">Fertig</string>
+    <string name="cs_lidl_review_empty">Alles zugeordnet.</string>
+    <string name="cs_lidl_review_new">Neu: %1$s</string>
+    <string name="cs_lidl_review_ignore">Ignorieren</string>
 </resources>

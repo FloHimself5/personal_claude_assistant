@@ -109,6 +109,16 @@ fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
     item { StockSearchBar(ui, kitchen) }
 }
 
+/** Localized label for a stock location key; custom locations are just capitalized. */
+@Composable
+internal fun stockLocLabel(loc: String): String = when (loc) {
+    "storage", "pantry" -> stringResource(R.string.ui_stock_loc_storage)
+    "fridge" -> stringResource(R.string.ui_stocktake_loc_fridge)
+    "freezer" -> stringResource(R.string.ui_stocktake_loc_freezer)
+    "household" -> stringResource(R.string.ui_stocktake_loc_household)
+    else -> loc.replaceFirstChar { it.uppercase() }
+}
+
 @Composable
 private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -125,7 +135,7 @@ private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(loc == null, { loc = null }, { Text("${stringResource(R.string.ui_stock_all)} ${counts[null] ?: 0}") })
             locations.forEach { l ->
-                FilterChip(loc == l, { loc = l }, { Text("${l.replaceFirstChar { it.uppercase() }} ${counts[l] ?: 0}") })
+                FilterChip(loc == l, { loc = l }, { Text("${stockLocLabel(l)} ${counts[l] ?: 0}") })
             }
         }
         Text(stringResource(R.string.ui_stock_n_of_m, shown.size, ui.stock.size), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
@@ -150,7 +160,7 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
                 NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me), query)
                 val bb = row.bestBefore?.let { " · best before $it" }.orEmpty()
                 Text(
-                    "${KitchenFormat.qty(row.qty, row.unit)} · ${row.location}$bb",
+                    "${KitchenFormat.qty(row.qty, row.unit)} · ${stockLocLabel(row.location)}$bb",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (expiring) Jarvis.Warn else Jarvis.TextMuted,
                     maxLines = 1,
