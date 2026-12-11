@@ -15,7 +15,11 @@ from typing import Any
 
 from ..config import InterestsConfig
 from ..core.actions import durable_choices, register_action
+from ..core.autonomy import ActionKind, register_kind
+from ..core.autonomy_service import autonomy
 from ..core.interfaces import Card, CardButton, CardSection, Channel, send_with_actions
+from .learn import TEXTS as LEARN_TEXTS
+from .learn import guess as learn_guess
 from .model import DEFAULT_WATCH, KINDS, STRENGTH, Event, Interest, clean_name, guess_kind
 from .score import RULES, Score, score
 from .sources.base import Poller, Source
@@ -24,6 +28,9 @@ from .store import InterestsStore
 log = logging.getLogger("assistant")
 
 TTL = 7 * 86400.0
+SUGGEST_KIND = "interests.suggest"
+register_kind(ActionKind(SUGGEST_KIND, reversible=True, harmless=True, max_level="ask", default_level="ask",
+                         title="Suggest interests learned from your own data", max_per_day=3))  # fmt: skip
 FOR_YOU_ONLY = ("move", "high52", "low52")
 """Market events go to For you only, never to My day."""
 
@@ -82,10 +89,16 @@ class InterestsService:
         self.poller = Poller(sources or [], clock=lambda: self.clock().timestamp())
         self._lock = asyncio.Lock()
         self.live: Any = None  # LiveTracker, set by the feature (needs the football client)
+        self.learner: Any = None  # learn.Learner, set by the feature when interests.learn_enabled
+        self.notify: Any = None  # core/notify.Notify for the suggestion cards
+        self.lang: Callable[[], str] = lambda: "en"
         register_action("interests.add", self._add_stored)
         register_action("interests.cycle", self._cycle_stored)
         register_action("interests.forget", self._forget_stored)
         register_action("interests.dismiss", self._dismiss)
+        register_action("interests.learn_yes", self._learn_yes)
+        register_action("interests.learn_no", self._learn_no)
+        register_action("interests.learn_never", self._learn_never)
 
     def today(self) -> date:
         return self.clock().date()
@@ -348,6 +361,82 @@ class InterestsService:
 
     async def _dismiss(self, p: dict[str, Any]) -> None:
         return None
+
+    # -- learned suggestions (C7) ---------------------------------------------------------------------
+    def _t(self) -> dict[str, Any]:
+        return LEARN_TEXTS.get(self.lang(), LEARN_TEXTS["en"])
+
+    async def suggest(self, now: float | None = None) -> int:
+        """One pass: offer up to the weekly allowance as Yes / No / Never cards. Returns how many."""
+        if self.learner is None or self.notify is None:
+            return 0
+        auto = autonomy()
+        if auto is not None and not auto.policy.decide(SUGGEST_KIND).allowed:
+            return 0
+        sent = 0
+        for c in await self.learner.candidates(now):
+            kind = learn_guess(c, self.known_teams)
+            t = self._t()
+            p = {"name": c.name, "kind": kind, "strength": 2}
+            actions = durable_choices(
+                {
+                    t["yes"]: ("interests.learn_yes", p),
+                    t["no"]: ("interests.learn_no", p),
+                    t["never"]: ("interests.learn_never", p),
+                },
+                ttl=TTL,
+            )
+            why = ", ".join(t["src"].get(x, x) for x in c.sources)
+            body = t["body"].format(name=c.name, why=why)
+            card = Card(
+                title=t["title"].format(name=c.name),
+                subtitle=KINDS[kind],
+                sections=[CardSection("", [body])],
+                buttons=[CardButton(k) for k in actions],
+                footer=t["foot"],
+            )  # fmt: skip
+            try:
+                ids = await self.notify.send(
+                    body, actions, card=card, once=True, kind="nudge", tier="for_you", open="interests",
+                    title=card.title,
+                )  # fmt: skip
+            except Exception:
+                log.exception("interests: suggestion card not sent")
+                continue
+            if ids:
+                self.learner.mark_offered(now)
+                self.learner.reject(c.name, now=now)  # unanswered counts as "not now" for a while
+                sent += 1
+        return sent
+
+    async def _learn_yes(self, p: dict[str, Any]) -> None:
+        it = self.add(str(p["name"]), str(p["kind"]), int(p.get("strength", 2)), origin="learned")
+        if self.notify is not None:
+            await self.notify.send(self._t()["added"].format(name=it.name), kind="report", tier="for_you")
+
+    async def _learn_no(self, p: dict[str, Any]) -> None:
+        if self.learner is not None:
+            self.learner.reject(str(p["name"]))
+
+    async def _learn_never(self, p: dict[str, Any]) -> None:
+        if self.learner is not None:
+            self.learner.reject(str(p["name"]), never=True)
+
+    async def run_learn(self, stop: asyncio.Event) -> None:
+        """Checks hourly; runs the local pass once per night (03:00 or later, once a day)."""
+        while not stop.is_set():
+            now = self.clock()
+            day = now.date().isoformat()
+            if now.hour >= 3 and self.store.get("learn:day") != day:
+                self.store.set("learn:day", day)
+                try:
+                    await self.suggest(now.timestamp())
+                except Exception:
+                    log.exception("interests: learn pass failed")
+            try:
+                await asyncio.wait_for(stop.wait(), 3600)
+            except TimeoutError:
+                pass
 
     # -- football (C5) --------------------------------------------------------------------------------
     def seed_football(self, teams: list[Any]) -> list[Interest]:

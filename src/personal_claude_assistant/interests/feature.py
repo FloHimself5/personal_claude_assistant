@@ -36,6 +36,7 @@ class InterestsFeature(Feature):
         self.svc: Any = None
         self.cfg = InterestsConfig()
         self.alias_football = False
+        self._said: dict[str, str] = {}  # chat key -> the last user message (for the small-talk line)
 
     def build(self, ctx: FeatureContext, cfg: InterestsConfig) -> Any:
         from .service import InterestsService
@@ -68,6 +69,7 @@ class InterestsFeature(Feature):
                 football.client, store.events, svc.football_teams, cfg, ctx.tz,
                 on_finish=lambda: svc.poll(force=True),
             )  # fmt: skip
+        self._wire_learning(ctx, cfg, store)
         try:
             if seeded := self.svc.seed_football(teams):
                 log.info("interests: seeded %d club(s) from the football config", len(seeded))
@@ -75,6 +77,49 @@ class InterestsFeature(Feature):
             log.exception("interests: football seed failed")
         self.alias_football = not teams  # with a football config the router's /football stays as it is
         return self.svc
+
+    def _wire_learning(self, ctx: FeatureContext, cfg: InterestsConfig, store: Any) -> None:
+        """C7: providers for the signals that exist on this instance (a missing one is skipped)."""
+        from ..usersettings.feature import reply_language
+        from .learn import Learner
+
+        self.svc.notify = ctx.notify
+        self.svc.lang = lambda: reply_language(ctx.settings)
+        if not cfg.learn_enabled:
+            return
+        providers = []
+        if (sp := ctx.get("spotify")) is not None and getattr(sp, "client", None) is not None:
+            providers.append(lambda: _spotify_signals(sp))
+        providers.append(lambda: _memory_signals(ctx.settings))
+        if (mt := ctx.get("mail_triage")) is not None:
+            providers.append(lambda: _mail_signals(mt))
+        if (cal := ctx.get("calendar")) is not None:
+            providers.append(lambda: _calendar_signals(cal))
+        self.svc.learner = Learner(store, providers, cfg.learn_max_per_week)
+
+    def incoming_hooks(self) -> list[Any]:
+        if not self.svc or not self.cfg.small_talk:
+            return []
+
+        async def remember(msg: IncomingMessage) -> None:
+            self._said[f"{msg.channel}:{msg.chat_id}"] = msg.text or ""
+            if len(self._said) > 50:
+                self._said.pop(next(iter(self._said)))
+
+        return [remember]
+
+    async def turn_context(self, chat_key: str, now: datetime) -> str | None:
+        """I18: up to 3 followed names that fit the message, as one short line (local match, no model)."""
+        text = self._said.pop(chat_key, "")
+        if not self.svc or not self.cfg.small_talk or not text:
+            return None
+        from ..core.autonomy_service import autonomy
+        from .learn import context_line, relevant
+
+        auto = autonomy()
+        if auto is not None and auto.policy.model_blocked():
+            return None  # budget nearly used: keep the turn lean
+        return context_line(relevant(self.svc.store.all(), text, self.svc.today()))
 
     def prompt(self) -> str:
         from .tools import PROMPT
@@ -119,7 +164,12 @@ class InterestsFeature(Feature):
     def background(self) -> list[BackgroundTask]:
         if not self.svc:
             return []
-        return [self.svc.run, self.svc.run_live] if self.svc.live is not None else [self.svc.run]
+        tasks = [self.svc.run]
+        if self.svc.live is not None:
+            tasks.append(self.svc.run_live)
+        if self.svc.learner is not None:
+            tasks.append(self.svc.run_learn)
+        return tasks
 
     def collectors(self) -> dict[str, Collector]:
         from ..routines.collectors import KINDS as ROUTINE_KINDS
@@ -259,3 +309,43 @@ class InterestsFeature(Feature):
     async def close(self) -> None:
         if self.svc is not None:
             self.svc.store.close()
+
+
+async def _spotify_signals(sp: Any) -> list[Any]:
+    from .learn import from_artists
+
+    if not sp.logged_in():
+        return []
+    artists = await sp.client.top("artists", "medium_term", 10)
+    return from_artists([a.get("name", "") for a in artists])
+
+
+async def _memory_signals(settings: Any) -> list[Any]:
+    from ..memory.store import FactStore, default_db
+    from .learn import from_facts
+
+    ws = settings.agent.workspace
+    if not default_db(ws).exists():
+        return []
+    store = FactStore(default_db(ws))
+    try:
+        return from_facts([f.text for f in store.long_term()])
+    finally:
+        store.close()
+
+
+async def _mail_signals(mt: Any) -> list[Any]:
+    from .learn import from_senders
+
+    rows = mt.store.by_category("bulk", 500)
+    return from_senders([str(r.get("name") or "") for r in rows])
+
+
+async def _calendar_signals(cal: Any) -> list[Any]:
+    from datetime import timedelta
+
+    from .learn import from_titles
+
+    end = datetime.now().astimezone()
+    events = await cal.events(end - timedelta(days=60), end)
+    return from_titles([e.title for e in events])

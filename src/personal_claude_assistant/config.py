@@ -1669,6 +1669,12 @@ class InterestsConfig(BaseModel):
     """Daily move (percent, up or down) that counts as big."""
     market_52w: bool = True
     """Also report a new 52-week high or low."""
+    learn_enabled: bool = True
+    """Nightly local pass over Spotify, notes, mail senders and recurring calendar titles: suggests a new
+    interest as a Yes / No / Never card. No model call."""
+    learn_max_per_week: int = Field(3, ge=1, le=10)
+    small_talk: bool = True
+    """Adds at most 3 followed names that fit the message to the prompt (local match, no model call)."""
 
 
 class PaperworkConfig(BaseModel):
