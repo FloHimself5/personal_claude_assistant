@@ -108,6 +108,16 @@ def test_menu_bar_switch(monkeypatch):
     assert not m.should_enable(True, "linux")
 
 
+def test_app_installer_refuses_off_macos(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(installer.Path, "home", lambda: tmp_path)  # nothing may be written anywhere
+    with pytest.raises(SystemExit) as e:
+        installer.main(platform="linux")
+    assert "macOS" in str(e.value) and "jarvis-desktop" in str(e.value)
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_menu_start_without_appkit(monkeypatch):
     from personal_claude_assistant import desktop_menu as m
 

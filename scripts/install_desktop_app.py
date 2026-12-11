@@ -99,7 +99,12 @@ def make_desktop_alias(app_dir: Path, desktop: Path) -> Path:
     return link
 
 
-def main() -> None:
+def main(platform: str = sys.platform) -> None:
+    if platform != "darwin":
+        sys.exit(
+            "This builds a macOS .app bundle; on this OS start the window with "
+            "`uv run --extra desktop jarvis-desktop` (docs/platforms.md)."
+        )
     repo = Path(__file__).resolve().parents[1]
     python = repo / ".venv" / "bin" / "python"
     if not python.exists():
