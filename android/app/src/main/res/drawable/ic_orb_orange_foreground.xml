@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- orb still frame: glow, ring, body, orbiting dots (inside the 66dp safe zone) -->
+    <path android:pathData="M54.00,54.00m-33.00,0a33.00,33.00 0,1 1,66.00,0a33.00,33.00 0,1 1,-66.00,0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="54.0" android:centerY="54.0" android:gradientRadius="33"><item android:offset="0.3" android:color="#61F48525"/><item android:offset="1" android:color="#00F48525"/></gradient></aapt:attr></path>
+    <path android:strokeColor="#47F7AE6E" android:strokeWidth="0.9" android:pathData="M54.00,54.00m-25.00,0a25.00,25.00 0,1 1,50.00,0a25.00,25.00 0,1 1,-50.00,0"/>
+    <path android:pathData="M54.00,54.00m-15.00,0a15.00,15.00 0,1 1,30.00,0a15.00,15.00 0,1 1,-30.00,0"><aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="50.0" android:centerY="49.0" android:gradientRadius="17"><item android:offset="0" android:color="#FFFFE9D6"/><item android:offset="0.45" android:color="#FFF59847"/><item android:offset="1" android:color="#FFAE5C13"/></gradient></aapt:attr></path>
+    <path android:fillColor="#FFFFDEC2" android:pathData="M66.50,32.35m-3.00,0a3.00,3.00 0,1 1,6.00,0a3.00,3.00 0,1 1,-6.00,0"/>
+    <path android:fillColor="#D9FFDEC2" android:pathData="M66.50,75.65m-2.40,0a2.40,2.40 0,1 1,4.80,0a2.40,2.40 0,1 1,-4.80,0"/>
+    <path android:fillColor="#B2FFDEC2" android:pathData="M29.10,51.82m-2.00,0a2.00,2.00 0,1 1,4.00,0a2.00,2.00 0,1 1,-4.00,0"/>
+</vector>

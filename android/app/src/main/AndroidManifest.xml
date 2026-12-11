@@ -181,7 +181,7 @@
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
         <service android:name=".assist.StubRecognitionService" android:exported="true" />
 
-        <!-- Launcher entries (exactly one enabled): cyan by default, rose for a rose-coloured instance.
+        <!-- Launcher entries (exactly one enabled): cyan by default, rose for a rose-coloured instance, or one of the six orb icons (one per accent).
              LauncherIcon switches them at runtime from /status instance.color. -->
         <activity-alias
             android:name=".LauncherCyan"
@@ -203,6 +203,90 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rose"
             android:roundIcon="@mipmap/ic_launcher_rose_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_blue"
+            android:roundIcon="@mipmap/ic_orb_blue_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbPink"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_pink"
+            android:roundIcon="@mipmap/ic_orb_pink_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbGreen"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_green"
+            android:roundIcon="@mipmap/ic_orb_green_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbPurple"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_purple"
+            android:roundIcon="@mipmap/ic_orb_purple_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbOrange"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_orange"
+            android:roundIcon="@mipmap/ic_orb_orange_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherOrbTeal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_orb_teal"
+            android:roundIcon="@mipmap/ic_orb_teal_round"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

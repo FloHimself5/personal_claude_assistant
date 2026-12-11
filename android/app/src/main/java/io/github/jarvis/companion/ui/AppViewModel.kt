@@ -334,6 +334,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pttAbort()
         stopMemo(send = false)
         stopEvents()
+        // switch the launcher icon only now: some launchers drop and re-add the icon on a change
+        runCatching { LauncherIcon.applyCurrent(getApplication()) }
     }
 
     private fun start() {
@@ -392,7 +394,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val st = io.github.jarvis.companion.data.parseStatus(raw)
             _state.update { it.copy(status = st, statusError = null) }
             Appearance.updateInstanceColor(st.instanceColor)
-            runCatching { LauncherIcon.apply(getApplication(), st.instanceColor) }
             syncLanguage()
             synced()
         } catch (e: Exception) {

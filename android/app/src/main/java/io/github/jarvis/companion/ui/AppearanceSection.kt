@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +71,7 @@ fun AppearanceSection() {
         }
     }
     Text(stringResource(R.string.appearance_scheme_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    AppIconPicker()
     SettingsAnchor("appearance/theme") { MonoLabel(stringResource(R.string.appearance_mode), Modifier.padding(top = 8.dp)) }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Column {
@@ -75,6 +81,41 @@ fun AppearanceSection() {
         }
     }
     Text(stringResource(R.string.appearance_mode_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp))
+}
+
+private fun iconName(v: LauncherVariant) = when (v) {
+    LauncherVariant.CYAN -> R.string.icon_cyan
+    LauncherVariant.ROSE -> R.string.icon_rose
+    LauncherVariant.ORB_BLUE -> R.string.icon_orb_blue
+    LauncherVariant.ORB_PINK -> R.string.icon_orb_pink
+    LauncherVariant.ORB_GREEN -> R.string.icon_orb_green
+    LauncherVariant.ORB_PURPLE -> R.string.icon_orb_purple
+    LauncherVariant.ORB_ORANGE -> R.string.icon_orb_orange
+    LauncherVariant.ORB_TEAL -> R.string.icon_orb_teal
+}
+
+/** Launcher icon: follow the accent (applied when the app goes to the background) or pick one by hand. */
+@Composable
+private fun AppIconPicker() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var follow by remember { mutableStateOf(LauncherIcon.followAccent(ctx)) }
+    var manual by remember { mutableStateOf(LauncherIcon.manual(ctx) ?: LauncherIcon.variantFor(Appearance.instanceColor)) }
+    SettingsAnchor("appearance/icon") { MonoLabel(stringResource(R.string.appearance_icon), Modifier.padding(top = 8.dp)) }
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.icon_follow_accent), Modifier.padding(vertical = 8.dp).weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = follow, onCheckedChange = { follow = it; LauncherIcon.setFollowAccent(ctx, it) })
+            }
+            if (!follow) LauncherVariant.entries.forEach { v ->
+                ChoiceRow(manual == v, stringResource(iconName(v))) { manual = v; LauncherIcon.setManual(ctx, v) }
+            }
+        }
+    }
+    Text(
+        stringResource(if (follow) R.string.icon_follow_hint else R.string.icon_pick_note),
+        style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp),
+    )
 }
 
 /** More → Settings → Map style. */
