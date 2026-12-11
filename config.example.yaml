@@ -663,6 +663,7 @@ interests:                    # what you follow (club, band, show ...) in data/i
   move_pct_stock: 5.0         # daily move that counts as big (percent, up or down)
   move_pct_crypto: 8.0
   market_52w: true            # also a new 52-week high/low
+  tv_country: DE              # country of the TV schedule for show interests (ISO code)
 
 autonomy:                     # what Jarvis does on its own (docs/plugins.md "Autonomy"); app: /autonomy/feed, chat: /auto
   enabled: true

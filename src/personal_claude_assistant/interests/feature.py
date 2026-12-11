@@ -48,7 +48,7 @@ class InterestsFeature(Feature):
         store = InterestsStore(ctx.data_dir / "interests.db")
         teams = list(getattr(getattr(ctx.settings, "routines", None), "football", None) or [])
         football = FootballSource(store, tz=ctx.tz)
-        sources: list[Any] = [football, TvmazeSource(store, tz=ctx.tz)]
+        sources: list[Any] = [football, TvmazeSource(store, tz=ctx.tz, country=cfg.tv_country.upper())]
         if cfg.markets_enabled:
             from .sources.markets import MarketSource
 

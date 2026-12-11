@@ -1675,6 +1675,8 @@ class InterestsConfig(BaseModel):
     learn_max_per_week: int = Field(3, ge=1, le=10)
     small_talk: bool = True
     """Adds at most 3 followed names that fit the message to the prompt (local match, no model call)."""
+    tv_country: str = Field("DE", min_length=2, max_length=2)
+    """ISO country code for the TV schedule (TVmaze web/broadcast picks)."""
 
 
 class PaperworkConfig(BaseModel):
