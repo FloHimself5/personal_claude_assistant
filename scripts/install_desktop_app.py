@@ -72,7 +72,7 @@ def build_app(
     with open(app_dir / "Contents" / "Info.plist", "wb") as f:
         plistlib.dump(plist_dict(), f)
     launcher = macos / APP_NAME
-    launcher.write_text(launcher_text(repo, python, uv_dir, home))
+    launcher.write_text(launcher_text(repo, python, uv_dir, home), encoding="utf-8")
     launcher.chmod(0o755)
     if icon:
         build_icns(res / f"{APP_NAME}.icns")

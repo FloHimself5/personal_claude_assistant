@@ -49,7 +49,7 @@ def save(data: dict) -> dict | None:
         record["raw_extra"] = extra
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=OUT.parent, prefix=".plan-usage-")
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(record, f)
     os.replace(tmp, OUT)  # atomic: the dashboard never reads a half-written file
     return record

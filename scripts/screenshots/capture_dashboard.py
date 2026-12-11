@@ -13,7 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(os.environ.get("JARVIS_DEMO_ROOT", "~/Jarvis-demo")).expanduser()
-TOKEN = (ROOT / "instances/demo/data/dashboard_token").read_text().strip()
+TOKEN = (ROOT / "instances/demo/data/dashboard_token").read_text(encoding="utf-8").strip()
 BASE = "http://127.0.0.1:8799"
 OUT = Path(__file__).resolve().parents[2] / "build/screens/raw"
 

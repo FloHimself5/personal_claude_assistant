@@ -28,20 +28,20 @@ def major_minor(version: str) -> str:
 
 def version_file(root: Path = ROOT) -> str | None:
     f = root / "VERSION"
-    return f.read_text().strip() if f.is_file() else None
+    return f.read_text(encoding="utf-8").strip() if f.is_file() else None
 
 
 def project_version(root: Path = ROOT) -> str:
     """The release version: the VERSION file (pyproject.toml and the Android app follow it)."""
     if (v := version_file(root)) is not None:
         return v
-    return tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+    return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def app_version(root: Path = ROOT) -> str:
     if (v := version_file(root)) is not None:
         return v
-    text = (root / "android/app/build.gradle.kts").read_text()
+    text = (root / "android/app/build.gradle.kts").read_text(encoding="utf-8")
     m = re.search(r'versionName\s*=\s*"([^"]+)"', text)
     return m.group(1) if m else "?"
 
@@ -68,11 +68,17 @@ def builtin_features() -> list[tuple[str, str]]:
 
 
 def count_tools(root: Path = ROOT) -> int:
-    return sum(len(re.findall(r"^\s*@tool\(", p.read_text(), re.M)) for p in (root / "src").rglob("*.py"))
+    return sum(
+        len(re.findall(r"^\s*@tool\(", p.read_text(encoding="utf-8"), re.M))
+        for p in (root / "src").rglob("*.py")
+    )
 
 
 def count_tests(root: Path = ROOT) -> int:
-    return sum(len(re.findall(r"def test_", p.read_text())) for p in (root / "tests").rglob("test_*.py"))
+    return sum(
+        len(re.findall(r"def test_", p.read_text(encoding="utf-8")))
+        for p in (root / "tests").rglob("test_*.py")
+    )
 
 
 def features_block(rows: list[tuple[str, str]]) -> str:
@@ -111,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if the auto blocks are stale")
     ap.add_argument("--readme", type=Path, default=ROOT / "README.md")
     args = ap.parse_args(argv)
-    old = args.readme.read_text()
+    old = args.readme.read_text(encoding="utf-8")
     new = refresh_text(old)
     if args.check:
         if new != old:
@@ -119,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     if new != old:
-        args.readme.write_text(new)
+        args.readme.write_text(new, encoding="utf-8")
         print(f"updated {args.readme}")
     return 0
 

@@ -224,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         stamp = dt.datetime.now().isoformat(timespec="seconds")
         result = {0: "installed", 2: "unreachable", 3: "busy", 4: "failed"}.get(code, str(code))
-        with path.open("a") as fh:
+        with path.open("a", encoding="utf-8") as fh:
             fh.write(f"{stamp}\t{label}\t{result}\t{a.expect or '-'}\t{lines[-1] if lines else ''}\n")
     return code
 

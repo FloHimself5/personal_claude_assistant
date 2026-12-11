@@ -124,15 +124,19 @@ def write_files(home: Path) -> None:
         + yaml.safe_dump(demo_config(home), sort_keys=False),
         encoding="utf-8",
     )
-    (home / ".env").write_text("# demo instance: no secrets\nDISCORD_TOKEN=\nANTHROPIC_API_KEY=\n")
+    (home / ".env").write_text(
+        "# demo instance: no secrets\nDISCORD_TOKEN=\nANTHROPIC_API_KEY=\n", encoding="utf-8"
+    )
     os.chmod(home / ".env", 0o600)
     for sub in ("data", "workspace"):
         shutil.rmtree(home / sub, ignore_errors=True)
     (home / "data" / "hue").mkdir(parents=True)
     (home / "workspace").mkdir()
-    (home / "workspace" / "SOUL.md").write_text("You are Jarvis, Alex Example's assistant (demo).\n")
+    (home / "workspace" / "SOUL.md").write_text(
+        "You are Jarvis, Alex Example's assistant (demo).\n", encoding="utf-8"
+    )
     (home / "data" / "hue" / "credentials.json").write_text(
-        json.dumps({"username": "demo-user", "clientkey": "demo-key"})
+        json.dumps({"username": "demo-user", "clientkey": "demo-key"}), encoding="utf-8"
     )
 
 
@@ -215,7 +219,9 @@ def seed_chat(data: Path) -> None:
     add("user", (9, 38), "Dim the living room lights")
     add("assistant", (9, 38), "Done. The living room is on the Relax scene at 40%.")
     last = log._db.execute("SELECT MAX(id) FROM app_messages").fetchone()[0]
-    (data / "seed_last_msg").write_text(str(last))  # capture_demo.sh drops everything after this id
+    (data / "seed_last_msg").write_text(
+        str(last), encoding="utf-8"
+    )  # capture_demo.sh drops everything after this id
     log.close()
 
 
@@ -298,7 +304,8 @@ def seed_plan_usage(data: Path) -> None:
                 },
                 "seven_day": {"used_percentage": 41, "resets_at": int((now + timedelta(days=3)).timestamp())},
             }
-        )
+        ),
+        encoding="utf-8",
     )
 
 

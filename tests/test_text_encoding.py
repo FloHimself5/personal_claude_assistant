@@ -11,6 +11,7 @@ import yaml
 from personal_claude_assistant.config import load_settings
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "personal_claude_assistant"
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def _mode(call: ast.Call, pos: int) -> str | None:
@@ -80,11 +81,12 @@ def test_detector_knows_the_call_shapes():
 
 def test_no_text_file_call_relies_on_the_default_encoding():
     found = [
-        f"{p.relative_to(SRC)}:{n}"
-        for p in sorted(SRC.rglob("*.py"))
+        f"{p.relative_to(root)}:{n}"
+        for root in (SRC, SCRIPTS)
+        for p in sorted(root.rglob("*.py"))
         for n in implicit_encoding(p.read_text(encoding="utf-8"))
     ]
-    assert found == []
+    assert not found, "no encoding= at: " + ", ".join(found)
 
 
 def test_config_is_read_as_utf8_whatever_the_os_default_is(tmp_path, monkeypatch):

@@ -99,7 +99,8 @@ def write_sources() -> None:
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">\n'
             f"<defs>\n{_defs(P)}\n</defs>\n"
             '<rect id="plate-bg" width="100" height="100" rx="22" fill="url(#plate)"/>\n'
-            f'<g id="art" transform="translate(5 5) scale(.9)">\n{art_svg(P)}\n</g>\n</svg>\n'
+            f'<g id="art" transform="translate(5 5) scale(.9)">\n{art_svg(P)}\n</g>\n</svg>\n',
+            encoding="utf-8",
         )
     P = PAL["cyan"]
     (SRC / "d09_mac.svg").write_text(
@@ -113,10 +114,11 @@ def write_sources() -> None:
         '<g clip-path="url(#clip)">\n<rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>\n'
         '<path d="M100 290a190 190 0 0 1 190-190h444a190 190 0 0 1 190 190v90c-210 100-614 100-824 0z" fill="url(#gloss)"/>\n'
         f'<g transform="translate(212 212) scale(6)">\n{art_svg(P)}\n</g>\n</g>\n'
-        '<rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/>\n</svg>\n'
+        '<rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/>\n</svg>\n',
+        encoding="utf-8",
     )
-    (SRC / "d09_mono.svg").write_text(mono_svg())
-    (SRC / "d09_mono_busy.svg").write_text(mono_svg(closed=True))
+    (SRC / "d09_mono.svg").write_text(mono_svg(), encoding="utf-8")
+    (SRC / "d09_mono_busy.svg").write_text(mono_svg(closed=True), encoding="utf-8")
 
 
 def _argb(hexrgb: str, alpha: float) -> str:
@@ -160,13 +162,14 @@ def write_android_vectors() -> None:
             f'                android:startColor="#FF{P["hi"].upper()}" android:centerColor="#FF{P["c"].upper()}" android:endColor="#FF{P["lo"].upper()}"/>\n'
             "        </aapt:attr>\n    </path>\n</vector>\n"
         )
-        (drawable / f"ic_launcher{suffix}_foreground.xml").write_text("".join(x))
+        (drawable / f"ic_launcher{suffix}_foreground.xml").write_text("".join(x), encoding="utf-8")
         (drawable / f"ic_launcher{suffix}_background.xml").write_text(
             head.format(w=108).replace("<vector", "<!-- D09 plate: radial navy to near-black -->\n<vector", 1)
             + '    <path android:pathData="M0,0h108v108h-108z">\n        <aapt:attr name="android:fillColor">\n'
             '            <gradient android:type="radial" android:centerX="54" android:centerY="30" android:gradientRadius="103"\n'
             f'                android:startColor="#FF{P["a"].upper()}" android:centerColor="#FF{P["a"].upper()}" android:endColor="#FF{P["b"].upper()}"/>\n'
-            "        </aapt:attr>\n    </path>\n</vector>\n"
+            "        </aapt:attr>\n    </path>\n</vector>\n",
+            encoding="utf-8",
         )
 
     # monochrome layer + notification glyph: bold arc and dot in white (24-unit mono geometry)
@@ -179,8 +182,8 @@ def write_android_vectors() -> None:
             + f'    <path android:fillColor="#FFFFFFFF" android:pathData="{_ring(px, py, dotr)}" />\n</vector>\n'
         )
 
-    (drawable / "ic_launcher_monochrome.xml").write_text(mono_xml(108, 2.6, 54, 7.2, 8.4))
-    (drawable / "ic_stat_jarvis.xml").write_text(mono_xml(24, 1.0, 12, 2.4, 2.9))
+    (drawable / "ic_launcher_monochrome.xml").write_text(mono_xml(108, 2.6, 54, 7.2, 8.4), encoding="utf-8")
+    (drawable / "ic_stat_jarvis.xml").write_text(mono_xml(24, 1.0, 12, 2.4, 2.9), encoding="utf-8")
     (drawable / "ic_widget_orb.xml").write_text(
         head.format(w=32).replace('android:width="32dp"', 'android:width="32dp"', 1)
         + "".join(
@@ -192,7 +195,8 @@ def write_android_vectors() -> None:
         + f'    <path android:pathData="{_ring(16 + 0.4 * (DOT[0] - 50), 16 + 0.4 * (DOT[1] - 50), 3.4)}">\n        <aapt:attr name="android:fillColor">\n'
         f'            <gradient android:type="radial" android:centerX="{16 + 0.4 * (DOT[0] - 50) - 1:.2f}" android:centerY="{16 + 0.4 * (DOT[1] - 50) - 1.3:.2f}" android:gradientRadius="5.4"\n'
         '                android:startColor="#FFD4F8FF" android:centerColor="#FF4CC9F0" android:endColor="#FF135A78" />\n'
-        "        </aapt:attr>\n    </path>\n</vector>\n"
+        "        </aapt:attr>\n    </path>\n</vector>\n",
+        encoding="utf-8",
     )
 
 
@@ -214,7 +218,7 @@ def render(svg: str, px: int) -> Image.Image:
 
 
 def source(name: str) -> str:
-    return (SRC / f"{name}.svg").read_text()
+    return (SRC / f"{name}.svg").read_text(encoding="utf-8")
 
 
 def maskable(svg: str) -> str:
