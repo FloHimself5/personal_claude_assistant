@@ -57,4 +57,13 @@ AgentsStrip, …), data/, voice/, share/, widget/, tile/, health/, location/, no
 
 ## Working as a subagent
 Stay within the files your brief names; don't scan the repo. Finish with a ≤10-line report: what changed,
-test/lint result, anything open. Don't commit or push — the main session does that.
+test/lint result, anything open. Don't commit or push unless your brief says so (worktree helpers commit on
+their own branch; the main session merges and pushes).
+- **Tests while working:** run only the tests for what you touched (`uv run pytest -q tests/test_<feature>.py`
+  plus `tests/test_app_boot.py` if you changed wiring/config). Run gradle only if you changed `android/`
+  (`:app:testDebugUnitTest --tests '*<Name>*'` while iterating, one `:app:assembleDebug` at the end). The main
+  session runs the full suite, ruff and gradle once at merge — don't repeat full runs.
+- **Read narrowly:** open the files the brief names and follow imports from there; use `grep -n` for a symbol
+  instead of reading whole large files; read long files in ranges.
+- **Keep output short:** pipe long command output through `tail`/`grep`; don't paste whole files or logs into
+  your report.
