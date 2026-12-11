@@ -569,7 +569,7 @@ changes. The launcher may take a few seconds to refresh (or briefly show no icon
 Icons are rendered from `assets/icons/*.svg` with `uv run --with resvg-py --with pillow python scripts/make_icons.py`.
 
 
-## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST /money/entries`, `POST /money/settle`, `GET /money/query|breakdown|top`
+## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST|PATCH|DELETE /money/entries`, `POST /money/settle`, `GET /money/query|breakdown|top`
 
 Active when `expenses.enabled`; `features.expenses` in `/status`. Amounts are integer cents (`*_cents`), dates
 `YYYY-MM-DD`; the viewer is this instance ("me"). An entry JSON: `{id, group, date, description, category,
@@ -578,13 +578,19 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
 
 - `GET /money/summary?group=` (default `household`): `{group: {id, name, kind, currency}, me, balances: [{currency,
   you_cents (> 0 you are owed), members: [{key, name, cents}], transfers: [{from, to, cents}] (those involving
-  you)}], groups: [...], recent: [last 10 entries]}`.
+  you)}], since_settle: {date|null, count} (latest settle-up and expenses booked since), groups: [...], recent:
+  [last 10 entries]}`.
 - `GET /money/entries?group=&limit=50&before=YYYY-MM-DD` -> `{group, entries: [...]}` (newest first).
 - `POST /money/entries` body `{uuid (client-generated, required), description, amount | amount_cents, date?,
   category?, type?, payer?, currency?, group?, split?, source?}` or `{uuid, text}` (a chat sentence, parsed on
   the server) -> `{ok, duplicate, entry}`. Idempotent by `uuid`: a retry from the offline queue returns the
   stored entry with `duplicate: true`. `split` is `{"mode": "equal"|"shares"|"percent"|"amounts"|"mixed", ...}`
   (default: the group's). 400 on a bad body, 404 for an unknown member/group.
+- `PATCH /money/entries/{id}` body: any of `{description, amount | amount_cents, date, category, payer, split,
+  type, currency}` -> `{ok, entry}`. Idempotent (same values again = no change). `DELETE /money/entries/{id}` soft
+  deletes (history kept; already deleted = no-op) -> `{ok, entry}` with `deleted: true`. `POST
+  /money/entries/{id}/undo` reverts the entry's latest step (add/edit/delete) -> `{ok, entry}`; 400 when there is
+  nothing to undo. 404 for an unknown id, 400 for editing a deleted entry or a bad body.
 - Analysis (read-only, fixed queries; default scope: every group incl. archived; transfers excluded unless
   `type=transfer|any`). Shared filters: `group` (id/name or `all`), `period` (`2025`, `last month`, `this year`,
   `jan-mar`) or `since`/`until`, `category`, `payer`, `member` (amounts become that member's share), `q` (words

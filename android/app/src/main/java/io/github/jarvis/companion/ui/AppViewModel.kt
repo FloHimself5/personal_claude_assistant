@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import android.webkit.CookieManager
 import io.github.jarvis.companion.data.DashboardLinks
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.MoneyOutbox
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
@@ -135,7 +136,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val kitchen = KitchenController(viewModelScope, { api }, ::handleError) { _state.value.status?.instanceName.orEmpty() }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
-    val money = MoneyController(viewModelScope, { api }, ::handleError)
+    val money = MoneyController(viewModelScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json"))).also { it.watchNetwork(app) }
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(viewModelScope, { api })
@@ -248,6 +249,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start() {
         if (api == null) return
+        money.flush()
         refreshStatus()
         refreshJobs()
         if (lastEventId == null) loadLatest() else connectEvents()
@@ -760,6 +762,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        money.stopWatchingNetwork()
         stopEvents()
         ptt.abort()
         recorder.cancel()

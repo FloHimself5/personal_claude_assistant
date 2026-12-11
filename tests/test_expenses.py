@@ -353,6 +353,7 @@ async def test_api_idempotent_summary_settle(api):
         ).status_code == 400
         sm = (await c.get("/api/v1/money/summary", headers=auth)).json()
         assert sm["balances"][0]["you_cents"] == 2125 and sm["recent"][0]["description"] == "Rewe"
+        assert sm["since_settle"] == {"date": None, "count": 1}
         assert (
             len((await c.get("/api/v1/money/entries?group=household", headers=auth)).json()["entries"]) == 1
         )
@@ -418,3 +419,25 @@ def test_tools_server_builds(tmp_path):
 
     server, names = create_expenses_server(svc(tmp_path))
     assert names == NAMES and len(names) == 19 and server is not None
+
+
+async def test_api_edit_delete_undo(api):
+    app, auth, s = api
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        body = {"uuid": "client-uuid-2", "description": "Rewe", "amount": 40, "split": {"mode": "equal"}}
+        await c.post("/api/v1/money/entries", headers=auth, json=body)
+        url = "/api/v1/money/entries/client-uuid-2"
+        r = await c.patch(url, headers=auth, json={"amount": 50, "description": "Edeka"})
+        assert r.status_code == 200 and r.json()["entry"]["amount_cents"] == 5000
+        assert (
+            await c.patch(url, headers=auth, json={"amount": 50, "description": "Edeka"})
+        ).status_code == 200
+        assert [e["kind"] for e in s.store.events("client-uuid-2")].count("edit") == 1
+        assert (await c.patch("/api/v1/money/entries/nope1234", headers=auth, json={})).status_code == 404
+        d1 = await c.delete(url, headers=auth)
+        d2 = await c.delete(url, headers=auth)
+        assert d1.json()["entry"]["deleted"] and d2.json()["entry"]["deleted"]
+        assert (await c.patch(url, headers=auth, json={"amount": 1})).status_code == 400
+        u = await c.post(url + "/undo", headers=auth)
+        assert u.status_code == 200 and not u.json()["entry"]["deleted"]
+        assert (await c.delete(url)).status_code == 401

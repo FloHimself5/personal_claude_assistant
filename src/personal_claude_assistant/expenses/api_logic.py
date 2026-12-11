@@ -21,6 +21,17 @@ def entry_json(svc: ExpenseService, e: dict[str, Any]) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def since_settle(svc: ExpenseService, gid: str) -> dict[str, Any]:
+    """`{date, count}`: date of the latest settle-up (transfer) of the group (None if never) and how many
+    expenses were booked since."""
+    count = 0
+    for e in svc.store.list_entries(gid, 500):  # newest first
+        if e["type"] == "transfer":
+            return {"date": e["date"], "count": count}
+        count += 1
+    return {"date": None, "count": count}
+
+
 def summary_payload(svc: ExpenseService, group: str | None) -> dict[str, Any]:
     g = svc.group(group)
     out = []
@@ -41,6 +52,7 @@ def summary_payload(svc: ExpenseService, group: str | None) -> dict[str, Any]:
     return {
         "group": {"id": g["id"], "name": g["name"], "kind": g["kind"], "currency": g["default_currency"]},
         "me": svc.me,
+        "since_settle": since_settle(svc, g["id"]),
         "balances": out,
         "groups": [{"id": x["id"], "name": x["name"], "kind": x["kind"]} for x in svc.store.groups()],
         "recent": [entry_json(svc, e) for e in svc.store.list_entries(g["id"], 10)],
@@ -79,6 +91,34 @@ def post_entry(svc: ExpenseService, data: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ArithmeticError) as e:
         raise ValueError(f"bad amount: {e}") from e
     return {"ok": True, "duplicate": bool(e.get("duplicate")), "entry": entry_json(svc, e)}
+
+
+def patch_entry(svc: ExpenseService, ref: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Body: any of {description, amount | amount_cents, date, category, payer, split, type, currency}.
+    Idempotent: re-sending the same values changes nothing (no second history event)."""
+    fields: dict[str, Any] = {
+        k: data.get(k) for k in ("description", "category", "payer", "currency", "type")
+    }
+    fields["day"] = data.get("date")
+    fields["split_spec"] = data.get("split") or None
+    try:
+        cents = data.get("amount_cents")
+        if cents is None and data.get("amount") is not None:
+            cents = parse_cents(data["amount"])
+        fields["amount_cents"] = int(cents) if cents is not None else None
+    except (TypeError, ArithmeticError) as e:
+        raise ValueError(f"bad amount: {e}") from e
+    return {"ok": True, "entry": entry_json(svc, svc.edit(ref, **fields))}
+
+
+def delete_entry(svc: ExpenseService, ref: str) -> dict[str, Any]:
+    """Soft delete (undoable); deleting an already deleted entry is a no-op."""
+    return {"ok": True, "entry": entry_json(svc, svc.delete(ref))}
+
+
+def undo_entry(svc: ExpenseService, ref: str) -> dict[str, Any]:
+    """Revert the latest step (add/edit/delete) of one entry."""
+    return {"ok": True, "entry": entry_json(svc, svc.undo(ref))}
 
 
 def post_settle(svc: ExpenseService, data: dict[str, Any]) -> dict[str, Any]:
@@ -145,7 +185,10 @@ __all__ = [
     "SplitError",
     "entries_payload",
     "entry_json",
+    "delete_entry",
+    "patch_entry",
     "post_entry",
+    "undo_entry",
     "post_settle",
     "summary_payload",
 ]

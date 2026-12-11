@@ -1,6 +1,13 @@
 package io.github.jarvis.companion.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.MoneyOp
+import io.github.jarvis.companion.data.MoneyOutbox
+import io.github.jarvis.companion.data.MoneyOverlay
 import io.github.jarvis.companion.data.MoneyBucket
 import io.github.jarvis.companion.data.MoneyParse
 import io.github.jarvis.companion.data.MoneyPerson
@@ -13,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
@@ -25,6 +34,8 @@ enum class MoneyPeriod(val label: String, val param: String?) {
     ALL("All", null),
 }
 
+data class MoneySnack(val message: String, val undoEntryId: String? = null, val nonce: Long = System.nanoTime())
+
 enum class MoneySort(val label: String, val param: String) { DATE("Date", "date"), AMOUNT("Amount", "amount"), CATEGORY("Category", "category") }
 
 data class MoneyUi(
@@ -36,6 +47,8 @@ data class MoneyUi(
     val sort: MoneySort = MoneySort.DATE,
     val query: String = "",
     val category: String? = null,
+    /** Member key to filter by (paid by), or null. */
+    val payer: String? = null,
     val period: MoneyPeriod = MoneyPeriod.THIS_MONTH,
     /** `YYYY-MM` picked from the monthly chart; overrides [period]. */
     val month: String? = null,
@@ -48,7 +61,10 @@ data class MoneyUi(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
-    val notice: String? = null,
+    /** Short confirmation for a snackbar (optionally with Undo for [MoneySnack.undoEntryId]). */
+    val snack: MoneySnack? = null,
+    /** Changes not yet confirmed by the server (the outbox). */
+    val pending: List<MoneyOp> = emptyList(),
     val sending: Boolean = false,
     val detail: MoneyRow? = null,
     val detailSplit: Map<String, Long>? = null,
@@ -58,9 +74,12 @@ data class MoneyUi(
 class MoneyController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
-    private val onError: (Exception) -> Unit,
+    private val outbox: MoneyOutbox,
 ) {
-    private val _state = MutableStateFlow(MoneyUi())
+    private val _state = MutableStateFlow(MoneyUi(pending = outbox.all()))
+    private val flushLock = Mutex()
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var cm: ConnectivityManager? = null
     val state: StateFlow<MoneyUi> = _state
     private var listJob: kotlinx.coroutines.Job? = null
 
@@ -78,6 +97,7 @@ class MoneyController(
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
+                if (flushOps(a) > 0) _state.update { it.copy(pending = outbox.all()) }
                 val s = async { a.moneySummary() }
                 val an = async { loadAnalysis(a, _state.value) }
                 val page = async { a.moneyGet("query", listParams(_state.value, 0)) }
@@ -100,6 +120,7 @@ class MoneyController(
         put("offset", offset.toString())
         if (u.query.isNotBlank()) put("q", u.query.trim())
         u.category?.let { put("category", it) }
+        u.payer?.let { put("payer", it) }
     }
 
     private suspend fun loadAnalysis(a: Api, u: MoneyUi): (MoneyUi) -> MoneyUi = kotlinx.coroutines.coroutineScope {
@@ -170,11 +191,17 @@ class MoneyController(
     fun setSort(s: MoneySort) = reload { it.copy(sort = s) }
     fun setQuery(q: String) = reload { it.copy(query = q) }
     fun setCategory(c: String?) = reload { it.copy(category = c) }
+    fun setPayer(p: String?) = reload { it.copy(payer = p) }
+    fun resetFilters() = reload { it.copy(sort = MoneySort.DATE, category = null, payer = null, query = "") }
     fun setPeriod(p: MoneyPeriod) = reload { it.copy(period = p, month = null) }
     fun setMonth(m: String?) = reload { it.copy(month = m) }
 
-    fun clear() = _state.update { MoneyUi() }
-    fun dismissNotice() = _state.update { it.copy(notice = null, error = null) }
+    fun clear() {
+        outbox.clear()
+        _state.update { MoneyUi() }
+    }
+    fun dismissNotice() = _state.update { it.copy(error = null) }
+    fun snackShown() = _state.update { it.copy(snack = null) }
 
     fun showDetail(r: MoneyRow?) {
         _state.update { it.copy(detail = r, detailSplit = null) }
@@ -190,23 +217,111 @@ class MoneyController(
         }
     }
 
-    /** Record an expense; [split] is the server split spec. Reports failures in the sheet (no offline queue here). */
-    fun add(description: String, amountCents: Long, date: String, payer: String, split: JSONObject?, done: () -> Unit) {
-        val a = api() ?: return
-        _state.update { it.copy(sending = true, error = null) }
-        scope.launch {
-            try {
-                val body = JSONObject().put("uuid", UUID.randomUUID().toString()).put("description", description.trim())
-                    .put("amount_cents", amountCents).put("date", date).put("payer", payer).put("source", "app")
-                split?.let { body.put("split", it) }
-                a.moneyAdd(body)
-                _state.update { it.copy(sending = false, notice = "Added: ${description.trim()}") }
-                done()
-                refresh()
-            } catch (e: Exception) {
-                _state.update { it.copy(sending = false, error = e.message ?: "$e") }
-            }
+    // --- Writes go through the outbox: shown at once, sent in order, retried until the server answers. ---
+
+    private fun now() = System.currentTimeMillis()
+    private fun publish() = _state.update { it.copy(pending = outbox.all()) }
+
+    private fun enqueue(kind: String, entryId: String, body: JSONObject = JSONObject()) {
+        outbox.add(MoneyOp(UUID.randomUUID().toString(), kind, entryId, body, now()))
+        publish()
+        flush()
+    }
+
+    /** Record an expense; [split] is the server split spec, [category] null = server decides. */
+    fun add(description: String, amountCents: Long, date: String, payer: String, category: String?, split: JSONObject?) {
+        val id = UUID.randomUUID().toString()
+        val body = JSONObject().put("uuid", id).put("description", description.trim()).put("amount_cents", amountCents)
+            .put("date", date).put("payer", payer).put("source", "app")
+        category?.let { body.put("category", it) }
+        split?.let { body.put("split", it) }
+        _state.update { it.copy(snack = MoneySnack("Added: ${description.trim()}")) }
+        enqueue("add", id, body)
+    }
+
+    /** Edit an entry: [changes] holds only the changed fields (description, amount_cents, date, category, payer, split). */
+    fun edit(id: String, changes: JSONObject) {
+        if (changes.length() == 0) return
+        val pendingAdd = outbox.all().firstOrNull { it.kind == "add" && it.entryId == id }
+        if (pendingAdd != null) { // not on the server yet: fold the edit into the queued add
+            val b = JSONObject(pendingAdd.body.toString())
+            changes.keys().forEach { k -> b.put(k, changes.get(k)) }
+            outbox.replace(pendingAdd.copy(body = b))
+            publish()
+            flush()
+        } else enqueue("patch", id, changes)
+        _state.update { it.copy(snack = MoneySnack("Saved"), detail = null) }
+    }
+
+    fun delete(row: MoneyRow) {
+        val pendingAdd = outbox.all().any { it.kind == "add" && it.entryId == row.id }
+        if (pendingAdd) { // never reached the server: just forget it
+            outbox.removeEntry(row.id)
+            publish()
+            _state.update { it.copy(snack = MoneySnack("Deleted"), detail = null) }
+            return
         }
+        _state.update { it.copy(snack = MoneySnack("Deleted \u00b7 ${row.description}", undoEntryId = row.id), detail = null) }
+        enqueue("delete", row.id)
+    }
+
+    /** Undo of [delete]: cancel the queued delete, or ask the server to revert it. */
+    fun undoDelete(id: String) {
+        val queued = outbox.all().firstOrNull { it.kind == "delete" && it.entryId == id }
+        if (queued != null) { outbox.remove(queued.id); publish(); return }
+        enqueue("undo", id)
+    }
+
+    /** Send what is queued (app start, network back, after a write). Refreshes the lists when something went through. */
+    fun flush() {
+        val a = api() ?: return
+        scope.launch {
+            if (flushOps(a) > 0) refresh() else publish()
+        }
+    }
+
+    private suspend fun flushOps(a: Api): Int {
+        if (!flushLock.tryLock()) return 0
+        var sent = 0
+        try {
+            for (op in outbox.all()) {
+                try {
+                    when (op.kind) {
+                        "add" -> a.moneyAdd(op.body)
+                        "patch" -> a.moneyPatch(op.entryId, op.body)
+                        "delete" -> a.moneyDelete(op.entryId)
+                        "undo" -> a.moneyUndo(op.entryId)
+                    }
+                    outbox.remove(op.id)
+                    sent++
+                } catch (e: ApiException) {
+                    val gone = e.code == 404 && op.kind == "delete"
+                    if (e.code in 400..499 && e.code != 401 && e.code != 408 && e.code != 429) {
+                        outbox.remove(op.id) // the server refuses it for good: drop and say so
+                        if (gone) sent++ else _state.update { it.copy(error = "A change was not accepted: ${e.message}") }
+                    } else break
+                } catch (e: java.io.IOException) {
+                    break // offline: keep the rest queued
+                }
+            }
+        } finally {
+            flushLock.unlock()
+        }
+        publish()
+        return sent
+    }
+
+    fun watchNetwork(ctx: Context) {
+        val m = ctx.getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { flush() }
+        }
+        runCatching { m.registerDefaultNetworkCallback(cb); cm = m; netCallback = cb }
+    }
+
+    fun stopWatchingNetwork() {
+        netCallback?.let { cb -> runCatching { cm?.unregisterNetworkCallback(cb) } }
+        netCallback = null
     }
 
     fun settle() {
@@ -220,7 +335,7 @@ class MoneyController(
                 // you owe -> you pay the partner; partner owes you -> partner pays you.
                 val body = if (s.youCents < 0) JSONObject().put("to", partner.key) else JSONObject().put("to", s.me).put("from", partner.key)
                 a.moneySettle(body)
-                _state.update { it.copy(sending = false, notice = "Settled up") }
+                _state.update { it.copy(sending = false, snack = MoneySnack("Settled up")) }
                 refresh()
             } catch (e: Exception) {
                 _state.update { it.copy(sending = false, error = e.message ?: "$e") }

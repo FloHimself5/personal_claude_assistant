@@ -109,12 +109,15 @@ class ExpensesFeature(Feature):
         from ..app_api.api import SMALL_BODY, read_json
         from .api_logic import (
             breakdown_payload,
+            delete_entry,
             entries_payload,
+            patch_entry,
             post_entry,
             post_settle,
             query_payload,
             summary_payload,
             top_payload,
+            undo_entry,
         )
 
         Authed = Annotated[Any, Depends(deps.auth)]
@@ -154,6 +157,19 @@ class ExpensesFeature(Feature):
         async def money_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)
             return guarded(lambda: post_entry(svc, data))
+
+        @router.patch("/money/entries/{entry_id}")
+        async def money_edit(entry_id: str, request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            return guarded(lambda: patch_entry(svc, entry_id, data))
+
+        @router.delete("/money/entries/{entry_id}")
+        async def money_delete(entry_id: str, device: Authed) -> dict[str, Any]:
+            return guarded(lambda: delete_entry(svc, entry_id))
+
+        @router.post("/money/entries/{entry_id}/undo")
+        async def money_undo(entry_id: str, device: Authed) -> dict[str, Any]:
+            return guarded(lambda: undo_entry(svc, entry_id))
 
         @router.post("/money/settle")
         async def money_settle(request: Request, device: Authed) -> dict[str, Any]:

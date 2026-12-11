@@ -320,6 +320,8 @@ class ExpenseService:
             alloc = {only: new["amount_cents"]}
         if fields.get("description") is not None and fields.get("category") is None:
             new["category"], _ = categorize(new["description"], self.category_rules, self.extra_words)
+        if alloc == e["allocations"]:
+            alloc = None  # recomputed to the same shares: nothing changed (keeps retried edits idempotent)
         cols = ("date", "description", "category", "type", "payer", "amount_cents", "currency", "split")
         upd = {k: new[k] for k in cols if new[k] != e[k]}
         if not upd and alloc is None:

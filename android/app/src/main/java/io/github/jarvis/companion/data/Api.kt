@@ -199,6 +199,16 @@ class Api(private val baseUrl: String, private val token: String?) {
     /** `POST /money/entries`; idempotent by [uuid]. */
     suspend fun moneyAdd(body: JSONObject): JSONObject = call(post("/money/entries", body))
 
+    /** `PATCH /money/entries/{id}` with only the changed fields; idempotent. */
+    suspend fun moneyPatch(id: String, body: JSONObject): JSONObject =
+        call(request("/money/entries/$id").patch(body.toString().toRequestBody(JSON)).build())
+
+    /** `DELETE /money/entries/{id}`: soft delete, undoable; repeating it is a no-op. */
+    suspend fun moneyDelete(id: String): JSONObject = call(request("/money/entries/$id").delete().build())
+
+    /** `POST /money/entries/{id}/undo`: reverts the entry's latest step. */
+    suspend fun moneyUndo(id: String): JSONObject = call(post("/money/entries/$id/undo", JSONObject()))
+
     suspend fun moneySettle(body: JSONObject): JSONObject = call(post("/money/settle", body))
 
     // --- Kitchen (`/kitchen/...`, `features.kitchen`) ---
