@@ -43,7 +43,9 @@ KITCHEN_PROMPT = (
     "`use_it_up`, `price_history`, `barcode_lookup` "
     "(search them when needed; their descriptions say how). Receipt photo: parse it, let the user confirm "
     "the list, only then "
-    "`purchases_add`. Recipe photo/PDF/card/link: `import_recipe`, never free text. Commands: `/shop`, "
+    "`purchases_add`. Recipe photo/PDF/card/link, or 'save the recipe we just talked about': "
+    "`import_recipe` (a draft), then `show_recipe_draft` for the Save/Discard card; never free text. "
+    "Commands: `/shop`, "
     "`/stock`, `/cook`.\n"
 )
 
@@ -462,9 +464,12 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             "import_recipe",
             "Import an existing recipe into the kitchen DB. source = recipe URL, pasted recipe text, or the "
             "path/library id of a photo (cookbook page, handwritten card), PDF or text file the user just "
-            "sent. Reads it (schema.org data for links, else the model), normalises units and ingredient "
-            "names and returns a PREVIEW draft (lines marked ? are unsure; duplicates are flagged). Always "
-            "show the preview, point out lines marked ?, then call confirm_recipe once the user agrees. Use "
+            "sent. For a recipe from this conversation ('save the recipe we just talked about') pass its "
+            "full text: title, servings, one ingredient per line with amount, then the steps. Reads it "
+            "(schema.org data for links, ingredient lines locally, else the model), normalises units, "
+            "matches kitchen products and returns a PREVIEW draft (lines marked ? are unsure; duplicates "
+            "are flagged). Then call show_recipe_draft (Save/Discard card) when available, else show the "
+            "preview, point out lines marked ? and call confirm_recipe once the user agrees. Use "
             "this, not recipe_add or a free-text answer, for any recipe the user sends. `/recipes import` "
             "bulk-imports the library folder recipes/inbox.",
             {"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]},

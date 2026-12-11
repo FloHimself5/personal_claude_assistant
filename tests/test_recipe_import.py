@@ -198,7 +198,7 @@ def test_draft_from_model_normalises():
 async def test_text_import_and_confirm(store, tmp_path):
     imp = importer(store, tmp_path)
     store.ensure_product("Apfel", "pcs")
-    out = await imp.import_recipe("Omas Apfelkuchen: 250 g Mehl, 4 Äpfel ...")
+    out = await imp.import_recipe("Oma macht den Kuchen immer mit Mehl und ein paar Äpfeln, ganz einfach.")
     assert "Draft d1" in out and "? " in out and "4 ingredients" in out
     assert imp.extract.calls and not imp.extract.calls[0][1]
     assert "Apfel" in out  # mapped to the existing product name

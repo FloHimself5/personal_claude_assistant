@@ -9,8 +9,12 @@ import json
 import logging
 import re
 import shutil
+import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from difflib import SequenceMatcher
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +31,10 @@ Fetcher = Callable[[str], Awaitable[tuple[str, str]]]
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"}
 TEXT_EXT = {".txt", ".md", ".url", ".webloc"}
 MAX_TEXT = 30_000
+MAX_PAGE = 3_000_000  # chars of a fetched page that are parsed (tools/web caps the download too)
+MAX_DRAFTS = 30  # pending drafts kept; the oldest goes first
+MAX_PHOTOS = 3
+SIMILAR = 0.85  # title similarity that counts as "probably the same recipe"
 INBOX, IMPORTED, FAILED = "recipes/inbox", "recipes/imported", "recipes/failed"
 
 # ---- quantities & units ------------------------------------------------------------------------------
@@ -66,7 +74,7 @@ WORD_UNITS = {
     "bunch", "handvoll", "stange", "stangen", "zweig", "zweige", "blatt", "blätter",
 }  # fmt: skip
 _FRAC = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125}
-_NUM = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d*[.,]\d+|\d+[¼½¾⅓⅔⅛]?|[¼½¾⅓⅔⅛])"
+_NUM = r"(?:\d+\s+\d+/\d+|\d+\s+[¼½¾⅓⅔⅛]|\d+/\d+|\d*[.,]\d+|\d+[¼½¾⅓⅔⅛]?|[¼½¾⅓⅔⅛])"
 _RANGE = r"\s*(?:-|–|—|bis|to)\s*"
 _LINE = re.compile(
     rf"^\s*(?:ca\.?\s*|etwa\s+|about\s+)?({_NUM})(?:{_RANGE}({_NUM}))?\s*([^\W\d_]+\.?)?\s*(.*)$", re.I
@@ -120,6 +128,12 @@ class DraftIngredient:
     unit: str = "pcs"
     note: str | None = None
     unsure: bool = False
+    product_id: int | None = None
+    """The kitchen product this line is matched to (None = not matched yet / a new product)."""
+    new_product: bool = False
+    """The user chose "new product": keep the name, no automatic match."""
+    typed: str = ""
+    """The name as read or typed, before matching to a product."""
 
     def json(self) -> dict[str, Any]:
         return {"name": self.name, "qty": self.qty, "unit": self.unit, "note": self.note}
@@ -145,23 +159,46 @@ def make_ingredient(name: str, qty: Any, unit: str | None, note: str | None = No
     name = " ".join(str(name).split())
     if not name or re.search(r"\d", name):
         unsure = True
-    return DraftIngredient(name or "?", q, base, "; ".join(notes) or None, unsure)
+    return DraftIngredient(name or "?", q, base, "; ".join(notes) or None, unsure, typed=name or "?")
+
+
+_BULLET = re.compile(r"^\s*(?:[-•*·–]|\u2022)\s+")
+_ARTICLE = re.compile(r"^(?:eine?[nm]?|a|an|one)\s+(?=\S)", re.I)
+_TASTE = re.compile(
+    r"[,\s]*\b(nach (?:geschmack|belieben|bedarf)|to taste|as needed|optional|etwas|some|a little)\b[,\s]*",
+    re.I,
+)
 
 
 def parse_ingredient_line(line: str) -> DraftIngredient:
-    """ "1½ EL Olivenöl, kalt gepresst" -> Olivenöl 22.5 ml (note: kalt gepresst); "2-3 Karotten" -> 2 pcs."""
-    text = htmlmod.unescape(" ".join(line.split()))
+    """ "1½ EL Olivenöl, kalt gepresst" -> Olivenöl 22.5 ml (note: kalt gepresst); "2-3 Karotten" -> 2 pcs;
+    "eine Prise Salz" -> 1 prise; "Pfeffer nach Geschmack" -> no qty, note "nach Geschmack"."""
+    text = _BULLET.sub("", htmlmod.unescape(" ".join(line.split())))
+    extra: list[str] = []
+    m_t = _TASTE.search(text)
+    if m_t and text[: m_t.start()].strip():
+        extra.append(m_t.group(1))
+        text = (text[: m_t.start()] + " " + text[m_t.end() :]).strip(" ,")
+    elif m_t and m_t.start() == 0:  # "etwas Salz", "some salt"
+        extra.append(m_t.group(1))
+        text = text[m_t.end() :].strip(" ,")
+    if (a := _ARTICLE.match(text)) and is_unit(text[a.end() :].split(" ")[0]):
+        text = "1 " + text[a.end() :]  # "eine Prise Salz", "a pinch of salt"
     m = _LINE.match(text)
     if not m:
         name, note = _split_note(text)
-        return DraftIngredient(name, None, "pcs", note, unsure=name_key(name).split(" ")[0] not in _NO_QTY)
+        note = "; ".join([*extra, *([note] if note else [])]) or None
+        known = name_key(name).split(" ")[0] in _NO_QTY or bool(extra)
+        return DraftIngredient(name, None, "pcs", note, unsure=not known, typed=name)
     first, second, word, rest = m.group(1), m.group(2), m.group(3) or "", m.group(4)
     if word and not is_unit(word):
         rest, word = f"{word} {rest}".strip(), ""
+    rest = re.sub(r"^(?:of|von)\s+", "", rest, flags=re.I)
     name, note = _split_note(rest)
     if not name:
-        return DraftIngredient(text, None, "pcs", None, unsure=True)
+        return DraftIngredient(text, None, "pcs", None, unsure=True, typed=text)
     qty = f"{first}-{second}" if second else first
+    note = "; ".join([*extra, *([note] if note else [])]) or None
     return make_ingredient(name, qty, word, note)
 
 
@@ -172,6 +209,156 @@ def _split_note(text: str) -> tuple[str, str | None]:
     name, _, tail = text.partition(",")
     notes += [tail.strip()] if tail.strip() else []
     return " ".join(name.split()), "; ".join(n.strip() for n in notes if n.strip()) or None
+
+
+# ---- free text without the model ----------------------------------------------------------------------
+
+_HEADER = re.compile(
+    r"^\s*(zutaten|ingredients?|zubereitung|anleitung|schritte|steps|instructions|method|directions|"
+    r"preparation)\b([^:]{0,40}):?\s*(.*)$",
+    re.I,
+)
+_SERVES = re.compile(
+    r"\b(?:für|fuer|for|serves|ergibt|makes)\s+(\d+)\b(?:\s*(?:personen|portionen|people|servings|"
+    r"portions|pers\.?|stück|pieces))?|\b(\d+)\s*(?:personen|portionen|servings|portions|people|pers\.?)\b",
+    re.I,
+)
+_TIME = re.compile(
+    r"(\d+)\s*(?:min|minuten|minutes|mins)\b|(\d+(?:[.,]\d+)?)\s*(?:std|stunden?|h|hours?)\b", re.I
+)
+_NUMBERED = re.compile(r"^\s*(?:\d+[.)]|schritt\s*\d+:?|step\s*\d+:?)\s+", re.I)
+_NOT_FOOD = {
+    "min", "minute", "minuten", "minutes", "std", "stunde", "stunden", "hour", "hours", "sekunden", "seconds",
+    "grad", "degrees", "c", "personen", "portionen", "people", "servings", "mal", "times",
+}  # fmt: skip
+_INLINE_SEP = re.compile(r"\s*(?:[,;]|\s(?:und|and|sowie)\s)\s*")
+_THEN = re.compile(
+    r"(?<=[.!?…])\s+|\.\.\.\s*|…\s*|,\s*(?=(?:dann|danach|anschließend|anschliessend|zum schluss|then|"
+    r"after that|finally)\b)",
+    re.I,
+)
+
+
+def ingredient_like(line: str) -> DraftIngredient | None:
+    """The line as an ingredient when it clearly is one ("200 g Mehl", "3 Eier", "Salz nach Geschmack")."""
+    text = line.strip().strip(".")
+    if not text or len(text) > 80 or _NUMBERED.match(text) or _HEADER.match(text):
+        return None
+    i = parse_ingredient_line(text)
+    words = name_key(i.name).split()
+    if i.unsure or not words or len(words) > 5 or words[0] in _NOT_FOOD:
+        return None
+    return i
+
+
+def _servings_time(texts: list[str]) -> tuple[int | None, int | None]:
+    serv = time = None
+    for t in texts:
+        if serv is None and (m := _SERVES.search(t)):
+            serv = int(m.group(1) or m.group(2))
+        if time is None and (m := _TIME.search(t)):
+            time = int(m.group(1)) if m.group(1) else round(float(m.group(2).replace(",", ".")) * 60)
+    return (serv if serv and 0 < serv < 100 else None), time
+
+
+def _title(line: str) -> str:
+    t = _SERVES.sub(" ", line)
+    t = re.sub(r"\(\s*\)", " ", t)
+    return " ".join(t.split()).strip(" :-–,") or line.strip(" :")
+
+
+def _step_list(text: str) -> list[str]:
+    out = []
+    for part in _THEN.split(text):
+        part = _NUMBERED.sub("", part).strip(" ,;")
+        if part and len(part) > 1:
+            out.append(part[0].upper() + part[1:])
+    return out
+
+
+def _inline_ingredients(text: str) -> tuple[list[DraftIngredient], str]:
+    """ "200 g Mehl, 3 Eier und 500 ml Milch. Erst verrühren" -> (3 ingredients, "Erst verrühren")."""
+    ings: list[DraftIngredient] = []
+    pos = 0
+    first_end = re.search(r"(?<=\D)[.!?…](?:\s|$)|\.\.\.", text)
+    limit = first_end.start() if first_end else len(text)
+    head, tail = text[:limit], text[limit:].lstrip(".!?… ")
+    for m in [*_INLINE_SEP.finditer(head), None]:
+        end = m.start() if m else len(head)
+        token = head[pos:end]
+        ing = ingredient_like(token)
+        if ing is None:
+            return ings, (head[pos:] + (". " + tail if tail else "")).strip()
+        ings.append(ing)
+        pos = m.end() if m else len(head)
+    return ings, tail
+
+
+def parse_text_local(text: str) -> DraftRecipe | None:
+    """Recipe text that is clearly structured (ingredient lines with amounts, or "Title: 200 g Mehl, 3 Eier,
+    ... then steps") as a draft, without the model; None when the text needs the model."""
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    if not lines:
+        return None
+    title: str | None = None
+    ings: list[DraftIngredient] = []
+    steps: list[str] = []
+    meta: list[str] = []
+    noise = 0
+    mode = ""
+    if len(lines) <= 2:  # one paragraph: "Pfannkuchen für 4: 200 g Mehl, 3 Eier ... erst verrühren"
+        body = " ".join(lines)
+        head, sep, rest = body.partition(":")
+        if sep and len(head) <= 60 and ingredient_like(head) is None:
+            title, body = head, rest
+        ings, tail = _inline_ingredients(body.strip())
+        steps = _step_list(tail)
+        meta = [title or ""]
+    else:
+        for ln in lines:
+            if h := _HEADER.match(ln):
+                mode = "ing" if h.group(1).lower().startswith(("zutat", "ingredient")) else "steps"
+                meta.append(h.group(2))
+                rest = h.group(3).strip()
+                if rest and mode == "ing":
+                    more, tail = _inline_ingredients(rest)
+                    ings += more
+                    noise += bool(tail)
+                elif rest:
+                    steps += _step_list(rest)
+                continue
+            if mode == "steps":
+                steps += [_NUMBERED.sub("", ln)] if _NUMBERED.match(ln) else _step_list(ln)
+                continue
+            if (ing := ingredient_like(ln.lstrip("-•* "))) is not None:
+                ings.append(ing)
+                continue
+            if title is None and not ings and not mode:
+                title = ln
+                continue
+            if mode == "ing" and ("," in ln or ";" in ln):
+                more, tail = _inline_ingredients(ln)
+                if more and not tail:
+                    ings += more
+                    continue
+            if ings and mode != "ing" or (ings and _NUMBERED.match(ln)):
+                mode = "steps"
+                steps += [_NUMBERED.sub("", ln)]
+                continue
+            meta.append(ln)
+            noise += 1
+    if len(ings) < 2 or noise > max(1, len(ings) // 3):
+        return None
+    serv, time = _servings_time([title or "", *meta])
+    return DraftRecipe(
+        _title(title) if title else "Recipe",
+        serv or 2,
+        time,
+        [],
+        ings,
+        [s for s in steps if s.strip()],
+        origin="text",
+    )
 
 
 def draft_to_json(d: DraftRecipe) -> dict[str, Any]:
@@ -196,6 +383,11 @@ class DraftRecipe:
     steps: list[str] = field(default_factory=list)
     source: str | None = None
     duplicate_id: int | None = None
+    duplicate_reason: str | None = None
+    """source | title | similar"""
+    origin: str = ""
+    """link | photo | text | manual | chat | file"""
+    created: str = ""
 
     @property
     def unsure(self) -> list[DraftIngredient]:
@@ -271,12 +463,41 @@ def _find_recipe(node: Any) -> dict[str, Any] | None:
     return None
 
 
-_LD = re.compile(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", re.S | re.I)
+class _LdScripts(HTMLParser):
+    """Collects the bodies of ``<script type="application/ld+json">`` blocks (stdlib html.parser)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.blocks: list[str] = []
+        self._buf: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script" and any(k == "type" and "ld+json" in (v or "").lower() for k, v in attrs):
+            self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._buf is not None:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._buf is not None:
+            self.blocks.append("".join(self._buf))
+            self._buf = None
+
+
+def jsonld_blocks(page: str) -> list[str]:
+    p = _LdScripts()
+    try:
+        p.feed(page[:MAX_PAGE])
+        p.close()
+    except Exception:  # noqa: BLE001 - broken HTML: use what was collected so far
+        pass
+    return p.blocks
 
 
 def parse_jsonld(page: str, url: str | None = None) -> DraftRecipe | None:
     """The first schema.org Recipe in the page's JSON-LD blocks (incl. @graph), else None."""
-    for block in _LD.findall(page):
+    for block in jsonld_blocks(page):
         try:
             data = json.loads(
                 htmlmod.unescape(block.strip()) if "&quot;" in block else block.strip(), strict=False
@@ -451,18 +672,56 @@ class RecipeImporter:
     # -- matching -----------------------------------------------------------------------------------
 
     def map_products(self, d: DraftRecipe) -> None:
-        """Use the name of an existing product (case/plural-insensitive) for each ingredient."""
+        """Match each ingredient to a kitchen product (name/alias, case/plural-insensitive) and use its
+        name; a chosen product_id wins, "new product" lines keep their own name."""
         for i in d.ingredients:
-            p = self.store.find_product(i.name) if name_key(i.name) else None
+            i.typed = i.typed or i.name
+            p = None
+            if i.product_id is not None:
+                p = self.store.product(i.product_id)
+            elif not i.new_product and name_key(i.name):
+                p = self.store.find_product(i.name)
+            i.product_id = p.id if p is not None else None
             if p is not None:
-                i.name = p.name
+                i.name, i.new_product = p.name, False
+
+    def suggest(self, name: str) -> Any:
+        """A likely product for an unmatched name ("Weizenmehl" -> "Mehl"); shown, never applied."""
+        key = name_key(name)
+        if not key:
+            return None
+        best, best_score = None, 0.0
+        for p in self.store.products():
+            for cand in (p.name, *p.aliases):
+                ck = name_key(cand)
+                if not ck:
+                    continue
+                score = SequenceMatcher(None, key, ck).ratio()
+                if len(ck) >= 3 and (key.endswith(ck) or ck in key.split()):
+                    score = max(score, 0.8)
+                if score > best_score:
+                    best, best_score = p, score
+        return best if best_score >= 0.75 else None
 
     def find_duplicate(self, d: DraftRecipe) -> int | None:
+        """Same source URL, same title (singular/plural-insensitive) or a very similar title."""
         key, sk = name_key(d.name), stem(name_key(d.name))
+        d.duplicate_reason = None
+        similar: tuple[float, int] | None = None
         for r in self.store.recipes():
             rk = name_key(r.title)
-            if rk == key or stem(rk) == sk or (d.source and r.source_url == d.source):
+            if d.source and r.source_url and r.source_url.rstrip("/") == d.source.rstrip("/"):
+                d.duplicate_reason = "source"
                 return r.id
+            if rk == key or stem(rk) == sk:
+                d.duplicate_reason = "title"
+                return r.id
+            ratio = SequenceMatcher(None, key, rk).ratio() if key and rk else 0.0
+            if ratio >= SIMILAR and (similar is None or ratio > similar[0]):
+                similar = (ratio, r.id)
+        if similar is not None:
+            d.duplicate_reason = "similar"
+            return similar[1]
         return None
 
     def prepare(self, d: DraftRecipe) -> DraftRecipe:
@@ -494,7 +753,7 @@ class RecipeImporter:
         d = parse_jsonld(page, url)
         if d is not None:
             return d
-        return await self.from_text(_page_text(page), source=url)
+        return await self.from_page_text(_page_text(page), source=url)
 
     async def _ask(self, material: str, images: list[dict[str, Any]], source: str | None) -> DraftRecipe:
         if self.extract is None:
@@ -503,7 +762,36 @@ class RecipeImporter:
         return draft_from_model(answer, source)
 
     async def from_text(self, text: str, source: str | None = None) -> DraftRecipe:
+        """Structured text is parsed locally; only free prose goes to the model."""
+        local = parse_text_local(text[:MAX_TEXT])
+        if local is not None:
+            local.source = source
+            return local
         return await self._ask(text[:MAX_TEXT], [], source)
+
+    async def from_page_text(self, text: str, source: str | None = None) -> DraftRecipe:
+        return await self._ask(text[:MAX_TEXT], [], source)
+
+    async def from_photos(self, images: list[bytes]) -> DraftRecipe:
+        """1-3 photos (cookbook page, handwritten card, screenshot): one vision call; the photos only live
+        in a temp folder that is removed right after they were read."""
+        from ..media.documents import image_block
+
+        if not 1 <= len(images) <= MAX_PHOTOS:
+            raise ValueError(f"send 1 to {MAX_PHOTOS} photos")
+        blocks: list[dict[str, Any]] = []
+        with tempfile.TemporaryDirectory(
+            dir=self.inbox_dir if self.inbox_dir and self.inbox_dir.is_dir() else None
+        ) as tmp:
+            for n, data in enumerate(images):
+                path = Path(tmp) / f"{n}.img"
+                path.write_bytes(data)
+                try:
+                    blocks.append(await asyncio.to_thread(image_block, path))
+                except Exception:
+                    raise ValueError("could not read one of the photos") from None
+                path.unlink(missing_ok=True)
+        return await self._ask("(the recipe is in the attached photo)", blocks, None)
 
     async def from_file(self, path: Path, source: str | None = None) -> DraftRecipe:
         from ..media.documents import image_block, pdf_scan_images, pdf_text
@@ -512,7 +800,8 @@ class RecipeImporter:
         ext = path.suffix.lower()
         if ext in IMAGE_EXT:
             block = await asyncio.to_thread(image_block, path)
-            return await self._ask("(the recipe is in the attached photo)", [block], source)
+            self._drop_chat_photo(path)
+            return await self._ask("(the recipe is in the attached photo)", [block], None)
         if ext == ".pdf":
             text = await asyncio.to_thread(pdf_text, path)
             if text.strip():
@@ -532,6 +821,16 @@ class RecipeImporter:
             return await self._ask(text, [], source)
         raise ValueError(f"unsupported file type {ext}")
 
+    def _drop_chat_photo(self, path: Path) -> None:
+        """A photo sent in chat (media inbox) is deleted once read, like the stock take's photos."""
+        if self.inbox_dir is None:
+            return
+        try:
+            if path.resolve().is_relative_to(self.inbox_dir.resolve()):
+                path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     async def parse(self, source: str) -> DraftRecipe:
         """URL, library id/path, attachment path or pasted text -> a prepared draft."""
         source = source.strip()
@@ -547,12 +846,97 @@ class RecipeImporter:
 
     # -- drafts -------------------------------------------------------------------------------------
 
-    async def import_recipe(self, source: str) -> str:
-        d = await self.parse(source)
+    def add_draft(self, d: DraftRecipe, origin: str = "") -> str:
+        """Prepare (match products, duplicate check) and keep a draft; returns its id."""
+        self.prepare(d)
+        d.origin = d.origin or origin
+        d.created = d.created or datetime.now(UTC).isoformat(timespec="seconds")
         self._n += 1
         did = f"d{self._n}"
         self.drafts[did] = d
         self.store.draft_put(did, draft_to_json(d))
+        for old in list(self.drafts)[:-MAX_DRAFTS]:  # dicts keep insertion order: oldest first
+            self.discard(old)
+        return did
+
+    def draft(self, draft_id: str) -> DraftRecipe:
+        d = self.drafts.get(str(draft_id).strip())
+        if d is None:
+            raise LookupError(f"No draft '{draft_id}' (import again).")
+        return d
+
+    def update(self, draft_id: str, edits: dict[str, Any]) -> DraftRecipe:
+        d = self.draft(draft_id)
+        apply_edits(d, edits or {})
+        self.prepare(d)
+        self.store.draft_put(str(draft_id).strip(), draft_to_json(d))
+        return d
+
+    def discard(self, draft_id: str) -> None:
+        did = str(draft_id).strip()
+        if self.drafts.pop(did, None) is None:
+            raise LookupError(f"No draft '{draft_id}'.")
+        self.store.draft_delete(did)
+
+    def commit(self, draft_id: str, update: bool | None = None) -> Any:
+        """Save the draft as a recipe. A flagged duplicate needs update=true (replace it) or false (keep
+        both); without that decision nothing is saved and None comes back."""
+        d = self.draft(draft_id)
+        self.prepare(d)
+        if d.duplicate_id and update is None:
+            return None
+        r = self.save(d, replace_id=d.duplicate_id if update else None)
+        self.drafts.pop(str(draft_id).strip(), None)
+        self.store.draft_delete(str(draft_id).strip())
+        return r
+
+    def draft_json(self, draft_id: str) -> dict[str, Any]:
+        """The draft as the app's review screen shows it (see docs/app-api.md)."""
+        d = self.draft(draft_id)
+        dup = self.store.recipe(d.duplicate_id) if d.duplicate_id else None
+        ings = []
+        for i in d.ingredients:
+            row: dict[str, Any] = {
+                "name": i.name, "typed": i.typed or i.name, "qty": i.qty, "unit": i.unit, "note": i.note,
+                "unsure": i.unsure, "product_id": i.product_id, "new_product": i.new_product,
+                "match": "product" if i.product_id is not None else "new",
+            }  # fmt: skip
+            if i.product_id is None and not i.new_product and (sug := self.suggest(i.name)) is not None:
+                row["suggestion"] = {"id": sug.id, "name": sug.name}
+            ings.append(row)
+        return {
+            "id": str(draft_id).strip(),
+            "title": d.name,
+            "servings": d.servings,
+            "time_min": d.time_min,
+            "tags": d.tags,
+            "steps": d.steps,
+            "source_url": d.source,
+            "origin": d.origin,
+            "created": d.created,
+            "ingredients": ings,
+            "unsure": len(d.unsure),
+            "duplicate": {"id": dup.id, "title": dup.title, "reason": d.duplicate_reason} if dup else None,
+        }
+
+    def drafts_json(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": did,
+                "title": d.name,
+                "origin": d.origin,
+                "created": d.created,
+                "ingredients": len(d.ingredients),
+            }
+            for did, d in reversed(self.drafts.items())
+        ]
+
+    async def import_recipe(self, source: str, origin: str = "chat") -> str:
+        did = self.add_draft(await self.parse(source), origin)
+        return self.preview_text(did)
+
+    def preview_text(self, did: str) -> str:
+        d = self.draft(did)
         out = f"Draft {did}:\n{d.preview()}\n"
         if d.unsure:
             out += f"{len(d.unsure)} line(s) marked ? are unsure; fix them with `edits` or confirm as is.\n"
@@ -562,19 +946,18 @@ class RecipeImporter:
                 f"Duplicate: recipe #{d.duplicate_id} {old.title if old else ''} already exists. "
                 f"Ask the user: update it (confirm_recipe update=true) or keep both (update=false)?\n"
             )
-        return out + f"Show this to the user; save with confirm_recipe(draft_id='{did}')."
+        return out + (
+            f"Show it to the user with show_recipe_draft(draft_id='{did}') (a Save/Discard card; the app's "
+            f"Recipes tab can review it too), or save with confirm_recipe(draft_id='{did}') once they agree."
+        )
 
     def confirm(self, draft_id: str, edits: dict[str, Any] | None = None, update: bool | None = None) -> str:
-        d = self.drafts.get(str(draft_id).strip())
-        if d is None:
-            raise LookupError(f"No draft '{draft_id}' (import again).")
-        apply_edits(d, edits or {})
-        self.prepare(d)
-        if d.duplicate_id and update is None:
+        if edits:
+            self.update(draft_id, edits)
+        r = self.commit(draft_id, update)
+        if r is None:
+            d = self.draft(draft_id)
             return f"Recipe #{d.duplicate_id} has the same name/source. Call again with update=true or false."
-        r = self.save(d, replace_id=d.duplicate_id if update else None)
-        del self.drafts[str(draft_id).strip()]
-        self.store.draft_delete(str(draft_id).strip())
         return f"Saved recipe #{r.id} {r.title} ({len(r.ingredients)} ingredients, {len(r.steps)} steps)."
 
     def save(self, d: DraftRecipe, replace_id: int | None = None, extra_tags: list[str] | None = None):
@@ -641,28 +1024,43 @@ class RecipeImporter:
 
 
 def apply_edits(d: DraftRecipe, edits: dict[str, Any]) -> None:
-    """name, servings, time_min, tags, steps, ingredients (full list), remove_ingredients (names)."""
+    """name|title, servings, time_min (null clears), tags, steps, source_url, ingredients (full list: lines
+    like "200 g Mehl" or {name, qty, unit, note, product_id?, new_product?}), remove_ingredients (names)."""
     if not isinstance(edits, dict):
         raise ValueError("edits must be an object")
-    if edits.get("name"):
-        d.name = _clean_text(edits["name"])
+    title = edits.get("name") or edits.get("title")
+    if title and _clean_text(title):
+        d.name = _clean_text(title)[:200]
     if edits.get("servings"):
-        d.servings = max(1, int(edits["servings"]))
-    if edits.get("time_min") is not None:
-        d.time_min = int(edits["time_min"]) or None
+        d.servings = max(1, min(99, int(edits["servings"])))
+    if "time_min" in edits:
+        t = edits["time_min"]
+        d.time_min = int(t) or None if t not in (None, "") else None
     if isinstance(edits.get("tags"), list):
-        d.tags = [str(t) for t in edits["tags"]]
+        d.tags = [str(t).strip() for t in edits["tags"] if str(t).strip()][:12]
     if isinstance(edits.get("steps"), list):
-        d.steps = [str(s) for s in edits["steps"] if str(s).strip()]
+        d.steps = [str(s).strip() for s in edits["steps"] if str(s).strip()]
+    if "source_url" in edits:
+        d.source = str(edits["source_url"]).strip() or None if edits["source_url"] else None
     if isinstance(edits.get("ingredients"), list):
-        d.ingredients = [
-            parse_ingredient_line(i)
-            if isinstance(i, str)
-            else make_ingredient(i.get("name") or "", i.get("qty"), i.get("unit"), i.get("note"))
-            for i in edits["ingredients"]
-        ]
+        d.ingredients = [_edited_ingredient(i) for i in edits["ingredients"] if i]
     drop = {name_key(str(n)) for n in edits.get("remove_ingredients") or []}
     if drop:
         d.ingredients = [i for i in d.ingredients if name_key(i.name) not in drop]
     if not d.ingredients:
         raise ValueError("A recipe needs ingredients.")
+
+
+def _edited_ingredient(i: Any) -> DraftIngredient:
+    if isinstance(i, str):
+        return parse_ingredient_line(i)
+    if not isinstance(i, dict):
+        raise ValueError("ingredients must be lines or objects")
+    out = make_ingredient(
+        i.get("name") or "", i.get("qty"), i.get("unit"), i.get("note"), bool(i.get("unsure"))
+    )
+    pid = i.get("product_id")
+    out.product_id = pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+    out.new_product = bool(i.get("new_product")) and out.product_id is None
+    out.typed = str(i.get("typed") or out.name)
+    return out

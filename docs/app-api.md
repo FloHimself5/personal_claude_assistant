@@ -614,6 +614,51 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
 - `GET /kitchen/barcode/<ean>` → `{"found", "source": "local|openfoodfacts|null", "product": {…}|null,
   "quantity"?}`; Open Food Facts hits are saved as products.
 
+#### Recipe drafts (`/kitchen/recipe-drafts`)
+
+Every way of adding a recipe (link, photo, text/dictation, manual form, chat `import_recipe`) lands in one
+**draft** that the user reviews before anything is saved. Drafts live in `kitchen.db` (`recipe_drafts`, they
+survive a restart; at most 30, the oldest goes first) and also show up in the action inbox (`kind: "recipe"`,
+`open: "recipes"`). All routes answer `503` until the recipe importer is wired (just after start).
+
+- `POST /kitchen/recipe-drafts` with one of
+  - `{"url"}`: the server fetches the page (public hosts only, redirects checked, size-capped, 15 s timeout,
+    generic User-Agent) and reads its schema.org `Recipe` JSON-LD locally, **no model**; a page without it falls
+    back to one model call over the page text. `source_url` is kept.
+  - `{"text"}` (≤ 20 000 chars; pasted or dictated): ingredient lines ("200 g Mehl", "1/2 TL Salz", "2-3 Eier",
+    "1 Prise Salz", "Pfeffer nach Geschmack", "1 cup flour", …) and "Title für 4: 200 g Mehl, 3 Eier … then
+    steps" are parsed locally; only prose goes to the model.
+  - `{"manual": {"title", "servings"?, "time_min"?, "tags"?, "ingredients": ["200g Mehl" | {name, qty, unit,
+    note}], "steps"?}}`: the app's form, lines through the same local parser.
+
+  → `{"draft": draft}`. `400` bad input / no recipe found, `502` the page or the model failed.
+- `POST /kitchen/recipe-drafts/photo` (multipart: 1-3 `file` images, ≤ 15 MB together; cookbook page,
+  handwritten card, screenshot) → `{"draft"}`. One vision call; the photos are deleted right after reading.
+- `GET /kitchen/recipe-drafts` → `{"drafts": [{"id", "title", "origin", "created", "ingredients": n}]}`, newest
+  first. `GET /kitchen/recipe-drafts/<id>` → `{"draft"}` (`404` when gone).
+- `PATCH /kitchen/recipe-drafts/<id>` with any of `{"title", "servings", "time_min" (null clears), "tags",
+  "steps", "source_url", "ingredients": [line | {name, qty, unit, note, product_id?, new_product?}]}` → `{"draft"}`.
+  `ingredients` replaces the list; products are matched again and the duplicate check runs again.
+- `POST /kitchen/recipe-drafts/<id>/save` with `{"update"?: bool}` → `{"ok": true, "recipe"}`. When the draft
+  is a flagged duplicate and `update` is missing, nothing is saved: `{"ok": false, "draft", "duplicate"}`; ask
+  "already have X: update or keep both?" and send `update: true` (replace it, keeping rating and last cooked) or
+  `false` (keep both).
+- `DELETE /kitchen/recipe-drafts/<id>` → `{"ok": true}` (discard).
+- `POST /kitchen/ingredients/parse` with `{"lines": ["200g Mehl", …]}` (≤ 200) → `{"items": [{"name", "qty",
+  "unit", "note", "unsure", "product_id", "product_name"}]}`: the local line parser for live splitting in a form.
+- `GET /kitchen/products?q=&limit=50` → `{"products": [{"id", "name", "aliases", "unit", "category"}]}` (name or
+  alias contains `q`): the picker for "change product".
+
+A **draft**: `{"id", "title", "servings", "time_min", "tags", "steps", "source_url", "origin"
+(link|photo|text|manual|chat), "created", "unsure": n, "duplicate": {"id", "title", "reason":
+"source|title|similar"} | null, "ingredients": [{"name", "typed", "qty", "unit", "note", "unsure", "product_id",
+"new_product", "match": "product|new", "suggestion"?: {"id", "name"}}]}`. Quantities are in base units (`g`, `ml`,
+`pcs`) or a counted unit kept as is (`prise`, `bund`, `dose`, …); `typed` is the name as read, `name` the matched
+product's name. `product_id` links the line to a kitchen product (name/alias, singular/plural-insensitive), so
+"Use it up" and "shop missing" work; `new_product: true` keeps the typed name as a new product; `suggestion` is a
+likely product for an unmatched line (shown, never applied). In chat the same draft gets a compact confirm card
+(`show_recipe_draft`: Save / Discard, or Update / Keep both for a duplicate).
+
 ### `POST /location`
 
 An OwnTracks JSON message (`_type` `location`, `transition` or `waypoints`, same fields as OwnTracks HTTP

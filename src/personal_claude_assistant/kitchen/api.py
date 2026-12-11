@@ -8,8 +8,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from .off import LookupFailed
+from .recipe_import import DraftRecipe, apply_edits, parse_ingredient_line
 from .service import KitchenService
 from .stocktake import MAX_IMAGES, duplicates, for_service, tidy_duplicate
+from .units import name_key
 
 log = logging.getLogger(__name__)
 STOCKTAKE_MAX_BYTES = 15 * 1024 * 1024
@@ -255,6 +257,8 @@ def add_kitchen_routes(
         _errors(lambda: tidy_duplicate(st, pid, str(data.get("keep") or "")))
         return {"ok": True, **stock(), "duplicates": duplicates(st)}
 
+    add_draft_routes(router, svc, authed, read_json, cap)
+
     @router.get("/kitchen/barcode/{code}")
     async def get_barcode(code: str, device: authed) -> dict[str, Any]:
         try:
@@ -278,3 +282,140 @@ def _int(v: Any) -> int | None:
     if isinstance(v, bool) or not isinstance(v, int) or not 0 < v < 100:
         raise HTTPException(400, "servings must be an integer 1-99")
     return v
+
+
+def add_draft_routes(
+    router: APIRouter, svc: KitchenService, authed: Any, read_json: ReadJson, cap: int
+) -> None:
+    """Recipe drafts: every intake path (link, photo, text, manual form) lands in one reviewable draft."""
+    st = svc.store
+
+    def imp() -> Any:
+        if svc.importer is None:
+            raise HTTPException(503, "recipe import is not available yet")
+        return svc.importer
+
+    def one(did: str) -> dict[str, Any]:
+        return {"draft": _errors(lambda: imp().draft_json(did))}
+
+    async def made(coro: Awaitable[Any], origin: str) -> dict[str, Any]:
+        try:
+            d = await coro
+        except HTTPException:
+            raise
+        except (ValueError, LookupError) as e:
+            raise HTTPException(400, str(e)) from None
+        except Exception as e:  # fetch / model failure: report, don't crash
+            log.warning("recipe draft (%s) failed: %s", origin, type(e).__name__)
+            raise HTTPException(502, "could not read the recipe, try again") from None
+        return one(imp().add_draft(d, origin))
+
+    @router.get("/kitchen/recipe-drafts")
+    async def get_drafts(device: authed) -> dict[str, Any]:
+        return {"drafts": imp().drafts_json()}
+
+    @router.post("/kitchen/recipe-drafts")
+    async def post_draft(request: Request, device: authed) -> dict[str, Any]:
+        """{"url"} | {"text"} | {"manual": {title, servings?, time_min?, tags?, ingredients: [line|obj],
+        steps?}} -> {"draft"}. Links use the page's schema.org data (no model) when it has it."""
+        data = await read_json(request, cap)
+        i = imp()
+        if isinstance(data.get("url"), str) and data["url"].strip():
+            url = data["url"].strip()
+            if not url.lower().startswith(("http://", "https://")):
+                raise HTTPException(400, "url must start with http:// or https://")
+            return await made(i.from_url(url), "link")
+        if isinstance(data.get("text"), str) and data["text"].strip():
+            text = data["text"].strip()
+            if len(text) > 20_000:
+                raise HTTPException(400, "text too long")
+            return await made(i.from_text(text), "text")
+        manual = data.get("manual")
+        if isinstance(manual, dict):
+            return await made(_manual(manual), "manual")
+        raise HTTPException(400, "send url, text or manual")
+
+    @router.post("/kitchen/recipe-drafts/photo")
+    async def post_draft_photo(request: Request, device: authed) -> dict[str, Any]:
+        """Multipart: 1-3 `file` images (cookbook page, card, screenshot) -> {"draft"}. One model call;
+        the photos are deleted right after they were read."""
+        declared = request.headers.get("content-length")
+        if declared is None or not declared.isdigit():
+            raise HTTPException(411, "Content-Length required")
+        if int(declared) > STOCKTAKE_MAX_BYTES + 64 * 1024:
+            raise HTTPException(413, "photos too large")
+        form = await request.form(max_files=MAX_IMAGES, max_fields=2)
+        try:
+            blobs = [
+                await f.read(STOCKTAKE_MAX_BYTES + 1) for f in form.getlist("file") if not isinstance(f, str)
+            ]
+        finally:
+            await form.close()
+        if sum(len(b) for b in blobs) > STOCKTAKE_MAX_BYTES:
+            raise HTTPException(413, "photos too large")
+        return await made(imp().from_photos(blobs), "photo")
+
+    @router.get("/kitchen/recipe-drafts/{draft_id}")
+    async def get_draft(draft_id: str, device: authed) -> dict[str, Any]:
+        return one(draft_id)
+
+    @router.patch("/kitchen/recipe-drafts/{draft_id}")
+    async def patch_draft(draft_id: str, request: Request, device: authed) -> dict[str, Any]:
+        """{title?, servings?, time_min?, tags?, steps?, source_url?, ingredients?: [{name, qty, unit, note,
+        product_id?, new_product?} | "200 g Mehl"]} -> {"draft"} (re-matched, duplicate re-checked)."""
+        data = await read_json(request, cap)
+        _errors(lambda: imp().update(draft_id, data))
+        return one(draft_id)
+
+    @router.post("/kitchen/recipe-drafts/{draft_id}/save")
+    async def post_draft_save(draft_id: str, request: Request, device: authed) -> dict[str, Any]:
+        """{"update"?: bool}: saves the recipe. A flagged duplicate without `update` answers
+        {"ok": false, "draft", "duplicate"}: update=true replaces it, false keeps both."""
+        data = await read_json(request, cap)
+        upd = data.get("update")
+        if upd is not None and not isinstance(upd, bool):
+            raise HTTPException(400, "update must be true or false")
+        r = _errors(lambda: imp().commit(draft_id, upd))
+        if r is None:
+            d = one(draft_id)
+            return {"ok": False, **d, "duplicate": d["draft"]["duplicate"]}
+        return {"ok": True, "recipe": r.json()}
+
+    @router.delete("/kitchen/recipe-drafts/{draft_id}")
+    async def delete_draft(draft_id: str, device: authed) -> dict[str, Any]:
+        _errors(lambda: imp().discard(draft_id))
+        return {"ok": True}
+
+    @router.post("/kitchen/ingredients/parse")
+    async def post_parse_lines(request: Request, device: authed) -> dict[str, Any]:
+        """{"lines": ["200g Mehl", ...]} -> {"items": [{name, qty, unit, note, unsure, product_id,
+        product_name}]}: the local line parser (no model) for the manual form."""
+        data = await read_json(request, cap)
+        lines = data.get("lines")
+        if not isinstance(lines, list) or len(lines) > 200:
+            raise HTTPException(400, "lines must be a list (at most 200)")
+        out = []
+        for line in lines:
+            i = parse_ingredient_line(str(line)[:200])
+            p = st.find_product(i.name) if i.name.strip() else None
+            row = {**i.json(), "unsure": i.unsure, "product_id": p.id if p else None}
+            out.append({**row, "product_name": p.name if p else None})
+        return {"items": out}
+
+    @router.get("/kitchen/products")
+    async def get_products(device: authed, q: str | None = None, limit: int = 50) -> dict[str, Any]:
+        """Kitchen products (to match a recipe line): name or alias contains `q`."""
+        key = name_key(q or "")
+        rows = [
+            {"id": p.id, "name": p.name, "aliases": p.aliases, "unit": p.default_unit, "category": p.category}
+            for p in st.products()
+            if not key or key in name_key(p.name) or any(key in name_key(a) for a in p.aliases)
+        ]
+        return {"products": rows[: max(1, min(limit, 500))]}
+
+
+async def _manual(data: dict[str, Any]) -> DraftRecipe:
+    """The app's manual form: lines like "200g Mehl" go through the same local parser."""
+    d = DraftRecipe(str(data.get("title") or "").strip() or "Recipe")
+    apply_edits(d, data)
+    return d
