@@ -9,6 +9,7 @@ from ..config import CareConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
 from ..core.notice import tagged
+from .automations import register as register_refill
 from .service import CareService
 from .store import CareStore
 
@@ -24,8 +25,13 @@ class CareFeature(Feature):
 
     def build(self, ctx: FeatureContext, cfg: CareConfig) -> Any:
         self.svc = CareService(
-            cfg, CareStore(ctx.data_dir / "care.db"), tagged(ctx.alert, "nudge", open="today")
+            cfg,
+            CareStore(ctx.data_dir / "care.db"),
+            tagged(ctx.alert, "nudge", open="today"),
+            kitchen=ctx.get("kitchen"),
+            todos=ctx.get("todos"),
         )
+        register_refill(self.svc)
         return self.svc
 
     def prompt(self) -> str:

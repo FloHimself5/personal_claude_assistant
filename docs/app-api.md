@@ -475,6 +475,39 @@ reminders live in `data/care.db` (local only). Set by chat ("remind me daily at 
 action in the app); unanswered after `care.followup_minutes` (30) it gets exactly one follow-up and is logged `missed`
 (a late "taken" still counts). Tool `care_log` feeds the weekly review.
 
+Refill (A28, kind `care.refill`, default silent): `/meds pack <id> <pack size> [per dose] [rx]` (tool
+`track_medication_supply`) tracks the stock, `/meds refilled <id> [packs]` (tool `medication_refilled`) adds a pack. The
+run-out day is estimated from the dose schedule (`/meds` shows "N left, runs out <day>"); `care.refill_days` (7) before
+it the medication goes on the shopping list (kitchen on) and a todo "Get new prescription: ..." is made when it was
+marked `rx` (or when there is no kitchen). Once per run-out; undo removes both; level `off` adds nothing.
+
+### Checkups due (`/checkups`, A25)
+
+`checkups.enabled` (default on); flag `features.checkups`. Doctor and long-interval reminders in `data/checkups.db`:
+dentist, eye doctor, skin check, GP check-up, vaccination boosters, car inspection (`kind: "other"`), each with an
+interval in months and the last visit. By chat ("I was at the dentist today": tool `checkup_done`; "add a skin check
+every 2 years": `add_checkup`; also `edit_checkup`, `remove_checkup`, `list_checkups`) or `/checkups`, `/checkups add
+<name> every <n> months|years [last YYYY-MM-DD]`, `/checkups done <id|name> [date]`, `/checkups rm <id>`.
+Silent automations (levels `checkups.book_todo`, `checkups.learn_done`, both `silent`, `off` disables): a checkup due
+within `checkups.lead_days` (28) or overdue gets a todo "Book <name> appointment" (due on its due date, once per due
+date; no notification), and a past calendar event whose title holds the name (or the `match` words) sets the last
+visit. Overdue / due within a week shows on My day (`kind: "checkup"`), due dates in the week card.
+
+- `GET /checkups` -> `{checkups: [{id, name, kind, every_months, last_done, next_due, days_left, state, match}]}`;
+  `state` is `unknown` (no visit recorded) | `ok` | `soon` | `overdue`.
+- `POST /checkups` `{name, every_months, last_done?, kind?, match?}` -> the row (`400` on bad input).
+- `PATCH /checkups/{id}` any of `name, every_months, last_done, kind, match` -> the row.
+- `POST /checkups/{id}/done` `{date?}` (default today) -> the row; closes the open "Book" todo.
+- `DELETE /checkups/{id}` -> `{ok: true}`. Unknown ids `404`.
+
+### Calm morning (A27)
+
+Kind `routines.calm_morning` (default silent). When last night's sleep (health sync) is under
+`routines.briefing.calm_sleep_hours` (5.5), the wake event answers `{delivered: false, why: "calm_morning"}`, the brief
+comes `calm_delay_min` (45) later, shorter, without the goals question, and the notice gate holds non-urgent notices
+until `calm_hold_until` (10:00; urgent kinds pass; held lines show in the brief's "while you slept" block). One line in
+the "Jarvis did" feed; undo lifts the hold. Level `off` or no sleep data: the normal morning.
+
 ### Learning (`/learn/...`)
 
 `learning.enabled`; every route `404`s when off, flag `features.learning` in `/status`. Data lives per instance in

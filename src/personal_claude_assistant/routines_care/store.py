@@ -24,15 +24,55 @@ class CareStore:
             " day TEXT NOT NULL, sent_ts REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending',"
             " followup_ts REAL, taken_ts REAL, UNIQUE (med_id, day))"
         )
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(care_meds)").fetchall()}
+        for col, ddl in (
+            ("pack_size", "INTEGER"),
+            ("per_dose", "REAL NOT NULL DEFAULT 1"),
+            ("supply", "REAL"),
+            ("supply_day", "TEXT NOT NULL DEFAULT ''"),
+            ("needs_rx", "INTEGER NOT NULL DEFAULT 0"),
+            ("refill_for", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col not in have:
+                self._db.execute(f"ALTER TABLE care_meds ADD COLUMN {col} {ddl}")
         self._db.commit()
 
     def close(self) -> None:
         self._db.close()
 
     # -- routines --------------------------------------------------------------------------------
+    COLS = "id,text,time,days,enabled,pack_size,per_dose,supply,supply_day,needs_rx,refill_for"
+
     @staticmethod
     def _med(r) -> Med:
-        return Med(r[0], r[1], r[2], tuple(d for d in r[3].split(",") if d), bool(r[4]))
+        return Med(
+            r[0], r[1], r[2], tuple(d for d in r[3].split(",") if d), bool(r[4]), r[5], r[6], r[7], r[8],
+            bool(r[9]), r[10],
+        )  # fmt: skip
+
+    def set_supply(
+        self, med_id: int, pack_size: int | None, per_dose: float, supply: float | None, now: datetime,
+        needs_rx: bool | None = None,
+    ) -> Med | None:  # fmt: skip
+        """Track (or stop tracking) the stock: `supply` units counted at `now`; resets the refill mark."""
+        if pack_size is not None and pack_size < 1:
+            raise ValueError("pack size must be at least 1")
+        if per_dose <= 0:
+            raise ValueError("units per dose must be above 0")
+        sets = "pack_size=?, per_dose=?, supply=?, supply_day=?, refill_for=''"
+        args: list[object] = [
+            pack_size, per_dose, supply, now.isoformat(timespec="seconds") if supply is not None else "",
+        ]  # fmt: skip
+        if needs_rx is not None:
+            sets += ", needs_rx=?"
+            args.append(int(needs_rx))
+        self._db.execute(f"UPDATE care_meds SET {sets} WHERE id=?", (*args, med_id))
+        self._db.commit()
+        return self.get(med_id)
+
+    def mark_refill(self, med_id: int, run_out: str) -> None:
+        self._db.execute("UPDATE care_meds SET refill_for=? WHERE id=?", (run_out, med_id))
+        self._db.commit()
 
     def add(self, text: str, time: str, days: list[str] | None = None) -> Med:
         text = " ".join(text.split())[:120]
@@ -48,15 +88,11 @@ class CareStore:
         return self.get(cur.lastrowid or 0)  # type: ignore[return-value]
 
     def get(self, med_id: int) -> Med | None:
-        r = self._db.execute(
-            "SELECT id,text,time,days,enabled FROM care_meds WHERE id=?", (med_id,)
-        ).fetchone()
+        r = self._db.execute(f"SELECT {self.COLS} FROM care_meds WHERE id=?", (med_id,)).fetchone()
         return self._med(r) if r else None
 
     def meds(self) -> list[Med]:
-        rows = self._db.execute(
-            "SELECT id,text,time,days,enabled FROM care_meds ORDER BY time, id"
-        ).fetchall()
+        rows = self._db.execute(f"SELECT {self.COLS} FROM care_meds ORDER BY time, id").fetchall()
         return [self._med(r) for r in rows]
 
     def remove(self, med_id: int) -> bool:

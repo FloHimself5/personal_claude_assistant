@@ -297,6 +297,7 @@ async def build_brief(
     goals: list[str] | None = None,
     ask_goals: list[str] | None = None,
     travel: dict[str, str] | None = None,
+    calm: bool = False,
 ) -> Brief:
     today = now.date()
     now_min = now.hour * 60 + now.minute
@@ -338,6 +339,8 @@ async def build_brief(
     contents = {s.key: s.lines for s in secs if s.lines}
     overnight = len(next((s.lines for s in secs if s.key == "slept"), []))
     budget = rules.line_budget(now, len(rules.timed(events)), overnight)
+    if calm:  # A27: after a short night, fewer lines
+        budget = max(4, round(budget * 0.6))
     shown, folds = rules.apply_budget(secs, budget, prefs.changed(contents, today), prefs.get(person))
     cards = [
         CardSection(s.heading, s.lines, collapsed=s.key != "alerts", key=s.key, why=s.why) for s in shown

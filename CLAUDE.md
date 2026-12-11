@@ -21,7 +21,7 @@ status), watchdog, report/reports/results/items (report cards), dynamic (on-dema
 **Features (one package each):** app_api (phone API: api, today, widgets, devices, pairing) · dashboard (FastAPI+HTMX) ·
 routines (briefing: collectors → compose; memory_upkeep nightly) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
 messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) ·
-transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · calendar_g · mail_listener
+transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · checkups (A25 doctor/long-interval reminders) · calendar_g · mail_listener
 (IMAP IDLE; system-Python bridge) · library (file library) · media (voice/photo/PDF intake) · todos · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
 notify (web push) · context (day facts) · util/qr

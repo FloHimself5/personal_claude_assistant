@@ -121,7 +121,30 @@ class NoticeGate:
         return self.window is not None or bool(self.times)
 
     def quiet_now(self, now: datetime | None = None) -> bool:
-        return self.window is not None and self.window.active(now or self.clock())
+        now = now or self.clock()
+        return (self.window is not None and self.window.active(now)) or self.calm_now(now)
+
+    # ---- calm morning (A27): after a short night non-urgent notices wait until mid-morning ---------
+
+    @property
+    def calm_until(self) -> datetime | None:
+        with closing(self._db()) as db:
+            row = db.execute("SELECT v FROM meta WHERE k='calm_until'").fetchone()
+        return datetime.fromisoformat(row[0]) if row else None
+
+    def calm_now(self, now: datetime | None = None) -> bool:
+        until = self.calm_until
+        return until is not None and (now or self.clock()) < until
+
+    def set_calm(self, hhmm: str | None) -> None:
+        """Hold like quiet hours until `hhmm` today (None / "" clears it); urgent kinds still pass."""
+        with closing(self._db()) as db:
+            if hhmm:
+                until = datetime.combine(self.clock().date(), parse_hhmm(hhmm), tzinfo=self.clock().tzinfo)
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('calm_until', ?)", (until.isoformat(),))
+            else:
+                db.execute("DELETE FROM meta WHERE k='calm_until'")
+            db.commit()
 
     def driving_now(self) -> bool:
         return bool(self.driving is not None and self.driving.on)
@@ -194,6 +217,8 @@ class NoticeGate:
             if self.window is not None:
                 end = datetime.combine(day, self.window.end, tzinfo=now.tzinfo) + GRACE
                 out.append(end)
+        if (calm := self.calm_until) is not None:
+            out.append(calm)
         return [m for m in sorted(out) if m <= now and not (self.window and self.window.active(m))]
 
     def _last(self, db: sqlite3.Connection) -> datetime | None:

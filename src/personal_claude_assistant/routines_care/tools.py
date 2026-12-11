@@ -14,10 +14,14 @@ NAMES = [
     "mcp__care__remove_routine_reminder",
     "mcp__care__mark_routine_taken",
     "mcp__care__care_log",
+    "mcp__care__track_medication_supply",
+    "mcp__care__medication_refilled",
 ]
 CARE_PROMPT = (
     'Care reminders: a recurring medication/routine reminder ("remind me daily at 8 to take vitamin D") → '
-    "add_routine_reminder; weekly review → care_log (search them). Everything stays local."
+    "add_routine_reminder; weekly review → care_log (search them). Pack size and units on hand "
+    '("my vitamin D has 90 tablets") → track_medication_supply, a new pack arrived → medication_refilled; '
+    "Jarvis then notes the refill itself ~7 days before it runs out. Everything stays local."
 )
 
 
@@ -81,4 +85,52 @@ def create_care_server(svc: CareService) -> tuple[McpSdkServerConfig, list[str]]
         d = args.get("days")
         return _text(svc.log_text(d if isinstance(d, int) and 1 <= d <= 90 else 7))
 
-    return create_sdk_mcp_server(name="care", tools=[add, list_, remove, taken, log]), list(NAMES)
+    @tool(
+        "track_medication_supply",
+        "Track the stock of a routine (id or text): pack size, units per dose, units on hand (default full "
+        "pack), whether it needs a prescription. Jarvis estimates the run-out from the schedule and adds a "
+        "refill to the shopping list (and a todo for a prescription) about a week before.",
+        {
+            "type": "object",
+            "properties": {
+                "ref": {"type": "string"},
+                "pack_size": {"type": "integer"},
+                "per_dose": {"type": "number"},
+                "on_hand": {"type": "number"},
+                "needs_rx": {"type": "boolean"},
+            },
+            "required": ["ref", "pack_size"],
+        },
+    )
+    async def supply(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            m = svc.set_pack(
+                str(args.get("ref", "")),
+                int(args.get("pack_size") or 0),
+                float(args.get("per_dose") or 1.0),
+                None if args.get("on_hand") is None else float(args["on_hand"]),
+                args.get("needs_rx"),
+            )
+        except (ValueError, TypeError) as e:
+            return _text(f"Error: {e}")
+        return _text(f"Tracking {m.text}:{svc.supply_text(m)}")
+
+    @tool(
+        "medication_refilled",
+        "A new pack of a tracked routine arrived (id or text; packs default 1): adds it to the stock.",
+        {
+            "type": "object",
+            "properties": {"ref": {"type": "string"}, "packs": {"type": "number"}},
+            "required": ["ref"],
+        },
+    )
+    async def refilled(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            m = svc.refilled(str(args.get("ref", "")), float(args.get("packs") or 1.0))
+        except (ValueError, TypeError) as e:
+            return _text(f"Error: {e}")
+        return _text(f"{m.text}:{svc.supply_text(m)}")
+
+    return create_sdk_mcp_server(name="care", tools=[add, list_, remove, taken, log, supply, refilled]), list(
+        NAMES
+    )

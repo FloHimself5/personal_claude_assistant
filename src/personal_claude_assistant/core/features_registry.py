@@ -25,6 +25,7 @@ BUILTIN: list[str] = [
     "device_actions.feature:DeviceActionsFeature",
     "capture.feature:CaptureFeature",
     "routines_care.feature:CareFeature",
+    "checkups.feature:CheckupsFeature",  # doctor checkups / long-interval reminders (A25)
     "spotify.feature:SpotifyFeature",
     "jokes.feature:JokesFeature",
     "us.feature:UsFeature",

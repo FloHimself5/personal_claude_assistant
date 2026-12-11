@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -15,6 +15,15 @@ class Med:
     time: str  # "HH:MM"
     days: tuple[str, ...]  # weekday keys; all seven = daily
     enabled: bool = True
+    pack_size: int | None = None
+    """A28: units in a pack (tablets, ...); with `supply` it lets Jarvis estimate when the stock runs out."""
+    per_dose: float = 1.0
+    supply: float | None = None
+    """Units on hand on `supply_day` (None = not tracked)."""
+    supply_day: str = ""
+    needs_rx: bool = False
+    refill_for: str = ""
+    """The run-out day a refill proposal was made for (once per run-out)."""
 
 
 @dataclass(frozen=True)
@@ -58,3 +67,33 @@ def plan(
             if now.timestamp() >= slot.sent_ts + followup_minutes * 60:
                 steps.append(Step("followup", slot=slot))
     return steps
+
+
+def _slots(med: Med, after: datetime, until: datetime | None = None):
+    """The scheduled dose times of `med` after `after` (up to `until`, else ~2 years), in order."""
+    day = after.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = until or after + timedelta(days=800)
+    while day <= end:
+        if DAYS[day.weekday()] in med.days:
+            at = scheduled(med, day)
+            if at > after and (until is None or at <= until):
+                yield at
+        day += timedelta(days=1)
+
+
+def doses_between(med: Med, start: datetime, now: datetime) -> int:
+    """Scheduled doses of `med` after `start` up to `now`."""
+    return sum(1 for _ in _slots(med, start, now))
+
+
+def runout(med: Med, now: datetime) -> date | None:
+    """The day the supply no longer covers a dose: the count at `supply_day` minus the scheduled doses since,
+    then forward dose by dose. None when not tracked or without a schedule."""
+    if med.supply is None or not med.supply_day or not med.days or med.per_dose <= 0:
+        return None
+    left = med.supply - doses_between(med, datetime.fromisoformat(med.supply_day), now) * med.per_dose
+    for at in _slots(med, now):
+        if left < med.per_dose - 1e-9:
+            return at.date()
+        left -= med.per_dose
+    return None

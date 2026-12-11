@@ -160,6 +160,9 @@ class RoutineService(Brief2Mixin):
         self._prefs: BriefPrefs | None = None
         self.report_url: Callable[[str], str | None] | None = None
         """Job id -> link of its report (set by the wiring when the dashboard is on)."""
+        from .calm_morning import register as register_calm
+
+        register_calm(self)
 
     # --- definitions --------------------------------------------------------------------------
 

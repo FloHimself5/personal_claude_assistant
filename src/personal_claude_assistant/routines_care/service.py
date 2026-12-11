@@ -11,7 +11,7 @@ from typing import Any
 
 from ..config import CareConfig
 from ..core.device_actions import parse_days
-from .logic import DAYS, Med, Slot, plan
+from .logic import DAYS, Med, Slot, doses_between, plan, runout
 from .store import CareStore
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,8 @@ TAKEN = "Taken ✓"
 Send = Callable[[str, dict[str, Callable[[], Awaitable[None]]] | None], Awaitable[None]]
 USAGE = (
     "/meds — list · /meds add HH:MM <text> [weekdays|mon,thu] · /meds rm <id> · "
-    "/meds taken [id|text] · /meds log"
+    "/meds taken [id|text] · /meds log · /meds pack <id> <pack size> [per dose] [rx] · "
+    "/meds refilled <id> [packs]"
 )
 
 
@@ -35,8 +36,13 @@ class CareService:
         store: CareStore,
         send: Send | None,
         clock: Callable[[], datetime] = datetime.now,
+        kitchen: Any = None,
+        todos: Any = None,
     ) -> None:
         self.cfg, self.store, self.send, self.clock = cfg, store, send, clock
+        self.kitchen, self.todos = kitchen, todos
+        """A28: the shopping list and the todos a refill goes on (both optional)."""
+        self._refill_day = ""
 
     # -- background loop -------------------------------------------------------------------------
     async def tick(self, now: datetime | None = None) -> None:
@@ -71,9 +77,24 @@ class CareService:
 
         await self.send(text, {TAKEN: taken})
 
+    async def refill_check(self, now: datetime | None = None) -> int:
+        """A28: once a day (the first call of the day), meds running out soon go on the list."""
+        from .automations import propose_refills
+
+        now = now or self.clock()
+        if self._refill_day == f"{now:%Y-%m-%d}":
+            return 0
+        self._refill_day = f"{now:%Y-%m-%d}"
+        try:
+            return await propose_refills(self, now)
+        except Exception:
+            log.exception("care refill check failed")
+            return 0
+
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             await self.tick()
+            await self.refill_check()
             try:
                 await asyncio.wait_for(stop.wait(), 30)
             except TimeoutError:
@@ -106,11 +127,56 @@ class CareService:
         self.store.mark_taken(slot.id, now)
         return f"✓ {med.text} taken."
 
+    def supply_text(self, m: Med) -> str:
+        """ " · 12 left, runs out 2026-12-30" for a tracked medication, else ""."""
+        ro = runout(m, self.clock())
+        if m.supply is None:
+            return ""
+        left = max(
+            0.0, m.supply - doses_between(m, datetime.fromisoformat(m.supply_day), self.clock()) * m.per_dose
+        )
+        return f" · {left:g} left" + (f", runs out {ro}" if ro else "")
+
     def list_text(self) -> str:
         meds = self.store.meds()
         if not meds:
             return "No routines yet. " + USAGE
-        return "Routines:\n" + "\n".join(f"• #{m.id} {m.time} {days_text(m)} — {m.text}" for m in meds)
+        return "Routines:\n" + "\n".join(
+            f"• #{m.id} {m.time} {days_text(m)} — {m.text}{self.supply_text(m)}" for m in meds
+        )
+
+    def set_pack(
+        self, ref: str, pack_size: int, per_dose: float = 1.0, on_hand: float | None = None,
+        needs_rx: bool | None = None,
+    ) -> Med:  # fmt: skip
+        """Track the stock: a pack holds `pack_size` units, one dose takes `per_dose`; `on_hand`
+        (default a full pack) is what is left now."""
+        med = self.store.find(ref)
+        if med is None:
+            raise ValueError(f"No routine matches {ref!r}.")
+        out = self.store.set_supply(
+            med.id,
+            pack_size,
+            per_dose,
+            float(pack_size if on_hand is None else on_hand),
+            self.clock(),
+            needs_rx,
+        )
+        assert out is not None
+        return out
+
+    def refilled(self, ref: str, packs: float = 1.0) -> Med:
+        """A new pack arrived: adds it to what is left now."""
+        med = self.store.find(ref)
+        if med is None or med.supply is None or not med.pack_size:
+            raise ValueError("Track it first: /meds pack <id> <pack size>.")
+        now = self.clock()
+        left = max(
+            0.0, med.supply - doses_between(med, datetime.fromisoformat(med.supply_day), now) * med.per_dose
+        )
+        out = self.store.set_supply(med.id, med.pack_size, med.per_dose, left + packs * med.pack_size, now)
+        assert out is not None
+        return out
 
     def log_text(self, days: int = 7) -> str:
         since = f"{self.clock() - timedelta(days=days):%Y-%m-%d}"
@@ -149,6 +215,19 @@ class CareService:
                 return self.take(rest)
             if verb == "log":
                 return self.log_text()
-        except ValueError as e:
+            if verb == "pack":
+                parts = rest.split()
+                rx = "rx" in [p.lower() for p in parts]
+                nums = [p for p in parts[1:] if p.lower() != "rx"]
+                m = self.set_pack(
+                    parts[0] if parts else "", int(nums[0]), float(nums[1]) if len(nums) > 1 else 1.0,
+                    needs_rx=rx or None,
+                )  # fmt: skip
+                return f"Tracking {m.text}:{self.supply_text(m)}"
+            if verb == "refilled":
+                ref, _, n = rest.partition(" ")
+                m = self.refilled(ref, float(n) if n.strip() else 1.0)
+                return f"{m.text}:{self.supply_text(m)}"
+        except (ValueError, IndexError) as e:
             return f"Error: {e}"
         return USAGE

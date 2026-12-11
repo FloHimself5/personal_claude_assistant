@@ -298,10 +298,16 @@ class BriefingConfig(BaseModel):
     """A weekday commute anchors the delivery: min(wake, leave-by - commute_lead), plus one nudge when
     the leave-by changed after the brief."""
     commute_lead: int = Field(45, ge=5, le=180)
+    calm_sleep_hours: float = Field(5.5, gt=0, le=12)
+    """A27 (kind `routines.calm_morning`): last night's sleep (health sync) under this many hours makes the
+    morning calmer: the brief comes `calm_delay_min` after waking, shorter, and non-urgent notices wait."""
+    calm_delay_min: int = Field(45, ge=0, le=180)
+    calm_hold_until: str = "10:00"
+    """Non-urgent notices are held (notice gate) until this time on a calm morning."""
     person: str = "default"
     """Whose section prefs apply (per-person profile)."""
 
-    @field_validator("weekdays", "weekends", "work_start", "work_end", "prepare_at")
+    @field_validator("weekdays", "weekends", "work_start", "work_end", "prepare_at", "calm_hold_until")
     @classmethod
     def _t(cls, v: str) -> str:
         return _hhmm(v)
@@ -1283,6 +1289,22 @@ class CareConfig(BaseModel):
     followup_minutes: int = Field(30, ge=1, le=600)
     grace_hours: float = Field(6, gt=0)
     """A slot missed by more than this (e.g. the assistant was off) is skipped, not announced."""
+    refill_days: int = Field(7, ge=1, le=60)
+    """A28: a tracked medication (pack size set) that runs out within this many days goes on the shopping list
+    (and a "Get new prescription" todo when it needs one); kind `care.refill`."""
+
+
+class CheckupsConfig(BaseModel):
+    """Checkups due (A25): dentist, eye doctor, skin check, GP, vaccinations, car inspection: a list with the
+    last visit and an interval; due soon = a todo "Book ... appointment" (kind `checkups.book_todo`)."""
+
+    enabled: bool = True
+    lead_days: int = Field(28, ge=1, le=180)
+    """A todo is created this many days before the due date."""
+    check_hours: float = Field(12, gt=0)
+    """How often the due check (and the calendar history scan) runs."""
+    calendar_days: int = Field(90, ge=7, le=400)
+    """The calendar history scan looks this far back for a visit of a listed checkup."""
 
 
 class DeviceActionsConfig(BaseModel):
@@ -1913,6 +1935,7 @@ class Settings(BaseModel):
     notes: NotesConfig = Field(default_factory=NotesConfig)
     ideas: IdeasConfig = Field(default_factory=IdeasConfig)
     care: CareConfig = Field(default_factory=CareConfig)
+    checkups: CheckupsConfig = Field(default_factory=CheckupsConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     connectivity: ConnectivityConfig = Field(default_factory=ConnectivityConfig)

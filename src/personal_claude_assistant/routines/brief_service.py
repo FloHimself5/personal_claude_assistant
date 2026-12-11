@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from ..core.autonomy_service import autonomy
 from ..core.device_actions import action_card, set_alarm
 from ..core.interfaces import (
     ActionCallback,
@@ -20,6 +21,7 @@ from ..core.interfaces import (
 from ..core.notice import make_notice
 from . import brief_editions as editions
 from . import brief_timing as timing
+from . import calm_morning as calm
 from .brief import HEADINGS, WHY, Action, build_brief
 from .brief_rules import hm, mins, timed
 from .brief_timing import BriefDay, DayState
@@ -95,6 +97,53 @@ class Brief2Mixin:
         facts.update(fresh)
         return facts
 
+    # --- A27: calm morning after a short night ----------------------------------------------------------
+
+    def calm_morning(self, now: datetime) -> bool:
+        """Today is a calm morning (last night's sleep clearly short, kind allowed to act): decided once the
+        sleep data is there and kept for the day; the first time it is recorded in the done-log."""
+        day = self.day_state.get(now.date())
+        if "calm" in day.extra:
+            return bool(day.extra["calm"])
+        minutes = calm.last_night_sleep_min(self.base_ctx.health, now.date())
+        if minutes is None:
+            return False  # no sleep data yet: ask again at the next wake event / delivery
+        auto = autonomy()
+        d = auto.policy.decide(calm.KIND) if auto is not None else None
+        short = calm.is_short(minutes, self.cfg.briefing.calm_sleep_hours)
+        act = bool(short and d is not None and d.allowed)
+        day.extra["calm"] = bool(act and d is not None and d.level != "ask")
+        self.day_state.put(day)
+        if act:
+            self._spawn("calm_morning", self._calm_apply(minutes))
+        return bool(day.extra["calm"])
+
+    async def _calm_apply(self, minutes: int) -> None:
+        auto = autonomy()
+        if auto is None:
+            return
+        until = self.cfg.briefing.calm_hold_until
+        await auto.propose(
+            calm.KIND,
+            {"slept_min": minutes},
+            title=f"Short night ({calm.hours_text(minutes)}): calmer morning, notices held until {until}",
+            source="routines",
+        )
+
+    def _calm_delivery(self, now: datetime) -> datetime:
+        """When the held brief is delivered: `calm_delay_min` after the first wake event."""
+        day = self.day_state.get(now.date())
+        if raw := day.extra.get("calm_at"):
+            return datetime.fromisoformat(raw)
+        cfg = self.cfg.briefing
+        end = timing.window(cfg)[1]
+        at = now + timedelta(minutes=cfg.calm_delay_min)
+        limit = datetime.combine(now.date(), datetime.min.time()) + timedelta(minutes=end - 1)
+        at = min(at, limit)
+        day.extra["calm_at"] = at.isoformat(timespec="minutes")
+        self.day_state.put(day)
+        return at
+
     # --- B11: wake event, B12: commute anchor --------------------------------------------------------
 
     def _claim(self, reason: str) -> bool:
@@ -116,6 +165,9 @@ class Brief2Mixin:
         now = self._now()
         if not timing.in_window(self.cfg.briefing, now):
             return {"ok": True, "delivered": False, "why": "outside_window"}
+        if not self.day_state.get(now.date()).delivered and self.calm_morning(now):
+            if now < self._calm_delivery(now):  # a short night: the brief comes a bit later (tick_brief)
+                return {"ok": True, "delivered": False, "why": "calm_morning"}
         if not self._claim(reason):
             return {"ok": True, "delivered": False, "why": "already_delivered"}
         self._spawn("briefing_wake", self._brief2(reason=reason, claimed=True))
@@ -127,6 +179,10 @@ class Brief2Mixin:
             return
         day = self.day_state.get(now.date())
         cfg = self.cfg.briefing
+        if not day.delivered and (raw := day.extra.get("calm_at")):
+            if now >= datetime.fromisoformat(raw) and timing.in_window(cfg, now) and self._claim("calm"):
+                self._spawn("briefing_calm", self._brief2(reason="calm", claimed=True))
+                return
         if not day.delivered:
             at = timing.anchor_time(cfg, now, day.leave)
             if at and now >= at and timing.in_window(cfg, now) and self._claim("commute"):
@@ -185,6 +241,9 @@ class Brief2Mixin:
         report = self._mail_report()
         today = now.date()
         extra = await self._edition(facts, now)
+        quiet = self.calm_morning(now) or bool(self.day_state.get(today).extra.get("calm"))
+        if quiet:
+            extra.pop("ask_goals", None)  # a calm morning: no question to answer
         brief = await build_brief(
             facts,
             now,
@@ -197,6 +256,7 @@ class Brief2Mixin:
             report_url=self.report_url,
             can_block=self.base_ctx.calendar is not None,
             mail_needs_reply=len(report.needs_reply) if report else 0,
+            calm=quiet,
             **extra,
         )
         if extra.get("ask_goals"):
