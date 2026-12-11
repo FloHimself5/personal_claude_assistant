@@ -44,6 +44,11 @@ object AssistLogic {
 
 /** Opens the system's default-assistant setting (the first screen the phone knows). */
 object AssistSettings {
+    /** True when Jarvis is the phone's digital assistant (the system's "assistant" setting names our package). */
+    fun isDefault(ctx: android.content.Context): Boolean = runCatching {
+        android.provider.Settings.Secure.getString(ctx.contentResolver, "assistant")?.contains(ctx.packageName) == true
+    }.getOrDefault(false)
+
     fun open(ctx: android.content.Context) {
         for (action in AssistLogic.DEFAULT_ASSISTANT_SETTINGS) {
             try {

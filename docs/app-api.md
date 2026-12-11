@@ -447,6 +447,7 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     opens (and button presses) and once a month asks "drop sections you never open?" (a `Drop <section>` button).
   - "For tomorrow": `POST /briefing/tomorrow` with `{"text": "…"}` -> `{"ok": true, "for": "YYYY-MM-DD"}` (also
     `/brief tomorrow <text>` in chat); `/brief less|notable|off|on <section>` sets prefs.
+  - `POST /app/settings` with `{"language": "en"|"de"}`: the app's language; the server stores it in `<data_dir>/app_settings.json` and uses it for fixed notification texts instead of `notifications.language`.
   - `POST /briefing/wake` with `{"reason": "alarm_dismissed"|"first_unlock"|"sleep_end"}`: the phone woke up. The
     server prepares the brief at `briefing.prepare_at` (05:30) and delivers it now if the time is inside
     `briefing.wake_window` and none was sent today: `{"ok": true, "delivered": bool, "why": reason|"outside_window"|

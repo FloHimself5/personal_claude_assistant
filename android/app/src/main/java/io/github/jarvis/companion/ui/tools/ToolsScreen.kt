@@ -29,6 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.ui.GlassCard
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.MonoLabel
@@ -45,16 +48,17 @@ fun ToolsScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showOff by rememberSaveable { mutableStateOf(false) }
-    fun match(t: Tool) = query.isBlank() || t.name.contains(query, true) || t.description.contains(query, true)
+    val ctx = LocalContext.current
+    fun match(t: Tool) = query.isBlank() || t.localName(ctx).contains(query, true) || t.localDescription(ctx).contains(query, true) || t.name.contains(query, true)
     val on = ToolRegistry.visible(features).filter(::match)
     val off = ToolRegistry.unavailable(features).filter(::match)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle("Tools", "Everything Jarvis offers · 📌 pins to the main page")
+        ScreenTitle(stringResource(R.string.tools_title), stringResource(R.string.tools_kicker))
         OutlinedTextField(
             query,
             { query = it },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            placeholder = { Text("Search tools", color = Jarvis.TextMuted) },
+            placeholder = { Text(stringResource(R.string.tools_search), color = Jarvis.TextMuted) },
             singleLine = true,
             keyboardOptions = KeyboardOptions.Default,
         )
@@ -62,15 +66,15 @@ fun ToolsScreen(
             ToolGroup.entries.forEach { g ->
                 val items = on.filter { it.group == g }
                 if (items.isEmpty()) return@forEach
-                MonoLabel(g.title.uppercase(), Modifier.padding(top = 10.dp))
+                MonoLabel(stringResource(g.titleRes()).uppercase(), Modifier.padding(top = 10.dp))
                 items.forEach { t ->
                     ToolTile(t, ToolPins.isPinned(pins.stored, features, t.id), true, { onOpen(t) }) { pins.toggle(t.id, features) }
                 }
             }
-            if (on.isEmpty() && off.isEmpty()) Text("No tool matches.", color = Jarvis.TextMuted, modifier = Modifier.padding(top = 12.dp))
+            if (on.isEmpty() && off.isEmpty()) Text(stringResource(R.string.tools_none), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 12.dp))
             if (off.isNotEmpty()) {
                 Text(
-                    (if (showOff) "▾ " else "▸ ") + "Not available on this server (${off.size})",
+                    (if (showOff) "▾ " else "▸ ") + stringResource(R.string.tools_unavailable, off.size),
                     Modifier.fillMaxWidth().clickable { showOff = !showOff }.padding(vertical = 14.dp),
                     color = Jarvis.TextMuted,
                     style = MaterialTheme.typography.bodyMedium,
@@ -87,8 +91,9 @@ private fun ToolTile(tool: Tool, pinned: Boolean, enabled: Boolean, onOpen: () -
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tool.icon, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(40.dp))
             Column(Modifier.weight(1f)) {
-                Text(tool.name, style = MaterialTheme.typography.titleMedium, color = if (enabled) Jarvis.Text else Jarvis.TextMuted)
-                Text(tool.description, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1)
+                val ctx = LocalContext.current
+                Text(tool.localName(ctx), style = MaterialTheme.typography.titleMedium, color = if (enabled) Jarvis.Text else Jarvis.TextMuted)
+                Text(tool.localDescription(ctx), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
             }
             if (enabled) {
                 Text(
@@ -120,15 +125,15 @@ fun PinnedRow(
         tools.forEachIndexed { i, t ->
             var menu by remember { mutableStateOf(false) }
             Box {
-                CompactTile(t.icon, t.name, Modifier.combinedClickable(onClick = { onOpen(t) }, onLongClick = { menu = true }))
+                CompactTile(t.icon, t.localName(LocalContext.current), Modifier.combinedClickable(onClick = { onOpen(t) }, onLongClick = { menu = true }))
                 DropdownMenu(menu, { menu = false }, containerColor = Jarvis.Panel) {
-                    if (i > 0) DropdownMenuItem({ Text("Move left") }, { menu = false; pins.move(t.id, -1, features) })
-                    if (i < tools.lastIndex) DropdownMenuItem({ Text("Move right") }, { menu = false; pins.move(t.id, 1, features) })
-                    DropdownMenuItem({ Text("Unpin") }, { menu = false; pins.toggle(t.id, features) })
+                    if (i > 0) DropdownMenuItem({ Text(stringResource(R.string.tools_move_left)) }, { menu = false; pins.move(t.id, -1, features) })
+                    if (i < tools.lastIndex) DropdownMenuItem({ Text(stringResource(R.string.tools_move_right)) }, { menu = false; pins.move(t.id, 1, features) })
+                    DropdownMenuItem({ Text(stringResource(R.string.tools_unpin)) }, { menu = false; pins.toggle(t.id, features) })
                 }
             }
         }
-        CompactTile("⊞", "All tools", Modifier.clickable(onClick = onAll))
+        CompactTile("⊞", stringResource(R.string.tools_all), Modifier.clickable(onClick = onAll))
     }
 }
 
@@ -141,4 +146,21 @@ private fun CompactTile(icon: String, label: String, modifier: Modifier) {
         Text(icon, style = MaterialTheme.typography.titleLarge)
         Text(label, style = MaterialTheme.typography.labelSmall, color = Jarvis.Text, maxLines = 1)
     }
+}
+
+/** Localized texts of a tool: string resources `tool_<id>_name` / `_desc`, falling back to the registry's English. */
+private fun Tool.text(ctx: android.content.Context, suffix: String, fallback: String): String {
+    val res = ctx.resources.getIdentifier("tool_${id}_$suffix", "string", ctx.packageName)
+    return if (res != 0) ctx.getString(res) else fallback
+}
+
+fun Tool.localName(ctx: android.content.Context) = text(ctx, "name", name)
+
+fun Tool.localDescription(ctx: android.content.Context) = text(ctx, "desc", description)
+
+private fun ToolGroup.titleRes(): Int = when (this) {
+    ToolGroup.DAILY -> R.string.tools_g_daily
+    ToolGroup.HOME_KITCHEN -> R.string.tools_g_home
+    ToolGroup.ON_THE_MOVE -> R.string.tools_g_move
+    ToolGroup.JARVIS -> R.string.tools_g_jarvis
 }

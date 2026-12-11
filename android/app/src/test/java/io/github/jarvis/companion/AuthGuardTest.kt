@@ -44,7 +44,7 @@ class AuthGuardTest {
 
     @Test
     fun quickLinksAreServerPaths() {
-        assertEquals(listOf("Overview", "Health", "Files", "Jobs", "Errors"), DashboardLinks.QUICK.map { it.first })
+        assertEquals(listOf("Overview", "Files", "Jobs", "Errors"), DashboardLinks.QUICK.map { it.first })
         assertTrue(DashboardLinks.QUICK.all { it.second.startsWith("/") })
     }
 }

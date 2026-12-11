@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.8 (2026-12-11)
+- **More (app)**: three headed groups in compact inset lists (Areas, Settings, Help & info); subtitles wrap instead of being cut. A status header shows instance, connection, server and app version in one tappable line (amber "offline · VPN off" when broken) and opens Connections. A "Setup" card (paired, notifications, calendar, assistant, music; "3 of 5 done") hides when done or dismissed. Row badges ("needs you" amber, "new" accent) with a dot on the More tab. A search icon in the Settings header searches settings pages and Connections cards.
+- **Connections**: pairing moved here as the top "Jarvis server" card (status, VPN, live updates, server URL, re-pair by QR, unpair); "Connection & pairing" left More. Files moved into the Dashboard (tabs Overview / Files / Jobs / Errors); Tools lost its Settings group.
+- **Language**: the app is English by default (also for existing installs); Settings > Language switches to Deutsch. More, Connections, Setup, Update, Notifications, Tools and the bottom bar use string resources (`values/`, `values-de/`). The connection detail sheets and other screens are not translated yet.
+- **Server**: `POST /api/v1/app/settings {language}` stores the app's language in `<data_dir>/app_settings.json`; fixed notification texts prefer it over `notifications.language`.
+
 ## 0.4.7 (2026-12-11)
 - **Verbindungen (app)**: new screen under More with cards for Kalender, Gesundheit, Orte, Musik, Kontakte, Hue, Zuhause festlegen, Mail and Verkehr. Status chips combine the server state with the phone permission; each card opens a sheet (what is shared, last sent, sync now, Trennen with a link to the Android settings). Health and Location moved into their cards.
 - **Calendar**: pick which phone calendars to share (all off by default, new ones too), window past 0/1/7 and ahead 7/30/90 days, notes and attendees off by default; a WorkManager sync on calendar change (debounced 1 min), every 30 min and on app open; Jarvis can add, change and delete events (`calendar.write`).

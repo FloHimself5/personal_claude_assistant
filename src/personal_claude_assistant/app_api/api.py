@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from ..channels.app_ch import AppChannel
 from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
+from ..core.notice import LANGUAGES, save_app_language
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from .devices import Device, DeviceStore
@@ -169,6 +170,7 @@ def app_api_router(
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
+    settings_file: Path | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -539,6 +541,20 @@ def app_api_router(
             return svc.set_brief_prefs(prefs, person[:40])
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
+
+    @router.post("/app/settings")
+    async def app_settings(request: Request, device: Authed) -> dict[str, Any]:
+        """Body ``{"language": "en"|"de"}``: the app's language; notification texts follow it
+        (stored in ``<data_dir>/app_settings.json``, preferred over ``notifications.language``)."""
+        if settings_file is None:
+            raise HTTPException(404, "app settings are not available")
+        data = await read_json(request, SMALL_BODY)
+        lang = data.get("language")
+        try:
+            save_app_language(settings_file, str(lang))
+        except ValueError:
+            raise HTTPException(400, "language must be one of: " + ", ".join(LANGUAGES)) from None
+        return {"language": lang}
 
     @router.post("/briefing/wake")
     async def brief_wake(request: Request, device: Authed) -> dict[str, Any]:

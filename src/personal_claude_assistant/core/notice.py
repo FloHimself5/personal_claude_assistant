@@ -6,7 +6,9 @@ kind unless the producer knows better (the briefing is a report that is "for you
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from .interfaces import Importance, Notice
@@ -183,8 +185,47 @@ TEXTS: dict[str, dict[str, str]] = {
 LANGUAGES = tuple(TEXTS)
 
 
+_APP_SETTINGS: Path | None = None
+
+
+def use_app_settings(path: Path | None) -> None:
+    """Point the language lookup at the phone's `app_settings.json` (None = config only)."""
+    global _APP_SETTINGS
+    _APP_SETTINGS = path
+
+
+def stored_language() -> str | None:
+    """The language the phone app chose (`{"language": "en"}` in app_settings.json), if valid."""
+    if _APP_SETTINGS is None:
+        return None
+    try:
+        lang = json.loads(_APP_SETTINGS.read_text(encoding="utf-8")).get("language")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return lang if lang in TEXTS else None
+
+
+def save_app_language(path: Path, lang: str) -> None:
+    """Store the app's language choice (merged into the file, other keys kept)."""
+    if lang not in TEXTS:
+        raise ValueError(f"unsupported language: {lang}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data["language"] = lang
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(path)
+
+
 def t(lang: str | None, key: str, **kw: Any) -> str:
-    """A fixed system text in `lang` (unknown language or key: the default language, then the key)."""
+    """A fixed system text in `lang`; the app's own choice (app_settings.json) wins over the configured
+    language. Unknown language or key: the default language, then the key."""
+    lang = stored_language() or lang
     table = TEXTS.get(lang or DEFAULT_LANGUAGE) or TEXTS[DEFAULT_LANGUAGE]
     text = table.get(key) or TEXTS[DEFAULT_LANGUAGE].get(key) or key
     return text.format(**kw) if kw else text

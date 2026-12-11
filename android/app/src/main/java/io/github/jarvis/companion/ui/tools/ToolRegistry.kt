@@ -8,7 +8,6 @@ enum class ToolGroup(val title: String) {
     HOME_KITCHEN("Home & kitchen"),
     ON_THE_MOVE("On the move"),
     JARVIS("Jarvis & agents"),
-    SETTINGS("Settings"),
 }
 
 /** What a tool does when opened. The host (CompanionApp) maps these onto navigation. */
@@ -64,9 +63,8 @@ object ToolRegistry {
 
         Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs"),
         Tool("dashboard", "Dashboard", "📊", ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard"),
-        Tool("status", "Status", "🟢", ToolGroup.JARVIS, "Connection, version, VPN", ToolAction.Page(MorePage.CONNECTION)),
-
-        Tool("notifications", "Notifications", "🔔", ToolGroup.SETTINGS, "Background connection and alerts", ToolAction.Page(MorePage.NOTIFICATIONS)),
+        // pairing, VPN and version live in the "Jarvis server" card at the top of Connections
+        Tool("status", "Status", "🟢", ToolGroup.JARVIS, "Server, connection, version, VPN", ToolAction.Page(MorePage.CONNECTIONS)),
     )
 
     private val byId = ALL.associateBy { it.id }

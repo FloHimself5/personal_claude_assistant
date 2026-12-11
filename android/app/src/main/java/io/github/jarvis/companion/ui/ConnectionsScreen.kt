@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -48,28 +50,40 @@ import io.github.jarvis.companion.health.HcAvailability
 import io.github.jarvis.companion.health.HealthAccess
 import io.github.jarvis.companion.location.LocationController
 
-private class CardDef(val key: String, val title: String, val blurb: String)
+private class CardDef(val key: String)
 
 private val GROUPS = listOf(
-    "Von diesem Handy" to listOf(
-        CardDef("calendar", "Kalender", "Termine aus den Kalendern, die du freigibst"),
-        CardDef("health", "Gesundheit", "Schlaf, Schritte und Puls aus Health Connect"),
-        CardDef("location", "Orte", "Ankunft und Abfahrt an deinen Orten"),
-        CardDef("music", "Musik", "Steuern, was gerade läuft"),
-        CardDef("contacts", "Kontakte", "Nur der Kontakt, nach dem Jarvis fragt"),
-    ),
-    "Zuhause" to listOf(
-        CardDef("hue", "Hue", "Lichter über die Bridge"),
-        CardDef("home", "Zuhause festlegen", "Wetter, Warnungen und Haltestelle"),
-    ),
-    "Konten" to listOf(
-        CardDef("mail", "Mail", "Posteingang per App-Passwort"),
-        CardDef("driving", "Verkehr", "Fahrzeiten und Abfahrtszeit"),
-    ),
+    R.string.conn_group_phone to listOf("calendar", "health", "location", "music", "contacts").map(::CardDef),
+    R.string.conn_group_home to listOf("hue", "home").map(::CardDef),
+    R.string.conn_group_accounts to listOf("mail", "driving").map(::CardDef),
 )
 
+internal fun connCardTitleRes(key: String): Int = when (key) {
+    "calendar" -> R.string.conn_calendar_title
+    "health" -> R.string.conn_health_title
+    "location" -> R.string.conn_location_title
+    "music" -> R.string.conn_music_title
+    "contacts" -> R.string.conn_contacts_title
+    "hue" -> R.string.conn_hue_title
+    "home" -> R.string.conn_home_title
+    "mail" -> R.string.conn_mail_title
+    else -> R.string.conn_driving_title
+}
+
+private fun connCardBlurbRes(key: String): Int = when (key) {
+    "calendar" -> R.string.conn_calendar_blurb
+    "health" -> R.string.conn_health_blurb
+    "location" -> R.string.conn_location_blurb
+    "music" -> R.string.conn_music_blurb
+    "contacts" -> R.string.conn_contacts_blurb
+    "hue" -> R.string.conn_hue_blurb
+    "home" -> R.string.conn_home_blurb
+    "mail" -> R.string.conn_mail_blurb
+    else -> R.string.conn_driving_blurb
+}
+
 /** Does the phone side have what the card needs? (Server state alone says nothing about a revoked permission.) */
-private fun permissionOk(ctx: Context, key: String): Boolean = when (key) {
+internal fun permissionOk(ctx: Context, key: String): Boolean = when (key) {
     "calendar" -> PhoneCalendar.canRead(ctx)
     "location" -> LocationController.hasForeground(ctx)
     "music" -> Media.listenerEnabled(ctx)
@@ -92,20 +106,19 @@ fun ConnectionsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(ui.openSheet) { ui.openSheet?.let { sheet = it; ctl.openSheet(null) } }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "Was Jarvis von deinem Handy und deinen Konten nutzt. Alles ist aus, bis du es einschaltest, und Trennen löscht, was gespeichert wurde.",
-            style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
-        )
+        ServerCard(vm)
+        Text(stringResource(R.string.conn_intro), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 6.dp))
         GROUPS.forEach { (group, cards) ->
-            MonoLabel(group, Modifier.padding(top = 10.dp))
+            MonoLabel(stringResource(group), Modifier.padding(top = 10.dp))
             cards.forEach { c ->
                 val st = ui.statuses[c.key]
                 val chip = st?.chip(permissionOk(ctx, c.key) || tick < 0) ?: Chip.OFF
-                val sub = ConnLogic.drivingNote(st).takeIf { c.key == "driving" } ?: st?.lastSummary?.let { "Zuletzt: $it" } ?: c.blurb
+                val estimate = if (c.key == "driving" && ConnLogic.drivingNote(st) != null) stringResource(R.string.conn_driving_estimate) else null
+                val sub = estimate ?: st?.lastSummary?.let { stringResource(R.string.conn_last, it) } ?: stringResource(connCardBlurbRes(c.key))
                 GlassCard(Modifier.fillMaxWidth(), onClick = { sheet = c.key }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(c.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+                            Text(stringResource(connCardTitleRes(c.key)), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
                             Text(sub, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 2)
                         }
                         ChipView(chip)
@@ -115,14 +128,20 @@ fun ConnectionsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
     ui.message?.let { m ->
-        AlertDialog(onDismissRequest = { ctl.say(null) }, text = { Text(m) }, confirmButton = { TextButton(onClick = { ctl.say(null) }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { ctl.say(null) }, text = { Text(m) }, confirmButton = { TextButton(onClick = { ctl.say(null) }) { Text(stringResource(R.string.ok)) } })
     }
     sheet?.let { key ->
-        val def = GROUPS.flatMap { it.second }.first { it.key == key }
-        ConnectionSheet(def.title, ui.statuses[key], onClose = { sheet = null; ctl.refresh() }) {
+        ConnectionSheet(stringResource(connCardTitleRes(key)), ui.statuses[key], onClose = { sheet = null; ctl.refresh() }) {
             SheetBody(key, vm, ui, ui.statuses[key], onClose = { sheet = null })
         }
     }
+}
+
+internal fun chipLabelRes(chip: Chip): Int = when (chip) {
+    Chip.ON -> R.string.chip_on
+    Chip.BASIC -> R.string.chip_basic
+    Chip.NEEDS_ACTION -> R.string.chip_needs_action
+    Chip.OFF -> R.string.chip_off
 }
 
 @Composable
@@ -135,7 +154,7 @@ fun ChipView(chip: Chip) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         GlowDot(Modifier.padding(end = 6.dp).size(8.dp), color = color)
-        Text(chip.label, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(stringResource(chipLabelRes(chip)), style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
 

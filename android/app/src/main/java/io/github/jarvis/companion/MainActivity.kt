@@ -20,6 +20,11 @@ import io.github.jarvis.companion.ui.CompanionTheme
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    /** English by default; the language picked in More → Settings → Language otherwise. */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(io.github.jarvis.companion.ui.AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // dark only: light status/navigation bar icons on the navy background

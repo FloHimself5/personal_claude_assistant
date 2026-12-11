@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,28 +43,28 @@ fun UpdateBody(update: UpdateController, showLater: Boolean) {
     val ctx = LocalContext.current
     val info = ui.info ?: return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Update ${info.version} bereit", style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+        Text(stringResource(R.string.upd_ready, info.version), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
         when {
             ui.phase == UpdatePhase.DOWNLOADING -> {
                 LinearProgressIndicator(progress = { ui.progress }, Modifier.fillMaxWidth(), color = Jarvis.Accent)
-                Text("Wird geladen · ${(ui.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                Text(stringResource(R.string.upd_downloading, (ui.progress * 100).toInt()), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
             }
             ui.phase == UpdatePhase.INSTALLING ->
-                Text("Installation wird gestartet…", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                Text(stringResource(R.string.upd_installing), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
             else -> {
                 if (ui.needsPermission) {
                     Text(
-                        "Android muss Jarvis erlauben, Apps zu installieren. Aktiviere \"Aus dieser Quelle zulassen\" und komm zurück.",
+                        stringResource(R.string.upd_permission),
                         style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
                     )
                 }
                 ui.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Installieren", strong = true) {
+                    Pill(stringResource(R.string.upd_install), strong = true) {
                         if (ui.needsPermission && !ApkInstaller.canInstall(ctx)) ctx.startActivity(ApkInstaller.permissionIntent(ctx))
                         else update.install()
                     }
-                    if (showLater) Pill("Später") { update.later() }
+                    if (showLater) Pill(stringResource(R.string.upd_later)) { update.later() }
                 }
             }
         }
@@ -74,14 +76,14 @@ fun UpdateBody(update: UpdateController, showLater: Boolean) {
 fun UpdateSection(update: UpdateController) {
     val ui by update.state.collectAsStateWithLifecycle()
     var notify by remember { mutableStateOf(update.notifyEnabled) }
-    if (ui.info == null) Text("Die App ist aktuell.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    if (ui.info == null) Text(stringResource(R.string.upd_current), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
     else GlassCard(Modifier.fillMaxWidth()) { UpdateBody(update, showLater = false) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Benachrichtigung bei neuem Update", color = Jarvis.Text)
-            Text("Eine leise Meldung pro Version", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            Text(stringResource(R.string.upd_notify), color = Jarvis.Text)
+            Text(stringResource(R.string.upd_notify_sub), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
         }
         Switch(checked = notify, onCheckedChange = { notify = it; update.notifyEnabled = it })
     }
-    Pill("Jetzt prüfen") { update.check(force = true) }
+    Pill(stringResource(R.string.upd_check)) { update.check(force = true) }
 }

@@ -699,3 +699,37 @@ def test_apk_watcher_announces_changes_not_the_first_look(tmp_path):
     assert w.check() is False  # unchanged
     os.utime(apk, (1, apk.stat().st_mtime + 100))
     assert w.check() is True and ch.sent == [("app_update", {"versionCode": 27})]
+
+
+# --- app settings (language) -------------------------------------------------------------------
+
+
+async def test_app_language_is_stored_and_beats_config(parts, clock, tmp_path):
+    from personal_claude_assistant.core import notice
+
+    ch, devices = parts
+    auth = pair(devices)
+    f = tmp_path / "data" / "app_settings.json"
+    notice.use_app_settings(f)
+    try:
+        assert notice.t("de", "allow") == "Erlauben"  # no file yet: the configured language
+        async with make_client(ch, devices, clock, tmp_path, settings_file=f) as c:
+            assert (await c.post("/api/v1/app/settings", json={"language": "en"})).status_code == 401
+            r = await c.post("/api/v1/app/settings", json={"language": "en"}, headers=auth)
+            assert r.status_code == 200 and r.json() == {"language": "en"}
+            assert (
+                await c.post("/api/v1/app/settings", json={"language": "xx"}, headers=auth)
+            ).status_code == 400
+        assert json.loads(f.read_text()) == {"language": "en"}
+        assert notice.t("de", "allow") == "Allow"  # the app's choice wins
+        f.write_text("not json")
+        assert notice.t("de", "allow") == "Erlauben"  # unreadable file: back to config
+    finally:
+        notice.use_app_settings(None)
+
+
+async def test_app_settings_unavailable_without_file(parts, clock, tmp_path):
+    ch, devices = parts
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        r = await c.post("/api/v1/app/settings", json={"language": "en"}, headers=pair(devices))
+        assert r.status_code == 404

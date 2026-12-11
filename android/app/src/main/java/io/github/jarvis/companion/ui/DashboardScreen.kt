@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -279,7 +281,21 @@ fun DashboardScreen(host: DashboardHost, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DashboardLinks.QUICK.forEach { (label, path) ->
-                AssistChip(onClick = { host.open(path) }, label = { Text(label) })
+                AssistChip(
+                    onClick = { host.open(path) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (label) {
+                                    "Files" -> R.string.dash_files
+                                    "Jobs" -> R.string.dash_jobs
+                                    "Errors" -> R.string.dash_errors
+                                    else -> R.string.dash_overview
+                                },
+                            ),
+                        )
+                    },
+                )
             }
         }
         DashboardBody(host, Modifier.weight(1f))

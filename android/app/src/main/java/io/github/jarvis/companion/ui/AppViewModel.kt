@@ -305,12 +305,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sends the app's language to the server once per change (its notification texts follow it). */
+    fun syncLanguage() {
+        val a = api ?: return
+        val ctx = getApplication<Application>()
+        if (!AppLocale.needsSync(ctx)) return
+        viewModelScope.launch {
+            runCatching { a.setAppLanguage(AppLocale.current(ctx)) }.onSuccess { AppLocale.markSynced(ctx) }
+        }
+    }
+
     fun refreshStatus() = viewModelScope.launch {
         val a = api ?: return@launch
         try {
             val st = a.status()
             _state.update { it.copy(status = st, statusError = null) }
             runCatching { LauncherIcon.apply(getApplication(), st.instanceColor) }
+            syncLanguage()
             synced()
         } catch (e: Exception) {
             _state.update { it.copy(status = null, statusError = e.message ?: "$e") }

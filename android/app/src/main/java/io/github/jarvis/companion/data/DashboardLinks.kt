@@ -40,10 +40,9 @@ object DashboardLinks {
         return base.trimEnd('/') + withNext
     }
 
-    /** Quick-link chips above the dashboard WebView: label → path. */
+    /** Tabs above the dashboard WebView (one view for Overview / Files / Jobs / Errors): label → path. */
     val QUICK = listOf(
         "Overview" to "/",
-        "Health" to "/health-data",
         "Files" to "/files",
         "Jobs" to "/#h-jobs",
         "Errors" to "/#h-errors",

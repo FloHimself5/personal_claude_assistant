@@ -9,7 +9,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -74,13 +78,18 @@ fun CompanionApp(vm: AppViewModel) {
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
     val open: (String) -> Unit = { raw ->
         // Gesundheit and Orte live in the Verbindungen cards now
-        val id = if (raw == MorePage.HEALTH || raw == MorePage.LOCATION) { vm.connections.openSheet(raw); MorePage.CONNECTIONS } else raw
+        val id = when (raw) {
+            MorePage.HEALTH, MorePage.LOCATION -> { vm.connections.openSheet(raw); MorePage.CONNECTIONS }
+            MorePage.CONNECTION -> MorePage.CONNECTIONS // pairing is the server card at the top of Connections
+            else -> raw
+        }
         if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE }
     }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
     }
 
+    val badges = if (state.paired) rememberMoreBadges(vm) else emptyMap()
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
     val openTool: (Tool) -> Unit = { t ->
@@ -169,7 +178,7 @@ fun CompanionApp(vm: AppViewModel) {
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (state.paired) {
-                    BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, { open(Sections.CUSTOMIZE) }) {
+                    BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, { open(Sections.CUSTOMIZE) }) {
                         if (it == Sections.MORE && tab == Sections.MORE) page = null
                         tab = it
                     }
@@ -192,7 +201,7 @@ fun CompanionApp(vm: AppViewModel) {
                     Box(Modifier.fillMaxSize()) {
                         when {
                             id == null -> {}
-                            id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard, store, avail, pinned, open, content, native, selfScroll)
+                            id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, badges, store, avail, pinned, content, selfScroll)
                             id in native -> content(id)
                             else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
                         }
@@ -214,32 +223,31 @@ private fun MorePane(
     page: String?,
     setPage: (String?) -> Unit,
     openDashboard: ((String) -> Unit)?,
-    dashboard: DashboardHost?,
+    badges: Map<String, RowBadge>,
     store: SectionStore,
     avail: (String) -> Boolean,
     pinned: List<String>,
-    open: (String) -> Unit,
     content: @Composable (String) -> Unit,
-    native: Set<String>,
     selfScroll: Set<String>,
 ) {
     val back = { setPage(null) }
     val unpinned = Sections.ALL.filter { avail(it.id) && it.id !in pinned }
     when {
-        page == null -> MoreScreen(state, unpinned, { setPage(it) }, openDashboard, update = vm.update.state.collectAsStateWithLifecycle().value.info)
+        page == null -> MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, update = vm.update.state.collectAsStateWithLifecycle().value.info)
         page == Sections.CUSTOMIZE -> MoreSubPage(MorePage.title(page), back) { CustomizeTabsScreen(store, avail) }
         page == MorePage.CONNECTIONS -> MoreSubPage(MorePage.title(page), back, scroll = false) { ConnectionsScreen(vm) }
         page == MorePage.UPDATE -> MoreSubPage(MorePage.title(page), back) { UpdateSection(vm.update) }
         page == MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
+        page == MorePage.LANGUAGE -> MoreSubPage(MorePage.title(page), back) { LanguageSection(vm) }
         Sections.byId(page) != null ->
             if (avail(page)) MoreSubPage(MorePage.title(page), back, scroll = page !in selfScroll) { content(page) }
-            else MoreScreen(state, unpinned, { setPage(it) }, openDashboard, update = vm.update.state.collectAsStateWithLifecycle().value.info)
-        else -> MoreSubPage(MorePage.title(page), back, scroll = false) { StatusScreen(state, vm) }
+            else MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, update = vm.update.state.collectAsStateWithLifecycle().value.info)
+        else -> MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, update = vm.update.state.collectAsStateWithLifecycle().value.info)
     }
 }
 
 @Composable
-private fun BottomBar(tabs: List<String>, tab: String, onCustomize: () -> Unit, select: (String) -> Unit) {
+private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBadge>, onCustomize: () -> Unit, select: (String) -> Unit) {
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = Jarvis.Accent,
         selectedTextColor = Jarvis.Accent,
@@ -272,12 +280,16 @@ private fun BottomBar(tabs: List<String>, tab: String, onCustomize: () -> Unit, 
                 { select(id) },
                 {
                     when {
-                        id == Sections.MORE -> Icon(Icons.Default.Menu, null)
+                        id == Sections.MORE -> BadgedBox(badge = {
+                            if (BadgeLogic.anyBadge(badges)) {
+                                Badge(containerColor = if (badges.containsValue(RowBadge.NEEDS_YOU)) Jarvis.Warn else Jarvis.Accent)
+                            }
+                        }) { Icon(Icons.Default.Menu, null) }
                         sec?.icon == null -> TabIconDot(sel)
                         else -> Icon(sec.icon, null)
                     }
                 },
-                label = { TabLabel(if (id == Sections.MORE) "More" else sec?.title ?: id) },
+                label = { TabLabel(if (id == Sections.MORE) stringResource(R.string.tab_more) else Sections.titleRes(id)?.let { stringResource(it) } ?: sec?.title ?: id) },
                 colors = colors,
             )
         }

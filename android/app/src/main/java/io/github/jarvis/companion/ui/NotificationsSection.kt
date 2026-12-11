@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -41,52 +43,52 @@ fun NotificationsSection(vm: AppViewModel) {
     val battery = remember(tick) { LocationController.ignoresBatteryOptimizations(ctx) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
-    Text("Notifications", style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.nt_title), style = MaterialTheme.typography.titleMedium)
     val spoken = remember { SpokenSettings.get(ctx) }
     val autoPlay by spoken.autoPlay.collectAsStateWithLifecycle()
     ClearListItem(
-        headlineContent = { Text("Auto-play spoken replies") },
-        supportingContent = { Text("Play Jarvis's answer aloud after you ask by push-to-talk (needs spoken replies on the server)") },
+        headlineContent = { Text(stringResource(R.string.nt_autoplay)) },
+        supportingContent = { Text(stringResource(R.string.nt_autoplay_sub)) },
         trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
     )
     val wake = remember { io.github.jarvis.companion.briefing.WakeSettings.get(ctx) }
     var wakeOn by remember { mutableStateOf(wake.enabled) }
     ClearListItem(
-        headlineContent = { Text("Morning brief on wake-up") },
+        headlineContent = { Text(stringResource(R.string.nt_wake)) },
         supportingContent = {
-            Text("Deliver the brief when you dismiss the alarm or first unlock the phone in the morning. Only \"woke at\" is sent to Jarvis, nothing else.")
+            Text(stringResource(R.string.nt_wake_sub))
         },
         trailingContent = { Switch(checked = wakeOn, onCheckedChange = { wakeOn = it; wake.enabled = it }) },
     )
     ClearListItem(
-        headlineContent = { Text("Background connection") },
+        headlineContent = { Text(stringResource(R.string.nt_bg)) },
         supportingContent = {
             Text(
                 when {
-                    !conn.enabled -> "Off: you only see new messages when the app is open"
-                    conn.connected -> "Connected" + (conn.lastEventMs?.let { " · last event " + DateUtils.getRelativeTimeSpanString(it) } ?: "")
-                    else -> "Reconnecting…" + (conn.lastError?.let { " ($it)" } ?: "")
+                    !conn.enabled -> stringResource(R.string.nt_bg_off)
+                    conn.connected -> stringResource(R.string.nt_bg_on) + (conn.lastEventMs?.let { stringResource(R.string.nt_bg_event, DateUtils.getRelativeTimeSpanString(it).toString()) } ?: "")
+                    else -> stringResource(R.string.nt_bg_retry) + (conn.lastError?.let { " ($it)" } ?: "")
                 },
             )
         },
         trailingContent = { Switch(checked = conn.enabled, onCheckedChange = { vm.setBackgroundConnection(it) }) },
     )
-    Text("Benachrichtigungen", style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.nt_channels), style = MaterialTheme.typography.titleSmall)
     Notifier.CHANNEL_NAMES.forEach { (id, name) ->
         ClearListItem(
-            headlineContent = { Text(name) },
+            headlineContent = { Text(stringResource(when (id) { NotifyRules.NOW -> R.string.nt_ch_now; NotifyRules.FOR_YOU -> R.string.nt_ch_for_you; else -> R.string.nt_ch_whenever })) },
             supportingContent = {
                 Text(
                     when (id) {
-                        NotifyRules.NOW -> "Freigaben, Fragen, Erinnerungen, Warnungen: Ton und Einblendung"
-                        NotifyRules.FOR_YOU -> "Nachrichten, Briefing, Ergebnisse"
-                        else -> "Lernen und Berichte: still"
+                        NotifyRules.NOW -> stringResource(R.string.nt_ch_now_sub)
+                        NotifyRules.FOR_YOU -> stringResource(R.string.nt_ch_for_you_sub)
+                        else -> stringResource(R.string.nt_ch_whenever_sub)
                     },
                 )
             },
             trailingContent = {
                 Row {
-                    OutlinedButton(onClick = { Notifier.ensureChannels(ctx); Notifier.test(ctx, id) }, enabled = canPost) { Text("Test senden") }
+                    OutlinedButton(onClick = { Notifier.ensureChannels(ctx); Notifier.test(ctx, id) }, enabled = canPost) { Text(stringResource(R.string.nt_test)) }
                     TextButton(onClick = {
                         runCatching {
                             Notifier.ensureChannels(ctx)
@@ -95,7 +97,7 @@ fun NotificationsSection(vm: AppViewModel) {
                                     .putExtra(Settings.EXTRA_CHANNEL_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }
-                    }) { Text("Kanal") }
+                    }) { Text(stringResource(R.string.nt_channel)) }
                 }
             },
         )
@@ -109,12 +111,10 @@ fun NotificationsSection(vm: AppViewModel) {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-        }) { Text("Allow notifications") }
+        }) { Text(stringResource(R.string.nt_allow)) }
     }
     Text(
-        "Without Google push the app keeps one connection open in a foreground service (it shares the location " +
-            "notification when location sharing is on). It idles between messages, but uses a little battery" +
-            (if (battery) "." else "; allow the battery-optimisation exemption in the Location section so Android doesn't cut it."),
+        stringResource(R.string.nt_footer, stringResource(if (battery) R.string.nt_footer_ok else R.string.nt_footer_battery)),
         style = MaterialTheme.typography.bodySmall,
     )
 }

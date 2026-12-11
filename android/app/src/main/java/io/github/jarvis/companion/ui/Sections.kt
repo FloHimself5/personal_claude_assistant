@@ -33,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.R
 
 /** A full-screen section that can live in the bottom bar or inside More. [id] doubles as the More sub-page id. */
 data class Section(val id: String, val title: String, val detail: String, val icon: ImageVector?)
@@ -63,6 +65,37 @@ object Sections {
     val DEFAULT_PINNED = listOf(JARVIS, TODAY, HOME, MONEY)
 
     fun byId(id: String) = ALL.firstOrNull { it.id == id }
+
+    /** Localized title / detail of a section (string resources; null for ids that are not sections). */
+    fun titleRes(id: String): Int? = when (id) {
+        JARVIS -> R.string.sec_jarvis_title
+        TODAY -> R.string.sec_today_title
+        HOME -> R.string.sec_home_title
+        MONEY -> R.string.sec_money_title
+        MorePage.KITCHEN -> R.string.sec_kitchen_title
+        MorePage.LEARN -> R.string.sec_learn_title
+        MorePage.HEALTH -> R.string.sec_health_title
+        MorePage.LOCATION -> R.string.sec_location_title
+        MorePage.CAR -> R.string.sec_car_title
+        MorePage.DASHBOARD -> R.string.sec_dashboard_title
+        MorePage.TOOLS -> R.string.sec_tools_title
+        else -> null
+    }
+
+    fun detailRes(id: String): Int? = when (id) {
+        JARVIS -> R.string.sec_jarvis_detail
+        TODAY -> R.string.sec_today_detail
+        HOME -> R.string.sec_home_detail
+        MONEY -> R.string.sec_money_detail
+        MorePage.KITCHEN -> R.string.sec_kitchen_detail
+        MorePage.LEARN -> R.string.sec_learn_detail
+        MorePage.HEALTH -> R.string.sec_health_detail
+        MorePage.LOCATION -> R.string.sec_location_detail
+        MorePage.CAR -> R.string.sec_car_detail
+        MorePage.DASHBOARD -> R.string.sec_dashboard_detail
+        MorePage.TOOLS -> R.string.sec_tools_detail
+        else -> null
+    }
 
     /** Whether the server/app offers [id] (status unknown yet: assume yes so the bar does not jump). */
     fun available(id: String, features: Map<String, Boolean>?, hasDashboard: Boolean): Boolean = when (id) {
@@ -127,34 +160,35 @@ class SectionStore(context: Context) {
 @Composable
 fun CustomizeTabsScreen(store: SectionStore, avail: (String) -> Boolean) {
     var msg by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    val full = stringResource(R.string.cust_full)
     val pinned = store.pinned(avail)
     val rest = Sections.ALL.filter { avail(it.id) && it.id !in pinned }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MonoLabel("${pinned.size} of ${Sections.MAX_PINNED} pinned · More is always last")
+        MonoLabel(stringResource(R.string.cust_pinned, pinned.size, Sections.MAX_PINNED))
         msg?.let { Text(it, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         pinned.forEachIndexed { i, id ->
             val s = Sections.byId(id) ?: return@forEachIndexed
             GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Border) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionIcon(s)
-                    Text(s.title, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text)
-                    IconButton(onClick = { store.move(id, -1, avail) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move up", tint = Jarvis.Accent) }
-                    IconButton(onClick = { store.move(id, 1, avail) }, enabled = i < pinned.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Move down", tint = Jarvis.Accent) }
+                    Text(Sections.titleRes(s.id)?.let { stringResource(it) } ?: s.title, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text)
+                    IconButton(onClick = { store.move(id, -1, avail) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.cust_up), tint = Jarvis.Accent) }
+                    IconButton(onClick = { store.move(id, 1, avail) }, enabled = i < pinned.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.cust_down), tint = Jarvis.Accent) }
                     Switch(true, { store.toggle(id, avail); msg = null })
                 }
             }
         }
-        if (rest.isNotEmpty()) MonoLabel("In More", Modifier.padding(top = 8.dp))
+        if (rest.isNotEmpty()) MonoLabel(stringResource(R.string.cust_in_more), Modifier.padding(top = 8.dp))
         rest.forEach { s ->
             GlassCard(Modifier.fillMaxWidth(), padding = 8.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionIcon(s)
-                    Text(s.title, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.TextMuted)
-                    Switch(false, { msg = if (store.toggle(s.id, avail)) null else "The bar is full: unpin one first." })
+                    Text(Sections.titleRes(s.id)?.let { stringResource(it) } ?: s.title, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.TextMuted)
+                    Switch(false, { msg = if (store.toggle(s.id, avail)) null else full })
                 }
             }
         }
-        Pill("Reset to default", Modifier.padding(top = 8.dp)) { store.reset(); msg = null }
+        Pill(stringResource(R.string.cust_reset), Modifier.padding(top = 8.dp)) { store.reset(); msg = null }
     }
 }
 

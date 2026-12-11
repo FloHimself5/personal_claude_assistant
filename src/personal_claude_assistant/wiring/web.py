@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..core.feature import overrides
+from ..core.notice import use_app_settings
 
 log = logging.getLogger("assistant")
 
@@ -232,6 +233,8 @@ def _mount_app_api(
     upd = settings.app.app_update
     dctx.web_sessions.is_active = devices.is_active
     dctx.web_sessions.persist_to(settings.data_dir / "app.db")
+    app_settings = settings.data_dir / "app_settings.json"
+    use_app_settings(app_settings)  # the app's language choice beats notifications.language
     app.include_router(
         app_api_router(
             channel,
@@ -243,6 +246,7 @@ def _mount_app_api(
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
+            settings_file=app_settings,
             apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
             features={
                 "streaming": settings.agent.stream_replies,

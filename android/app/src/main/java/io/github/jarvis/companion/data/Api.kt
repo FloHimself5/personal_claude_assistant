@@ -166,6 +166,11 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(request("/briefing/prefs").put(JSONObject().put("prefs", JSONObject(prefs)).toString().toRequestBody(JSON)).build())
     }
 
+    /** Tells the server the app's language so notification texts match (`POST /app/settings`). */
+    suspend fun setAppLanguage(language: String) {
+        call(post("/app/settings", JSONObject().put("language", language)))
+    }
+
     suspend fun briefingTomorrow(text: String) {
         call(post("/briefing/tomorrow", JSONObject().put("text", text)))
     }
