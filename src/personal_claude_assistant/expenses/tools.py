@@ -15,7 +15,7 @@ from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMe
 from ..core.notice import make_notice
 from .service import ExpenseService, dec, money, parse_cents
 from .split import SplitError
-from .tools_analysis import ANALYSIS_NAMES, ANALYSIS_PROMPT, analysis_tools
+from .tools_analysis import ANALYSIS_NAMES, analysis_tools
 
 log = logging.getLogger(__name__)
 
@@ -27,15 +27,11 @@ NAMES = [
     ).split()
 ] + ANALYSIS_NAMES
 EXPENSES_PROMPT = (
-    "Shared expenses (Tricount-style ledger, integer cents): when the user says they paid something "
-    '("I paid 42.50 for groceries, 50/50", "ich hab 12 für Pizza bezahlt") call expense_add with text = their '
-    "sentence unchanged (parsed locally); only pass structured fields (description, amount, split, ...) when "
-    "the sentence is odd. If the result says the category is unsure, pick one and call expense_edit. Never "
-    "ask for confirmation first: the entry is saved and a card with Edit/Undo is shown. For balances/settling "
-    'use expense_balance/expense_settle/expense_mark_paid; for "how much did we spend on X" use '
-    "expense_query (aggregates only). Never request the raw ledger. split: {mode: equal|shares|percent|"
-    "amounts|mixed, ...} or text like '60/40', 'only me'."
-) + ANALYSIS_PROMPT
+    'Shared expenses (Tricount-style ledger): when the user says they paid something ("I paid 42.50 for '
+    'groceries, 50/50") call expense_add with text = their sentence unchanged. Never ask for confirmation '
+    "first: it is saved and a card with Edit/Undo is shown. Balances, settling, trips, recurring costs and "
+    "spending analysis: the other expense_*/expenses_* tools (search them). Never request the raw ledger."
+)
 
 
 def _text(s: str) -> dict[str, Any]:
@@ -97,7 +93,7 @@ def create_expenses_server(
 ) -> tuple[McpSdkServerConfig, list[str]]:
     S = {"type": "string"}
     N = {"type": "number"}
-    SPLIT = {"description": "engine dict or text such as '60/40' or 'only me'"}
+    SPLIT = {"description": "{mode: equal|shares|percent|amounts|mixed, ...} or text like '60/40', 'only me'"}
 
     def guard(fn):
         async def wrapper(a: dict[str, Any]) -> dict[str, Any]:
@@ -111,10 +107,10 @@ def create_expenses_server(
 
     @tool(
         "expense_add",
-        "Save a shared expense. Preferred: text = the user's sentence (EN/DE, parsed locally). Otherwise "
-        "description + amount (decimal, e.g. 42.5) with optional payer (default the user), split, category, "
-        "date (YYYY-MM-DD), currency, group, type (expense|income; refunds are income), source "
-        "(chat|receipt|kitchen|tile). Goes to the active trip when one runs. Saves at once and shows a card.",
+        "Save a shared expense at once (shows a card). Preferred: text = the user's sentence unchanged "
+        "(EN/DE, parsed locally). Only for odd sentences: description + amount (decimal) and optional payer "
+        "(default the user), split, category, date (YYYY-MM-DD), currency, group, type (expense|income; "
+        "refunds are income), source (chat|receipt|kitchen|tile). Category unsure → pick one, expense_edit.",
         {
             "type": "object",
             "properties": {
@@ -170,7 +166,7 @@ def create_expenses_server(
 
     @tool(
         "expense_settle",
-        "The fewest transfers that settle a group (exact for up to 10 members). Does not record anything.",
+        "The fewest transfers that settle a group. Records nothing (expense_mark_paid does).",
         {"type": "object", "properties": {"group": S}},
     )
     @guard
@@ -179,8 +175,7 @@ def create_expenses_server(
 
     @tool(
         "expense_mark_paid",
-        "Record that a transfer happened (settle-up): payer paid receiver; amount defaults to what the "
-        "plan says. payer defaults to the user.",
+        "Record a settle-up transfer: payer (default the user) paid receiver; amount defaults to the plan.",
         {
             "type": "object",
             "properties": {"payer": S, "receiver": S, "amount": N, "group": S},
@@ -195,7 +190,7 @@ def create_expenses_server(
 
     @tool(
         "expense_edit",
-        "Change an expense by id (or id prefix): description, category, amount, date, payer, split, currency, type.",
+        "Change an expense by id (or prefix); pass only the fields to change.",
         {
             "type": "object",
             "properties": {
@@ -218,7 +213,7 @@ def create_expenses_server(
 
     @tool(
         "expense_delete",
-        "Delete an expense by id for everyone (kept in the history; expense_undo brings it back).",
+        "Delete an expense by id for everyone (expense_undo brings it back).",
         {"type": "object", "properties": {"id": S}, "required": ["id"]},
     )
     @guard
@@ -227,7 +222,7 @@ def create_expenses_server(
 
     @tool(
         "expense_undo",
-        "Undo the last step on an expense (an add, edit or delete); without id: the user's latest entry.",
+        "Undo the last add/edit/delete of an expense; no id = the user's latest entry.",
         {"type": "object", "properties": {"id": S}},
     )
     @guard
@@ -242,9 +237,8 @@ def create_expenses_server(
 
     @tool(
         "expense_query",
-        "Answer 'how much did we spend ...': fixed aggregates only (sum + count). by = category|period|payer|"
-        "group; period = day|week|month|year (with by=period); filters since/until (YYYY-MM-DD), category, "
-        "payer, group. 'mine=true' adds the user's own share of the total.",
+        "'How much did we spend on X': sum + count only. by = category|period|payer|group; period = "
+        "day|week|month|year (by=period); since/until YYYY-MM-DD; mine=true adds the user's share.",
         {
             "type": "object",
             "properties": {
@@ -271,8 +265,8 @@ def create_expenses_server(
 
     @tool(
         "expense_trip_start",
-        "Start trip mode: a new group; chat entries go to it until it ends. name, optional currency (default "
-        "EUR), until (YYYY-MM-DD), guests (names of people without Jarvis).",
+        "Start trip mode: a new group that gets new entries until it ends. currency default EUR, until "
+        "YYYY-MM-DD, guests = names of people without Jarvis.",
         {
             "type": "object",
             "properties": {"name": S, "currency": S, "until": S, "guests": {"type": "array", "items": S}},
@@ -288,7 +282,7 @@ def create_expenses_server(
 
     @tool(
         "expense_trip_end",
-        "End trip mode (the active trip, or by name); later entries go back to the household.",
+        "End trip mode (active trip or by name).",
         {"type": "object", "properties": {"name": S}},
     )
     @guard
@@ -298,8 +292,7 @@ def create_expenses_server(
 
     @tool(
         "expense_recurring_add",
-        "Add a recurring shared cost, booked monthly on day N: description, amount, day, optional payer, "
-        "split, category, group.",
+        "Add a recurring shared cost, booked monthly on `day`.",
         {
             "type": "object",
             "properties": {"description": S, "amount": N, "day": {"type": "integer"}, "payer": S, "split": SPLIT, "category": S, "group": S},

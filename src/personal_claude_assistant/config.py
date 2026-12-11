@@ -80,6 +80,19 @@ class AgentConfig(BaseModel):
     """Single files outside the workspace the file tools may use too (exact paths, symlinks resolved).
     A member of the ``ideas`` share point gets ``<root>/shared/ideas/ideas.md`` added at load time."""
     builtin_tools: list[str] = Field(default_factory=list)
+    tool_search: Literal["on", "auto", "off"] = "on"
+    """Defer MCP tools behind Claude Code's tool search: only `core_tools` are sent with every request,
+    the rest are found by search when needed. auto = the CLI decides by size; off = send all tools."""
+    core_tools: list[str] | None = None
+    """Tool names (e.g. `journey`, not `mcp__transit__journey`) always loaded with tool search on.
+    None = the built-in core set (core/tool_search.py DEFAULT_CORE_TOOLS)."""
+
+    @field_validator("tool_search", mode="before")
+    @classmethod
+    def _yaml_bool(cls, v: Any) -> Any:
+        """YAML reads a bare `on`/`off` as a boolean."""
+        return {True: "on", False: "off"}.get(v, v) if isinstance(v, bool) else v
+
     web: WebConfig = Field(default_factory=WebConfig)
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
     models: dict[str, str] = Field(

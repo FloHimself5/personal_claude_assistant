@@ -17,12 +17,8 @@ from ..library.store import TRASH, LibraryError, LibraryStore, looks_secret
 from .mac_open import open_actions, open_denied, open_on_mac
 
 FILES_PROMPT = """\
-- send_file(ref) uploads a library file (#id) or a report / agent output file into this chat. For long
-  task reports, or when the user wants a task result as a file, link or copy, call task_save(id) and then
-  send_file with the returned library id; give the dashboard link too when task_save returns one. Never
-  claim you can't produce a file for a finished task.
-- When the user wants to open or see a file on the laptop/Mac, use open_on_mac(ref) (reveal=true to show it
-  in Finder) instead of uploading it.
+- Files into the chat: send_file; a task result as a file: task_save then send_file; open a file on the
+  laptop: open_on_mac (search these tools). Never claim you can't produce a file for a finished task.
 """
 
 TOOL_NAMES = ["send_file", "task_save", "open_on_mac"]
@@ -171,7 +167,9 @@ def file_tools(
 
     @tool(
         "task_save",
-        "Save a finished task's full report as a markdown file in the library (reports); returns its id.",
+        "Save a finished task's full report as a markdown file in the library (reports); returns its id. For "
+        "long task reports, or when the user wants a task result as a file, link or copy: call this, then "
+        "send_file with the returned id; give the dashboard link too when one is returned.",
         {
             "type": "object",
             "properties": {
@@ -199,8 +197,9 @@ def file_tools(
 
     @tool(
         "open_on_mac",
-        "Open a file on the user's Mac with its default app (reveal=true: show it in Finder). Same refs as "
-        "send_file; programs and scripts are never opened.",
+        "Open a file on the user's Mac with its default app (reveal=true: show it in Finder) when they want "
+        "to open or see it on the laptop, instead of uploading it. Same refs as send_file; programs and "
+        "scripts are never opened.",
         {
             "type": "object",
             "properties": {"ref": {"type": "string"}, "reveal": {"type": "boolean"}},

@@ -37,6 +37,13 @@ from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
 from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
 from .sessions import SessionStore
+from .tool_search import (
+    DEFAULT_CORE_TOOLS,
+    TOOL_SEARCH,
+    TOOL_SEARCH_PROMPT,
+    mark_always_load,
+    search_env,
+)
 
 log = logging.getLogger(__name__)
 
@@ -171,6 +178,12 @@ class MasterAgent:
             self._servers[name] = server
             self._server_tools += names
 
+    @property
+    def core_tools(self) -> set[str]:
+        """Tool names always loaded when tool search is on (config `agent.core_tools` or the default set)."""
+        names = self.cfg.core_tools if self.cfg.core_tools is not None else DEFAULT_CORE_TOOLS
+        return set(names)
+
     def _record_rate_limit(self, msg: RateLimitEvent) -> None:
         if self.rate_limit_store is not None:
             try:
@@ -210,7 +223,7 @@ class MasterAgent:
         return build_system_prompt(
             self.cfg.workspace,
             self.cfg.prompt_files,
-            self.prompt_fragments,
+            self.prompt_fragments + ([TOOL_SEARCH_PROMPT] if self.cfg.tool_search != "off" else []),
             today=now.date(),
             recent_days=self.cfg.recent_notes_days,
             with_memory=with_memory,
@@ -266,6 +279,13 @@ class MasterAgent:
         if self.turn_servers and session_key and not summary:
             extra, extra_tools = self.turn_servers(session_key)
             servers, tools = {**servers, **extra}, tools + extra_tools
+        if self.cfg.tool_search != "off":
+            # also on summary calls (nothing allowed there): a resumed history may hold tool references
+            builtin = [*builtin, TOOL_SEARCH] if TOOL_SEARCH not in builtin else builtin
+            if not summary:
+                core = self.core_tools
+                for server in servers.values():
+                    mark_always_load(server, core)
         allowed = [] if summary else builtin + tools
         guard = {}
         if not summary and any(t in FILE_TOOLS for t in builtin):
@@ -294,6 +314,7 @@ class MasterAgent:
             hooks=guard or None,
             max_buffer_size=int(self.cfg.max_buffer_mb * 1024 * 1024),
             stderr=lambda line: log.debug("claude: %s", line),
+            env=search_env(self.cfg.tool_search),
         )
 
     async def run(

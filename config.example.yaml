@@ -25,6 +25,8 @@ agent:
   model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
   workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
   builtin_tools: []           # memory + web tools are always on; WebSearch/WebFetch can be re-added here (costs tokens)
+  tool_search: on             # on | auto | off: only core_tools go with every request, the rest are found by search
+  # core_tools: [delegate, add_todo, remember, journey, music_play]   # override the built-in always-loaded set
   web:
     enabled: true
     search_backend: ddgs      # ddgs (no key) | brave (BRAVE_API_KEY in .env) | searxng

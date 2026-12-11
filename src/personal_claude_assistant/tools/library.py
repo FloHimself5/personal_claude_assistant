@@ -11,15 +11,10 @@ from ..library.store import CATEGORIES, UNSET, Entry, LibraryError, LibraryStore
 from .agents import Choose
 
 LIBRARY_PROMPT = """\
-- File library (file_* tools): when the user sends a document worth keeping (PDF, thesis, letter, contract,
-  receipt, important photo), file_save it from its inbox path with a clear title, category, tags and a short
-  summary, then say in one line where it went. Casual images/screenshots only if asked or clearly important.
-- When the user refers to a file ("my thesis", "the rental contract"), file_find first. Library ids can be
-  passed to create_agent as files.
-- file_write creates/appends/overwrites small text files (.md/.txt/.csv/.json); category "learning" is the
-  language tutor's own folder for vocab lists, notes and progress. file_read reads them back.
-- Never save secret-looking files (.env, keys, tokens); refuse.
-- When the user asks for "my files" or the library as a whole, mention /files and the dashboard Files page.
+- File library (file_* tools; search the others when needed): when the user sends a document worth keeping
+  (PDF, letter, contract, receipt, important photo), file_save it and say in one line where it went. When
+  the user refers to a file ("my thesis"), file_find first. Never save secret-looking files (.env, keys,
+  tokens); refuse.
 """
 
 TOOL_NAMES = [
@@ -76,7 +71,9 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
 
     @tool(
         "file_save",
-        "Keep an inbox file in the library (copied; same content returns the existing entry).",
+        "Keep an inbox file in the library (copied; same content returns the existing entry). Give a clear "
+        "title, category, tags and a short summary. Casual images/screenshots only if asked or clearly "
+        "important.",
         {
             "type": "object",
             "properties": {
@@ -109,7 +106,9 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
 
     @tool(
         "file_find",
-        "Search the library (title, tags, summary, filename); best matches, newest first.",
+        "Search the library (title, tags, summary, filename); best matches, newest first. Library ids can "
+        'be passed to create_agent as files. For "my files" as a whole, mention /files and the dashboard '
+        "Files page.",
         {
             "type": "object",
             "properties": {"query": {"type": "string"}, "category": {"type": "string"}},

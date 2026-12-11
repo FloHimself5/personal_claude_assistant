@@ -10,10 +10,10 @@ from .service import JokeService, describe
 
 NAMES = [f"mcp__jokes__joke_{n}" for n in ("add", "find", "random", "edit", "delete")]
 JOKES_PROMPT = (
-    "Inside jokes (shared household database): when the user says something is an inside joke now, "
-    '"remember this as a joke between us", "merk dir den Insider" or similar, offer to save it and call '
-    "joke_add (title = the punchline, story = how it started) once they agree. Use joke_find/joke_random "
-    "only when asked. A line like [inside jokes that may fit ...] in a turn holds at most two relevant "
+    "Inside jokes (shared household database): when the user says something is an inside joke now "
+    '("merk dir den Insider"), offer to save it and call joke_add once they agree (search it). Use '
+    "joke_find/joke_random only when asked. A line like [inside jokes that may fit ...] in a turn holds "
+    "at most two relevant "
     "jokes: reference one only when it genuinely fits, as one light nod (a word, a callback, a wink), "
     "dry and subtle like a butler, never explained, never forced; "
     "never list or reveal the collection unprompted."

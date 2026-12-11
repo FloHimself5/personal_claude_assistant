@@ -31,19 +31,11 @@ TOOLS = (
 NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
 
 KITCHEN_PROMPT = (
-    "## Kitchen\nYou keep the user's kitchen: stock per location (storage, fridge, freezer), "
-    "shopping list and recipes (tools `stock_*`, `shopping_*`, `recipe_add`/`recipe_find`, `cookable`, "
-    "`cooked`, `purchases_add`, `barcode_lookup`). Use exact quantities with units (g, kg, ml, l, Stk, "
-    "EL, TL). Save recipes structured (each ingredient as name + qty + unit, steps as a list). "
-    '"What can I cook?" → `cookable`; "cooked X" → `cooked`.\n'
-    "**Receipt photo (Kassenbon):** read the bought items with quantities, ignore deposit (Pfand), "
-    "bags (Tüte), discounts/coupons and totals; show the parsed list and ask the user to confirm or fix "
-    "it; only then call `purchases_add` once with all items. The user can also type `/shop`, `/stock`, "
-    "`/cook`.\n"
-    "**Recipe photo, PDF, handwritten card or recipe link/text sent in chat:** call `import_recipe` (do not "
-    "answer in free text, do not use `recipe_add`), show the returned preview, point out lines marked ?, and "
-    "call `confirm_recipe` once the user agrees (pass `edits` for corrections). `/recipes import` bulk-"
-    "imports the library folder recipes/inbox."
+    "## Kitchen\nStock (storage/fridge/freezer), shopping list and recipes: tools `stock_*`, `shopping_*`, "
+    "`recipe_*`, `cookable`, `cooked`, `purchases_add`, `import_recipe`, `barcode_lookup` (search them when "
+    "needed; their descriptions say how). Receipt photo: parse it, let the user confirm the list, only then "
+    "`purchases_add`. Recipe photo/PDF/card/link: `import_recipe`, never free text. Commands: `/shop`, "
+    "`/stock`, `/cook`.\n"
 )
 
 _ITEM = {
@@ -229,7 +221,8 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
     defs: list[tuple[str, str, dict[str, Any], Callable[[dict[str, Any]], Awaitable[str]]]] = [
         (
             "stock_add",
-            "Put something into stock (adds up). set=true replaces the amount at that location instead. "
+            "Put something into stock (adds up); exact qty + unit (g, kg, ml, l, Stk, EL, TL). set=true "
+            "replaces the amount at that location instead. "
             "Location defaults by category (dairy/meat/fresh → fridge, frozen → freezer, else storage). "
             "min_qty: keep at least this much (falls below → auto onto the shopping list).",
             {
@@ -305,7 +298,8 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         ),
         (
             "recipe_add",
-            "Save a recipe with structured ingredients and steps.",
+            "Save a recipe the user dictates: each ingredient as name + qty + unit, steps as a list. For a "
+            "recipe photo, PDF, card or link use import_recipe instead.",
             {
                 "type": "object",
                 "properties": {
@@ -377,8 +371,11 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         ),
         (
             "purchases_add",
-            "Put a batch of bought items into stock (receipt photo after the user confirmed, or scan mode) "
-            "and tick them off the shopping list. Each item: name or barcode, qty, unit, location?.",
+            "Put a batch of bought items into stock and tick them off the shopping list (receipt photo or "
+            "scan mode). Receipt (Kassenbon): read the bought items with quantities, ignore deposit "
+            "(Pfand), bags (Tüte), discounts/coupons and totals; show the parsed list, let the user confirm "
+            "or fix it, then call this once with all items. Each item: name or barcode, qty, unit, "
+            "location?.",
             {
                 "type": "object",
                 "properties": {"items": {"type": "array", "items": _ITEM}},
@@ -392,8 +389,9 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             "path/library id of a photo (cookbook page, handwritten card), PDF or text file the user just "
             "sent. Reads it (schema.org data for links, else the model), normalises units and ingredient "
             "names and returns a PREVIEW draft (lines marked ? are unsure; duplicates are flagged). Always "
-            "show the preview, then call confirm_recipe. Use this, not recipe_add, for any recipe the user "
-            "sends.",
+            "show the preview, point out lines marked ?, then call confirm_recipe once the user agrees. Use "
+            "this, not recipe_add or a free-text answer, for any recipe the user sends. `/recipes import` "
+            "bulk-imports the library folder recipes/inbox.",
             {"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]},
             _import_recipe,
         ),

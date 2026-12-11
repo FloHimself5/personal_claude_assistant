@@ -16,9 +16,8 @@ NAMES = [
     "mcp__care__care_log",
 ]
 CARE_PROMPT = (
-    'Care reminders: for a recurring medication/routine reminder ("remind me daily at 8 to take vitamin D") '
-    "call add_routine_reminder (24 h time, days = daily|weekdays|mon,thu). Each pings with a Taken button, "
-    "follows up once after ~30 min, then stops. Use care_log for the weekly review. Everything stays local."
+    'Care reminders: a recurring medication/routine reminder ("remind me daily at 8 to take vitamin D") → '
+    "add_routine_reminder; weekly review → care_log (search them). Everything stays local."
 )
 
 
@@ -29,7 +28,8 @@ def _text(s: str) -> dict[str, Any]:
 def create_care_server(svc: CareService) -> tuple[McpSdkServerConfig, list[str]]:
     @tool(
         "add_routine_reminder",
-        "Add a recurring medication/routine reminder with a Taken button.",
+        "Add a recurring medication/routine reminder (24 h time). Each pings with a Taken button, follows up "
+        "once after ~30 min, then stops.",
         {
             "type": "object",
             "properties": {

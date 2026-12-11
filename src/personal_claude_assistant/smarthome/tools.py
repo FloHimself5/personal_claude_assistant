@@ -12,10 +12,9 @@ TOOLS = ("home_status", "light_set", "scene_activate")
 NAMES = [f"mcp__home__{n}" for n in TOOLS]
 
 HOME_PROMPT = (
-    "## Smart home\nYou can control the user's Philips Hue lights: `home_status` (rooms, lights, scenes), "
-    "`light_set` (on/off, brightness, color, white temperature for a light, room, zone or all) and "
-    '`scene_activate`. Just do it when asked ("Licht aus", "etwas gemütlicher") and confirm in a few '
-    "words. The user can also type `/light` for instant control without you."
+    "## Smart home\nHue lights: `light_set` (on/off, brightness, color, white temperature), `home_status` "
+    'and `scene_activate` via search. Just do it when asked ("Licht aus", "etwas gemütlicher") and confirm '
+    "in a few words. `/light` gives the user instant control without you."
 )
 
 

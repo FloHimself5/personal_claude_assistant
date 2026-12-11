@@ -52,18 +52,15 @@ def _agent_line(name: str, spec: AgentSpec) -> str:
 
 
 CREATE_HINT = (
-    "When the user wants a specialised one-off helper (e.g. proofreading with a stronger model), use "
-    "create_agent (the user confirms by button), then delegate to it; put the user's criteria in "
-    "`instructions`. remove_agent / list_agents manage created agents."
+    "A specialised one-off helper (e.g. proofreading with a stronger model): create_agent (search it; the "
+    "user confirms by button), then delegate to it."
 )
 
 
 TASKS_HINT = (
     "Delegating: use the agent's typical mode/goal (its modes and e.g. list above). Never ask the user for "
-    "info the agent keeps in its own files. When the user asks about a task, or one seems stuck, call "
-    "task_status first and act yourself — task_repost_prompt when it waits on a prompt the user can't see, "
-    "task_retry (with the right mode/goal) when it failed or stalled, cancel_task when it's pointless — "
-    "instead of only reporting. 'retry' after a task note means task_retry on that task."
+    "info the agent keeps in its own files. A task asked about or stuck: task_status first, then act "
+    "yourself (it says how). 'retry' after a task note means task_retry on that task."
 )
 
 
@@ -229,7 +226,9 @@ def create_task_tools(
     @tool(
         "task_status",
         "Live state of active tasks (or one): activity, recent steps, and for waiting tasks what they "
-        "wait for and where the prompt was posted. Call this first when a task seems stuck.",
+        "wait for and where the prompt was posted. Call this first when a task seems stuck, then act "
+        "instead of only reporting: task_repost_prompt when it waits on a prompt the user can't see, "
+        "task_retry (right mode/goal) when it failed or stalled, cancel_task when it's pointless.",
         {"type": "object", "properties": {"id": {"type": "string"}}},
     )
     async def task_status(args: dict[str, Any]) -> dict[str, Any]:

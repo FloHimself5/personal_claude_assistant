@@ -20,13 +20,6 @@ ANALYSIS_NAMES = [
         "expense_recategorize"
     ).split()
 ]
-ANALYSIS_PROMPT = (
-    " For cost analysis use expenses_query (filtered, sortable rows), expenses_breakdown (totals by "
-    "category|month|payer|weekday|description, month-over-month, paid vs consumed), expenses_top (biggest "
-    "expenses) and expenses_recurring (subscriptions/habits). Periods are text: '2025', 'last month', 'this "
-    "year', 'jan-mar'. Default scope is every group incl. archived. Never ask for the raw ledger. Fix weak "
-    "categories with expense_recategorize (preview first, then apply) or expense_set_category."
-)
 
 
 def _text(s: str) -> dict[str, Any]:
@@ -61,11 +54,11 @@ def analysis_tools(svc: ExpenseService) -> list[Any]:
 
     @tool(
         "expenses_query",
-        "Filtered, sorted expense rows (max 50 per call). Filters: period ('2025', 'last month', 'jan-mar') or "
-        "since/until (YYYY-MM-DD), category, payer, text (words contained in the description), min/max amount, "
-        "type (expense|income|transfer|any), group (default all incl. archived), member (amounts = that person's "
-        "share; mine=true for the user). sort_by amount|date|category|description|payer, desc (default true), "
-        "limit (<=50), offset.",
+        "Cost analysis: filtered, sorted expense rows (max 50). Filters (also for expenses_breakdown/top/"
+        "recurring): period as text ('2025', 'last month', 'jan-mar') or since/until YYYY-MM-DD, category, "
+        "payer, text (in description), min/max, type expense|income|transfer|any, group (default all incl. "
+        "archived), member or mine=true (amounts = that share). sort_by amount|date|category|description|"
+        "payer, desc, limit, offset. Never ask for the raw ledger.",
         {"type": "object", "properties": {**FILTER, "sort_by": S, "desc": {"type": "boolean"}, "limit": {"type": "integer"}, "offset": {"type": "integer"}}},
     )  # fmt: skip
     @guard
@@ -78,9 +71,8 @@ def analysis_tools(svc: ExpenseService) -> list[Any]:
 
     @tool(
         "expenses_breakdown",
-        "Totals grouped by: category|month|payer|weekday|description (normalised). metric sum|count|avg. Same "
-        "filters as expenses_query. extra=month_over_month adds per-month change; extra=paid_vs_consumed shows "
-        "per person what they paid vs their shares.",
+        "Totals by category|month|payer|weekday|description; metric sum|count|avg; filters as "
+        "expenses_query. extra = month_over_month | paid_vs_consumed (per person).",
         {"type": "object", "properties": {**FILTER, "by": S, "metric": S, "extra": S}},
     )  # fmt: skip
     @guard
@@ -108,7 +100,7 @@ def analysis_tools(svc: ExpenseService) -> list[Any]:
 
     @tool(
         "expenses_recurring",
-        "Subscriptions/habits: descriptions that repeat (default >= 3 times) with cadence, average and total.",
+        "Subscriptions/habits: repeating descriptions (>= min_count, default 3) with cadence and totals.",
         {"type": "object", "properties": {**FILTER, "min_count": {"type": "integer"}}},
     )
     @guard
@@ -118,9 +110,8 @@ def analysis_tools(svc: ExpenseService) -> list[Any]:
 
     @tool(
         "expense_set_category",
-        "Set the category of one entry (id or prefix) or of every entry whose description contains `pattern` "
-        "(optionally limited to entries now in `from_category`). A pattern only previews unless confirm=true. "
-        "Kept in the history (expense_undo reverts one entry).",
+        "Set the category of one entry (id) or of all entries whose description contains `pattern` (optional "
+        "from_category). A pattern previews unless confirm=true.",
         {"type": "object", "properties": {"id": S, "pattern": S, "category": S, "from_category": S, "group": S, "confirm": {"type": "boolean"}}, "required": ["category"]},
     )  # fmt: skip
     @guard
@@ -141,8 +132,7 @@ def analysis_tools(svc: ExpenseService) -> list[Any]:
 
     @tool(
         "expense_recategorize",
-        "Local keyword re-categorisation of entries stuck in 'other' (EN+DE rules, no model): preview counts by "
-        "default; apply=true writes them (quietly, with history).",
+        "Re-categorise entries stuck in 'other' by local keyword rules: preview, apply=true writes.",
         {"type": "object", "properties": {"group": S, "apply": {"type": "boolean"}}},
     )
     @guard

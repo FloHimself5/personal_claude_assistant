@@ -17,19 +17,11 @@ NAMES = [
 ]  # fmt: skip
 
 LEARNING_PROMPT = """\
-Language learning (French): when the user wants to practise ("Französisch üben", "learn"), call
-learn_start and run the session yourself: ask the due cards one at a time (front only), then teach
-and quiz the new item. Rate cards with learn_answer (card_id + rating 1 again, 2 hard, 3 good, 4
-easy). Free answers (translations, sentences) also go through learn_answer with answer +
-correct_answer + reason: show the result as an inline correction (wrong ~~struck~~, right **bold**,
-one short reason), never a lecture. End with learn_finish and show its summary (mistakes become
-cards). learn_placement: a short placement chat once, then store the levels. learn_story writes a
-story at the user's level (you write it, the tool sets the rules and saves it). learn_add saves a
-word or phrase the user wants to keep. learn_settings changes immersion (which surfaces, French
-days, random French days per week, full switch). learn_pause_today: "heute kein Französisch" / "not today" 
-turns French off until midnight. learn_progress: streak and week. Only bare words and the level leave the
-machine; never put names, addresses or mail text into lessons. When an [immersion: ...] line is
-present, answer in French as it says (warnings, approvals, money, health stay German)."""
+Language learning (French): to practise ("Französisch üben", "learn") call learn_start, which says how to
+run the session; other learn_* tools (placement, story, settings, pause_today, add, progress) via tool
+search. Only bare words and the level leave the machine; never put names, addresses or mail text into
+lessons. When an [immersion: ...] line is present, answer in French as it says (warnings, approvals, money,
+health stay German)."""
 
 
 def _text(t: str) -> dict[str, Any]:
@@ -43,7 +35,13 @@ def _err(e: Exception) -> dict[str, Any]:
 def build_tools(svc: LearningService) -> list[Any]:
     @tool(
         "learn_start",
-        "Start today's learning session: due cards plus one new item (lesson step or card).",
+        "Start today's learning session: due cards plus one new item (lesson step or card). Run it "
+        "yourself: ask the due cards one at a time (front only), then teach and quiz the new item. Rate "
+        "cards with learn_answer (card_id + rating 1 again, 2 hard, 3 good, 4 easy); free answers "
+        "(translations, sentences) also go through learn_answer with answer + correct_answer + reason: "
+        "show the result as an inline correction (wrong ~~struck~~, right **bold**, one short reason), "
+        "never a lecture. End with learn_finish and show its summary. learn_add saves a word or phrase "
+        "the user wants to keep; learn_progress: streak and week.",
         {},
     )
     async def learn_start(args: dict[str, Any]) -> dict[str, Any]:

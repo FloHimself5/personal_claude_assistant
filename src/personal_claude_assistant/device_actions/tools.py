@@ -16,10 +16,9 @@ log = logging.getLogger(__name__)
 
 NAMES = ["mcp__device__set_timer", "mcp__device__set_alarm", "mcp__device__suggest_wake_alarm"]
 DEVICE_PROMPT = (
-    'Phone actions: for "set a timer for 10 minutes" call set_timer, for "wake me at 6:45" call set_alarm '
-    '(24 h time); the phone\'s clock app rings. For "wake me for my first appointment" call '
-    "suggest_wake_alarm (it proposes a time from the calendar with a confirm button). The card shows the "
-    "result, so keep your own reply to one short line. Timers and alarms only work with the phone app."
+    'Phone actions (phone app only; search the tools): timer → set_timer, "wake me at 6:45" → set_alarm, '
+    '"wake me for my first appointment" → suggest_wake_alarm. The card shows the result: reply in one '
+    "short line."
 )
 
 FirstEvent = Callable[[date], Awaitable[datetime | None]]

@@ -30,10 +30,9 @@ NAMES = [
     )
 ]
 MUSIC_PROMPT = (
-    'Music (Spotify): for play/pause/skip/volume/"put on X" use music_play / music_control; music_now says what is '
-    "playing; music_save likes the current song or adds it to a playlist; music_playlist_create builds a private "
-    "playlist; music_devices lists speakers. For the user's phone pass device \"phone\" (it is woken by opening Spotify).  Never read the user's listening history (music_stats) or favourites "
-    "unless they ask for it, and never repeat it unprompted."
+    'Music (Spotify): play/pause/skip/volume/"put on X" → music_play / music_control; other music_* tools '
+    "(now playing, save, playlists, devices) via search. Never read the user's listening history (music_stats) "
+    "or favourites unless they ask for it, and never repeat it unprompted."
 )
 
 
@@ -55,7 +54,8 @@ def create_music_server(svc: SpotifyService) -> tuple[McpSdkServerConfig, list[s
         "music_play",
         'Play music on Spotify. query: a song, artist, album or playlist name ("my focus playlist" tries the user\'s '
         "own playlists first) or a Spotify link; empty = resume. kind: auto|track|album|artist|playlist. "
-        "device: device name (default: configured/active device).",
+        'device: device name (default: configured/active device; "phone" = the user\'s phone, woken by '
+        "opening Spotify).",
         {
             "type": "object",
             "properties": {
