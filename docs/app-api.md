@@ -370,6 +370,13 @@ Light actions: send only what changes (`type` defaults to `light`; rooms, zones 
 (≥ 1000), mirek or `warm|neutral|cold`. Reply: `{"ok": true, "text": "<short confirmation>", "home": {…}}` with the
 fresh state as in `GET /home`. `400` bad input (unknown color, wrong `type`), `404` unknown id, `502` bridge error.
 
+### Driving mode (`POST /context/driving`)
+
+Body `{"on": true|false}` (400 otherwise); `GET /context/driving` answers `{"on": bool}`. The app sends it when the
+chosen car's Bluetooth connects or disconnects. While on, the agent's user turns carry a short `[driving: ...]` hint and
+`core/noticegate.py` holds whenever/for_you notices until it is off (safety, time_critical, needs_you and
+conversation pass). The flag expires after 6 hours if the phone never sends `off`.
+
 ### Car and parking (`POST /car/event`)
 
 `parking.enabled`; `404` when off, flag `features.parking`. The app reports the chosen car's Bluetooth
@@ -758,7 +765,7 @@ goes through the chat: the model reads it and calls `expense_propose`, which sho
 ## Connections (services linked from the phone)
 
 Bearer auth like every route. Services: `calendar`, `health`, `location`, `home`, `hue`, `mail`, `music`,
-`driving`, `contacts`. Server config: `connections:` and `calendar.provider` in `config.yaml`.
+`driving`, `contacts`, plus feature-owned ones (`lidl` while `lidl.enabled`). Server config: `connections:` and `calendar.provider` in `config.yaml`.
 
 ### `GET /connections`
 `{connections: {<service>: {state, source, last_sync, last_sent_summary, settings}}}`. `state`: `on` (working),
@@ -825,6 +832,21 @@ where `smarthome` reads them (set `smarthome.enabled: true`, restart to use the 
 (`other` needs host and port). The IMAP login is tested first (400 on failure), then the password goes to the OS
 keyring (service `jarvis-mail`, 0600 file fallback) and is never logged or returned. `GET` -> `{provider,
 connected}`. With `mail_listener.enabled` and no `mail_listener.host`, the listener uses this account.
+
+### Lidl Plus: `GET /connections/lidl/auth` · `POST /connections/lidl/callback`
+Only while `lidl.enabled` (docs/lidl.md; unofficial API). One-time login in an in-app WebView:
+1. `GET /connections/lidl/auth` -> `{auth_url, state, expires_in}`. The server builds the OAuth authorize URL
+   (PKCE S256, client `LidlPlusNativeClient`); the verifier stays on the server, keyed by `state`, for 10 min.
+2. Open `auth_url` in a WebView and let the user log in. Intercept the navigation to the Lidl app's redirect
+   `com.lidlplus.app://callback?code=...&state=...` (do not let the OS open it).
+3. `POST /connections/lidl/callback {state, url}` with that full URL. The server exchanges the code, stores the
+   refresh token in the keyring (service `jarvis-lidl`, 0600 file fallback) and returns
+   `{connected: true, account: "s***@e***.org"}` (masked; null when unknown). 400: unknown/expired/used
+   `state`, no code, or Lidl rejected the code; 502: Lidl unreachable or changed. Tokens are never returned or logged.
+
+`GET /connections` then has a `lidl` entry: `state` `on` / `error` (last sync stopped) / `off` (not logged in),
+`source: "lidlplus"`, `last_sync` + `last_sent_summary` ("02:00, 3 new receipt(s)") and `settings: {account,
+receipts, last_error}`. `DELETE /connections/lidl` removes the token **and all stored receipts** (lidl.db).
 
 ### Driving without a key
 Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `connections.osrm_url` + Nominatim

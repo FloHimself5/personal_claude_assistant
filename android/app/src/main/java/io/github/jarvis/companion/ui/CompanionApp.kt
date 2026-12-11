@@ -189,6 +189,7 @@ fun CompanionApp(vm: AppViewModel) {
     val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
+    if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
     Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -257,6 +258,8 @@ private fun MorePane(
         page == MorePage.CONNECTIONS -> MoreSubPage(MorePage.title(page), back, scroll = false) { ConnectionsScreen(vm) }
         page == MorePage.UPDATE -> MoreSubPage(MorePage.title(page), back) { UpdateSection(vm.update) }
         page == MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
+        page == MorePage.APPEARANCE -> MoreSubPage(MorePage.title(page), back) { AppearanceSection() }
+        page == MorePage.MAP_STYLE -> MoreSubPage(MorePage.title(page), back) { MapStyleSection() }
         page == MorePage.LANGUAGE -> MoreSubPage(MorePage.title(page), back) { LanguageSection(vm) }
         Sections.byId(page) != null ->
             if (avail(page)) MoreSubPage(MorePage.title(page), back, scroll = page !in selfScroll) { content(page) }
@@ -289,7 +292,7 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
                 }
             }
         },
-        containerColor = Color(0xCC07090D), contentColor = Jarvis.Text, tonalElevation = 0.dp,
+        containerColor = Jarvis.BgBottom.copy(alpha = 0.8f), contentColor = Jarvis.Text, tonalElevation = 0.dp,
     ) {
         tabs.forEach { id ->
             val sec = Sections.byId(id)

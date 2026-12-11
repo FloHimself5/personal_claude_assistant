@@ -249,6 +249,7 @@ def _mount_app_api(
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
             settings_file=app_settings,
+            driving_file=settings.data_dir / "driving.json",
             admin_ops=dctx,
             notice_defaults=(settings.notifications.quiet, list(settings.notifications.digests)),
             apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,

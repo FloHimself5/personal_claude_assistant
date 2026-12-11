@@ -47,6 +47,30 @@ class ConnectionsController(
         }
     }
 
+    /** Fetches the Lidl sign-in page; [open] gets `auth_url` and `state`. */
+    suspend fun lidlStart(open: (String, String) -> Unit) {
+        val a = api() ?: return
+        runCatching { a.lidlAuth() }
+            .onSuccess { (url, state) -> open(url, state) }
+            .onFailure { e -> say(e.message) }
+    }
+
+    /** The WebView caught the redirect: send it to the server and show the outcome. */
+    fun lidlFinish(state: String, url: String) {
+        val a = api() ?: return
+        scope.launch {
+            _state.update { it.copy(busy = true) }
+            runCatching { a.lidlCallback(state, url) }
+                .onSuccess { r ->
+                    val acct = r.optString("account")
+                    say(if (r.optBoolean("connected")) text(R.string.cs_lidl_done, arrayOf(acct)) else text(R.string.cs_lidl_failed, emptyArray()))
+                }
+                .onFailure { e -> say(e.message ?: text(R.string.cs_lidl_failed, emptyArray())) }
+            _state.update { it.copy(busy = false) }
+            refresh()
+        }
+    }
+
     fun openSheet(key: String?) = _state.update { it.copy(openSheet = key) }
 
     fun say(text: String?) = _state.update { it.copy(message = text) }

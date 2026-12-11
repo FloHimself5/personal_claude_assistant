@@ -157,6 +157,8 @@ class MasterAgent:
         self.on_budget_reached: Callable[[float, float], Awaitable[None]] | None = None
         """(spent, cap) once per day when the cap is reached (a user instance: a short note to the admin)."""
         self.context_provider = context_provider
+        self.driving: Any = None
+        """core/driving.DrivingState: while on, a short hint rides in the user turn."""
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
@@ -375,8 +377,9 @@ class MasterAgent:
 
     async def _context_line(self, session_key: str, now: datetime, is_dm: bool) -> str | None:
         """Day-context line and glance block (fetched concurrently), joined; None when both empty."""
+        hint = self.driving.hint() if self.driving is not None else None
         if self.context_provider is None:
-            return None
+            return hint
         calls = [self.context_provider.line(session_key, now, is_dm=is_dm)]
         glance = getattr(self.context_provider, "glance", None) if self.cfg.glance else None
         if glance is not None:
@@ -384,7 +387,7 @@ class MasterAgent:
         results = await asyncio.gather(
             *(asyncio.wait_for(c, CONTEXT_TIMEOUT) for c in calls), return_exceptions=True
         )
-        parts = []
+        parts = [hint] if hint else []
         for r in results:
             if isinstance(r, BaseException):
                 log.error("context provider failed for %s: %r", session_key, r)

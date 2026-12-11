@@ -1,6 +1,6 @@
 [project]
 name = "personal-claude-assistant"
-version = "0.4.13"  # keep equal to VERSION (tests/test_version.py)
+version = "0.4.14"  # keep equal to VERSION (tests/test_version.py)
 description = "Self-hosted Claude personal assistant on Discord that delegates to Claude Code project agents"
 authors = [
     { name = "FloHimself5", email = "44257508+FloHimself5@users.noreply.github.com" }
@@ -43,6 +43,7 @@ owntracks-setup = "personal_claude_assistant.location.setup:main"
 app-pair = "personal_claude_assistant.app_api.pairing:main"
 jarvis-instances = "personal_claude_assistant.instances.cli:run"
 jarvis-claude = "personal_claude_assistant.util.claude_cli:main"
+lidl-login = "personal_claude_assistant.lidl.login:main"
 
 # Optional capabilities; which OS each one works on: docs/platforms.md.
 [project.optional-dependencies]

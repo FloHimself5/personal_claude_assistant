@@ -334,6 +334,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val st = a.status()
             _state.update { it.copy(status = st, statusError = null) }
+            Appearance.updateInstanceColor(st.instanceColor)
             runCatching { LauncherIcon.apply(getApplication(), st.instanceColor) }
             syncLanguage()
             synced()
@@ -835,6 +836,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pttSentAt = pttSentAt,
             now = SystemClock.elapsedRealtime(),
             alreadyPlayed = m.id in autoPlayed,
+            driving = io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen,
         )
         if (!play) return
         autoPlayed += m.id

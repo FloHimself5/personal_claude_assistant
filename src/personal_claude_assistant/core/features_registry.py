@@ -29,6 +29,7 @@ BUILTIN: list[str] = [
     "jokes.feature:JokesFeature",
     "us.feature:UsFeature",
     "expenses.feature:ExpensesFeature",
+    "lidl.feature:LidlFeature",
     "nightshift.feature:NightShiftFeature",
     "security.feature:SecurityFeature",
     "feedback.feature:FeedbackFeature",

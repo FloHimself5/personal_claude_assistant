@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) handleIntent(intent)
         io.github.jarvis.companion.widget.WidgetRefresh.all(applicationContext)
+        io.github.jarvis.companion.car.DriveMode.init(this)
         setContent { CompanionTheme { CompanionApp(vm) } }
     }
 
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
             // the system's assist gesture (long-press power) when the activity, not the voice session, is used
             Intent.ACTION_ASSIST, Intent.ACTION_VOICE_COMMAND -> vm.launch(Launch.VOICE)
             ACTION_VOICE -> vm.launch(Launch.VOICE)
+            ACTION_DRIVE -> io.github.jarvis.companion.car.DriveMode.screen = true
             ACTION_MEMO -> vm.launch(Launch.MEMO)
             ACTION_PHOTO -> vm.launch(Launch.PHOTO)
             ACTION_GOTO -> intent.getStringExtra(EXTRA_TAB)?.takeIf { vm.state.value.paired }?.let(vm::goTo)
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_VOICE = "io.github.jarvis.companion.action.VOICE"
         const val ACTION_MEMO = "io.github.jarvis.companion.action.VOICE_MEMO"
         const val ACTION_PHOTO = "io.github.jarvis.companion.action.PHOTO"
+        const val ACTION_DRIVE = "io.github.jarvis.companion.action.DRIVE"
         const val ACTION_SAY = "io.github.jarvis.companion.action.SAY"
         const val EXTRA_SAY = "say"
 

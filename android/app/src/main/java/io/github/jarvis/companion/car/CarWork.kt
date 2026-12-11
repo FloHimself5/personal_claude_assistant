@@ -28,6 +28,7 @@ class CarWork(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, par
                 if (hasFix) inputData.getDouble("lon", 0.0) else null,
                 if (hasFix) inputData.getFloat("acc", 0f) else null,
             )
+            DriveLogic.drivingFor(kind)?.let { on -> runCatching { api.postDriving(on) } }
             Result.success()
         } catch (e: ApiException) {
             Log.i("JarvisCar", "server refused car event: ${e.code}")

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,17 +58,19 @@ import io.github.jarvis.companion.data.Card
 import io.github.jarvis.companion.data.LatLon
 import io.github.jarvis.companion.data.RouteData
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.MapTileRequestState
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
 import kotlin.math.cos
 
-/** Route card: ~200dp map (tap = fullscreen), summary row and a Navigate button (Google Maps). */
+/** Route card: 16:9 map preview (tap = fullscreen), summary row and a Navigate button (Google Maps). */
 @Composable
 fun RouteCardView(card: Card, route: RouteData) {
     val ctx = LocalContext.current
@@ -75,14 +78,25 @@ fun RouteCardView(card: Card, route: RouteData) {
     GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            var unavailable by remember(route) { mutableStateOf(false) }
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(200.dp)
+                    .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(12.dp))
                     .semantics { contentDescription = "Route map, tap to enlarge" },
             ) {
-                RoutePreview(route, Modifier.fillMaxSize())
+                if (unavailable) {
+                    RoutePreview(route, Modifier.fillMaxSize())
+                    Text(
+                        stringResource(R.string.ui_map_unavailable),
+                        Modifier.align(Alignment.Center).background(Jarvis.Panel.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Jarvis.TextMuted,
+                    )
+                } else {
+                    RouteMap(route, Modifier.fillMaxSize(), interactive = false) { unavailable = it }
+                }
                 Box(Modifier.fillMaxSize().clickable { full = true })
             }
             if (!route.destinationOnly) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -171,18 +185,41 @@ private fun RoutePreview(route: RouteData, modifier: Modifier) {
     }
 }
 
-/** OpenStreetMap view (fullscreen dialog only): created once, paused/resumed with the lifecycle, detached on release. */
+/** Tile provider that reports whether tiles arrive (osmdroid fails silently otherwise). */
+private class WatchedProvider(ctx: Context, src: OnlineTileSourceBase, val onTile: () -> Unit, val onFail: () -> Unit) :
+    MapTileProviderBasic(ctx, src) {
+    override fun mapTileRequestCompleted(state: MapTileRequestState, drawable: android.graphics.drawable.Drawable?) {
+        super.mapTileRequestCompleted(state, drawable)
+        if (drawable != null) onTile()
+    }
+
+    override fun mapTileRequestFailed(state: MapTileRequestState) {
+        super.mapTileRequestFailed(state)
+        onFail()
+    }
+}
+
+/** Seconds without any tile (after a failure) before the preview says "Map unavailable". */
+private const val TILE_WAIT_MS = 8_000L
+
+/**
+ * OpenStreetMap-based view in the style from Settings → Map style: created once per route and style, paused/resumed with the
+ * lifecycle, detached on release. [interactive] false = a still preview (the caller puts a tap target on top);
+ * [onUnavailable] reports that no tile arrived.
+ */
 @Composable
-private fun RouteMap(route: RouteData, modifier: Modifier) {
+private fun RouteMap(route: RouteData, modifier: Modifier, interactive: Boolean = true, onUnavailable: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val map = remember(route) {
+    val spec = MapTiles.resolve(Appearance.mapStyle, Appearance.dark)
+    val map = remember(route, spec) {
         configureOsmdroid(ctx)
-        MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            // the app is dark: invert the light tiles
-            overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
-            setMultiTouchControls(true)
+        val source = XYTileSource(spec.name, 0, spec.maxZoom, 256, ".png", spec.bases.toTypedArray(), spec.attribution)
+        var gotTile = false
+        var failed = false
+        val provider = WatchedProvider(ctx, source, { gotTile = true; onUnavailable(false) }, { failed = true })
+        MapView(ctx, provider).apply {
+            setMultiTouchControls(interactive)
             setBuiltInZoomControls(false)
             isHorizontalMapRepetitionEnabled = false
             isVerticalMapRepetitionEnabled = false
@@ -190,6 +227,7 @@ private fun RouteMap(route: RouteData, modifier: Modifier) {
             drawRoute(route)
             // zoom needs the view's size
             addOnFirstLayoutListener { _, _, _, _, _ -> zoomToRoute(route) }
+            postDelayed({ if (!gotTile && failed) onUnavailable(true) }, TILE_WAIT_MS)
         }
     }
     DisposableEffect(map, owner) {
@@ -208,7 +246,16 @@ private fun RouteMap(route: RouteData, modifier: Modifier) {
             map.onDetach()
         }
     }
-    AndroidView(factory = { map }, modifier = modifier)
+    Box(modifier) {
+        AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
+        Text(
+            spec.attribution,
+            Modifier.align(Alignment.BottomEnd).background(Jarvis.Panel.copy(alpha = 0.7f)).padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Jarvis.TextMuted,
+            maxLines = 1,
+        )
+    }
 }
 
 private fun MapView.drawRoute(route: RouteData) {

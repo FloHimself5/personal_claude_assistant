@@ -79,6 +79,7 @@ def _make_gate(settings):
     """Quiet hours + digests (core/noticegate.py) from `notifications`; the app's choice beats the config."""
     from zoneinfo import ZoneInfo
 
+    from ..core.driving import DrivingState
     from ..core.noticegate import NoticeGate
 
     nc = settings.notifications
@@ -90,6 +91,7 @@ def _make_gate(settings):
         tz,
         nc.language,
         overrides=settings.data_dir / "app_settings.json",
+        driving=DrivingState(settings.data_dir / "driving.json"),
     )
 
 

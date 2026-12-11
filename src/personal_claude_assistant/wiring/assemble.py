@@ -141,6 +141,9 @@ def _agent(app: App) -> None:
         budget=app.budget,
         tool_watch=ToolWatch(settings.data_dir / "state.db"),
     )
+    from ..core.driving import DrivingState
+
+    app.agent.driving = DrivingState(settings.data_dir / "driving.json")
     started_features(app)
     if app.bridge is not None and settings.delegation.auto_answer:
         from ..delegation.autoanswer import AutoAnswerer

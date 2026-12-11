@@ -23,7 +23,9 @@ object AutoPlay {
         pttSentAt: Long?,
         now: Long,
         alreadyPlayed: Boolean,
-    ): Boolean = enabled && appVisible && !alreadyPlayed && pttSentAt != null && now - pttSentAt in 0..WINDOW_MS
+        driving: Boolean = false,
+    ): Boolean = enabled && appVisible && !alreadyPlayed &&
+        (driving || (pttSentAt != null && now - pttSentAt in 0..WINDOW_MS))
 }
 
 /** "Auto-play spoken replies" (default on). */

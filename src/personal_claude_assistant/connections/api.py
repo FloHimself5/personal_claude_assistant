@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..app_api.api import read_json
 from .mail import MailError
 from .phone_calendar import SyncError
-from .service import SERVICES, ConnectionsService
+from .service import ConnectionsService
 
 log = logging.getLogger("assistant")
 
@@ -20,8 +20,8 @@ def add_routes(router: APIRouter, auth: Any, svc: ConnectionsService) -> None:
     Authed = Annotated[Any, Depends(auth)]
 
     def known(name: str) -> str:
-        if name not in SERVICES:
-            raise HTTPException(404, f"unknown service {name!r} ({', '.join(SERVICES)})")
+        if not svc.known(name):
+            raise HTTPException(404, f"unknown service {name!r} ({', '.join(svc.names())})")
         return name
 
     @router.get("/connections")

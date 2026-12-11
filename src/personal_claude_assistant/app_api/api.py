@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from ..channels.app_ch import AppChannel
+from ..core.driving import DrivingState
 from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
 from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
@@ -196,6 +197,7 @@ def app_api_router(
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
     settings_file: Path | None = None,
+    driving_file: Path | None = None,
     notice_defaults: tuple[str, list[str]] | None = None,
     admin_ops: Any | None = None,
     inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
@@ -626,6 +628,22 @@ def app_api_router(
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         return {"quiet": q, "digests": d}
+
+    @router.get("/context/driving")
+    async def driving_get(device: Authed) -> dict[str, Any]:
+        return {"on": DrivingState(driving_file).on if driving_file else False}
+
+    @router.post("/context/driving")
+    async def driving_set(request: Request, device: Authed) -> dict[str, Any]:
+        """Body ``{"on": true|false}``: the phone's car connected/disconnected. While on, the agent answers
+        short and spoken-style and non-urgent notifications wait (released when it ends)."""
+        if driving_file is None:
+            raise HTTPException(404, "driving mode is not available")
+        data = await read_json(request, SMALL_BODY)
+        if not isinstance(data.get("on"), bool):
+            raise HTTPException(400, "on must be true or false")
+        DrivingState(driving_file).set(data["on"])
+        return {"on": data["on"]}
 
     def need_admin_ops() -> Any:
         if role != "admin":

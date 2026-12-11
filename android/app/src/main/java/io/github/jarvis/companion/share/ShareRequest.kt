@@ -6,6 +6,7 @@ enum class Destination(val label: String) {
     LIBRARY("Save to library"),
     JOB("Job ad → JobHunt"),
     RECEIPT("Add as expense"),
+    LIDL("Lidl receipt"),
 }
 
 /** One shared stream: a content URI (string, so this stays plain JVM and unit-testable) and its type. */
@@ -23,6 +24,12 @@ object ShareParser {
     const val MAX_FILES = 10
     /** Chat text of a receipt photo: the model reads it and shows a confirm card before anything is saved. */
     const val RECEIPT_PROMPT = "This is a receipt. Read the total, date, shop and category and propose it as an expense for me to confirm."
+
+    /**
+     * Lidl receipt: the same confirm card as [RECEIPT_PROMPT], tagged so the kitchen stock can follow. The items go
+     * along (`expense_propose` `items`); after Save the server adds them to the stock when the kitchen is on.
+     */
+    const val LIDL_PROMPT = "This is a Lidl receipt. Read the shop, total, date and every item (name, quantity) and propose it as a groceries expense for me to confirm, passing the items so confirmed purchases also update the kitchen stock. If the kitchen tools are not available, only the expense is made: tell me that."
 
     /**
      * `action`/`type` of the intent, its subject/text extras and the stream URIs with their per-item types
@@ -59,6 +66,7 @@ object ShareParser {
             Destination.LIBRARY -> if (body.isEmpty()) "Save this to my library." else "Save this to my library.\n$body"
             Destination.JOB -> if (body.isEmpty()) "Job ad:" else "Job ad: $body"
             Destination.RECEIPT -> RECEIPT_PROMPT + if (body.isEmpty()) "" else "\n$body"
+            Destination.LIDL -> LIDL_PROMPT + if (body.isEmpty()) "" else "\n$body"
         }
     }
 

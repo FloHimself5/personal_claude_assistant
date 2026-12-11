@@ -110,3 +110,31 @@ async def test_receipt_save_button_saves(s):
     await ch.on_action("Save")
     got = [e for e in s.store.list_entries("household", 50) if e["description"] == "Edeka"]
     assert len(got) == 1 and got[0]["amount_cents"] == 1250 and got[0]["source"] == "receipt"
+
+
+async def test_confirmed_receipt_feeds_kitchen_stock(s):
+    ch = FakeChannel()
+    got: list = []
+
+    async def stock(items):
+        got.append(items)
+
+    items = [{"name": "Milk", "qty": 2, "unit": "l"}, {"name": " "}, "junk", {"name": "Bread"}]
+    await propose_receipt(
+        s, ch, "c", {"shop": "Lidl", "amount": 9, "category": "groceries", "items": items}, stock
+    )
+    assert got == []  # nothing before the user confirms
+    await ch.on_action("Save")
+    assert got == [[{"name": "Milk", "qty": 2, "unit": "l"}, {"name": "Bread"}]]
+
+
+async def test_discarded_receipt_does_not_touch_stock(s):
+    ch = FakeChannel()
+    got: list = []
+
+    async def stock(items):
+        got.append(items)
+
+    await propose_receipt(s, ch, "c", {"shop": "Lidl", "amount": 9, "items": [{"name": "Milk"}]}, stock)
+    await ch.on_action("Discard")
+    assert got == []

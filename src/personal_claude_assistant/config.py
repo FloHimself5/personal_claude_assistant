@@ -1078,6 +1078,37 @@ class ExpensesConfig(BaseModel):
     report_hour: int = Field(8, ge=0, le=23)
 
 
+class LidlConfig(BaseModel):
+    """Lidl Plus receipt sync (docs/lidl.md). UNOFFICIAL API: may break, likely against Lidl's terms, sends
+    the app's version header. Off by default. Receipts stay in ``<data_dir>/lidl.db``; no model call."""
+
+    enabled: bool = False
+    country: str = Field("DE", pattern=r"^[A-Za-z]{2}$")
+    language: str = Field("de", pattern=r"^[A-Za-z]{2}$")
+    time: str = Field("02:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """Nightly sync time (local)."""
+    app_version: str = "16.43.4"
+    """`App-Version` header the API expects; bump it here when the API starts rejecting the sync."""
+    kitchen: bool = True
+    """Put bought items into kitchen stock (unknown names go to `/lidl review`)."""
+    expenses: bool = True
+    """Propose a household expense per receipt (confirm card)."""
+    auto_confirm_expenses: bool = False
+    """Save the expense without asking (default: a Save / Discard card)."""
+    category: str = "groceries"
+    payee: str = "Lidl"
+    item_map: dict[str, str] = Field(default_factory=dict)
+    """Receipt line -> kitchen product (exact, case-insensitive); "" ignores the line."""
+    skip_words: list[str] = Field(
+        default_factory=lambda: ["pfand", "leergut", "tragetasche", "rabatt", "coupon"]
+    )
+    first_days: int = Field(14, ge=1, le=365)
+    """The first sync imports only receipts from the last N days."""
+    max_pages: int = Field(5, ge=1, le=50)
+    stale_hours: float = Field(50, gt=0)
+    """Doctor: "last ok" older than this is a warning."""
+
+
 class FeedbackConfig(BaseModel):
     """Weekly review of the thumbs-down replies (one model call, admin only; skipped without feedback)."""
 
@@ -1384,6 +1415,7 @@ class Settings(BaseModel):
     backup: BackupConfig = Field(default_factory=BackupConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
+    lidl: LidlConfig = Field(default_factory=LidlConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)

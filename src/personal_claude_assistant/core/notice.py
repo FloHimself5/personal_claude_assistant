@@ -40,6 +40,8 @@ OPEN_TARGETS = ("today", "learn", "money", "chat", "route")
 """Deep-link targets besides ``task:<id>``."""
 
 PASS_QUIET = (SAFETY, NEEDS_YOU)
+PASS_DRIVING = (SAFETY, TIME_CRITICAL, NEEDS_YOU, CONVERSATION)
+"""Kinds that still reach the phone while the user is driving (the rest of whenever/for_you waits)."""
 """Kinds that are never held during quiet hours."""
 
 DIGESTIBLE = (NUDGE, REPORT)

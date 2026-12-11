@@ -1,0 +1,94 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.R
+
+private fun accentName(a: Accent) = when (a) {
+    Accent.BLUE -> R.string.accent_blue
+    Accent.PINK -> R.string.accent_pink
+    Accent.GREEN -> R.string.accent_green
+    Accent.PURPLE -> R.string.accent_purple
+    Accent.ORANGE -> R.string.accent_orange
+    Accent.TEAL -> R.string.accent_teal
+}
+
+@Composable
+private fun ChoiceRow(selected: Boolean, label: String, swatch: Color? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = !selected, onClick = onClick).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.padding(12.dp).weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)
+        if (swatch != null) Swatch(swatch)
+    }
+}
+
+@Composable
+private fun Swatch(c: Color) {
+    androidx.compose.foundation.layout.Box(Modifier.padding(end = 8.dp).size(20.dp).clip(CircleShape).background(c).border(1.dp, Jarvis.BorderSoft, CircleShape))
+}
+
+/** More → Settings → Appearance: colour scheme (instance colour or a fixed accent) and theme mode. */
+@Composable
+fun AppearanceSection() {
+    MonoLabel(stringResource(R.string.appearance_scheme))
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column {
+            val inst = AccentChoice.fromColor(Appearance.instanceColor)
+            ChoiceRow(
+                Appearance.choice == AccentChoice.INSTANCE,
+                stringResource(R.string.accent_instance) + " (" + stringResource(accentName(inst)) + ")",
+                Color(Palettes.resolve(inst, Appearance.dark).accent),
+            ) { Appearance.chooseAccent(AccentChoice.INSTANCE) }
+            Accent.entries.forEach { a ->
+                ChoiceRow(Appearance.choice == a.id, stringResource(accentName(a)), Color(Palettes.resolve(a, Appearance.dark).accent)) { Appearance.chooseAccent(a.id) }
+            }
+        }
+    }
+    Text(stringResource(R.string.appearance_scheme_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    MonoLabel(stringResource(R.string.appearance_mode), Modifier.padding(top = 8.dp))
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column {
+            listOf(ThemeMode.SYSTEM to R.string.mode_system, ThemeMode.LIGHT to R.string.mode_light, ThemeMode.DARK to R.string.mode_dark).forEach { (m, label) ->
+                ChoiceRow(Appearance.mode == m, stringResource(label)) { Appearance.chooseMode(m) }
+            }
+        }
+    }
+    Text(stringResource(R.string.appearance_mode_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** More → Settings → Map style. */
+@Composable
+fun MapStyleSection() {
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            listOf(
+                MapStyle.AUTO to R.string.map_style_auto,
+                MapStyle.OSM to R.string.map_style_osm,
+                MapStyle.HOT to R.string.map_style_hot,
+                MapStyle.TOPO to R.string.map_style_topo,
+            ).forEach { (s, label) -> ChoiceRow(Appearance.mapStyle == s, stringResource(label)) { Appearance.chooseMapStyle(s) } }
+        }
+    }
+    Text(stringResource(R.string.map_style_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+}

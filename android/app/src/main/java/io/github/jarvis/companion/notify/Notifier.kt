@@ -75,6 +75,27 @@ object Notifier {
         make(CONNECTION_CHANNEL, "Background connection", NotificationManager.IMPORTANCE_MIN, "Shown while the app stays connected to Jarvis")
     }
 
+    /** "Car connected": a notification that opens the Drive screen (big buttons). */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun offerDrive(ctx: Context) {
+        if (!canPost(ctx)) return
+        ensureChannels(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, 7410,
+            Intent(ctx, MainActivity::class.java).setAction(MainActivity.ACTION_DRIVE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(ctx, NotifyRules.FOR_YOU)
+            .setSmallIcon(R.drawable.ic_stat_jarvis)
+            .setContentTitle(ctx.getString(R.string.drive_offer_title))
+            .setContentText(ctx.getString(R.string.drive_offer_text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setTimeoutAfter(10 * 60 * 1000L)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(7410, n)
+    }
+
     fun canPost(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&

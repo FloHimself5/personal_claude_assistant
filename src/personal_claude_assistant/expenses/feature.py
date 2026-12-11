@@ -64,6 +64,7 @@ class ExpensesFeature(Feature):
     config_section = "expenses"
     app_capability = "expenses"
     share_point = "expenses"
+    after = ("kitchen",)
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -72,6 +73,7 @@ class ExpensesFeature(Feature):
         self.agent: Any = None
         self._notify: Any = None
         self._cfg: ExpensesConfig | None = None
+        self.kitchen: Any = None
         self._state: Path | None = None
 
     def build(self, ctx: FeatureContext, cfg: ExpensesConfig) -> Any:
@@ -93,6 +95,7 @@ class ExpensesFeature(Feature):
                 await tagged(ctx.alert, "nudge", open="money")(text)
 
         self.channels = ctx.channels
+        self.kitchen = ctx.get("kitchen") if hasattr(ctx, "get") else None
         self._notify, self._cfg, self._state = notify, cfg, ctx.settings.data_dir / "expenses_reports.json"
         self.svc = make_service(ctx.settings, cfg, post, ctx.tz)
         self._make_monthly()
@@ -130,7 +133,11 @@ class ExpensesFeature(Feature):
     def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
         from .tools import create_expenses_server
 
-        return {"expenses": create_expenses_server(self.svc, self.channels.get(chat.channel), chat.chat_id)}
+        kitchen = self.kitchen
+        stock = kitchen.purchases_add if kitchen is not None else None
+        return {
+            "expenses": create_expenses_server(self.svc, self.channels.get(chat.channel), chat.chat_id, stock)
+        }
 
     def commands(self) -> dict[str, CommandHandler]:
         from .commands import money_command

@@ -4,6 +4,7 @@ import io.github.jarvis.companion.share.Destination
 import io.github.jarvis.companion.share.ShareParser
 import io.github.jarvis.companion.share.SharedItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -57,5 +58,12 @@ class ShareTest {
         assertEquals("shared-1.m4a", ShareParser.fileName(null, "audio/mp4", 0))
         assertEquals("shared-1.docx", ShareParser.fileName(null, "application/vnd.openxmlformats-officedocument.wordprocessingml.docx", 0))
         assertEquals("shared-1.bin", ShareParser.fileName(null, null, 0))
+    }
+
+    @Test fun lidlReceiptUsesTheReceiptFlowWithItems() {
+        val m = ShareParser.message(Destination.LIDL, "", "")
+        assertEquals(ShareParser.LIDL_PROMPT, m)
+        assertTrue(m.contains("Lidl receipt") && m.contains("items") && m.contains("kitchen"))
+        assertEquals(ShareParser.LIDL_PROMPT + "\nnote", ShareParser.message(Destination.LIDL, "note", ""))
     }
 }

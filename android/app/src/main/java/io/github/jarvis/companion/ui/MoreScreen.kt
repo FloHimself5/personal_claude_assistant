@@ -69,6 +69,8 @@ object MorePage {
     const val UPDATE = "update"
     const val CONNECTIONS = "connections"
     const val LANGUAGE = "language"
+    const val APPEARANCE = "appearance"
+    const val MAP_STYLE = "map_style"
     const val ASSISTANT = "assistant"
     const val SERVER = "server"
 
@@ -79,6 +81,8 @@ object MorePage {
         CONNECTIONS, CONNECTION -> stringResource(R.string.page_connections)
         Sections.CUSTOMIZE -> stringResource(R.string.page_customize)
         LANGUAGE -> stringResource(R.string.page_language)
+        APPEARANCE -> stringResource(R.string.page_appearance)
+        MAP_STYLE -> stringResource(R.string.page_map_style)
         else -> Sections.titleRes(page)?.let { stringResource(it) } ?: page
     }
 }
@@ -302,6 +306,8 @@ fun MoreScreen(
     val tNotif = stringResource(R.string.page_notifications)
     val tCustom = stringResource(R.string.page_customize)
     val tLang = stringResource(R.string.page_language)
+    val tAppear = stringResource(R.string.page_appearance)
+    val tMap = stringResource(R.string.page_map_style)
     val tAssistant = stringResource(R.string.more_assistant)
     val tUpdate = stringResource(R.string.page_update)
     val kw = mapOf(
@@ -309,16 +315,20 @@ fun MoreScreen(
         MorePage.NOTIFICATIONS to stringResource(R.string.search_kw_notifications),
         Sections.CUSTOMIZE to stringResource(R.string.search_kw_customize),
         MorePage.LANGUAGE to stringResource(R.string.search_kw_language),
+        MorePage.APPEARANCE to stringResource(R.string.search_kw_appearance),
+        MorePage.MAP_STYLE to stringResource(R.string.search_kw_map_style),
         MorePage.ASSISTANT to stringResource(R.string.search_kw_assistant),
         MorePage.UPDATE to stringResource(R.string.search_kw_update),
     )
-    val cards = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "driving")
+    val cards = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "lidl", "driving")
     val cardTitles = cards.associateWith { stringResource(connCardTitleRes(it)) }
     val entries = buildList {
         add(SettingsEntry(MorePage.CONNECTIONS, tConn, kw.getValue(MorePage.CONNECTIONS)))
         add(SettingsEntry(MorePage.NOTIFICATIONS, tNotif, kw.getValue(MorePage.NOTIFICATIONS)))
         add(SettingsEntry(Sections.CUSTOMIZE, tCustom, kw.getValue(Sections.CUSTOMIZE)))
         add(SettingsEntry(MorePage.LANGUAGE, tLang, kw.getValue(MorePage.LANGUAGE)))
+        add(SettingsEntry(MorePage.APPEARANCE, tAppear, kw.getValue(MorePage.APPEARANCE)))
+        add(SettingsEntry(MorePage.MAP_STYLE, tMap, kw.getValue(MorePage.MAP_STYLE)))
         add(SettingsEntry(MorePage.ASSISTANT, tAssistant, kw.getValue(MorePage.ASSISTANT)))
         add(SettingsEntry(MorePage.UPDATE, tUpdate, kw.getValue(MorePage.UPDATE)))
         cards.forEach { add(SettingsEntry(CONN_PREFIX + it, "$tConn › ${cardTitles.getValue(it)}")) }
@@ -370,6 +380,10 @@ fun MoreScreen(
             MoreRow(tCustom, stringResource(R.string.more_customize_sub), null) { open(Sections.CUSTOMIZE) }
             Divide()
             MoreRow(tLang, stringResource(if (AppLocale.current(ctx) == AppLanguage.DE) R.string.lang_de else R.string.lang_en) + " · " + stringResource(R.string.more_language_sub), null) { open(MorePage.LANGUAGE) }
+            Divide()
+            MoreRow(tAppear, stringResource(R.string.more_appearance_sub), null) { open(MorePage.APPEARANCE) }
+            Divide()
+            MoreRow(tMap, stringResource(R.string.more_map_style_sub), null) { open(MorePage.MAP_STYLE) }
             Divide()
             MoreRow(tAssistant, stringResource(R.string.more_assistant_sub), null) { AssistSettings.open(ctx) }
         }

@@ -81,7 +81,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.time.LocalDate
 
-private val OnAccent = Color(0xFF07090D)
+private val OnAccent get() = Jarvis.OnAccent
 
 /** Money tab (`features.expenses`): balance, then Entries / Analysis with one compact filter row. */
 @OptIn(ExperimentalMaterial3Api::class)

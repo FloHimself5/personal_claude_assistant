@@ -21,6 +21,7 @@ from .interfaces import Card, Notice
 from .notice import (
     DIGESTIBLE,
     FOR_YOU,
+    PASS_DRIVING,
     PASS_QUIET,
     PROGRESS,
     REPORT,
@@ -75,8 +76,11 @@ class NoticeGate:
         language: str = "de",
         clock: Callable[[], datetime] | None = None,
         overrides: Path | None = None,
+        driving: Any | None = None,
     ) -> None:
         self.path = path
+        self.driving = driving
+        """core/driving.DrivingState; while on, whenever/for_you items are held until driving ends."""
         self.overrides = overrides
         self._cfg_window = parse_window(quiet)
         self._cfg_times = sorted({parse_hhmm(x) for x in digests or []})
@@ -119,6 +123,9 @@ class NoticeGate:
     def quiet_now(self, now: datetime | None = None) -> bool:
         return self.window is not None and self.window.active(now or self.clock())
 
+    def driving_now(self) -> bool:
+        return bool(self.driving is not None and self.driving.on)
+
     # ---- intake ---------------------------------------------------------------------------------
 
     def consider(
@@ -131,6 +138,10 @@ class NoticeGate:
             if notice.kind in PASS_QUIET:
                 return False
             reason = "quiet"
+        elif self.driving_now():
+            if notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU):
+                return False
+            reason = "driving"
         elif self.times and notice.tier == WHENEVER and notice.kind in DIGESTIBLE and not has_actions:
             reason = "digest"
         else:
@@ -191,8 +202,11 @@ class NoticeGate:
 
     def due(self, now: datetime | None = None) -> bool:
         now = now or self.clock()
-        if self.quiet_now(now):
+        if self.quiet_now(now) or self.driving_now():
             return False
+        with closing(self._db()) as db:
+            if db.execute("SELECT 1 FROM held WHERE reason='driving' AND released=0 LIMIT 1").fetchone():
+                return True  # driving ended: release what was held
         moments = self._moments(now)
         if not moments:
             return False

@@ -500,6 +500,22 @@ expenses:
   category_rules: {}          # own categories, e.g. {pets: [fido, vet]}
   notify_others: true         # quiet note to the other member when an entry affects them
 
+# Lidl Plus receipt sync (docs/lidl.md). UNOFFICIAL API: may break, likely against Lidl's terms, sends the app's
+# version header. Off by default. Login once in the app (Connections -> Lidl) or `uv run lidl-login`.
+lidl:
+  enabled: false
+  country: DE
+  language: de
+  time: "02:00"               # nightly sync
+  app_version: "16.43.4"      # bump when the API rejects the sync ("maybe lidl.app_version is outdated")
+  kitchen: true               # bought items into stock; unknown names -> /lidl review
+  expenses: true              # household expense per receipt, confirm card (Save / Discard)
+  auto_confirm_expenses: false
+  category: groceries
+  payee: Lidl
+  item_map: {}                # receipt line -> kitchen product, e.g. {"bio vollmilch 3,8%": Milch}; "" ignores
+  first_days: 14              # the first sync imports only the last N days
+
 # Two Jarvis, one couple; only active for a member of the "us" share point (docs/instances.md): /us, us_* tools
 us:
   enabled: true

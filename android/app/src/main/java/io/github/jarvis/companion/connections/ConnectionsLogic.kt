@@ -33,7 +33,7 @@ data class ConnStatus(
 }
 
 object ConnLogic {
-    val SERVICES = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "driving")
+    val SERVICES = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "driving", "lidl")
 
     fun parse(root: JSONObject): Map<String, ConnStatus> {
         val all = root.optJSONObject("connections") ?: return emptyMap()

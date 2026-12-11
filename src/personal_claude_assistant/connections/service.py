@@ -6,7 +6,7 @@ import asyncio
 import os
 import sqlite3
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from . import home as homemod
 from . import mail as mailmod
@@ -17,6 +17,15 @@ from .source import CalendarSource
 from .store import ConnectionsStore
 
 SERVICES = ("calendar", "health", "location", "home", "hue", "mail", "music", "driving", "contacts")
+
+
+class ExtraConnection(Protocol):
+    """A connection another feature owns (e.g. lidl): `status()` -> (state, source, extra settings);
+    `disconnect()` deletes its data and returns what was deleted."""
+
+    def status(self) -> tuple[str, str | None, dict[str, Any]]: ...
+
+    async def disconnect(self) -> list[str]: ...
 
 
 class ConnectionsService:
@@ -35,6 +44,19 @@ class ConnectionsService:
         self.commands, self.hue = commands, hue
         self.nearest_stop, self.mail_test = nearest_stop, mail_test
         self.tz = source.tz
+        self.extras: dict[str, ExtraConnection] = {}
+
+    def register(self, name: str, conn: ExtraConnection) -> None:
+        """Add a feature-owned connection to /connections (status, last sync, disconnect)."""
+        if name in SERVICES:
+            raise ValueError(f"{name!r} is a built-in connection")
+        self.extras[name] = conn
+
+    def known(self, svc: str) -> bool:
+        return svc in SERVICES or svc in self.extras
+
+    def names(self) -> list[str]:
+        return [*SERVICES, *self.extras]
 
     # -- ingest ----------------------------------------------------------------------------------
 
@@ -76,7 +98,7 @@ class ConnectionsService:
     # -- settings --------------------------------------------------------------------------------
 
     def save(self, svc: str, data: dict[str, Any]) -> dict[str, Any]:
-        if svc not in SERVICES:
+        if not self.known(svc):
             raise KeyError(svc)
         inner = data.get("settings")
         settings = inner if isinstance(inner, dict) and len(data) == 1 else data
@@ -85,9 +107,11 @@ class ConnectionsService:
 
     async def disconnect(self, svc: str) -> list[str]:
         """Stop using the service and delete what was stored for it. Returns what was deleted."""
-        if svc not in SERVICES:
+        if not self.known(svc):
             raise KeyError(svc)
         gone = ["settings"]
+        if svc in self.extras:
+            gone += await self.extras[svc].disconnect()
         if svc == "calendar":
             self.phone.clear()
             self.commands.clear()
@@ -153,7 +177,9 @@ class ConnectionsService:
         return at.isoformat(timespec="seconds"), f"{at:%H:%M}, {last.get('summary', '')}".rstrip(", ")
 
     def status_of(self, svc: str) -> dict[str, Any]:
-        state, source, extra = getattr(self, f"_st_{svc}")()
+        state, source, extra = (
+            self.extras[svc].status() if svc in self.extras else getattr(self, f"_st_{svc}")()
+        )
         at, summary = self._sent(svc)
         settings = {**self.store.settings(svc), **extra}
         return {
@@ -165,7 +191,7 @@ class ConnectionsService:
         }
 
     def status(self) -> dict[str, Any]:
-        return {"connections": {svc: self.status_of(svc) for svc in SERVICES}}
+        return {"connections": {svc: self.status_of(svc) for svc in self.names()}}
 
     def _st_calendar(self) -> tuple[str, str | None, dict[str, Any]]:
         src = self.source

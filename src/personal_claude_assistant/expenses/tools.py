@@ -6,6 +6,7 @@ Built per turn so `expense_add` can post the confirm card (Edit / Undo) to the c
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Any
 
@@ -30,7 +31,7 @@ EXPENSES_PROMPT = (
     'Shared expenses (Tricount-style ledger): when the user says they paid something ("I paid 42.50 for '
     'groceries, 50/50") call expense_add with text = their sentence unchanged. Never ask for confirmation '
     "first: it is saved and a card with Edit/Undo is shown. A photo of a receipt: read the total, date, shop "
-    "and a category from it and call expense_propose (not expense_add): the user confirms on a card first. Balances, settling, trips, recurring costs and "
+    "and a category from it and call expense_propose (not expense_add): the user confirms on a card first (a grocery receipt: also pass its lines as items {name, qty, unit}; after Save they go into the kitchen stock). Balances, settling, trips, recurring costs and "
     "spending analysis: the other expense_*/expenses_* tools (search them). Never request the raw ledger."
 )
 
@@ -90,7 +91,11 @@ def _split_arg(svc: ExpenseService, raw: Any, group_hint: str | None) -> dict | 
 
 
 async def propose_receipt(
-    svc: ExpenseService, channel: Channel | None, chat_id: str, a: dict[str, Any]
+    svc: ExpenseService,
+    channel: Channel | None,
+    chat_id: str,
+    a: dict[str, Any],
+    stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
 ) -> str:
     """The receipt flow: a confirm card (Save / Discard); the entry exists only after Save."""
     shop = " ".join(str(a.get("shop") or "").split())[:80]
@@ -103,10 +108,16 @@ async def propose_receipt(
     cat = " ".join(str(a.get("category") or "other").split()).casefold()
     cur = str(a["currency"]).upper() if a.get("currency") else svc.currency
     text = f"Receipt: {shop} {money(cents, cur)}"
+    items = _stock_items(a.get("items")) if stock is not None else []
 
     async def save() -> None:
         e = svc.add(shop, cents, day=day, category=cat, currency=cur, source="receipt")
         await post_entry_card(channel, chat_id, svc, e)
+        if items and stock is not None:  # a confirmed receipt with items also feeds the kitchen stock
+            try:
+                await stock(items)
+            except Exception:
+                log.exception("receipt: could not add the items to the kitchen stock")
 
     async def discard() -> None:
         return None
@@ -126,8 +137,26 @@ async def propose_receipt(
     return "A confirm card is shown; it is saved only when the user taps Save."
 
 
+def _stock_items(raw: Any) -> list[dict[str, Any]]:
+    """Receipt lines for `kitchen.purchases_add`: {name, qty?, unit?}; junk lines are dropped."""
+    out: list[dict[str, Any]] = []
+    for it in raw if isinstance(raw, list) else []:
+        if not isinstance(it, dict) or not str(it.get("name") or "").strip():
+            continue
+        row: dict[str, Any] = {"name": " ".join(str(it["name"]).split())[:80]}
+        if isinstance(it.get("qty"), int | float) and not isinstance(it.get("qty"), bool) and it["qty"] > 0:
+            row["qty"] = it["qty"]
+        if it.get("unit"):
+            row["unit"] = str(it["unit"])[:12]
+        out.append(row)
+    return out[:60]
+
+
 def create_expenses_server(
-    svc: ExpenseService, channel: Channel | None = None, chat_id: str = ""
+    svc: ExpenseService,
+    channel: Channel | None = None,
+    chat_id: str = "",
+    stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
 ) -> tuple[McpSdkServerConfig, list[str]]:
     S = {"type": "string"}
     N = {"type": "number"}
@@ -192,13 +221,24 @@ def create_expenses_server(
         "shopping, health, fun, other, ...), optional currency.",
         {
             "type": "object",
-            "properties": {"shop": S, "amount": N, "date": S, "category": S, "currency": S},
+            "properties": {
+                "shop": S,
+                "amount": N,
+                "date": S,
+                "category": S,
+                "currency": S,
+                "items": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "grocery receipt lines {name, qty?, unit?}: added to the kitchen stock after Save (only when the kitchen is on)",
+                },
+            },
             "required": ["shop", "amount"],
         },
     )
     @guard
     async def expense_propose(a: dict[str, Any]) -> dict[str, Any]:
-        return _text(await propose_receipt(svc, channel, chat_id, a))
+        return _text(await propose_receipt(svc, channel, chat_id, a, stock))
 
     @tool(
         "expense_list",

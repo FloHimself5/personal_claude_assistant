@@ -97,6 +97,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -461,12 +462,12 @@ fun Orb(
     val glow = when (mode) {
         OrbMode.RECORDING -> Jarvis.Error
         OrbMode.OFFLINE, OrbMode.CANCEL -> Jarvis.TextMuted
-        else -> Color(0xFF3CBEFF)
+        else -> Jarvis.Accent
     }
     val core = when (mode) {
         OrbMode.RECORDING -> listOf(Color(0xFFFFC2CC), Color(0xFFBF1D45), Color(0xFF50101E))
         OrbMode.OFFLINE, OrbMode.CANCEL -> listOf(Color(0xFFB7CCD6), Color(0xFF3F6A80), Color(0xFF14232D))
-        else -> listOf(Color(0xFF9FF1FF), Color(0xFF1D8FBF), Color(0xFF0A3550))
+        else -> Jarvis.Accent.let { a -> listOf(lerp(a, Color.White, 0.55f), lerp(a, Color.Black, 0.3f), lerp(a, Color.Black, 0.72f)) }
     }
     val active = mode == OrbMode.LISTENING || mode == OrbMode.RECORDING || mode == OrbMode.SENDING
     val voiceCd = stringResource(R.string.ui_cd_voice_ptt)
@@ -532,7 +533,7 @@ fun Orb(
             if ((sin(a) > 0) != front) return@repeat
             val p = Offset(c.x + ringR * cos(a).toFloat(), c.y + ringR * 0.42f * sin(a).toFloat())
             drawCircle(Jarvis.Accent.copy(alpha = if (front) 0.35f else 0.18f), radius = 7.dp.toPx(), center = p)
-            drawCircle(Color(0xFFBFF4FF).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx(), center = p)
+            drawCircle(lerp(Jarvis.Accent, Color.White, 0.75f).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx(), center = p)
         }
         drawSatellites(false)
         drawCircle(

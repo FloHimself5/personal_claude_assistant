@@ -29,7 +29,9 @@ class CarReceiver : BroadcastReceiver() {
         }
         val kind = CarFilter.kind(intent.action, device?.address, CarSettings(context).address) ?: return
         val ts = System.currentTimeMillis() / 1000
+        DriveMode.set(context, kind == CarEventKind.CONNECTED)
         if (kind == CarEventKind.CONNECTED) {
+            runCatching { io.github.jarvis.companion.notify.Notifier.offerDrive(context) }
             CarWork.enqueue(context, kind, ts, null)
             return
         }

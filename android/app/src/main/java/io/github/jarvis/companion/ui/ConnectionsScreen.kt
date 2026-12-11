@@ -55,7 +55,7 @@ private class CardDef(val key: String)
 private val GROUPS = listOf(
     R.string.conn_group_phone to listOf("calendar", "health", "location", "music", "contacts").map(::CardDef),
     R.string.conn_group_home to listOf("hue", "home").map(::CardDef),
-    R.string.conn_group_accounts to listOf("mail", "driving").map(::CardDef),
+    R.string.conn_group_accounts to listOf("mail", "lidl", "driving").map(::CardDef),
 )
 
 internal fun connCardTitleRes(key: String): Int = when (key) {
@@ -67,6 +67,7 @@ internal fun connCardTitleRes(key: String): Int = when (key) {
     "hue" -> R.string.conn_hue_title
     "home" -> R.string.conn_home_title
     "mail" -> R.string.conn_mail_title
+    "lidl" -> R.string.conn_lidl_title
     else -> R.string.conn_driving_title
 }
 
@@ -79,6 +80,7 @@ private fun connCardBlurbRes(key: String): Int = when (key) {
     "hue" -> R.string.conn_hue_blurb
     "home" -> R.string.conn_home_blurb
     "mail" -> R.string.conn_mail_blurb
+    "lidl" -> R.string.conn_lidl_blurb
     else -> R.string.conn_driving_blurb
 }
 
@@ -223,6 +225,7 @@ private fun SheetBody(key: String, vm: AppViewModel, ui: ConnUi, st: ConnStatus?
         "hue" -> HueSheet(vm, ui, st)
         "home" -> HomeSheet(vm, ui, st)
         "mail" -> MailSheet(vm, ui, st)
+        "lidl" -> LidlSheet(vm, ui, st)
         "driving" -> {
             Text(if (ConnLogic.drivingNote(st) != null) stringResource(R.string.conn_driving_estimate) else stringResource(R.string.cs_driving_live), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             Text(

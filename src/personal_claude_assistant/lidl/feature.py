@@ -1,0 +1,239 @@
+"""The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`)
+and a `lidl` entry in GET /connections. Off by default; see docs/lidl.md for the risks."""
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Annotated, Any
+
+from ..config import LidlConfig
+from ..core.feature import ApiDeps, BackgroundTask, DoctorCheck, Feature, FeatureContext
+from ..core.interfaces import CommandHandler, admin_only
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
+
+log = logging.getLogger("assistant")
+
+PROPOSE_EVERY_SECONDS = 600
+
+
+class LidlConnection:
+    """The `lidl` entry of the connections feature (status + disconnect-deletes)."""
+
+    def __init__(self, feature: "LidlFeature") -> None:
+        self.f = feature
+
+    def status(self) -> tuple[str, str | None, dict[str, Any]]:
+        from .token import load_token
+
+        f = self.f
+        assert f.sync is not None
+        err = f.sync.store.meta("last_error")
+        if load_token(f.data_dir) is None:
+            state = "off"
+        else:
+            state = "error" if err else "on"
+        extra = {"account": f.sync.store.meta("account"), "receipts": f.sync.store.count(), "last_error": err}
+        return state, "lidlplus", extra
+
+    async def disconnect(self) -> list[str]:
+        from .token import delete_token
+
+        f = self.f
+        assert f.sync is not None
+        delete_token(f.data_dir)
+        await asyncio.to_thread(f.sync.wipe)
+        log.info("lidl: disconnected, token and receipts deleted")
+        return ["Lidl login", "Lidl receipts"]
+
+
+class LidlFeature(Feature):
+    name = "lidl"
+    config_model = LidlConfig
+    config_section = "lidl"
+    after = ("expenses", "connections")
+
+    def __init__(self) -> None:
+        self.cfg: LidlConfig | None = None
+        self.ctx: FeatureContext | None = None
+        self.sync: Any = None
+        self.logins: Any = None
+        self.data_dir: Any = None
+        self.transport: Any = None  # tests: an httpx.MockTransport
+
+    def build(self, ctx: FeatureContext, cfg: LidlConfig) -> Any:
+        from .auth import PendingLogins
+        from .store import LidlStore
+        from .sync import LidlSync
+
+        self.cfg, self.ctx, self.data_dir = cfg, ctx, ctx.data_dir
+        self.logins = PendingLogins()
+        conn = ctx.get("connections")
+        notify = ctx.notify
+
+        def quiet() -> bool:
+            gate = getattr(notify, "gate", None)
+            return bool(gate is not None and gate.quiet_now())
+
+        self.sync = LidlSync(
+            cfg,
+            LidlStore(ctx.data_dir / "lidl.db"),
+            self.make_client,
+            kitchen=ctx.get("kitchen"),
+            expenses=ctx.get("expenses"),
+            say_admin=self._say_admin,
+            post_card=self._post_card,
+            quiet=quiet,
+            on_ok=(lambda s: conn.touch("lidl", s)) if conn is not None and hasattr(conn, "touch") else None,
+        )
+        if conn is not None and hasattr(conn, "register"):
+            conn.register("lidl", LidlConnection(self))
+        log.info("lidl sync on (%s, nightly %s)", cfg.country, cfg.time)
+        return self.sync
+
+    # -- plumbing ----------------------------------------------------------------------------------
+    def _client(self, refresh: str | None) -> Any:
+        from .client import LidlClient
+        from .token import save_token
+
+        assert self.cfg is not None
+        data_dir = self.data_dir
+        return LidlClient(
+            self.cfg.country,
+            self.cfg.language,
+            self.cfg.app_version,
+            refresh,
+            lambda t: save_token(data_dir, t),
+            transport=self.transport,
+        )
+
+    def make_client(self) -> Any:
+        from .parse import LidlAuthError
+        from .token import load_token
+
+        token = load_token(self.data_dir)
+        if not token:
+            raise LidlAuthError("not logged in (connect Lidl in the app or run lidl-login)")
+        return self._client(token)
+
+    async def _say_admin(self, text: str, card: Any) -> None:
+        notify = self.ctx.notify if self.ctx else None
+        if notify is None:
+            log.warning("%s", text)
+            return
+        await notify.send(text, None, card=card, kind="report", open="chat", audience="system")
+
+    async def _post_card(self, text: str, actions: Any, card: Any, notice: Any) -> None:
+        from ..core.interfaces import send_with_actions
+        from ..core.notify import MAIN
+
+        notify = self.ctx.notify if self.ctx else None
+        if notify is None or not notify.targets():
+            raise RuntimeError("no chat to post the Lidl card to")
+        await notify.fanout.wait_ready()
+        await send_with_actions(
+            notify.fanout, MAIN, text, actions, card=card, once=bool(actions), notice=notice
+        )
+
+    def seconds_until(self, now: datetime) -> float:
+        assert self.cfg is not None
+        hh, mm = (int(x) for x in self.cfg.time.split(":"))
+        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if nxt <= now:
+            nxt += timedelta(days=1)
+        return (nxt - now).total_seconds()
+
+    async def _wait(self, stop: asyncio.Event, seconds: float) -> bool:
+        try:
+            await asyncio.wait_for(stop.wait(), seconds)
+            return True
+        except TimeoutError:
+            return False
+
+    async def _nightly(self, stop: asyncio.Event) -> None:
+        tz = self.ctx.tz if self.ctx else None
+        while not stop.is_set():
+            if await self._wait(stop, self.seconds_until(datetime.now(tz))):
+                return
+            try:
+                await self.sync.run_once()
+            except Exception:
+                log.exception("lidl: nightly sync failed")
+
+    async def _proposer(self, stop: asyncio.Event) -> None:
+        """Pending expense cards go out once quiet hours are over."""
+        while not stop.is_set():
+            try:
+                await self.sync.propose_pending()
+            except Exception:
+                log.exception("lidl: could not post the expense cards")
+            if await self._wait(stop, PROPOSE_EVERY_SECONDS):
+                return
+
+    # -- contributions -----------------------------------------------------------------------------
+    def background(self) -> list[BackgroundTask]:
+        return [self._nightly, self._proposer] if self.sync else []
+
+    def commands(self) -> dict[str, CommandHandler]:
+        from .commands import lidl_command
+
+        return {"lidl": admin_only(lidl_command(self))} if self.sync else {}
+
+    def doctor_checks(self) -> dict[str, DoctorCheck]:
+        from ..doctor.checks import Check
+        from .token import load_token
+
+        async def last_ok() -> Check:
+            ok, detail = self.sync.health(load_token(self.data_dir) is not None)
+            hint = "" if ok else "connect Lidl in the app (or lidl-login); bump lidl.app_version if rejected"
+            return Check("Lidl sync: last ok", ok, detail, hint)
+
+        return {"Lidl sync: last ok": last_ok} if self.sync else {}
+
+    def api_routes(self, router: "APIRouter", deps: ApiDeps) -> None:
+        from fastapi import Depends, HTTPException, Request
+
+        from ..app_api.api import SMALL_BODY, read_json
+        from .auth import LoginError
+        from .parse import LidlAuthError, LidlError
+
+        Authed = Annotated[Any, Depends(deps.auth)]
+        feature = self
+
+        @router.get("/connections/lidl/auth")
+        async def lidl_auth(device: Authed) -> dict[str, Any]:
+            assert feature.cfg is not None
+            return feature.logins.start(feature.cfg.country, feature.cfg.language)
+
+        @router.post("/connections/lidl/callback")
+        async def lidl_callback(request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            try:
+                code, verifier = feature.logins.take(data.get("state"), data.get("url"))
+            except LoginError as e:
+                raise HTTPException(400, str(e)) from None
+            try:
+                return await feature.finish_login(code, verifier)
+            except LidlAuthError as e:
+                raise HTTPException(400, str(e)) from None
+            except LidlError as e:
+                raise HTTPException(502, str(e)) from None
+
+    async def finish_login(self, code: str, verifier: str) -> dict[str, Any]:
+        """Code + PKCE verifier -> refresh token in the keyring. Raises LidlError; never returns tokens."""
+        client = self._client(None)
+        try:
+            await client.exchange_code(code, verifier)
+        finally:
+            await client.aclose()
+        store = self.sync.store
+        store.set_meta("account", client.account)
+        store.set_meta("last_error", None)
+        store.set_meta("failure_posted", None)
+        log.info("lidl: connected from the app")  # never the token or the account
+        return {"connected": True, "account": client.account}
+
+    async def close(self) -> None:
+        if self.sync is not None:
+            self.sync.store.close()

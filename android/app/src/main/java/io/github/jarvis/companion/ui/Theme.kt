@@ -16,9 +16,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -28,7 +31,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -40,22 +45,24 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.drawBehind
 import io.github.jarvis.companion.R
 
-/** "Jarvis Core" design tokens: dark only, deep navy → near black, cyan accent. Everything visual lives here. */
+/** "Jarvis Core" design tokens. Colours follow [Appearance] (accent and light/dark); everything visual lives here. */
 object Jarvis {
-    val BgTop = Color(0xFF12324A)
-    val BgBottom = Color(0xFF07090D)
-    val Text = Color(0xFFD8F3FF)
-    val TextMuted = Color(0xFF8FB4C6)
-    val Accent = Color(0xFF4CC9F0)
-    val Glow = Color(0x593CBEFF) // rgba(60,190,255,.35)
-    val Surface = Color(0x124CC9F0) // accent at ~0.07
-    val SurfaceStrong = Color(0x214CC9F0)
-    val Border = Color(0x598CDCFF) // rgba(140,220,255,.35)
-    val BorderSoft = Color(0x2E8CDCFF)
-    val Panel = Color(0xFF0D1A24) // opaque surface for menus, dialogs, sheets
-    val Warn = Color(0xFFFFC857)
-    val Ok = Color(0xFF5BE3A1)
-    val Error = Color(0xFFFF6B81)
+    private val p get() = Appearance.palette
+    val BgTop get() = Color(p.bgTop)
+    val BgBottom get() = Color(p.bgBottom)
+    val Text get() = Color(p.text)
+    val TextMuted get() = Color(p.textMuted)
+    val Accent get() = Color(p.accent)
+    val OnAccent get() = Color(p.onAccent)
+    val Glow get() = Color(p.glow)
+    val Surface get() = Color(p.surface)
+    val SurfaceStrong get() = Color(p.surfaceStrong)
+    val Border get() = Color(p.border)
+    val BorderSoft get() = Color(p.borderSoft)
+    val Panel get() = Color(p.panel) // opaque surface for menus, dialogs, sheets
+    val Warn get() = Color(p.warn)
+    val Ok get() = Color(p.ok)
+    val Error get() = Color(p.error)
 
     val Pill = RoundedCornerShape(percent = 50)
     val Card = RoundedCornerShape(16.dp)
@@ -72,34 +79,64 @@ object Jarvis {
     val Label = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.12.em)
 }
 
-private val colors = darkColorScheme(
-    primary = Jarvis.Accent,
-    onPrimary = Color(0xFF04131C),
-    primaryContainer = Jarvis.BgTop,
-    onPrimaryContainer = Jarvis.Text,
-    secondary = Jarvis.Accent,
-    onSecondary = Color(0xFF04131C),
-    secondaryContainer = Color(0xFF173D55),
-    onSecondaryContainer = Jarvis.Text,
-    tertiary = Jarvis.Warn,
-    background = Jarvis.BgBottom,
-    onBackground = Jarvis.Text,
-    surface = Jarvis.Panel,
-    onSurface = Jarvis.Text,
-    surfaceVariant = Color(0xFF13222E),
-    onSurfaceVariant = Jarvis.TextMuted,
-    surfaceContainerLowest = Color(0xFF080D12),
-    surfaceContainerLow = Color(0xFF0B151D),
-    surfaceContainer = Jarvis.Panel,
-    surfaceContainerHigh = Color(0xFF112230),
-    surfaceContainerHighest = Color(0xFF16293A),
-    outline = Jarvis.Border,
-    outlineVariant = Jarvis.BorderSoft,
-    error = Jarvis.Error,
-    onError = Color(0xFF1A0006),
-    errorContainer = Color(0xFF4A1420),
-    onErrorContainer = Color(0xFFFFD9DE),
-)
+private fun scheme(p: Palette): ColorScheme {
+    fun c(v: Long) = Color(v)
+    return if (p.dark) darkColorScheme(
+        primary = c(p.accent),
+        onPrimary = c(p.onAccent),
+        primaryContainer = c(p.primaryContainer),
+        onPrimaryContainer = c(p.onPrimaryContainer),
+        secondary = c(p.accent),
+        onSecondary = c(p.onAccent),
+        secondaryContainer = c(p.secondaryContainer),
+        onSecondaryContainer = c(p.onSecondaryContainer),
+        tertiary = c(p.warn),
+        background = c(p.bgBottom),
+        onBackground = c(p.text),
+        surface = c(p.panel),
+        onSurface = c(p.text),
+        surfaceVariant = c(p.surfaceVariant),
+        onSurfaceVariant = c(p.textMuted),
+        surfaceContainerLowest = c(p.surfaceLowest),
+        surfaceContainerLow = c(p.surfaceLow),
+        surfaceContainer = c(p.panel),
+        surfaceContainerHigh = c(p.surfaceHigh),
+        surfaceContainerHighest = c(p.surfaceHighest),
+        outline = c(p.border),
+        outlineVariant = c(p.borderSoft),
+        error = c(p.error),
+        onError = c(p.onError),
+        errorContainer = c(p.errorContainer),
+        onErrorContainer = c(p.onErrorContainer),
+    ) else lightColorScheme(
+        primary = c(p.accent),
+        onPrimary = c(p.onAccent),
+        primaryContainer = c(p.primaryContainer),
+        onPrimaryContainer = c(p.onPrimaryContainer),
+        secondary = c(p.accent),
+        onSecondary = c(p.onAccent),
+        secondaryContainer = c(p.secondaryContainer),
+        onSecondaryContainer = c(p.onSecondaryContainer),
+        tertiary = c(p.warn),
+        background = c(p.bgBottom),
+        onBackground = c(p.text),
+        surface = c(p.panel),
+        onSurface = c(p.text),
+        surfaceVariant = c(p.surfaceVariant),
+        onSurfaceVariant = c(p.textMuted),
+        surfaceContainerLowest = c(p.surfaceLowest),
+        surfaceContainerLow = c(p.surfaceLow),
+        surfaceContainer = c(p.panel),
+        surfaceContainerHigh = c(p.surfaceHigh),
+        surfaceContainerHighest = c(p.surfaceHighest),
+        outline = c(p.border),
+        outlineVariant = c(p.borderSoft),
+        error = c(p.error),
+        onError = c(p.onError),
+        errorContainer = c(p.errorContainer),
+        onErrorContainer = c(p.onErrorContainer),
+    )
+}
 
 private fun typography(): Typography {
     val base = Typography()
@@ -130,12 +167,25 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 @Composable
 fun CompanionTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
+    remember { Appearance.init(ctx) }
+    val sys = isSystemInDarkTheme()
+    SideEffect { Appearance.systemDark = sys }
+    val pal = Appearance.palette
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? android.app.Activity)?.window?.let {
+            androidx.core.view.WindowCompat.getInsetsController(it, view).apply {
+                isAppearanceLightStatusBars = !pal.dark
+                isAppearanceLightNavigationBars = !pal.dark
+            }
+        }
+    }
     val reduced = remember {
         Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val type = remember { typography() }
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = scheme(pal),
         typography = type,
         shapes = Shapes(
             extraSmall = RoundedCornerShape(8.dp),

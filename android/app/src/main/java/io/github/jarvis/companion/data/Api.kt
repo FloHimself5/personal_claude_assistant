@@ -247,6 +247,11 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/car/event", body))
     }
 
+    /** Tells the server the car is connected (driving mode: short answers, non-urgent notices wait). */
+    suspend fun postDriving(on: Boolean) {
+        call(post("/context/driving", JSONObject().put("on", on)))
+    }
+
     /** Health Connect summaries/sessions/HR/SpO2 (POST /health, idempotent per date/timestamp). */
     suspend fun postHealth(body: JSONObject) {
         call(post("/health", body))
@@ -385,6 +390,14 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun connections(): JSONObject = call(request("/connections").build())
 
     suspend fun saveConnection(name: String, settings: JSONObject): JSONObject = call(post("/connections/$name", settings))
+
+    /** Lidl Plus login: `{auth_url, state}` to open in the in-app WebView. */
+    suspend fun lidlAuth(): Pair<String, String> =
+        call(request("/connections/lidl/auth").build()).let { it.getString("auth_url") to it.getString("state") }
+
+    /** Hands the intercepted redirect URL to the server; answers `{connected, account}`. */
+    suspend fun lidlCallback(state: String, url: String): JSONObject =
+        call(post("/connections/lidl/callback", JSONObject().put("state", state).put("url", url)))
 
     suspend fun deleteConnection(name: String): JSONObject = call(request("/connections/$name").delete().build())
 
