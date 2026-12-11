@@ -16,6 +16,10 @@ MAX_EDGE = 1568
 """Longer images are downscaled (the model would do it anyway; saves tokens and upload size)."""
 MAX_IMAGE_BYTES = 3_700_000
 """Stays under the 5 MB limit for base64-encoded images."""
+METADATA_KEYS = ("exif", "comment", "xmp", "XML:com.adobe.xmp", "photoshop", "icc_profile")
+"""What a photo file says besides its pixels (GPS position, device, time, comments, editing history).
+Pillow writes some of these back on save when they are still attached to the image (the JPEG comment
+today), so they are dropped before encoding."""
 
 
 def _encode(img: Image.Image, prefer_png: bool) -> tuple[bytes, str]:
@@ -39,6 +43,8 @@ def image_to_block(img: Image.Image, prefer_png: bool = False) -> dict[str, Any]
     img.thumbnail((MAX_EDGE, MAX_EDGE))
     if img.mode not in ("RGB", "RGBA", "L", "LA"):
         img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+    for key in METADATA_KEYS:  # only the pixels go to the model
+        img.info.pop(key, None)
     data, media_type = _encode(img, prefer_png)
     return {
         "type": "image",

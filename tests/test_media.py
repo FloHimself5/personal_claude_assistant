@@ -196,6 +196,26 @@ def test_image_block_is_base64_and_downscaled(tmp_path):
     assert max(img.size) == 1568
 
 
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_image_block_drops_the_photo_metadata(tmp_path, fmt):
+    """A phone photo carries where and with what it was taken (EXIF: GPS position, device, time) and
+    sometimes a comment. None of that may reach the model: only the pixels are sent."""
+    exif = Image.Exif()
+    exif[0x010F] = "MadeUpPhoneMaker"  # Make
+    exif[0x0132] = "2026:01:02 03:04:05"  # DateTime
+    exif[0x8825] = {1: "N", 2: (51.0, 30.0, 0.0), 3: "E", 4: (7.0, 30.0, 0.0)}  # GPS IFD
+    p = tmp_path / f"photo.{fmt.lower()}"
+    extra = {"comment": b"taken at home-comment"} if fmt == "JPEG" else {}
+    Image.new("RGB", (64, 48), "white").save(p, fmt, exif=exif, **extra)
+    with Image.open(p) as src:
+        assert src.getexif().get(0x010F) == "MadeUpPhoneMaker"  # the file really carries it
+    raw = base64.b64decode(image_block(p)["source"]["data"])
+    with Image.open(io.BytesIO(raw)) as out:
+        assert not out.getexif() and "comment" not in out.info
+    for marker in (b"Exif", b"MadeUpPhoneMaker", b"2026:01:02", b"home-comment"):
+        assert marker not in raw
+
+
 def test_user_content_puts_images_before_text():
     img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "QQ=="}}
     assert user_content("hi", None) == "hi"
