@@ -9,6 +9,8 @@ enum class Destination(val label: String) {
     LIDL("Lidl receipt"),
     /** Kitchen recipe draft: a link, recipe text or photos → the Recipes tab's review (no chat turn). */
     RECIPE("Save as recipe"),
+    /** Paperwork: a letter (PDF or page photos) → read, confirm, file, deadline reminders. */
+    PAPERWORK("File letter"),
 }
 
 /** One shared stream: a content URI (string, so this stays plain JVM and unit-testable) and its type. */
@@ -29,6 +31,12 @@ object ShareParser {
 
     /** Chat fallback of "Save as recipe" (servers without recipe drafts): the agent imports it as a draft. */
     const val RECIPE_PROMPT = "Save this recipe (import it as a draft for me to review)."
+
+    /** Chat fallback of "File letter" (servers without the paperwork page): the agent scans it into a confirm card. */
+    const val PAPERWORK_PROMPT = "File this letter: read it with paperwork_scan and show me the confirm card (sender, type, deadlines, amount)."
+
+    /** Shares the paperwork scanner can read: a PDF or page images. */
+    fun isScan(item: SharedItem) = isImage(item) || item.mime == "application/pdf"
 
     /** Image shares a recipe draft can read (photos of a cookbook page or card, screenshots). */
     fun isImage(item: SharedItem) = item.mime?.startsWith("image/") == true
@@ -83,6 +91,7 @@ object ShareParser {
             Destination.RECEIPT -> RECEIPT_PROMPT + if (body.isEmpty()) "" else "\n$body"
             Destination.LIDL -> LIDL_PROMPT + if (body.isEmpty()) "" else "\n$body"
             Destination.RECIPE -> RECIPE_PROMPT + if (body.isEmpty()) "" else "\n$body"
+            Destination.PAPERWORK -> PAPERWORK_PROMPT + if (body.isEmpty()) "" else "\n$body"
         }
     }
 

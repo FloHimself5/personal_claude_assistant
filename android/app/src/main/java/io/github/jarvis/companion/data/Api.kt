@@ -448,6 +448,43 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(request("/kitchen/recipe-drafts/$id").delete().build())
     }
 
+    /** `POST /paperwork/scan`: a scanned letter (one PDF and/or page JPEGs) -> a draft to review (one model call). */
+    suspend fun paperworkScan(files: List<java.io.File>): PaperDraft {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            files.forEach { f ->
+                val mime = if (f.name.lowercase().endsWith(".pdf")) "application/pdf" else if (f.name.lowercase().endsWith(".png")) "image/png" else "image/jpeg"
+                addFormDataPart("file", f.name, f.asRequestBody(mime.toMediaTypeOrNull()))
+            }
+        }.build()
+        val req = request("/paperwork/scan").post(form).build()
+        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> PaperworkLogic.draft(JSONObject(checked(r))) } }
+    }
+
+    suspend fun paperworkDrafts(): List<PaperDraft> = PaperworkLogic.drafts(call(request("/paperwork/drafts").build()))
+
+    suspend fun paperworkDraftPatch(id: String, fields: PaperFields): PaperDraft =
+        PaperworkLogic.draft(call(request("/paperwork/drafts/$id").patch(PaperworkLogic.fieldsJson(fields).toString().toRequestBody(JSON)).build()))
+
+    /** Save with the last edits: the letter is filed into the library and its deadlines are reminded. */
+    suspend fun paperworkSave(id: String, fields: PaperFields): PaperLetter =
+        PaperworkLogic.letter(call(post("/paperwork/drafts/$id/save", JSONObject().put("fields", PaperworkLogic.fieldsJson(fields)))).getJSONObject("letter"))
+
+    suspend fun paperworkDiscard(id: String) {
+        call(request("/paperwork/drafts/$id").delete().build())
+    }
+
+    suspend fun paperworkLetters(q: String = ""): List<PaperLetter> {
+        val u = url("/paperwork/letters").toHttpUrl().newBuilder().addQueryParameter("q", q).build()
+        return PaperworkLogic.letters(call(request("/paperwork/letters").url(u).build()))
+    }
+
+    suspend fun paperworkDeadlines(days: Int = 60): List<PaperDeadlineItem> =
+        PaperworkLogic.deadlines(call(request("/paperwork/deadlines?days=$days").build()))
+
+    suspend fun paperworkDone(letterId: Int) {
+        call(post("/paperwork/letters/$letterId/done", JSONObject()))
+    }
+
     /** `POST /kitchen/ingredients/parse`: the server's local line parser ("200g Mehl" → 200 g Mehl + product match). */
     suspend fun kitchenParseLines(lines: List<String>): List<DraftLine> =
         RecipeDraftLogic.parseLines(call(post("/kitchen/ingredients/parse", JSONObject().put("lines", JSONArray(lines.take(200))))))

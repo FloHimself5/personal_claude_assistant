@@ -49,6 +49,7 @@ object ToolRegistry {
         Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
         Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
         Tool("photo", "Photo / document", "📷", ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),
+        Tool("paperwork", "Scan letter", "📄", ToolGroup.DAILY, "File a letter, get its deadlines reminded", ToolAction.Page(MorePage.PAPERWORK), "paperwork"),
         Tool("learn", "Learn", "🎓", ToolGroup.DAILY, "Daily French: cards, stories, progress", ToolAction.Page(MorePage.LEARN), "learning", hiddenUnlessKnown = true),
 
         Tool("shopping", "Shopping", "🛒", ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),

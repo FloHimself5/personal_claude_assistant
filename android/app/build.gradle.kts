@@ -52,6 +52,9 @@ dependencies {
     implementation(libs.glance.appwidget)
     // kitchen "Scan purchases": Google's on-device code scanner (free, Play-services UI, no camera permission)
     implementation(libs.play.services.code.scanner)
+    // paperwork "Scan document": ML Kit Document Scanner (edge detection, multi-page, PDF + JPEGs). Runs on the
+    // device in a Play-services UI: no Google account, no camera permission, no network for the scan itself.
+    implementation(libs.play.services.mlkit.document.scanner)
     // route cards: free OpenStreetMap tiles, no API key (needs only INTERNET)
     implementation(libs.osmdroid)
     testImplementation(libs.junit)

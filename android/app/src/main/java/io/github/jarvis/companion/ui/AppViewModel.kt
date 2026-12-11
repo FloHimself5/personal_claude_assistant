@@ -163,6 +163,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Action inbox (`/inbox`), shown when the server reports `features.inbox`. */
     val inbox = InboxController(safeScope, { api }, { _state.value.status?.features?.get("inbox") == true }, { handleError(actionError(it)) })
 
+    /** Paperwork page (`/paperwork/...`, `features.paperwork`): scan, review, file letters; deadlines. */
+    val paperwork = PaperworkController(safeScope, { api }) { inbox.refreshSoon() }
+
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(safeScope, { api })
 
@@ -508,6 +511,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = _state.value.share ?: return
         if (d.busy) return
         if (d.dest == Destination.RECIPE && _state.value.status?.features?.get("kitchen") == true) return shareRecipe(d)
+        if (d.dest == Destination.PAPERWORK && _state.value.status?.features?.get("paperwork") == true && d.request.items.any(ShareParser::isScan)) return sharePaperwork(d)
         val text = ShareParser.message(d.dest, d.note, d.request.text)
         if (d.request.items.isEmpty()) {
             if (text.isBlank()) return cancelShare()
@@ -546,6 +550,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 kitchen.recipeAdd.fromShare(text, staged.map { it.file }) // deletes the staged files when done
                 _state.update { it.copy(share = null) }
                 goTo("recipes")
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(share = s.share?.copy(busy = false)) }
+                handleError(e)
+            }
+        }
+    }
+
+    /** "File letter": a shared PDF or page images go straight to a paperwork draft; the Paperwork page opens on its review. */
+    private fun sharePaperwork(d: ShareDraft) {
+        val ctx = getApplication<Application>()
+        val items = d.request.items.filter(ShareParser::isScan).take(ShareParser.MAX_FILES)
+        _state.update { it.copy(share = d.copy(busy = true)) }
+        viewModelScope.launch {
+            try {
+                val staged = Staging.stage(ctx, items, uploadCap())
+                paperwork.scan(staged.map { it.file }) // deletes the staged files when the server answered
+                _state.update { it.copy(share = null) }
+                goTo("paperwork")
             } catch (e: Exception) {
                 _state.update { s -> s.copy(share = s.share?.copy(busy = false)) }
                 handleError(e)

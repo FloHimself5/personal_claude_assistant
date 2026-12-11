@@ -45,6 +45,7 @@ object InboxLogic {
         "nightshift" -> R.string.inbox_kind_nightshift
         "digest" -> R.string.inbox_kind_digest
         "recipe" -> R.string.inbox_kind_recipe
+        "paperwork" -> R.string.inbox_kind_paperwork
         else -> R.string.inbox_kind_other
     }
 
@@ -62,6 +63,7 @@ object InboxLogic {
     fun target(open: String): String? = when {
         open == "money" -> "money"
         open == "recipes" -> "recipes"
+        open == "paperwork" -> "paperwork"
         open == "chat" || open.startsWith("task:") -> "jarvis"
         else -> null
     }

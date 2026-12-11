@@ -75,6 +75,7 @@ object MorePage {
     const val MAP_STYLE = "map_style"
     const val ASSISTANT = "assistant"
     const val SERVER = "server"
+    const val PAPERWORK = "paperwork"
 
     @Composable
     fun title(page: String): String = when (page) {
