@@ -38,3 +38,6 @@ android/.kotlin/
 android/local.properties
 *.apk
 *.aab
+
+# screenshot captures
+/build/

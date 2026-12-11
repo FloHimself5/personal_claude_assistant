@@ -1,0 +1,10 @@
+appId: io.github.jarvis.companion
+---
+- launchApp:
+    stopApp: true
+- waitForAnimationToEnd
+- tapOn: "(?i)more"
+- waitForAnimationToEnd
+- tapOn: "Kitchen"
+- waitForAnimationToEnd
+- takeScreenshot: build/screens/raw/kitchen

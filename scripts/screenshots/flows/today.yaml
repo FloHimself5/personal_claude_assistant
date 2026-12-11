@@ -1,0 +1,8 @@
+appId: io.github.jarvis.companion
+---
+- launchApp:
+    stopApp: true
+- waitForAnimationToEnd
+- tapOn: "(?i)today"
+- waitForAnimationToEnd
+- takeScreenshot: build/screens/raw/today

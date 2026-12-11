@@ -1,0 +1,10 @@
+appId: io.github.jarvis.companion
+---
+- launchApp:
+    stopApp: true
+- waitForAnimationToEnd
+- tapOn: "(?i)today"
+- waitForAnimationToEnd
+- tapOn: ".*cards due.*"
+- waitForAnimationToEnd
+- takeScreenshot: build/screens/raw/learn
