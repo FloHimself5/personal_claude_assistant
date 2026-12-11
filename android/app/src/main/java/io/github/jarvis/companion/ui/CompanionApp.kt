@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,74 +41,87 @@ import io.github.jarvis.companion.ui.tools.ToolAction
 import io.github.jarvis.companion.ui.tools.ToolPinStore
 import io.github.jarvis.companion.ui.tools.ToolsScreen
 
-private const val TAB_COUNT = 4
-
-private object Tab {
-    const val JARVIS = 0
-    const val TODAY = 1
-    const val HOME = 2
-    const val MORE = 3
-}
-
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 @Composable
 fun CompanionApp(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(Tab.JARVIS) }
+    val appCtx = LocalContext.current
+    val store = remember(appCtx) { SectionStore(appCtx) }
+    var tab by rememberSaveable { mutableStateOf(Sections.JARVIS) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
-    val pager = rememberPagerState(initialPage = tab) { TAB_COUNT }
-    // Bottom bar / code → pager (animated); a finished swipe → tab.
-    LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
-    LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }
     val server = state.serverUrl
-    val homeOn = state.status?.features?.get("home") == true
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
+    val features = state.status?.features
+    val avail: (String) -> Boolean = { Sections.available(it, features, dashboard != null) }
+    // Pinned sections (user's choice) + More, always last; the pager only covers these.
+    val pinned = store.pinned(avail)
+    val tabs = pinned + Sections.MORE
+    val tabsNow = rememberUpdatedState(tabs)
+    val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabsNow.value.size }
+    LaunchedEffect(tabs) { if (tab !in tabs) tab = tabs.first() }
+    // Bottom bar / code -> pager (animated); a finished swipe -> tab.
+    LaunchedEffect(tab, tabs) { val i = tabs.indexOf(tab); if (i >= 0 && pager.currentPage != i) pager.animateScrollToPage(i) }
+    LaunchedEffect(pager.settledPage) {
+        if (pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { tab = it }
+    }
+    // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
+    val open: (String) -> Unit = { id ->
+        if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE }
+    }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
-        { path: String -> host.open(path); tab = Tab.MORE; page = MorePage.DASHBOARD }
+        { path: String -> host.open(path); open(MorePage.DASHBOARD) }
     }
 
-    val appCtx = LocalContext.current
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
     val openTool: (Tool) -> Unit = { t ->
         when (val a = t.action) {
-            is ToolAction.Page -> { kitchenTab = a.kitchenTab; page = a.page; tab = Tab.MORE }
+            is ToolAction.Page -> { kitchenTab = a.kitchenTab; open(a.page) }
             is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
-            is ToolAction.GoTab -> tab = when (a.tab) { "today" -> Tab.TODAY; "home" -> Tab.HOME; else -> Tab.JARVIS }
-            is ToolAction.Send -> { tab = Tab.JARVIS; vm.send(a.text) }
-            is ToolAction.Prefill -> { tab = Tab.JARVIS; vm.prefill(a.text) }
+            is ToolAction.GoTab -> open(when (a.tab) { "today" -> Sections.TODAY; "home" -> Sections.HOME; else -> Sections.JARVIS })
+            is ToolAction.Send -> { open(Sections.JARVIS); vm.send(a.text) }
+            is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(a.text) }
             is ToolAction.Start -> vm.launch(a.launch)
         }
     }
-    val openTools = { kitchenTab = 0; page = MorePage.TOOLS; tab = Tab.MORE }
+    val openTools = { kitchenTab = 0; open(MorePage.TOOLS) }
     DisposableEffect(server, openDashboard) {
         LinkOpener.base = if (state.paired) server else null
         LinkOpener.inApp = openDashboard
         onDispose { LinkOpener.inApp = null }
     }
 
-    // Back: viewer > dashboard history > More sub-page > back to the Jarvis tab (later handlers win).
-    BackHandler(enabled = state.paired && tab != Tab.JARVIS && page == null) { tab = Tab.JARVIS }
-    BackHandler(enabled = tab == Tab.MORE && page != null) { page = null }
-    BackHandler(enabled = tab == Tab.MORE && page == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
+    // Back: viewer > dashboard history > More sub-page > back to the first tab (later handlers win).
+    BackHandler(enabled = state.paired && tab != tabs.first() && page == null) { tab = tabs.first() }
+    BackHandler(enabled = tab == Sections.MORE && page != null) { page = null }
+    BackHandler(enabled = page == MorePage.DASHBOARD && tab == Sections.MORE && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
+    BackHandler(enabled = tab == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
 
     // Notifications, shortcuts, tile, widgets and Today "chat" rows land on the Jarvis tab.
     LaunchedEffect(state.openMessageId) {
-        if (state.openMessageId != null) tab = Tab.JARVIS
+        if (state.openMessageId != null) open(Sections.JARVIS)
     }
     LaunchedEffect(state.launch) {
-        if (state.launch != null) tab = Tab.JARVIS
+        if (state.launch != null) open(Sections.JARVIS)
     }
     LaunchedEffect(state.goTo) {
         when (state.goTo) {
-            "today" -> tab = Tab.TODAY
-            "home" -> tab = Tab.HOME
-            "jarvis" -> tab = Tab.JARVIS
-            "shopping" -> { page = MorePage.KITCHEN; tab = Tab.MORE }
+            "today" -> open(Sections.TODAY)
+            "home" -> open(Sections.HOME)
+            "money" -> open(Sections.MONEY)
+            "jarvis" -> open(Sections.JARVIS)
+            "shopping" -> open(MorePage.KITCHEN)
             "learn", "learn_session" -> {
                 if (state.goTo == "learn_session") vm.learn.requestStart()
-                page = MorePage.LEARN; tab = Tab.MORE
+                open(MorePage.LEARN)
             }
             else -> return@LaunchedEffect
         }
@@ -123,50 +134,66 @@ fun CompanionApp(vm: AppViewModel) {
         }
     }
 
+    // Full-screen content of a section (shared by the pinned tabs and the More sub-pages).
+    val content: @Composable (String) -> Unit = { id ->
+        when (id) {
+            Sections.JARVIS -> ChatScreen(state, vm, onTab = { name ->
+                when (name) {
+                    QuickActions.TAB_HOME -> open(Sections.HOME)
+                    QuickActions.TAB_TODAY -> open(Sections.TODAY)
+                }
+            }, pins = pins, onTool = openTool, onAllTools = openTools)
+            Sections.TODAY -> TodayScreen(vm.today, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
+            Sections.HOME -> HomeScreen(vm.home)
+            Sections.MONEY -> MoneyScreen(vm.money)
+            MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
+            MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
+            MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
+            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab)
+            MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
+            MorePage.LOCATION -> LocationSection(vm)
+            MorePage.CAR -> CarSection()
+        }
+    }
+    val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY)
+    // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
+    val selfScroll = setOf(MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN) + native
+
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
     Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = Jarvis.Text,
             snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = { if (state.paired) BottomBar(pager.targetPage) { if (it == Tab.MORE && tab == Tab.MORE) page = null; tab = it } },
+            bottomBar = {
+                if (state.paired) {
+                    BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, { open(Sections.CUSTOMIZE) }) {
+                        if (it == Sections.MORE && tab == Sections.MORE) page = null
+                        tab = it
+                    }
+                }
+            },
         ) { padding ->
             val mod = Modifier.padding(padding)
             if (!state.paired) {
                 PairScreen(state, vm, mod)
             } else {
-                // Swipe between bottom-bar tabs; an open More sub-page (Kitchen, Dashboard, …) or file viewer pins the pager.
+                // Swipe between the pinned tabs; an open More sub-page or the file viewer pins the pager.
                 HorizontalPager(
                     state = pager,
                     modifier = mod,
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = state.viewer == null && !(tab == Tab.MORE && page != null),
-                    key = { it },
+                    userScrollEnabled = state.viewer == null && !(tab == Sections.MORE && page != null),
+                    key = { tabsNow.value.getOrElse(it) { "x$it" } },
                 ) { t ->
+                    val id = tabsNow.value.getOrNull(t)
                     Box(Modifier.fillMaxSize()) {
-                    when (t) {
-                        Tab.JARVIS -> ChatScreen(state, vm, onTab = { name ->
-                            tab = when (name) {
-                                QuickActions.TAB_HOME -> Tab.HOME
-                                QuickActions.TAB_TODAY -> Tab.TODAY
-                                else -> tab
-                            }
-                        }, pins = pins, onTool = openTool, onAllTools = openTools)
-                        Tab.TODAY -> TodayScreen(vm.today, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { page = MorePage.LEARN; tab = Tab.MORE }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
-                        Tab.HOME -> if (homeOn) {
-                            HomeScreen(vm.home)
-                        } else {
-                            Column {
-                                ScreenTitle("Home", "Lights")
-                                Text(
-                                    "Smart home is off on the server (smarthome.enabled).",
-                                    Modifier.padding(horizontal = 16.dp),
-                                    color = Jarvis.TextMuted,
-                                )
-                            }
+                        when {
+                            id == null -> {}
+                            id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard, store, avail, pinned, open, content, native, selfScroll)
+                            id in native -> content(id)
+                            else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
                         }
-                        else -> MorePane(state, vm, page, { page = it }, openDashboard, dashboard, pins, openTool, kitchenTab)
-                    }
                     }
                 }
             }
@@ -185,45 +212,29 @@ private fun MorePane(
     setPage: (String?) -> Unit,
     openDashboard: ((String) -> Unit)?,
     dashboard: DashboardHost?,
-    pins: ToolPinStore,
-    openTool: (Tool) -> Unit,
-    kitchenTab: Int,
+    store: SectionStore,
+    avail: (String) -> Boolean,
+    pinned: List<String>,
+    open: (String) -> Unit,
+    content: @Composable (String) -> Unit,
+    native: Set<String>,
+    selfScroll: Set<String>,
 ) {
     val back = { setPage(null) }
-    when (page) {
-        null -> MoreScreen(state, setPage, openDashboard)
-        MorePage.TOOLS -> MoreSubPage(MorePage.title(page), back, scroll = false) {
-            ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
-        }
-        MorePage.DASHBOARD -> if (dashboard != null) {
-            MoreSubPage(MorePage.title(page), back, scroll = false) { DashboardScreen(dashboard) }
-        } else {
-            MoreScreen(state, setPage, openDashboard)
-        }
-        MorePage.HEALTH -> MoreSubPage(MorePage.title(page), back) {
-            HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
-        }
-        MorePage.KITCHEN -> if (state.status?.features?.get("kitchen") == true) {
-            MoreSubPage(MorePage.title(page), back, scroll = false) { KitchenScreen(vm.kitchen, initialTab = kitchenTab) }
-        } else {
-            MoreScreen(state, setPage, openDashboard)
-        }
-        MorePage.LEARN -> if (state.status?.features?.get("learning") == true) {
-            MoreSubPage(MorePage.title(page), back, scroll = false) {
-                LearnScreen(vm.learn, onChat = { vm.prefill(it) })
-            }
-        } else {
-            MoreScreen(state, setPage, openDashboard)
-        }
-        MorePage.LOCATION -> MoreSubPage(MorePage.title(page), back) { LocationSection(vm) }
-        MorePage.CAR -> MoreSubPage(MorePage.title(page), back) { CarSection() }
-        MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
+    val unpinned = Sections.ALL.filter { avail(it.id) && it.id !in pinned }
+    when {
+        page == null -> MoreScreen(state, unpinned, { setPage(it) }, openDashboard)
+        page == Sections.CUSTOMIZE -> MoreSubPage(MorePage.title(page), back) { CustomizeTabsScreen(store, avail) }
+        page == MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
+        Sections.byId(page) != null ->
+            if (avail(page)) MoreSubPage(MorePage.title(page), back, scroll = page !in selfScroll) { content(page) }
+            else MoreScreen(state, unpinned, { setPage(it) }, openDashboard)
         else -> MoreSubPage(MorePage.title(page), back, scroll = false) { StatusScreen(state, vm) }
     }
 }
 
 @Composable
-private fun BottomBar(tab: Int, select: (Int) -> Unit) {
+private fun BottomBar(tabs: List<String>, tab: String, onCustomize: () -> Unit, select: (String) -> Unit) {
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = Jarvis.Accent,
         selectedTextColor = Jarvis.Accent,
@@ -231,29 +242,42 @@ private fun BottomBar(tab: Int, select: (Int) -> Unit) {
         unselectedTextColor = Jarvis.TextMuted,
         indicatorColor = Jarvis.SurfaceStrong,
     )
-    NavigationBar(containerColor = Color(0xCC07090D), contentColor = Jarvis.Text, tonalElevation = 0.dp) {
-        NavigationBarItem(
-            tab == Tab.JARVIS,
-            { select(Tab.JARVIS) },
-            { TabIconDot(tab == Tab.JARVIS) },
-            label = { TabLabel("Jarvis") },
-            colors = colors,
-        )
-        item(tab, Tab.TODAY, Icons.Default.DateRange, "Today", colors, select)
-        item(tab, Tab.HOME, Icons.Default.Home, "Home", colors, select)
-        item(tab, Tab.MORE, Icons.Default.Menu, "More", colors, select)
+    // A long press opens "Customize tabs"; the release is consumed so the item underneath does not also get a tap.
+    NavigationBar(
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val up = withTimeoutOrNull(500) { waitForUpOrCancellation(PointerEventPass.Initial) }
+                if (up == null) {
+                    onCustomize()
+                    do {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        e.changes.forEach { it.consume() }
+                    } while (e.changes.any { it.pressed })
+                }
+            }
+        },
+        containerColor = Color(0xCC07090D), contentColor = Jarvis.Text, tonalElevation = 0.dp,
+    ) {
+        tabs.forEach { id ->
+            val sec = Sections.byId(id)
+            val sel = tab == id
+            NavigationBarItem(
+                sel,
+                { select(id) },
+                {
+                    when {
+                        id == Sections.MORE -> Icon(Icons.Default.Menu, null)
+                        sec?.icon == null -> TabIconDot(sel)
+                        else -> Icon(sec.icon, null)
+                    }
+                },
+                label = { TabLabel(if (id == Sections.MORE) "More" else sec?.title ?: id) },
+                colors = colors,
+            )
+        }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.item(
-    tab: Int,
-    me: Int,
-    icon: ImageVector,
-    label: String,
-    colors: androidx.compose.material3.NavigationBarItemColors,
-    select: (Int) -> Unit,
-) = NavigationBarItem(tab == me, { select(me) }, { Icon(icon, null) }, label = { TabLabel(label) }, colors = colors)
-
-@Composable
-private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize))
+private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), maxLines = 1)

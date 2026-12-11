@@ -185,6 +185,22 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/location/resume", JSONObject()))
     }
 
+    // --- Money (`/money/...`, `features.expenses`) ---
+    suspend fun moneySummary(): MoneySummary = MoneyParse.summary(call(request("/money/summary").build()))
+
+    /** `GET /money/query|breakdown|top` with [params] already URL-encoded as `k=v` pairs. */
+    suspend fun moneyGet(path: String, params: Map<String, String>): JSONObject {
+        val q = params.entries.joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
+        return call(request("/money/$path" + if (q.isEmpty()) "" else "?$q").build())
+    }
+
+    suspend fun moneyEntries(before: String): JSONObject = call(request("/money/entries?limit=100&before=$before").build())
+
+    /** `POST /money/entries`; idempotent by [uuid]. */
+    suspend fun moneyAdd(body: JSONObject): JSONObject = call(post("/money/entries", body))
+
+    suspend fun moneySettle(body: JSONObject): JSONObject = call(post("/money/settle", body))
+
     // --- Kitchen (`/kitchen/...`, `features.kitchen`) ---
     suspend fun kitchenShopping(): List<ShopEntry> = KitchenParse.shopping(call(request("/kitchen/shopping").build()))
 

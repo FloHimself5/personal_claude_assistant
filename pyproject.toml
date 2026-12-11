@@ -1,6 +1,6 @@
 [project]
 name = "personal-claude-assistant"
-version = "0.1.0"
+version = "0.4.0"
 description = "Self-hosted Claude personal assistant on Discord that delegates to Claude Code project agents"
 authors = [
     { name = "FloHimself5", email = "44257508+FloHimself5@users.noreply.github.com" }

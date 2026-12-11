@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.3.19"
+        versionCode = 23
+        versionName = "0.4.0"
     }
 
     buildTypes {

@@ -42,6 +42,11 @@ object MorePage {
         LEARN -> "Learn"
         LOCATION -> "Location"
         CAR -> "Car"
+        Sections.CUSTOMIZE -> "Customize tabs"
+        Sections.JARVIS -> "Jarvis"
+        Sections.TODAY -> "Today"
+        Sections.HOME -> "Home"
+        Sections.MONEY -> "Money"
         NOTIFICATIONS -> "Notifications"
         else -> "Connection & pairing"
     }
@@ -50,19 +55,21 @@ object MorePage {
 private data class Entry(val title: String, val detail: String, val onClick: () -> Unit)
 
 @Composable
-fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) -> Unit)?, modifier: Modifier = Modifier) {
-    val features = state.status?.features.orEmpty()
+fun MoreScreen(
+    state: UiState,
+    unpinned: List<Section>,
+    open: (String) -> Unit,
+    openDashboard: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val entries = buildList {
-        add(Entry("Tools", "Everything Jarvis offers · pin to the main page") { open(MorePage.TOOLS) })
-        if (openDashboard != null) {
-            add(Entry("Dashboard", "Usage, jobs, errors, panels") { openDashboard("/") })
-            add(Entry("Files", "Library and reports from Jarvis") { openDashboard("/files") })
+        // Sections that are not pinned to the bottom bar, in the user's order.
+        unpinned.forEach { sec ->
+            add(Entry(sec.title, sec.detail) { if (sec.id == MorePage.DASHBOARD && openDashboard != null) openDashboard("/") else open(sec.id) })
         }
-        if (features["kitchen"] == true) add(Entry("Kitchen", "Shopping list, stock, recipes, scan") { open(MorePage.KITCHEN) })
-        add(Entry("Health", "Health Connect sync and trends") { open(MorePage.HEALTH) })
-        if (features["location"] != false) add(Entry("Location", "Tracking, zones, pause") { open(MorePage.LOCATION) })
-        if (features["parking"] == true) add(Entry("Car", "Bluetooth car, parking spot") { open(MorePage.CAR) })
+        if (openDashboard != null) add(Entry("Files", "Library and reports from Jarvis") { openDashboard("/files") })
+        add(Entry("Customize tabs", "Choose what sits in the bottom bar") { open(Sections.CUSTOMIZE) })
         add(Entry("Make Jarvis your assistant", "Long-press power to talk · Samsung: Device assistance app") {
             io.github.jarvis.companion.assist.AssistSettings.open(ctx)
         })
@@ -101,11 +108,11 @@ fun MoreScreen(state: UiState, open: (String) -> Unit, openDashboard: ((String) 
 
 /** A More sub-page with a back row; [content] scrolls unless [scroll] is false (the dashboard WebView). */
 @Composable
-fun MoreSubPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, scroll: Boolean = true, content: @Composable () -> Unit) {
+fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, scroll: Boolean = true, content: @Composable () -> Unit) {
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Jarvis.Accent) }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Jarvis.Accent) }
+            Text(title, Modifier.padding(start = if (onBack == null) 12.dp else 0.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
         }
         if (scroll) {
             Column(
