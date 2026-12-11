@@ -104,8 +104,36 @@ def collect(
         ("admin_console.db", "Console tokens", console_tokens or data / "admin_console.db"),
     ]
     items += [_file_item(n, g, p) for n, g, p in files]
+    items += claude_items(settings)
     have = {i["name"] for i in items if i["set"]}
-    return {"items": items, "missing": missing_for_enabled(settings, have)}
+    missing = missing_for_enabled(settings, have)
+    login = next((i for i in items if i["kind"] == "login"), None)
+    if login is not None and login["changed"] and not login["set"]:
+        missing.append("Claude: not logged in (log in from the app: Server > Claude)")
+    return {"items": items, "missing": missing}
+
+
+def claude_items(settings: Any) -> list[dict[str, Any]]:
+    """The Claude login (R09): logged in or not with the last check time (from the status the
+    claude_login feature saves: method and plan only), and the long-lived token file if one is stored."""
+    from ..claude_login.service import read_state
+    from ..claude_login.status import LABELS
+    from ..claude_login.token import token_path
+
+    st = read_state(Path(settings.data_dir))
+    how = LABELS.get(st.method, "") if st is not None and st.logged_in else ""
+    login = {
+        "name": f"Claude login ({how})" if how else "Claude login",
+        "group": "Claude (subscription)",
+        "kind": "login",
+        "set": bool(st is not None and st.logged_in),
+        "changed": st.checked_at if st is not None else None,
+    }
+    out = [login]
+    tok = token_path(settings)
+    if tok.exists():
+        out.append(_file_item("claude_oauth_token", "Claude (subscription)", tok))
+    return out
 
 
 def missing_for_enabled(settings: Any, have: set[str]) -> list[str]:

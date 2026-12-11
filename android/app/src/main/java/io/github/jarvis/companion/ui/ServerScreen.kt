@@ -34,6 +34,7 @@ fun ServerScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var confirm by remember { mutableStateOf<ServerRow?>(null) }
     LaunchedEffect(Unit) { vm.server.refresh() }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ClaudeLoginCard(ui, vm.server)
         Text(stringResource(R.string.inst_counts_only), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
         ui.error?.let { Text(it, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         ui.message?.let { Text(it, color = Jarvis.Ok, style = MaterialTheme.typography.bodySmall) }

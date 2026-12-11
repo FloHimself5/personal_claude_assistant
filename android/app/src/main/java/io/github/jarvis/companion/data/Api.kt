@@ -226,6 +226,23 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun restartInstance(name: String): String =
         call(post("/admin/instances/" + java.net.URLEncoder.encode(name, "UTF-8") + "/restart", JSONObject())).optString("status")
 
+    /** Admin only (R09): Claude login status and a running login (`GET /admin/claude`). */
+    suspend fun claudeLogin(): ClaudeLogin = ClaudeLoginLogic.parse(call(request("/admin/claude").build()))
+
+    suspend fun claudeCheck(): ClaudeLogin = ClaudeLoginLogic.parse(call(post("/admin/claude/check", JSONObject())))
+
+    /** Starts the URL + code login on the server; the answer carries the sign-in URL. */
+    suspend fun claudeLoginStart(): ClaudeLogin = ClaudeLoginLogic.parse(call(post("/admin/claude/login", JSONObject())))
+
+    suspend fun claudeLoginCode(code: String): ClaudeLogin =
+        ClaudeLoginLogic.parse(call(post("/admin/claude/login/code", JSONObject().put("code", code))))
+
+    suspend fun claudeLoginCancel(): ClaudeLogin = ClaudeLoginLogic.parse(call(post("/admin/claude/login/cancel", JSONObject())))
+
+    /** A token from `claude setup-token`; stored on the server, never sent back. */
+    suspend fun claudeToken(token: String): ClaudeLogin =
+        ClaudeLoginLogic.parse(call(post("/admin/claude/token", JSONObject().put("token", token))))
+
     /** User role: asks the admin for help (`POST /help-request`); the server adds the status note. */
     suspend fun helpRequest(topic: String, text: String) {
         call(post("/help-request", HelpRequest.body(topic, text)))

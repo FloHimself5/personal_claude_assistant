@@ -1630,6 +1630,21 @@ class ContractsConfig(BaseModel):
     """A recurring expense is suggested after this many equal-looking charges."""
 
 
+class ClaudeLoginConfig(BaseModel):
+    """Claude login from the app (claude_login/, admin only): status check of the CLI's subscription login,
+    a "Claude login needed" notice, and the URL + code login (or a pasted `claude setup-token` token)."""
+
+    enabled: bool = True
+    check_delay_seconds: int = 45
+    """First check after start (the start check)."""
+    check_hours: float = 6
+    """Re-check this often; an auth error in a reply re-checks at once."""
+    flow_timeout_minutes: int = 10
+    """A started login waits this long for the code, then is cancelled."""
+    test_call: bool = True
+    """After a login: one tiny `claude -p` call to prove it works (uses the subscription, a few tokens)."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1696,6 +1711,7 @@ class Settings(BaseModel):
     mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
     usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
+    claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

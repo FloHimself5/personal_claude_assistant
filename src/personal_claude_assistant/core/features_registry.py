@@ -53,6 +53,7 @@ BUILTIN: list[str] = [
     "usersettings.feature:UserSettingsFeature",  # settings from chat (allow-list, Undo, deep links)
     "app_api.inbox_feature:InboxFeature",  # chat: /inbox + inbox tool (snooze, dismiss)
     "contracts.feature:ContractsFeature",  # subscriptions, contracts, notice deadlines
+    "claude_login.feature:ClaudeLoginFeature",  # Claude login status + login from the app (admin)
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

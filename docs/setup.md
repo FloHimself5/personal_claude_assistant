@@ -37,6 +37,17 @@ plan's limits; `/status` shows an API-equivalent cost estimate, not a bill. The 
 user that runs the bot (matters when running it as a service).
 Check Anthropic's current terms for using a subscription with Agent SDK apps.
 
+**When the login expires (from the phone):** the admin instance checks the login at start, every
+`claude_login.check_hours` and right after a reply shows an auth error. When the login is gone, it sends one
+"Claude login needed" notice with an **Open login** button. Doing so opens the app's Server page, where the Claude
+card shows "Claude: logged in (subscription) · checked HH:MM", and the same line appears on the admin console's
+Secrets page. To log in, tap **Log in**, open the sign-in page, and paste the code it shows. The server drives
+`claude auth login --claudeai` itself, so this also works on a headless machine such as a Raspberry Pi. Another way:
+run `claude setup-token` on any computer and paste the token under **Use a long-lived token instead**. It is kept
+in `<root>/shared/admin/claude_oauth_token` (or `data/` without instances) with mode 600 and loaded as
+`CLAUDE_CODE_OAUTH_TOKEN`, so user instances on the same machine share it. An API key is never accepted there.
+Only the admin can do this, and each step is audited. See `docs/app-api.md` for the routes.
+
 **API key (alternative):** set `ANTHROPIC_API_KEY` in `.env` to bill the Anthropic API instead.
 
 ## 4. Personality & memory

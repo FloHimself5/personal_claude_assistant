@@ -526,6 +526,19 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     up, enabled, version, errors_24h, jobs_active, doctor_failing, app_versions, issues}]}` (counts only, same data as the
     dashboard's Instances page) and `POST /admin/instances/<name>/restart` -> `{status}` (waits for running jobs). A user
     instance answers 403. Every call may carry `X-App-Version` (the phone app's versionName) for that page.
+  - Claude login (R09, admin only, `claude_login`; a user instance has no such routes: 404). Every answer is
+    `{status: {logged_in: bool|null, method: subscription|token|api_key|other|"", subscription, expires_at,
+    checked_at, error}|null, line: "Claude: logged in (subscription) · checked HH:MM", needs_login, token_stored,
+    flow: {state: idle|waiting_code|verifying|done|failed, url?, expires_in?, error?}}`. No e-mail, org, code or
+    token is ever in it.
+    - `GET /admin/claude`: the status; `POST /admin/claude/check`: check now (`claude auth status`, no model call).
+    - `POST /admin/claude/login`: starts `claude auth login --claudeai` on the server; `flow.url` is the sign-in
+      page to open. `POST /admin/claude/login/code` with `{"code": "..."}`: the code that page shows (400 when it
+      does not look like one, 409 when no login is waiting); the server types it in, then verifies with
+      `claude auth status` and one tiny test call. `POST /admin/claude/login/cancel` stops it.
+    - `POST /admin/claude/token` with `{"token": "..."}`: a token from `claude setup-token` (400 for an API key or
+      junk). Stored with mode 600 and verified; on a failed verification it is removed again.
+    - Each of these steps is written to the admin audit log (action `claude_login.*`, result only).
   - `POST /app/settings` with `{"language": "en"|"de"}`: the app's language; the server stores it in `<data_dir>/app_settings.json` and uses it for fixed notification texts instead of `notifications.language`.
   - `POST /briefing/wake` with `{"reason": "alarm_dismissed"|"first_unlock"|"sleep_end"}`: the phone woke up. The
     server prepares the brief at `briefing.prepare_at` (05:30) and delivers it now if the time is inside
