@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 
 CATEGORIES = (
-    "groceries", "restaurant", "home", "transport", "trip", "gifts", "health", "fun", "shopping", "other"
+    "groceries", "restaurant", "home", "transport", "trip", "gifts", "health", "fun", "going_out", "shopping", "other"
 )  # fmt: skip
 
 RULES: dict[str, tuple[str, ...]] = {
@@ -161,6 +161,17 @@ RULES: dict[str, tuple[str, ...]] = {
         "therapy",
         "optician",
         "optiker",
+    ),
+    "going_out": (
+        "bar",
+        "kneipe",
+        "pub",
+        "club",
+        "cocktail",
+        "drinks",
+        "ausgehen",
+        "going out",
+        "party",
     ),
     "fun": (
         "cinema",
