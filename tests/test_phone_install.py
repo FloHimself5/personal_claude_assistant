@@ -60,6 +60,17 @@ def test_screen_off_installs_and_verifies():
     code, log = run(phone, expect="0.4.2")
     assert code == 0 and phone.installed
     assert "0.4.1 -> 0.4.2" in log[-1]
+    post = [c for c in phone.calls if c[:3] == ["shell", "cmd", "notification"]]
+    assert len(post) == 1 and "0.4.2" in " ".join(post[0])
+
+
+def test_no_notification_when_busy_or_disabled():
+    busy = FakePhone([(True, False, False)])
+    run(busy)
+    quiet = FakePhone([(False, False, False)])
+    run(quiet, notify=False)
+    for phone in (busy, quiet):
+        assert not any(c[:3] == ["shell", "cmd", "notification"] for c in phone.calls)
 
 
 def test_locked_screen_counts_as_idle():

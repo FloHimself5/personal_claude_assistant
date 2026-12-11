@@ -112,6 +112,7 @@ def install(
     wait_min: float = 0,
     every_s: float = 60,
     force: bool = False,
+    notify: bool = True,
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
 ) -> int:
@@ -137,7 +138,28 @@ def install(
         log(f"verify failed: installed {after or '?'}, expected {expect}")
         return 4
     log(f"installed {before or '?'} -> {after or '?'}")
+    if notify:
+        notify_installed(run, before, after)
     return 0
+
+
+def notify_installed(run: Runner, before: str, after: str) -> None:
+    """Post a phone notification ("Jarvis updated to X") via the shell's notification command."""
+    text = f"Version {after or '?'} installed" + (f" (was {before})" if before else "")
+    run(
+        [
+            "shell",
+            "cmd",
+            "notification",
+            "post",
+            "-S",
+            "bigtext",
+            "-t",
+            f"'Jarvis updated to {after or '?'}'",
+            "jarvis-update",
+            f"'{text}'",
+        ]
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--wait", type=float, default=0, help="minutes to wait while the phone is in use")
     p.add_argument("--every", type=float, default=60, help="seconds between checks while waiting")
     p.add_argument("--force", action="store_true", help="skip the in-use check")
+    p.add_argument("--no-notify", action="store_true", help="no 'Jarvis updated' notification on the phone")
     p.add_argument("--log", default="", help="append a line per attempt to this file")
     p.add_argument("--adb", default=os.environ.get("ADB", DEFAULT_ADB))
     a = p.parse_args(argv)
@@ -169,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         wait_min=a.wait,
         every_s=a.every,
         force=a.force,
+        notify=not a.no_notify,
         log=log,
     )
     if a.log:
