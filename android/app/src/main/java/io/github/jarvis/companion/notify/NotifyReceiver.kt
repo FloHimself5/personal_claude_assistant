@@ -21,6 +21,10 @@ import java.util.UUID
 class NotifyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
+        when (intent.action) {
+            ACTION_LIVE_SKIP -> return LiveNotifier.skip(ctx, intent.getStringExtra(LiveNotifier.EXTRA_LIVE_ID).orEmpty())
+            ACTION_LIVE_TICK -> return LiveNotifier.refresh(ctx)
+        }
         val mid = intent.getStringExtra(Notifier.EXTRA_MESSAGE_ID) ?: return
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val body = intent.getStringExtra(EXTRA_BODY).orEmpty()
@@ -90,6 +94,8 @@ class NotifyReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_JOB_REPLY = "io.github.jarvis.companion.notify.JOB_REPLY"
         const val ACTION_QUIZ_REPLY = "io.github.jarvis.companion.notify.QUIZ_REPLY"
+        const val ACTION_LIVE_SKIP = "io.github.jarvis.companion.notify.LIVE_SKIP"
+        const val ACTION_LIVE_TICK = "io.github.jarvis.companion.notify.LIVE_TICK"
         const val ACTION_SNOOZE_FIRE = "io.github.jarvis.companion.notify.SNOOZE_FIRE"
         const val EXTRA_OPTS = "opts"
         const val EXTRA_BTN = "btn"

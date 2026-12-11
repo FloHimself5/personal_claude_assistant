@@ -69,6 +69,8 @@ def _notice_json(n: Notice) -> dict[str, Any]:
     d = {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
     if n.job:
         d["job"] = n.job
+    if n.live:
+        d["live"] = n.live
     return d
 
 
@@ -82,6 +84,7 @@ def _notice_fields(raw: dict[str, Any] | None) -> dict[str, Any]:
         "title": raw.get("title", ""),
         "body": raw.get("body", ""),
         "job": raw.get("job"),
+        "live": raw.get("live"),
     }
 
 
@@ -138,6 +141,7 @@ class AppChannel:
         self._pending: dict[tuple[str, int], _Pending] = {}
         self._tasks: set[asyncio.Task] = set()
         self._progress: dict[tuple[str, str], int] = {}
+        self._live_ids: dict[tuple[str, str], int] = {}
 
     # ---- Channel protocol --------------------------------------------------------------------
 
@@ -161,6 +165,8 @@ class AppChannel:
         return self._stopped.is_set()
 
     async def send(self, msg: OutgoingMessage) -> list[str]:
+        if msg.notice is not None and msg.notice.live:
+            return [self._live(msg.chat_id, msg.text, msg.notice)]
         return [
             self._post(
                 msg.chat_id, msg.text, msg.card, [], msg.files, msg.reply_to, msg.importance, msg.notice
@@ -186,6 +192,22 @@ class AppChannel:
             return str(mid)
         new = self._post(chat_id, text, None, [], [], None, "low", notice)
         self._progress[(chat_id, job_id)] = int(new)
+        return new
+
+    def _live(self, chat_id: str, text: str, notice: Notice) -> str:
+        """One message per live id (leave-by), updated in place: the first update posts it, later ones
+        edit it, so the app updates one notification (an update with an unknown id posts anew)."""
+        assert notice.live is not None
+        key = (chat_id, str(notice.live.get("id", "")))
+        mid = self._live_ids.get(key)
+        if mid is not None and (m := self.log.message(chat_id, mid)) is not None:
+            self.log.update_message(
+                chat_id, mid, text=text, body={**m["body"], "notice": _notice_json(notice)}
+            )
+            self._event(chat_id, "message.edited", self._present(self.log.message(chat_id, mid)))
+            return str(mid)
+        new = self._post(chat_id, text, None, [], [], None, None, notice)
+        self._live_ids[key] = int(new)
         return new
 
     async def edit(self, chat_id: str, message_id: str, text: str) -> bool:
@@ -376,6 +398,8 @@ class AppChannel:
         if importance_ is None:
             importance_ = importance_of(notice)
         refs = [self.log.add_file(Path(f)) for f in files]
+        if notice is not None and notice.auto_open is not None:
+            refs = [{**r, "auto_open": True, "auto_open_max_mb": notice.auto_open} for r in refs]
         body: dict[str, Any] = {
             "card": card_json(card),
             "actions": [{"label": a, "action_id": a} for a in extra_actions],

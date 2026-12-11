@@ -108,6 +108,9 @@ class Trip:
     """Last leave-by time the user was told (briefing/reminder/shift note)."""
     reminded: bool = False
     checks: list[int] = field(default_factory=list)
+    live_sig: str = ""
+    """What the last live leave-by update showed (an update is sent only when it changes)."""
+    live_done: bool = False
 
     @classmethod
     def from_journey(cls, event: Any, dest: Place, target: datetime, j: Journey) -> Trip:
@@ -180,3 +183,33 @@ def cancel_text(old_line: str, t: Trip | None, title: str, tz: tzinfo | None) ->
     if t is None:
         return head + " — no alternative found, check the DB app."
     return f"{head} — new: leave by {hm(t.dt('leave_by'), tz)}, {t.ride_text(tz)}"
+
+
+def live_data(t: Trip, tz: tzinfo | None, state: str = "active", lead: int = 30) -> dict[str, Any]:
+    """The live leave-by payload of a trip (one stable id per event): leave time, the ride, delay, arrival."""
+    dest = t.dest or {}
+    return {
+        "id": f"leave:{t.event_id}",
+        "state": state,
+        "mode": "transit",
+        "title": t.title,
+        "depart_at": t.leave_by,
+        "starts_at": (t.dt("leave_by") - timedelta(minutes=lead)).isoformat() if t.leave_by else "",
+        "ride_at": t.ride_departure,
+        "line": t.line,
+        "from": t.stop,
+        "delay_min": t.delay_min,
+        "arrive_at": t.target,
+        "dest": {"name": dest.get("name", ""), "lat": dest.get("lat"), "lon": dest.get("lon")},
+    }
+
+
+def live_signature(live: dict[str, Any]) -> str:
+    """The parts of a live update the user would notice (a changed time or delay), not the clock."""
+    return "|".join(str(live.get(k)) for k in ("state", "depart_at", "ride_at", "line", "delay_min"))
+
+
+def live_text(t: Trip, tz: tzinfo | None) -> str:
+    """'Leave 8:12 · S6 8:21 from X, +3 min delay' (the plain-text body of a live update)."""
+    leave = f"Leave {hm(t.dt('leave_by'), tz).lstrip('0')}"
+    return f"{leave} · {t.ride_text(tz)}" if t.line else leave

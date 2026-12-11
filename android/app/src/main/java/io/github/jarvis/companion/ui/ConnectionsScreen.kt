@@ -180,15 +180,15 @@ fun ConnectionSheet(title: String, st: ConnStatus?, onClose: () -> Unit, content
 @Composable
 fun LastSent(st: ConnStatus?, localMs: Long? = null) {
     val text = st?.lastSummary ?: localMs?.takeIf { it > 0 }?.let { DateUtils.getRelativeTimeSpanString(it).toString() }
-    MonoLabel("Zuletzt gesendet")
-    Text(text ?: "noch nichts", style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)
+    MonoLabel(stringResource(R.string.cs_last_sent))
+    Text(text ?: stringResource(R.string.cs_nothing_yet), style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)
 }
 
 @Composable
 fun SheetButtons(sync: (() -> Unit)?, disconnect: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (sync != null) Pill("Jetzt synchronisieren", strong = true, onClick = sync)
-        Pill("Trennen", onClick = disconnect)
+        if (sync != null) Pill(stringResource(R.string.cs_sync_now), strong = true, onClick = sync)
+        Pill(stringResource(R.string.cs_disconnect), onClick = disconnect)
     }
 }
 
@@ -197,10 +197,10 @@ fun SheetButtons(sync: (() -> Unit)?, disconnect: () -> Unit) {
 fun RevokeDialog(what: String, open: () -> Unit, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Getrennt") },
-        text = { Text("Jarvis hat die gespeicherten Daten gelöscht. Damit die Berechtigung auch auf dem Handy weg ist, entzieh sie in den Android-Einstellungen ($what).") },
-        confirmButton = { TextButton(onClick = { open(); close() }) { Text("Einstellungen öffnen") } },
-        dismissButton = { TextButton(onClick = close) { Text("Später") } },
+        title = { Text(stringResource(R.string.cs_revoke_title)) },
+        text = { Text(stringResource(R.string.cs_revoke_text, what)) },
+        confirmButton = { TextButton(onClick = { open(); close() }) { Text(stringResource(R.string.cs_open_settings)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cs_later)) } },
     )
 }
 
@@ -224,10 +224,9 @@ private fun SheetBody(key: String, vm: AppViewModel, ui: ConnUi, st: ConnStatus?
         "home" -> HomeSheet(vm, ui, st)
         "mail" -> MailSheet(vm, ui, st)
         "driving" -> {
-            Text(ConnLogic.drivingNote(st) ?: "Mit Live-Verkehr (TomTom)", style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            Text(if (ConnLogic.drivingNote(st) != null) stringResource(R.string.conn_driving_estimate) else stringResource(R.string.cs_driving_live), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
             Text(
-                "Jarvis rechnet Fahrzeit und Abfahrtszeit aus. Ohne Schlüssel auf dem Server ist es eine Schätzung mit Rush-Hour-Aufschlag, ohne Live-Verkehr. " +
-                    "Auf Abfahrts-Karten startet \"Navigieren\" die Navigation in Google Maps.",
+                stringResource(R.string.cs_driving_text),
                 style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
             )
             LastSent(st)

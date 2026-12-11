@@ -6,8 +6,24 @@ import java.security.MessageDigest
 /** How the in-app viewer shows a file; [OTHER] goes to a system app. */
 enum class FileKind { IMAGE, PDF, TEXT, MARKDOWN, OTHER }
 
+/** What to do with a file the server marked `auto_open`: open it right away, ask first (big file) or nothing. */
+enum class AutoOpen { OPEN, ASK, NONE }
+
 /** Pure rules for the viewer and its cache (unit-tested). */
 object FileKinds {
+    /** Files up to [maxMb] open by themselves; bigger ones ask ("Download 45 MB?"). Unknown size opens. */
+    fun autoOpen(requested: Boolean, sizeBytes: Long, maxMb: Double): AutoOpen = when {
+        !requested -> AutoOpen.NONE
+        sizeBytes > maxMb * 1024 * 1024 -> AutoOpen.ASK
+        else -> AutoOpen.OPEN
+    }
+
+    /** "45 MB" / "800 KB" for the download question. */
+    fun sizeLabel(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> "%d MB".format(Math.round(bytes / 1048576.0))
+        else -> "%d KB".format(Math.max(1L, Math.round(bytes / 1024.0)))
+    }
+
     private val IMAGE = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
     private val TEXT = setOf("txt", "log", "csv", "json", "yaml", "yml", "xml", "ics", "py", "kt", "js", "sh", "toml", "ini")
     private val MARKDOWN = setOf("md", "markdown")

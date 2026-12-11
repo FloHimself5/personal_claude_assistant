@@ -9,7 +9,7 @@ from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
-from ..core.interfaces import Channel, OutgoingMessage, send_with_actions
+from ..core.interfaces import Channel, Notice, OutgoingMessage, send_with_actions
 from ..delegation.registry import AgentSpec
 from ..delegation.reports import ReportSaver, report_of, report_url
 from ..delegation.store import JobStore
@@ -49,6 +49,8 @@ class SendRoots:
     registry: dict[str, AgentSpec] = field(default_factory=dict)
     extensions: Iterable[str] = SEND_EXTENSIONS
     max_mb: float = SEND_MAX_MB
+    auto_open_max_mb: float = 20.0
+    """App requests: files up to this size open on the phone by themselves (larger ones ask first)."""
 
     @property
     def reports_dir(self) -> Path:
@@ -216,7 +218,10 @@ def file_tools(
 async def post_file(roots: SendRoots, channel: Channel, chat_id: str, path: Path, open_buttons: bool) -> None:
     """Upload an already resolved file with "📎 name" (plus the open buttons when enabled)."""
     text = f"📎 {path.name}"
-    if open_buttons:
+    if getattr(channel, "name", "") == "app":  # asked for in the phone app: it opens on the phone
+        notice = Notice(auto_open=roots.auto_open_max_mb)
+        await channel.send(OutgoingMessage(chat_id, text, files=[path], notice=notice))
+    elif open_buttons:
         acts = open_actions(roots.resolve_open, [path], _notifier(channel, chat_id))
         await send_with_actions(channel, chat_id, text, acts, files=[path])
     else:

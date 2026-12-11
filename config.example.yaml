@@ -269,6 +269,7 @@ library:
 # Files posted to the chat (send_file, attached reports, result attachments).
 files:
   open_buttons: true          # "Open on Mac" / "Show in Finder" buttons (default: on when running on macOS)
+  auto_open_max_mb: 20        # files asked for in the phone app open there by themselves up to this size (larger: asks first)
 
 # IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
 # agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
@@ -449,6 +450,17 @@ security:                     # nightly local scan (no model): insecure files ma
   fix_permissions: false      # true: chmod 0600 on group/world-readable secret files (else only reported)
   ignore: []                  # globs of known-fine files, e.g. ["*/fixtures/*"]
   extra_patterns: []          # private regexes that must not be in the repo, e.g. ["<your-name>", "<your-ip>"]; keep real values in config.yaml only
+
+backup:                       # nightly local backup of all *.db (sqlite backup API) + small state files; /backup, /backup now
+  enabled: true
+  time: "03:00"
+  # dir: "/path/to/backups"  # default ~/Jarvis/backups/<instance>/
+  keep_daily: 7
+  keep_weekly: 4
+  smoke_test: true            # quick self-check after start; one quiet line only on failure
+  disk_min_gb: 5              # alert below this free space (max once per 12 h); 0 = off
+  disk_check_minutes: 30
+  # offsite copy: planned
 
 nightshift:
   enabled: false

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,14 +41,15 @@ object FileCache {
             ?: fallback?.takeUnless { it == "application/octet-stream" } ?: "application/octet-stream"
 
     /** Opens a local cache file in another app through the FileProvider (read-only grant). */
-    fun openExternally(ctx: Context, file: File, name: String, mime: String? = null) {
+    fun openExternally(ctx: Context, file: File, name: String, mime: String? = null, chooser: Boolean = true) {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(name, mime))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            ctx.startActivity(Intent.createChooser(intent, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // a file asked for in the chat opens straight in the default app (no chooser)
+            ctx.startActivity(if (chooser) Intent.createChooser(intent, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else intent)
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, "No app can open $name", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, ctx.getString(R.string.no_app_to_open, name), Toast.LENGTH_SHORT).show()
         }
     }
 

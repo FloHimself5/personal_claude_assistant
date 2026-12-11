@@ -655,6 +655,8 @@ class FilesConfig(BaseModel):
 
     open_buttons: bool = Field(default_factory=lambda: sys.platform == "darwin")
     """Add "Open on Mac" / "Show in Finder" buttons to posted files (default on when running on macOS)."""
+    auto_open_max_mb: float = Field(default=20.0, gt=0)
+    """Files asked for in the phone app open there up to this size (MB); larger ones ask first."""
 
 
 class ModelPrice(BaseModel):
@@ -820,6 +822,23 @@ class SecurityCheckConfig(BaseModel):
     extra_patterns: list[str] = Field(default_factory=list)
     """Private regexes that must not appear in the repo (names, IPs, ...). Keep them in config.yaml only."""
     max_file_mb: float = Field(2, gt=0)
+
+
+class BackupConfig(BaseModel):
+    """Nightly local backup (sqlite3 backup API), rotation, monthly restore test; plus the start smoke test
+    and the disk-space watch. Off-machine encrypted copy: planned."""
+
+    enabled: bool = True
+    time: str = Field("03:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    dir: Path | None = None
+    """Default ``~/Jarvis/backups/<instance>/`` (dirs 0700, files 0600)."""
+    keep_daily: int = Field(7, ge=1)
+    keep_weekly: int = Field(4, ge=0)
+    smoke_test: bool = True
+    smoke_delay_seconds: float = Field(20, ge=0)
+    disk_min_gb: float = Field(5, ge=0)
+    """Alert (at most every 12 h) below this much free space; 0 = off."""
+    disk_check_minutes: float = Field(30, gt=0)
 
 
 class NightShiftConfig(BaseModel):
@@ -1314,6 +1333,7 @@ class Settings(BaseModel):
     jokes: JokesConfig = Field(default_factory=JokesConfig)
     nightshift: NightShiftConfig = Field(default_factory=NightShiftConfig)
     security: SecurityCheckConfig = Field(default_factory=SecurityCheckConfig)
+    backup: BackupConfig = Field(default_factory=BackupConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)

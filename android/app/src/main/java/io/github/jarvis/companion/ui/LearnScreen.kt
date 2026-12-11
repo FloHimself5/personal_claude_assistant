@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -139,7 +141,9 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
                 MonoLabel("Streak")
                 Text(LearnLogic.streakLine(t.streak), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
                 Text("Best ${t.streak.best} days · level ${t.level}", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-                if (LearnLogic.streakAtRisk(t)) Text("Learn 5 min today to keep it", style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn)
+                if (LearnLogic.streakAtRisk(t)) {
+                    Pill(stringResource(R.string.learn_five_min), Modifier.padding(top = 6.dp), enabled = LearnLogic.canStart(t)) { learn.startShortSession() }
+                }
             }
             GoalRing(LearnLogic.goalPct(t), LearnLogic.goalLabel(t))
         }

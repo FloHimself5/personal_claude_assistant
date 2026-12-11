@@ -69,6 +69,18 @@ def make_notice(
     return Notice(kind=kind or "", tier=tier, open=open, title=title, body=body, **extra)
 
 
+LIVE_LEAD_MINUTES = 30
+"""A live leave-by starts this long before departure."""
+
+
+def live_notice(live: dict[str, Any], text: str = "") -> Notice:
+    """The notice of one live leave-by update (kind time_critical, tap opens the route). `live` carries a
+    stable "id" and "depart_at"; state "done" ends it. Updates with the same id replace each other."""
+    return Notice(
+        kind=TIME_CRITICAL, tier=ACT_NOW, open="route", title=str(live.get("title", "")), body=text, live=live
+    )
+
+
 def importance_of(notice: Notice | None) -> Importance | None:
     """The older importance hint derived from a notice (for channels that only know that)."""
     if notice is None or not notice.kind:

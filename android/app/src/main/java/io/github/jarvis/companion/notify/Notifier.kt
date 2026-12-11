@@ -82,6 +82,10 @@ object Notifier {
     /** Called for message.created / message.edited events from the background stream. */
     @Synchronized
     fun onMessage(ctx: Context, type: String, m: Message) {
+        m.notice.live?.let { // a live leave-by: one ongoing notification, updated in place (never a message notification)
+            LiveNotifier.onUpdate(ctx, it)
+            return
+        }
         if (NotifyRules.isProgress(m)) {
             onProgress(ctx, m)
             return

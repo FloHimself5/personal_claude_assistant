@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -80,10 +82,7 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
 
     Text("Location", style = MaterialTheme.typography.titleMedium)
     Text(
-        "Nur Orte (empfohlen): Jarvis erfährt nur, wann du einen deiner Orte erreichst oder verlässt. Keine Dauer-Meldung " +
-            "in der Statusleiste. Laufend (Significant: etwa alle 500 m / 15 min, Move: etwa alle 50 m / 1 min) sendet deine " +
-            "Position dauerhaft; Android zeigt dafür eine stille Mini-Meldung \"Standort aktiv\". " +
-            "Abfahrtszeit und Parkplatz profitieren von der laufenden Position.",
+        stringResource(R.string.loc_intro),
         style = MaterialTheme.typography.bodySmall,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,14 +94,14 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
                     LocationController.apply(ctx)
                     onModeChanged(m)
                 },
-                label = { Text(m.label) },
+                label = { Text(if (m == TrackMode.ZONES) stringResource(R.string.loc_mode_zones) else m.label) },
             )
         }
     }
 
     // ---- permissions checklist ----
     if (loc.mode == TrackMode.ZONES && fg && !bg) {
-        PermissionRow("Hintergrund-Standort", "Für Ankunft und Abfahrt bei geschlossener App: \"Immer erlauben\".", "Erlauben") { explain = Explain.BACKGROUND }
+        PermissionRow(stringResource(R.string.loc_bg_title), stringResource(R.string.loc_bg_text), stringResource(R.string.loc_allow)) { explain = Explain.BACKGROUND }
     }
     if (!fg) {
         PermissionRow("Location access", "Needed to report your position.", "Allow") {

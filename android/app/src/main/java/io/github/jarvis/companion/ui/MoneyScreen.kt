@@ -1,5 +1,8 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.data.MoneyDates
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -513,6 +516,7 @@ private fun EntrySheet(ui: MoneyUi, money: MoneyController, edit: MoneyRow?, ori
     var split by rememberSaveable { mutableIntStateOf(origSplit?.takeIf { it.size == 1 }?.keys?.first()?.let { if (it == me?.key) 1 else 2 } ?: 0) }
     var splitTouched by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
     val cents = amount.replace(',', '.').toBigDecimalOrNull()?.movePointRight(2)?.toLong()
     val dateOk = runCatching { LocalDate.parse(date) }.isSuccess
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -539,7 +543,27 @@ private fun EntrySheet(ui: MoneyUi, money: MoneyController, edit: MoneyRow?, ori
                 Chip("Only me", split == 1) { split = 1; splitTouched = true }
                 partner?.let { Chip("Only ${it.name}", split == 2) { split = 2; splitTouched = true } }
             }
-            OutlinedTextField(date, { date = it }, Modifier.fillMaxWidth(), label = { Text("Date (YYYY-MM-DD)") }, singleLine = true, isError = !dateOk)
+            Text(stringResource(R.string.money_date), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val today = MoneyDates.today()
+                val yesterday = MoneyDates.yesterday()
+                Chip(stringResource(R.string.money_today), date == today) { date = today }
+                Chip(stringResource(R.string.money_yesterday), date == yesterday) { date = yesterday }
+                Chip(if (date == today || date == yesterday) stringResource(R.string.money_pick_date) else MoneyFormat.date(date), date != today && date != yesterday) { pickDate = true }
+            }
+            if (pickDate) {
+                val picker = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = MoneyDates.toPickerMillis(date))
+                androidx.compose.material3.DatePickerDialog(
+                    onDismissRequest = { pickDate = false },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            picker.selectedDateMillis?.let { date = MoneyDates.fromPickerMillis(it) }
+                            pickDate = false
+                        }) { Text(stringResource(R.string.ok)) }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { pickDate = false }) { Text(stringResource(R.string.cancel)) } },
+                ) { androidx.compose.material3.DatePicker(picker) }
+            }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton("Cancel", Modifier.weight(1f), filled = false, onClick = close)
                 ActionButton(if (edit == null) "Add" else "Save", Modifier.weight(1f), filled = true, enabled = cents != null && cents > 0 && desc.isNotBlank() && dateOk && me != null && (partner != null || payerMe)) {

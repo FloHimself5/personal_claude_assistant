@@ -157,6 +157,7 @@ messages and older ones). Use them to pick the Android channel, group and open t
 | `open` | deep link on tap: `today` · `learn` · `money` · `chat` · `route` · `task:<job id>` ("" = the chat) |
 | `title` / `body` | the notification title and one or two short sentences. Approvals: `<Agent> möchte <action>` + a one-line summary (no JSON); questions: `<Agent> fragt` + the question; results: `<Agent>: <what is done>`. Empty = derive from `text`/`card`. |
 | `job` | only for `kind: "progress"`: `{"id", "agent", "state", "elapsed", "done"}` |
+| `live` | only for a live leave-by (`kind: "time_critical"`, `open: "route"`), see below; else `null` |
 
 `importance` stays for older apps and is derived from the tier (`act_now` = `alert`, `for_you`/`whenever` =
 `normal`, `progress` = `low`).
@@ -164,6 +165,28 @@ messages and older ones). Use them to pick the Android channel, group and open t
 **Progress entries.** A running task has one message with `kind: "progress"` (`importance: "low"`, never
 notify): the server updates it in place (`message.edited`, same `id`), `job.done` becomes `true` at the end.
 Collapse them per `job.id` (Q07); they are not sent to Discord. Only the result notifies.
+
+**Live leave-by.** About 30 min before departure the server posts one message with `live` set and then
+updates that same message in place (`message.edited`, same `id`) whenever the leave time, the ride or the
+delay changes (not on every tick); at departure it sends a final update with `state: "done"`. The app shows
+one ongoing notification (Android 16: promoted ongoing with a progress bar, older: plain ongoing; sound only
+when the leave time moves by more than 3 min) and the same row at the top of Today. Not sent to Discord.
+
+```json
+"live": {"id": "leave:<event id>", "state": "active | done", "mode": "transit", "title": "Dentist",
+         "depart_at": "2026-12-11T08:12:00+01:00", "starts_at": "2026-12-11T07:42:00+01:00",
+         "ride_at": "2026-12-11T08:21:00+01:00", "line": "S6", "from": "Home Stop", "delay_min": 0,
+         "arrive_at": "2026-12-11T08:55:00+01:00", "dest": {"name": "Center", "lat": 51.2, "lon": 6.8}}
+```
+
+`depart_at` is when to leave, `ride_at` the departure of the first ride, `starts_at` the start of the progress
+bar, `arrive_at` the arrive-by time, `delay_min` is `null` when unknown. Skip is local to the app (it ignores
+later updates with that `id`). Navigate opens `google.navigation:q=<dest>`; Route opens the route card.
+
+**Files that open on the phone.** A file posted into the app chat by `send_file` (a request that came from the
+app) carries `"auto_open": true` and `"auto_open_max_mb": 20` (`files.auto_open_max_mb`) in its `files` entry. The
+app downloads it and opens it in the default app; above the limit it asks first ("Download 45 MB?"). Discord
+requests get the Mac buttons as before.
 
 **Approvals.** Buttons are, in this order, `Erlauben` / `Für diese Aufgabe erlauben` / `Ablehnen` (English
 instance: `Allow` / `Allow for this task` / `Deny`); Deny is always last. Click them with `POST /actions`

@@ -212,7 +212,7 @@ data class LearnSession(
         copy(newDone = true, xp = xp + (result?.xp ?: 0), streak = result?.streak ?: streak)
 
     companion object {
-        fun start(t: LearnToday) = LearnSession(t.cards, t.newItem, t.streak.current)
+        fun start(t: LearnToday, maxCards: Int = Int.MAX_VALUE) = LearnSession(t.cards.take(maxCards), t.newItem, t.streak.current)
     }
 }
 
@@ -288,6 +288,9 @@ object LearnLogic {
         t.newItem != null -> "Start session · 1 new"
         else -> "Nothing due"
     }
+
+    /** A "5 min" session: about 30 s per card. */
+    const val FIVE_MIN_CARDS = 10
 
     fun canStart(t: LearnToday) = t.cards.isNotEmpty() || t.newItem != null
 

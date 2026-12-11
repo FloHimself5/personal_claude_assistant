@@ -153,6 +153,11 @@ class Notice:
     """A silent copy: no ping, no mention (Discord copy when the app got the notification)."""
     job: dict[str, Any] | None = None
     """Progress entries: {"id", "agent", "state", "elapsed", "done"}; updated in place, never buzzes."""
+    live: dict[str, Any] | None = None
+    """Live leave-by: {"id", "depart_at", ...} (see docs/app-api.md); the same id updates one notification
+    in place, state "done" ends it. Only the app shows it."""
+    auto_open: float | None = None
+    """Files in this message open on the phone by themselves up to this size in MB (app only)."""
 
 
 @dataclass

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.connections
 
+import androidx.annotation.StringRes
+import io.github.jarvis.companion.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -49,7 +51,7 @@ object ConnLogic {
 
     /** "Schätzung ohne Live-Verkehr" when the server reports driving without a key. */
     fun drivingNote(s: ConnStatus?): String? =
-        if (s != null && s.state != "off" && !s.settings.optBoolean("live_traffic", false)) "Schätzung ohne Live-Verkehr" else null
+        if (s != null && s.state != "off" && !s.settings.optBoolean("live_traffic", false)) "estimate" else null
 }
 
 // ---- calendar ------------------------------------------------------------------------------------
@@ -159,26 +161,27 @@ class SeenIds(private val max: Int = 200) {
 
 // ---- notification access coach (F01) -------------------------------------------------------------
 
-data class CoachStep(val title: String, val hint: String, val done: Boolean)
+data class CoachStep(@StringRes val titleRes: Int, @StringRes val hintRes: Int, val done: Boolean)
 
 object Coach {
     /** Restricted settings exist for sideloaded apps from Android 13 (API 33). */
     fun needsRestrictedStep(sdk: Int) = sdk >= 33
 
-    fun brandHint(manufacturer: String): String = when (manufacturer.lowercase()) {
-        "samsung" -> "Samsung: Einstellungen > Apps > Jarvis, dann oben rechts auf die drei Punkte."
-        "xiaomi", "redmi", "poco" -> "Xiaomi: Einstellungen > Apps > Apps verwalten > Jarvis, dann oben rechts auf die drei Punkte."
-        "google" -> "Pixel: Einstellungen > Apps > Jarvis, dann oben rechts auf die drei Punkte."
-        "oneplus", "oppo", "realme" -> "Einstellungen > Apps > App-Verwaltung > Jarvis, dann oben rechts auf die drei Punkte."
-        else -> "Einstellungen > Apps > Jarvis, dann oben rechts auf die drei Punkte."
+    @StringRes
+    fun brandHint(manufacturer: String): Int = when (manufacturer.lowercase()) {
+        "samsung" -> R.string.cs_coach_hint_samsung
+        "xiaomi", "redmi", "poco" -> R.string.cs_coach_hint_xiaomi
+        "google" -> R.string.cs_coach_hint_pixel
+        "oneplus", "oppo", "realme" -> R.string.cs_coach_hint_oneplus
+        else -> R.string.cs_coach_hint_generic
     }
 
     fun steps(sdk: Int, manufacturer: String, openedInfo: Boolean, allowed: Boolean, listenerOn: Boolean): List<CoachStep> = buildList {
         if (needsRestrictedStep(sdk)) {
-            add(CoachStep("App-Info öffnen", brandHint(manufacturer), openedInfo || allowed || listenerOn))
-            add(CoachStep("\"Eingeschränkte Einstellungen zulassen\" wählen", "Der Eintrag steht im Menü mit den drei Punkten. Erscheint er nicht, zuerst Schritt 3 versuchen und hierher zurückkehren.", allowed || listenerOn))
+            add(CoachStep(R.string.cs_coach_1, brandHint(manufacturer), openedInfo || allowed || listenerOn))
+            add(CoachStep(R.string.cs_coach_2, R.string.cs_coach_2_hint, allowed || listenerOn))
         }
-        add(CoachStep("Benachrichtigungszugriff für Jarvis einschalten", "Jarvis liest nur, was gerade abgespielt wird, keine Benachrichtigungstexte.", listenerOn))
+        add(CoachStep(R.string.cs_coach_3, R.string.cs_coach_3_hint, listenerOn))
     }
 
     fun complete(steps: List<CoachStep>) = steps.all { it.done }
@@ -186,41 +189,48 @@ object Coach {
 
 // ---- mail wizard (M01) ---------------------------------------------------------------------------
 
-data class MailProvider(val id: String, val label: String, val steps: List<String>, val link: String?, val needsHost: Boolean = false)
+data class MailProvider(
+    val id: String,
+    val label: String,
+    @StringRes val steps: List<Int>,
+    val link: String?,
+    val needsHost: Boolean = false,
+    @StringRes val labelRes: Int? = null,
+)
 
 object MailProviders {
     val ALL = listOf(
         MailProvider(
             "gmail", "Gmail",
-            listOf("Zwei-Schritt-Bestätigung im Google-Konto einschalten.", "Seite \"App-Passwörter\" öffnen, Namen \"Jarvis\" eingeben, Erstellen.", "Das 16-stellige Passwort ohne Leerzeichen hier einfügen."),
+            listOf(R.string.cs_mail_gmail_1, R.string.cs_mail_gmail_2, R.string.cs_mail_gmail_3),
             "https://myaccount.google.com/apppasswords",
         ),
         MailProvider(
             "icloud", "iCloud",
-            listOf("Anmelden bei account.apple.com, Bereich \"Anmeldung und Sicherheit\".", "\"App-spezifische Passwörter\" > Neues erstellen, Name \"Jarvis\".", "Das Passwort (Format abcd-efgh-ijkl-mnop) hier einfügen. Benutzer ist deine Apple-ID."),
+            listOf(R.string.cs_mail_icloud_1, R.string.cs_mail_icloud_2, R.string.cs_mail_icloud_3),
             "https://account.apple.com/account/manage",
         ),
         MailProvider(
             "gmx", "GMX",
-            listOf("Im Postfach: Einstellungen > POP3/IMAP-Abruf > IMAP-Zugriff erlauben.", "Falls Zwei-Faktor aktiv ist: Sicherheit > Anwendungsspezifisches Passwort anlegen.", "Passwort hier einfügen."),
+            listOf(R.string.cs_mail_gmx_1, R.string.cs_mail_gmx_2, R.string.cs_mail_paste),
             "https://hilfe.gmx.net/pop-imap/einschalten.html",
         ),
         MailProvider(
             "webde", "WEB.DE",
-            listOf("Im Postfach: Einstellungen > POP3/IMAP-Abruf > IMAP-Zugriff erlauben.", "Falls Zwei-Faktor aktiv ist: Sicherheit > Anwendungsspezifisches Passwort anlegen.", "Passwort hier einfügen."),
+            listOf(R.string.cs_mail_gmx_1, R.string.cs_mail_gmx_2, R.string.cs_mail_paste),
             "https://hilfe.web.de/pop-imap/einschalten.html",
         ),
         MailProvider(
             "posteo", "Posteo",
-            listOf("Einstellungen > Mein Konto > Zugangsdaten > Anwendungspasswort anlegen.", "Zugriff \"E-Mail\" wählen, Name \"Jarvis\".", "Passwort hier einfügen."),
+            listOf(R.string.cs_mail_posteo_1, R.string.cs_mail_posteo_2, R.string.cs_mail_paste),
             "https://posteo.de/en/account",
         ),
         MailProvider(
             "mailbox.org", "mailbox.org",
-            listOf("Im Konto: Sicherheit > App-Passwörter > Neues Passwort erstellen.", "Name \"Jarvis\", Zugriff nur auf E-Mail.", "Passwort hier einfügen."),
+            listOf(R.string.cs_mail_mailbox_1, R.string.cs_mail_mailbox_2, R.string.cs_mail_paste),
             "https://login.mailbox.org",
         ),
-        MailProvider("other", "Anderer Anbieter (IMAP)", listOf("Server und Port deines Anbieters eintragen (meist 993).", "Wenn möglich ein App-Passwort statt des Hauptpassworts verwenden."), null, needsHost = true),
+        MailProvider("other", "Other (IMAP)", listOf(R.string.cs_mail_other_1, R.string.cs_mail_other_2), null, needsHost = true, labelRes = R.string.cs_mail_other_label),
     )
 
     fun byId(id: String) = ALL.firstOrNull { it.id == id }
@@ -238,24 +248,30 @@ object MailProviders {
 // ---- onboarding (O01) ----------------------------------------------------------------------------
 
 object Onboarding {
-    val ITEMS = listOf("calendar" to "Kalender", "health" to "Gesundheit", "location" to "Orte", "notifications" to "Benachrichtigungen")
+    val ITEMS = listOf(
+        "calendar" to R.string.ob_calendar, "health" to R.string.ob_health,
+        "location" to R.string.ob_location, "notifications" to R.string.ob_notifications,
+    )
 
     /** Items still open and ticked, in checklist order. */
     fun toConnect(ticked: Set<String>, alreadyOk: Set<String>): List<String> =
         ITEMS.map { it.first }.filter { it in ticked && it !in alreadyOk }
 
-    fun buttonLabel(n: Int) = if (n == 0) "Weiter" else "$n verbinden"
+    /** Resource of the checklist button: "Continue" with nothing to connect, else "Connect %d". */
+    @StringRes
+    fun buttonLabelRes(n: Int) = if (n == 0) R.string.ob_continue else R.string.ob_connect_n
 }
 
 // ---- Hue pairing (H01) ---------------------------------------------------------------------------
 
 object HueLogic {
-    fun text(state: String, secondsLeft: Int, error: String?): String = when (state) {
-        "searching" -> "Bridge wird gesucht..."
-        "waiting_button" -> "Drücke den Knopf auf der Bridge ($secondsLeft s)"
-        "paired" -> "Gekoppelt. Die Lichter sind jetzt verbunden."
-        "timeout" -> "Zeit abgelaufen. Nochmal versuchen und den Knopf rechtzeitig drücken."
-        "failed" -> "Fehlgeschlagen" + (error?.let { ": $it" } ?: "")
+    /** [res] resolves a string resource with its arguments (a Context in the app, a fake in tests). */
+    fun text(state: String, secondsLeft: Int, error: String?, res: (Int, Array<out Any>) -> String): String = when (state) {
+        "searching" -> res(R.string.cs_hue_searching, emptyArray())
+        "waiting_button" -> res(R.string.cs_hue_waiting, arrayOf(secondsLeft))
+        "paired" -> res(R.string.cs_hue_done, emptyArray())
+        "timeout" -> res(R.string.cs_hue_timeout, emptyArray())
+        "failed" -> if (error != null) res(R.string.cs_hue_failed_err, arrayOf(error)) else res(R.string.cs_hue_failed, emptyArray())
         else -> ""
     }
 

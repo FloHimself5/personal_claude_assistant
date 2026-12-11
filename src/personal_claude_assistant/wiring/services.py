@@ -77,6 +77,13 @@ def _make_warnings_transit(settings, alert, calendar, todo_store, location=None)
         away = location.away_position if location is not None else None
         home_pos = location.home_position if location is not None else None
         tr = TransitService(tc, client, kv, calendar, sender, tz, here=away, home_pos=home_pos)
+        if alert is not None:
+            from ..core.notice import live_notice
+
+            async def live_send(text: str, live: dict) -> None:
+                await alert(text, None, notice=live_notice(live, text))
+
+            tr.live_send = live_send
         if not tc.home and not tc.home_stop_id and location is None:
             log.warning("transit enabled but transit.home is empty: no leave-by reminders")
         log.info(

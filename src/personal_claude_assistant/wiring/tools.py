@@ -143,7 +143,9 @@ def _files_tools(app: App) -> None:
     app.fragments.append(FILES_PROMPT)
     saver = ReportSaver(library, settings.data_dir / "reports") if manager is not None else None
     jobs = manager.store if manager is not None else None
-    roots = app.file_roots = SendRoots(settings.data_dir, library, jobs, app.registry)
+    roots = app.file_roots = SendRoots(
+        settings.data_dir, library, jobs, app.registry, auto_open_max_mb=settings.files.auto_open_max_mb
+    )
     public_url = settings.dashboard.public_url if settings.dashboard.enabled else ""
     files_inner = app.turn_servers
     open_buttons = settings.files.open_buttons

@@ -84,7 +84,10 @@ class LearnController(
     /** A widget tapped "▶ 5 min": start as soon as the data is loaded. */
     fun requestStart() = _state.update { it.copy(autoStart = true) }
 
-    fun startSession() {
+    /** The short session offered when the streak is at risk (about 5 minutes). */
+    fun startShortSession() = startSession(LearnLogic.FIVE_MIN_CARDS)
+
+    fun startSession(maxCards: Int = Int.MAX_VALUE) {
         val t = _state.value.today ?: return
         _state.update { it.copy(autoStart = false) }
         if (!LearnLogic.canStart(t)) return

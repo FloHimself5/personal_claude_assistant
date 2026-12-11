@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9 (2026-12-11)
+- **Live leave-by (app)**: from about 30 min before departure one ongoing notification "Leave 8:12 · S6 8:21 from X" with on time / delay, the arrival time and a progress bar, updated in place; sound only for the first post and when the leave time moves by more than 3 min. Android 16 promotes it (ProgressStyle, status-bar chip), older versions show a plain ongoing notification. Actions Route / Navigate (Google Maps) / Skip. The same row sits at the top of Today and its empty state shows the next appointment with a "Plan something" button.
+- **Quick wins**: the expense date is a date picker with Today / Yesterday chips; "Learn 5 min today to keep it" starts a short session; the chat folds a sub-agent's progress lines into one expandable row per job.
+- **Files on the phone**: a file requested in the app chat downloads and opens in the default app (ACTION_VIEW via FileProvider); above `files.auto_open_max_mb` (default 20) the app asks "Download 45 MB?" first. Discord requests keep the Mac buttons.
+- **Languages**: the Connections sheets, onboarding and the location text use string resources (English default, Deutsch via values-de).
+- **Server**: `Notice.live` (stable id, `depart_at`, state `done` at departure) for the transit leave-by, posted to the app only and updated in place; `files.auto_open_max_mb`; notification quiz answers already count in the learning history and XP (test added). Documented in `docs/app-api.md`.
+
 ## 0.4.8 (2026-12-11)
 - **More (app)**: three headed groups in compact inset lists (Areas, Settings, Help & info); subtitles wrap instead of being cut. A status header shows instance, connection, server and app version in one tappable line (amber "offline · VPN off" when broken) and opens Connections. A "Setup" card (paired, notifications, calendar, assistant, music; "3 of 5 done") hides when done or dismissed. Row badges ("needs you" amber, "new" accent) with a dot on the More tab. A search icon in the Settings header searches settings pages and Connections cards.
 - **Connections**: pairing moved here as the top "Jarvis server" card (status, VPN, live updates, server URL, re-pair by QR, unpair); "Connection & pairing" left More. Files moved into the Dashboard (tabs Overview / Files / Jobs / Errors); Tools lost its Settings group.

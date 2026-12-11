@@ -41,6 +41,8 @@ import okhttp3.sse.EventSourceListener
 import org.json.JSONObject
 import io.github.jarvis.companion.files.Downloads
 import io.github.jarvis.companion.files.FileCache
+import io.github.jarvis.companion.files.AutoOpen
+import io.github.jarvis.companion.data.FileRef
 import io.github.jarvis.companion.files.FileKind
 import io.github.jarvis.companion.files.FileKinds
 import io.github.jarvis.companion.share.Destination
@@ -99,6 +101,8 @@ data class UiState(
     val jobs: List<LiveJob> = emptyList(),
     /** Right after QR pairing: home first, then the connect checklist (O01). */
     val onboarding: Boolean = false,
+    /** A big file the server wants opened on the phone: asks "Download 45 MB?" first. */
+    val askFile: FileRef? = null,
 )
 
 data class ShareDraft(
@@ -147,7 +151,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val update = io.github.jarvis.companion.update.UpdateController(app, viewModelScope) { api }
 
     /** Verbindungen screen (`/connections`). */
-    val connections = ConnectionsController(viewModelScope) { api }
+    val connections = ConnectionsController(viewModelScope, { id, args -> AppLocale.wrap(getApplication()).getString(id, *args) }) { api }
 
     init {
         viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
@@ -712,6 +716,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 "message.created", "message.edited" -> parseMessage(json).let { m ->
                     upsert(m)
                     maybeAutoPlay(m)
+                    if (type == "message.created") maybeAutoOpen(m)
+                    m.notice.live?.let { io.github.jarvis.companion.data.LiveStore.update(getApplication(), it) }
                     if (type == "message.created") io.github.jarvis.companion.device.DeviceActionRunner.onMessage(getApplication(), m)
                 }
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
@@ -772,6 +778,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pttSentAt = null
         SpeechPlayer.play(ctx, m.id, audioUrl(url))
     }
+
+    private val autoOpened = HashSet<String>()
+
+    /** A file asked for in the chat (`auto_open`): opens in the default app, or asks first above the size limit. */
+    private fun maybeAutoOpen(m: Message) {
+        if (m.isUser || !autoOpened.add(m.id)) return
+        val f = m.files.firstOrNull { it.autoOpen && it.url != null } ?: return
+        when (FileKinds.autoOpen(true, f.size, f.autoOpenMaxMb)) {
+            AutoOpen.OPEN -> openAuto(f)
+            AutoOpen.ASK -> _state.update { it.copy(askFile = f) }
+            AutoOpen.NONE -> Unit
+        }
+    }
+
+    /** Downloads the file (FileCache) and opens it with ACTION_VIEW in the default app. */
+    fun openAuto(f: FileRef) {
+        _state.update { it.copy(askFile = null) }
+        val a = api ?: return
+        val url = f.url ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                val file = FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(f.name))
+                FileCache.openExternally(ctx, file, f.name, null, chooser = false)
+            } catch (e: Exception) {
+                setError(e.message ?: "$e")
+            }
+        }
+    }
+
+    fun dismissAskFile() = _state.update { it.copy(askFile = null) }
 
     private fun upsert(m: Message) = _state.update { s -> s.copy(messages = merge(s.messages, listOf(m))) }
 

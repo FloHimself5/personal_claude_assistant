@@ -7,6 +7,7 @@ import io.github.jarvis.companion.connections.Coach
 import io.github.jarvis.companion.connections.CommandDispatch
 import io.github.jarvis.companion.connections.ConnLogic
 import io.github.jarvis.companion.connections.DeviceCal
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.connections.HueLogic
 import io.github.jarvis.companion.connections.MailProviders
 import io.github.jarvis.companion.connections.Onboarding
@@ -129,7 +130,7 @@ class ConnectionsLogicTest {
         assertEquals(Chip.NEEDS_ACTION, st.getValue("calendar").chip(permissionOk = false))
         assertEquals(Chip.OFF, st.getValue("mail").chip(permissionOk = false))
         assertEquals(Chip.BASIC, st.getValue("driving").chip())
-        assertEquals("Schätzung ohne Live-Verkehr", ConnLogic.drivingNote(st["driving"]))
+        assertEquals("estimate", ConnLogic.drivingNote(st["driving"]))
         assertEquals(null, ConnLogic.drivingNote(st["mail"]))
     }
 
@@ -137,7 +138,8 @@ class ConnectionsLogicTest {
     fun coachStepsTickOffAndSkipRestrictedBelowAndroid13() {
         val s33 = Coach.steps(34, "samsung", openedInfo = true, allowed = false, listenerOn = false)
         assertEquals(listOf(true, false, false), s33.map { it.done })
-        assertTrue(s33[0].hint.startsWith("Samsung"))
+        assertEquals(R.string.cs_coach_hint_samsung, s33[0].hintRes)
+        assertEquals(R.string.cs_coach_hint_generic, Coach.brandHint("acme"))
         assertEquals(1, Coach.steps(31, "google", false, false, false).size)
         assertTrue(Coach.complete(Coach.steps(34, "google", false, false, listenerOn = true)))
     }
@@ -155,13 +157,16 @@ class ConnectionsLogicTest {
     @Test
     fun onboardingRunsOnlyTickedAndMissing() {
         assertEquals(listOf("health", "location"), Onboarding.toConnect(setOf("health", "location", "calendar"), setOf("calendar")))
-        assertEquals("3 verbinden", Onboarding.buttonLabel(3))
-        assertEquals("Weiter", Onboarding.buttonLabel(0))
+        assertEquals(R.string.ob_connect_n, Onboarding.buttonLabelRes(3))
+        assertEquals(R.string.ob_continue, Onboarding.buttonLabelRes(0))
     }
 
     @Test
     fun hueTextShowsCountdown() {
-        assertTrue(HueLogic.text("waiting_button", 22, null).contains("Knopf"))
+        val say = { id: Int, args: Array<out Any> -> "$id:" + args.joinToString(",") }
+        assertEquals("${R.string.cs_hue_waiting}:22", HueLogic.text("waiting_button", 22, null, say))
+        assertEquals("${R.string.cs_hue_failed_err}:boom", HueLogic.text("failed", 0, "boom", say))
+        assertEquals("${R.string.cs_hue_failed}:", HueLogic.text("failed", 0, null, say))
         assertTrue(HueLogic.finished("timeout")); assertFalse(HueLogic.finished("searching"))
     }
 

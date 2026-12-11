@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -90,14 +92,14 @@ fun CalendarSheet(vm: AppViewModel, st: ConnStatus?) {
     }
 
     Text(
-        "Jarvis sieht Titel, Zeit und Ort der Termine in den Kalendern, die du hier einschaltest. Notizen und Teilnehmer bleiben auf dem Handy, solange du sie nicht freigibst.",
+        stringResource(R.string.cs_cal_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
     if (!canRead) {
-        Pill("Kalenderzugriff erlauben", strong = true) { perm.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) }
+        Pill(stringResource(R.string.cs_cal_allow), strong = true) { perm.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)) }
     } else {
-        MonoLabel("Kalender")
-        if (calendars.isEmpty()) Text("Keine Kalender auf diesem Handy.", color = Jarvis.TextMuted)
+        MonoLabel(stringResource(R.string.cs_cal_calendars))
+        if (calendars.isEmpty()) Text(stringResource(R.string.cs_cal_none), color = Jarvis.TextMuted)
         calendars.forEach { c ->
             SwitchRow(c.name, c.account, CalLogic.isOn(c.id, selected)) { on ->
                 selected = if (on) selected + c.id else selected - c.id
@@ -105,23 +107,23 @@ fun CalendarSheet(vm: AppViewModel, st: ConnStatus?) {
                 push()
             }
         }
-        MonoLabel("Zeitraum zurück")
-        ChoiceChips(CalWindow.PAST.map { if (it == 0) "ab heute" else "$it Tg." }, CalWindow.PAST.indexOf(window.pastDays)) {
+        MonoLabel(stringResource(R.string.cs_cal_past))
+        ChoiceChips(CalWindow.PAST.map { if (it == 0) stringResource(R.string.cs_cal_from_today) else stringResource(R.string.cs_days, it) }, CalWindow.PAST.indexOf(window.pastDays)) {
             window = window.copy(pastDays = CalWindow.PAST[it]); prefs.window = window; push()
         }
-        MonoLabel("Zeitraum voraus")
-        ChoiceChips(CalWindow.FUTURE.map { "$it Tg." }, CalWindow.FUTURE.indexOf(window.futureDays)) {
+        MonoLabel(stringResource(R.string.cs_cal_future))
+        ChoiceChips(CalWindow.FUTURE.map { stringResource(R.string.cs_days, it) }, CalWindow.FUTURE.indexOf(window.futureDays)) {
             window = window.copy(futureDays = CalWindow.FUTURE[it]); prefs.window = window; push()
         }
-        MonoLabel("Details")
-        SwitchRow("Notizen mitsenden", "Beschreibungstext der Termine", notes) { notes = it; prefs.notes = it; push() }
-        SwitchRow("Teilnehmer mitsenden", "Namen der Eingeladenen", attendees) { attendees = it; prefs.attendees = it; push() }
-        MonoLabel("Schreibrechte")
+        MonoLabel(stringResource(R.string.cs_details))
+        SwitchRow(stringResource(R.string.cs_notes), stringResource(R.string.cs_notes_sub), notes) { notes = it; prefs.notes = it; push() }
+        SwitchRow(stringResource(R.string.cs_attendees), stringResource(R.string.cs_attendees_sub), attendees) { attendees = it; prefs.attendees = it; push() }
+        MonoLabel(stringResource(R.string.cs_write))
         if (canWrite) {
-            Text("Jarvis darf Termine in den freigegebenen Kalendern anlegen, ändern und löschen, nachdem du es bestätigt hast.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.cs_write_on), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         } else {
-            Text("Ohne Schreibrecht kann Jarvis keine Termine eintragen.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-            Pill("Schreibrecht erlauben") { perm.launch(arrayOf(Manifest.permission.WRITE_CALENDAR)) }
+            Text(stringResource(R.string.cs_write_off), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Pill(stringResource(R.string.cs_write_allow)) { perm.launch(arrayOf(Manifest.permission.WRITE_CALENDAR)) }
         }
     }
     LastSent(st, prefs.lastSyncMs)
@@ -131,7 +133,7 @@ fun CalendarSheet(vm: AppViewModel, st: ConnStatus?) {
             prefs.clear(); selected = emptySet(); revoke = true
         }
     })
-    if (revoke) RevokeDialog("Berechtigungen > Kalender", { openAppDetails(ctx) }) { revoke = false }
+    if (revoke) RevokeDialog(stringResource(R.string.cs_rv_calendar), { openAppDetails(ctx) }) { revoke = false }
 }
 
 // ---- Gesundheit (G01), Orte (L01) ----------------------------------------------------------------
@@ -143,7 +145,7 @@ fun HealthSheet(vm: AppViewModel, st: ConnStatus?) {
     HealthSection(vm, serverEnabled = null, onViewTrends = null)
     LastSent(st)
     SheetButtons(sync = { vm.healthSyncNow(); vm.connections.refresh() }, disconnect = { vm.connections.disconnect("health") { revoke = true } })
-    if (revoke) RevokeDialog("Health Connect > App-Berechtigungen > Jarvis", { runCatching { ctx.startActivity(healthSettingsIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { revoke = false }
+    if (revoke) RevokeDialog(stringResource(R.string.cs_rv_health), { runCatching { ctx.startActivity(healthSettingsIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { revoke = false }
 }
 
 @Composable
@@ -159,7 +161,7 @@ fun LocationSheet(vm: AppViewModel, st: ConnStatus?) {
             revoke = true
         }
     })
-    if (revoke) RevokeDialog("Berechtigungen > Standort", { openAppDetails(ctx) }) { revoke = false }
+    if (revoke) RevokeDialog(stringResource(R.string.cs_rv_location), { openAppDetails(ctx) }) { revoke = false }
 }
 
 // ---- Musik (S01, F01) ----------------------------------------------------------------------------
@@ -176,7 +178,7 @@ fun MusicSheet(vm: AppViewModel, st: ConnStatus?) {
         vm.connections.save("music", JSONObject().put("enabled", true).put("permission", if (on) "granted" else "missing"))
     }
     Text(
-        "Jarvis kann Musik starten, pausieren und sagen, was läuft. Dafür braucht die App den Benachrichtigungszugriff, sie liest aber keine Benachrichtigungstexte.",
+        stringResource(R.string.cs_music_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
     NotificationCoach(on)
@@ -184,7 +186,7 @@ fun MusicSheet(vm: AppViewModel, st: ConnStatus?) {
     SheetButtons(sync = null, disconnect = {
         vm.connections.disconnect("music") { revoke = true }
     })
-    if (revoke) RevokeDialog("Benachrichtigungszugriff", { runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { revoke = false }
+    if (revoke) RevokeDialog(stringResource(R.string.cs_rv_notif), { runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { revoke = false }
 }
 
 /** F01: step by step through "restricted settings" for sideloaded apps; re-checks on resume and ticks the steps. */
@@ -198,22 +200,22 @@ fun NotificationCoach(listenerOn: Boolean) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     val steps = remember(tick, opened, allowed, listenerOn) { Coach.steps(Build.VERSION.SDK_INT, Build.MANUFACTURER, opened, allowed, listenerOn) }
     if (Coach.complete(steps)) {
-        Text("Benachrichtigungszugriff ist an.", color = Jarvis.Ok, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.cs_coach_on), color = Jarvis.Ok, style = MaterialTheme.typography.bodyMedium)
         return
     }
     val restricted = Coach.needsRestrictedStep(Build.VERSION.SDK_INT)
     steps.forEachIndexed { i, s ->
         GlassCard(Modifier.fillMaxWidth()) {
-            Text((if (s.done) "✓ " else "${i + 1}. ") + s.title, style = MaterialTheme.typography.titleSmall, color = if (s.done) Jarvis.Ok else Jarvis.Text)
-            if (!s.done) Text(s.hint, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            Text((if (s.done) "✓ " else "${i + 1}. ") + stringResource(s.titleRes), style = MaterialTheme.typography.titleSmall, color = if (s.done) Jarvis.Ok else Jarvis.Text)
+            if (!s.done) Text(stringResource(s.hintRes), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (restricted && !(opened || allowed)) Pill("App-Info öffnen", strong = true) {
+        if (restricted && !(opened || allowed)) Pill(stringResource(R.string.cs_open_app_info), strong = true) {
             opened = true; prefs.edit().putBoolean("opened", true).apply(); openAppDetails(ctx)
         }
-        if (restricted && opened && !allowed) Pill("Habe ich zugelassen") { allowed = true; prefs.edit().putBoolean("allowed", true).apply() }
-        if (!restricted || allowed) Pill("Zugriff öffnen", strong = true) {
+        if (restricted && opened && !allowed) Pill(stringResource(R.string.cs_i_allowed)) { allowed = true; prefs.edit().putBoolean("allowed", true).apply() }
+        if (!restricted || allowed) Pill(stringResource(R.string.cs_open_access), strong = true) {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
@@ -232,31 +234,32 @@ fun ContactsSheet(vm: AppViewModel, st: ConnStatus?) {
         vm.connections.save("contacts", JSONObject().put("enabled", granted))
     }
     Text(
-        "Wenn du Jarvis nach einer Nummer, Adresse oder einem Geburtstag fragst, sucht die App den einen Kontakt auf dem Handy. Es wird nichts gespeichert und kein Adressbuch hochgeladen.",
+        stringResource(R.string.cs_contacts_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
-    if (!ok) Pill("Kontaktzugriff erlauben", strong = true) { perm.launch(Manifest.permission.READ_CONTACTS) }
-    else Text("Zugriff erteilt.", color = Jarvis.Ok)
+    if (!ok) Pill(stringResource(R.string.cs_contacts_allow), strong = true) { perm.launch(Manifest.permission.READ_CONTACTS) }
+    else Text(stringResource(R.string.cs_access_granted), color = Jarvis.Ok)
     LastSent(st)
     SheetButtons(sync = null, disconnect = { vm.connections.disconnect("contacts") { revoke = true } })
-    if (revoke) RevokeDialog("Berechtigungen > Kontakte", { openAppDetails(ctx) }) { revoke = false }
+    if (revoke) RevokeDialog(stringResource(R.string.cs_rv_contacts), { openAppDetails(ctx) }) { revoke = false }
 }
 
 // ---- Hue (H01) -----------------------------------------------------------------------------------
 
 @Composable
 fun HueSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
+    val ctx = LocalContext.current
     val paired = st?.state == "on"
     Text(
-        if (paired) "Die Bridge ist gekoppelt." else "Jarvis koppelt sich mit der Hue Bridge in deinem WLAN. Starte die Kopplung und drücke dann den runden Knopf auf der Bridge.",
+        if (paired) stringResource(R.string.cs_hue_paired) else stringResource(R.string.cs_hue_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
     val busy = ui.hue?.state in setOf("searching", "waiting_button")
-    if (!busy) Pill(if (paired) "Erneut koppeln" else "Koppeln", strong = !paired) { vm.connections.pairHue() }
+    if (!busy) Pill(if (paired) stringResource(R.string.cs_hue_pair_again) else stringResource(R.string.cs_hue_pair), strong = !paired) { vm.connections.pairHue() }
     ui.hue?.let { h ->
-        Text(h.text, style = MaterialTheme.typography.titleSmall, color = if (h.state == "paired") Jarvis.Ok else if (h.state in setOf("failed", "timeout")) Jarvis.Error else Jarvis.Text)
+        Text(h.text(ctx), style = MaterialTheme.typography.titleSmall, color = if (h.state == "paired") Jarvis.Ok else if (h.state in setOf("failed", "timeout")) Jarvis.Error else Jarvis.Text)
     }
-    if (paired) Text("Danach den Server neu starten, damit die Lichter erscheinen (smarthome.enabled).", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    if (paired) Text(stringResource(R.string.cs_hue_restart), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     LastSent(st)
     SheetButtons(sync = null, disconnect = { vm.connections.disconnect("hue") {} })
 }
@@ -291,24 +294,24 @@ fun HomeSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     var address by remember { mutableStateOf("") }
     var hint by remember { mutableStateOf<String?>(null) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) scope.launch { useHere(ctx, vm, { hint = it }) } else hint = "Ohne Standortzugriff geht nur die Adresse."
+        if (r.values.any { it }) scope.launch { useHere(ctx, vm, { hint = it }) } else hint = ctx.getString(R.string.cs_home_no_perm)
     }
     val label = st?.settings?.optString("label").orEmpty()
     Text(
-        "Wetter, Unwetterwarnungen und die nächste Haltestelle richten sich nach deinem Zuhause. " +
-            (if (label.isNotEmpty()) "Aktuell: $label." else "Noch nicht festgelegt."),
+        stringResource(R.string.cs_home_intro) + " " +
+            (if (label.isNotEmpty()) stringResource(R.string.cs_home_now, label) else stringResource(R.string.cs_home_unset)),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
-    Pill("Aktuellen Ort verwenden", strong = true) {
+    Pill(stringResource(R.string.cs_use_here), strong = true) {
         if (io.github.jarvis.companion.location.LocationController.hasForeground(ctx)) scope.launch { useHere(ctx, vm) { hint = it } }
         else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
-    OutlinedTextField(address, { address = it }, label = { Text("Oder Adresse eingeben") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Text("Die Adresse wird vom Handy in Koordinaten umgerechnet; an Jarvis gehen nur die Koordinaten und der Name.", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-    Pill("Adresse verwenden", enabled = address.isNotBlank() && !ui.busy) {
+    OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Text(stringResource(R.string.cs_address_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    Pill(stringResource(R.string.cs_use_address), enabled = address.isNotBlank() && !ui.busy) {
         scope.launch {
             val g = geocode(ctx, address)
-            if (g == null) hint = "Adresse nicht gefunden." else vm.connections.setHome(g.first, g.second, g.third)
+            if (g == null) hint = ctx.getString(R.string.cs_address_missing) else vm.connections.setHome(g.first, g.second, g.third)
         }
     }
     hint?.let { Text(it, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
@@ -318,8 +321,8 @@ fun HomeSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
 
 private suspend fun useHere(ctx: Context, vm: AppViewModel, hint: (String) -> Unit) {
     val loc = currentPlace(ctx)
-    if (loc == null) hint("Kein Standort gefunden. Schalte Standort ein und versuche es draußen oder am Fenster erneut.")
-    else vm.connections.setHome(loc.latitude, loc.longitude, "Aktueller Ort")
+    if (loc == null) hint(ctx.getString(R.string.cs_no_location))
+    else vm.connections.setHome(loc.latitude, loc.longitude, ctx.getString(R.string.cs_here))
 }
 
 // ---- Mail (M01) ----------------------------------------------------------------------------------
@@ -333,33 +336,33 @@ fun MailSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     var password by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("993") }
-    var result by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     Text(
-        if (st?.state == "on") "Verbunden mit ${st.source ?: "Mail"}. Du kannst das Konto unten ersetzen." else "Jarvis liest deinen Posteingang mit einem App-Passwort, nie mit deinem Hauptpasswort. Es liegt im Schlüsselbund des Servers und wird nie angezeigt.",
+        if (st?.state == "on") stringResource(R.string.cs_mail_connected, st.source ?: "Mail") else stringResource(R.string.cs_mail_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
-    MonoLabel("Anbieter")
-    ChoiceChips(MailProviders.ALL.map { it.label }, providerIdx) { providerIdx = it; result = null }
-    provider.steps.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text) }
+    MonoLabel(stringResource(R.string.cs_provider))
+    ChoiceChips(MailProviders.ALL.map { it.labelRes?.let { r -> stringResource(r) } ?: it.label }, providerIdx) { providerIdx = it; result = null }
+    provider.steps.forEachIndexed { i, s -> Text("${i + 1}. " + stringResource(s), style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text) }
     provider.link?.let { link ->
-        Pill("Konto-Seite öffnen") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        Pill(stringResource(R.string.cs_open_account)) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
-    OutlinedTextField(user, { user = it }, label = { Text("E-Mail-Adresse / Benutzer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(user, { user = it }, label = { Text(stringResource(R.string.cs_mail_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(
-        password, { password = it }, label = { Text("App-Passwort") }, singleLine = true,
+        password, { password = it }, label = { Text(stringResource(R.string.cs_mail_password)) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
     )
     if (provider.needsHost) {
-        OutlinedTextField(host, { host = it }, label = { Text("IMAP-Server") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(host, { host = it }, label = { Text(stringResource(R.string.cs_mail_host)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
-    Pill("Testen und speichern", strong = true, enabled = MailProviders.valid(provider, user, password, host) && !ui.busy) {
-        vm.connections.saveMail(MailProviders.body(provider, user, password, host, port)) { msg ->
-            result = msg
-            if (msg.startsWith("Anmeldung")) password = ""
+    Pill(stringResource(R.string.cs_test_save), strong = true, enabled = MailProviders.valid(provider, user, password, host) && !ui.busy) {
+        vm.connections.saveMail(MailProviders.body(provider, user, password, host, port)) { ok, msg ->
+            result = ok to msg
+            if (ok) password = ""
         }
     }
-    result?.let { Text(it, color = if (it.startsWith("Anmeldung")) Jarvis.Ok else Jarvis.Error, style = MaterialTheme.typography.bodyMedium) }
+    result?.let { (ok, msg) -> Text(msg, color = if (ok) Jarvis.Ok else Jarvis.Error, style = MaterialTheme.typography.bodyMedium) }
     LastSent(st)
     SheetButtons(sync = null, disconnect = { vm.connections.disconnect("mail") {} })
 }

@@ -172,6 +172,8 @@ class FanoutChannel:
         owner = self._owner(msg.reply_to)
         live = self._live()
         for t, ch in live:
+            if msg.notice is not None and msg.notice.live and t.channel != APP:
+                continue  # live leave-by updates are for the app only
             chat = self._chat(t, msg.chat_id)
             reply_to = msg.reply_to if owner == t.channel else None
             notice = self._copy_notice(msg.notice, self._silent_for(live, t.channel))

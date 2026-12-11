@@ -37,6 +37,14 @@ class LearnTest {
     }
 
     @Test
+    fun fiveMinuteSessionCapsTheCards() {
+        val t = today()
+        val many = t.copy(cards = List(25) { t.cards.first() })
+        assertEquals(LearnLogic.FIVE_MIN_CARDS, io.github.jarvis.companion.data.LearnSession.start(many, LearnLogic.FIVE_MIN_CARDS).queue.size)
+        assertEquals(25, io.github.jarvis.companion.data.LearnSession.start(many).queue.size)
+    }
+
+    @Test
     fun goalAndRisk() {
         val t = today()
         assertEquals(25, LearnLogic.goalPct(t))

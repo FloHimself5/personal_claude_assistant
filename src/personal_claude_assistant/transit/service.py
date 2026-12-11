@@ -16,6 +16,7 @@ from typing import Any
 
 from ..config import TransitConfig
 from ..core.interfaces import ActionCallback
+from ..core.notice import LIVE_LEAD_MINUTES
 from . import plan
 from .client import Journey, Place, TransitClient, TransitError
 from .plan import Trip
@@ -30,6 +31,8 @@ RETRY = timedelta(minutes=60)
 OTHER = "Other connections"
 
 Send = Callable[[str, dict[str, ActionCallback] | None], Awaitable[None]]
+LiveSend = Callable[[str, dict[str, Any]], Awaitable[None]]
+"""(text, live payload): one in-place live leave-by update for the phone app (`core.notice.live_notice`)."""
 Here = Callable[[], tuple[float, float] | None]
 """Fresh phone position when away from home (location service), else None."""
 HERE_NAME = "Current location"
@@ -58,6 +61,7 @@ class TransitService:
         self._now = now_fn or (lambda: datetime.now(self.tz))
         self._failed: dict[str, datetime] = {}
         self.driving: Any | None = None
+        self.live_send: LiveSend | None = None
         """Optional DrivingService: its `event_line(event)` is appended to briefing and reminder."""
 
     # --- places --------------------------------------------------------------------------------
@@ -300,8 +304,33 @@ class TransitService:
                 t.notified_leave_by = t.leave_by
                 await self._notify(text, t)
                 sent.append(text)
+        await self._live(t, now)
         trips[k] = t.to_json()
         return sent
+
+    async def _live(self, t: Trip, now: datetime) -> None:
+        """The live leave-by: updates from `LIVE_LEAD_MINUTES` before departure, only when something the
+        user would notice changed; a final "done" at departure (not when the bot was down past it)."""
+        leave = t.dt("leave_by")
+        if self.live_send is None or leave is None or t.live_done or t.cancelled:
+            return
+        if now < leave - timedelta(minutes=LIVE_LEAD_MINUTES):
+            return
+        late = now >= leave
+        data = plan.live_data(t, self.tz, "done" if late else "active", LIVE_LEAD_MINUTES)
+        sig = plan.live_signature(data)
+        if sig == t.live_sig:
+            return
+        if late and now > leave + timedelta(minutes=5) and not t.live_sig:
+            t.live_done = True
+            return
+        try:
+            await self.live_send(plan.live_text(t, self.tz), data)
+        except Exception as e:
+            log.warning("transit: live update failed: %s", type(e).__name__)
+            return
+        t.live_sig = sig
+        t.live_done = late
 
     async def run(self, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():

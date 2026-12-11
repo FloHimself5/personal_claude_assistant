@@ -129,6 +129,8 @@ def _alert_sender(settings, ctx, notify):
         return None
 
     async def send_fixed(text: str, actions=None, *, notice=None, **_) -> None:
+        if notice is not None and notice.live and rc.channel != "app":
+            return  # live leave-by updates are for the app only
         if hasattr(channel, "wait_ready"):
             await channel.wait_ready()
         await send_with_actions(

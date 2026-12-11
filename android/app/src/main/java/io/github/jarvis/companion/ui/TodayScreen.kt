@@ -42,6 +42,11 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.TodayActionKind
 import io.github.jarvis.companion.data.TodayData
 import io.github.jarvis.companion.data.TodayItem
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.widget.NextUp
+import io.github.jarvis.companion.widget.WidgetFormat
+import io.github.jarvis.companion.widget.parseWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +57,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class TodayUi(val data: TodayData? = null, val loading: Boolean = false, val error: String? = null)
+data class TodayUi(
+    val data: TodayData? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+    /** The next appointment (today or tomorrow) for the empty state. */
+    val nextUp: NextUp? = null,
+)
 
 /** Today tab state: loads `/today` (server-cached 60 s). */
 class TodayController(private val scope: CoroutineScope, private val api: () -> Api?) {
@@ -65,7 +76,9 @@ class TodayController(private val scope: CoroutineScope, private val api: () -> 
         scope.launch {
             try {
                 val d = a.today(refresh = force)
-                _state.update { TodayUi(data = d) }
+                // nothing on today: look up the next appointment for the empty state
+                val next = if (d.items.isEmpty()) runCatching { parseWidgets(a.widgets()).nextUp }.getOrNull() else null
+                _state.update { TodayUi(data = d, nextUp = next) }
             } catch (e: Exception) {
                 val msg = if (e is ApiException && e.code == 404) "This server has no Today timeline yet (update Jarvis)." else e.message ?: "$e"
                 _state.update { it.copy(loading = false, error = msg) }
@@ -97,6 +110,7 @@ fun TodayScreen(
     onOpenLearn: () -> Unit = {},
     brief: BriefController? = null,
     update: io.github.jarvis.companion.update.UpdateController? = null,
+    onRoute: () -> Unit = {},
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -105,6 +119,7 @@ fun TodayScreen(
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { today.refresh(force = false) }
     LaunchedEffect(learn) { learn?.refresh() }
+    val live = rememberLiveLeave()
     val learnToday = learn?.state?.collectAsStateWithLifecycle()?.value?.today
     sheetId?.let { id ->
         val job = jobs.firstOrNull { it.id == id }
@@ -115,6 +130,9 @@ fun TodayScreen(
             item {
                 val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
                 ScreenTitle("Today", date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
+            }
+            if (live != null) {
+                item { LiveLeaveCard(live, onRoute, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
             if (update != null) {
                 item { UpdateBanner(update, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -139,8 +157,16 @@ fun TodayScreen(
             if (items != null && items.isEmpty()) {
                 item {
                     GlassCard(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Nothing on today.", style = MaterialTheme.typography.titleMedium)
-                        Text("Pull down to refresh.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.today_empty), style = MaterialTheme.typography.titleMedium)
+                        ui.nextUp?.let { n ->
+                            Text(
+                                stringResource(R.string.today_next, n.title, WidgetFormat.nextWhen(n)),
+                                Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Pill(stringResource(R.string.today_plan), Modifier.padding(top = 10.dp), strong = true) {
+                            onSend(ctx.getString(R.string.today_plan_prompt))
+                        }
                     }
                 }
             } else if (items == null && ui.error == null) {

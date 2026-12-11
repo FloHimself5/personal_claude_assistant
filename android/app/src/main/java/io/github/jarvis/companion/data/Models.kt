@@ -48,6 +48,8 @@ data class Notice(
     val title: String = "",
     val body: String = "",
     val job: NoticeJob? = null,
+    /** Live leave-by (updated in place); null for every other notice. */
+    val live: LiveLeave? = null,
 ) {
     val present get() = kind.isNotEmpty() || tier.isNotEmpty()
 }
@@ -59,10 +61,12 @@ fun parseNotice(o: JSONObject): Notice {
     return Notice(
         kind = n.str("kind"), tier = n.str("tier"), open = n.str("open"), title = n.str("title"), body = n.str("body"),
         job = j?.let { NoticeJob(it.str("id"), it.str("agent"), it.str("state"), it.optInt("elapsed"), it.optBoolean("done")) },
+        live = LiveRules.parse(n.optJSONObject("live")),
     )
 }
 
-data class FileRef(val name: String, val size: Long, val url: String?)
+/** [autoOpen]: the server asked for this file on the phone; [autoOpenMaxMb] is the size up to which it opens by itself. */
+data class FileRef(val name: String, val size: Long, val url: String?, val autoOpen: Boolean = false, val autoOpenMaxMb: Double = 20.0)
 
 data class Message(
     val id: String,
@@ -151,7 +155,7 @@ fun parseMessage(o: JSONObject): Message = Message(
     },
     actions = o.optJSONArray("actions").map(::parseButton),
     actionsOpen = o.optBoolean("actions_open", false),
-    files = o.optJSONArray("files").map { f -> FileRef(f.str("name"), f.optLong("size"), f.str("url").ifEmpty { null }) },
+    files = o.optJSONArray("files").map { f -> FileRef(f.str("name"), f.optLong("size"), f.str("url").ifEmpty { null }, f.optBoolean("auto_open"), f.optDouble("auto_open_max_mb", 20.0)) },
     audioUrl = o.optJSONObject("audio")?.str("url")?.ifEmpty { null },
     importance = o.str("importance").ifEmpty { "normal" },
     notice = parseNotice(o),

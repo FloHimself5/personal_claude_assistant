@@ -297,6 +297,20 @@ async def test_quiz_sends_buttons_and_answer_rates_card():
     assert await quiz_tick(svc) is None  # gap of 3 h
 
 
+async def test_quiz_answer_from_a_notification_counts_in_history_and_xp():
+    svc, clock, sent = _due_svc()
+    clock.now = MON.replace(hour=12)
+    assert await quiz_tick(svc) == "quiz"
+    text, actions = sent[0]
+    card = svc.store.get_card(int(text.split("„f")[1][0]) + 1)
+    wrong = next(o for o in actions if o != card.back)
+    await actions[wrong]()  # a wrong answer is a session entry too, without XP
+    await actions[card.back]()
+    rows = svc.store.sessions_between(MON.date(), MON.date())
+    assert [r["reviews"] for r in rows] == [1, 1] and [r["correct"] for r in rows] == [0, 1]
+    assert rows[1]["xp"] > 0 and rows[0]["xp"] == 0
+
+
 async def test_quiz_skips_night_events_and_daily_cap():
     cal = FakeCal([ev("Meeting", MON.replace(hour=12), 60)])
     svc, clock, sent = _due_svc(calendar=cal)

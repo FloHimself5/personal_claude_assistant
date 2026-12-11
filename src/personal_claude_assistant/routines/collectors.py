@@ -785,6 +785,12 @@ async def slept(ctx: CollectCtx, kind: str) -> Any:
                 out["security"] = line
         except Exception:
             log.exception("security info failed")
+    if (bak := getattr(ctx.extra.get("backup"), "morning_info", None)) is not None:
+        try:
+            if line := bak():
+                out["backup"] = line
+        except Exception:
+            log.exception("backup info failed")
     if (held := getattr(ctx.extra.get("notifications"), "morning_info", None)) is not None:
         try:
             if lines := held():

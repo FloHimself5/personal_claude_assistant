@@ -244,3 +244,16 @@ object MoneyOverlay {
         return out to delta
     }
 }
+
+/** Date helpers of the expense form (unit-tested): the picker works in UTC millis of the chosen day. */
+object MoneyDates {
+    fun today(now: java.time.LocalDate = java.time.LocalDate.now()) = now.toString()
+    fun yesterday(now: java.time.LocalDate = java.time.LocalDate.now()) = now.minusDays(1).toString()
+
+    /** "yyyy-MM-dd" -> picker millis (UTC midnight), null when unparsable. */
+    fun toPickerMillis(date: String): Long? =
+        runCatching { java.time.LocalDate.parse(date).toEpochDay() * 86_400_000L }.getOrNull()
+
+    /** Picker millis (UTC midnight) -> "yyyy-MM-dTdd". */
+    fun fromPickerMillis(ms: Long): String = java.time.LocalDate.ofEpochDay(Math.floorDiv(ms, 86_400_000L)).toString()
+}

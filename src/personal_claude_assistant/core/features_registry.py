@@ -31,6 +31,7 @@ BUILTIN: list[str] = [
     "expenses.feature:ExpensesFeature",
     "nightshift.feature:NightShiftFeature",
     "security.feature:SecurityFeature",
+    "backup.feature:BackupFeature",
     "notifications.feature:NotificationsFeature",
     "connections.feature:ConnectionsFeature",
 ]

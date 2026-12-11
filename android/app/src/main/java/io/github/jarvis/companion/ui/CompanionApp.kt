@@ -138,6 +138,14 @@ fun CompanionApp(vm: AppViewModel) {
         }
         vm.wentTo()
     }
+    state.askFile?.let { f ->
+        val msg = stringResource(R.string.file_download_ask, io.github.jarvis.companion.files.FileKinds.sizeLabel(f.size))
+        val act = stringResource(R.string.file_download)
+        LaunchedEffect(f) {
+            val r = snackbar.showSnackbar(msg, actionLabel = act, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.openAuto(f) else vm.dismissAskFile()
+        }
+    }
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
@@ -154,7 +162,7 @@ fun CompanionApp(vm: AppViewModel) {
                     QuickActions.TAB_TODAY -> open(Sections.TODAY)
                 }
             }, pins = pins, onTool = openTool, onAllTools = openTools)
-            Sections.TODAY -> TodayScreen(vm.today, brief = vm.brief, update = vm.update, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
+            Sections.TODAY -> TodayScreen(vm.today, brief = vm.brief, update = vm.update, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob, onRoute = { vm.launch(Launch.CHAT) })
             Sections.HOME -> HomeScreen(vm.home)
             Sections.MONEY -> MoneyScreen(vm.money)
             MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)

@@ -118,6 +118,8 @@ import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.CardRow
 import io.github.jarvis.companion.data.CardStat
+import io.github.jarvis.companion.data.ChatItem
+import io.github.jarvis.companion.data.ChatRows
 import io.github.jarvis.companion.data.FileRef
 import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
@@ -198,6 +200,7 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val last = state.messages.lastOrNull()
+    val rows = remember(state.messages) { ChatRows.collapse(state.messages) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val voice = rememberVoice(vm) { text -> input = if (input.isBlank()) text else input.trimEnd() + " " + text }
@@ -214,14 +217,14 @@ fun ChatScreen(
     LaunchedEffect(state.messages.size, last?.text, state.openMessageId) {
         val target = state.openMessageId
         if (target != null) {
-            val i = state.messages.indexOfFirst { it.id == target }
+            val i = ChatRows.indexOf(rows, target)
             if (i >= 0) {
                 list.scrollToItem(i + 1) // +1: the "load earlier" header item
                 vm.messageOpened()
                 return@LaunchedEffect
             } // not loaded yet: show the newest until it arrives
         }
-        if (state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.size)
+        if (rows.isNotEmpty()) list.animateScrollToItem(rows.size)
     }
     // Today rows / chips that prefill the composer.
     LaunchedEffect(state.draft) {
@@ -274,7 +277,12 @@ fun ChatScreen(
                     }
                 }
             }
-            items(state.messages, key = { it.id }) { MessageRow(it, vm) }
+            items(rows, key = { it.key }) { row ->
+                when (row) {
+                    is ChatItem.Single -> MessageRow(row.message, vm)
+                    is ChatItem.JobRow -> JobProgressRow(row)
+                }
+            }
             if (state.typing) item { MonoLabel("Jarvis is working…", color = Jarvis.Accent) }
         }
         state.upload?.let { p ->
@@ -683,6 +691,34 @@ private fun RecordingBar(vm: AppViewModel) {
         MonoLabel("● Recording voice memo", Modifier.weight(1f), color = Jarvis.Error)
         TextButton(onClick = { vm.stopMemo(send = false) }) { Text("Cancel") }
         TextButton(onClick = { vm.stopMemo(send = true) }) { Text("Send") }
+    }
+}
+
+/** One row per sub-agent job: "● agent · state · 2:10", tap to see the earlier lines. */
+@Composable
+private fun JobProgressRow(row: ChatItem.JobRow) {
+    var open by rememberSaveable(row.key) { mutableStateOf(false) }
+    val tint = if (row.done) Jarvis.Ok else Jarvis.Accent
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(tint.copy(alpha = 0.05f), AssistantShape)
+            .drawBehind { drawRect(tint, size = Size(2.dp.toPx(), size.height)) }
+            .clickable(enabled = row.lines.size > 1) { open = !open }
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        val head = listOf(row.agent, row.state, if (row.elapsed > 0) Jobs.clock(row.elapsed.toLong()) else "")
+            .filter { it.isNotBlank() }.joinToString(" · ")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                (if (row.done) "✓ " else "● ") + head, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                color = Jarvis.TextMuted, maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (row.lines.size > 1) Text(if (open) " ▴" else " ▾", style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
+        }
+        if (open) row.lines.dropLast(1).asReversed().forEach {
+            Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        }
     }
 }
 

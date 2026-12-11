@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
+import io.github.jarvis.companion.R
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,54 +84,54 @@ fun OnboardingScreen(vm: AppViewModel, done: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (step == 0) {
-            MonoLabel("Schritt 1 von 2")
-            Text("Wo ist dein Zuhause?", style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
-            Text("Wetter, Warnungen und die nächste Haltestelle richten sich danach.", color = Jarvis.TextMuted)
-            Pill("Aktuellen Ort verwenden", strong = true) {
+            MonoLabel(stringResource(R.string.ob_step, 1))
+            Text(stringResource(R.string.ob_home_q), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+            Text(stringResource(R.string.ob_home_sub), color = Jarvis.TextMuted)
+            Pill(stringResource(R.string.cs_use_here), strong = true) {
                 if (LocationController.hasForeground(ctx)) scope.launch { hereHome(ctx, vm) { hint = it } }
                 else homeLoc.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
-            OutlinedTextField(address, { address = it }, label = { Text("Oder Adresse eingeben") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Pill("Adresse verwenden", enabled = address.isNotBlank()) {
+            OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.cs_or_address)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Pill(stringResource(R.string.cs_use_address), enabled = address.isNotBlank()) {
                 scope.launch {
                     val g = geocode(ctx, address)
-                    if (g == null) hint = "Adresse nicht gefunden." else vm.connections.setHome(g.first, g.second, g.third)
+                    if (g == null) hint = ctx.getString(R.string.cs_address_missing) else vm.connections.setHome(g.first, g.second, g.third)
                 }
             }
-            ui.message?.takeIf { it.startsWith("Zuhause") }?.let { Text(it, color = Jarvis.Ok) }
+            if (ui.homeSet) ui.message?.let { Text(it, color = Jarvis.Ok) }
             hint?.let { Text(it, color = Jarvis.Warn) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill(if (ui.message?.startsWith("Zuhause") == true) "Weiter" else "Später", strong = ui.message?.startsWith("Zuhause") == true) {
+                Pill(if (ui.homeSet) stringResource(R.string.ob_continue) else stringResource(R.string.cs_later), strong = ui.homeSet) {
                     vm.connections.say(null); step = 1
                 }
             }
         } else {
-            MonoLabel("Schritt 2 von 2")
-            Text("Was soll Jarvis nutzen?", style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
-            Text("Alles bleibt ein Vorschlag: du entscheidest bei jedem Dialog und kannst es später unter Verbindungen ändern.", color = Jarvis.TextMuted)
+            MonoLabel(stringResource(R.string.ob_step, 2))
+            Text(stringResource(R.string.ob_what_q), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+            Text(stringResource(R.string.ob_what_sub), color = Jarvis.TextMuted)
             val ok = buildSet {
                 if (PhoneCalendar.canRead(ctx)) add("calendar")
                 if (LocationController.hasForeground(ctx)) add("location")
                 if (LocationController.hasNotifications(ctx)) add("notifications")
             }
-            Onboarding.ITEMS.forEach { (key, label) ->
+            Onboarding.ITEMS.forEach { (key, labelRes) ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(key in ticked, { on -> ticked = if (on) ticked + key else ticked - key })
-                    Text(label + if (key in ok) " (schon erlaubt)" else "", color = Jarvis.Text)
+                    Text(stringResource(labelRes) + if (key in ok) " " + stringResource(R.string.ob_already) else "", color = Jarvis.Text)
                 }
             }
             val todo = Onboarding.toConnect(ticked, ok)
-            Pill(Onboarding.buttonLabel(todo.size), strong = true, enabled = !running) {
+            Pill(stringResource(Onboarding.buttonLabelRes(todo.size), todo.size), strong = true, enabled = !running) {
                 queue = todo; running = true
                 if (todo.isEmpty()) { vm.finishOnboarding(); done() }
             }
-            Pill("Überspringen") { vm.finishOnboarding() }
+            Pill(stringResource(R.string.ob_skip)) { vm.finishOnboarding() }
         }
     }
 }
 
 private suspend fun hereHome(ctx: android.content.Context, vm: AppViewModel, hint: (String) -> Unit) {
     val loc = currentPlace(ctx)
-    if (loc == null) hint("Kein Standort gefunden. Gib stattdessen die Adresse ein.")
-    else vm.connections.setHome(loc.latitude, loc.longitude, "Aktueller Ort")
+    if (loc == null) hint(ctx.getString(R.string.ob_no_location))
+    else vm.connections.setHome(loc.latitude, loc.longitude, ctx.getString(R.string.cs_here))
 }

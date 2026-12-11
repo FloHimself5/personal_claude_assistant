@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.connections.ConnLogic
 import io.github.jarvis.companion.connections.ConnStatus
 import io.github.jarvis.companion.connections.HueLogic
@@ -13,7 +14,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 data class HueUi(val state: String = "idle", val secondsLeft: Int = 0, val error: String? = null) {
-    val text get() = HueLogic.text(state, secondsLeft, error)
+    fun text(ctx: android.content.Context) = HueLogic.text(state, secondsLeft, error) { id, args -> ctx.getString(id, *args) }
 }
 
 data class ConnUi(
@@ -24,10 +25,16 @@ data class ConnUi(
     val hue: HueUi? = null,
     /** Sheet to open on arrival (onboarding ends at the calendar picker). */
     val openSheet: String? = null,
+    /** The home place was set in this session (onboarding moves on). */
+    val homeSet: Boolean = false,
 )
 
 /** State of the Verbindungen screen: `GET /connections` plus the small actions that go with each card. */
-class ConnectionsController(private val scope: CoroutineScope, private val api: () -> Api?) {
+class ConnectionsController(
+    private val scope: CoroutineScope,
+    private val text: (Int, Array<out Any>) -> String = { _, _ -> "" },
+    private val api: () -> Api?,
+) {
     private val _state = MutableStateFlow(ConnUi())
     val state: StateFlow<ConnUi> = _state
 
@@ -58,7 +65,7 @@ class ConnectionsController(private val scope: CoroutineScope, private val api: 
         val a = api() ?: return
         scope.launch {
             runCatching { a.deleteConnection(name) }
-                .onSuccess { say("Getrennt, gespeicherte Daten gelöscht"); then() }
+                .onSuccess { say(text(R.string.cs_disconnected, emptyArray())); then() }
                 .onFailure { e -> say(e.message) }
             refresh()
         }
@@ -71,7 +78,11 @@ class ConnectionsController(private val scope: CoroutineScope, private val api: 
             runCatching { a.setHomeLocation(lat, lon, label) }
                 .onSuccess { o ->
                     val stop = o.optJSONObject("transit_stop")?.optString("name")
-                    say("Zuhause gesetzt" + (stop?.takeIf { it.isNotEmpty() }?.let { " (Haltestelle: $it)" } ?: ""))
+                    say(
+                        text(R.string.cs_home_set, emptyArray()) +
+                            (stop?.takeIf { it.isNotEmpty() }?.let { text(R.string.cs_home_set_stop, arrayOf(it)) } ?: ""),
+                    )
+                    _state.update { it.copy(homeSet = true) }
                 }
                 .onFailure { e -> say(e.message) }
             _state.update { it.copy(busy = false) }
@@ -97,15 +108,14 @@ class ConnectionsController(private val scope: CoroutineScope, private val api: 
         }
     }
 
-    fun saveMail(body: JSONObject, done: (String) -> Unit) {
+    fun saveMail(body: JSONObject, done: (Boolean, String) -> Unit) {
         val a = api() ?: return
         _state.update { it.copy(busy = true) }
         scope.launch {
-            val msg = runCatching { a.saveMail(body) }
-                .map { "Anmeldung getestet und gespeichert" }
-                .getOrElse { e -> "Test fehlgeschlagen: ${e.message}" }
+            val res = runCatching { a.saveMail(body) }
+            val msg = res.fold({ text(R.string.cs_mail_ok, emptyArray()) }, { e -> text(R.string.cs_mail_fail, arrayOf(e.message ?: "")) })
             _state.update { it.copy(busy = false) }
-            done(msg)
+            done(res.isSuccess, msg)
             refresh()
         }
     }
