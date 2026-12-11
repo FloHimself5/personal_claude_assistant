@@ -128,6 +128,24 @@ class DoneLog:
         self._audit(row_id, row["kind"], row["level"], state)
         return True
 
+    def mark_undone_for(self, kind: str, key: str, value: Any) -> int:
+        """The user reversed an action outside the feed (e.g. in the app): mark the matching still-undoable
+        rows of `kind` whose undo payload has `key == value` as undone. Returns how many changed."""
+        n = 0
+        rows = self._db.execute(
+            "SELECT id FROM done WHERE kind = ? AND state IN ('done', 'approved') AND undo IS NOT NULL",
+            (kind,),
+        ).fetchall()
+        for (rid,) in rows:
+            row = self.get(rid)
+            if (
+                row
+                and (row["undo"] or {}).get(key) == value
+                and self.set_state(rid, "undone", only_from=("done", "approved"))
+            ):
+                n += 1
+        return n
+
     def set_undo(self, row_id: str, undo: dict[str, Any], ttl: float = UNDO_TTL) -> None:
         """An approved ask was done: it can now be undone for `ttl` seconds."""
         self._db.execute(

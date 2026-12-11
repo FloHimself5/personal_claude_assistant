@@ -11,8 +11,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import PaperworkConfig
+from ..core.autonomy_service import autonomy
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
-from .automations import propose_file
+from .automations import KIND, propose_file
 
 log = logging.getLogger("assistant")
 
@@ -389,7 +390,10 @@ class PaperworkFeature(Feature):
         @router.post("/paperwork/letters/{letter_id}/unfile")
         async def unfile_letter(letter_id: int, device: Authed) -> dict[str, Any]:
             """Undo of an auto-filed scan: the letter goes back to the confirm queue as a draft."""
-            return {"ok": True, "draft": errors(lambda: svc.unfile(letter_id)).json()}
+            draft = errors(lambda: svc.unfile(letter_id)).json()
+            if (auto := autonomy()) is not None:  # the "Jarvis did" row must not stay "done"
+                auto.log.mark_undone_for(KIND, "letter_id", letter_id)
+            return {"ok": True, "draft": draft}
 
         @router.delete("/paperwork/drafts/{draft_id}")
         async def delete_draft(draft_id: str, device: Authed) -> dict[str, Any]:
