@@ -299,10 +299,12 @@ the same `Feature` contract, and third parties add theirs through entry points (
   locally. Collectors, reminders, the watchdog, the doctor and all widgets are deterministic code without model
   calls. There is no telemetry and no hosted backend.
 - **What goes to Claude.** The conversation, the personality/memory prompt files, a short computed context line,
-  and tool results the model asks for. Routine messages send only the collected facts for phrasing. Third-party
-  APIs (transit, routing, weather, quotes) receive only the query they need, such as an address to route.
+  and tool results the model asks for. Routine messages send only the collected facts for phrasing. Photos are
+  re-encoded first, so only the pixels are sent and the file's metadata (position, device, time, comments)
+  stays on the machine. Third-party APIs (transit, routing, weather, quotes) receive only the query they need,
+  such as an address to route; the weather and the keyless route estimate get a coarse position.
 - **Redaction.** Application logs are masked at write time (tokens, passwords, API keys, bearer headers,
-  long URL secrets, e-mail addresses, IBANs). Text that leaves the machine (error notes in chat, debug bundles
+  long URL secrets, e-mail addresses, IBANs) and the log files are readable by their owner only. Text that leaves the machine (error notes in chat, debug bundles
   for the debugger agent) additionally loses home folders, coordinates, phone numbers, hardware (MAC)
   addresses and personal config values. That agent is denied access to `.env`, `config.yaml`, `data/`,
   `workspace/` and token files.
