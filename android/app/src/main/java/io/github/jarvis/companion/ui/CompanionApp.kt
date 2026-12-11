@@ -184,7 +184,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> {
                 HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
-                if (state.status?.features?.get("workouts") == true) TrainingSection(vm.training)
+                if (state.status?.features?.get("workouts") == true) TrainingSection(vm.training) { HcWriteRow() }
             }
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })

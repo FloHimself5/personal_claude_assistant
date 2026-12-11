@@ -1052,7 +1052,7 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
 - `POST /workouts/start` `{title?, template_id?}` -> `{workout: <summary>, created, plan: [{exercise, sets
   (template), last (ghost sets)}]}`; returns the open workout (`created: false`) when there is one.
 - `GET /workouts/{id}` -> summary `{id, started_at, finished_at, title, template_id, source, minutes, sets,
-  volume, prs, exercises: [{exercise_id, name, name_de, kind, sets: [set + pr]}]}`; `DELETE /workouts/{id}`.
+  volume, prs, exercises: [{exercise_id, key, name, name_de, kind, sets: [set + pr]}]}`; `DELETE /workouts/{id}`.
 - `POST /workouts/{id}/sets` `{exercise_id, weight_kg?, reps?, seconds?, metres?, rpe?, warmup?, client_id?,
   done_at?}` -> `{workout_id, exercise, sets: [set + pr], started}`. Idempotent by `client_id` (offline queue).
 - `POST /workouts/{id}/log` `{text, exercise_id?}`: a typed or spoken phrase ("3x8 mit 60", "+2.5") through

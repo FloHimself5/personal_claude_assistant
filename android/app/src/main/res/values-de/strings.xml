@@ -1065,11 +1065,11 @@
     <string name="lists_move_down">Nach unten</string>
     <string name="lists_open">Listen</string>
     <string name="ui_wo_title">Training</string>
-    <string name="ui_wo_week">Diese Woche: %1$d Einheiten · %2$d Sätze · %3$s</string>
+    <string name="ui_wo_week">Diese Woche: %1$s · %2$s · %3$s</string>
     <string name="ui_wo_week_none">Diese Woche noch kein Training.</string>
     <string name="ui_wo_start">Training starten</string>
     <string name="ui_wo_continue">Training fortsetzen</string>
-    <string name="ui_wo_running">Läuft seit %1$s · %2$d Sätze</string>
+    <string name="ui_wo_running">Läuft seit %1$s · %2$s</string>
     <string name="ui_wo_templates">Vorlagen</string>
     <string name="ui_wo_recent">Letzte Trainings</string>
     <string name="ui_wo_none_yet">Noch keine Trainings. Starte hier oder sag Jarvis „Bankdrücken 3×8 mit 60“.</string>
@@ -1098,8 +1098,8 @@
     <string name="ui_wo_template_name">Name der Vorlage</string>
     <string name="ui_wo_done">Fertig</string>
     <string name="ui_wo_saved_title">Training gespeichert</string>
-    <string name="ui_wo_summary">%1$d Min. · %2$d Sätze · %3$s</string>
-    <string name="ui_wo_prs">%1$d Rekordsätze</string>
+    <string name="ui_wo_summary">%1$d Min. · %2$s · %3$s</string>
+    <string name="ui_wo_prs">Rekorde: %1$d</string>
     <string name="ui_wo_delete_workout">Training löschen</string>
     <string name="ui_wo_history">Verlauf</string>
     <string name="ui_wo_metric_weight">Top-Satz</string>
@@ -1131,4 +1131,12 @@
     <string name="ui_wo_hc_write_hint">Als Krafttraining mit Wiederholungen pro Übung; Gewichte bleiben bei Jarvis.</string>
     <string name="ui_wo_hc_written">In Health Connect gespeichert</string>
     <string name="ui_wo_pr_badge">◆ PR</string>
+    <plurals name="ui_wo_sessions">
+        <item quantity="one">%1$d Einheit</item>
+        <item quantity="other">%1$d Einheiten</item>
+    </plurals>
+    <plurals name="ui_wo_sets">
+        <item quantity="one">%1$d Satz</item>
+        <item quantity="other">%1$d Sätze</item>
+    </plurals>
 </resources>

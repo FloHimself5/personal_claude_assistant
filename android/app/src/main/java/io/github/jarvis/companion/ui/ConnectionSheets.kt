@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -145,6 +146,9 @@ fun HealthSheet(vm: AppViewModel, st: ConnStatus?) {
     HealthSection(vm, serverEnabled = null, onViewTrends = null)
     LastSent(st)
     SheetButtons(sync = { vm.healthSyncNow(); vm.connections.refresh() }, disconnect = { vm.connections.disconnect("health") { revoke = true } })
+    // Training (gym log): this instance's own workouts, shown when the server has the workouts feature
+    val features = vm.state.collectAsStateWithLifecycle().value.status?.features
+    if (features?.get("workouts") == true) TrainingSection(vm.training) { HcWriteRow() }
     if (revoke) RevokeDialog(stringResource(R.string.cs_rv_health), { runCatching { ctx.startActivity(healthSettingsIntent(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { revoke = false }
 }
 

@@ -24,7 +24,7 @@ data class WoSet(
     val pr: List<String> = emptyList(),
 )
 
-data class WoBlock(val exerciseId: Int, val nameEn: String, val nameDe: String, val kind: String, val sets: List<WoSet>) {
+data class WoBlock(val exerciseId: Int, val nameEn: String, val nameDe: String, val kind: String, val sets: List<WoSet>, val key: String = "") {
     fun name(de: Boolean) = if (de) nameDe else nameEn
 }
 
@@ -38,6 +38,7 @@ data class WoSummary(
     val volume: Double,
     val prs: Int,
     val blocks: List<WoBlock>,
+    val templateId: Int? = null,
 )
 
 data class WoWeek(val week: String, val sessions: Int, val sets: Int, val volume: Double, val prs: List<String> = emptyList())
@@ -116,8 +117,9 @@ object WorkoutParse {
         o.optInt("id"), o.optString("started_at"), if (o.isNull("finished_at")) null else o.optString("finished_at"),
         o.optString("title"), o.optInt("minutes"), o.optInt("sets"), o.optDouble("volume", 0.0), o.optInt("prs"),
         objs(o.optJSONArray("exercises")).map {
-            WoBlock(it.optInt("exercise_id"), it.optString("name"), it.optString("name_de"), it.optString("kind", "weight"), sets(it.optJSONArray("sets")))
+            WoBlock(it.optInt("exercise_id"), it.optString("name"), it.optString("name_de"), it.optString("kind", "weight"), sets(it.optJSONArray("sets")), it.optString("key"))
         },
+        int(o, "template_id"),
     )
 
     fun week(o: JSONObject?) = WoWeek(o?.optString("week").orEmpty(), o?.optInt("sessions") ?: 0, o?.optInt("sets") ?: 0, o?.optDouble("volume", 0.0) ?: 0.0, strs(o?.optJSONArray("prs")))
@@ -219,10 +221,10 @@ object WorkoutLogic {
         }
     }
 
-    /** What the next set is prefilled with: the next ghost row, else the last done set, else last time's top set. */
+    /** What the next set is prefilled with: today's last working set, else the next ghost row, else last time's top set. */
     fun nextDraft(done: List<WoSet>, last: List<WoSet>, planned: List<Draft> = emptyList()): Draft {
+        done.lastOrNull { !it.warmup }?.let { return draftOf(it) } // a change made today carries to the next set
         lines(done, last, planned).firstOrNull { it.done == null }?.ghost?.let { return it }
-        done.lastOrNull { !it.warmup }?.let { return draftOf(it) }
         return last.filter { !it.warmup }.maxByOrNull { it.weightKg ?: 0.0 }?.let(::draftOf) ?: Draft()
     }
 

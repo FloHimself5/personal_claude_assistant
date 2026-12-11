@@ -1111,11 +1111,11 @@
     <string name="lists_move_down">Move down</string>
     <string name="lists_open">Lists</string>
     <string name="ui_wo_title">Training</string>
-    <string name="ui_wo_week">This week: %1$d sessions · %2$d sets · %3$s</string>
+    <string name="ui_wo_week">This week: %1$s · %2$s · %3$s</string>
     <string name="ui_wo_week_none">No workouts this week yet.</string>
     <string name="ui_wo_start">Start workout</string>
     <string name="ui_wo_continue">Continue workout</string>
-    <string name="ui_wo_running">Running since %1$s · %2$d sets</string>
+    <string name="ui_wo_running">Running since %1$s · %2$s</string>
     <string name="ui_wo_templates">Templates</string>
     <string name="ui_wo_recent">Recent workouts</string>
     <string name="ui_wo_none_yet">No workouts yet. Start one here or tell Jarvis \"bench 3x8 at 60\".</string>
@@ -1144,8 +1144,8 @@
     <string name="ui_wo_template_name">Template name</string>
     <string name="ui_wo_done">Done</string>
     <string name="ui_wo_saved_title">Workout saved</string>
-    <string name="ui_wo_summary">%1$d min · %2$d sets · %3$s</string>
-    <string name="ui_wo_prs">%1$d record sets</string>
+    <string name="ui_wo_summary">%1$d min · %2$s · %3$s</string>
+    <string name="ui_wo_prs">Records: %1$d</string>
     <string name="ui_wo_delete_workout">Delete workout</string>
     <string name="ui_wo_history">History</string>
     <string name="ui_wo_metric_weight">Top set</string>
@@ -1177,4 +1177,12 @@
     <string name="ui_wo_hc_write_hint">As strength sessions with reps per exercise; weights stay in Jarvis.</string>
     <string name="ui_wo_hc_written">Written to Health Connect</string>
     <string name="ui_wo_pr_badge">◆ PR</string>
+    <plurals name="ui_wo_sessions">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="ui_wo_sets">
+        <item quantity="one">%1$d set</item>
+        <item quantity="other">%1$d sets</item>
+    </plurals>
 </resources>

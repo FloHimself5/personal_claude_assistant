@@ -15,7 +15,7 @@ backed up nightly with the other databases.
 - **Tools:** `workout_log`, `workout_start`, `workout_finish`, `workout_last` ("what did I bench last time?"),
   `workout_progress` (top set, est. 1RM, PRs over 4w/3m/1y/all), `workout_week`, `workout_templates`,
   `workout_exercise_add`, `workout_undo`. `/workout` shows the state; `/workout undo`, `/workout finish`.
-- **App:** More → Health → Training: active workout with ghost values, steppers, a mic per exercise (same
+- **App:** the Health page (More → Connections → Health) → Training: active workout with ghost values, steppers, a mic per exercise (same
   parser via `POST /workouts/{id}/log`), rest timer with notification, history and charts (API in
   `docs/app-api.md`, "Workouts").
 
@@ -45,7 +45,7 @@ join that instance's aliases for the fast path.
 
 ## Health Connect
 
-With the write permission granted in the app, a finished workout is written as one strength-training
+With "Write workouts to Health Connect" switched on in Training (it asks for the write permission), a finished workout is written as one strength-training
 `ExerciseSessionRecord` with a segment per exercise (rep counts). Health Connect has no weight field, so kg
 stay in Jarvis. Sessions the app wrote itself are skipped when Health data is read back.
 

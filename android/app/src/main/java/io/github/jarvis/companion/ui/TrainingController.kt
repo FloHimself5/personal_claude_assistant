@@ -62,7 +62,7 @@ class TrainingController(
     private val str: Strings,
     private val onRest: (endMs: Long, seconds: Int) -> Unit = { _, _ -> },
     private val onRestCancel: () -> Unit = {},
-    private val onFinished: suspend (WoSummary) -> Unit = {},
+    private val onFinished: suspend (WoSummary) -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow(TrainingUi())
@@ -93,13 +93,17 @@ class TrainingController(
                 val list = WorkoutParse.list(a.workoutsGet("/list?limit=20"))
                 val weeks = WorkoutParse.weeks(a.workoutsGet("/weeks?range=${_state.value.weeksRange}"))
                 _state.update { u ->
-                    val order = (u.order + (st.active?.blocks?.map { it.exerciseId } ?: emptyList())).distinct()
+                    // after an app restart the template's planned exercises come back from the template itself
+                    val tpl = st.active?.templateId?.let { id -> st.templates.firstOrNull { it.id == id } }
+                    val planned = if (u.planned.isEmpty() && tpl != null) tpl.items.toMap() else u.planned
+                    val order = (u.order + (st.active?.blocks?.map { it.exerciseId } ?: emptyList()) + planned.keys).distinct()
                     u.copy(
                         state = st, exercises = ex, active = st.active, list = list, weeks = weeks, restTotal = st.restSeconds,
-                        order = if (st.active == null) emptyList() else order, loading = false, error = null,
+                        order = if (st.active == null) emptyList() else order, planned = if (st.active == null) emptyMap() else planned,
+                        loading = false, error = null,
                     )
                 }
-                st.active?.blocks?.forEach { loadLast(a, it.exerciseId, st.active.id) }
+                st.active?.let { w -> _state.value.order.forEach { loadLast(a, it, w.id) } }
             } catch (e: Exception) {
                 fail(e)
             }
@@ -269,7 +273,7 @@ class TrainingController(
                 val s = WorkoutParse.summary(a.workoutsPost("/${w.id}/finish"))
                 stopRest()
                 _state.update { it.copy(active = null, order = emptyList(), planned = emptyMap(), drafts = emptyMap(), last = emptyMap(), finished = s) }
-                runCatching { onFinished(s) }
+                if (runCatching { onFinished(s) }.getOrDefault(false)) _state.update { it.copy(snack = TrainingSnack(str.get(R.string.ui_wo_hc_written))) }
                 refresh()
             } catch (e: io.github.jarvis.companion.data.ApiException) {
                 if (e.code == 404) { // nothing logged: the server dropped the empty workout

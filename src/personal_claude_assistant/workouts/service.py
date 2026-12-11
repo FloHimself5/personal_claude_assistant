@@ -239,6 +239,7 @@ class WorkoutService:
                     "exercise_id": eid,
                     "name": names[eid].name_en if eid in names else "?",
                     "name_de": names[eid].name_de if eid in names else "?",
+                    "key": names[eid].key if eid in names else "",
                     "kind": names[eid].kind if eid in names else "weight",
                     "sets": [{**s.as_dict(), "pr": prs.get(s.id, [])} for s in rows],
                 }
@@ -474,9 +475,14 @@ class WorkoutService:
         day = day or self.clock().date()
         start = week_start(day)
         end = start + timedelta(days=7)
-        ws = [w for w in self.store.workouts(1000, before=end.isoformat(), since=start.isoformat())]
-        ids = {w.id for w in ws}
         all_sets = self.store.all_sets()
+        with_sets = {s.workout_id for s in all_sets}
+        ws = [
+            w
+            for w in self.store.workouts(1000, before=end.isoformat(), since=start.isoformat())
+            if w.id in with_sets  # an empty open workout is not a session
+        ]
+        ids = {w.id for w in ws}
         prs, _ = walk(all_sets)
         names = {e.id: e for e in self.store.exercises()}
         week_sets = [s for s in all_sets if s.workout_id in ids]
@@ -529,8 +535,9 @@ class WorkoutService:
         days = RANGES.get(range_, RANGES["3m"])
         n = None if days is None else max(1, days // 7)
         since = None if n is None else week_start(today - timedelta(weeks=n - 1)).isoformat()
-        ws = self.store.workouts(100000, since=since)
         sets = self.store.all_sets(since)
+        with_sets = {s.workout_id for s in sets}
+        ws = [w for w in self.store.workouts(100000, since=since) if w.id in with_sets]
         return weeks([(w.id, w.started_at) for w in ws], sets, today, n)
 
     # -- templates ---------------------------------------------------------------------------------

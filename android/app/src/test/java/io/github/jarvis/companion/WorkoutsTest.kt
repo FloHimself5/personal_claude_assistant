@@ -30,7 +30,8 @@ class WorkoutsTest {
         assertNull(lines[0].ghost)
         assertEquals(Draft(60.0, 8), lines[1].ghost)
         assertEquals(Draft(60.0, 7), lines[2].ghost)
-        assertEquals(Draft(60.0, 8), WorkoutLogic.nextDraft(listOf(set(9, 62.5, 8)), last))
+        assertEquals(Draft(62.5, 8), WorkoutLogic.nextDraft(listOf(set(9, 62.5, 8)), last)) // today's change carries on
+        assertEquals(Draft(60.0, 8), WorkoutLogic.nextDraft(listOf(set(8, 40.0, 5, warmup = true)), last))
     }
 
     @Test
@@ -97,6 +98,31 @@ class WorkoutsTest {
         val (bars, line) = WorkoutLogic.weekBars(listOf(WoWeek("a", 1, 10, 500.0), WoWeek("b", 3, 30, 2000.0), WoWeek("c", 0, 0, 0.0)))
         assertEquals(listOf(1f / 3, 1f, 0f), bars)
         assertEquals(listOf(0.25f, 1f, 0f), line)
+    }
+
+    @Test
+    fun healthConnectPlanHasOrderedSegmentsWithRepsAndNoWeights() {
+        fun s(id: Int, at: String, reps: Int, warm: Boolean = false) = WoSet(id, 3, 7, 60.0, reps, null, null, warm, at)
+        val w = io.github.jarvis.companion.data.WoSummary(
+            3, "2026-12-07T18:00:00", "2026-12-07T18:50:00", "Push", 50, 5, 0.0, 0,
+            listOf(
+                io.github.jarvis.companion.data.WoBlock(8, "Dips", "Dips", "bodyweight", listOf(s(4, "2026-12-07T18:30:00", 10)), key = "dips"),
+                io.github.jarvis.companion.data.WoBlock(7, "Bench press", "Bankdrücken", "weight",
+                    listOf(s(1, "2026-12-07T18:05:00", 5, warm = true), s(2, "2026-12-07T18:10:00", 8), s(3, "2026-12-07T18:30:30", 8)), key = "bench_press"),
+            ),
+        )
+        val zone = java.time.ZoneOffset.UTC
+        val p = io.github.jarvis.companion.health.WorkoutHc.plan(w, zone)!!
+        assertEquals("jarvis-workout-3", p.clientId)
+        assertTrue(io.github.jarvis.companion.health.WorkoutHc.ownRecord(p.clientId))
+        assertFalse(io.github.jarvis.companion.health.WorkoutHc.ownRecord("other-app-1"))
+        assertEquals(2, p.segments.size)
+        val (bench, dips) = p.segments
+        assertEquals(androidx.health.connect.client.records.ExerciseSegment.EXERCISE_SEGMENT_TYPE_BENCH_PRESS, bench.type)
+        assertEquals(16, bench.reps) // warm-up left out
+        assertEquals(androidx.health.connect.client.records.ExerciseSegment.EXERCISE_SEGMENT_TYPE_OTHER_WORKOUT, dips.type)
+        assertTrue(!dips.start.isBefore(bench.end)) // no overlap although dips started before bench's last set
+        assertTrue(!p.end.isBefore(dips.end) && !bench.start.isBefore(p.start))
     }
 
     @Test

@@ -122,6 +122,7 @@ class HealthReader(private val client: HealthConnectClient, private val granted:
         if (has(HealthAccess.EXERCISE)) {
             val recs = readAll(ExerciseSessionRecord::class, TimeRangeFilter.between(start, end))
             for (r in recs.take(31 * 30)) {
+                if (WorkoutHc.ownRecord(r.metadata.clientRecordId)) continue // a Jarvis workout: the server has it already
                 val d = HealthMath.dayOf(r.startTime.epochSecond, zone)
                 val arr = day(d).optJSONArray("exercises") ?: JSONArray().also { day(d).put("exercises", it) }
                 if (arr.length() >= 30) continue

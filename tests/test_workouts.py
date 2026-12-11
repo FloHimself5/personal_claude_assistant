@@ -272,6 +272,7 @@ def test_templates(svc):
     svc.log_text("bench 3x8 @ 60")
     svc.log_text("row 3x10 @ 50")
     w = svc.finish()
+    assert svc.summary(w["id"])["exercises"][0]["key"] == "bench_press"
     t = svc.save_template(w["id"], "Push A")
     assert [i["exercise_id"] for i in t.items] == [svc.find_exercise("bench").id, svc.find_exercise("row").id]
     w2, _ = svc.start(template_id=t.id)
@@ -527,3 +528,11 @@ async def test_api_flow(api, svc, clock):
         assert (await c.delete(f"/api/v1/workouts/{wid}", headers=auth)).json()["ok"]
         assert (await c.get(f"/api/v1/workouts/{wid}", headers=auth)).status_code == 404
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["workouts"] is True
+
+
+def test_empty_open_workout_is_not_a_session(svc):
+    svc.start("Legs")
+    assert svc.week()["sessions"] == 0 and svc.week_line() is None
+    assert sum(w["sessions"] for w in svc.weeks("4w")) == 0
+    svc.log_text("squat 5x5 @ 100")
+    assert svc.week()["sessions"] == 1

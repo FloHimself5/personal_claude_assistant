@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,15 +104,19 @@ fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Un
         val w = st?.week
         if (w == null || w.sessions == 0) Text(stringResource(R.string.ui_wo_week_none), color = Jarvis.TextMuted)
         else {
-            Text(stringResource(R.string.ui_wo_week, w.sessions, w.sets, WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.Text)
+            Text(stringResource(R.string.ui_wo_week, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sessions, w.sessions, w.sessions), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.Text)
             w.prs.forEach { Text("◆ $it", color = PR_COLOR, style = MaterialTheme.typography.bodySmall) }
         }
+    }
+    if (!showActive) ui.snack?.let { s ->
+        Text(s.message, Modifier.padding(top = 8.dp), color = if (s.message.contains('◆')) PR_COLOR else Jarvis.Accent, style = MaterialTheme.typography.bodySmall)
+        LaunchedEffect(s.nonce) { delay(6000); training.dismissSnack() }
     }
     val active = ui.active
     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (active != null) {
             Button(onClick = { showActive = true }) { Text(stringResource(R.string.ui_wo_continue)) }
-            Text(stringResource(R.string.ui_wo_running, active.startedAt.drop(11).take(5), active.sets), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.ui_wo_running, active.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, active.sets, active.sets)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         } else {
             Button(onClick = { training.start(); showActive = true }) { Text(stringResource(R.string.ui_wo_start)) }
         }
@@ -144,7 +149,7 @@ fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Un
             supportingContent = {
                 Text(
                     (if (de) w.exercisesDe else w.exercisesEn).joinToString(", ") + "\n" +
-                        stringResource(R.string.ui_wo_summary, w.minutes, w.sets, WorkoutLogic.fmtVolume(w.volume, unit)),
+                        stringResource(R.string.ui_wo_summary, w.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
                     maxLines = 3,
                 )
             },
@@ -163,6 +168,33 @@ fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Un
     ui.finished?.let { FinishedDialog(it, unit, training) }
     ui.detail?.let { WorkoutDetailDialog(it, unit, training) }
     ui.history?.let { ExerciseHistoryDialog(it, ui.historyRange, ui.metric, unit, training) }
+}
+
+/** "Write workouts to Health Connect": asks for the write permission when switched on; off = nothing is written. */
+@Composable
+fun HcWriteRow() {
+    val ctx = LocalContext.current
+    if (remember { io.github.jarvis.companion.health.HealthAccess.client(ctx) } == null) return
+    var on by remember { mutableStateOf(io.github.jarvis.companion.health.WorkoutWriter.enabled(ctx)) }
+    var granted by remember { mutableStateOf(false) }
+    LaunchedEffect(on) { granted = io.github.jarvis.companion.health.WorkoutWriter.granted(ctx) }
+    val ask = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) { got ->
+        val ok = io.github.jarvis.companion.health.WorkoutWriter.PERMISSION in got
+        granted = ok
+        on = ok
+        io.github.jarvis.companion.health.WorkoutWriter.setEnabled(ctx, ok)
+    }
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.ui_wo_hc_write))
+            Text(stringResource(R.string.ui_wo_hc_write_hint), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        }
+        Switch(checked = on && granted, onCheckedChange = { want ->
+            if (!want) { on = false; io.github.jarvis.companion.health.WorkoutWriter.setEnabled(ctx, false) }
+            else if (granted) { on = true; io.github.jarvis.companion.health.WorkoutWriter.setEnabled(ctx, true) }
+            else ask.launch(setOf(io.github.jarvis.companion.health.WorkoutWriter.PERMISSION))
+        })
+    }
 }
 
 @Composable
@@ -244,7 +276,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.ui_wo_running, w.startedAt.drop(11).take(5), w.sets), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                    Text(stringResource(R.string.ui_wo_running, w.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets)), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 }
                 Button(onClick = { training.finish(); onClose() }) { Text(stringResource(R.string.ui_wo_finish)) }
             }
@@ -416,17 +448,25 @@ private fun CurrentRow(
 @Composable
 private fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, onType: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onMinus, Modifier.size(36.dp)) { Text("−", style = MaterialTheme.typography.titleLarge) }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onType,
-            singleLine = true,
-            suffix = { Text(label, color = Jarvis.TextMuted) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onPlus, Modifier.size(36.dp)) { Icon(Icons.Default.Add, null) }
+        IconButton(onClick = onMinus, Modifier.size(32.dp)) { Text("−", style = MaterialTheme.typography.titleLarge) }
+        Column(
+            Modifier.weight(1f).clip(Jarvis.Card).border(1.dp, Jarvis.Border, Jarvis.Card).padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.foundation.text.BasicTextField(
+                value = value,
+                onValueChange = onType,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = "tnum", color = Jarvis.Text, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Jarvis.Accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
+        }
+        IconButton(onClick = onPlus, Modifier.size(32.dp)) { Icon(Icons.Default.Add, null) }
     }
 }
 
@@ -472,7 +512,7 @@ private fun FinishedDialog(s: WoSummary, unit: String, training: TrainingControl
         title = { Text(stringResource(R.string.ui_wo_saved_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.ui_wo_summary, s.minutes, s.sets, WorkoutLogic.fmtVolume(s.volume, unit)))
+                Text(stringResource(R.string.ui_wo_summary, s.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, s.sets, s.sets), WorkoutLogic.fmtVolume(s.volume, unit)))
                 if (s.prs > 0) Text("◆ " + stringResource(R.string.ui_wo_prs, s.prs), color = PR_COLOR)
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
             }
@@ -492,7 +532,7 @@ private fun WorkoutDetailDialog(w: WoSummary, unit: String, training: TrainingCo
                 IconButton(onClick = training::closeWorkout) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) } + " · " + w.startedAt.take(10), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.ui_wo_summary, w.minutes, w.sets, WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.ui_wo_summary, w.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -543,7 +583,7 @@ private fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetr
             RangePills(range) { training.openHistory(h.exercise.id, it) }
             val data = WorkoutLogic.chart(h.points, metric, unit)
             if (data.empty) Text(stringResource(R.string.ui_wo_no_data), Modifier.padding(16.dp), color = Jarvis.TextMuted)
-            else ProgressChart(data)
+            else ProgressChart(data, if (metric == ChartMetric.REPS) "" else " $unit")
             if (h.recordKg != null && h.recordE1rm != null) {
                 Text(stringResource(R.string.ui_wo_record, WorkoutLogic.fmtWeight(h.recordKg, unit), WorkoutLogic.fmtWeight(h.recordE1rm, unit)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             }
@@ -561,7 +601,7 @@ private fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetr
 }
 
 @Composable
-private fun ProgressChart(d: io.github.jarvis.companion.data.ChartData) {
+private fun ProgressChart(d: io.github.jarvis.companion.data.ChartData, suffix: String) {
     val accent = Jarvis.Accent
     val grid = Jarvis.BorderSoft
     Column {
@@ -586,7 +626,7 @@ private fun ProgressChart(d: io.github.jarvis.companion.data.ChartData) {
         }
         Row {
             Text(d.first, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted, modifier = Modifier.weight(1f))
-            Text("%.0f–%.0f".format(java.util.Locale.ROOT, d.min, d.max), style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
+            Text("%.0f–%.0f".format(java.util.Locale.ROOT, d.min, d.max) + suffix, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
             Spacer(Modifier.weight(1f))
             Text(d.last, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
         }
