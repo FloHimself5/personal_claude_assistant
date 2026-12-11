@@ -61,6 +61,8 @@ class BoardService:
     ) -> None:
         self.credits = credits
         self.notifier = notifier
+        self.alert_send: Any = None
+        """async send(text): set on a user instance, plan alerts go there (to the admin) instead."""
         self.channel, self.main_chat_id, self.cfg, self.kv = channel, main_chat_id, cfg, kv
         self.usage, self.rate_limits, self.jobs, self.todos = usage, rate_limits, jobs, todos
         self.plan_file, self.daily_budget = plan_file, daily_budget
@@ -191,6 +193,14 @@ class BoardService:
     async def _alerts(self, view: PlanView, now: datetime) -> None:
         for key, text in plan_alerts(view, self.rate_limits.all(), self.cfg.alert_percent, now):
             if self.kv.get(f"alert:{key}"):
+                continue
+            if self.alert_send is not None:  # a user instance: plan alerts are the admin's
+                try:
+                    await self.alert_send(text)
+                except Exception:
+                    log.exception("could not send plan alert")
+                    continue
+                self.kv.set(f"alert:{key}", now.isoformat(timespec="seconds"))
                 continue
             try:
                 await self.channel.send(OutgoingMessage(chat_id=self.main_chat_id, text=text))

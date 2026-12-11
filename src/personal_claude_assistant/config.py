@@ -99,6 +99,8 @@ class AgentConfig(BaseModel):
         default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
     )
     """Aliases usable with /model."""
+    user_models: list[str] = Field(default_factory=lambda: ["haiku", "sonnet"])
+    """On a user instance (``instance.role: user``), the /model aliases the user may pick (plus default)."""
     daily_reset_hour: int | None = 4
     """Local hour after which an older session is summarized and restarted. None disables."""
     recent_notes_days: int = 2
@@ -162,6 +164,9 @@ class DelegationConfig(BaseModel):
     """Largest single SDK message of a delegated job (large Read results, e.g. PDF pages)."""
     default_action: Literal["allow", "confirm", "deny"] = "confirm"
     """Tool calls matching no agent rule."""
+    user_enabled_tools: list[str] = Field(default_factory=list)
+    """On a user instance, shell/code/repo/system tools are denied ("ask the admin to enable"); tool name
+    globs listed here are enabled again (the admin's call, e.g. ``["mcp__github__*"]``)."""
     auto_answer: bool = True
     """Let Jarvis answer an agent's question when memory settles it (never approvals)."""
     models: dict[str, str] = Field(
@@ -950,6 +955,9 @@ class DrivingConfig(BaseModel):
     country: str = "DE"
     """countrySet for address search."""
     api_url: str = "https://api.tomtom.com"
+    live_leave_by: bool = True
+    """Phone app: live car leave-by for located events transit does not track (needs the app + a chat)."""
+    live_check_seconds: int = Field(120, ge=30)
 
 
 class CommuteConfig(BaseModel):
@@ -1275,6 +1283,16 @@ class InstanceConfig(BaseModel):
     """Accent colour for the app header, ``#rrggbb``; empty: none."""
     managed: bool = False
     """Set at load time: running as a ``jarvis-instances`` instance (``JARVIS_HOME``)."""
+    role: Literal["admin", "user"] = "admin"
+    """Set at load time from ``instances.yaml`` (``role:`` / ``admin:``); classic mode: admin. A user
+    instance hides admin commands and panels, denies system tools to sub-agents and hands system notices
+    to the admin instance (docs/instances.md "Roles")."""
+    admin_instance: str = ""
+    """Set at load time: the admin instance's name ("" in classic mode or without an admin)."""
+    admin_name: str = ""
+    """Set at load time: the admin's display name (``person``), e.g. for "That one is for Alex"."""
+    person: str = ""
+    """Set at load time: this instance's person (registry ``person``, else the name capitalised)."""
 
     @field_validator("color")
     @classmethod
@@ -1429,6 +1447,21 @@ def _apply_shared(settings: Settings) -> None:
         ag.extra_paths.append(ideas)  # workspace/plans/ideas.md is a symlink to it
 
 
+def _apply_role(inst: InstanceConfig, entry: Any, name: str) -> None:
+    """Role, admin and person from ``instances.yaml`` (the registry is the single source of truth)."""
+    from .instances.registry import admin_instance, role_of
+
+    try:
+        inst.role = role_of(name)  # type: ignore[assignment]
+        admin = admin_instance()
+    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+        return
+    if admin is not None:
+        inst.admin_instance, inst.admin_name = admin.name, admin.display_name
+    if entry is not None:
+        inst.person = entry.display_name
+
+
 def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -> None:
     """Instance name/colour, and per-instance defaults (port and colour from instances.yaml, launchd
     label, log paths, serve port) for a managed instance; explicit config.yaml values win, except the
@@ -1438,6 +1471,8 @@ def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -
     inst = settings.instance
     inst.managed = managed
     inst.name = inst.name or settings.base_dir.name
+    inst.role = "admin"  # classic mode; a managed instance takes its role from the registry
+    inst.person = inst.person or inst.name.capitalize()
     if (fl := settings.library.finder_link) is not None and "{instance}" in str(fl):
         settings.library.finder_link = Path(str(fl).replace("{instance}", inst.name))
     given = {k: set((raw.get(k) or {}).keys()) for k in ("dashboard", "doctor", "logging", "debugger")}
@@ -1451,6 +1486,7 @@ def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -
         if entry is not None:
             settings.dashboard.port = entry.port
             inst.color = inst.color or entry.color
+        _apply_role(inst, entry, settings.base_dir.name)
         if "log_files" not in given["doctor"]:
             settings.doctor.log_files = [log_file(inst.name)]
         if "dir" not in given["logging"]:

@@ -127,18 +127,23 @@ class ExpenseStore:
         row = {c: e.get(c) for c in cols}
         row.setdefault("created_at", time.time())
         with self._db.lock:
-            cur = self._db.execute(
-                f"INSERT OR IGNORE INTO entries ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
-                row,
-            )
-            if cur.rowcount == 0:
-                self._db.rollback()
-                return False
-            self._db.executemany(
-                "INSERT INTO allocations (entry, member, cents) VALUES (?,?,?)",
-                [(e["id"], m, c) for m, c in alloc.items()],
-            )
-            self._db.commit()
+            try:
+                cur = self._db.execute(
+                    f"INSERT OR IGNORE INTO entries ({', '.join(cols)}) "
+                    f"VALUES ({', '.join(':' + c for c in cols)})",
+                    row,
+                )
+                if cur.rowcount == 0:
+                    self._db.rollback()
+                    return False
+                self._db.executemany(
+                    "INSERT INTO allocations (entry, member, cents) VALUES (?,?,?)",
+                    [(e["id"], m, c) for m, c in alloc.items()],
+                )
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()  # never leave half an entry for the next commit to persist
+                raise
         return True
 
     def entry(self, eid: str) -> dict[str, Any] | None:
@@ -182,16 +187,20 @@ class ExpenseStore:
 
     def replace_entry(self, eid: str, fields: dict[str, Any], alloc: dict[str, int] | None) -> None:
         with self._db.lock:
-            if fields:
-                sets = ", ".join(f"{k}=:{k}" for k in fields)
-                self._db.execute(f"UPDATE entries SET {sets} WHERE id=:id", {**fields, "id": eid})
-            if alloc is not None:
-                self._db.execute("DELETE FROM allocations WHERE entry=?", (eid,))
-                self._db.executemany(
-                    "INSERT INTO allocations (entry, member, cents) VALUES (?,?,?)",
-                    [(eid, m, c) for m, c in alloc.items()],
-                )
-            self._db.commit()
+            try:
+                if fields:
+                    sets = ", ".join(f"{k}=:{k}" for k in fields)
+                    self._db.execute(f"UPDATE entries SET {sets} WHERE id=:id", {**fields, "id": eid})
+                if alloc is not None:
+                    self._db.execute("DELETE FROM allocations WHERE entry=?", (eid,))
+                    self._db.executemany(
+                        "INSERT INTO allocations (entry, member, cents) VALUES (?,?,?)",
+                        [(eid, m, c) for m, c in alloc.items()],
+                    )
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
 
     def has_import_ref(self, group_id: str, ref: str) -> bool:
         r = self._db.execute(

@@ -1,5 +1,6 @@
-"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled, optional person), single
-source of truth, and the ``shared:`` block (``{feature: [instance names]}``, see ``instances.shared``)."""
+"""``<root>/instances.yaml``: the instance list (name, port, colour, enabled, optional person and role),
+single source of truth, the ``shared:`` block (``{feature: [instance names]}``, see ``instances.shared``)
+and ``admin:`` (the instance that runs the machine and gets system notices; see ``role_of``)."""
 
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ from .home import jarvis_root, valid_name
 
 FIRST_PORT = 8787
 FILE_NAME = "instances.yaml"
+ADMIN, USER = "admin", "user"
+ROLES = (ADMIN, USER)
 
 
 @dataclass
@@ -24,6 +27,8 @@ class Instance:
     person: str = ""
     """Display name of the person this Jarvis belongs to (messages share point); empty: the name
     capitalised (see ``display_name``)."""
+    role: str = ""
+    """``admin`` or ``user``; empty: see ``role_of`` (the ``admin:`` instance, else admin)."""
 
     @property
     def display_name(self) -> str:
@@ -55,9 +60,40 @@ def load(root: Path | None = None) -> list[Instance]:
                 color=str(item.get("color") or ""),
                 enabled=bool(item.get("enabled", True)),
                 person=str(item.get("person") or "").strip(),
+                role=_role(item.get("role")),
             )
         )
     return out
+
+
+def _role(value: object) -> str:
+    v = str(value or "").strip().lower()
+    return v if v in ROLES else ""
+
+
+def load_admin(root: Path | None = None) -> str:
+    """The top-level ``admin:`` instance name ("" when unset or invalid)."""
+    name = str(_raw(root).get("admin") or "").strip()
+    return name if valid_name(name) else ""
+
+
+def role_of(name: str, root: Path | None = None) -> str:
+    """Effective role of an instance: its ``role:``, else admin when it is the ``admin:`` instance or
+    no ``admin:`` is set (setups from before roles keep working), else user."""
+    inst = find(name, root)
+    if inst is not None and inst.role:
+        return inst.role
+    admin = load_admin(root)
+    return ADMIN if not admin or admin == name else USER
+
+
+def admin_instance(root: Path | None = None) -> Instance | None:
+    """The instance that gets system notices: ``admin:``, else the first one with ``role: admin``."""
+    items = load(root)
+    admin = load_admin(root)
+    return next((i for i in items if i.name == admin), None) or next(
+        (i for i in items if i.role == ADMIN), None
+    )
 
 
 def load_shared(root: Path | None = None) -> dict[str, list[str]]:
@@ -73,14 +109,22 @@ def load_shared(root: Path | None = None) -> dict[str, list[str]]:
 
 
 def save(
-    instances: list[Instance], root: Path | None = None, shared: dict[str, list[str]] | None = None
+    instances: list[Instance],
+    root: Path | None = None,
+    shared: dict[str, list[str]] | None = None,
+    admin: str | None = None,
 ) -> Path:
-    """Write the registry; ``shared=None`` keeps the existing ``shared:`` block."""
+    """Write the registry; ``shared=None`` / ``admin=None`` keep the existing block / value."""
     if shared is None:
         shared = load_shared(root)
+    if admin is None:
+        admin = load_admin(root)
     path = registry_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {"instances": [_entry(i) for i in instances]}
+    data: dict = {}
+    if admin:
+        data["admin"] = admin
+    data["instances"] = [_entry(i) for i in instances]
     if shared:
         data["shared"] = {k: list(v) for k, v in shared.items() if v}
     body = "# Jarvis instances (jarvis-instances); one folder each under instances/<name>/\n"
@@ -93,8 +137,9 @@ def save(
 
 def _entry(inst: Instance) -> dict:
     d = asdict(inst)
-    if not d["person"]:
-        del d["person"]  # optional; only written when set
+    for key in ("person", "role"):
+        if not d[key]:
+            del d[key]  # optional; only written when set
     return d
 
 

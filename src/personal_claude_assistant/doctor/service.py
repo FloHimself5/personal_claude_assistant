@@ -19,6 +19,14 @@ FAILING_KEY = "doctor:failing"
 LAST_KEY = "doctor:last"
 DAY_KEY = "doctor:last_day"
 
+SYSTEM_CHECKS = frozenset({"Claude", "Credits", "Errors", "Tailscale", "Platform", "Disk", "Discord"})
+"""The machine's and the admin's checks; on a user instance they go to the admin, and the user's /doctor
+shows only the other ones (their own connections)."""
+
+
+def is_system_check(name: str) -> bool:
+    return name in SYSTEM_CHECKS or name.startswith(("MCP ", "Backup"))
+
 
 def failure_line(c: Check) -> str:
     return f"⚠️ Self-check: {c.name} — {c.detail}" + (f" → {c.fix_hint}" if c.fix_hint else "")
@@ -38,6 +46,8 @@ class DoctorService:
         self.send = send
         self.cfg = cfg
         self.tz = tz
+        self.send_system: Callable[[str], Awaitable[None]] | None = None
+        """User instance: posts system-check failures/recoveries to the admin (else all go to `send`)."""
         self._lock = asyncio.Lock()
 
     async def run_now(self) -> list[Check]:
@@ -50,29 +60,39 @@ class DoctorService:
 
     def diff(self, results: list[Check]) -> list[str]:
         """Messages for new failures and recoveries; updates the persisted failing set."""
+        return [line for _, line in self._diff(results)]
+
+    def _diff(self, results: list[Check]) -> list[tuple[str, str]]:
         try:
             failing: dict[str, str] = json.loads(self.kv.get(FAILING_KEY) or "{}")
         except ValueError:
             failing = {}
-        out: list[str] = []
+        out: list[tuple[str, str]] = []
         for c in results:
             if not c.ok and c.name not in failing:
-                out.append(failure_line(c))
+                out.append((c.name, failure_line(c)))
                 failing[c.name] = c.detail
             elif c.ok and c.name in failing:
-                out.append(f"✓ {c.name} works again")
+                out.append((c.name, f"✓ {c.name} works again"))
                 del failing[c.name]
         self.kv.set(FAILING_KEY, json.dumps(failing))
         return out
 
     async def report(self) -> list[str]:
-        """Runs the checks and posts failures/recoveries (deduped) to the main channel."""
-        lines = self.diff(await self.run_now())
-        if lines and self.send is not None:
-            try:
-                await self.send("\n".join(lines))
-            except Exception:
-                log.exception("could not post self-check result")
+        """Runs the checks and posts failures/recoveries (deduped) to the main channel; with
+        `send_system`, the system checks' lines go there instead."""
+        pairs = self._diff(await self.run_now())
+        lines = [line for _, line in pairs]
+        own, system = lines, []
+        if self.send_system is not None:
+            own = [line for name, line in pairs if not is_system_check(name)]
+            system = [line for name, line in pairs if is_system_check(name)]
+        for send, part in ((self.send, own), (self.send_system, system)):
+            if part and send is not None:
+                try:
+                    await send("\n".join(part))
+                except Exception:
+                    log.exception("could not post self-check result")
         return lines
 
     def _due(self, now: datetime) -> bool:

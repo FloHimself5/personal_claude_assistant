@@ -23,6 +23,7 @@ from .services import (
     _home_servers,
     _kitchen_servers,
     _make_driving,
+    _make_driving_live,
     _make_football,
     _make_kitchen,
     _make_messages,
@@ -89,6 +90,7 @@ def _features(app: App) -> None:
     app.driving = _make_driving(settings, location)
     if app.transit is not None:
         app.transit.driving = app.driving  # car line in the transit briefing / leave-by reminder
+    app.driving_live = _make_driving_live(settings, app.driving, app.transit, app.cal_client, app.alert)
     if settings.commute.enabled:
         from ..commute.service import CommuteService
 
@@ -284,3 +286,6 @@ def _router(app: App) -> None:
     router_contributions(app, router)
     if app.bridge is not None:
         app.bridge.relay = router.system_turn
+    from .roles import wire_roles
+
+    wire_roles(app)

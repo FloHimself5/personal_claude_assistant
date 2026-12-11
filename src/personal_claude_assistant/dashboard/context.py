@@ -60,7 +60,17 @@ class DashboardContext:
     """Companion-app WebView sessions (``/app-login``); its ``is_active`` is wired to the device store."""
     panels: list[Any] = field(default_factory=list)
     """Feature panels (core.feature.DashboardPanel) contributed by registered features."""
+    ops_summary: Callable[[], dict[str, Any]] | None = None
+    """Counts-only status of this instance (instances/ops.py) for ``GET /ops/summary``; None: 404."""
+    instances: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None
+    """Admin: one row per registered instance (instances/ops.overview); None hides the Instances page."""
+    restart_instance: Callable[[str], str] | None = None
+    """Admin: restart an instance by name (``jarvis-instances restart``) -> status line."""
     sse_tick: float = 1.0
     stopping: bool = False
     """Set on shutdown so open live-update streams end cleanly."""
     """Seconds between SSE loop iterations (panels are checked every 5 ticks)."""
+
+    @property
+    def is_admin(self) -> bool:
+        return self.settings.instance.role != "user"

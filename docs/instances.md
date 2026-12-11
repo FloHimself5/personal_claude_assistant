@@ -68,12 +68,65 @@ uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
 uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us alice bob [--apply] [--restart]
+uv run jarvis-instances role alice admin|user
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
   launchd job (macOS) or systemd user unit (Linux) installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
+- `role`: sets `role:` on the instance (see Roles); `admin` also sets the top-level `admin:` (one admin: a
+  previous admin becomes a user). Restart the instance to apply.
+
+## Roles
+
+One person runs the machine and the code (the **admin**); others have an instance of their own (a **user**).
+`instances.yaml` holds the role per instance and which instance is the admin:
+
+```yaml
+admin: alex
+instances:
+  - {name: alex, port: 8787, person: Alex, role: admin}
+  - {name: sam, port: 8788, person: Sam, role: user}
+```
+
+An instance without `role:` is admin when it is the `admin:` instance or when no `admin:` is set (registries
+from before roles keep working); a classic single Jarvis is always admin. `/status` of the app API returns
+`role` and `admin_name`.
+
+The admin **operates** the other instances but never **reads** them: status, version, uptime, error counts,
+budget and app versions, restart and update; never chats, memory, notes, health, Us, money or files.
+
+On a **user** instance:
+
+- Admin-only commands (`/night`, `/errors`, `/security`, `/credits`, `/rules`, `/backup`, `/instances`,
+  `/restart`, `/app pair <other instance>`) are hidden from `/help` and the Discord slash list and answered with
+  "That one is for Alex. Want me to tell them?"; the button (or "yes") sends a `/tell` to the admin. A feature
+  marks its own commands with `core.interfaces.admin_only(handler)`.
+- `/status` and `/doctor` work; `/doctor` lists only the user's own connection checks (not Claude, credits,
+  errors, Tailscale, platform, disk, Discord, MCP or backup). `/model` offers only `agent.user_models`.
+- The dashboard answers 403 for the plan, credits, usage, Claude Code and errors panels and hides them (also
+  from the nav); the machine's Claude Code projects are never scanned there.
+- Sub-agents never get shell, code, repo or system tools (Bash, NotebookEdit, `mcp__*git*`, `*repo*`,
+  `*shell*`, `*terminal*`, `*exec*`, `*system*`, `*docker*`, `*ssh*`): "ask Alex to enable"; the admin can
+  enable some with `delegation.user_enabled_tools`. Own-data, web and workspace tools ask the user as before.
+- **System notices** (new error kinds, the doctor's system checks, the security check, connectivity /
+  Tailscale, backup failures, the disk watch, the smoke test, the self-check, plan alerts) are not posted to
+  the user. They go through the `messages` share point (kind `system`) to the admin, who sees
+  "Sam's Jarvis: calendar_g: token expired (×6)" with **Restart** and **Details** (counts only) buttons.
+  The user sees a plain line only when a feature they use is hit ("Calendar is not working right now. Alex has
+  been told."), or "Jarvis is being fixed" for faults that hit the chat. Reaching the daily budget cap also
+  sends the admin a short note "Sam reached today's budget cap". So a user instance can keep
+  `logging.notify_errors`, `security` and `connectivity` on; it needs to share `messages` with the admin
+  (without it, system notices are dropped with a log line). Code: `Notify.send(..., audience="system",
+  user_text=...)` in `core/notify.py`.
+
+On the **admin** instance everything is delivered as before. Its dashboard has an **Instances** page (`/instances`):
+one row per instance with up/down, version, uptime, error counts, budget used and the app versions of paired
+phones, plus **Restart** (and **Update** when the instance runs an older version), which run
+`jarvis-instances restart <name>` (waits for running jobs). `/instances` and `/restart [name]` do the same
+in chat. The data comes from each instance's `GET /ops/summary` (counts only, dashboard token as Bearer; the
+admin reads the other instances' `data/dashboard_token` on this machine; `instances/ops.py`).
 
 ## Share points
 
@@ -238,6 +291,8 @@ instances:
   Robert's todo list." at once, then the quiet line "✓ on Robert's todo list".
 - `messages.enabled: false` in a member's `config.yaml` turns it off there.
 - Older `messages.db` files get the `kind`/`due` columns added on start (ALTER TABLE, no data moves).
+- Kind `system` carries a user instance's system notices to the admin (see Roles); these are not shown in
+  `/tell` listings or as "latest message", and they have no receipt lines.
 
 ## Moving an existing repo-root Jarvis
 

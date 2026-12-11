@@ -60,6 +60,8 @@ def _delegation(app: App) -> None:
         budget=app.budget,
     )
     bridge.manager = manager
+    manager.role, manager.admin_name = settings.instance.role, settings.instance.admin_name
+    manager.user_enabled_tools = list(d.user_enabled_tools)
     bridge.notify_route = app.notify.route  # re-posted task prompts go where the user is now
     if stale := manager.mark_stale_interrupted():
         log.info("%d delegated job(s) left active by the last run: marked interrupted", stale)

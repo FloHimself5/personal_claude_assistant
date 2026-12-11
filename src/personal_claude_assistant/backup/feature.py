@@ -9,7 +9,7 @@ from typing import Any
 
 from ..config import BackupConfig
 from ..core.feature import BackgroundTask, DoctorCheck, Feature, FeatureContext
-from ..core.interfaces import CommandHandler, IncomingMessage
+from ..core.interfaces import CommandHandler, IncomingMessage, admin_only
 from ..doctor.checks import Check
 from .service import BackupService
 from .watch import DiskWatch, db_check, http_check, httpx_status, smoke
@@ -53,7 +53,12 @@ class BackupFeature(Feature):
             log.warning("backup: %s", text)
             return
         await notify.send(
-            text, None, importance="alert" if kind == "safety" else None, kind=kind, open="chat"
+            text,
+            None,
+            importance="alert" if kind == "safety" else None,
+            kind=kind,
+            open="chat",
+            audience="system",  # backup failures, smoke test, disk watch: the admin's job
         )
 
     async def command(self, msg: IncomingMessage, args: str) -> str:
@@ -64,7 +69,7 @@ class BackupFeature(Feature):
         return self.svc.status()
 
     def commands(self) -> dict[str, CommandHandler]:
-        return {"backup": self.command} if self.svc else {}
+        return {"backup": admin_only(self.command)} if self.svc else {}
 
     async def _nightly(self, stop: asyncio.Event) -> None:
         assert self.svc is not None

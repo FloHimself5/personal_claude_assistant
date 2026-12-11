@@ -297,6 +297,22 @@ CommandHandler = Callable[[IncomingMessage, str], Awaitable[str]]
 """(message, argument text) -> reply text."""
 
 
+def admin_only(handler: CommandHandler) -> CommandHandler:
+    """Mark a router command as admin-only: on a user instance (``instance.role: user``) it is hidden from
+    /help and the slash list and answered with a friendly refusal (core/router.py)."""
+
+    async def guarded(msg: IncomingMessage, arg: str) -> str:
+        return await handler(msg, arg)
+
+    guarded.admin_only = True  # type: ignore[attr-defined]
+    guarded.__wrapped__ = handler  # type: ignore[attr-defined]
+    return guarded
+
+
+def is_admin_only(handler: object) -> bool:
+    return bool(getattr(handler, "admin_only", False))
+
+
 @dataclass
 class AppContext:
     settings: Settings

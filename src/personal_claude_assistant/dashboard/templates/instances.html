@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>Instances</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+<script src="/static/htmx.min.js"></script>
+</head>
+<body{% if in_app %} class="in-app"{% endif %}>
+<header class="top">
+  <h1>Instances</h1>{% with current = "instances" %}{% include "_nav.html" %}{% endwith %}
+</header>
+<main class="grid">
+  <section class="card wide" aria-labelledby="h-instances">
+    <h2 id="h-instances">Jarvis on this machine</h2>
+    <p class="muted">Counts only: no chats, memory, notes, health, money or files. Restart waits for running jobs.</p>
+    <ul class="log">
+    {% for r in rows %}{% set s = r.summary %}
+      <li>
+        <span class="pill {{ 'ok' if r.up else 'bad' }}">{{ 'up' if r.up else ('down' if r.enabled else 'off') }}</span>
+        <strong>{{ r.name }}</strong> <span class="muted">{{ r.role }}</span>
+        {% if r.up %}
+        <span class="num">· {{ s.version or '?' }} · up {{ ((s.uptime_s or 0) / 3600) | round(1) }} h
+        · errors 24 h {{ s.errors_24h if s.errors_24h is not none else '?' }}{% if s.error_kinds_24h %} ({{ s.error_kinds_24h }} kinds){% endif %}
+        {% if s.budget_spent_usd is not none %}· budget {{ s.budget_spent_usd | usd }}{% if s.budget_cap_usd %} of {{ s.budget_cap_usd | usd }}{% endif %}{% endif %}
+        {% if s.jobs_active %}· {{ s.jobs_active }} jobs running{% endif %}
+        {% if s.doctor_failing %}· self-check {{ s.doctor_failing }} failing{% endif %}
+        · app {{ (s.app_versions or ['none']) | join(', ') }}</span>
+        {% endif %}
+        <span class="toolbar" id="act-{{ r.name }}">
+          <button class="btn" hx-post="/instances/{{ r.name }}/restart" hx-target="#act-{{ r.name }}" hx-confirm="Restart {{ r.name }}?">Restart</button>
+          {% if r.up and own_version and s.version and s.version != own_version %}
+          <button class="btn" hx-post="/instances/{{ r.name }}/update" hx-target="#act-{{ r.name }}" hx-confirm="Update {{ r.name }} to {{ own_version }}?">Update</button>
+          {% endif %}
+        </span>
+      </li>
+    {% else %}
+      <li class="muted">No instances in instances.yaml.</li>
+    {% endfor %}
+    </ul>
+  </section>
+</main>
+</body>
+</html>

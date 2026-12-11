@@ -12,7 +12,7 @@ from typing import Any
 
 from ..config import SecurityCheckConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext
-from ..core.interfaces import Card, CommandHandler, IncomingMessage
+from ..core.interfaces import Card, CommandHandler, IncomingMessage, admin_only
 from . import report
 from .scan import Finding, Scanner, ScanResult
 
@@ -151,14 +151,22 @@ class SecurityFeature(Feature):
         if notify is not None:
 
             async def post(text: str, actions: Any, card: Card) -> None:
-                await notify.send(text, actions, card=card, importance="alert", kind="safety", open="chat")
+                await notify.send(
+                    text,
+                    actions,
+                    card=card,
+                    importance="alert",
+                    kind="safety",
+                    open="chat",
+                    audience="system",
+                )
 
         self.svc = SecurityCheck(cfg, make_scanner(ctx.settings), ctx.data_dir / "security_state.json", post)
         log.info("security check on (%s, last %g h)", cfg.time, cfg.window_hours)
         return self.svc
 
     def commands(self) -> dict[str, CommandHandler]:
-        return {"security": self.svc.command} if self.svc else {}
+        return {"security": admin_only(self.svc.command)} if self.svc else {}
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run] if self.svc else []

@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS cook_log (
 );
 CREATE INDEX IF NOT EXISTS stock_product ON stock(product_id);
 CREATE INDEX IF NOT EXISTS ingredients_recipe ON recipe_ingredients(recipe_id);
+CREATE TABLE IF NOT EXISTS recipe_drafts (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+);
 """
 # Columns added after the first schema (idempotent ALTERs): table -> [(column, declaration)].
 _COLUMNS: dict[str, list[tuple[str, str]]] = {
@@ -304,6 +308,28 @@ class KitchenStore:
 
     def close(self) -> None:
         self._db.close()
+
+    # ---- recipe import drafts (survive a restart) -----------------------------------------------
+    def draft_put(self, draft_id: str, data: dict[str, Any]) -> None:
+        self._db.execute(
+            "INSERT INTO recipe_drafts (id, data) VALUES (?,?) "
+            "ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            (draft_id, json.dumps(data, ensure_ascii=False)),
+        )
+        self._db.commit()
+
+    def draft_delete(self, draft_id: str) -> None:
+        self._db.execute("DELETE FROM recipe_drafts WHERE id=?", (draft_id,))
+        self._db.commit()
+
+    def drafts_all(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for did, raw in self._db.execute("SELECT id, data FROM recipe_drafts"):
+            try:
+                out[did] = json.loads(raw)
+            except ValueError:
+                continue
+        return out
 
     # ---- products ------------------------------------------------------------------------------
 
@@ -747,32 +773,36 @@ class KitchenStore:
             name = _clean_name(ing.get("name"))
             q, base = normalize(_qty(ing.get("qty")), ing.get("unit"))
             parsed.append((name, q, base, bool(ing.get("optional")), ing.get("note")))
-        cur = self._db.execute(
-            "INSERT INTO recipes (title, servings, time_min, tags, source_url, notes, created) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (
-                title,
-                servings,
-                int(time_min) if time_min else None,
-                json.dumps([str(t) for t in tags or []], ensure_ascii=False),
-                source_url,
-                notes,
-                _now(),
-            ),
-        )
-        rid = cur.lastrowid
-        for name, q, base, optional, note in parsed:
-            p = self.ensure_product(name, base)
-            self._db.execute(
-                "INSERT INTO recipe_ingredients (recipe_id, product_id, qty, unit, optional, note) "
-                "VALUES (?,?,?,?,?,?)",
-                (rid, p.id, q, base, int(optional), str(note) if note else None),
+        products = [self.ensure_product(name, base) for name, _q, base, *_ in parsed]
+        try:  # one transaction: a crash or error never leaves a recipe without its ingredients/steps
+            cur = self._db.execute(
+                "INSERT INTO recipes (title, servings, time_min, tags, source_url, notes, created) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (
+                    title,
+                    servings,
+                    int(time_min) if time_min else None,
+                    json.dumps([str(t) for t in tags or []], ensure_ascii=False),
+                    source_url,
+                    notes,
+                    _now(),
+                ),
             )
-        for n, text in enumerate([s for s in (steps or []) if str(s).strip()], 1):
-            self._db.execute(
-                "INSERT INTO recipe_steps (recipe_id, n, text) VALUES (?,?,?)", (rid, n, str(text))
-            )
-        self._db.commit()
+            rid = cur.lastrowid
+            for p, (_name, q, base, optional, note) in zip(products, parsed, strict=True):
+                self._db.execute(
+                    "INSERT INTO recipe_ingredients (recipe_id, product_id, qty, unit, optional, note) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (rid, p.id, q, base, int(optional), str(note) if note else None),
+                )
+            for n, text in enumerate([s for s in (steps or []) if str(s).strip()], 1):
+                self._db.execute(
+                    "INSERT INTO recipe_steps (recipe_id, n, text) VALUES (?,?,?)", (rid, n, str(text))
+                )
+            self._db.commit()
+        except BaseException:
+            self._db.rollback()
+            raise
         out = self.recipe(rid or 0)
         assert out
         return out

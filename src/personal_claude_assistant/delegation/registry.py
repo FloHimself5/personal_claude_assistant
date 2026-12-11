@@ -290,6 +290,39 @@ def decide(
     return default
 
 
+USER_DENIED_TOOLS = (
+    "Bash",
+    "BashOutput",
+    "KillBash",
+    "KillShell",
+    "NotebookEdit",
+    "mcp__*git*",
+    "mcp__*repo*",
+    "mcp__*shell*",
+    "mcp__*terminal*",
+    "mcp__*exec*",
+    "mcp__*system*",
+    "mcp__*docker*",
+    "mcp__*ssh*",
+)
+"""Shell, code, repo and system tools: denied to sub-agents on a user instance (R13) before any rule,
+unless ``delegation.user_enabled_tools`` enables them. Own-data, web and workspace file tools still ask."""
+
+
+def user_denied(tool_name: str, enabled: list[str] | tuple[str, ...] = ()) -> bool:
+    """True when a user instance must deny this tool (see USER_DENIED_TOOLS)."""
+    name = tool_name.lower()
+    if any(fnmatch.fnmatchcase(name, g.lower()) for g in enabled):
+        return False
+    return any(fnmatch.fnmatchcase(name, g.lower()) for g in USER_DENIED_TOOLS)
+
+
+def user_denied_message(admin: str) -> str:
+    return (
+        f"Shell, code, repo and system tools are off on this Jarvis: ask {admin or 'the admin'} to enable it."
+    )
+
+
 def confirm_keywords(spec: AgentSpec) -> list[str]:
     """Verb stems of the agent's `confirm` tools (``mcp__mail__move_messages`` -> ``mov``)."""
     stems: list[str] = []

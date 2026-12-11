@@ -75,7 +75,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.4 -->
 <!-- auto:stats -->
-Version **0.4.0** (Android app 0.4.6) · 12 pluggable built-in features · about 121 MCP tools · about 1350 tests
+Version **0.4.10** (Android app 0.4.10) · 15 pluggable built-in features · about 126 MCP tools · about 1445 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -187,6 +187,9 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `expenses` | The expenses feature: shared ledger (share point `expenses`), tools, `/money`, `/api/v1/money/*` |
 | `nightshift` | The night shift feature: `/night`, a background scheduler, an incoming hook (good night / first morning |
 | `security` | Security check feature: nightly scan (04:30) + `/security`. Local only, zero tokens |
+| `backup` | Backup feature: nightly backup, `/backup`, doctor check, briefing line, start smoke test, disk watch |
+| `notifications` | Feature: runs the digest release loop and exposes the gate (`morning_info()`) to the briefing |
+| `connections` | The connections feature: services linked from the phone app (see docs/app-api.md) |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use

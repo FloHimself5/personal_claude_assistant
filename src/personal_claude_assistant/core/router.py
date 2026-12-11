@@ -19,6 +19,7 @@ from .interfaces import (
     CommandHandler,
     IncomingMessage,
     OutgoingMessage,
+    is_admin_only,
     send_with_actions,
 )
 from .streaming import StreamWriter, can_stream
@@ -60,6 +61,29 @@ HELP = (
 )
 
 
+ADMIN_COMMANDS = frozenset({"errors", "credits", "rules", "instances", "restart"})
+"""Built-in admin-only commands; feature commands use ``interfaces.admin_only``. On a user instance they
+are hidden from /help and the slash list and refused (with an offer to tell the admin)."""
+YES = frozenset({"yes", "y", "ja", "yes please", "ok", "please", "👍"})
+TELL_BUTTON = "Yes, tell them"
+
+
+def admin_arg_only(name: str, arg: str) -> bool:
+    """Admin-only uses of an otherwise shared command: ``/app pair <other instance>``."""
+    verb, _, rest = arg.strip().partition(" ")
+    return name == "app" and verb.lower() == "pair" and bool(rest.strip())
+
+
+def help_text(hidden: set[str]) -> str:
+    """HELP without the parts (``·``-separated) that start with a hidden command."""
+    out = []
+    for line in HELP.splitlines():
+        parts = [p for p in line.split(" · ") if p.split(" ")[0].strip("`/").split("[")[0] not in hidden]
+        if parts:
+            out.append(" · ".join(parts))
+    return "\n".join(out)
+
+
 async def _notify_sent(cb: CardSent, ids: list[str] | None, card: Card | None) -> None:
     try:
         await cb(ids, card)
@@ -98,6 +122,15 @@ class Router:
         self.agent = agent
         self.channels = channels
         self.allowed_users = allowed_users
+        self.role = "admin"
+        """``user``: admin-only commands are hidden and refused (set by the wiring from instance.role)."""
+        self.admin_name = ""
+        self.user_models: list[str] | None = None
+        """On a user instance: the /model aliases allowed (None = all)."""
+        self.tell_admin: Callable[[str], Awaitable[str]] | None = None
+        """Send a /tell to the admin (messages share point); None: the refusal offers nothing."""
+        self._offers: dict[str, str] = {}
+        """session key -> refused command the user may ask the admin about (answer "yes")."""
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._busy: set[str] = set()
         self.incoming_hooks: list[Callable[[IncomingMessage], Awaitable[None]]] = []
@@ -139,6 +172,65 @@ class Router:
     def is_allowed(self, msg: IncomingMessage) -> bool:
         return msg.user_id in self.allowed_users.get(msg.channel, set())
 
+    # ---- roles -------------------------------------------------------------------------------
+
+    @property
+    def is_user(self) -> bool:
+        return self.role == "user"
+
+    def admin_command(self, name: str) -> bool:
+        handler = self.commands.get(name)
+        return name in ADMIN_COMMANDS or (handler is not None and is_admin_only(handler))
+
+    def hidden_commands(self) -> set[str]:
+        """Commands this instance hides (admin-only ones on a user instance)."""
+        return {n for n in self.commands if self.admin_command(n)} if self.is_user else set()
+
+    def visible_commands(self) -> dict[str, CommandHandler]:
+        hidden = self.hidden_commands()
+        return {n: h for n, h in self.commands.items() if n not in hidden}
+
+    def _admin_label(self) -> str:
+        return self.admin_name or "the admin"
+
+    async def _refuse(self, msg: IncomingMessage, command: str) -> None:
+        admin = self._admin_label()
+        if self.tell_admin is None:
+            await self._reply(msg, f"That one is for {admin}.")
+            return
+        self._offers[msg.session_key] = command
+        key = msg.session_key
+
+        async def tell() -> None:
+            if self._offers.pop(key, None) is not None:
+                await self._reply(msg, await self._forward(command))
+
+        await send_with_actions(
+            self.channels[msg.channel],
+            msg.chat_id,
+            f"That one is for {admin}. Want me to tell them?",
+            {TELL_BUTTON: tell},
+            msg.message_id,
+        )
+
+    async def _forward(self, command: str) -> str:
+        assert self.tell_admin is not None
+        try:
+            return await self.tell_admin(f"Could you run `{command}` for me? I asked for it on my Jarvis.")
+        except Exception as e:
+            log.warning("could not tell the admin: %s", e)
+            return f"Couldn't reach {self._admin_label()} right now."
+
+    async def _answer_offer(self, msg: IncomingMessage) -> bool:
+        """A "yes" to the last refusal forwards it to the admin; any other message drops the offer."""
+        command = self._offers.pop(msg.session_key, None)
+        if command is None:
+            return False
+        if msg.text.strip().lower().rstrip("!.") in YES:
+            await self._reply(msg, await self._forward(command))
+            return True
+        return False
+
     async def handle(self, msg: IncomingMessage) -> None:
         if not self.is_allowed(msg):
             log.info("ignored message from non-allowed user %s on %s", msg.user_id, msg.channel)
@@ -155,6 +247,8 @@ class Router:
             return
         msg = routed
 
+        if self._offers and await self._answer_offer(msg):
+            return
         text = msg.text.strip()
         name, _, arg = text[1:].partition(" ") if text.startswith("/") else ("", "", "")
         is_task_cmd = name.lower() in ("tasks", "cancel", "rules")
@@ -162,6 +256,9 @@ class Router:
             return
         if text.startswith("/"):
             handler = self.commands.get(name.lower())
+            if handler and self.is_user and (self.admin_command(name.lower()) or admin_arg_only(name, arg)):
+                await self._refuse(msg, text)
+                return
             if handler:
                 if reply := await handler(msg, arg.strip()):  # "" = the handler posted its own reply
                     await self._reply(msg, reply)
@@ -313,9 +410,16 @@ class Router:
         return "Saved a summary to today's notes. Fresh start." if summary else "Fresh start."
 
     async def _cmd_model(self, msg: IncomingMessage, arg: str) -> str:
+        allowed = self.user_models if self.is_user else None
+        aliases_ = self.agent.model_aliases()
+        if allowed is not None:
+            aliases_ = {a: m for a, m in aliases_.items() if a in allowed}
         if not arg:
-            aliases = ", ".join(f"{a} ({m})" for a, m in self.agent.model_aliases().items())
+            aliases = ", ".join(f"{a} ({m})" for a, m in aliases_.items())
             return f"Current model: {self.agent.current_model(msg.session_key)}\nAliases: {aliases}, default"
+        if allowed is not None and arg.strip().lower() not in (*aliases_, "default"):
+            options = ", ".join([*aliases_, "default"])
+            return f"On this Jarvis you can pick: {options}. Ask {self._admin_label()} for other models."
         try:
             model = self.agent.set_model(msg.session_key, arg)
         except ValueError as e:
@@ -326,7 +430,7 @@ class Router:
         return self.agent.status(msg.session_key)
 
     async def _cmd_help(self, msg: IncomingMessage, arg: str) -> str:
-        return HELP
+        return help_text(self.hidden_commands() | ADMIN_COMMANDS) if self.is_user else HELP
 
     async def _cmd_todos(self, msg: IncomingMessage, arg: str) -> str:
         from ..todos.format import format_overview

@@ -10,6 +10,7 @@ import os
 import secrets
 from collections.abc import AsyncIterator
 from datetime import datetime
+from html import escape as html_escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -69,6 +70,9 @@ MANIFEST = {
 }
 NO_STORE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 FAILED_LOGINS_PER_MINUTE = 20
+ADMIN_PANELS = frozenset({"plan", "credits", "usage", "claudecode", "errors"})
+"""Panels only the admin instance shows (R25): shared plan, costs, the machine's Claude Code projects,
+server errors. A user instance answers 403 and hides them from the overview."""
 
 
 def safe_next(target: str | None) -> str:
@@ -185,7 +189,33 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         if request.headers.get("hx-request") != "true":
             raise HTTPException(403, "HX-Request header required")
 
+    def require_admin(request: Request) -> None:
+        """Signed in and this is the admin instance (a user instance: 403)."""
+        require_auth(request)
+        if not ctx.is_admin:
+            raise HTTPException(403, "admin only")
+
+    def require_admin_action(request: Request) -> None:
+        require_action(request)
+        if not ctx.is_admin:
+            raise HTTPException(403, "admin only")
+
+    def require_ops(request: Request) -> None:
+        """The dashboard cookie, or the dashboard token as a Bearer header (the admin instance's poll)."""
+        scheme, _, tok = (request.headers.get("authorization") or "").partition(" ")
+        if (
+            scheme.lower() == "bearer"
+            and tok
+            and secrets.compare_digest(tok.strip().encode(), ctx.token.encode())
+        ):
+            return
+        require_auth(request)
+
+    def visible_panels() -> list[str]:
+        return [p for p in panels.PANELS if ctx.is_admin or p not in ADMIN_PANELS]
+
     app.state.require_auth = require_auth  # for feature pages (Feature.dashboard_routes)
+    app.state.require_admin = require_admin
     app.state.dashboard_ctx = ctx
 
     @app.exception_handler(401)
@@ -208,6 +238,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     app.state.render = render
 
     async def panel_response(request: Request, panel: str) -> HTMLResponse:
+        if panel in ADMIN_PANELS and not ctx.is_admin:
+            raise HTTPException(403, "admin only")
         if panel == "plan":
             return render(request, "plan.html", p=panels.plan(ctx))
         if panel == "credits":
@@ -278,6 +310,30 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def healthz() -> dict[str, bool]:
         return {"ok": True}
 
+    @app.get("/ops/summary", dependencies=[Depends(require_ops)])
+    async def ops_summary() -> dict:
+        """Counts only (instances/ops.py): never chats, memory, notes, health, money or files."""
+        if ctx.ops_summary is None:
+            raise HTTPException(404)
+        return ctx.ops_summary()
+
+    @app.get("/instances", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
+    async def instances_page(request: Request) -> HTMLResponse:
+        if ctx.instances is None:
+            raise HTTPException(404, "instances are managed with jarvis-instances")
+        rows = await ctx.instances()
+        own = next((r["summary"].get("version") for r in rows if r["name"] == ctx.settings.instance.name), "")
+        return render(request, "instances.html", rows=rows, own_version=own)
+
+    @app.post(
+        "/instances/{name}/{verb}", response_class=HTMLResponse, dependencies=[Depends(require_admin_action)]
+    )
+    async def instance_action(name: str, verb: str) -> HTMLResponse:
+        if ctx.restart_instance is None or verb not in ("restart", "update"):
+            raise HTTPException(404)
+        status = await asyncio.to_thread(ctx.restart_instance, name)
+        return HTMLResponse(f"<span class='muted'>{html_escape(status)}</span>")
+
     @app.get("/api/menubar", dependencies=[Depends(require_auth)])
     async def menubar() -> dict[str, int]:
         """Cheap counts for the desktop menu-bar item: running helpers and ones waiting on the user."""
@@ -306,7 +362,7 @@ def create_app(ctx: DashboardContext) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
     async def index(request: Request) -> HTMLResponse:
-        return render(request, "index.html", panel_names=panels.PANELS)
+        return render(request, "index.html", panel_names=visible_panels())
 
     @app.get("/panel/{panel}", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
     async def panel(request: Request, panel: str) -> HTMLResponse:
@@ -489,7 +545,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     async def event_stream(request: Request) -> AsyncIterator[str]:
         yield ": connected\n\n"
         seen: dict[str, str] = {}
-        for p in panels.PANELS:
+        shown = visible_panels()
+        for p in shown:
             seen[p] = await _fingerprint(p)
         tick = 0
         last_ping = last_claude = asyncio.get_running_loop().time()
@@ -500,8 +557,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
                     return
                 tick += 1
                 now = asyncio.get_running_loop().time()
-                due = [p for p in panels.PANELS if p != "claudecode"] if tick % CHECK_EVERY == 0 else []
-                if now - last_claude >= CLAUDE_EVERY:
+                due = [p for p in shown if p != "claudecode"] if tick % CHECK_EVERY == 0 else []
+                if now - last_claude >= CLAUDE_EVERY and "claudecode" in shown:
                     last_claude = now
                     due.append("claudecode")
                 for p in due:

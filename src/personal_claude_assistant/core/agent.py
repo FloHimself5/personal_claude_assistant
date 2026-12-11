@@ -150,6 +150,8 @@ class MasterAgent:
         self.cfg = cfg
         self.run_slots = run_slots
         self.budget = budget
+        self.on_budget_reached: Callable[[float, float], Awaitable[None]] | None = None
+        """(spent, cap) once per day when the cap is reached (a user instance: a short note to the admin)."""
         self.context_provider = context_provider
         self.credit_store = credit_store
         self.rate_limit_store = rate_limit_store
@@ -341,11 +343,13 @@ class MasterAgent:
             log.exception("automatic session reset failed for %s", session_key)
 
         try:
-            async with run_slot(self.run_slots, waiting, f"turn {session_key}"):
-                reply = await asyncio.wait_for(
-                    self._run(session_key, prompt, user_turn, is_dm, images, on_text),
-                    timeout=self.cfg.timeout_seconds,
-                )
+
+            async def slotted() -> AgentReply:
+                async with run_slot(self.run_slots, waiting, f"turn {session_key}"):
+                    return await self._run(session_key, prompt, user_turn, is_dm, images, on_text)
+
+            # the timeout covers the wait for a run slot too: a stuck queue never hangs a chat
+            reply = await asyncio.wait_for(slotted(), timeout=self.cfg.timeout_seconds)
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
             return AgentReply(
@@ -355,8 +359,14 @@ class MasterAgent:
             log.exception("agent failed for %s", session_key)
             return AgentReply("Sorry, something went wrong on my side (see logs).", is_error=True)
         b = self.budget
-        if user_turn and b is not None and b.reached() and b.once(f"chat:{session_key}"):
-            reply.text = f"{reply.text}\n\n_{b.notice()}_"
+        if user_turn and b is not None and b.reached():
+            if b.once(f"chat:{session_key}"):
+                reply.text = f"{reply.text}\n\n_{b.notice()}_"
+            if self.on_budget_reached is not None and b.once("budget:admin"):
+                try:
+                    await self.on_budget_reached(b.spent(), b.cap_usd)
+                except Exception as e:
+                    log.warning("budget note failed: %s", e)
         return reply
 
     async def _context_line(self, session_key: str, now: datetime, is_dm: bool) -> str | None:

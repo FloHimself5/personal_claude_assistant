@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.10 (2026-12-11)
+- **One version**: the `VERSION` file at the repo root is the single source of truth; the Android `versionName` and the server's reported version read it, `pyproject.toml` mirrors it (checked by `tests/test_version.py`). Release steps: `docs/release.md`.
+- **Driving live leave-by**: for located events that transit does not track, the phone app gets the same live leave-by (`mode: "car"`, id `leave:car:<event id>`, extra `live_traffic` flag; keyless estimates are marked no live traffic). `driving.live_leave_by` / `driving.live_check_seconds`.
+- **Tech debt**: recipe import drafts survive a restart; recipe and expense writes are one transaction (rolled back on error); a replaced recipe is only deleted after the new one is saved; the messages database is closed on shutdown; the agent timeout now includes the wait for a run slot.
+
 ## 0.4.9 (2026-12-11)
 - **Live leave-by (app)**: from about 30 min before departure one ongoing notification "Leave 8:12 · S6 8:21 from X" with on time / delay, the arrival time and a progress bar, updated in place; sound only for the first post and when the leave time moves by more than 3 min. Android 16 promotes it (ProgressStyle, status-bar chip), older versions show a plain ongoing notification. Actions Route / Navigate (Google Maps) / Skip. The same row sits at the top of Today and its empty state shows the next appointment with a "Plan something" button.
 - **Quick wins**: the expense date is a date picker with Today / Yesterday chips; "Learn 5 min today to keep it" starts a short session; the chat folds a sub-agent's progress lines into one expandable row per job.

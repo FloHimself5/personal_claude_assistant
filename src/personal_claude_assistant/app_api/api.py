@@ -30,6 +30,8 @@ from .update import ApkSource, ApkWatcher
 log = logging.getLogger(__name__)
 
 PREFIX = "/api/v1"
+APP_VERSION_HEADER = "X-App-Version"
+"""Optional request header with the app's version name (recorded per device, shown to the admin)."""
 SMALL_BODY = 4 * 1024
 COMMUTE_TTL = 300.0
 CHAT_BODY = 64 * 1024
@@ -146,6 +148,8 @@ def app_api_router(
     *,
     version: str = "0",
     instance: dict[str, str] | None = None,
+    role: str = "admin",
+    admin_name: str = "",
     location: LocationIngest | None = None,
     inbox: Path | None = None,
     max_upload: int = 20 * 1024 * 1024,
@@ -197,6 +201,8 @@ def app_api_router(
         lim = per_device.setdefault(device.id, SlidingLimit(rate_per_minute, clock))
         if not lim.allow():
             raise limited()
+        if app_ver := request.headers.get(APP_VERSION_HEADER, "").strip():
+            devices.set_app_version(device.id, app_ver)  # for the admin's Instances page (counts only)
         return device
 
     Authed = Annotated[Device, Depends(device_auth)]
@@ -268,6 +274,8 @@ def app_api_router(
             },
             "max_upload_bytes": max_upload if inbox is not None else 0,
             "instance": dict(instance or {"name": "", "color": ""}),
+            "role": role,
+            "admin_name": admin_name,
         }
 
     def need_ready() -> None:

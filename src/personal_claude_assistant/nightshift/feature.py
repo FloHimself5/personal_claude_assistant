@@ -9,7 +9,7 @@ from typing import Any
 
 from ..config import NightShiftConfig
 from ..core.feature import BackgroundTask, DashboardPanel, Feature, FeatureContext, IncomingHook
-from ..core.interfaces import Card, CommandHandler
+from ..core.interfaces import Card, CommandHandler, admin_only
 from ..debugger.nightly import FileLock
 
 log = logging.getLogger("assistant")
@@ -56,7 +56,7 @@ class NightShiftFeature(Feature):
         return self.svc
 
     def commands(self) -> dict[str, CommandHandler]:
-        return {"night": self.svc.command}
+        return {"night": admin_only(self.svc.command)}
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run]

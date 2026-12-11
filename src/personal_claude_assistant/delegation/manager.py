@@ -34,7 +34,15 @@ from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, input_summary, short
 from .preapprove import TrashDraft
-from .registry import Action, AgentSpec, decide, model_for, resolve_mcp_servers
+from .registry import (
+    Action,
+    AgentSpec,
+    decide,
+    model_for,
+    resolve_mcp_servers,
+    user_denied,
+    user_denied_message,
+)
 from .report import MODE_NOTES, REPORT_SPEC, parse_report, summary_text
 from .store import ACTIVE, INTERRUPTED_ERROR, Job, JobStore
 
@@ -185,6 +193,10 @@ class JobManager:
         self.rate_limit_store = rate_limit_store
         self.usage_store = usage_store
         self.default_action = default_action
+        self.role = "admin"
+        """``user``: shell/code/repo/system tools are denied (registry.user_denied) before any rule."""
+        self.admin_name = ""
+        self.user_enabled_tools: list[str] = []
         self._allow_rest: dict[str, set[str]] = {}
         self._preapproved: dict[str, list[TrashDraft]] = {}
         """job_id -> one-shot approvals from a button click (cleared when the run ends)."""
@@ -566,6 +578,8 @@ class JobManager:
         async def can_use_tool(
             tool_name: str, tool_input: dict[str, Any], _ctx: ToolPermissionContext
         ) -> PermissionResultAllow | PermissionResultDeny:
+            if self.role == "user" and user_denied(tool_name, self.user_enabled_tools):
+                return PermissionResultDeny(message=user_denied_message(self.admin_name))
             action = decide(spec, tool_name, tool_input, self.default_action, mode=job.mode)
             if action == "deny":
                 return PermissionResultDeny(message="Blocked by the user's rules.")

@@ -11,8 +11,9 @@ android {
         applicationId = "io.github.jarvis.companion"
         minSdk = 29
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.4.9"
+        versionCode = 33
+        // single source of truth: ../VERSION at the repo root (see docs/release.md)
+        versionName = File(rootDir, "../VERSION").readText().trim()
     }
 
     buildTypes {

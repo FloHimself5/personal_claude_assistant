@@ -4,7 +4,12 @@
 (channel, chat) pairs; `FanoutChannel` posts to all current targets behind one channel name
 (``notify``, chat ``main``), so services that keep a (channel name, chat id) — jobs, routines, tool
 buttons — work with any target. Targets are resolved on every post: pairing the app later takes effect
-without a restart, and an unusable channel falls back to the next one."""
+without a restart, and an unusable channel falls back to the next one.
+
+Audience: a notice is for the ``user`` (default) or the ``system`` (errors, doctor system checks, the
+security check, connectivity, backups, the self-check). On the admin instance both are delivered here; on a
+user instance system notices go to the admin (`Notify.system_sink`, the shared messages db) and the user
+sees only an optional plain `user_text`."""
 
 from __future__ import annotations
 
@@ -35,6 +40,7 @@ APP = "app"
 FANOUT = "notify"
 MAIN = "main"
 BOTH = "both"
+USER_AUDIENCE, SYSTEM_AUDIENCE = "user", "system"
 _REMEMBER = 2000
 """Posted message ids kept for edits (progress lines, item cards)."""
 
@@ -348,6 +354,21 @@ class Notify:
         self.fanout = FanoutChannel(channels, self.targets)
         self.gate: Any = None
         """core/noticegate.NoticeGate (quiet hours, digests); None = every message goes out at once."""
+        self.role = "admin"
+        """``user``: system notices are handed to `system_sink` instead of being posted here."""
+        self.system_sink: Callable[[str], Awaitable[bool]] | None = None
+        """User instance: hands a system notice's text to the admin (True when handed over)."""
+
+    async def to_admin(self, text: str) -> bool:
+        """Hand a system notice to the admin instance; False when there is no way to (logged)."""
+        if self.system_sink is None:
+            log.info("notify: system notice not routed (no messages share point with the admin)")
+            return False
+        try:
+            return await self.system_sink(text)
+        except Exception as e:  # never log.exception here: the error tracker would re-announce it
+            log.warning("notify: could not hand a system notice to the admin: %s", e)
+            return False
 
     def targets(self) -> list[Target]:
         chats = {k: v for k, v in self.chats().items() if k in self.channels and k != FANOUT}
@@ -383,9 +404,19 @@ class Notify:
         tier: str | None = None,
         open: str = "",  # noqa: A002
         title: str = "",
+        audience: str = USER_AUDIENCE,
+        user_text: str = "",
     ) -> list[str]:
         """Post now to the current targets. `kind` / `tier` / `open` / `title` (or a ready `notice`) say what
-        the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it."""
+        the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it.
+        ``audience="system"`` on a user instance: the text goes to the admin, and only `user_text` (if any)
+        is posted here as a plain status line."""
+        if audience == SYSTEM_AUDIENCE and self.role == "user":
+            await self.to_admin(text)
+            if not user_text:
+                return []
+            text, actions, card, files, once = user_text, None, None, None, False
+            notice, importance = make_notice("report", "for_you", open or "chat"), None
         if not self.targets():
             log.warning("notify: no channel to post to")
             return []

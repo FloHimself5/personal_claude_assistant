@@ -73,7 +73,12 @@ async def _start_dashboard(
         job_manager=manager,
         agent=agent,
         rate_limits=rate_limits,
-        claude_scanner=CachedScanner(Path.home() / ".claude" / "projects", classify, 60),
+        # the machine's Claude Code projects are the admin's business (R25): none on a user instance
+        claude_scanner=(
+            CachedScanner(Path.home() / ".claude" / "projects", classify, 60)
+            if settings.instance.role != "user"
+            else None
+        ),
         discord_connected=discord_connected,
         notifier=notifier,
         credits=credit_service,
@@ -220,14 +225,9 @@ def _mount_app_api(
     messages=None,
     features=(),
 ):
-    from importlib.metadata import PackageNotFoundError, version
-
+    from .. import __version__ as ver
     from ..app_api.api import app_api_router
 
-    try:
-        ver = version("personal-claude-assistant")
-    except PackageNotFoundError:
-        ver = "0"
     channel, devices = app_parts
     conn = next((a.service for a in features if a.feature.name == "connections"), None)
     upd = settings.app.app_update
@@ -241,6 +241,8 @@ def _mount_app_api(
             devices,
             version=ver,
             instance={"name": settings.instance.name, "color": settings.instance.color},
+            role=settings.instance.role,
+            admin_name=settings.instance.admin_name,
             location=location,
             inbox=settings.data_dir / "inbox" if media_on else None,
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),

@@ -4,7 +4,8 @@ Every member instance opens the same file (WAL, 5 s busy timeout). Times are UTC
 (``YYYY-MM-DDTHH:MM:SS+00:00``) so they compare as text. The sender's own receipt lines are tracked with
 ``delivered_noted``/``read_noted``.
 
-``kind`` is ``text`` (a message card) or ``todo`` (added to the recipient's todo list, optional ``due``)."""
+``kind`` is ``text`` (a message card), ``todo`` (added to the recipient's todo list, optional ``due``) or
+``system`` (a user instance's system notice for the admin instance, see core/notify.py)."""
 
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ CREATE INDEX IF NOT EXISTS messages_from ON messages(from_instance, delivered_no
 """,
 )
 _MIGRATIONS = {"kind": "TEXT NOT NULL DEFAULT 'text'", "due": "TEXT"}
-KINDS = ("text", "todo")
+KINDS = ("text", "todo", "system")
 
 
 def iso(dt: datetime) -> str:
@@ -170,7 +171,7 @@ class MessageStore:
         """The newest delivered message sent to `to_instance` by another instance."""
         rows = self._rows(
             f"SELECT {_COLS} FROM messages WHERE to_instance = ? AND from_instance != ? "
-            "AND delivered_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+            "AND delivered_at IS NOT NULL AND kind != 'system' ORDER BY id DESC LIMIT 1",
             (to_instance, to_instance),
         )
         return rows[0] if rows else None

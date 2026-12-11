@@ -177,10 +177,42 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
         assert p in paths, p
     assert any(p.startswith("/api/v1/kitchen") for p in paths)
     assert {"doctor", "errors"} & set(app.router.commands) == {"errors"}  # doctor is off in this config
+    assert {"/ops/summary", "/instances", "/instances/{name}/{verb}"} <= paths
+    assert {"instances", "restart"} <= set(app.router.commands) and app.router.role == "admin"
+    assert app.dash_server.ctx.instances is not None and app.dash_server.ctx.ops_summary()["role"] == "admin"
     await asyncio.sleep(0.05)
     app.stop.set()
     assert await asyncio.wait_for(task, 5) == 0
     assert app.dash_server.should_exit
+
+
+async def test_user_instance_boots_with_roles(home, monkeypatch):
+    import uvicorn
+
+    from personal_claude_assistant.tts.service import TtsService
+
+    monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
+    monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
+    root = home.parent.parent
+    registry.save(registry.load(root), root, admin="bob")  # alice becomes a user
+    settings = load_settings("config.yaml")
+    assert settings.instance.role == "user" and settings.instance.admin_name == "Bob"
+    app = build_core(settings)
+    build_tools(app)
+    build_agent(app)
+    assert app.router.role == "user" and app.notify.system_sink is not None
+    assert app.manager.role == "user" and app.agent.on_budget_reached is not None
+    task = asyncio.create_task(run_app(app))
+    for _ in range(200):
+        if app.dash_server is not None and app.stop is not None:
+            break
+        await asyncio.sleep(0.01)
+    dash = app.dash_server.ctx
+    assert dash.instances is None and dash.claude_scanner is None and dash.ops_summary()["role"] == "user"
+    assert "errors" not in app.router.visible_commands()
+    await asyncio.sleep(0.05)
+    app.stop.set()
+    assert await asyncio.wait_for(task, 5) == 0
 
 
 async def test_registered_feature_contributes_everywhere_and_stops_cleanly(home, monkeypatch):

@@ -26,11 +26,21 @@ def major_minor(version: str) -> str:
     return ".".join(version.split(".")[:2])
 
 
+def version_file(root: Path = ROOT) -> str | None:
+    f = root / "VERSION"
+    return f.read_text().strip() if f.is_file() else None
+
+
 def project_version(root: Path = ROOT) -> str:
+    """The release version: the VERSION file (pyproject.toml and the Android app follow it)."""
+    if (v := version_file(root)) is not None:
+        return v
     return tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
 
 
 def app_version(root: Path = ROOT) -> str:
+    if (v := version_file(root)) is not None:
+        return v
     text = (root / "android/app/build.gradle.kts").read_text()
     m = re.search(r'versionName\s*=\s*"([^"]+)"', text)
     return m.group(1) if m else "?"

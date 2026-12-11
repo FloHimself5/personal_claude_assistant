@@ -159,6 +159,31 @@ def _make_driving(settings, location=None):
     return svc
 
 
+def _make_driving_live(settings, driving, transit, calendar, alert):
+    """DrivingLive (phone-app live car leave-by) or None. Events transit already tracks are left to it."""
+    if driving is None or calendar is None or alert is None or not settings.driving.live_leave_by:
+        return None
+    from ..core.notice import live_notice
+    from ..driving.live import DrivingLive
+
+    async def live_send(text: str, live: dict) -> None:
+        await alert(text, None, notice=live_notice(live, text))
+
+    has_trip = None
+    if transit is not None:
+
+        def has_trip(e) -> bool:
+            return transit.key(e) in transit._trips()
+
+    return DrivingLive(
+        driving,
+        calendar,
+        live_send,
+        interval_seconds=settings.driving.live_check_seconds,
+        handled_elsewhere=has_trip,
+    )
+
+
 def _driving_turn_servers(driving, inner, channels, own_key):
     """Chain the per-turn "driving" server (route cards go to the turn's chat) onto `inner`."""
     if driving is None:
@@ -252,6 +277,7 @@ def _make_messages(settings, notify, root=None, todos=None):
         mc.poll_seconds,
         tz,
         todos,
+        admin=settings.instance.admin_instance,
     )
     log.info("messages on (%s)", svc.others_text())
     return svc

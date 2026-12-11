@@ -34,6 +34,7 @@ agent:
     fetch_max_chars: 4000
   prompt_files: [IDENTITY.md, SOUL.md, USER.md, AGENTS.md, TOOLS.md, MEMORY.md]
   models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5}   # aliases for /model
+  user_models: [haiku, sonnet] # on a user instance (role in instances.yaml): the /model aliases allowed
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)
   recent_notes_days: 2        # days of daily notes shown to a new session (with MEMORY.md)
   summary_min_turns: 3        # shorter conversations are reset without a summary call
@@ -58,6 +59,8 @@ delegation:
   daily_budget_usd: 5.0       # all tasks together
   default_action: confirm     # tool calls matching no agent rule: allow | confirm | deny
   auto_answer: true           # Jarvis answers agent questions its memory settles (never approvals)
+  # user_enabled_tools: []    # user instance: shell/code/repo/system tools are denied ("ask the admin");
+  #                           # globs here enable some again, e.g. ["mcp__github__*"] (docs/instances.md "Roles")
   # Helper agents Jarvis sets up on request (create_agent; you confirm with a button).
   # Stored in data/agents_dynamic.yaml; model aliases are the only models they can get.
   models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5, opus: claude-opus-5-5}
@@ -218,7 +221,8 @@ logging:
   #                             # Windows %LOCALAPPDATA%\…; managed instances get a -<name> suffix
   keep_days: 14
   level: INFO                 # daily file; -v forces DEBUG
-  notify_errors: true         # new error kinds -> short note in the main channel (/errors lists them)
+  notify_errors: true         # new error kinds -> short note in the main channel (/errors lists them);
+  #                           # on a user instance it goes to the admin instead (docs/instances.md "Roles")
   notify_per_hour: 5
 
 # Debugging agent (needs delegation + an agents.yaml entry `debugger`, see agents.example.yaml and
@@ -437,7 +441,8 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
   open_food_facts: true       # barcode lookup on world.openfoodfacts.org (cached locally)
 
 messages:                     # messages between Jarvis instances; only active for a member of the
-  enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell
+  enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell;
+  #                           # also carries a user instance's system notices to the admin instance
   poll_seconds: 5
 
 # Night shift (docs/nightshift.md): while you sleep, headless Claude Code (subscription login) improves the repo

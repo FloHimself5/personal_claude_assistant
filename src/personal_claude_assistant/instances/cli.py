@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .home import instance_dir, jarvis_root, valid_name
 from .launchd import REPO
-from .registry import Instance, find, load, next_free_port, save, upsert
+from .registry import ADMIN, ROLES, Instance, find, load, load_admin, next_free_port, role_of, save, upsert
 from .service import make_service
 from .shared import FEATURES
 
@@ -144,12 +144,13 @@ def cmd_list(args, root: Path) -> int:
     if not items:
         print(f"no instances in {root / 'instances.yaml'}")
         return 0
-    print(f"{'NAME':<12} {'PORT':<6} {'ON':<4} {'SERVICE':<16} HEALTH")
+    print(f"{'NAME':<12} {'PORT':<6} {'ROLE':<6} {'ON':<4} {'SERVICE':<16} HEALTH")
     for i in items:
         st = service(i, root).status()
         state = f"{st.get('state', '?')} {st.get('pid', '')}".strip() if st else "not loaded"
         health = "ok" if st and healthy(i.port) else "-"
-        print(f"{i.name:<12} {i.port:<6} {'yes' if i.enabled else 'no':<4} {state:<16} {health}")
+        on = "yes" if i.enabled else "no"
+        print(f"{i.name:<12} {i.port:<6} {role_of(i.name, root):<6} {on:<4} {state:<16} {health}")
     return 0
 
 
@@ -203,6 +204,29 @@ def cmd_remove(args, root: Path) -> int:
     return 0
 
 
+def cmd_role(args, root: Path) -> int:
+    """Set an instance's role. One admin: making one admin turns a previous admin into a user."""
+    items = load(root)
+    inst = next((i for i in items if i.name == args.name), None)
+    if inst is None:
+        print(f"unknown instance {args.name!r} (see: jarvis-instances list)", file=sys.stderr)
+        return 1
+    admin = load_admin(root)
+    if args.role == ADMIN:
+        for other in items:
+            if other.name != inst.name and role_of(other.name, root) == ADMIN:
+                other.role = "user"
+                print(f"{other.name}: admin -> user")
+        admin = inst.name
+    elif admin == inst.name:
+        admin = ""
+    inst.role = args.role
+    save(items, root, admin=admin)
+    print(f"{inst.name}: role {args.role}" + (f"; admin: {admin}" if admin else ""))
+    print(f"Restart to apply: jarvis-instances restart {inst.name}")
+    return 0
+
+
 def cmd_share(args, root: Path) -> int:
     from .share import run as share_run
 
@@ -229,6 +253,9 @@ def build_parser() -> argparse.ArgumentParser:
         if c == "restart":
             p.add_argument("--timeout", type=float, default=600, help="max seconds to wait for jobs")
             p.add_argument("--force", action="store_true", help="don't wait for running jobs")
+    p = sub.add_parser("role", help="set an instance's role (admin gets system notices; docs/instances.md)")
+    p.add_argument("name")
+    p.add_argument("role", choices=ROLES)
     p = sub.add_parser("remove", help="stop, unload and archive an instance (never deletes)")
     p.add_argument("name")
     p = sub.add_parser("share", help="share a feature between instances (dry run by default)")
@@ -242,9 +269,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = (args.root or jarvis_root()).expanduser().resolve()
-    handler = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove, "share": cmd_share}.get(
-        args.cmd, cmd_start_stop
-    )
+    handlers = {"new": cmd_new, "list": cmd_list, "remove": cmd_remove, "share": cmd_share, "role": cmd_role}
+    handler = handlers.get(args.cmd, cmd_start_stop)
     return handler(args, root)
 
 

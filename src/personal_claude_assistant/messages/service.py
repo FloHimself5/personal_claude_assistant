@@ -6,7 +6,10 @@ proactive notify path) and the receipt lines for messages it sent. A message cou
 reply button is pressed or the recipient writes their next chat message after delivery (`seen`).
 
 A ``todo`` message is not shown as a card: the recipient's poller adds it to its own todo store (marked
-"(from <person>)"), posts one quiet line, and the sender gets "✓ on <person>'s todo list"."""
+"(from <person>)"), posts one quiet line, and the sender gets "✓ on <person>'s todo list".
+
+A ``system`` message is a user instance's system notice (core/notify.py audience "system") for the admin
+instance: shown there as "<person>'s Jarvis: <text>" with Restart / Details buttons, no receipts."""
 
 from __future__ import annotations
 
@@ -48,7 +51,14 @@ class MessageService:
         poll_seconds: float = 5.0,
         tz: tzinfo | None = None,
         todos: TodoStore | None = None,
+        admin: str = "",
     ) -> None:
+        self.admin = admin
+        """The admin instance (gets this instance's system notices when this one is a user)."""
+        self.restart: Callable[[str], Awaitable[str]] | None = None
+        """Admin side: restart an instance by name (``jarvis-instances restart``) -> status line."""
+        self.details: Callable[[str], Awaitable[str]] | None = None
+        """Admin side: counts-only status of an instance by name (the ops summary) -> text."""
         self.store = store
         self.me = me
         self.members = dict(members)
@@ -58,6 +68,9 @@ class MessageService:
         self.tz = tz
         self.todos = todos
         """This instance's own todo store: incoming ``todo`` messages are added here."""
+
+    def close(self) -> None:
+        self.store.close()
 
     # ---- people ------------------------------------------------------------------------------
 
@@ -173,6 +186,15 @@ class MessageService:
         await self._note(f"📝 {self.person(m.from_instance)} added: {m.text}{due}")
         return True
 
+    async def send_system(self, text: str) -> bool:
+        """Queue a system notice for the admin instance (no receipt lines for the sender)."""
+        if not self.admin or self.admin == self.me or self.admin not in self.members:
+            return False
+        msg = self.store.add(self.me, self.admin, text[:3000], kind="system")
+        self.store.note(msg.id, "delivered")
+        self.store.note(msg.id, "read")
+        return True
+
     async def quick_reply(self, mid: int, text: str) -> None:
         """A quick-reply button: send `text` back (no receipts for it) and mark the message read."""
         original = self.store.get(mid)
@@ -224,6 +246,43 @@ class MessageService:
             self.store.mark_read(m.id)
         return True
 
+    def system_card(self, m: Message) -> tuple[str, Card]:
+        head, _, rest = m.text.strip().partition("\n")
+        head = head.removeprefix("⚠️").strip()
+        title = f"{self.person(m.from_instance)}'s Jarvis: {head}"
+        buttons = [CardButton(b) for b, fn in (("Restart", self.restart), ("Details", self.details)) if fn]
+        card = Card(
+            title=title, subtitle=rest.strip(), buttons=buttons, accent="attention", footer=m.from_instance
+        )
+        return title + (f"\n{rest.strip()}" if rest.strip() else ""), card
+
+    async def _deliver_system(self, m: Message) -> bool:
+        if self.post is None:
+            return False
+        text, card = self.system_card(m)
+        actions: dict[str, Callable[[], Awaitable[None]]] = {}
+        for label, fn in (("Restart", self.restart), ("Details", self.details)):
+            if fn is None:
+                continue
+
+            async def act(fn: Callable[[str], Awaitable[str]] = fn, name: str = m.from_instance) -> None:
+                try:
+                    reply = await fn(name)
+                except Exception as e:
+                    reply = f"{name}: failed ({e})"
+                await self._note(reply)
+
+            actions[label] = act
+        ids = await self.post(
+            text, actions or None, card=card, importance="alert", once=True, kind="report", tier="for_you",
+            open="chat",
+        )  # fmt: skip
+        if not ids:
+            return False
+        self.store.mark_delivered(m.id)
+        self.store.mark_read(m.id)
+        return True
+
     async def _note(self, text: str) -> None:
         if self.post is not None:
             card = Card(title=text, accent="ok", kind="quiet")
@@ -233,6 +292,10 @@ class MessageService:
         for m in self.store.due(self.me, now or now_iso()):
             if m.kind == "todo":
                 await self._apply_todo(m)
+                continue
+            if m.kind == "system":
+                if not await self._deliver_system(m):
+                    break
                 continue
             if not await self._deliver(m):
                 break  # no channel right now: retry on the next poll
@@ -273,6 +336,8 @@ class MessageService:
             return "No messages yet."
         out = []
         for m in rows:
+            if m.kind == "system":
+                continue  # system notices are not conversation
             if m.from_instance == self.me:
                 state = "read" if m.read_at else "delivered" if m.delivered_at else "pending"
                 head = f"#{m.id} to {self.person(m.to_instance)} ({state})"
@@ -281,4 +346,4 @@ class MessageService:
             re_ = f" ↩#{m.reply_to}" if m.reply_to else ""
             todo = " [todo]" if m.kind == "todo" else ""
             out.append(f"{head}{re_}{todo}: {m.text}")
-        return "\n".join(out)
+        return "\n".join(out) or "No messages yet."

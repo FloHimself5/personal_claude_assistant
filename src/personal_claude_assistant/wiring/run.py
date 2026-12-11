@@ -17,6 +17,7 @@ from .ops import (
     _text_sender,
     slash_suggestions,
 )
+from .roles import system_sender, wire_ops
 from .state import App
 from .web import _start_dashboard
 
@@ -103,11 +104,16 @@ def _start_alerts(app: App) -> None:
         _bg(app, app.wx_warnings.run(stop), "weather-warnings")
     if app.transit is not None and app.transit.send is not None:
         _bg(app, app.transit.run(stop), "transit")
+    if app.driving_live is not None:
+        _bg(app, app.driving_live.run(stop), "driving-live")
     if app.location is not None:
         _bg(app, app.location.run(stop), "location")
     if app.messages is not None:
         _bg(app, app.messages.run(stop), "messages")
-    app.connectivity = _make_connectivity(settings, tagged(app.alert, "report", open="chat"), app.location)
+    conn_send = tagged(app.alert, "report", open="chat")
+    if settings.instance.role == "user":  # Tailscale is the machine's: the note goes to the admin
+        conn_send = system_sender(app.notify) if app.notify.route() is not None else None
+    app.connectivity = _make_connectivity(settings, conn_send, app.location)
     if app.connectivity is not None:
         _bg(app, app.connectivity.run(stop), "connectivity")
     from ..connectivity.phone import phone_command
@@ -148,6 +154,8 @@ def _start_board(app: App) -> None:
             notifier=app.notifier,
             credits=app.credit_service,
         )
+        if settings.instance.role == "user":
+            board.alert_send = system_sender(notify)
         _bg(app, board.run(stop), "board")
         log.info("discord board on (#%s)", settings.discord_board.channel_name)
     elif settings.discord_board.enabled:
@@ -228,7 +236,10 @@ def _start_mail_doctor(app: App) -> None:
             errors=app.error_store,
             connectivity=app.connectivity,
         )
-        app.router.commands["doctor"] = doctor_command(doctor)
+        user = settings.instance.role == "user"
+        if user:  # the machine's checks go to the admin; the user's /doctor shows their own connections
+            doctor.send_system = system_sender(app.notify)
+        app.router.commands["doctor"] = doctor_command(doctor, own_only=user)
         doctor_contributions(app, doctor)
         if app.mail_listener is not None:
             doctor.checks["Mail listener"] = app.mail_listener.doctor_check
@@ -245,13 +256,14 @@ def _finish_commands(app: App) -> None:
     router.commands["errors"] = errors_command(app.error_store)
     if app.dash_server is not None:
         app.dash_server.ctx.errors = app.error_store
+    wire_ops(app)
     if (discord_ch := app.ctx.channels.get("discord")) is not None and hasattr(
         discord_ch, "setup_slash_commands"
     ):
         suggestions = slash_suggestions(router, app.library)
         if app.home is not None:
             suggestions["light"] = app.home.names
-        discord_ch.setup_slash_commands(router.commands, suggestions)
+        discord_ch.setup_slash_commands(router.visible_commands(), suggestions)
 
 
 async def _shutdown(app: App) -> None:
@@ -277,6 +289,8 @@ async def _shutdown(app: App) -> None:
     if app.routine_store is not None:
         app.routine_store.close()
     app.todo_store.close()
+    if app.messages is not None:
+        app.messages.close()
     app.portfolio_store.close()
     if app.location is not None:
         app.location.store.close()

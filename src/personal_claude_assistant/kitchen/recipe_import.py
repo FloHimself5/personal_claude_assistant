@@ -10,7 +10,7 @@ import logging
 import re
 import shutil
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -172,6 +172,15 @@ def _split_note(text: str) -> tuple[str, str | None]:
     name, _, tail = text.partition(",")
     notes += [tail.strip()] if tail.strip() else []
     return " ".join(name.split()), "; ".join(n.strip() for n in notes if n.strip()) or None
+
+
+def draft_to_json(d: DraftRecipe) -> dict[str, Any]:
+    return asdict(d)
+
+
+def draft_from_json(data: dict[str, Any]) -> DraftRecipe:
+    ings = [DraftIngredient(**i) for i in data.get("ingredients", [])]
+    return DraftRecipe(**{**data, "ingredients": ings})
 
 
 # ---- the draft -----------------------------------------------------------------------------------------
@@ -427,6 +436,17 @@ class RecipeImporter:
         )
         self.drafts: dict[str, DraftRecipe] = {}
         self._n = 0
+        self._load_drafts()
+
+    def _load_drafts(self) -> None:
+        """Pending drafts come back after a restart (kept in kitchen.db)."""
+        for did, data in self.store.drafts_all().items():
+            try:
+                self.drafts[did] = draft_from_json(data)
+            except (TypeError, ValueError):
+                continue
+            if did[1:].isdigit():
+                self._n = max(self._n, int(did[1:]))
 
     # -- matching -----------------------------------------------------------------------------------
 
@@ -532,6 +552,7 @@ class RecipeImporter:
         self._n += 1
         did = f"d{self._n}"
         self.drafts[did] = d
+        self.store.draft_put(did, draft_to_json(d))
         out = f"Draft {did}:\n{d.preview()}\n"
         if d.unsure:
             out += f"{len(d.unsure)} line(s) marked ? are unsure; fix them with `edits` or confirm as is.\n"
@@ -546,19 +567,18 @@ class RecipeImporter:
     def confirm(self, draft_id: str, edits: dict[str, Any] | None = None, update: bool | None = None) -> str:
         d = self.drafts.get(str(draft_id).strip())
         if d is None:
-            raise LookupError(f"No draft '{draft_id}' (drafts are lost on restart; import again).")
+            raise LookupError(f"No draft '{draft_id}' (import again).")
         apply_edits(d, edits or {})
         self.prepare(d)
         if d.duplicate_id and update is None:
             return f"Recipe #{d.duplicate_id} has the same name/source. Call again with update=true or false."
         r = self.save(d, replace_id=d.duplicate_id if update else None)
         del self.drafts[str(draft_id).strip()]
+        self.store.draft_delete(str(draft_id).strip())
         return f"Saved recipe #{r.id} {r.title} ({len(r.ingredients)} ingredients, {len(r.steps)} steps)."
 
     def save(self, d: DraftRecipe, replace_id: int | None = None, extra_tags: list[str] | None = None):
         old = self.store.recipe(replace_id) if replace_id else None
-        if old:
-            self.store.recipe_delete(old.id)
         r = self.store.recipe_add(
             d.name,
             [i.json() for i in d.ingredients],
@@ -569,6 +589,8 @@ class RecipeImporter:
             d.source,
             None,
         )
+        if old:  # the new recipe exists before the old one goes: a crash never loses both
+            self.store.recipe_delete(old.id)
         if old and (old.rating or old.last_cooked):
             self.store._db.execute(
                 "UPDATE recipes SET rating=?, last_cooked=? WHERE id=?", (old.rating, old.last_cooked, r.id)

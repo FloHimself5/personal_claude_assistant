@@ -331,7 +331,9 @@ def make_nightly(
         return None
 
     async def post(text: str, actions: dict, card: Card) -> None:
-        await notify.send(text, actions, card=card, importance="alert", kind="report", open="chat")
+        await notify.send(
+            text, actions, card=card, importance="alert", kind="report", open="chat", audience="system"
+        )
 
     log.info("nightly self-check on (%s, max %d issues)", cfg.time, cfg.max_issues)
     return NightlyDebug(

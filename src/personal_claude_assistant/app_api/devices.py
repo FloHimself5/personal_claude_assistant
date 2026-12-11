@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS app_devices (
     token_hash TEXT NOT NULL UNIQUE,
     created REAL NOT NULL,
     last_seen REAL,
-    revoked REAL
+    revoked REAL,
+    app_version TEXT
 );
 CREATE TABLE IF NOT EXISTS app_pair_codes (
     code_hash TEXT PRIMARY KEY,
@@ -65,6 +66,9 @@ class DeviceStore:
         self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(app_devices)")}
+        if "app_version" not in cols:  # db from before app versions were recorded
+            self._db.execute("ALTER TABLE app_devices ADD COLUMN app_version TEXT")
         self._db.commit()
         self.clock = clock
 
@@ -160,6 +164,23 @@ class DeviceStore:
         )
         self._db.commit()
         return cur.rowcount
+
+    def set_app_version(self, device_id: int, app_version: str) -> None:
+        """Record the app version a device reported (only written when it changed)."""
+        v = re.sub(r"[^\w.+-]", "", app_version)[:32]
+        if v:
+            self._db.execute(
+                "UPDATE app_devices SET app_version = ? WHERE id = ? AND app_version IS NOT ?",
+                (v, device_id, v),
+            )
+            self._db.commit()
+
+    def app_versions(self) -> list[dict[str, float | str | None]]:
+        """App version and last-seen time of each active device (no names: counts-only ops view)."""
+        rows = self._db.execute(
+            "SELECT app_version, last_seen FROM app_devices WHERE revoked IS NULL ORDER BY id"
+        ).fetchall()
+        return [{"app_version": v, "last_seen": seen} for v, seen in rows]
 
     def is_active(self, device_id: int) -> bool:
         row = self._db.execute(

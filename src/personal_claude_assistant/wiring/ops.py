@@ -23,10 +23,21 @@ def _make_error_tracking(settings, notify):
     store = ErrorStore(settings.data_dir / "state.db")
     send = None
     if lc.notify_errors and notify.route() is not None:
+        from ..diagnostics.audience import user_text
+
+        admin = settings.instance.admin_name
 
         async def send(text: str) -> None:
             kind, tier = ladder("error", actionable=True)
-            await notify.send(text, importance="alert", kind=kind, tier=tier, open="chat")
+            await notify.send(
+                text,
+                importance="alert",
+                kind=kind,
+                tier=tier,
+                open="chat",
+                audience="system",  # a user instance: to the admin, the user sees a plain line at most
+                user_text=user_text(text, admin),
+            )
 
     tracker = ErrorTracker(store, send, lc.notify_per_hour, timedelta(hours=lc.requiet_hours))
     tracker.start()
@@ -56,6 +67,7 @@ def _make_notify(settings, ctx, app_parts):
         return out
 
     notify = Notify(ctx.channels, settings.notify.target, chats, direct=frozenset({"discord"}))
+    notify.role = settings.instance.role
     notify.gate = _make_gate(settings)
     notify.install()  # jobs/routines may keep "notify" as their channel (also across restarts)
     if settings.notify.target != "discord" and app_parts is None:
@@ -194,7 +206,13 @@ def _wire_investigate(tracker, debugger, notify, proactive) -> None:
 
     async def send_actions(text: str, actions) -> None:
         await notify.send(
-            text, actions, importance="alert", kind="time_critical", tier="act_now", open="chat"
+            text,
+            actions,
+            importance="alert",
+            kind="time_critical",
+            tier="act_now",
+            open="chat",
+            audience="system",
         )
 
     async def investigate(error_id: int) -> None:
