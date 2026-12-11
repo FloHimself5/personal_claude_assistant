@@ -34,6 +34,8 @@ class BirthdayService:
         self.store, self.connections, self.post = store, connections, post
         self.lead_days, self.hour, self.sync_s = lead_days, hour, sync_hours * 3600
         self.clock = clock or (lambda: datetime.now().astimezone())
+        self.interest_ideas: Callable[[str], Awaitable[list[str]]] | None = None
+        """Gift ideas from interests the person consented to share (set by the feature)."""
 
     # -- sync --------------------------------------------------------------------------------
     def connected(self) -> bool:
@@ -94,13 +96,33 @@ class BirthdayService:
             return f"No gift ideas saved for {name.strip()}."
         return f"Gift ideas for {name.strip()}:\n" + "\n".join(f"- {i}" for i in ideas)
 
+    async def ideas_text_full(self, name: str) -> str:
+        """Saved ideas plus the ones from shared interests (the tool and /gifts use this)."""
+        saved = [g["idea"] for g in self.store.gifts(name)]
+        extra = await self.interest_gifts(name)
+        if not extra:
+            return self.ideas_text(name)
+        lines = [f"Gift ideas for {name.strip()}:", *(f"- {i}" for i in saved)] if saved else []
+        return "\n".join([*lines, "From shared interests:", *(f"- {i}" for i in extra)])
+
     # -- reminders ---------------------------------------------------------------------------
-    def reminder_text(self, p: dict[str, Any], on: date, left: int) -> str:
+    def reminder_text(self, p: dict[str, Any], on: date, left: int, extra: list[str] | None = None) -> str:
         when = "is today" if left == 0 else f"is in {left} days ({on:%a %d %b})"
         text = f"{p['name']}'s birthday {when}{self.age_text(p, on)}."
         if ideas := [g["idea"] for g in self.store.gifts(p["name"])]:
             text += " Gift ideas: " + "; ".join(ideas) + "."
+        if extra:
+            text += " From shared interests: " + "; ".join(extra) + "."
         return text
+
+    async def interest_gifts(self, name: str) -> list[str]:
+        if self.interest_ideas is None:
+            return []
+        try:
+            return await self.interest_ideas(name)
+        except Exception:
+            log.exception("birthdays: interest gift ideas failed")
+            return []
 
     async def check(self, now: datetime | None = None) -> int:
         """Post the due reminders once each; returns how many went out."""
@@ -117,7 +139,9 @@ class BirthdayService:
             if self.store.was_sent(tag):
                 continue
             self.store.mark_sent(tag)
-            await self.post(self.reminder_text(p, on, left), kind, "Birthday")
+            await self.post(
+                self.reminder_text(p, on, left, await self.interest_gifts(p["name"])), kind, "Birthday"
+            )
             sent += 1
         return sent
 

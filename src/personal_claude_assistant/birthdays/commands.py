@@ -27,6 +27,6 @@ def gift_command(svc: BirthdayService) -> CommandHandler:
 
 def gifts_command(svc: BirthdayService) -> CommandHandler:
     async def run(msg: IncomingMessage, arg: str) -> str:
-        return svc.ideas_text(arg) if arg.strip() else "Usage: /gifts <name>"
+        return await svc.ideas_text_full(arg) if arg.strip() else "Usage: /gifts <name>"
 
     return run

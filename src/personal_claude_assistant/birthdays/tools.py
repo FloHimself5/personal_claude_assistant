@@ -59,7 +59,7 @@ def create_birthdays_server(svc: BirthdayService) -> tuple[McpSdkServerConfig, l
         {"type": "object", "properties": {"name": S}, "required": ["name"]},
     )
     async def gift_ideas_list(a: dict[str, Any]) -> dict[str, Any]:
-        return _text(svc.ideas_text(str(a.get("name", ""))))
+        return _text(await svc.ideas_text_full(str(a.get("name", ""))))
 
     server = create_sdk_mcp_server(
         name="birthdays", tools=[birthdays_upcoming, gift_idea_add, gift_ideas_list]

@@ -98,6 +98,7 @@ class DatePlanner:
         busy = [(e.start, e.end) for e in events] + svc.busy_slots()
         warning = await self._warning()
         items = svc.bucket.matches()
+        ideas = await self._interest_ideas()
         out: list[dict[str, Any]] = []
         for i in range(cfg.date_days + 1):
             day = now.date() + timedelta(days=i)
@@ -107,20 +108,24 @@ class DatePlanner:
                 continue
             if any(overlaps(start, end, b0, b1, now.tzinfo) for b0, b1 in busy):
                 continue
-            out.append(self._proposal(day, start, end, i, items, warning))
+            out.append(self._proposal(day, start, end, i, items, warning, ideas))
         out.sort(key=lambda p: (p["weekday"] not in (4, 5), p["start"]))  # Fri/Sat first
         return out[:limit]
 
     def _proposal(
-        self, day: date, start: datetime, end: datetime, i: int, items: list, warning: str | None
-    ) -> dict[str, Any]:
+        self, day: date, start: datetime, end: datetime, i: int, items: list, warning: str | None,
+        ideas: list[str] | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
         item = items[i % len(items)] if items else None
+        idea = None
+        if ideas and (item is None or i % 2 == 1):
+            idea, item = ideas[i % len(ideas)], None  # a shared-interest idea instead of the bucket pick
         bad_weather = bool(warning) and i == 0
         if item is not None and bad_weather and item["kind"] in ("activity", "trip"):
             indoor = next((x for x in items if x["kind"] in ("restaurant", "try")), None)
             item = indoor or item
-        title = item["title"] if item else "Dinner out"
-        if item is None or item["kind"] == "restaurant":
+        title = item["title"] if item else (idea or "Dinner out")
+        if idea is None and (item is None or item["kind"] == "restaurant"):
             title += "" if bad_weather else " + walk"
         hints = [self.svc.cfg.date_budget] if self.svc.cfg.date_budget else []
         if warning and i == 0:
@@ -130,6 +135,17 @@ class DatePlanner:
             "title": title, "item_id": item["id"] if item else None, "link": hand_off_link(item),
             "hints": hints, "weather_warning": warning if i == 0 else None,
         }  # fmt: skip
+
+    async def _interest_ideas(self) -> list[str]:
+        """Date ideas from the interests both said yes to (template, or model wording when allowed)."""
+        from ..interests.ideas import date_idea, polish
+
+        svc, lang = self.svc, self.svc.lang()
+        out = []
+        for it in svc.sint.shared()[:4]:
+            base = date_idea(it["name"], it["kind"], lang)
+            out.append(await polish(svc.oneshot, "date night", it["name"], base, lang, f"date {it['key']}"))
+        return out
 
     async def _warning(self) -> str | None:
         fn = getattr(self.svc, "weather", None)

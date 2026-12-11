@@ -19,6 +19,7 @@ from ..core.quiet import QuietHours, parse_hhmm
 from . import pool
 from .bucket import Bucket
 from .dateplan import DatePlanner
+from .sinterests import SharedInterests
 from .store import PrivateStore, UsStore
 
 log = logging.getLogger(__name__)
@@ -109,6 +110,11 @@ class UsService:
         self.presence: Any = None
         """us/presence.Presence (set by the feature; None: no presence sharing)."""
         self.bucket = Bucket(store, list(self.members), getattr(cfg, "bucket_match", "yes"))
+        self.sint = SharedInterests(store, list(self.members))
+        self.interests: Any = None
+        """The interests service (set by the feature; None: kinds are guessed, nothing is looked up)."""
+        self.oneshot: Any = None
+        """(prompt, ref) -> text, the model for idea wording (set by the feature; None: templates only)."""
         self.planner = DatePlanner(self)
 
     # -- basics --------------------------------------------------------------------------------
@@ -135,6 +141,79 @@ class UsService:
         if self.post is None:
             return
         await self.post(text, actions, card=card, importance=importance, once=True)
+
+    # -- shared interests (C8) -----------------------------------------------------------------
+    def propose_interest(self, name: str, kind: str = "") -> str:
+        """Offer an interest as shared; it is shared once the partner confirms too."""
+        if not kind and self.interests is not None:
+            mine = self.interests.store.find(name)
+            kind = mine.kind if mine else ""
+        row, shared = self.sint.propose(name, kind, self.now())
+        if shared:
+            return f"{row['name']} is a shared interest now."
+        if self.partner:
+            self.store.log_cross(self.now(), "interest", f"proposed sharing: {row['name']}", to=self.partner)
+        who = self.person_of(self.partner) if self.partner else "the other one"
+        if self.lang() == "de":
+            return f"Ich frage {who}, ob {row['name']} ein gemeinsames Interesse sein soll."
+        return f"I'll ask {who} whether {row['name']} should be a shared interest."
+
+    async def ask_interest_proposals(self) -> int:
+        """Ask me (Yes/No card) about the partner's new proposals; each only once."""
+        n = 0
+        for r in self.sint.pending():
+            if self.sint.asked(r["key"]):
+                continue
+            self.sint.mark_asked(r["key"])
+            await self._post_interest_card(r)
+            n += 1
+        return n
+
+    async def _post_interest_card(self, r: dict[str, Any]) -> None:
+        de = self.lang() == "de"
+        who = self.person_of(r["owner"])
+        title = "Gemeinsames Interesse?" if de else "Shared interest?"
+        text = (
+            f"{who} möchte {r['name']} als gemeinsames Interesse teilen. Nur wenn ihr beide Ja sagt, wird es geteilt."
+            if de
+            else f"{who} would like to share {r['name']} as a joint interest. It is only shared if you both say yes."
+        )
+        yes, no = ("Ja", "Nein") if de else ("Yes", "No")
+
+        async def accept() -> None:
+            self.sint.confirm(r["key"], self.now())
+            self.store.log_cross(self.now(), "interest", f"shared interest: {r['name']}", to=r["owner"])
+            await self._post("Geteilt." if de else "Shared.")
+
+        async def decline() -> None:
+            self.sint.decline(r["key"])
+            await self._post("Okay, nicht geteilt." if de else "Okay, not shared.")
+
+        card = Card(title=title, subtitle=text, buttons=[CardButton(yes), CardButton(no)])
+        await self._post(f"{title} {text}", {yes: accept, no: decline}, card)
+
+    def unshare_interest(self, name: str) -> str:
+        hit = self.sint.unshare(name)
+        de = self.lang() == "de"
+        if hit is None:
+            return "Dazu habe ich nichts Geteiltes." if de else "No shared interest of yours matches that."
+        return f"{hit['name']} wird nicht mehr geteilt." if de else f"{hit['name']} is no longer shared."
+
+    async def gift_ideas_for(self, name: str) -> list[str]:
+        """Gift ideas from the shared interests, only for my partner (their consented side); else none."""
+        p = self.partner
+        if p is None or not name.strip():
+            return []
+        if name.strip().lower() not in (self.person_of(p).lower(), p.lower()):
+            return []
+        from ..interests.ideas import gift_idea, polish
+
+        lang = self.lang()
+        out = []
+        for it in self.sint.shared()[:3]:
+            base = gift_idea(it["name"], it["kind"], lang)
+            out.append(await polish(self.oneshot, "gift", it["name"], base, lang, f"gift {it['key']}"))
+        return out
 
     # -- important dates (C20) -----------------------------------------------------------------
     def add_date(
@@ -595,13 +674,19 @@ class UsService:
                     self.bucket.done(item["id"], self.now(), note)
                     return "Ticked off."
                 return "/us bucket add <idea> | matches | done <id> [note]"
+            if verb == "interest":
+                return self.propose_interest(rest) if rest else self.sint.text()
+            if verb == "interests":
+                return self.sint.text()
+            if verb == "unshare":
+                return self.unshare_interest(rest)
             if verb in ("thanks", "danke"):
                 return self.send_note(rest)
         except (ValueError, LookupError) as e:
             return f"Error: {e}"
         return (
             self.status()
-            + "\n\n/us pause [off] | log | dates | date <when> <title> | remove <id> | questions daily|3x|weekly|off [HH:MM] | answer <text> | skip | thanks <text> | lang en|de"
+            + "\n\n/us pause [off] | log | dates | date <when> <title> | remove <id> | questions daily|3x|weekly|off [HH:MM] | answer <text> | skip | thanks <text> | interest <name> | interests | unshare <name> | lang en|de"
         )
 
     # -- background ----------------------------------------------------------------------------
@@ -617,7 +702,7 @@ class UsService:
         for step in (
             self.announce_reveals, lambda: self.ask_if_due(now), lambda: self.remind_dates(now),
             lambda: self.deliver_notes(now), lambda: self.check_surprises(now), lambda: self.weekly_prompt(now),
-            self.planner.poll,
+            self.planner.poll, self.ask_interest_proposals,
         ):  # fmt: skip
             try:
                 await step()

@@ -14,7 +14,7 @@ NAMES = [
     for n in (
         "date_add", "date_list", "date_remove", "question_answer", "question_skip", "thanks_send",
         "surprise_create", "surprise_list", "surprise_cancel", "pause",
-        "bucket_add", "bucket_deck", "bucket_swipe", "bucket_matches", "bucket_done", "date_propose", "date_ask", "presence",
+        "bucket_add", "bucket_deck", "bucket_swipe", "bucket_matches", "bucket_done", "date_propose", "date_ask", "presence", "interest_share", "interest_list", "interest_unshare",
     )
 ]  # fmt: skip
 US_PROMPT = (
@@ -30,6 +30,9 @@ US_PROMPT = (
     "reveal the partner's vote; us_bucket_matches answers 'what did we both say yes to?'; us_bucket_done ticks "
     "a match off. Date night: us_date_propose fits the user's own calendar; us_date_ask asks the partner "
     "(surprise=true only if the user wants a surprise). Bookings are links only, never book anything. "
+    "Shared interests: us_interest_share proposes an interest as 'ours'; it only becomes shared when the partner "
+    "confirms too (they get a Yes/No card); either can us_interest_unshare. Never reveal the partner's private "
+    "interests. "
     "Presence: us_presence gives the partner's coarse state (home, away, on the way ~ETA, paused, unknown) and "
     "what the user shares; it never knows where anyone is, so never guess places."
 )
@@ -259,6 +262,34 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
             return _text("Presence is not available.")
         return _text(svc.presence.status())
 
+    @tool(
+        "us_interest_share",
+        "Propose one of the user's interests as a shared 'us' interest (name, optional kind). The partner is asked; "
+        "it is only shared if both say yes.",
+        {"type": "object", "properties": {"name": S, "kind": S}, "required": ["name"]},
+    )
+    async def us_interest_share(a: dict[str, Any]) -> dict[str, Any]:
+        async def go(a):
+            return svc.propose_interest(str(a.get("name", "")), str(a.get("kind", "")))
+
+        return await _err(go)(a)
+
+    @tool(
+        "us_interest_list",
+        "The interests both partners said yes to, and the user's own open proposals.",
+        {"type": "object", "properties": {}},
+    )
+    async def us_interest_list(_a: dict[str, Any]) -> dict[str, Any]:
+        return _text(svc.sint.text())
+
+    @tool(
+        "us_interest_unshare",
+        "Stop sharing an interest (name); either partner can do this at any time.",
+        {"type": "object", "properties": {"name": S}, "required": ["name"]},
+    )
+    async def us_interest_unshare(a: dict[str, Any]) -> dict[str, Any]:
+        return _text(svc.unshare_interest(str(a.get("name", ""))))
+
     server = create_sdk_mcp_server(
         name="us",
         tools=[
@@ -266,6 +297,7 @@ def create_us_server(svc: UsService) -> tuple[McpSdkServerConfig, list[str]]:
             us_surprise_create, us_surprise_list, us_surprise_cancel, us_pause,
             us_bucket_add, us_bucket_deck, us_bucket_swipe, us_bucket_matches, us_bucket_done,
             us_date_propose, us_date_ask, us_presence,
+            us_interest_share, us_interest_list, us_interest_unshare,
         ],
     )  # fmt: skip
     return server, list(NAMES)

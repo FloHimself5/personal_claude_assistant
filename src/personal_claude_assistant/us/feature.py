@@ -95,6 +95,18 @@ class UsFeature(Feature):
         log.info("us on (%d members)", len(names))
         return self.svc
 
+    def started(self, ctx: FeatureContext) -> None:
+        svc, agent = self.svc, ctx.agent
+        if svc is None:
+            return
+        svc.interests = ctx.get("interests")
+        if agent is not None and hasattr(agent, "oneshot"):
+
+            async def oneshot(prompt: str, ref: str) -> str:
+                return await agent.oneshot(prompt, source="us", ref=ref, minimal=True) or ""
+
+            svc.oneshot = oneshot
+
     def prompt(self) -> str:
         from .tools import US_PROMPT
 

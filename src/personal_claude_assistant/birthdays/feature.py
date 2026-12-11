@@ -51,6 +51,11 @@ class BirthdaysFeature(Feature):
         )
         return self.svc
 
+    def started(self, ctx: FeatureContext) -> None:
+        us = ctx.get("us")
+        if self.svc is not None and us is not None and hasattr(us, "gift_ideas_for"):
+            self.svc.interest_ideas = us.gift_ideas_for
+
     def prompt(self) -> str:
         from .tools import PROMPT
 

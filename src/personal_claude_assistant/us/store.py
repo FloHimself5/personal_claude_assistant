@@ -63,6 +63,8 @@ _SCHEMA = (
     "vote TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (owner, item_id))",
     "CREATE TABLE IF NOT EXISTS matches (item_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, "
     "visible_to TEXT NOT NULL, created TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sinterests (owner TEXT NOT NULL, visible_to TEXT NOT NULL, key TEXT NOT NULL, "
+    "name TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (owner, key))",
     "CREATE TABLE IF NOT EXISTS presence (owner TEXT PRIMARY KEY, visible_to TEXT NOT NULL, state TEXT NOT NULL, "
     "eta_min INTEGER, updated_at TEXT NOT NULL, paused_until TEXT)",
 )
@@ -79,6 +81,7 @@ TABLES = (
     "swipes",
     "matches",
     "presence",
+    "sinterests",
 )
 PRESENCE_STATES = ("home", "away", "on_the_way", "paused")
 """The only values the presence row can hold (C63): no coordinates, places or zones ever cross."""
