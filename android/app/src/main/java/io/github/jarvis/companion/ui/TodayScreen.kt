@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.AutonomyLogic
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.CardKind
 import io.github.jarvis.companion.data.DayCard
@@ -175,6 +176,8 @@ fun TodayScreen(
     onAsk: (String) -> Unit = onSend,
     jobs: List<LiveJob> = emptyList(),
     learn: LearnController? = null,
+    /** "Jarvis did" feed; the card shows when something ran in the last 24 h. */
+    did: AutonomyController? = null,
     brief: BriefController? = null,
     /** Opens a tab or page by its goTo name (`jarvis`, `money`, `learn`, `us`, `paperwork`, `mealplan`). */
     onOpen: (String) -> Unit = {},
@@ -191,7 +194,12 @@ fun TodayScreen(
     val now = rememberNow()
     val data = ui.data
     val strings = remember(ctx) { ctx.appStrings() }
-    val cards = remember(data, live, jobs, learnToday, ui.money, ui.presence, now, store.hidden) {
+    val didFeed = did?.state?.collectAsStateWithLifecycle()?.value?.feed
+    val didNow = System.currentTimeMillis() / 1000
+    val didCount = didFeed?.let { AutonomyLogic.recentCount(it.items, didNow) } ?: 0
+    val didPending = didFeed?.let { AutonomyLogic.pending(it.items, didNow) } ?: 0
+    LaunchedEffect(did != null) { did?.refresh() }
+    val cards = remember(data, live, jobs, learnToday, ui.money, ui.presence, now, store.hidden, didCount, didPending) {
         if (data == null) emptyList()
         else DayCards.cards(
             DayInput(
@@ -207,6 +215,8 @@ fun TodayScreen(
                 learnStreakAtRisk = learnToday?.takeIf { LearnLogic.streakAtRisk(it) }?.streak?.current,
                 money = ui.money,
                 presence = ui.presence,
+                didCount = didCount,
+                didPending = didPending,
             ),
             store.hidden, strings,
         )
@@ -236,6 +246,7 @@ fun TodayScreen(
             CardKind.US -> onOpen("us")
             CardKind.MONEY -> onOpen("money")
             CardKind.PAPERWORK -> onOpen("paperwork")
+            CardKind.DID -> onOpen("did")
             CardKind.BIRTHDAYS -> onAsk("/birthdays")
         }
     }

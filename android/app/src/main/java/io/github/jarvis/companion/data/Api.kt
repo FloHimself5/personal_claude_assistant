@@ -379,6 +379,19 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun contractSuggestion(action: String, key: String): JSONObject =
         call(post("/contracts/suggestions/$action", JSONObject().put("key", key)))
 
+    // --- Jarvis did (`/autonomy/...`, `features.autonomy`) ---
+
+    suspend fun autonomyFeed(limit: Int = 80): DidFeed = AutonomyLogic.parseFeed(call(request("/autonomy/feed?limit=$limit").build()))
+
+    /** `undo`, `approve` or `deny` one action; returns the new state. */
+    suspend fun autonomyAct(action: String, id: String): String =
+        call(post("/autonomy/$action/$id", JSONObject())).optString("state")
+
+    suspend fun autonomyLevels(): LevelsData = AutonomyLogic.parseLevels(call(request("/autonomy/levels").build()))
+
+    suspend fun autonomySet(body: JSONObject): LevelsData =
+        AutonomyLogic.parseLevels(call(request("/autonomy/levels").put(body.toString().toRequestBody(JSON)).build()))
+
     // --- Kitchen (`/kitchen/...`, `features.kitchen`) ---
     suspend fun kitchenShopping(): List<ShopEntry> = KitchenParse.shopping(call(request("/kitchen/shopping").build()))
 

@@ -1227,9 +1227,11 @@ What Jarvis did on its own ("Jarvis did" feed), undo, the open asks, and the lev
   durable Do it / Skip buttons (inbox kind `approval`); an ask whose card was held (quiet hours) is listed in
   `GET /inbox` as `autonomy:<id>` (open `today`).
 - `GET /autonomy/levels?instance=` -> `{instance, live, enabled, kill_switch, levels_allowed, kinds: [{name, title,
-  reversible, max_level, cap, default_level, configured, level, lowered, suggest_raise, never: []}]}`. `cap` is the
+  reversible, max_level, cap, default_level, configured, level, lowered, suggest_raise, never: []}],
+  labels: {kind: plain label}}`. `cap` is the
   highest level the kind can ever get (hard-never categories `pay`, `delete_data`, `read_partner_data` -> `off`,
-  `send_external` -> `ask`).
+  `send_external` -> `ask`). The Android "Jarvis did" page (More, plus a My day card when something ran in the last
+  24 h) uses the feed, undo/approve/deny, and a Levels sub-page on this endpoint; the on/paused switch is `kill_switch`.
 - `PUT /autonomy/levels {instance?, levels: {kind or glob: level | null}, kill_switch?}` -> the same shape. This
   instance: live at once and kept in `admin.overrides.yaml`. Another instance (`instance` set): admin only (403
   otherwise), written to that instance's overlay, `restart_needed: true`. 400 for an unknown level.

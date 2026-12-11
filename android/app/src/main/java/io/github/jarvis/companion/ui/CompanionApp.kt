@@ -152,6 +152,7 @@ fun CompanionApp(vm: AppViewModel) {
             "shopping" -> open(MorePage.KITCHEN)
             "recipes" -> { kitchenTab = 2; open(MorePage.KITCHEN) }
             "paperwork" -> open(MorePage.PAPERWORK)
+            "did" -> open(MorePage.DID)
             "mealplan" -> { kitchenTab = 3; vm.kitchen.week.refresh(); open(MorePage.KITCHEN) }
             "post" -> open(Sections.POST)
             "learn", "learn_session" -> {
@@ -195,6 +196,7 @@ fun CompanionApp(vm: AppViewModel) {
             Sections.TODAY -> TodayScreen(
                 vm.today, brief = vm.brief,
                 learn = if (state.status?.features?.get("learning") == true) vm.learn else null,
+                did = if (state.status?.features?.get("autonomy") == true) vm.autonomy else null,
                 onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
                 onOpen = { name ->
@@ -204,6 +206,7 @@ fun CompanionApp(vm: AppViewModel) {
                         "learn" -> open(MorePage.LEARN)
                         "us" -> open(MorePage.US)
                         "paperwork" -> open(MorePage.PAPERWORK)
+                        "did" -> open(MorePage.DID)
                         else -> open(Sections.JARVIS)
                     }
                 },
@@ -230,11 +233,12 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
             MorePage.PAPERWORK -> PaperworkScreen(vm.paperwork)
+            MorePage.DID -> AutonomyScreen(vm.autonomy)
         }
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS, MorePage.US) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)

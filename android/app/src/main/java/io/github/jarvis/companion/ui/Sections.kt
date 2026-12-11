@@ -12,6 +12,7 @@ import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
@@ -67,6 +68,7 @@ object Sections {
         Section(MorePage.LEARN, "Learn", "Practice sessions", Icons.Default.Star),
         Section(MorePage.NOTES, "Notes", "Quick notes and journal", Icons.Default.Edit),
         Section(MorePage.PAPERWORK, "Paperwork", "Scan letters, deadlines, archive", Icons.Default.Email),
+        Section(MorePage.DID, "Jarvis did", "What Jarvis did on its own, undo, levels", Icons.Default.Done),
         Section(MorePage.LISTS, "Lists", "Packing lists, films to watch, gift ideas", Icons.Default.Check),
         Section(MorePage.US, "Us", "Bucket list and date night", Icons.Default.Favorite),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
@@ -97,6 +99,7 @@ object Sections {
         MorePage.LEARN -> R.string.sec_learn_title
         MorePage.NOTES -> R.string.sec_notes_title
         MorePage.PAPERWORK -> R.string.sec_paperwork_title
+        MorePage.DID -> R.string.sec_did_title
         MorePage.LISTS -> R.string.sec_lists_title
         MorePage.US -> R.string.sec_us_title
         MorePage.HEALTH -> R.string.sec_health_title
@@ -119,6 +122,7 @@ object Sections {
         MorePage.LEARN -> R.string.sec_learn_detail
         MorePage.NOTES -> R.string.sec_notes_detail
         MorePage.PAPERWORK -> R.string.sec_paperwork_detail
+        MorePage.DID -> R.string.sec_did_detail
         MorePage.LISTS -> R.string.sec_lists_detail
         MorePage.US -> R.string.sec_us_detail
         MorePage.HEALTH -> R.string.sec_health_detail
@@ -140,6 +144,7 @@ object Sections {
         MorePage.LEARN -> features == null || features["learning"] == true
         MorePage.NOTES -> features == null || features["notes"] == true
         MorePage.PAPERWORK -> features?.get("paperwork") == true
+        MorePage.DID -> features?.get("autonomy") == true
         MorePage.LISTS -> features == null || features["lists"] == true
         MorePage.US -> features?.get("us") == true
         // Health is a full page again (Health Connect, today, trends, Training); Orte stays a Verbindungen card

@@ -124,9 +124,19 @@ class DayCardsTest {
         assertFalse(CardKind.DINNER in kinds(cards))
         assertTrue(CardKind.AGENDA in kinds(cards)) // not hideable
         assertEquals(
-            setOf("weather", "dinner", "learn", "us", "money", "paperwork", "birthdays", "routines"),
+            setOf("weather", "dinner", "learn", "us", "money", "paperwork", "did", "birthdays", "routines"),
             DayCards.HIDEABLE.map { it.key }.toSet(),
         )
+    }
+
+    @Test
+    fun jarvisDidCardOnlyWhenSomethingRanAndHideable() {
+        assertFalse(CardKind.DID in DayCards.build(DayInput(at(14)), S).keys)
+        val card = DayCards.build(DayInput(at(14), didCount = 3), S).getValue(CardKind.DID)
+        assertEquals("3", card.value)
+        assertFalse(card.alert)
+        assertTrue(DayCards.build(DayInput(at(14), didCount = 3, didPending = 1), S).getValue(CardKind.DID).alert)
+        assertFalse(CardKind.DID in kinds(DayCards.cards(DayInput(at(14), didCount = 3), setOf("did"), S)))
     }
 
     @Test

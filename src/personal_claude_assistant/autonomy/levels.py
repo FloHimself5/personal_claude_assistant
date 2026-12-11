@@ -27,6 +27,8 @@ def payload(policy: Policy, instance: str, live: bool = True) -> dict[str, Any]:
         "kill_switch": policy.kill_switch,
         "levels_allowed": list(LEVELS),
         "kinds": [policy.describe(k.name) for k in kinds()],
+        # plain label per kind (the kind's title), so a client never has to show the dotted name
+        "labels": {k.name: k.title or k.name for k in kinds()},
     }
 
 

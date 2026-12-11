@@ -454,6 +454,7 @@ async def test_api_levels_own_and_other(tmp_path, monkeypatch, kinds):
             r = (await c.get("/api/v1/autonomy/levels")).json()
             k = next(k for k in r["kinds"] if k["name"] == "kitchen.t_add")
             assert k["level"] == "tell" and k["cap"] == "tell"  # configured silent, capped
+            assert r["labels"]["kitchen.t_add"] == k["title"]
             body = {"levels": {"kitchen.t_add": "ask"}, "kill_switch": True}
             r = (await c.put("/api/v1/autonomy/levels", json=body)).json()
             assert r["kill_switch"] is True and f.svc.policy.level_of("kitchen.t_add") == "ask"

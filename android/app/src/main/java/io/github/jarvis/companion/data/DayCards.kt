@@ -25,6 +25,7 @@ enum class CardKind(val key: String, val hideable: Boolean, val label: Int) {
     US("us", true, R.string.md_card_us),
     MONEY("money", true, R.string.md_card_money),
     PAPERWORK("paperwork", true, R.string.md_card_paperwork),
+    DID("did", true, R.string.md_card_did),
     BIRTHDAYS("birthdays", true, R.string.md_card_birthdays),
     ROUTINES("routines", true, R.string.md_card_routines),
     TONIGHT("tonight", false, R.string.md_card_tonight),
@@ -53,6 +54,9 @@ data class DayInput(
     val money: MoneySummary? = null,
     /** Coarse presence of the partner (Us card line); null when the us feature is off. */
     val presence: PresenceInfo? = null,
+    /** Autonomous actions of the last 24 h and asks waiting (the "Jarvis did" card shows when the first is above 0). */
+    val didCount: Int = 0,
+    val didPending: Int = 0,
 )
 
 object DayCards {
@@ -70,15 +74,15 @@ object DayCards {
     /** Card order per mode; kinds not listed never show in that mode. */
     val ORDER: Map<DayMode, List<CardKind>> = mapOf(
         DayMode.MORNING to listOf(
-            CardKind.WEATHER, CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.PAPERWORK,
+            CardKind.WEATHER, CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.DID, CardKind.PAPERWORK,
             CardKind.BIRTHDAYS, CardKind.DINNER, CardKind.LEARN, CardKind.US, CardKind.ROUTINES, CardKind.MONEY,
         ),
         DayMode.DAY to listOf(
-            CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.DINNER, CardKind.PAPERWORK,
+            CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.DID, CardKind.DINNER, CardKind.PAPERWORK,
             CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.WEATHER, CardKind.ROUTINES, CardKind.MONEY,
         ),
         DayMode.EVENING to listOf(
-            CardKind.LEAVE, CardKind.TONIGHT, CardKind.TOMORROW, CardKind.DONE, CardKind.SHUTDOWN, CardKind.JARVIS,
+            CardKind.LEAVE, CardKind.TONIGHT, CardKind.TOMORROW, CardKind.DONE, CardKind.SHUTDOWN, CardKind.JARVIS, CardKind.DID,
             CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.PAPERWORK, CardKind.MONEY, CardKind.ROUTINES,
         ),
     )
@@ -130,6 +134,10 @@ object DayCards {
         when {
             waiting > 0 -> put(DayCard(CardKind.JARVIS, "$waiting", s.get(R.string.md_jarvis_waiting), alert = true))
             i.jobsRunning > 0 -> put(DayCard(CardKind.JARVIS, "${i.jobsRunning}", s.get(R.string.md_jarvis_working)))
+        }
+
+        if (i.didCount > 0) {
+            put(DayCard(CardKind.DID, "${i.didCount}", if (i.didPending > 0) s.get(R.string.md_did_waiting, i.didPending) else s.get(R.string.md_did_line), alert = i.didPending > 0))
         }
 
         open.firstOrNull { it.kind == "meal" }?.let { put(DayCard(CardKind.DINNER, it.clock, clean(it.title))) }
