@@ -35,3 +35,40 @@ def diff(before: set[str], after: set[str]) -> tuple[list[str], list[str]]:
 
 def fmt_distance(m: float) -> str:
     return f"{m:.0f} m" if m < 1000 else f"{m / 1000:.1f} km"
+
+
+_FILLER = {
+    "the",
+    "my",
+    "to",
+    "at",
+    "mein",
+    "meine",
+    "meinem",
+    "meinen",
+    "dem",
+    "der",
+    "die",
+    "das",
+    "zum",
+    "zur",
+    "ins",
+    "im",
+    "in",
+    "zu",
+}
+_FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def _place_key(text: str) -> str:
+    """Lowercase, umlauts folded, filler words (the, my, zum, ins...) dropped, plural 's' cut."""
+    words = [w for w in "".join(c if c.isalnum() else " " for c in text.lower().translate(_FOLD)).split()]
+    kept = [w for w in words if w not in _FILLER] or words
+    key = " ".join(kept)
+    return key[:-1] if len(key) > 3 and key.endswith("s") else key
+
+
+def match_zone(zones: list[Zone], query: str) -> Zone | None:
+    """The zone whose name equals `query` after normalising (exact or near-exact, never fuzzy)."""
+    key = _place_key(query)
+    return next((z for z in zones if key and _place_key(z.name) == key), None) if query.strip() else None

@@ -39,6 +39,8 @@ HERE_NAME = "Current location"
 HomePos = Callable[[], tuple[float, float] | None]
 """Home saved in the location service (coordinates), else None -> transit.home text."""
 HOME_NAME = "Home"
+PlaceFor = Callable[[str], Any]
+"""Saved place by name (location service `place_for`): an object with name, lat, lon, or None."""
 
 
 class TransitService:
@@ -53,10 +55,12 @@ class TransitService:
         now_fn: Callable[[], datetime] | None = None,
         here: Here | None = None,
         home_pos: HomePos | None = None,
+        place_for: PlaceFor | None = None,
     ) -> None:
         self.cfg, self.client, self.kv, self.calendar, self.send = cfg, client, kv, calendar, send
         self.here = here
         self.home_pos = home_pos
+        self.place_for = place_for
         self.tz = tz or datetime.now().astimezone().tzinfo
         self._now = now_fn or (lambda: datetime.now(self.tz))
         self._failed: dict[str, datetime] = {}
@@ -107,7 +111,17 @@ class TransitService:
         near = await self.client.nearby(h.lat, h.lon)  # type: ignore[arg-type]
         return near[0] if near else None
 
+    async def _saved(self, query: str) -> tuple[Place, str] | None:
+        """A saved place (zone) as the stop nearest to it, else a coordinate place; with its name."""
+        z = self.place_for(query) if self.place_for is not None else None
+        if z is None:
+            return None
+        near = await self.client.nearby(z.lat, z.lon)
+        return (near[0] if near else Place(z.name, None, z.lat, z.lon, "location")), z.name
+
     async def resolve(self, query: str) -> Place | None:
+        if (saved := await self._saved(query)) is not None:
+            return saved[0]
         key = self._ns(LOC_KEY) + plan._norm(query)
         if raw := self.kv.get(key):
             return Place.from_json(json.loads(raw))
@@ -456,7 +470,8 @@ class TransitService:
             return "Error: times must be HH:MM or ISO (YYYY-MM-DDTHH:MM)."
         try:
             home = await self.origin()
-            dest = await self.resolve(to)
+            saved = await self._saved(to)
+            dest = saved[0] if saved else await self.resolve(to)
             if home is None:
                 return "Home not set (transit.home in config.yaml)."
             if dest is None:
@@ -468,5 +483,9 @@ class TransitService:
             return f"Transit unavailable ({e})."
         if not js:
             return f"No connection found to {dest.name}."
-        head = f"{home.name} → {dest.name}" + (f" (arrive by {plan.hm(arrival, self.tz)})" if arrival else "")
+        head = (
+            f"{home.name} → {dest.name}"
+            + (f" (saved place: {saved[1]})" if saved else "")
+            + (f" (arrive by {plan.hm(arrival, self.tz)})" if arrival else "")
+        )
         return head + ":\n" + "\n".join(f"• {plan.journey_line(j, self.tz)}" for j in js)

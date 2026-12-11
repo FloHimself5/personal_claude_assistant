@@ -76,7 +76,17 @@ def _make_warnings_transit(settings, alert, calendar, todo_store, location=None)
             client = EfaClient(tc.efa_url, tc.products, limiter)
         away = location.away_position if location is not None else None
         home_pos = location.home_position if location is not None else None
-        tr = TransitService(tc, client, kv, calendar, sender, tz, here=away, home_pos=home_pos)
+        tr = TransitService(
+            tc,
+            client,
+            kv,
+            calendar,
+            sender,
+            tz,
+            here=away,
+            home_pos=home_pos,
+            place_for=location.place_for if location is not None else None,
+        )
         if alert is not None:
             from ..core.notice import live_notice
 
@@ -150,6 +160,7 @@ def _make_driving(settings, location=None):
         client,
         here=location.away_position if location is not None else None,
         home_pos=location.home_position if location is not None else None,
+        place_for=location.place_for if location is not None else None,
         home_text=settings.transit.home,
         buffer_minutes=settings.transit.buffer_minutes,
         tz=tz,

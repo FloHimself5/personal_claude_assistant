@@ -55,11 +55,12 @@ def create_driving_server(
         "Car travel time with live traffic (duration, traffic delay, distance) to a place; from the user's "
         "current position when known and away from home, else home, unless origin is given. With arrive_by "
         "('HH:MM' or ISO) also says when to leave. A map card with a Google Maps link is posted to the "
-        "chat automatically; no need to add a link.",
+        "chat automatically; no need to add a link. Saved place names (e.g. gym, work) work as destination "
+        "and origin.",
         {
             "type": "object",
             "properties": {
-                "destination": {"type": "string", "description": "address or place name"},
+                "destination": {"type": "string", "description": "address, or a saved place name (e.g. gym)"},
                 "origin": {"type": "string", "description": "optional start address; empty = current/home"},
                 "arrive_by": {"type": "string"},
             },

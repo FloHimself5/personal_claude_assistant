@@ -23,7 +23,10 @@ def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list
         {
             "type": "object",
             "properties": {
-                "stop": {"type": "string", "description": "stop name or address; empty = home"},
+                "stop": {
+                    "type": "string",
+                    "description": "stop name, address or saved place (e.g. gym); empty = home",
+                },
                 "limit": {"type": "integer", "description": "1-20, default 8"},
             },
         },
@@ -33,13 +36,14 @@ def create_transit_server(svc: TransitService) -> tuple[McpSdkServerConfig, list
 
     @tool(
         "journey",
-        "Public-transport connections to a place, from the user's current position when known and away "
+        "Public-transport connections to a place (saved place names, e.g. gym, "
+        "work as destinations), from the user's current position when known and away "
         "from home, else from home. Give arrive_by OR depart_at "
         "('HH:MM' or ISO); neither = leave now.",
         {
             "type": "object",
             "properties": {
-                "to": {"type": "string", "description": "address, stop or place name"},
+                "to": {"type": "string", "description": "address, stop or saved place name (e.g. gym)"},
                 "arrive_by": {"type": "string"},
                 "depart_at": {"type": "string"},
             },

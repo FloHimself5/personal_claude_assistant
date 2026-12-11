@@ -86,7 +86,9 @@ def create_location_server(
 
     @tool(
         "location_set_zone",
-        "Save or replace a place (zone), e.g. home. Default position: the user's current phone position "
+        "Save or replace a place (zone), e.g. home or gym. Saved places are used later by drive_time and "
+        "the transit tools as destinations ('how long to the gym'); call this when the user says where a "
+        "place is ('my gym is at ...'). Default position: the user's current phone position "
         "(must be fresh and accurate, else it says how to refresh). Or give address (geocoded) or lat+lon. "
         "Always asks the user with Save/Cancel buttons before saving.",
         {

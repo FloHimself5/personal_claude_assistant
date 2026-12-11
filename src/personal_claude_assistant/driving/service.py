@@ -16,6 +16,8 @@ from .client import DrivingClient, DrivingError, Route
 log = logging.getLogger(__name__)
 
 Pos = Callable[[], tuple[float, float] | None]
+PlaceFor = Callable[[str], Any]
+"""Saved place by name (location service `place_for`): an object with name, lat, lon, or None."""
 
 
 def _mins(seconds: int) -> int:
@@ -61,11 +63,13 @@ class DrivingService:
         home_pos: Pos | None = None,
         home_text: str = "",
         buffer_minutes: int = 0,
+        place_for: PlaceFor | None = None,
         tz: tzinfo | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.cfg, self.client = cfg, client
         self.here, self.home_pos, self.home_text = here, home_pos, home_text
+        self.place_for = place_for
         self.buffer = timedelta(minutes=buffer_minutes)
         self.tz = tz or datetime.now().astimezone().tzinfo
         self._now = now_fn or (lambda: datetime.now(self.tz))
@@ -73,10 +77,17 @@ class DrivingService:
     def _hm(self, dt: datetime | None) -> str:
         return f"{dt.astimezone(self.tz):%H:%M}" if dt else "?"
 
+    async def _find(self, query: str) -> tuple[str, tuple[float, float], bool] | None:
+        """(name, (lat, lon), is_saved_place): a saved place first, else geocoded."""
+        if self.place_for is not None and (z := self.place_for(query)) is not None:
+            return z.name, (z.lat, z.lon), True
+        s = await self.client.geocode(query)
+        return (s.name, (s.lat, s.lon), False) if s else None
+
     async def origin(self, query: str = "") -> tuple[str, tuple[float, float]] | None:
         if query:
-            s = await self.client.geocode(query)
-            return (s.name, (s.lat, s.lon)) if s else None
+            f = await self._find(query)
+            return (f[0], f[1]) if f else None
         if self.here is not None and (p := self.here()):
             return "current location", p
         if self.home_pos is not None and (p := self.home_pos()):
@@ -113,14 +124,16 @@ class DrivingService:
             start = await self.origin(origin)
             if start is None:
                 return "Origin unknown (no current location or home; name an origin).", None
-            dest = await self.client.geocode(destination)
+            dest = await self._find(destination)
             if dest is None:
                 return f"Could not find {destination!r}.", None
-            r = await self.client.route(start[1], (dest.lat, dest.lon), self._arrive(target))
+            r = await self.client.route(start[1], dest[1], self._arrive(target))
         except DrivingError as e:
             return f"Car routing unavailable ({e}).", None
-        res = DriveResult(start[0], dest.name, start[1], (dest.lat, dest.lon), r)
-        out = f"🚗 {start[0]} → {dest.name}: {route_text(r)}"
+        res = DriveResult(start[0], dest[0], start[1], dest[1], r)
+        out = f"🚗 {start[0]} → {dest[0]}: {route_text(r)}"
+        if dest[2]:
+            out += f" (saved place: {dest[0]})"
         if target is not None:
             leave = r.departure if self._arrive(target) else self._now()
             res.leave_by, res.arrive_by = self._hm(leave), self._hm(target)
@@ -135,11 +148,11 @@ class DrivingService:
             return None
         try:
             start = await self.origin()
-            dest = await self.client.geocode(loc)
+            dest = await self._find(loc)
             if start is None or dest is None:
                 return None
             arrive = self._arrive(start_at - self.buffer)
-            r = await self.client.route(start[1], (dest.lat, dest.lon), arrive)
+            r = await self.client.route(start[1], dest[1], arrive)
         except Exception as e:  # never break the briefing / reminder
             log.info("driving line unavailable: %s", type(e).__name__)
             return None

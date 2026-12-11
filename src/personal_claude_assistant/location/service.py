@@ -24,7 +24,7 @@ from ..config import LocationConfig
 from .events import EventBus
 from .owntracks import Message, Point, Transition, Waypoint
 from .store import LocationStore, ZoneEvent
-from .zones import Zone, diff, distance_m, fmt_distance, inside
+from .zones import Zone, diff, distance_m, fmt_distance, inside, match_zone
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +97,10 @@ class LocationService:
 
     def zone(self, name: str) -> Zone | None:
         return next((z for z in self.zones() if z.name.lower() == name.strip().lower()), None)
+
+    def place_for(self, query: str) -> Zone | None:
+        """A saved place named by `query` ("the gym", "zum Gym"), else None: for directions and transit."""
+        return match_zone(self.zones(), query)
 
     def home(self) -> Zone | None:
         return self.zone("home")
