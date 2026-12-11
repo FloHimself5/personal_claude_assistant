@@ -702,7 +702,37 @@ it is marked done; pending drafts are listed there too.
 "fields"}`. A **letter**: `{"id", "created", "path" (relative to the library), "library_id", "action_done",
 "fields"}`. In chat, a photo/PDF the user sends can be filed with `paperwork_scan` (same draft, a confirm card with
 Save / Discard); `paperwork_deadlines`, `paperwork_find` and `paperwork_notice_deadline` (contract notice periods)
-answer questions.
+answer questions. Contract letters may also carry `term` ("24 months") and `notice` ("3 months") fields; they
+prefill a contract suggestion (below).
+
+### Contracts and subscriptions (`/contracts...`, `features.contracts`)
+
+What the user pays regularly, with notice deadlines (`contracts.db`, per instance; shown as "Verträge & Abos" in
+Money). A contract: `{"id", "name", "provider", "category" (streaming, phone, internet, insurance, gym, energy,
+software, news, music, transport, storage, other), "amount_cents", "currency", "interval": "weekly|monthly|quarterly|yearly",
+"start": "YYYY-MM-DD", "min_term": "12 months"|"", "notice": "3 months"|"", "end_of_month": bool,
+"renewal": "none|monthly|yearly" (after the minimum term), "source": "manual|expenses|paperwork",
+"doc": "paperwork:<letter id>"|"", "note", "cancelled_for": "YYYY-MM-DD"|"", "active"}` plus computed
+`monthly_cents`, `yearly_cents`, `end` (the term end you can still leave at), `notice_by` (last day to give notice
+for it), `days_left`, `renews`, `ended`. A missed deadline rolls into the next term (monthly/yearly renewal).
+Suggestions come from recurring expenses (stable amount, monthly/quarterly/yearly, charged lately) and from filed
+contract letters; **nothing is added without a confirm** (chat card Add / Not now, the app's suggestion row, or
+`accept`). Reminders go out 30 and 7 days before `notice_by` (nudge, then time critical; quiet hours and tiers
+apply); open deadlines and suggestions are also action-inbox items (`kind: "money"`, `open: "money"`).
+
+- `GET /contracts` → `{"contracts": [contract], "totals": [{"currency", "monthly_cents", "yearly_cents",
+  "by_category": [{"category", "monthly_cents", "yearly_cents"}]}], "suggestions": [suggestion]}`. A **suggestion**
+  is `{"key": "exp:<name>"|"pw:<letter id>", "source", "text", ...contract fields}`.
+- `POST /contracts` (contract fields; `amount` or `amount_cents`) → `{"ok": true, "contract"}`; `400` invalid.
+- `PATCH /contracts/<id>` (any field; `"cancelled": true|false` = notice given for the current term end / undo)
+  → `{"ok": true, "contract"}`; `404`.
+- `DELETE /contracts/<id>` → `{"ok": true}`; `404`.
+- `POST /contracts/suggestions/accept` `{"key", "edits"?: {fields}}` → `{"ok": true, "contract"}`; `404` when gone.
+- `POST /contracts/suggestions/dismiss` `{"key"}` → `{"ok": true}` (not suggested again).
+
+Chat tools: `contracts_overview` ("what do I pay for?"), `contracts_upcoming`, `contracts_add`, `contracts_update`,
+`contracts_remove`, `contracts_suggest` (posts the confirm cards).
+
 #### Meal plan (`/kitchen/mealplan`)
 
 The week's dinners (`mealplan.enabled`, needs the kitchen; `features.mealplan` in `/status`; all `404` when off).

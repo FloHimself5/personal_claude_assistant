@@ -174,6 +174,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Lists page (`/lists*`), shown when the server reports `features.lists`. */
     val lists = ListsController(safeScope, { api })
+    /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
+    val contracts = ContractsController(safeScope, { api })
     /** Training in the Health page (`/workouts/...`), shown when the server reports `features.workouts`. */
     val training = TrainingController(
         safeScope, { api }, app.appStrings(),
@@ -255,6 +257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         learn.clear()
         notes.clear()
         lists.clear()
+        contracts.clear()
         training.clear()
         post.clear()
         connections.clear()

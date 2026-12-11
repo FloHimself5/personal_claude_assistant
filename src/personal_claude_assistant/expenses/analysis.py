@@ -237,6 +237,7 @@ def recurring_like(
             "key": key, "currency": cur, "count": len(rows), "sum_cents": total, "avg_cents": round(total / len(rows)),
             "first": days[0].isoformat(), "last": days[-1].isoformat(), "months": len({d.strftime("%Y-%m") for d in days}),
             "cadence": _cadence(days),
+            "min_cents": min(int(r["value"]) for r in rows), "max_cents": max(int(r["value"]) for r in rows),
         })  # fmt: skip
     out.sort(key=lambda r: (-r["sum_cents"], r["key"]))
     return out[: max(1, limit)]

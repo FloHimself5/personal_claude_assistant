@@ -345,6 +345,20 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun moneySettle(body: JSONObject): JSONObject = call(post("/money/settle", body))
 
+    // --- Contracts and subscriptions (`/contracts...`, `features.contracts`) ---
+    suspend fun contracts(): ContractsData = ContractsLogic.parse(call(request("/contracts").build()))
+
+    suspend fun contractAdd(body: JSONObject): JSONObject = call(post("/contracts", body))
+
+    suspend fun contractPatch(id: Int, body: JSONObject): JSONObject =
+        call(request("/contracts/$id").patch(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun contractDelete(id: Int): JSONObject = call(request("/contracts/$id").delete().build())
+
+    /** `accept` adds the suggestion, `dismiss` hides it for good. */
+    suspend fun contractSuggestion(action: String, key: String): JSONObject =
+        call(post("/contracts/suggestions/$action", JSONObject().put("key", key)))
+
     // --- Kitchen (`/kitchen/...`, `features.kitchen`) ---
     suspend fun kitchenShopping(): List<ShopEntry> = KitchenParse.shopping(call(request("/kitchen/shopping").build()))
 

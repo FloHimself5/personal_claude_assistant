@@ -1566,6 +1566,8 @@ class MealPlanConfig(BaseModel):
     """A recipe at least this long counts as "needs prep" for the nudge."""
     min_recipes: int = Field(3, ge=1, le=50)
     """Fewer fitting recipes than this: no plan, a hint to add recipes instead."""
+
+
 class MailTriageConfig(BaseModel):
     """Mail triage for the app's Post tab (mail_triage/): new mail sorted locally from headers into needs
     reply / info / bulk (no model). Uses the mail_listener account (config.yaml or the app link). Bodies stay
@@ -1606,11 +1608,26 @@ class MailTriageConfig(BaseModel):
     """Extra addresses or domains (`@example.org`) always sorted as needs reply."""
     redact_names: list[str] = Field(default_factory=list)
     """Names always replaced before a mail goes to Claude (your own, family)."""
+
+
 class UserSettingsConfig(BaseModel):
     """Settings from chat (usersettings/): settings_get / settings_set / settings_where and the fast path
     ("Sprachausgabe aus", "dark mode on"); allow-list and tiers in usersettings/catalog.py."""
 
     enabled: bool = True
+
+
+class ContractsConfig(BaseModel):
+    """Subscriptions and contracts (contracts/): what you pay regularly, with notice deadlines. Suggestions
+    come from recurring expenses and contract letters, always behind a confirm card. Reminders go out
+    `lead_days` before the last day to give notice (quiet hours and tiers apply)."""
+
+    enabled: bool = True
+    lead_days: list[int] = Field(default_factory=lambda: [30, 7])
+    hour: int = Field(9, ge=0, le=23)
+    """Local hour from which the daily reminder check runs."""
+    min_expense_count: int = Field(3, ge=2, le=12)
+    """A recurring expense is suggested after this many equal-looking charges."""
 
 
 class Settings(BaseModel):
@@ -1678,6 +1695,7 @@ class Settings(BaseModel):
     mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
     mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
     usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
+    contracts: ContractsConfig = Field(default_factory=ContractsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

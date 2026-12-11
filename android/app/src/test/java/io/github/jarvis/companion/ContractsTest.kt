@@ -1,0 +1,66 @@
+package io.github.jarvis.companion
+
+import io.github.jarvis.companion.data.ContractsLogic
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContractsTest {
+    private val json = JSONObject(
+        """{"contracts":[
+          {"id":1,"name":"Gym","category":"gym","amount_cents":2990,"currency":"EUR","interval":"monthly","start":"2026-01-15",
+           "min_term":"12 months","notice":"1 month","renewal":"monthly","cancelled_for":"","monthly_cents":2990,"yearly_cents":35880,
+           "end":"2027-01-15","notice_by":"2026-12-15","days_left":4,"ended":false},
+          {"id":2,"name":"Video","category":"streaming","amount_cents":1399,"interval":"monthly","monthly_cents":1399,
+           "yearly_cents":16788,"end":null,"notice_by":null,"days_left":null,"ended":false},
+          {"id":3,"name":"Cloud","category":"software","amount_cents":12000,"interval":"yearly","monthly_cents":1000,
+           "yearly_cents":12000,"end":"2027-02-01","notice_by":"2026-12-20","days_left":9,"cancelled_for":"2027-02-01","ended":false}],
+         "totals":[{"currency":"EUR","monthly_cents":5389,"yearly_cents":64668,
+           "by_category":[{"category":"gym","monthly_cents":2990,"yearly_cents":35880}]}],
+         "suggestions":[{"key":"exp:netflix","source":"expenses","text":"Looks like a monthly subscription","name":"Netflix",
+           "category":"streaming","amount_cents":1399,"currency":"EUR","interval":"monthly"}]}""",
+    )
+
+    @Test
+    fun parsesContractsTotalsAndSuggestions() {
+        val d = ContractsLogic.parse(json)
+        assertEquals(3, d.items.size)
+        assertEquals("2026-12-15", d.items[0].noticeBy)
+        assertNull(d.items[1].noticeBy)
+        assertNull(d.items[1].daysLeft)
+        assertEquals(5389L, d.totals[0].monthlyCents)
+        assertEquals("gym" to 2990L, d.totals[0].byCategory[0])
+        assertEquals("exp:netflix", d.suggestions[0].key)
+    }
+
+    @Test
+    fun nextNoticeSkipsCancelledAndUndated() {
+        val items = ContractsLogic.parse(json).items
+        assertEquals(1, ContractsLogic.nextNotice(items)?.id)
+        assertNull(ContractsLogic.nextNotice(items.filter { it.id != 1 }))
+    }
+
+    @Test
+    fun amountAndDateInput() {
+        assertEquals(1399L, ContractsLogic.cents("13,99"))
+        assertEquals(1200L, ContractsLogic.cents(" 12 "))
+        assertNull(ContractsLogic.cents("abc"))
+        assertNull(ContractsLogic.cents("-1"))
+        assertTrue(ContractsLogic.dateOk("2026-02-28"))
+        assertTrue(ContractsLogic.dateOk(""))
+        assertFalse(ContractsLogic.dateOk("2026-02-30"))
+    }
+
+    @Test
+    fun formBodyCarriesTermAndNotice() {
+        val b = ContractsLogic.body(" Gym ", "", "gym", 2990, "monthly", "2026-01-15", "12 months", "1 month", true, "yearly")
+        assertEquals("Gym", b.getString("name"))
+        assertEquals(2990L, b.getLong("amount_cents"))
+        assertEquals("1 month", b.getString("notice"))
+        assertTrue(b.getBoolean("end_of_month"))
+        assertEquals("yearly", b.getString("renewal"))
+    }
+}

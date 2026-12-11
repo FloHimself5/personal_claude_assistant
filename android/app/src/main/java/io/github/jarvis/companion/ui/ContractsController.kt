@@ -1,0 +1,83 @@
+package io.github.jarvis.companion.ui
+
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.ContractItem
+import io.github.jarvis.companion.data.ContractsData
+import io.github.jarvis.companion.data.ContractsLogic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class ContractsUi(
+    val data: ContractsData = ContractsData(emptyList(), emptyList(), emptyList()),
+    val loaded: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+    /** The contract in the detail sheet (by id, so it follows refreshes). */
+    val detailId: Int? = null,
+) {
+    val detail: ContractItem? get() = data.items.firstOrNull { it.id == detailId }
+}
+
+/** "Verträge & Abos" in the Money tab (`/contracts...`, `features.contracts`): list, totals, suggestions, add/edit. */
+class ContractsController(private val scope: CoroutineScope, private val api: () -> Api?) {
+    private val _state = MutableStateFlow(ContractsUi())
+    val state: StateFlow<ContractsUi> = _state
+
+    private fun fail(e: Exception) = _state.update { it.copy(loading = false, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
+
+    fun refresh() {
+        val a = api() ?: return
+        _state.update { it.copy(loading = true) }
+        scope.launch {
+            try {
+                val d = a.contracts()
+                _state.update { it.copy(data = d, loaded = true, loading = false, error = null) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    private fun change(block: suspend (Api) -> Unit) {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                block(a)
+                refresh()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun show(id: Int?) = _state.update { it.copy(detailId = id) }
+
+    fun errorShown() = _state.update { it.copy(error = null) }
+
+    /** Add (id null) or edit one contract. */
+    fun save(id: Int?, body: JSONObject) = change { a -> if (id == null) a.contractAdd(body) else a.contractPatch(id, body) }
+
+    fun delete(id: Int) {
+        _state.update { it.copy(detailId = null) }
+        change { it.contractDelete(id) }
+    }
+
+    /** "I gave notice" for the current term end, or undo it. */
+    fun setCancelled(id: Int, cancelled: Boolean) = change { it.contractPatch(id, JSONObject().put("cancelled", cancelled)) }
+
+    fun accept(key: String) = change { it.contractSuggestion("accept", key) }
+
+    fun dismiss(key: String) = change { it.contractSuggestion("dismiss", key) }
+
+    fun clear() {
+        _state.value = ContractsUi()
+    }
+
+    /** Test seam: the next notice deadline of the loaded list. */
+    fun nextNotice(): ContractItem? = ContractsLogic.nextNotice(_state.value.data.items)
+}

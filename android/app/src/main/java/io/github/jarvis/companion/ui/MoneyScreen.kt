@@ -86,8 +86,11 @@ private val OnAccent get() = Jarvis.OnAccent
 /** Money tab (`features.expenses`): balance, then Entries / Analysis with one compact filter row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, onScanReceipt: (String) -> Unit = {}) {
+fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts: ContractsController? = null, onScanReceipt: (String) -> Unit = {}) {
     val ui by money.state.collectAsStateWithLifecycle()
+    val cUi by (contracts?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(ContractsUi()) }).collectAsStateWithLifecycle()
+    var addingContract by rememberSaveable { mutableStateOf(false) }
+    var editingContract by rememberSaveable { mutableStateOf(false) }
     var sub by rememberSaveable { mutableIntStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -97,6 +100,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, onScanRec
     val receiptPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onScanReceipt(it.toString()) } }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { if (!ui.loaded) money.refresh() }
+    LaunchedEffect(sub, contracts != null) { if (sub == 2 && contracts != null) contracts.refresh() }
     val nearEnd by remember { derivedStateOf { val l = listState.layoutInfo; (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 4 } }
     LaunchedEffect(nearEnd, ui.rows.size, sub) { if (sub == 0 && nearEnd) money.loadMore() }
     LaunchedEffect(ui.snack?.nonce) {
@@ -121,9 +125,13 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, onScanRec
                     }
                 }
                 item { HeaderCard(ui.summary, ui.loaded, ui.pending.size, { settling = true }, { adding = true }) { receiptPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
-                item { Segmented(listOf(stringResource(R.string.ui_money_tab_entries), stringResource(R.string.ui_money_tab_analysis)), sub) { sub = it } }
-                item { ControlRow(ui, money, showFilter = sub == 0) { filtering = true } }
-                if (sub == 0) entriesSection(ui, rows, ui.total + delta, money, currency) else analysisSection(ui, money, currency)
+                item { Segmented(listOfNotNull(stringResource(R.string.ui_money_tab_entries), stringResource(R.string.ui_money_tab_analysis), if (contracts != null) stringResource(R.string.ctr_tab) else null), sub) { sub = it } }
+                if (sub < 2) item { ControlRow(ui, money, showFilter = sub == 0) { filtering = true } }
+                when {
+                    sub == 0 -> entriesSection(ui, rows, ui.total + delta, money, currency)
+                    sub == 1 -> analysisSection(ui, money, currency)
+                    contracts != null -> contractsSection(cUi, contracts) { addingContract = true }
+                }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) { d ->
@@ -133,6 +141,12 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, onScanRec
     if (adding) EntrySheet(ui, money, null, null) { adding = false }
     if (editing) ui.detail?.let { d -> EntrySheet(ui, money, d, ui.detailSplit) { editing = false } } ?: run { editing = false }
     if (settling) SettleSheet(ui, money) { settling = false }
+    if (contracts != null) {
+        if (addingContract) ContractFormSheet(null, contracts) { addingContract = false }
+        val cd = cUi.detail
+        if (editingContract) { if (cd != null) ContractFormSheet(cd, contracts) { editingContract = false } else editingContract = false }
+        else if (cd != null) ContractDetailSheet(cd, contracts) { editingContract = true }
+    }
     if (filtering) FilterSheet(ui, money) { filtering = false }
     ui.detail?.let { d -> if (!editing) DetailSheet(d, ui.detailSplit, ui.summary, currency, onEdit = { editing = true }, onDelete = { money.delete(d) }) { money.showDetail(null) } }
 }
@@ -187,7 +201,7 @@ private fun HeaderCard(s: MoneySummary?, loaded: Boolean, pending: Int, settle: 
 }
 
 @Composable
-private fun ActionButton(text: String, modifier: Modifier = Modifier, filled: Boolean, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+internal fun ActionButton(text: String, modifier: Modifier = Modifier, filled: Boolean, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
     val tint = if (danger) Jarvis.Error else Jarvis.Accent
     Box(
         modifier.heightIn(min = 48.dp).clip(Jarvis.Pill)
@@ -202,7 +216,7 @@ private fun ActionButton(text: String, modifier: Modifier = Modifier, filled: Bo
 
 /** Two or more equal segments in one soft capsule. */
 @Composable
-private fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(Jarvis.Pill).background(Jarvis.Surface, Jarvis.Pill).border(1.dp, Jarvis.BorderSoft, Jarvis.Pill).padding(3.dp)) {
         labels.forEachIndexed { i, l ->
             Box(
@@ -408,7 +422,7 @@ private fun LazyListScope.analysisSection(ui: MoneyUi, money: MoneyController, c
 // ---- sheets ---------------------------------------------------------------------------------------
 
 @Composable
-private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onClick), Alignment.Center) {
         Box(
             Modifier.clip(Jarvis.Pill).background(if (selected) Jarvis.Accent.copy(alpha = 0.22f) else Color.Transparent, Jarvis.Pill)
