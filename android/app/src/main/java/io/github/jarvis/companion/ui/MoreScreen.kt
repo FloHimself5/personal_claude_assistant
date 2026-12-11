@@ -33,6 +33,7 @@ object MorePage {
     const val CAR = "car"
     const val CONNECTION = "connection"
     const val LEARN = "learn"
+    const val UPDATE = "update"
 
     fun title(page: String) = when (page) {
         TOOLS -> "Tools"
@@ -48,6 +49,7 @@ object MorePage {
         Sections.HOME -> "Home"
         Sections.MONEY -> "Money"
         NOTIFICATIONS -> "Notifications"
+        UPDATE -> "App update"
         else -> "Connection & pairing"
     }
 }
@@ -61,6 +63,7 @@ fun MoreScreen(
     open: (String) -> Unit,
     openDashboard: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    update: io.github.jarvis.companion.update.UpdateInfo? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val entries = buildList {
@@ -73,6 +76,7 @@ fun MoreScreen(
         add(Entry("Make Jarvis your assistant", "Long-press power to talk · Samsung: Device assistance app") {
             io.github.jarvis.companion.assist.AssistSettings.open(ctx)
         })
+        add(Entry("App update", update?.let { "Update ${it.version} bereit" } ?: "Die App ist aktuell") { open(MorePage.UPDATE) })
         add(Entry("Notifications", "Background connection and alerts") { open(MorePage.NOTIFICATIONS) })
         add(Entry("Connection & pairing", if (state.status != null) "Connected · ${state.serverUrl ?: ""}" else "Status, VPN, unpair") {
             open(MorePage.CONNECTION)

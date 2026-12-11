@@ -228,6 +228,7 @@ def _mount_app_api(
     except PackageNotFoundError:
         ver = "0"
     channel, devices = app_parts
+    upd = settings.app.app_update
     dctx.web_sessions.is_active = devices.is_active
     dctx.web_sessions.persist_to(settings.data_dir / "app.db")
     app.include_router(
@@ -241,6 +242,7 @@ def _mount_app_api(
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
+            apk_path=settings.base_dir / upd.apk_path if upd.enabled else None,
             features={
                 "streaming": settings.agent.stream_replies,
                 **{a.feature.app_capability: True for a in features if a.feature.app_capability},

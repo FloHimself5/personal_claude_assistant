@@ -33,8 +33,10 @@ agent:
   prompt_files: [IDENTITY.md, SOUL.md, USER.md, AGENTS.md, TOOLS.md, MEMORY.md]
   models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5}   # aliases for /model
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)
-  recent_notes_days: 2        # days of daily notes included in the system prompt
+  recent_notes_days: 2        # days of daily notes shown to a new session (with MEMORY.md)
   summary_min_turns: 3        # shorter conversations are reset without a summary call
+  max_turns_per_session: 40   # summarize + start a fresh session after this many turns (0 = off)
+  idle_reset_minutes: 180     # ... or after this long idle (0 = off)
   max_turns: 10
   max_budget_usd_per_message: 1.0
   # daily_budget_usd: 5.0     # soft cap per local day (this instance, all sources); reached: chat answers
@@ -385,6 +387,7 @@ mcp_servers: {}
 app:
   enabled: false
   user_id: ""                 # owner the app speaks as; empty = first channels.discord.allowed_users entry
+  # app_update: {enabled: true, apk_path: android/app/build/outputs/apk/debug/app-debug.apk}   # offer a newer APK to the app
   session: separate           # separate (own conversation) | shared (the Discord main channel's conversation)
   rate_per_minute: 120        # per device
   max_upload_mb: 20

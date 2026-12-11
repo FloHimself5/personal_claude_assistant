@@ -141,6 +141,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(viewModelScope, { api })
 
+    /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
+    val update = io.github.jarvis.companion.update.UpdateController(app, viewModelScope) { api }
+
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }
 
@@ -215,6 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             Staging.sweep(ctx)
+            update.check()
         }
         start()
     }

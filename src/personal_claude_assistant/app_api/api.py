@@ -24,6 +24,7 @@ from ..core.interfaces import Attachment
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from .devices import Device, DeviceStore
+from .update import ApkSource
 
 log = logging.getLogger(__name__)
 
@@ -149,6 +150,7 @@ def app_api_router(
     max_upload: int = 20 * 1024 * 1024,
     location_body: int = 64 * 1024,
     rate_per_minute: int = 120,
+    apk_path: Path | None = None,
     features: dict[str, bool] | None = None,
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
@@ -267,6 +269,24 @@ def app_api_router(
     def need_ready() -> None:
         if not channel.ready:
             raise HTTPException(503, "assistant is not ready")
+
+    apk = ApkSource(apk_path) if apk_path is not None else None
+
+    @router.get("/app/update")
+    async def app_update(device: Authed) -> dict[str, Any]:
+        info = await asyncio.to_thread(apk.info) if apk else None
+        return info or {"available": False}
+
+    @router.get("/app/apk")
+    async def app_apk(device: Authed) -> Response:
+        info = await asyncio.to_thread(apk.info) if apk else None
+        if not info or apk is None:
+            raise HTTPException(404, "no update available")
+        return FileResponse(
+            apk.path,
+            media_type="application/vnd.android.package-archive",
+            filename=f"jarvis-{info['version']}.apk",
+        )
 
     @router.post("/chat")
     async def chat(request: Request, device: Authed) -> dict[str, Any]:

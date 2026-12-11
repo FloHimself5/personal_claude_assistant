@@ -22,6 +22,7 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- "Take a photo" in the chat (declared by the QR scanner library too) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -182,6 +183,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

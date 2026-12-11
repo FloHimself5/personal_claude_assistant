@@ -91,6 +91,10 @@ class AgentConfig(BaseModel):
     recent_notes_days: int = 2
     summary_min_turns: int = 3
     """Conversations shorter than this are reset without a summary call."""
+    max_turns_per_session: int = 40
+    """A chat session with this many turns is summarized and restarted before the next message (0 = off)."""
+    idle_reset_minutes: int = 180
+    """A chat session idle this long is summarized and restarted before the next message (0 = off)."""
     """Daily notes of today and the previous days are included in the system prompt."""
     max_turns: int = 10
     max_budget_usd_per_message: float | None = 1.0
@@ -1133,6 +1137,14 @@ class ConnectivityConfig(BaseModel):
         return v.expanduser()
 
 
+class AppUpdateConfig(BaseModel):
+    """Self-update of the companion app: the server offers a newer APK (``GET /app/update``, ``/app/apk``)."""
+
+    enabled: bool = True
+    apk_path: Path = Path("android/app/build/outputs/apk/debug/app-debug.apk")
+    """Relative paths resolve against the base dir; ``output-metadata.json`` sits next to the APK."""
+
+
 class AppConfig(BaseModel):
     """Companion phone app: JSON API under ``/api/v1`` on the dashboard server (``docs/app-api.md``).
     Devices pair with a one-time code (``/app pair`` or ``uv run app-pair``) and use a bearer token."""
@@ -1147,6 +1159,7 @@ class AppConfig(BaseModel):
     max_upload_mb: float = Field(20, gt=0)
     keep_events: int = Field(200, ge=10)
     """Events kept for ``Last-Event-ID`` resume."""
+    app_update: AppUpdateConfig = Field(default_factory=AppUpdateConfig)
 
 
 class HueConfig(BaseModel):

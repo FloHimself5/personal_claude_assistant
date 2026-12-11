@@ -603,3 +603,47 @@ async def test_briefing_wake_tomorrow_and_hero_endpoints(parts, clock, tmp_path)
         assert (await c.post("/api/v1/briefing/wake", json={"reason": "first_unlock"})).status_code == 401
     async with make_client(ch, devices, clock, tmp_path, briefing=lambda: {"items": ["a"]}) as c:
         assert (await c.get("/api/v1/briefing/today", headers=auth)).json() == {"items": ["a"]}
+
+
+# --- app self-update ---------------------------------------------------------------------------
+
+
+def make_apk(tmp_path, code=27, name="0.4.4"):
+    d = tmp_path / "apk"
+    d.mkdir(exist_ok=True)
+    (d / "app-debug.apk").write_bytes(b"PK-fake-apk")
+    meta = {"elements": [{"versionCode": code, "versionName": name, "outputFile": "app-debug.apk"}]}
+    (d / "output-metadata.json").write_text(json.dumps(meta))
+    return d / "app-debug.apk"
+
+
+async def test_app_update_info_and_download(parts, clock, tmp_path):
+    import hashlib
+
+    ch, devices = parts
+    auth = pair(devices)
+    apk = make_apk(tmp_path)
+    async with make_client(ch, devices, clock, tmp_path, apk_path=apk) as c:
+        assert (await c.get("/api/v1/app/update")).status_code == 401
+        assert (await c.get("/api/v1/app/apk")).status_code == 401
+        info = (await c.get("/api/v1/app/update", headers=auth)).json()
+        assert info["version"] == "0.4.4" and info["versionCode"] == 27 and info["size"] == 11
+        assert info["sha256"] == hashlib.sha256(b"PK-fake-apk").hexdigest() and info["built_at"]
+        r = await c.get("/api/v1/app/apk", headers=auth)
+        assert r.status_code == 200 and r.content == b"PK-fake-apk"
+
+
+async def test_app_update_unavailable_and_cache(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path) as c:  # not configured
+        assert (await c.get("/api/v1/app/update", headers=auth)).json() == {"available": False}
+        assert (await c.get("/api/v1/app/apk", headers=auth)).status_code == 404
+    async with make_client(ch, devices, clock, tmp_path, apk_path=tmp_path / "none.apk") as c:
+        assert (await c.get("/api/v1/app/update", headers=auth)).json() == {"available": False}
+    from personal_claude_assistant.app_api.update import ApkSource
+
+    src = ApkSource(make_apk(tmp_path))
+    first = src.info()
+    src._hashed = (src._hashed[0], src._hashed[1], "cached")  # same mtime: served from the cache
+    assert src.info()["sha256"] == "cached" and first["sha256"] != "cached"

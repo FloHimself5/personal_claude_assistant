@@ -67,6 +67,16 @@ app checks shared files against it before sending. `instance` names this Jarvis 
 machine (`instance.name`, default the instance folder name; `color` is `#rrggbb` or empty); the app shows the
 name with the colour as accent (`docs/instances.md`).
 
+### `GET /app/update`, `GET /app/apk`
+
+Self-update of the companion app. `GET /app/update` returns the newest APK the server holds:
+`{"version": "0.4.4", "versionCode": 27, "size": 12345678, "sha256": "<hex>", "built_at": "<ISO UTC>"}`, or
+`{"available": false}` (disabled, no APK). `GET /app/apk` streams that file (404 when unavailable). Both need the
+normal device token. The source is `app.app_update.apk_path` (default
+`android/app/build/outputs/apk/debug/app-debug.apk`, relative to the base dir; `enabled: false` turns it off);
+version and code come from `output-metadata.json` beside it, the sha256 is cached by mtime. The app compares
+`versionCode` with its own, downloads, verifies the hash and installs via the system installer.
+
 ### `POST /chat`
 
 Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100

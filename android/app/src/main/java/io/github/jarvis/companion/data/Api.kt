@@ -53,6 +53,34 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun pair(code: String, deviceName: String): String =
         call(post("/pair", JSONObject().put("code", code).put("device_name", deviceName))).getString("token")
 
+    /** Newest APK the server holds, or null when there is none. */
+    suspend fun appUpdate(): io.github.jarvis.companion.update.UpdateInfo? =
+        io.github.jarvis.companion.update.UpdateLogic.parse(call(request("/app/update").build()))
+
+    /** Streams `/app/apk` into [dest]; returns its sha256 (hex). [progress] gets 0..1. */
+    suspend fun downloadApk(dest: java.io.File, progress: (Float) -> Unit): String = withContext(Dispatchers.IO) {
+        downloadHttp.newCall(request("/app/apk").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, "HTTP ${r.code}")
+            val total = r.body.contentLength()
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            r.body.byteStream().use { input ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        md.update(buf, 0, n)
+                        done += n
+                        if (total > 0) progress(done.toFloat() / total)
+                    }
+                }
+            }
+            io.github.jarvis.companion.update.UpdateLogic.hex(md)
+        }
+    }
+
     suspend fun status(): Status = parseStatus(call(request("/status").build()))
 
     suspend fun chat(text: String, clientMsgId: String): Message =
@@ -326,6 +354,7 @@ class Api(private val baseUrl: String, private val token: String?) {
             .writeTimeout(120, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .build()
+        val downloadHttp: OkHttpClient = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
         // The server sends a ping every 15 s; anything silent for 45 s is dead.
         val sseHttp: OkHttpClient = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
     }

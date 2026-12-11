@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 (2026-12-11)
+- **App self-update**: the app checks `GET /app/update` on start/resume (at most every 6 h) and shows "Update x.y.z bereit" on Today and under More. Installieren downloads with progress, verifies the sha256 and installs through the system installer (no adb); "Spaeter" hides the banner for 24 h. Optional quiet notification (off by default).
+- **Server**: `GET /app/update` and `GET /app/apk` (device auth), `app.app_update: {enabled, apk_path}`.
+
 ## 0.4.3 (2026-12-11)
 - **Learn**: new Vokabeln tab: search (French, English, German; accent-insensitive), status chips (Alle/Neu/Lernen/Gelernt/Faellig with counts), source chips (Lektion/Alltag/Fehler), word sheet with all three languages and a speaker, and select mode with "Diese ueben" (picked words come first in the next session). EN/DE switch for the language shown under the French word.
 - **Server**: `GET /learn/vocab`, `POST /learn/practice`, cards carry an English meaning (old cards are filled by one batched, bare-words-only model call), `base_language` learn setting.
