@@ -29,6 +29,11 @@ data class PaperLetter(val id: Int, val path: String, val actionDone: Boolean, v
 /** An open deadline of a filed letter. */
 data class PaperDeadlineItem(val date: String, val what: String, val daysLeft: Int?, val letter: PaperLetter)
 
+/** Answer of `POST /paperwork/scan`: the draft, or (auto == "done") the letter the scan already filed itself. */
+data class PaperScanResult(val draft: PaperDraft, val auto: String, val letter: PaperLetter?) {
+    val filed: Boolean get() = auto == "done" && letter != null
+}
+
 /** Pure JSON <-> paperwork rules and the review form's text conversions (unit-tested). */
 object PaperworkLogic {
     val TYPES = listOf("invoice", "contract", "tax", "insurance", "official", "other")
@@ -59,6 +64,9 @@ object PaperworkLogic {
         val d = o.optJSONObject("draft") ?: o
         return PaperDraft(d.optString("id"), d.optString("created"), d.optString("origin"), fields(d.optJSONObject("fields")))
     }
+
+    fun scanResult(o: JSONObject): PaperScanResult =
+        PaperScanResult(draft(o), o.optString("auto"), o.optJSONObject("letter")?.let { letter(it) })
 
     fun drafts(o: JSONObject): List<PaperDraft> {
         val a = o.optJSONArray("drafts") ?: JSONArray()

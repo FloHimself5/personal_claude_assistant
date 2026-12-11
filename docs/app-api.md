@@ -756,7 +756,10 @@ it is marked done; pending drafts are listed there too.
 - `POST /paperwork/scan` (multipart: `file` parts, one PDF and/or up to 12 JPEG/PNG pages, ≤ 25 MB together)
   → `{"draft", "auto"}`; `auto` is `"done"` when a confident scan filed itself (autonomy kind
   `paperwork.file_scan`; the draft is gone, Undo in the "Jarvis did" feed brings it back), `"pending"` when a
-  card asks, else `""`. `400` unsupported file / not a letter, `502` the model failed.
+  card asks, else `""`. When `"done"` the response also carries `"letter"` (the filed letter) for the app's
+  "Filed as ..." line. `400` unsupported file / not a letter, `502` the model failed.
+- `POST /paperwork/letters/<id>/unfile` → `{"ok": true, "draft"}`: Undo of an auto-filed scan (the letter
+  goes back to the confirm queue as a draft, its library copy to the trash). `404` when gone.
 - `GET /paperwork/drafts` → `{"drafts": [draft]}`, newest first. `GET /paperwork/drafts/<id>` → `{"draft"}`
   (`404` when gone).
 - `PATCH /paperwork/drafts/<id>` with any field keys → `{"draft"}` (validated: unknown types become `other`,
@@ -784,7 +787,9 @@ Money). A contract: `{"id", "name", "provider", "category" (streaming, phone, in
 software, news, music, transport, storage, other), "amount_cents", "currency", "interval": "weekly|monthly|quarterly|yearly",
 "start": "YYYY-MM-DD", "min_term": "12 months"|"", "notice": "3 months"|"", "end_of_month": bool,
 "renewal": "none|monthly|yearly" (after the minimum term), "source": "manual|expenses|paperwork",
-"doc": "paperwork:<letter id>"|"", "note", "cancelled_for": "YYYY-MM-DD"|"", "active"}` plus computed
+"doc": "paperwork:<letter id>"|"", "note", "cancelled_for": "YYYY-MM-DD"|"", "active",
+"intent": "keep|cancel|unused"}` (cancel / unused = the user wants out: Jarvis offers a cancellation letter, English or
+German "Kündigung" by the language setting, 30 days before `notice_by`; set it with `PATCH`, or in chat) plus computed
 `monthly_cents`, `yearly_cents`, `end` (the term end you can still leave at), `notice_by` (last day to give notice
 for it), `days_left`, `renews`, `ended`. A missed deadline rolls into the next term (monthly/yearly renewal).
 Suggestions come from recurring expenses (stable amount, monthly/quarterly/yearly, charged lately) and from filed
@@ -1322,7 +1327,9 @@ Mail: `{id, category, reason, sender, name, subject, date (ISO UTC), unread, sum
   mark_read_on_archive, send_mode: "mail_app"}}` · `POST /mail/sync` -> `{ok, added}` (502 when the server is unreachable).
 - `GET /mail/{id}` -> `{mail, body, draft?}` (404 unknown; 400 when the mail left its folder). Opening counts as read.
   `draft` (`{to, subject, body}`) is a reply draft Jarvis prepared after you tapped Do it on its ask card
-  (`mail.reply_draft`); it is sent only like any draft: `POST /mail/{id}/send` with `reviewed: true`.
+  (`mail.reply_draft`); it is sent only like any draft: `POST /mail/{id}/send` with `reviewed: true`. It is kept in
+  `mail_auto.db` (survives restarts) until sent or discarded: `DELETE /mail/{id}/draft` -> `{ok: true}`. The app
+  shows it in the Post tab: editable text, "I checked the draft" tick, Send, Discard draft.
 - `POST /mail/{id}/summary` -> `{summary, redacted: {NAME: 2, TEL: 1, ...}}`: **one Claude call with only this mail**, names,
   addresses, phone numbers, IBANs, postcodes, mail addresses and links replaced by placeholders (`[NAME_1]`) that are filled back in on
   the server. Nothing goes to Claude until a mail is opened or asked about. The summary is kept for the list.

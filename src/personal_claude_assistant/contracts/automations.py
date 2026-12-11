@@ -7,13 +7,15 @@ folder.
   Do it writes the draft, undo moves it to the library trash. The letter is NEVER sent: sending to an outside
   party stays with the user.
 
-A contract counts as marked when its note mentions cancel / kündigen (the contracts tool's `note`) or
-unused / unbenutzt / ungenutzt."""
+A contract counts as marked when its `intent` is cancel or unused. Old rows (intent still "keep") fall back
+to the note: it mentions cancel / kündigen or unused / unbenutzt / ungenutzt. The letter comes in the user's
+language (English or German "Kündigung")."""
 
 from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -43,31 +45,59 @@ Kind regards,
 [Your address]
 """
 
+TEMPLATE_DE = """{provider}
+{date}
 
-def marked(note: str) -> bool:
-    return bool(_MARK.search(note or ""))
+Betreff: Kündigung {contract}
+
+Sehr geehrte Damen und Herren,
+
+hiermit kündige ich meinen Vertrag "{contract}"{ref} fristgerecht zum {end}, hilfsweise zum nächstmöglichen
+Zeitpunkt.
+
+Bitte bestätigen Sie mir die Kündigung und das Vertragsende schriftlich.
+
+Mit freundlichen Grüßen
+[Ihr Name]
+[Ihre Anschrift]
+"""
 
 
-def letter_text(view: dict[str, Any], today: date) -> str:
+def marked(intent: str | None, note: str = "") -> bool:
+    """cancel / unused intent; the note is only the fallback for rows that never got an intent."""
+    if intent in ("cancel", "unused"):
+        return True
+    return intent in (None, "", "keep") and bool(_MARK.search(note or ""))
+
+
+def letter_text(view: dict[str, Any], today: date, lang: str = "en") -> str:
     doc = str(view.get("doc") or "")
-    ref = f" (reference: {doc})" if doc and not doc.startswith("paperwork:") else ""
-    return TEMPLATE.format(
+    de = lang == "de"
+    ref = ""
+    if doc and not doc.startswith("paperwork:"):
+        ref = f" (Referenz: {doc})" if de else f" (reference: {doc})"
+    return (TEMPLATE_DE if de else TEMPLATE).format(
         provider=view.get("provider") or view["name"], date=today.isoformat(), contract=view["name"],
-        ref=ref, end=view.get("end") or "the end of the current term",
+        ref=ref,
+        end=view.get("end") or ("Ende der aktuellen Laufzeit" if de else "the end of the current term"),
     )  # fmt: skip
 
 
-def _file_name(view: dict[str, Any]) -> str:
-    return f"cancellation {view['name']} {view.get('end') or ''}.txt".strip()
+def _file_name(view: dict[str, Any], lang: str = "en") -> str:
+    word = "Kündigung" if lang == "de" else "cancellation"
+    return f"{word} {view['name']} {view.get('end') or ''}.txt".strip()
 
 
-def register(contracts: Any, paperwork: Any) -> None:
+def register(contracts: Any, paperwork: Any, language: Callable[[], str] = lambda: "en") -> None:
     """Register the kind and hook the daily pass of the contracts service."""
 
     def make_draft(p: dict[str, Any]) -> dict[str, Any]:
         v = contracts.view(contracts.get(int(p["contract_id"])))
+        lang = language()
         saved = paperwork.save_text_draft(
-            _file_name(v), letter_text(v, contracts.today()), title=f"Cancellation {v['name']}"
+            _file_name(v, lang),
+            letter_text(v, contracts.today(), lang),
+            title=f"{'Kündigung' if lang == 'de' else 'Cancellation'} {v['name']}",
         )
         return {"undo": {"entry": saved["entry"]}}
 
@@ -97,7 +127,13 @@ async def propose_due(contracts: Any) -> int:
     for c in contracts.store.all():
         v = contracts.view(c)
         left = v["days_left"]
-        if not marked(c.note) or v["cancelled_for"] or left is None or left > LEAD_DAYS or not v["end"]:
+        if (
+            not marked(c.intent, c.note)
+            or v["cancelled_for"]
+            or left is None
+            or left > LEAD_DAYS
+            or not v["end"]
+        ):
             continue
         key = f"cancel_letter|{c.id}|{v['end']}"
         if contracts.store.was_sent(key):

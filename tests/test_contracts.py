@@ -122,6 +122,33 @@ def test_add_validates_and_views(svc):
         svc.update(99, {"name": "y"})
 
 
+def test_intent_validated_and_migrated(svc, tmp_path):
+    c = svc.add({"name": "Gym", "amount": 10})
+    assert c.intent == "keep"
+    assert svc.update(c.id, {"intent": "cancel"}).intent == "cancel"
+    with pytest.raises(ContractError):
+        svc.update(c.id, {"intent": "maybe"})
+    import sqlite3
+
+    old = tmp_path / "old.db"
+    db = sqlite3.connect(old)
+    db.execute(
+        "CREATE TABLE contracts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL DEFAULT '',"
+        " category TEXT NOT NULL DEFAULT 'other', amount_cents INTEGER NOT NULL DEFAULT 0,"
+        " currency TEXT NOT NULL DEFAULT 'EUR', interval TEXT NOT NULL DEFAULT 'monthly',"
+        " start TEXT NOT NULL DEFAULT '', min_term TEXT NOT NULL DEFAULT '', notice TEXT NOT NULL DEFAULT '',"
+        " end_of_month INTEGER NOT NULL DEFAULT 0, renewal TEXT NOT NULL DEFAULT 'monthly',"
+        " source TEXT NOT NULL DEFAULT 'manual', doc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',"
+        " cancelled_for TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL)"
+    )
+    db.execute("INSERT INTO contracts (name, created) VALUES ('Legacy', '2026-01-01')")
+    db.commit()
+    db.close()
+    st = ContractStore(old)
+    assert st.all()[0].intent == "keep"
+    st.close()
+
+
 def test_totals_by_category(svc):
     svc.add({"name": "Video", "category": "streaming", "amount": 12, "interval": "monthly"})
     svc.add({"name": "Cloud", "category": "software", "amount": 120, "interval": "yearly"})

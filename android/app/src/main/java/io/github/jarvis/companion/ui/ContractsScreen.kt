@@ -51,6 +51,12 @@ private fun perLabel(i: String) = when (i) {
 }
 
 @androidx.annotation.StringRes
+private fun intentLabel(i: String) = when (i) {
+    "cancel" -> R.string.ctr_intent_cancel
+    "unused" -> R.string.ctr_intent_unused
+    else -> R.string.ctr_intent_keep
+}
+
 private fun renewalLabel(r: String) = when (r) {
     "none" -> R.string.ctr_renewal_none
     "yearly" -> R.string.ctr_renewal_yearly
@@ -149,6 +155,11 @@ fun ContractDetailSheet(x: ContractItem, c: ContractsController, onEdit: () -> U
                 val cancelled = x.cancelledFor.isNotBlank()
                 ActionButton(stringResource(if (cancelled) R.string.ctr_undo_cancelled else R.string.ctr_mark_cancelled), Modifier.fillMaxWidth().padding(top = 8.dp), filled = !cancelled) { c.setCancelled(x.id, !cancelled) }
             }
+            Text(stringResource(R.string.ctr_f_intent), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ContractsLogic.INTENTS.forEach { Chip(stringResource(intentLabel(it)), x.intent == it) { c.setIntent(x.id, it) } }
+            }
+            Text(stringResource(R.string.ctr_f_intent_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.ui_delete), Modifier.weight(1f), filled = false, danger = true) { c.delete(x.id) }
                 ActionButton(stringResource(R.string.ui_edit), Modifier.weight(1f), filled = true, onClick = onEdit)
@@ -171,6 +182,7 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
     var notice by rememberSaveable { mutableStateOf(edit?.notice ?: "") }
     var eom by rememberSaveable { mutableStateOf(edit?.endOfMonth ?: false) }
     var renewal by rememberSaveable { mutableStateOf(edit?.renewal ?: "monthly") }
+    var intent by rememberSaveable { mutableStateOf(edit?.intent ?: "keep") }
     val cents = ContractsLogic.cents(amount)
     val valid = name.isNotBlank() && cents != null && ContractsLogic.dateOk(start)
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -195,10 +207,15 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CONTRACT_RENEWALS.forEach { Chip(stringResource(renewalLabel(it)), renewal == it) { renewal = it } }
             }
+            Text(stringResource(R.string.ctr_f_intent), Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ContractsLogic.INTENTS.forEach { Chip(stringResource(intentLabel(it)), intent == it) { intent = it } }
+            }
+            Text(stringResource(R.string.ctr_f_intent_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.cancel), Modifier.weight(1f), filled = false, onClick = close)
                 ActionButton(stringResource(if (edit == null) R.string.ui_add else R.string.ui_save), Modifier.weight(1f).heightIn(min = 48.dp), filled = true, enabled = valid) {
-                    c.save(edit?.id, ContractsLogic.body(name, provider, category, cents!!, interval, start, minTerm, notice, eom, renewal))
+                    c.save(edit?.id, ContractsLogic.body(name, provider, category, cents!!, interval, start, minTerm, notice, eom, renewal, intent))
                     close()
                 }
             }

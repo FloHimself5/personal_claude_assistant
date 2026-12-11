@@ -23,6 +23,8 @@ data class PaperworkUi(
     /** The draft in the review sheet (editable fields, Save / Discard). */
     val review: PaperDraft? = null,
     val saving: Boolean = false,
+    /** A confident scan filed itself: the confirmation line with Undo (unfile) instead of the review form. */
+    val filed: PaperLetter? = null,
     val error: String? = null,
     val toast: String? = null,
 )
@@ -70,9 +72,16 @@ class PaperworkController(
         _state.update { it.copy(reading = true, error = null) }
         scope.launch {
             try {
-                val d = a.paperworkScan(files)
-                _state.update { it.copy(reading = false, review = d, drafts = listOf(d) + it.drafts.filter { x -> x.id != d.id }) }
-                onChanged()
+                val r = a.paperworkScan(files)
+                val d = r.draft
+                if (r.filed) {
+                    _state.update { it.copy(reading = false, filed = r.letter, error = null) }
+                    onChanged()
+                    refresh()
+                } else {
+                    _state.update { it.copy(reading = false, review = d, filed = null, drafts = listOf(d) + it.drafts.filter { x -> x.id != d.id }) }
+                    onChanged()
+                }
             } catch (e: Exception) {
                 _state.update { it.copy(reading = false, error = e.message ?: "$e") }
             } finally {
@@ -80,6 +89,25 @@ class PaperworkController(
             }
         }
     }
+
+    /** Undo of an auto-filed scan: back to the confirm queue, its review form opens. */
+    fun unfile() {
+        val letter = _state.value.filed ?: return
+        val a = api() ?: return
+        _state.update { it.copy(filed = null) }
+        scope.launch {
+            try {
+                val d = a.paperworkUnfile(letter.id)
+                _state.update { it.copy(review = d, drafts = listOf(d) + it.drafts.filter { x -> x.id != d.id }) }
+                onChanged()
+                refresh()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "$e") }
+            }
+        }
+    }
+
+    fun filedShown() = _state.update { it.copy(filed = null) }
 
     fun openReview(d: PaperDraft) = _state.update { it.copy(review = d, error = null) }
 

@@ -55,6 +55,15 @@ class ContractsTest {
     }
 
     @Test
+    fun intentIsParsedAndSent() {
+        assertEquals("cancel", ContractsLogic.item(JSONObject("""{"id": 1, "name": "Gym", "intent": "cancel"}""")).intent)
+        assertEquals("keep", ContractsLogic.item(JSONObject("""{"id": 1, "name": "Gym", "intent": "weird"}""")).intent)
+        assertEquals("keep", ContractsLogic.item(JSONObject("""{"id": 1, "name": "Gym"}""")).intent)
+        val b = ContractsLogic.body("Gym", "", "gym", 100, "monthly", "2026-01-15", "", "", false, "none", "unused")
+        assertEquals("unused", b.getString("intent"))
+    }
+
+    @Test
     fun formBodyCarriesTermAndNotice() {
         val b = ContractsLogic.body(" Gym ", "", "gym", 2990, "monthly", "2026-01-15", "12 months", "1 month", true, "yearly")
         assertEquals("Gym", b.getString("name"))

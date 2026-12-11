@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ..paperwork.schema import iso_day, parse_period
-from .calc import INTERVALS, RENEWALS, monthly_cents, outlook, yearly_cents
+from .calc import INTENTS, INTERVALS, RENEWALS, monthly_cents, outlook, yearly_cents
 from .store import Contract, ContractStore
 
 log = logging.getLogger("assistant")
@@ -97,6 +97,11 @@ def clean(base: Contract, data: dict[str, Any]) -> Contract:
                 if v:
                     parse_period(v)
                 setattr(c, key, v)
+        if "intent" in data:
+            v = _text(data["intent"], 20).casefold() or "keep"
+            if v not in INTENTS:
+                raise ContractError(f"intent must be one of {', '.join(INTENTS)}")
+            c.intent = v
         if "end_of_month" in data:
             c.end_of_month = bool(data["end_of_month"])
         if "active" in data:

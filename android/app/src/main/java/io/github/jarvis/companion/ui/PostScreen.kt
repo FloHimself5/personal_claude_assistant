@@ -246,6 +246,7 @@ private fun DraftEditor(ui: PostUi, post: PostController) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill(stringResource(R.string.post_send), strong = true, enabled = MailLogic.canSend(ui.reviewed, d)) { post.send() }
+                TextButton(onClick = { post.deleteDraft() }) { Text(stringResource(R.string.post_discard_draft)) }
                 Text(stringResource(R.string.post_send_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             }
         }

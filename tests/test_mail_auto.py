@@ -501,6 +501,20 @@ async def test_reply_draft_ask_never_sends_and_cannot_be_raised(env):
     assert_no_content(env, "PRIVAT-NOTIZ", "Kurze Frage", "passt gut")
 
 
+def test_prepared_drafts_survive_a_restart_and_can_be_discarded(tmp_path):
+    from personal_claude_assistant.mail_auto.store import AutoStore
+
+    path = tmp_path / "mail_auto.db"
+    a = AutoStore(path)
+    a.drafts[7] = {"to": "x@example.org", "subject": "Re: Hi", "body": "Hello"}
+    a.close()
+    b = AutoStore(path)
+    assert b.drafts[7]["body"] == "Hello" and list(b.drafts) == [7] and b.drafts.get(8) is None
+    b.drafts.pop(7, None)
+    assert len(b.drafts) == 0
+    b.close()
+
+
 # ---- wiring -------------------------------------------------------------------------------------------
 
 

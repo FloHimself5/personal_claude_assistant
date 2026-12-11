@@ -6,10 +6,46 @@ address (needed for the rule) and the folder name."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator, MutableMapping
 from pathlib import Path
 from typing import Any
 
 from ..util.db import connect
+
+
+class DraftBox(MutableMapping[int, dict[str, Any]]):
+    """Reply drafts prepared ahead (A18), mail id -> {to, subject, body}. Survives restarts; it stands in for
+    the plain dict `MailTriage.prepared`. The draft is Jarvis' own text for the user to check, not the mail."""
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+
+    def __getitem__(self, mail_id: int) -> dict[str, Any]:
+        r = self.db.execute("SELECT draft FROM reply_drafts WHERE mail_id = ?", (mail_id,)).fetchone()
+        if r is None:
+            raise KeyError(mail_id)
+        return dict(json.loads(r[0]))
+
+    def __setitem__(self, mail_id: int, draft: dict[str, Any]) -> None:
+        self.db.execute(
+            "INSERT INTO reply_drafts (mail_id, draft) VALUES (?,?)"
+            " ON CONFLICT (mail_id) DO UPDATE SET draft = excluded.draft",
+            (mail_id, json.dumps(draft)),
+        )
+        self.db.commit()
+
+    def __delitem__(self, mail_id: int) -> None:
+        cur = self.db.execute("DELETE FROM reply_drafts WHERE mail_id = ?", (mail_id,))
+        self.db.commit()
+        if cur.rowcount == 0:
+            raise KeyError(mail_id)
+
+    def __iter__(self) -> Iterator[int]:
+        return iter([int(r[0]) for r in self.db.execute("SELECT mail_id FROM reply_drafts")])
+
+    def __len__(self) -> int:
+        return int(self.db.execute("SELECT COUNT(*) FROM reply_drafts").fetchone()[0])
 
 
 class AutoStore:
@@ -24,9 +60,11 @@ class AutoStore:
             CREATE TABLE IF NOT EXISTS moves (
                 mail_id INTEGER NOT NULL, sender TEXT NOT NULL, folder TEXT NOT NULL,
                 PRIMARY KEY (mail_id, folder));
-            CREATE TABLE IF NOT EXISTS marks (key TEXT PRIMARY KEY);"""
+            CREATE TABLE IF NOT EXISTS marks (key TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS reply_drafts (mail_id INTEGER PRIMARY KEY, draft TEXT NOT NULL);"""
         )
         self.db.commit()
+        self.drafts = DraftBox(self.db)
 
     def close(self) -> None:
         self.db.close()

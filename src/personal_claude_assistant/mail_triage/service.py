@@ -122,7 +122,7 @@ class MailTriage:
         self.last_error = ""
         self.on_change: Callable[[], None] | None = None
         self.prepared: dict[int, dict[str, Any]] = {}
-        """mail id -> a reply draft prepared ahead (mail_auto, A18); in memory only, shown when opened."""
+        """mail id -> a reply draft prepared ahead (mail_auto, A18); in memory unless mail_auto swaps in its stored box; shown when opened."""
         self._events: list[Any] = []
         self.published: list[Any] = []
         """Futures of the last sync's event publishes (tests wait on them)."""
@@ -393,6 +393,12 @@ class MailTriage:
         self.store.update(mail_id, state="replied")
         self.prepared.pop(mail_id, None)
         return {"ok": True, "mode": SEND_MODE, "mailto": unsub.mailto_url(to, subject, body), "sent": False}
+
+    def discard_draft(self, mail_id: int) -> dict[str, Any]:
+        """Drops a prepared reply draft (the user does not want it)."""
+        self._row(mail_id)
+        self.prepared.pop(mail_id, None)
+        return {"ok": True}
 
     def set_category(self, mail_id: int, category: str) -> dict[str, Any]:
         if category not in CATEGORIES:

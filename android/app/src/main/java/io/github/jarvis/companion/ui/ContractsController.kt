@@ -70,6 +70,9 @@ class ContractsController(private val scope: CoroutineScope, private val api: ()
     /** "I gave notice" for the current term end, or undo it. */
     fun setCancelled(id: Int, cancelled: Boolean) = change { it.contractPatch(id, JSONObject().put("cancelled", cancelled)) }
 
+    /** The keep / cancel / unused selector: "cancel" and "unused" make Jarvis offer a cancellation letter. */
+    fun setIntent(id: Int, intent: String) = change { it.contractPatch(id, JSONObject().put("intent", intent)) }
+
     fun accept(key: String) = change { it.contractSuggestion("accept", key) }
 
     fun dismiss(key: String) = change { it.contractSuggestion("dismiss", key) }

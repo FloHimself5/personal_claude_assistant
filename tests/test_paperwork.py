@@ -357,6 +357,16 @@ async def test_api(tmp_path, svc):
         }
         d2 = (await c.post("/api/v1/paperwork/scan", headers=auth, files=files)).json()["draft"]
         assert (await c.delete(f"/api/v1/paperwork/drafts/{d2['id']}", headers=auth)).json() == {"ok": True}
+        from personal_claude_assistant.paperwork import automations as paper_auto
+
+        assert (await c.post("/api/v1/paperwork/letters/9999/unfile", headers=auth)).status_code == 404
+        d3 = (await c.post("/api/v1/paperwork/scan", headers=auth, files=files)).json()["draft"]
+        lid = (await c.post(f"/api/v1/paperwork/drafts/{d3['id']}/save", headers=auth, json={})).json()[
+            "letter"
+        ]["id"]
+        back = (await c.post(f"/api/v1/paperwork/letters/{lid}/unfile", headers=auth)).json()
+        assert back["ok"] is True and back["draft"]["fields"]["type"] == "invoice"
+        assert paper_auto.KIND == "paperwork.file_scan"
         bad = [("file", ("x.txt", b"hello", "text/plain"))]
         assert (await c.post("/api/v1/paperwork/scan", headers=auth, files=bad)).status_code == 400
     log.close()

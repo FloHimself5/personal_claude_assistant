@@ -11,7 +11,7 @@ from ..util.db import connect as locked_connect
 
 COLS = (
     "id, name, provider, category, amount_cents, currency, interval, start, min_term, notice, end_of_month,"
-    " renewal, source, doc, note, cancelled_for, active, created"
+    " renewal, source, doc, note, cancelled_for, active, created, intent"
 )
 
 
@@ -42,6 +42,8 @@ class Contract:
     """ISO term end you already gave notice for ('' = not cancelled)."""
     active: bool = True
     created: str = ""
+    intent: str = "keep"
+    """keep | cancel | unused: what the user plans (cancel / unused: cancellation letter, A07)."""
 
     def json(self) -> dict[str, Any]:
         return asdict(self)
@@ -66,6 +68,8 @@ class ContractStore:
             CREATE TABLE IF NOT EXISTS dismissed (key TEXT PRIMARY KEY, at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, at TEXT NOT NULL);"""
         )
+        if "intent" not in {r[1] for r in self._db.execute("PRAGMA table_info(contracts)")}:
+            self._db.execute("ALTER TABLE contracts ADD COLUMN intent TEXT NOT NULL DEFAULT 'keep'")
         self._db.commit()
 
     def close(self) -> None:
@@ -75,7 +79,7 @@ class ContractStore:
     def _row(r: tuple) -> Contract:
         return Contract(
             r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], bool(r[10]), r[11], r[12], r[13],
-            r[14], r[15], bool(r[16]), r[17],
+            r[14], r[15], bool(r[16]), r[17], r[18] or "keep",
         )  # fmt: skip
 
     def get(self, cid: int) -> Contract | None:
@@ -89,11 +93,12 @@ class ContractStore:
     def insert(self, c: Contract, now: datetime) -> Contract:
         cur = self._db.execute(
             "INSERT INTO contracts (name, provider, category, amount_cents, currency, interval, start,"
-            " min_term, notice, end_of_month, renewal, source, doc, note, cancelled_for, active, created)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " min_term, notice, end_of_month, renewal, source, doc, note, cancelled_for, active,"
+            " created, intent)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (c.name, c.provider, c.category, c.amount_cents, c.currency, c.interval, c.start, c.min_term,
              c.notice, int(c.end_of_month), c.renewal, c.source, c.doc, c.note, c.cancelled_for,
-             int(c.active), now.isoformat(timespec="seconds")),
+             int(c.active), now.isoformat(timespec="seconds"), c.intent),
         )  # fmt: skip
         self._db.commit()
         out = self.get(int(cur.lastrowid or 0))
@@ -104,10 +109,10 @@ class ContractStore:
         self._db.execute(
             "UPDATE contracts SET name=?, provider=?, category=?, amount_cents=?, currency=?, interval=?,"
             " start=?, min_term=?, notice=?, end_of_month=?, renewal=?, source=?, doc=?, note=?,"
-            " cancelled_for=?, active=? WHERE id=?",
+            " cancelled_for=?, active=?, intent=? WHERE id=?",
             (c.name, c.provider, c.category, c.amount_cents, c.currency, c.interval, c.start, c.min_term,
              c.notice, int(c.end_of_month), c.renewal, c.source, c.doc, c.note, c.cancelled_for,
-             int(c.active), c.id),
+             int(c.active), c.intent, c.id),
         )  # fmt: skip
         self._db.commit()
 

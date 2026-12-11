@@ -14,6 +14,7 @@ from ..paperwork.schema import add_months, notice_deadline, parse_period
 
 INTERVALS = ("weekly", "monthly", "quarterly", "yearly")
 RENEWALS = ("none", "monthly", "yearly")
+INTENTS = ("keep", "cancel", "unused")
 CATEGORIES = (
     "streaming", "phone", "internet", "insurance", "gym", "energy", "software", "news", "music",
     "transport", "storage", "other",

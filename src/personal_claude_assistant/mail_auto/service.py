@@ -150,6 +150,7 @@ class MailAuto:
         self.paperwork, self.todos, self.calendar = paperwork, todos, calendar
         self.rules_file, self.notify, self.now = rules_file, notify, now
         self._pdfs: dict[int, list[tuple[str, bytes]]] = {}
+        triage.prepared = store.drafts  # prepared reply drafts survive a restart
         handlers = {
             DELIVERY: (self._delivery_do, self._delivery_undo),
             CALENDAR: (self._calendar_do, self._calendar_undo),

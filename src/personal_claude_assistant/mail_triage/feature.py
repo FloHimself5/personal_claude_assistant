@@ -183,6 +183,11 @@ class MailTriageFeature(Feature):
                 svc.draft, mail_id(ref), str(data.get("hint") or ""), str(data.get("current") or "")
             )
 
+        @router.delete("/mail/{ref}/draft")
+        async def mail_draft_discard(ref: str, device: Authed) -> dict[str, Any]:
+            """Discards the reply draft Jarvis prepared ahead -> `{ok: true}`."""
+            return await guard(svc.discard_draft, mail_id(ref))
+
         @router.post("/mail/{ref}/send")
         async def mail_send(ref: str, request: Request, device: Authed) -> dict[str, Any]:
             """`{to, subject, body, reviewed: true}` -> `{mode: "mail_app", mailto}`: the phone opens its mail

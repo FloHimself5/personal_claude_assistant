@@ -411,6 +411,10 @@ async def test_api(parts, tmp_path):
         mid = ov["mails"][0]["id"]
         assert "Musterstraße" in (await c.get(f"/api/v1/mail/{mid}", headers=auth)).json()["body"]
         assert (await c.get("/api/v1/mail/999", headers=auth)).status_code == 404
+        svc.prepared[mid] = {"to": "a@example.org", "subject": "Re: x", "body": "Hi"}
+        assert (await c.get(f"/api/v1/mail/{mid}", headers=auth)).json()["draft"]["body"] == "Hi"
+        assert (await c.delete(f"/api/v1/mail/{mid}/draft", headers=auth)).json() == {"ok": True}
+        assert "draft" not in (await c.get(f"/api/v1/mail/{mid}", headers=auth)).json()
         d = (await c.post(f"/api/v1/mail/{mid}/draft", headers=auth, json={"hint": "shorter"})).json()
         assert d["sent"] is False
         payload = {**d["draft"]}

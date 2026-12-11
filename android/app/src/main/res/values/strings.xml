@@ -1067,6 +1067,9 @@
     <string name="sec_paperwork_detail">Scan letters, deadlines, archive</string>
     <string name="inbox_kind_paperwork">Paperwork</string>
     <string name="paper_intro">Scan a letter: Jarvis reads sender, type, deadlines and amount, you check the fields, then it is filed in the library and you get reminded a week ahead and the day before.</string>
+    <string name="paper_auto_filed">Filed as %1$s · %2$s · %3$s</string>
+    <string name="paper_undo">Undo</string>
+    <string name="paper_ok">OK</string>
     <string name="paper_scan">Scan document</string>
     <string name="paper_reading">Reading the letter…</string>
     <string name="paper_scanner_fallback">Document scanner unavailable (%1$s): using the camera instead.</string>
@@ -1283,6 +1286,7 @@
     <string name="post_move_to">To %1$s</string>
     <string name="post_original">Original</string>
     <string name="post_draft_not_sent">Draft by Jarvis · not sent</string>
+    <string name="post_discard_draft">Discard draft</string>
     <string name="post_to">To: %1$s</string>
     <string name="post_subject">Subject</string>
     <string name="post_shorter">Shorter</string>
@@ -1337,6 +1341,11 @@
     <string name="ctr_f_term">Minimum term (e.g. 12 months)</string>
     <string name="ctr_f_notice">Notice period (e.g. 3 months)</string>
     <string name="ctr_f_eom">Notice by end of month</string>
+    <string name="ctr_f_intent">What do you plan?</string>
+    <string name="ctr_f_intent_hint">Cancel or unused: shortly before the notice deadline Jarvis offers a cancellation letter draft.</string>
+    <string name="ctr_intent_keep">Keep</string>
+    <string name="ctr_intent_cancel">Cancel</string>
+    <string name="ctr_intent_unused">Unused</string>
     <string name="ctr_f_renewal">After the minimum term</string>
     <string name="ctr_interval_weekly">Weekly</string>
     <string name="ctr_interval_monthly">Monthly</string>

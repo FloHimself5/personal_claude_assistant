@@ -30,6 +30,8 @@ data class PostUi(
     val draft: MailDraft? = null,
     val drafting: Boolean = false,
     val reviewed: Boolean = false,
+    /** The open draft was prepared ahead by Jarvis (stored on the server; "Discard draft" deletes it there). */
+    val prepared: Boolean = false,
     /** Bulk mails the user unticked (kept when "archive all" runs). */
     val kept: Set<Int> = emptySet(),
     val markRead: Boolean = true,
@@ -87,15 +89,15 @@ class PostController(
     fun selectTab(tab: String) = _state.update { it.copy(tab = tab) }
 
     fun open(m: MailItem) {
-        _state.update { it.copy(open = m, body = "", redacted = "", draft = null, reviewed = false, error = null) }
+        _state.update { it.copy(open = m, body = "", redacted = "", draft = null, prepared = false, reviewed = false, error = null) }
         run { a ->
-            val (mail, body) = a.mailDetail(m.id)
-            _state.update { it.copy(open = mail, body = body) }
+            val (mail, body, prepared) = a.mailDetail(m.id)
+            _state.update { it.copy(open = mail, body = body, draft = prepared, prepared = prepared != null, reviewed = false) }
             if (_state.value.settings.summaries && mail.summary.isBlank()) summarize()
         }
     }
 
-    fun close() = _state.update { it.copy(open = null, body = "", draft = null, reviewed = false, redacted = "") }
+    fun close() = _state.update { it.copy(open = null, body = "", draft = null, prepared = false, reviewed = false, redacted = "") }
 
     /** Summary on demand: one redacted Claude call for this mail. */
     fun summarize() {
@@ -129,7 +131,16 @@ class PostController(
 
     fun setReviewed(on: Boolean) = _state.update { it.copy(reviewed = on) }
 
+    /** Back from the editor; a prepared draft stays on the server and comes back when the mail is opened again. */
     fun discardDraft() = _state.update { it.copy(draft = null, reviewed = false) }
+
+    /** "Discard draft": drops it for good (also on the server when Jarvis prepared it). */
+    fun deleteDraft() {
+        val st = _state.value
+        val m = st.open ?: return
+        _state.update { it.copy(draft = null, prepared = false, reviewed = false) }
+        if (st.prepared) run { a -> a.mailDraftDiscard(m.id) }
+    }
 
     /** Never automatic: only with the review tick; the phone's mail app does the actual sending. */
     fun send() {
@@ -141,7 +152,7 @@ class PostController(
             val url = a.mailSend(m.id, d, reviewed = true)
             _state.update {
                 val mails = MailLogic.without(it.mails, setOf(m.id))
-                it.copy(openUrl = url, open = null, draft = null, reviewed = false, mails = mails, counts = MailLogic.counts(mails))
+                it.copy(openUrl = url, open = null, draft = null, prepared = false, reviewed = false, mails = mails, counts = MailLogic.counts(mails))
             }
             onChanged()
         }

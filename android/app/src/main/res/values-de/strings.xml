@@ -1021,6 +1021,9 @@
     <string name="sec_paperwork_detail">Briefe scannen, Fristen, Archiv</string>
     <string name="inbox_kind_paperwork">Papierkram</string>
     <string name="paper_intro">Scanne einen Brief: Jarvis liest Absender, Art, Fristen und Betrag, du prüfst die Felder, dann wird er in der Bibliothek abgelegt und du wirst eine Woche vorher und am Vortag erinnert.</string>
+    <string name="paper_auto_filed">Abgelegt als %1$s · %2$s · %3$s</string>
+    <string name="paper_undo">Rückgängig</string>
+    <string name="paper_ok">OK</string>
     <string name="paper_scan">Dokument scannen</string>
     <string name="paper_reading">Brief wird gelesen …</string>
     <string name="paper_scanner_fallback">Dokumentscanner nicht verfügbar (%1$s): Kamera wird verwendet.</string>
@@ -1237,6 +1240,7 @@
     <string name="post_move_to">Nach %1$s</string>
     <string name="post_original">Original</string>
     <string name="post_draft_not_sent">Entwurf von Jarvis · nicht gesendet</string>
+    <string name="post_discard_draft">Entwurf verwerfen</string>
     <string name="post_to">An: %1$s</string>
     <string name="post_subject">Betreff</string>
     <string name="post_shorter">Kürzer</string>
@@ -1291,6 +1295,11 @@
     <string name="ctr_f_term">Mindestlaufzeit (z. B. 12 Monate)</string>
     <string name="ctr_f_notice">Kündigungsfrist (z. B. 3 Monate)</string>
     <string name="ctr_f_eom">Kündigung zum Monatsende</string>
+    <string name="ctr_f_intent">Was hast du vor?</string>
+    <string name="ctr_f_intent_hint">Kündigen oder ungenutzt: kurz vor Ende der Kündigungsfrist bietet Jarvis einen Kündigungsentwurf an.</string>
+    <string name="ctr_intent_keep">Behalten</string>
+    <string name="ctr_intent_cancel">Kündigen</string>
+    <string name="ctr_intent_unused">Ungenutzt</string>
     <string name="ctr_f_renewal">Nach der Mindestlaufzeit</string>
     <string name="ctr_interval_weekly">Wöchentlich</string>
     <string name="ctr_interval_monthly">Monatlich</string>

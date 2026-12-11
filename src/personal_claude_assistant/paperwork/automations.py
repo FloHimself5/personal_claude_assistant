@@ -35,6 +35,7 @@ def register(svc: Any, threshold: float = DEFAULT_THRESHOLD) -> None:
 
     def file_it(p: dict[str, Any]) -> dict[str, Any]:
         letter = svc.commit(str(p["draft_id"]))
+        svc.last_filed[str(p["draft_id"])] = letter.id
         return {"undo": {"letter_id": letter.id}}
 
     def back_to_queue(p: dict[str, Any]) -> None:

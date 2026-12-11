@@ -361,7 +361,11 @@ class PaperworkFeature(Feature):
                 log.warning("paperwork scan failed: %s", type(e).__name__)
                 raise HTTPException(502, "could not read the letter, try again") from None
             state = await propose_file(svc, d)
-            return {"draft": d.json(), "auto": state}  # auto "done": filed already (draft is gone)
+            out: dict[str, Any] = {"draft": d.json(), "auto": state}  # "done": filed already (draft is gone)
+            if state == "done" and (lid := svc.last_filed.pop(d.id, None)) is not None:
+                if (letter := svc.store.letter(lid)) is not None:
+                    out["letter"] = letter.json()
+            return out
 
         @router.get("/paperwork/drafts")
         async def get_drafts(device: Authed) -> dict[str, Any]:
@@ -381,6 +385,11 @@ class PaperworkFeature(Feature):
             data = await read_json(request, 16 * 1024)
             fields = data.get("fields") if isinstance(data.get("fields"), dict) else None
             return {"ok": True, "letter": errors(lambda: svc.commit(draft_id, fields)).json()}
+
+        @router.post("/paperwork/letters/{letter_id}/unfile")
+        async def unfile_letter(letter_id: int, device: Authed) -> dict[str, Any]:
+            """Undo of an auto-filed scan: the letter goes back to the confirm queue as a draft."""
+            return {"ok": True, "draft": errors(lambda: svc.unfile(letter_id)).json()}
 
         @router.delete("/paperwork/drafts/{draft_id}")
         async def delete_draft(draft_id: str, device: Authed) -> dict[str, Any]:

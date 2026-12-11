@@ -27,6 +27,8 @@ data class ContractItem(
     val noticeBy: String?,
     val daysLeft: Int?,
     val ended: Boolean,
+    /** keep | cancel | unused: cancel / unused make Jarvis offer a cancellation letter before the notice deadline. */
+    val intent: String = "keep",
 )
 
 /** A candidate from recurring expenses or a contract letter; added only when the user confirms. */
@@ -52,6 +54,8 @@ val CONTRACT_RENEWALS = listOf("none", "monthly", "yearly")
 object ContractsLogic {
     private fun JSONArray.objs(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
 
+    val INTENTS = listOf("keep", "cancel", "unused")
+
     private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
 
     fun item(o: JSONObject) = ContractItem(
@@ -61,6 +65,7 @@ object ContractsLogic {
         o.optString("renewal", "monthly"), o.optString("source", "manual"), o.optString("doc"), o.optString("note"),
         o.optString("cancelled_for"), o.optLong("monthly_cents"), o.optLong("yearly_cents"),
         o.str("end"), o.str("notice_by"), if (o.isNull("days_left")) null else o.optInt("days_left"), o.optBoolean("ended"),
+        o.optString("intent").takeIf { it in INTENTS } ?: "keep",
     )
 
     fun suggestion(o: JSONObject) = ContractSuggestion(
@@ -85,12 +90,12 @@ object ContractsLogic {
     /** The form's request body; blank optional fields are sent empty so an edit can clear them. */
     fun body(
         name: String, provider: String, category: String, cents: Long, interval: String, start: String,
-        minTerm: String, notice: String, endOfMonth: Boolean, renewal: String,
+        minTerm: String, notice: String, endOfMonth: Boolean, renewal: String, intent: String = "keep",
     ): JSONObject = JSONObject()
         .put("name", name.trim()).put("provider", provider.trim()).put("category", category)
         .put("amount_cents", cents).put("interval", interval).put("start", start.trim())
         .put("min_term", minTerm.trim()).put("notice", notice.trim()).put("end_of_month", endOfMonth)
-        .put("renewal", renewal)
+        .put("renewal", renewal).put("intent", intent)
 
     /** The contract whose notice deadline is next (still open, not cancelled), or null. */
     fun nextNotice(items: List<ContractItem>): ContractItem? =

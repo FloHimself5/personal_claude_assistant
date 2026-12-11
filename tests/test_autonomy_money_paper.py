@@ -244,6 +244,21 @@ async def test_cancel_letter_needs_mark_deadline_and_level(contracts_rig, auto):
     assert get_kind(contract_auto.KIND).cap == "ask"
 
 
+async def test_intent_marks_a_contract_and_german_letter(contracts_rig, auto):
+    cs, pw, lib = contracts_rig
+    add_contract(cs, "keep it", intent="cancel")  # intent wins, note says nothing
+    add_contract(cs, "cancel this", name="Other", intent="keep")  # legacy note fallback still marks
+    assert contract_auto.marked("cancel") and contract_auto.marked("unused", "")
+    assert not contract_auto.marked("keep", "all fine") and contract_auto.marked("keep", "kündigen!")
+    contract_auto.register(cs, pw, lambda: "de")
+    await cs.check(NOW)
+    assert len(auto.log.pending()) == 2
+    await auto.approve(auto.log.pending()[0]["id"])
+    (entry,) = lib.list("paperwork")
+    text = lib.read_text(entry)
+    assert "Kündigung" in text and "Sehr geehrte" in text and "Dear Sir" not in text
+
+
 # ---- A10 ----------------------------------------------------------------------------------------
 
 

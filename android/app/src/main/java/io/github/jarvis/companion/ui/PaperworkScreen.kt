@@ -56,6 +56,20 @@ fun PaperworkScreen(c: PaperworkController, modifier: Modifier = Modifier) {
     LaunchedEffect(ui.error) { ui.error?.let { if (ui.review == null) { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); c.errorShown() } } }
     PullToRefreshBox(isRefreshing = ui.loading, onRefresh = c::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ui.filed?.let { f ->
+                item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.paper_auto_filed, typeLabel(f.fields.type), f.fields.sender.ifBlank { "?" }, f.fields.date.ifBlank { "?" }),
+                            color = Jarvis.Text,
+                        )
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill(stringResource(R.string.paper_undo), strong = true) { c.unfile() }
+                            Pill(stringResource(R.string.paper_ok)) { c.filedShown() }
+                        }
+                    }
+                }
+            }
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.paper_intro), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)

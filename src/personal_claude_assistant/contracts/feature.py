@@ -80,6 +80,7 @@ def create_contracts_server(svc: Any) -> McpServer:
         "interval": {"type": "string", "enum": ["weekly", "monthly", "quarterly", "yearly"]},
         "start": S, "min_term": S, "notice": S, "end_of_month": {"type": "boolean"},
         "renewal": {"type": "string", "enum": ["none", "monthly", "yearly"]}, "note": S,
+        "intent": {"type": "string", "enum": ["keep", "cancel", "unused"]},
     }  # fmt: skip
 
     def guarded(fn: Any) -> Any:
@@ -130,7 +131,9 @@ def create_contracts_server(svc: Any) -> McpServer:
     @tool(
         "contracts_update",
         "Change a saved contract by `id` (any field of contracts_add); `cancelled` true = notice given for the "
-        "current term end, false = undo; `active` false = ended/hidden.",
+        "current term end, false = undo; `active` false = ended/hidden. When the user says they want to cancel a "
+        "contract (or never use it), set `intent` to cancel (or unused): Jarvis then offers a cancellation "
+        "letter shortly before the notice deadline; keep = back to normal.",
         {
             "type": "object",
             "properties": {
@@ -212,9 +215,13 @@ class ContractsFeature(Feature):
         for kind in (ADD, DISMISS):
             register_action(kind, self._handler(kind))
         if paperwork is not None:
+            from ..core.notice import stored_language
             from .automations import register as register_automations
 
-            register_automations(self.svc, paperwork)
+            def language() -> str:
+                return stored_language() or ctx.settings.notifications.language
+
+            register_automations(self.svc, paperwork, language)
         return self.svc
 
     def prompt(self) -> str:

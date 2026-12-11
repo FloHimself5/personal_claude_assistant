@@ -547,7 +547,7 @@ class Api(private val baseUrl: String, private val token: String?) {
     }
 
     /** `POST /paperwork/scan`: a scanned letter (one PDF and/or page JPEGs) -> a draft to review (one model call). */
-    suspend fun paperworkScan(files: List<java.io.File>): PaperDraft {
+    suspend fun paperworkScan(files: List<java.io.File>): PaperScanResult {
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             files.forEach { f ->
                 val mime = if (f.name.lowercase().endsWith(".pdf")) "application/pdf" else if (f.name.lowercase().endsWith(".png")) "image/png" else "image/jpeg"
@@ -555,7 +555,7 @@ class Api(private val baseUrl: String, private val token: String?) {
             }
         }.build()
         val req = request("/paperwork/scan").post(form).build()
-        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> PaperworkLogic.draft(JSONObject(checked(r))) } }
+        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> PaperworkLogic.scanResult(JSONObject(checked(r))) } }
     }
 
     suspend fun paperworkDrafts(): List<PaperDraft> = PaperworkLogic.drafts(call(request("/paperwork/drafts").build()))
@@ -578,6 +578,10 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun paperworkDeadlines(days: Int = 60): List<PaperDeadlineItem> =
         PaperworkLogic.deadlines(call(request("/paperwork/deadlines?days=$days").build()))
+
+    /** Undo of an auto-filed scan: the letter goes back to the confirm queue as a draft. */
+    suspend fun paperworkUnfile(letterId: Int): PaperDraft =
+        PaperworkLogic.draft(call(post("/paperwork/letters/$letterId/unfile", JSONObject())))
 
     suspend fun paperworkDone(letterId: Int) {
         call(post("/paperwork/letters/$letterId/done", JSONObject()))
@@ -662,9 +666,15 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun mailSync(): Int = call(post("/mail/sync", JSONObject())).optInt("added")
 
     /** `{mail, body}`: the text is fetched from the mail server on open. */
-    suspend fun mailDetail(id: Int): Pair<MailItem, String> {
+    suspend fun mailDetail(id: Int): Triple<MailItem, String, MailDraft?> {
         val o = call(request("/mail/$id").build())
-        return MailLogic.parseItem(o.getJSONObject("mail")) to o.optString("body")
+        val draft = o.optJSONObject("draft")?.let { MailLogic.parseDraft(it) }
+        return Triple(MailLogic.parseItem(o.getJSONObject("mail")), o.optString("body"), draft)
+    }
+
+    /** Drops the reply draft Jarvis prepared ahead (`DELETE /mail/{id}/draft`). */
+    suspend fun mailDraftDiscard(id: Int) {
+        call(request("/mail/$id/draft").delete().build())
     }
 
     /** One redacted Claude call: (summary, what was replaced). */

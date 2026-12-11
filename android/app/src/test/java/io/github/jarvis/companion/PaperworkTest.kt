@@ -22,6 +22,18 @@ class PaperworkTest {
         "deadlines": [{"date": "2026-12-18", "what": "pay invoice"}], "amount": 49.9, "currency": "EUR",
         "references": ["INV-1"], "summary": "Bill.", "action": "payment"}}}"""
 
+    @Test fun scanResultKnowsAnAutoFiledLetter() {
+        val filed = PaperworkLogic.scanResult(
+            JSONObject("""{"draft": {"id": "p1", "fields": {"sender": "Example Energy", "type": "invoice", "date": "2026-12-01"}},
+                "auto": "done", "letter": {"id": 7, "path": "paperwork/invoice/x.pdf", "fields": {"sender": "Example Energy", "type": "invoice"}}}"""),
+        )
+        assertTrue(filed.filed)
+        assertEquals(7, filed.letter!!.id)
+        val plain = PaperworkLogic.scanResult(JSONObject(draftJson))
+        assertFalse(plain.filed)
+        assertNull(plain.letter)
+    }
+
     @Test fun parsesDraftAndRoundTripsFields() {
         val d = PaperworkLogic.draft(JSONObject(draftJson))
         assertEquals("p1", d.id)

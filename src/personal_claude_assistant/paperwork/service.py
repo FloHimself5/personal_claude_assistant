@@ -77,6 +77,8 @@ class PaperworkService:
         self.store, self.pending_dir, self.library = store, pending_dir, library
         self.library_root = library_root or (Path(library.root) if library is not None else None)
         self.extract, self.post, self.clock, self.hour, self.leads = extract, post, clock, hour, leads
+        self.last_filed: dict[str, int] = {}
+        """draft id -> letter id of a scan that filed itself (A10); read once by the scan endpoint."""
 
     def today(self) -> date:
         return self.clock().date()
