@@ -154,6 +154,7 @@ class HealthWeeklyFeature(Feature):
     name = "health_weekly"
     config_model = HealthWeeklyConfig
     config_section = "health_weekly"
+    after = ("workouts",)  # its service is looked up at build time
 
     def __init__(self) -> None:
         self.svc: WeeklyHealth | None = None

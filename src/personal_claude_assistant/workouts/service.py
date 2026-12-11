@@ -1,0 +1,574 @@
+"""Workout logic over the store: exercise lookup, logging (text or structured), PRs, last time, progression,
+weeks, templates, prefs. Registered as the feature service "workouts" (other features may call
+`count_between`). One instance = one person's data; nothing here reads another instance."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from .library import KINDS, norm
+from .parse import SetIn, parse
+from .stats import (
+    RANGES,
+    e1rm,
+    session_points,
+    since_for,
+    volume,
+    walk,
+    week_start,
+    weeks,
+)
+from .store import Exercise, SetRow, Template, Workout, WorkoutStore
+
+log = logging.getLogger(__name__)
+
+UNITS = ("kg", "lb")
+LB = 0.45359237
+OnFinish = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+@dataclass
+class Logged:
+    """What one log call saved."""
+
+    workout: Workout
+    exercise: Exercise
+    sets: list[SetRow]
+    prs: dict[int, list[str]] = field(default_factory=dict)
+    started: bool = False
+    """True when this call opened a new workout."""
+
+
+def fmt_kg(kg: float | None, unit: str = "kg") -> str:
+    if kg is None:
+        return ""
+    v = kg / LB if unit == "lb" else kg
+    r = round(v * 4) / 4 if unit == "kg" else round(v)
+    return f"{r:g} {unit}"
+
+
+def describe_sets(sets: list[SetRow] | list[SetIn], unit: str = "kg") -> str:
+    """ "3×8 · 60 kg", or "8, 8, 6 reps · 60 kg", "3×60 s", "2000 m", "3×10" (bodyweight)."""
+    if not sets:
+        return ""
+    groups: list[tuple[tuple, int]] = []
+    for s in sets:
+        key = (s.weight_kg, s.reps, s.seconds, s.metres, s.warmup)
+        if groups and groups[-1][0] == key:
+            groups[-1] = (key, groups[-1][1] + 1)
+        else:
+            groups.append((key, 1))
+    parts = []
+    for (w, reps, secs, metres, warm), n in groups:
+        amount = f"{reps}" if reps else f"{secs} s" if secs else f"{metres:g} m" if metres else "?"
+        head = f"{n}×{amount}" if n > 1 else (f"{amount} reps" if reps and not w else amount)
+        txt = f"{head} · {fmt_kg(w, unit)}" if w else head
+        parts.append(("W " if warm else "") + txt)
+    return " + ".join(parts)
+
+
+class WorkoutService:
+    def __init__(
+        self,
+        store: WorkoutStore,
+        *,
+        unit: str = "kg",
+        stale_hours: float = 4.0,
+        share_partner: bool = False,
+        clock: Callable[[], datetime] = datetime.now,
+    ) -> None:
+        self.store, self.clock, self.stale_hours = store, clock, stale_hours
+        self._default_unit = unit if unit in UNITS else "kg"
+        self._default_share = share_partner
+        self.on_finish: list[OnFinish] = []
+
+    # -- prefs -------------------------------------------------------------------------------------
+    @property
+    def unit(self) -> str:
+        u = self.store.pref("unit", self._default_unit)
+        return u if u in UNITS else "kg"
+
+    @property
+    def share_partner(self) -> bool:
+        return self.store.pref("share_partner", "1" if self._default_share else "0") == "1"
+
+    def prefs(self) -> dict[str, Any]:
+        return {"unit": self.unit, "share_partner": self.share_partner}
+
+    def set_prefs(self, unit: str | None = None, share_partner: bool | None = None) -> dict[str, Any]:
+        if unit is not None:
+            if unit not in UNITS:
+                raise ValueError("unit must be kg or lb")
+            self.store.set_pref("unit", unit)
+        if share_partner is not None:
+            self.store.set_pref("share_partner", "1" if share_partner else "0")
+        return self.prefs()
+
+    def _now(self) -> str:
+        return self.clock().replace(microsecond=0, tzinfo=None).isoformat()
+
+    # -- exercises ---------------------------------------------------------------------------------
+    def find_exercise(self, text: str) -> Exercise | None:
+        """Exact match on a name or alias (normalized), else None."""
+        n = norm(text)
+        if not n:
+            return None
+        amap = self.store.alias_map()
+        eid = amap.get(n) or amap.get(n.replace(" ", ""))
+        return self.store.exercise(eid) if eid else None
+
+    def search_exercises(self, text: str, limit: int = 5) -> list[Exercise]:
+        n = norm(text)
+        if not n:
+            return []
+        if (e := self.find_exercise(text)) is not None:
+            return [e]
+        hits = []
+        for e in self.store.exercises():
+            keys = [norm(x) for x in (e.name_en, e.name_de, *e.aliases)]
+            if any(n in k or (len(k) > 3 and k in n) for k in keys):
+                hits.append(e)
+        return hits[:limit]
+
+    def exercise_or_error(self, text: str) -> Exercise:
+        e = self.find_exercise(text)
+        if e is not None:
+            return e
+        close = self.search_exercises(text)
+        if len(close) == 1:
+            return close[0]
+        names = ", ".join(x.name_en for x in close)
+        raise LookupError(
+            f"unknown exercise {text!r}" + (f" (did you mean: {names}?)" if names else " (add it as custom)")
+        )
+
+    def add_exercise(
+        self, name: str, kind: str = "weight", aliases: list[str] | None = None, name_de: str = ""
+    ) -> Exercise:
+        name = " ".join(name.split())[:60]
+        if not name:
+            raise ValueError("name the exercise")
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+        if (old := self.find_exercise(name)) is not None:
+            return old
+        key = "custom_" + (norm(name).replace(" ", "_") or "x")
+        n, base = 1, key
+        while any(e.key == key for e in self.store.exercises()):
+            n, key = n + 1, f"{base}_{n + 1}"
+        al = [a.strip() for a in (aliases or []) if a.strip()][:10]
+        return self.store.add_exercise(key, name, name_de.strip() or name, kind, al)
+
+    # -- workouts ----------------------------------------------------------------------------------
+    def active(self) -> Workout | None:
+        """The open workout; one idle longer than `stale_hours` is closed at its last set first."""
+        now = self.clock().replace(tzinfo=None)
+        out = None
+        for w in self.store.open_workouts():
+            last = self.store.last_set_at(w.id) or w.started_at
+            if now - datetime.fromisoformat(last) > timedelta(hours=self.stale_hours):
+                if self.store.sets_of(w.id):
+                    self.store.finish(w.id, last)
+                else:
+                    self.store.delete_workout(w.id)  # an empty session left open: nothing to keep
+                continue
+            out = w
+        return out
+
+    def start(
+        self, title: str = "", template_id: int | None = None, source: str = ""
+    ) -> tuple[Workout, bool]:
+        """(workout, created): the open workout when there is one, else a new one."""
+        if (w := self.active()) is not None:
+            return w, False
+        if template_id is not None:
+            t = self.store.template(template_id)
+            if t is None:
+                raise LookupError(f"no template #{template_id}")
+            title = title or t.name
+            self.store.used_template(template_id)
+        return self.store.start(self._now(), title.strip()[:80], template_id, source), True
+
+    def finish(self, wid: int | None = None) -> dict[str, Any]:
+        w = self.store.workout(wid) if wid is not None else self.active()
+        if w is None:
+            raise LookupError("no open workout")
+        sets = self.store.sets_of(w.id)
+        if not sets:
+            self.store.delete_workout(w.id)
+            raise LookupError("the workout had no sets; nothing saved")
+        if w.finished_at is None:
+            self.store.finish(w.id, self._now())
+        summary = self.summary(w.id)
+        return summary
+
+    async def finished(self, summary: dict[str, Any]) -> None:
+        """Run the finish hooks (partner summary); errors are logged, never raised."""
+        for hook in self.on_finish:
+            try:
+                await hook(summary)
+            except Exception:
+                log.exception("workouts: a finish hook failed")
+
+    def summary(self, wid: int) -> dict[str, Any]:
+        w = self.store.workout(wid)
+        if w is None:
+            raise LookupError(f"no workout #{wid}")
+        sets = self.store.sets_of(wid)
+        prs, _ = walk(self._sets_upto(wid))
+        names = {e.id: e for e in self.store.exercises()}
+        groups: dict[int, list[SetRow]] = {}
+        for s in sets:
+            groups.setdefault(s.exercise_id, []).append(s)
+        end = w.finished_at or (self.store.last_set_at(wid) or w.started_at)
+        minutes = int(
+            (datetime.fromisoformat(end) - datetime.fromisoformat(w.started_at)).total_seconds() // 60
+        )
+        return {
+            **w.as_dict(),
+            "minutes": max(0, minutes),
+            "sets": len([s for s in sets if not s.warmup]),
+            "volume": volume(sets),
+            "prs": sum(1 for s in sets if s.id in prs),
+            "exercises": [
+                {
+                    "exercise_id": eid,
+                    "name": names[eid].name_en if eid in names else "?",
+                    "name_de": names[eid].name_de if eid in names else "?",
+                    "kind": names[eid].kind if eid in names else "weight",
+                    "sets": [{**s.as_dict(), "pr": prs.get(s.id, [])} for s in rows],
+                }
+                for eid, rows in groups.items()
+            ],
+        }
+
+    def _sets_upto(self, wid: int) -> list[SetRow]:
+        """All sets of the exercises in workout `wid`, chronological (for its PR flags)."""
+        eids = {s.exercise_id for s in self.store.sets_of(wid)}
+        return [s for s in self.store.all_sets() if s.exercise_id in eids]
+
+    def list_workouts(self, limit: int = 30, before: str | None = None) -> list[dict[str, Any]]:
+        out = []
+        all_prs, _ = walk(self.store.all_sets())
+        names = {e.id: e for e in self.store.exercises()}
+        for w in self.store.workouts(limit, before):
+            sets = self.store.sets_of(w.id)
+            ex = list(dict.fromkeys(s.exercise_id for s in sets))
+            end = w.finished_at or self.store.last_set_at(w.id) or w.started_at
+            out.append(
+                {
+                    **w.as_dict(),
+                    "exercises": [names[e].name_en for e in ex if e in names],
+                    "exercises_de": [names[e].name_de for e in ex if e in names],
+                    "sets": len([s for s in sets if not s.warmup]),
+                    "volume": volume(sets),
+                    "minutes": max(
+                        0,
+                        int(
+                            (
+                                datetime.fromisoformat(end) - datetime.fromisoformat(w.started_at)
+                            ).total_seconds()
+                            // 60
+                        ),
+                    ),
+                    "pr": any(s.id in all_prs for s in sets),
+                }
+            )
+        return out
+
+    # -- logging -----------------------------------------------------------------------------------
+    def last_sets(self, eid: int, exclude_workout: int | None = None) -> list[SetRow]:
+        """The sets of the most recent other workout that had this exercise (ghost values)."""
+        rows = [s for s in self.store.sets_for_exercise(eid) if s.workout_id != exclude_workout]
+        if not rows:
+            return []
+        wid = rows[-1].workout_id
+        return [s for s in rows if s.workout_id == wid]
+
+    def resolve_sets(
+        self,
+        ex: Exercise,
+        sets: list[SetIn],
+        plus_kg: float | None,
+        plus_reps: int | None,
+        exclude: int | None,
+    ) -> list[SetIn]:
+        """Turn a relative entry ("+2.5", "+1 rep", "3x8 +10 kg") into concrete sets."""
+        if sets:
+            if plus_kg is not None:
+                if ex.kind == "bodyweight":
+                    return [SetIn(**{**vars(s), "weight_kg": plus_kg}) for s in sets]
+                top = self._last_top(ex.id, exclude)
+                if top is None:
+                    raise LookupError(f"no earlier {ex.name_en} to add {plus_kg:g} kg to")
+                return [SetIn(**{**vars(s), "weight_kg": top + plus_kg}) for s in sets]
+            return sets
+        last = [s for s in self.last_sets(ex.id, exclude) if not s.warmup]
+        if not last:
+            raise LookupError(f"no earlier {ex.name_en} to repeat")
+        out = []
+        for s in last:
+            w = s.weight_kg
+            if plus_kg is not None:
+                w = (w or 0) + plus_kg
+            r = s.reps + (plus_reps or 0) if s.reps else s.reps
+            out.append(SetIn(w, r, s.seconds, s.metres, None, False))
+        return out
+
+    def _last_top(self, eid: int, exclude: int | None) -> float | None:
+        ws = [s.weight_kg for s in self.last_sets(eid, exclude) if s.weight_kg and not s.warmup]
+        return max(ws) if ws else None
+
+    def log_sets(
+        self,
+        ex: Exercise,
+        sets: list[SetIn],
+        *,
+        workout_id: int | None = None,
+        client_id: str | None = None,
+        source: str = "",
+        at: str | None = None,
+    ) -> Logged:
+        if not sets:
+            raise ValueError("no sets to log")
+        if workout_id is not None:
+            w = self.store.workout(workout_id)
+            if w is None:
+                raise LookupError(f"no workout #{workout_id}")
+            started = False
+        else:
+            w, started = self.start(source=source)
+        saved = []
+        for i, s in enumerate(sets):
+            cid = f"{client_id}:{i}" if client_id and len(sets) > 1 else client_id
+            saved.append(
+                self.store.add_set(
+                    w.id, ex.id, at or self._now(), weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds,
+                    metres=s.metres, rpe=s.rpe, warmup=s.warmup, client_id=cid,
+                )
+            )  # fmt: skip
+        prs, _ = walk(self.store.sets_for_exercise(ex.id))
+        return Logged(w, ex, saved, {s.id: prs[s.id] for s in saved if s.id in prs}, started)
+
+    def log_text(
+        self, text: str, exercise_id: int | None = None, workout_id: int | None = None, source: str = ""
+    ) -> Logged:
+        """Parse `text` ("Bankdrücken 3×8 mit 60"); `exercise_id` when the phrase comes from an exercise's
+        mic (then the text may leave the exercise out)."""
+        p = parse(text, self.unit)
+        if p is None:
+            raise ValueError(f"could not read sets from {text!r} (try '3x8 @ 60 kg')")
+        if exercise_id is not None:
+            ex = self.store.exercise(exercise_id)
+            if ex is None:
+                raise LookupError(f"no exercise #{exercise_id}")
+        else:
+            if not p.exercise:
+                raise ValueError("which exercise?")
+            ex = self.exercise_or_error(p.exercise)
+        wid = workout_id if workout_id is not None else (w.id if (w := self.active()) else None)
+        sets = self.resolve_sets(ex, p.sets, p.plus_kg, p.plus_reps, wid)
+        return self.log_sets(ex, sets, workout_id=workout_id, source=source)
+
+    def undo(self, set_ids: list[int]) -> int:
+        """Delete these sets; an auto-started workout left empty goes too."""
+        wids = {s.workout_id for i in set_ids if (s := self.store.set(i)) is not None}
+        n = self.store.delete_sets(set_ids)
+        for wid in wids:
+            if not self.store.sets_of(wid):
+                self.store.delete_workout(wid)
+        return n
+
+    def undo_last(self) -> str:
+        sets = self.store.all_sets()
+        if not sets:
+            return "Nothing to undo."
+        last = sets[-1]
+        batch = [
+            s.id
+            for s in sets
+            if s.workout_id == last.workout_id
+            and s.exercise_id == last.exercise_id
+            and s.done_at == last.done_at
+        ]
+        ex = self.store.exercise(last.exercise_id)
+        self.undo(batch)
+        return f"Removed {len(batch)} set(s) of {ex.name_en if ex else '?'}."
+
+    # -- questions ---------------------------------------------------------------------------------
+    def last_text(self, ex: Exercise, lang: str = "en") -> str:
+        sets = self.last_sets(ex.id)
+        if not sets:
+            return f"No {ex.name(lang)} logged yet."
+        day = sets[0].done_at[:10]
+        return f"{ex.name(lang)} on {day}: {describe_sets(sets, self.unit)}."
+
+    def history(self, eid: int, range_: str = "3m") -> dict[str, Any]:
+        """Per-session points of one exercise in the range, PR flags, all-time records."""
+        ex = self.store.exercise(eid)
+        if ex is None:
+            raise LookupError(f"no exercise #{eid}")
+        all_sets = self.store.sets_for_exercise(eid)
+        prs, bests = walk(all_sets)
+        since = since_for(range_, self.clock().date())
+        rows = [s for s in all_sets if since is None or s.done_at[:10] >= since.isoformat()]
+        points = session_points(rows, prs)
+        sessions = []
+        by: dict[int, list[SetRow]] = {}
+        for s in rows:
+            by.setdefault(s.workout_id, []).append(s)
+        for p in reversed(points):
+            sessions.append(
+                {**p, "rows": [{**s.as_dict(), "pr": prs.get(s.id, [])} for s in by[p["workout_id"]]]}
+            )
+        rec = bests.get(eid)
+        return {
+            "exercise": ex.as_dict(),
+            "range": range_ if range_ in RANGES else "3m",
+            "points": points,
+            "sessions": sessions,
+            "records": rec.as_dict() if rec else {},
+        }
+
+    def progress_text(self, ex: Exercise, range_: str = "3m", lang: str = "en") -> str:
+        h = self.history(ex.id, range_)
+        pts = h["points"]
+        if not pts:
+            return f"No {ex.name(lang)} in that period."
+        first, last = pts[0], pts[-1]
+        bits = [f"{len(pts)} sessions since {first['date']}"]
+        if first["e1rm"] and last["e1rm"]:
+            bits.append(f"est. 1RM {first['e1rm']:g} → {last['e1rm']:g} kg")
+        if first["top_weight"] and last["top_weight"]:
+            bits.append(
+                f"top set {fmt_kg(first['top_weight'], self.unit)} → {fmt_kg(last['top_weight'], self.unit)}"
+            )
+        elif first["best_reps"] and last["best_reps"]:
+            bits.append(f"best reps {first['best_reps']} → {last['best_reps']}")
+        prs = sum(1 for p in pts if p["pr"])
+        if prs:
+            bits.append(f"{prs} session(s) with a PR")
+        rec = h["records"]
+        if rec.get("weight_kg"):
+            bits.append(f"heaviest ever {fmt_kg(rec['weight_kg'], self.unit)}")
+        return f"{ex.name(lang)}: " + "; ".join(bits) + "."
+
+    def count_between(self, start: date | datetime, end: date | datetime) -> int:
+        """Finished workouts that started in the range (local time). Datetimes: [start, end); dates
+        (health_weekly's weekly card): whole days, both ends included. Aware datetimes are made naive."""
+
+        def at(d: date | datetime, end: bool) -> str:
+            if isinstance(d, datetime):
+                return d.replace(tzinfo=None).isoformat()
+            return (d + timedelta(days=1 if end else 0)).isoformat()
+
+        a, b = at(start, False), at(end, True)
+        return sum(1 for w in self.store.workouts(100000, before=b, since=a) if w.finished_at)
+
+    def week(self, day: date | None = None) -> dict[str, Any]:
+        """The week (Mon–Sun) containing `day`: sessions, working sets, volume, PRs as text lines."""
+        day = day or self.clock().date()
+        start = week_start(day)
+        end = start + timedelta(days=7)
+        ws = [w for w in self.store.workouts(1000, before=end.isoformat(), since=start.isoformat())]
+        ids = {w.id for w in ws}
+        all_sets = self.store.all_sets()
+        prs, _ = walk(all_sets)
+        names = {e.id: e for e in self.store.exercises()}
+        week_sets = [s for s in all_sets if s.workout_id in ids]
+        pr_lines: list[str] = []
+        best_per_ex: dict[int, SetRow] = {}
+        for s in week_sets:
+            if s.id in prs and s.weight_kg:
+                cur = best_per_ex.get(s.exercise_id)
+                if cur is None or (e1rm(s.weight_kg, s.reps) or 0) > (e1rm(cur.weight_kg, cur.reps) or 0):
+                    best_per_ex[s.exercise_id] = s
+            elif s.id in prs and s.exercise_id not in best_per_ex:
+                best_per_ex[s.exercise_id] = s
+        for eid, s in best_per_ex.items():
+            n = names[eid].name_en if eid in names else "?"
+            what = (
+                f"{fmt_kg(s.weight_kg, self.unit)} × {s.reps}"
+                if s.weight_kg and s.reps
+                else describe_sets([s], self.unit)
+            )
+            pr_lines.append(f"{n} {what}")
+        return {
+            "week": start.isoformat(),
+            "sessions": len(ws),
+            "sets": len([s for s in week_sets if not s.warmup]),
+            "volume": volume(week_sets),
+            "prs": pr_lines,
+        }
+
+    def week_line(self, day: date | None = None) -> str | None:
+        """ "3 sessions · 52 sets · 9.8 t · PR: Squat 100 kg × 5" (calm: no streaks); None = empty week."""
+        w = self.week(day)
+        if not w["sessions"]:
+            return None
+        vol = w["volume"]
+        vtxt = (
+            (f"{round(vol / 1000, 1):g} t" if vol >= 1000 else f"{vol:g} kg")
+            if self.unit == "kg"
+            else f"{vol / LB:,.0f} lb"
+        )
+        parts = [f"{w['sessions']} session{'s' if w['sessions'] != 1 else ''}", f"{w['sets']} sets"]
+        if vol:
+            parts.append(vtxt)
+        line = "🏋 Training: " + " · ".join(parts)
+        if w["prs"]:
+            line += " · PR: " + ", ".join(w["prs"][:3])
+        return line
+
+    def weeks(self, range_: str = "3m") -> list[dict[str, Any]]:
+        today = self.clock().date()
+        days = RANGES.get(range_, RANGES["3m"])
+        n = None if days is None else max(1, days // 7)
+        since = None if n is None else week_start(today - timedelta(weeks=n - 1)).isoformat()
+        ws = self.store.workouts(100000, since=since)
+        sets = self.store.all_sets(since)
+        return weeks([(w.id, w.started_at) for w in ws], sets, today, n)
+
+    # -- templates ---------------------------------------------------------------------------------
+    def save_template(self, wid: int, name: str = "") -> Template:
+        w = self.store.workout(wid)
+        if w is None:
+            raise LookupError(f"no workout #{wid}")
+        sets = self.store.sets_of(wid)
+        if not sets:
+            raise ValueError("the workout has no sets")
+        items: dict[int, list[dict[str, Any]]] = {}
+        for s in sets:
+            if s.warmup:
+                continue
+            items.setdefault(s.exercise_id, []).append(
+                {"weight_kg": s.weight_kg, "reps": s.reps, "seconds": s.seconds, "metres": s.metres}
+            )
+        name = " ".join((name or w.title or f"Workout {w.started_at[:10]}").split())[:60]
+        return self.store.add_template(
+            name, [{"exercise_id": e, "sets": v} for e, v in items.items()], self._now()
+        )
+
+    def templates(self) -> list[dict[str, Any]]:
+        names = {e.id: e for e in self.store.exercises()}
+        return [
+            {
+                **t.as_dict(),
+                "exercises": [names[i["exercise_id"]].name_en for i in t.items if i["exercise_id"] in names],
+                "exercises_de": [
+                    names[i["exercise_id"]].name_de for i in t.items if i["exercise_id"] in names
+                ],
+            }
+            for t in self.store.templates()
+        ]
+
+    def find_template(self, name: str) -> Template | None:
+        n = norm(name)
+        for t in self.store.templates():
+            if norm(t.name) == n or (n and n in norm(t.name)):
+                return t
+        return None

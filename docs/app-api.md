@@ -1024,3 +1024,41 @@ A note is `{id, ts, text, tags[], pinned, kind: "note"|"journal", day}`; `#tags`
 Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/journal [text]`, tools `notes_search`, `note_add`,
 `journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
 tiers apply); the next plain message within `answer_window_hours` is saved as that day's journal entry ("skip" drops it).
+
+## Workouts (gym log): `/workouts/...` (`features.workouts`)
+
+Active when `workouts.enabled`. Every route reads and writes this instance's own `data/workouts.db` only (no
+instance parameter exists). Weights are always kg (`weight_kg`); `unit` (`kg`|`lb`) only changes display and
+the stepper (2.5 kg / 5 lb). Times are local ISO without offset. A set: `{id, workout_id, exercise_id, pos,
+weight_kg, reps, seconds, metres, rpe, warmup, done_at}`; in responses `pr` lists the records it set
+(`weight`, `e1rm`, `reps`, `time`, `distance`; warm-ups never count, the first session of a lift is the
+baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)`.
+
+- `GET /workouts/state` -> `{unit, share_partner, rest_seconds, active: <summary>|null, week: {week, sessions,
+  sets, volume, prs: [text]}, week_line, templates: [...]}` (the Training section).
+- `PUT /workouts/prefs` body `{unit?, share_partner?}` -> `{unit, share_partner}`. `share_partner` sends a
+  line with this week's session count to the other members of the `messages` share point after each finished
+  workout (counts only; off by default).
+- `GET /workouts/exercises` -> `{exercises: [{id, key, name_en, name_de, kind (weight|bodyweight|time|distance),
+  aliases, custom}]}`; `POST /workouts/exercises` `{name, kind?, aliases?, name_de?}` adds a custom one.
+- `GET /workouts/exercises/{id}/last?exclude=<workout id>` -> `{date, sets}`: ghost values from the last
+  other workout with this exercise.
+- `GET /workouts/exercises/{id}/history?range=4w|3m|1y|all` -> `{exercise, range, points: [{workout_id, date,
+  top_weight, e1rm, volume, best_reps, best_seconds, sets, pr}] (oldest first), sessions: [point + rows]
+  (newest first), records: {weight_kg, e1rm, reps, seconds, metres}}`.
+- `GET /workouts/weeks?range=` -> `{weeks: [{week (Monday), sessions, sets, volume}]}` (empty weeks included).
+- `GET /workouts/list?limit=30&before=` -> `{workouts: [{id, started_at, finished_at, title, template_id,
+  exercises, exercises_de, sets, volume, minutes, pr}]}` (newest first).
+- `POST /workouts/start` `{title?, template_id?}` -> `{workout: <summary>, created, plan: [{exercise, sets
+  (template), last (ghost sets)}]}`; returns the open workout (`created: false`) when there is one.
+- `GET /workouts/{id}` -> summary `{id, started_at, finished_at, title, template_id, source, minutes, sets,
+  volume, prs, exercises: [{exercise_id, name, name_de, kind, sets: [set + pr]}]}`; `DELETE /workouts/{id}`.
+- `POST /workouts/{id}/sets` `{exercise_id, weight_kg?, reps?, seconds?, metres?, rpe?, warmup?, client_id?,
+  done_at?}` -> `{workout_id, exercise, sets: [set + pr], started}`. Idempotent by `client_id` (offline queue).
+- `POST /workouts/{id}/log` `{text, exercise_id?}`: a typed or spoken phrase ("3x8 mit 60", "+2.5") through
+  the same parser as chat and the fast path; same answer as `/sets`. 400 when it cannot be read.
+- `PATCH /workouts/sets/{id}` (any set field) · `DELETE /workouts/sets/{id}`.
+- `POST /workouts/{id}/finish` -> summary; an empty workout is deleted instead and answers 404.
+- `GET /workouts/templates` -> `{templates: [{id, name, items: [{exercise_id, sets}], created, uses, exercises,
+  exercises_de}]}`; `POST /workouts/templates` `{workout_id, name?}` saves a session as one; `PATCH
+  /workouts/templates/{id}` `{name}`; `DELETE /workouts/templates/{id}`.

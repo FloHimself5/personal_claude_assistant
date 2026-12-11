@@ -1441,6 +1441,9 @@ class FastpathIntentsConfig(BaseModel):
     lists: bool = True
     """"add socks to the packing list" / "Socken auf die Packliste": only if that list exists."""
 
+    workouts: bool = True
+    """"bench 3x8 @ 60": logged at once with a card and Undo (needs the workouts feature)."""
+
 
 class FastpathConfig(BaseModel):
     """Local fast path (fastpath/): simple, unambiguous commands ("kitchen light off", "milk on the shopping
@@ -1499,6 +1502,25 @@ class ListsConfig(BaseModel):
     be shared with the partner through the `us` share point (`shared.us` in instances.yaml)."""
 
     enabled: bool = True
+
+
+class WorkoutsConfig(BaseModel):
+    """Gym workout tracking (workouts/): sets, reps and weights per exercise in this instance's own
+    ``workouts.db``; chat tools, fast path, phone API, weekly line (docs/workouts.md)."""
+
+    enabled: bool = True
+    db: str = "workouts.db"
+    """File under data_dir (never shared between instances)."""
+    unit: Literal["kg", "lb"] = "kg"
+    """Default display unit until the phone sets one (weights are stored in kg)."""
+    share_partner: bool = False
+    """Default of "share workout summaries with partner" (sessions per week only) until the phone sets it."""
+    stale_hours: float = Field(4.0, gt=0)
+    """An open workout idle this long is closed at its last set."""
+    weekly_line: bool = True
+    """Add the training line (sessions, sets, volume, PRs) to the weekly review."""
+    rest_seconds: int = Field(120, ge=0, le=900)
+    """Default rest timer on the phone."""
 
 
 class Settings(BaseModel):
@@ -1562,6 +1584,7 @@ class Settings(BaseModel):
     fastpath: FastpathConfig = Field(default_factory=FastpathConfig)
     paperwork: PaperworkConfig = Field(default_factory=PaperworkConfig)
     lists: ListsConfig = Field(default_factory=ListsConfig)
+    workouts: WorkoutsConfig = Field(default_factory=WorkoutsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

@@ -23,7 +23,7 @@ from .matcher import ON_WORDS, Candidate, candidates, minutes
 log = logging.getLogger(__name__)
 
 MARK = "⚡"
-INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes", "lists")
+INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes", "lists", "workouts")
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
 CLAUSE_WORDS = {
@@ -85,10 +85,12 @@ class FastPath:
         channels: dict[str, Any] | None = None,
         notes: Any = None,
         lists: Any = None,
+        workouts: Any = None,
     ) -> None:
         self.home, self.kitchen, self.todos = home, kitchen, todos
         self.notes = notes
         self.lists = lists
+        self.workouts = workouts
         self.calendar, self.channels = calendar, channels or {}
         self.timers_on_phone = timers_on_phone
         self.now = now
@@ -100,6 +102,7 @@ class FastPath:
             "calendar": calendar,
             "notes": notes,
             "lists": lists,
+            "workouts": workouts,
         }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
@@ -122,6 +125,11 @@ class FastPath:
 
             if (lp := lists_intent.plan(self, text)) is not None:
                 return lp
+        if "workouts" in self.intents:
+            from . import workout_intent
+
+            if (wp := workout_intent.plan(self, text, channel, chat_id)) is not None:
+                return wp
         if "calendar" in self.intents:
             from . import calendar_intent
 
@@ -350,6 +358,7 @@ class FastPath:
             "notes": '"note: gift idea for Sam #ideas" · "notiere: Zahnarzt anrufen" (local note)',
             "lists": '"add socks to the packing list" · "Socken auf die Packliste" (existing lists only)',
             "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
+            "workouts": '"bench 3x8 @ 60" · "Kniebeuge 5×5 mit 80" · "plank 3x60s" (card with Undo)',
         }
         lines = [
             f"{MARK} Fast path: these run instantly, without a model turn (anything unsure goes to Claude)."

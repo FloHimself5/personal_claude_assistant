@@ -1,0 +1,529 @@
+"""Workouts: library, parser (EN/DE), store, PRs/e1RM, service, tools, fast path, API, weekly line,
+partner summary (counts only) and privacy (each instance has its own db)."""
+
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fakes import FakeChannel
+from fastapi import FastAPI
+
+from personal_claude_assistant.app_api.api import app_api_router
+from personal_claude_assistant.app_api.devices import DeviceStore
+from personal_claude_assistant.channels.app_ch import AppChannel
+from personal_claude_assistant.channels.app_log import AppLog
+from personal_claude_assistant.config import Settings, WorkoutsConfig
+from personal_claude_assistant.core.actions import ActionRegistry, set_registry
+from personal_claude_assistant.core.feature import FeatureContext
+from personal_claude_assistant.core.features_registry import load_features
+from personal_claude_assistant.core.interfaces import IncomingMessage
+from personal_claude_assistant.fastpath.service import FastPath
+from personal_claude_assistant.messages.store import MessageStore
+from personal_claude_assistant.workouts.cards import register_undo
+from personal_claude_assistant.workouts.feature import WorkoutsFeature
+from personal_claude_assistant.workouts.library import STARTER, keys_for, norm
+from personal_claude_assistant.workouts.parse import parse
+from personal_claude_assistant.workouts.service import WorkoutService, describe_sets
+from personal_claude_assistant.workouts.share import partner_hook, summary_text
+from personal_claude_assistant.workouts.stats import e1rm
+from personal_claude_assistant.workouts.store import WorkoutStore
+
+T0 = datetime(2026, 12, 7, 18, 0)  # a Monday
+
+
+class Clock:
+    def __init__(self, t: datetime = T0) -> None:
+        self.t = t
+
+    def __call__(self) -> datetime:
+        return self.t
+
+    def add(self, **kw) -> None:
+        self.t += timedelta(**kw)
+
+
+@pytest.fixture(autouse=True)
+def actions_registry():
+    set_registry(ActionRegistry())
+    yield
+    set_registry(None)
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def svc(tmp_path, clock):
+    return WorkoutService(WorkoutStore(tmp_path / "workouts.db"), clock=clock)
+
+
+def sets_of(p):
+    return [(s.weight_kg, s.reps, s.seconds, s.metres, s.warmup) for s in p.sets]
+
+
+# -- library ---------------------------------------------------------------------------------------
+
+
+def test_library_aliases_are_unique_and_bilingual():
+    seen: dict[str, str] = {}
+    for key, en, de, kind, aliases in STARTER:
+        assert kind in ("weight", "bodyweight", "time", "distance") and en and de
+        for k in keys_for(en, de, aliases):
+            assert k not in seen, f"{k} in {seen.get(k)} and {key}"
+            seen[k] = key
+    assert len(STARTER) >= 55
+    assert norm("Bankdrücken") == "bankdruecken" and norm("Pull-ups") == "pull ups"
+
+
+# -- parser ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text,exercise,first,n",
+    [
+        ("bench 3x8 @ 60kg", "bench", (60.0, 8, None, None, False), 3),
+        ("3x8 @ 60kg", "", (60.0, 8, None, None, False), 3),
+        ("Bankdrücken 3×8 mit 60", "bankdrücken", (60.0, 8, None, None, False), 3),
+        ("3 Sätze à 8 mit 60 Kilo", "", (60.0, 8, None, None, False), 3),
+        ("3 sets of 8 reps at 60", "", (60.0, 8, None, None, False), 3),
+        ("Kniebeuge 5×5 mit 80", "kniebeuge", (80.0, 5, None, None, False), 5),
+        ("Ich habe Bankdrücken 3x8 mit 60 gemacht", "bankdrücken", (60.0, 8, None, None, False), 3),
+        ("60 kg x 8", "", (60.0, 8, None, None, False), 1),
+        ("100x5", "", (100.0, 5, None, None, False), 1),
+        ("pull-ups 3x10", "pull-ups", (None, 10, None, None, False), 3),
+        ("10 Klimmzüge", "klimmzüge", (None, 10, None, None, False), 1),
+        ("plank 3x60s", "plank", (None, None, 60, None, False), 3),
+        ("Plank 1 Min", "plank", (None, None, 60, None, False), 1),
+        ("rower 2000 m", "rower", (None, None, None, 2000.0, False), 1),
+        ("Laufband 5 km", "laufband", (None, None, None, 5000.0, False), 1),
+        ("warm-up bench 5x40", "bench", (None, 40, None, None, True), 5),
+        ("bench 2,5 kg x 10", "bench", (2.5, 10, None, None, False), 1),
+    ],
+)
+def test_parse_en_de(text, exercise, first, n):
+    p = parse(text)
+    assert p is not None and p.exercise == exercise
+    assert sets_of(p)[0] == first and len(p.sets) == n
+
+
+def test_parse_lb_rpe_and_relative():
+    p = parse("bench 3x8 at 135 lb")
+    assert p.sets[0].weight_kg == pytest.approx(61.23)
+    assert parse("3x8 mit 135", unit="lb").sets[0].weight_kg == pytest.approx(61.23)
+    assert parse("squat 5x5 @ 100 rpe 8").sets[0].rpe == 8
+    p = parse("bench +2.5")
+    assert p.relative and p.plus_kg == 2.5 and p.exercise == "bench"
+    assert parse("Bankdrücken +2,5 kg").plus_kg == 2.5
+    assert parse("squat +1 rep").plus_reps == 1
+    p = parse("pull-ups 3x8 +10 kg")
+    assert len(p.sets) == 3 and p.plus_kg == 10 and p.sets[0].weight_kg is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "turn on the light",
+        "call mom at 5",
+        "bench 60 kg",
+        "3x60kg",
+        "3 sets",
+        "bench 3x8 @ 60 +2.5",
+        "20x8x3x2",
+    ],
+)
+def test_parse_rejects(text):
+    assert parse(text) is None
+
+
+# -- stats -----------------------------------------------------------------------------------------
+
+
+def test_e1rm_epley():
+    assert e1rm(100, 1) == 100
+    assert e1rm(100, 5) == pytest.approx(116.7)
+    assert e1rm(60, 8) == 76.0
+    assert e1rm(None, 5) is None and e1rm(60, 0) is None
+
+
+# -- store / service -------------------------------------------------------------------------------
+
+
+def test_store_seeds_once_and_keeps_custom(tmp_path):
+    s = WorkoutStore(tmp_path / "w.db")
+    n = len(s.exercises())
+    s.add_exercise("custom_x", "Sled push", "Schlitten", "weight", ["sled"])
+    s.close()
+    s2 = WorkoutStore(tmp_path / "w.db")
+    assert len(s2.exercises()) == n + 1
+
+
+def test_log_text_auto_starts_and_resolves_aliases(svc):
+    lg = svc.log_text("Bankdrücken 3×8 mit 60")
+    assert lg.started and lg.exercise.key == "bench_press" and len(lg.sets) == 3
+    assert svc.log_text("bench 3x8 @ 62.5").workout.id == lg.workout.id  # same open workout
+    assert svc.find_exercise("Klimmzüge").key == "pull_up"
+    with pytest.raises(LookupError):
+        svc.log_text("zumba 3x8")
+    with pytest.raises(ValueError):
+        svc.log_text("bench lots")
+
+
+def test_prs_need_history_and_ignore_warmups(svc, clock):
+    first = svc.log_text("squat 5x5 @ 100")
+    assert first.prs == {}  # the first session is the baseline
+    svc.finish()
+    clock.add(days=2)
+    assert svc.log_text("warm-up squat 1x5 @ 140").prs == {}
+    lg = svc.log_text("squat 1x5 @ 105")
+    kinds = next(iter(lg.prs.values()))
+    assert "weight" in kinds and "e1rm" in kinds
+    lg = svc.log_text("squat 1x7 @ 100")  # more reps at 100 than ever
+    assert "reps" in next(iter(lg.prs.values()))
+
+
+def test_relative_logging(svc, clock):
+    svc.log_text("bench 3x8 @ 60")
+    svc.finish()
+    clock.add(days=3)
+    lg = svc.log_text("bench +2.5")
+    assert [(s.weight_kg, s.reps) for s in lg.sets] == [(62.5, 8)] * 3
+    svc.finish()
+    clock.add(days=3)
+    lg = svc.log_text("bench +1 rep")
+    assert [(s.weight_kg, s.reps) for s in lg.sets] == [(62.5, 9)] * 3
+    lg = svc.log_text("pull-ups 3x8 +10 kg")  # bodyweight: added weight
+    assert lg.sets[0].weight_kg == 10
+    with pytest.raises(LookupError):
+        svc.log_text("deadlift +5")
+
+
+def test_stale_workout_closes_and_finish_summary(svc, clock):
+    w = svc.log_text("bench 3x8 @ 60").workout
+    clock.add(hours=5)
+    assert svc.active() is None
+    assert svc.store.workout(w.id).finished_at == T0.isoformat()
+    w2, created = svc.start("Push")
+    assert created
+    svc.log_text("ohp 3x5 @ 40")
+    s = svc.finish()
+    assert s["sets"] == 3 and s["volume"] == 600 and s["exercises"][0]["name"] == "Overhead press"
+    w3, _ = svc.start()
+    with pytest.raises(LookupError):
+        svc.finish()  # empty: deleted, not saved
+    assert svc.store.workout(w3.id) is None
+
+
+def test_last_history_progress_weeks(svc, clock):
+    svc.log_text("squat 5x5 @ 80")
+    svc.finish()
+    clock.add(days=7)
+    svc.log_text("squat 5x5 @ 85")
+    svc.finish()
+    ex = svc.find_exercise("squat")
+    assert svc.last_text(ex) == "Squat on 2026-12-14: 5×5 · 85 kg."
+    h = svc.history(ex.id, "4w")
+    assert [p["top_weight"] for p in h["points"]] == [80, 85]
+    assert h["points"][1]["pr"] and not h["points"][0]["pr"]
+    assert h["points"][1]["volume"] == 2125 and h["records"]["weight_kg"] == 85
+    assert "2 sessions" in svc.progress_text(ex)
+    wk = svc.weeks("4w")
+    assert len(wk) == 4 and [w["sessions"] for w in wk[-2:]] == [1, 1]
+
+
+def test_count_between_dates_and_datetimes(svc, clock):
+    svc.log_text("bench 3x8 @ 60")
+    svc.finish()
+    clock.add(days=1)
+    svc.log_text("bench 3x8 @ 60")  # still open: not counted
+    assert svc.count_between(date(2026, 12, 7), date(2026, 12, 7)) == 1  # dates: both ends included
+    assert svc.count_between(date(2026, 12, 1), date(2026, 12, 6)) == 0
+    assert svc.count_between(datetime(2026, 12, 7), datetime(2026, 12, 8)) == 1
+    svc.finish()
+    assert svc.count_between(date(2026, 12, 7), date(2026, 12, 13)) == 2
+
+
+def test_health_weekly_uses_count_between(svc):
+    from personal_claude_assistant.health_weekly.feature import workouts_lookup
+
+    order = [f.name for f in load_features()]
+    assert order.index("workouts") < order.index("health_weekly") < len(order)
+    assert order.index("workouts") < order.index("fastpath")
+    fn = workouts_lookup(svc)
+    assert fn is not None and fn(date(2026, 12, 1), date(2026, 12, 7)) == 0
+
+
+def test_week_line_is_calm(svc, clock):
+    assert svc.week_line() is None
+    svc.log_text("squat 5x5 @ 100")
+    svc.finish()
+    clock.add(days=2)
+    svc.log_text("squat 1x5 @ 105")
+    svc.finish()
+    line = svc.week_line()
+    assert line.startswith("🏋 Training: 2 sessions · 6 sets · 3 t")
+    assert line.endswith(" · PR: Squat 105 kg × 5")
+    assert "streak" not in line.lower()
+
+
+def test_templates(svc):
+    svc.log_text("bench 3x8 @ 60")
+    svc.log_text("row 3x10 @ 50")
+    w = svc.finish()
+    t = svc.save_template(w["id"], "Push A")
+    assert [i["exercise_id"] for i in t.items] == [svc.find_exercise("bench").id, svc.find_exercise("row").id]
+    w2, _ = svc.start(template_id=t.id)
+    assert w2.title == "Push A" and svc.store.template(t.id).uses == 1
+    assert svc.find_template("push").id == t.id
+
+
+def test_units_and_describe(svc):
+    assert svc.unit == "kg"
+    svc.set_prefs(unit="lb", share_partner=True)
+    assert svc.prefs() == {"unit": "lb", "share_partner": True}
+    lg = svc.log_text("bench 3x8 @ 135")  # bare number = lb now
+    assert lg.sets[0].weight_kg == pytest.approx(61.23)
+    assert describe_sets(lg.sets, "lb") == "3×8 · 135 lb"
+    with pytest.raises(ValueError):
+        svc.set_prefs(unit="stone")
+
+
+def test_undo(svc):
+    lg = svc.log_text("bench 3x8 @ 60")
+    assert svc.undo([s.id for s in lg.sets]) == 3
+    assert svc.store.workout(lg.workout.id) is None  # auto-started and now empty
+    svc.log_text("bench 3x8 @ 60")
+    svc.log_text("plank 3x60s")
+    assert svc.undo_last() == "Removed 3 set(s) of Plank."
+
+
+# -- privacy ---------------------------------------------------------------------------------------
+
+
+def _feature(tmp_path, name):
+    settings = Settings()
+    settings.data_dir = tmp_path / name / "data"
+    settings.base_dir = tmp_path / name
+    f = WorkoutsFeature()
+    ctx = FeatureContext(settings, {}, settings.data_dir)
+    return f, f.build(ctx, WorkoutsConfig())
+
+
+def test_each_instance_has_its_own_data(tmp_path):
+    fa, a = _feature(tmp_path, "alex")
+    fs, s = _feature(tmp_path, "sam")
+    a.log_text("bench 3x8 @ 60")
+    assert s.store.all_sets() == [] and s.week_line() is None
+    assert a.store.path != s.store.path and str(tmp_path / "alex") in str(a.store.path)
+    assert WorkoutsFeature.share_point is None  # not shareable via jarvis-instances share
+
+
+async def test_partner_summary_counts_only_and_off_by_default(svc, tmp_path):
+    db = tmp_path / "shared" / "messages.db"
+    db.parent.mkdir()
+    hook = partner_hook(svc, lambda: MessageStore(db), "alex", ["sam"], "Alex")
+    svc.on_finish.append(hook)
+    svc.log_text("bench 3x8 @ 60")
+    await svc.finished(svc.finish())
+    store = MessageStore(db)
+    assert store.recent("sam") == []  # default off
+    svc.set_prefs(share_partner=True)
+    svc.log_text("squat 5x5 @ 100")
+    await svc.finished(svc.finish())
+    (m,) = store.recent("sam")
+    assert m.text == summary_text("Alex", 2) == "🏋 Alex: 2 workouts this week."
+    assert "100" not in m.text and "squat" not in m.text.lower()
+
+
+# -- tools -----------------------------------------------------------------------------------------
+
+
+async def test_tools(svc):
+    from personal_claude_assistant.workouts.tools import NAMES, create_workouts_server, workout_tools
+
+    ch = FakeChannel()
+    register_undo(svc, {"fake": ch})
+    tools = {t.name: t for t in workout_tools(svc, ch, "c1")}
+    assert sorted(f"mcp__workouts__{n}" for n in tools) == sorted(NAMES)
+    out = (await tools["workout_log"].handler({"text": "Bankdrücken 3×8 mit 60", "lang": "de"}))["content"][0]
+    assert "Bankdrücken 3×8 · 60 kg" in out["text"]
+    text, labels, card, _ = ch.actions[-1]
+    assert labels == ["undo"] and card.buttons[0].label == "Rückgängig"
+    await ch.on_action("undo")
+    assert svc.store.all_sets() == []
+    await tools["workout_log"].handler({"text": "squat 5x5 @ 100"})
+    res = await tools["workout_last"].handler({"exercise": "Kniebeuge"})
+    assert "Squat on 2026-12-07: 5×5 · 100 kg" in res["content"][0]["text"]
+    res = await tools["workout_finish"].handler({})
+    assert "25 sets" in res["content"][0]["text"] or "5 sets" in res["content"][0]["text"]
+    res = await tools["workout_log"].handler({"text": "zumba 3x8"})
+    assert res["content"][0]["text"].startswith("Error")
+    assert "Squat" in (await tools["workout_progress"].handler({"exercise": "squat"}))["content"][0]["text"]
+    assert "1 session" in (await tools["workout_week"].handler({}))["content"][0]["text"]
+    server, names = create_workouts_server(svc)
+    assert server is not None and names == NAMES
+
+
+# -- fast path -------------------------------------------------------------------------------------
+
+
+def _msg(text):
+    return IncomingMessage(channel="fake", chat_id="c1", user_id="u", text=text)
+
+
+async def test_fastpath_logs_with_card_and_undo(svc):
+    ch = FakeChannel()
+    register_undo(svc, {"fake": ch})
+    fp = FastPath({"workouts"}, workouts=svc, channels={"fake": ch})
+    assert await fp.handle(_msg("Kniebeuge 5×5 mit 80")) == ""
+    text, labels, card, _ = ch.actions[-1]
+    assert card.title == "Kniebeuge 5×5 · 80 kg" and labels == ["undo"]
+    assert len(svc.store.all_sets()) == 5
+    await ch.on_action("undo")
+    assert svc.store.all_sets() == [] and "Entfernt" in ch.sent[-1].text
+    assert await fp.handle(_msg("bench 3x8 @ 60kg")) == ""
+    assert ch.actions[-1][2].title == "Bench press 3×8 · 60 kg"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "what did I bench last time?",
+        "zumba 3x8",
+        "bench +2.5",  # no earlier session to add to
+        "bench 3x8 at 60 and then squat 5x5",
+        "kitchen light off",
+        "I want to bench 3x8 at 60 tomorrow",
+    ],
+)
+async def test_fastpath_falls_through(svc, text):
+    fp = FastPath({"workouts"}, workouts=svc, channels={"fake": FakeChannel()})
+    assert await fp.handle(_msg(text)) is None
+    assert svc.store.all_sets() == []
+
+
+async def test_fastpath_logs_no_weights(svc, caplog):
+    fp = FastPath({"workouts"}, workouts=svc, channels={"fake": FakeChannel()})
+    with caplog.at_level("INFO"):
+        await fp.handle(_msg("bench 3x8 @ 60"))
+    assert "60" not in caplog.text and "bench" not in caplog.text.lower()
+
+
+def test_fastpath_without_feature_drops_intent():
+    assert "workouts" not in FastPath({"workouts"}).intents
+
+
+# -- weekly collector ------------------------------------------------------------------------------
+
+
+async def test_weekly_collector(tmp_path):
+    from personal_claude_assistant.routines.collectors import KINDS
+
+    f, s = _feature(tmp_path, "alex")
+    fn = f.collectors()["workouts"]
+    assert "workouts" in KINDS["weekly"]
+    ctx = SimpleNamespace(now=datetime.now())
+    assert await fn(ctx, "weekly") is None
+    s.log_text("bench 3x8 @ 60")
+    s.finish()
+    assert (await fn(ctx, "weekly"))[0].startswith("🏋 Training: 1 session")
+    assert await fn(ctx, "briefing") is None
+
+
+# -- API -------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def api(tmp_path, svc):
+    log = AppLog(tmp_path / "app.db", keep_events=20)
+    ch = AppChannel(log, "42")
+    devices = DeviceStore(tmp_path / "app.db")
+    f = WorkoutsFeature()
+    f.svc = svc
+    app = FastAPI()
+    app.include_router(app_api_router(ch, devices, features={"workouts": True}, extra_routes=[f.api_routes]))
+    code, _ = devices.new_code("42")
+    token, _ = devices.redeem(code, "Pixel")
+    return app, {"Authorization": f"Bearer {token}"}
+
+
+async def test_api_flow(api, svc, clock):
+    app, auth = api
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/api/v1/workouts/state")).status_code == 401
+        st = (await c.get("/api/v1/workouts/state", headers=auth)).json()
+        assert st["unit"] == "kg" and st["active"] is None and st["rest_seconds"] == 120
+        ex = (await c.get("/api/v1/workouts/exercises", headers=auth)).json()["exercises"]
+        bench = next(e for e in ex if e["key"] == "bench_press")
+        w = (await c.post("/api/v1/workouts/start", headers=auth, json={"title": "Push"})).json()
+        wid = w["workout"]["id"]
+        body = {"exercise_id": bench["id"], "weight_kg": 60, "reps": 8, "client_id": "a1"}
+        r = await c.post(f"/api/v1/workouts/{wid}/sets", headers=auth, json=body)
+        assert r.status_code == 200 and r.json()["sets"][0]["reps"] == 8
+        again = await c.post(f"/api/v1/workouts/{wid}/sets", headers=auth, json=body)  # offline retry
+        assert again.json()["sets"][0]["id"] == r.json()["sets"][0]["id"]
+        bad = {"exercise_id": bench["id"], "weight_kg": "x", "reps": 8}
+        assert (await c.post(f"/api/v1/workouts/{wid}/sets", headers=auth, json=bad)).status_code == 400
+        assert (
+            await c.post(f"/api/v1/workouts/{wid}/sets", headers=auth, json={"exercise_id": 9999, "reps": 1})
+        ).status_code == 404
+        r = await c.post(
+            f"/api/v1/workouts/{wid}/log",
+            headers=auth,
+            json={"text": "2x8 mit 62,5", "exercise_id": bench["id"]},
+        )
+        assert [s["weight_kg"] for s in r.json()["sets"]] == [62.5, 62.5]
+        assert (
+            await c.post(f"/api/v1/workouts/{wid}/log", headers=auth, json={"text": "hmm"})
+        ).status_code == 400
+        sid = r.json()["sets"][1]["id"]
+        assert (await c.patch(f"/api/v1/workouts/sets/{sid}", headers=auth, json={"reps": 7})).json()[
+            "reps"
+        ] == 7
+        assert (await c.delete(f"/api/v1/workouts/sets/{sid}", headers=auth)).json() == {"ok": True}
+        st = (await c.get("/api/v1/workouts/state", headers=auth)).json()
+        assert st["active"]["id"] == wid and st["active"]["sets"] == 2
+        fin = (await c.post(f"/api/v1/workouts/{wid}/finish", headers=auth)).json()
+        assert fin["finished_at"] and fin["volume"] == 60 * 8 + 62.5 * 8
+        t = (await c.post("/api/v1/workouts/templates", headers=auth, json={"workout_id": wid})).json()
+        assert t["name"] == "Push"
+        assert (
+            await c.patch(f"/api/v1/workouts/templates/{t['id']}", headers=auth, json={"name": "Push A"})
+        ).json()["ok"]
+        clock.add(days=2)
+        w2 = (await c.post("/api/v1/workouts/start", headers=auth, json={"template_id": t["id"]})).json()
+        assert w2["created"] and w2["workout"]["title"] == "Push A"
+        (plan,) = w2["plan"]
+        assert plan["exercise"]["id"] == bench["id"] and plan["last"][0]["weight_kg"] == 60
+        last = (
+            await c.get(
+                f"/api/v1/workouts/exercises/{bench['id']}/last?exclude={w2['workout']['id']}", headers=auth
+            )
+        ).json()
+        assert last["date"] == "2026-12-07" and len(last["sets"]) == 2
+        h = (await c.get(f"/api/v1/workouts/exercises/{bench['id']}/history?range=all", headers=auth)).json()
+        assert h["points"][0]["top_weight"] == 62.5
+        assert (
+            await c.get(f"/api/v1/workouts/exercises/{bench['id']}/history?range=9y", headers=auth)
+        ).status_code == 400
+        assert len((await c.get("/api/v1/workouts/weeks?range=4w", headers=auth)).json()["weeks"]) == 4
+        lst = (await c.get("/api/v1/workouts/list", headers=auth)).json()["workouts"]
+        assert lst[-1]["id"] == wid and lst[-1]["exercises"] == ["Bench press"]
+        assert (await c.get(f"/api/v1/workouts/{wid}", headers=auth)).json()["sets"] == 2
+        p = (
+            await c.put("/api/v1/workouts/prefs", headers=auth, json={"unit": "lb", "share_partner": True})
+        ).json()
+        assert p == {"unit": "lb", "share_partner": True}
+        assert (await c.put("/api/v1/workouts/prefs", headers=auth, json={"unit": "st"})).status_code == 400
+        e = (
+            await c.post(
+                "/api/v1/workouts/exercises", headers=auth, json={"name": "Sled push", "kind": "weight"}
+            )
+        ).json()
+        assert e["custom"] and svc.find_exercise("sled push").id == e["id"]
+        assert (await c.delete(f"/api/v1/workouts/templates/{t['id']}", headers=auth)).json()["ok"]
+        assert (await c.delete(f"/api/v1/workouts/{wid}", headers=auth)).json()["ok"]
+        assert (await c.get(f"/api/v1/workouts/{wid}", headers=auth)).status_code == 404
+        assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["workouts"] is True

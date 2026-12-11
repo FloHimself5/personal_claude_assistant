@@ -1,0 +1,363 @@
+"""SQLite store of one instance's workouts (``<data_dir>/workouts.db``; never shared between instances).
+
+Tables: ``exercises`` (starter library + custom ones), ``workouts`` (a session: start, finish, template),
+``sets`` (kg, reps, seconds, metres, RPE, warm-up flag, done_at), ``templates`` (a saved session plan) and
+``prefs`` (unit, partner summary). Weights are always kg; times are naive local ISO strings."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..util.db import connect
+from .library import STARTER, keys_for
+
+BUSY_MS = 5000
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    name_en TEXT NOT NULL,
+    name_de TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'weight',
+    aliases TEXT NOT NULL DEFAULT '[]',
+    custom INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS workouts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    template_id INTEGER,
+    source TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    pos INTEGER NOT NULL DEFAULT 0,
+    weight_kg REAL,
+    reps INTEGER,
+    seconds INTEGER,
+    metres REAL,
+    rpe REAL,
+    warmup INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT NOT NULL,
+    client_id TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS sets_ex ON sets(exercise_id, done_at);
+CREATE INDEX IF NOT EXISTS sets_wo ON sets(workout_id, pos);
+CREATE TABLE IF NOT EXISTS templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    items TEXT NOT NULL DEFAULT '[]',
+    created TEXT NOT NULL,
+    uses INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS prefs (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+@dataclass
+class Exercise:
+    id: int
+    key: str
+    name_en: str
+    name_de: str
+    kind: str
+    aliases: list[str] = field(default_factory=list)
+    custom: bool = False
+
+    def name(self, lang: str = "en") -> str:
+        return self.name_de if lang == "de" else self.name_en
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class SetRow:
+    id: int
+    workout_id: int
+    exercise_id: int
+    pos: int
+    weight_kg: float | None
+    reps: int | None
+    seconds: int | None
+    metres: float | None
+    rpe: float | None
+    warmup: bool
+    done_at: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Workout:
+    id: int
+    started_at: str
+    finished_at: str | None
+    title: str
+    template_id: int | None
+    source: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class Template:
+    id: int
+    name: str
+    items: list[dict[str, Any]]
+    """[{exercise_id, sets: [{weight_kg, reps, seconds, metres}]}] in order."""
+    created: str
+    uses: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+_SET_COLS = "id, workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, warmup, done_at"
+
+
+def _set(r: Any) -> SetRow:
+    return SetRow(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10])
+
+
+def _workout(r: Any) -> Workout:
+    return Workout(r[0], r[1], r[2], r[3], r[4], r[5])
+
+
+def _exercise(r: Any) -> Exercise:
+    return Exercise(r[0], r[1], r[2], r[3], r[4], json.loads(r[5] or "[]"), bool(r[6]))
+
+
+class WorkoutStore:
+    def __init__(self, path: Path | str) -> None:
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self._db = connect(str(path), timeout=BUSY_MS / 1000)
+        self._db.execute(f"PRAGMA busy_timeout={BUSY_MS}")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        if str(path) != ":memory:":
+            self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.executescript(SCHEMA)
+        self._seed()
+        self._db.commit()
+
+    def close(self) -> None:
+        self._db.close()
+
+    def _seed(self) -> None:
+        """Insert starter exercises that are missing (new library entries arrive with updates)."""
+        have = {r[0] for r in self._db.execute("SELECT key FROM exercises")}
+        rows = [
+            (key, en, de, kind, json.dumps(list(aliases), ensure_ascii=False))
+            for key, en, de, kind, aliases in STARTER
+            if key not in have
+        ]
+        if rows:
+            self._db.executemany(
+                "INSERT INTO exercises (key, name_en, name_de, kind, aliases) VALUES (?, ?, ?, ?, ?)", rows
+            )
+
+    # -- exercises ---------------------------------------------------------------------------------
+    def exercises(self) -> list[Exercise]:
+        rows = self._db.execute(
+            "SELECT id, key, name_en, name_de, kind, aliases, custom FROM exercises ORDER BY id"
+        )
+        return [_exercise(r) for r in rows]
+
+    def exercise(self, eid: int) -> Exercise | None:
+        r = self._db.execute(
+            "SELECT id, key, name_en, name_de, kind, aliases, custom FROM exercises WHERE id = ?", (eid,)
+        ).fetchone()
+        return _exercise(r) if r else None
+
+    def alias_map(self) -> dict[str, int]:
+        """normalized name/alias -> exercise id (custom exercises win a clash)."""
+        out: dict[str, int] = {}
+        for e in sorted(self.exercises(), key=lambda e: e.custom):
+            for k in keys_for(e.name_en, e.name_de, e.aliases):
+                out[k] = e.id
+        return out
+
+    def add_exercise(self, key: str, name_en: str, name_de: str, kind: str, aliases: list[str]) -> Exercise:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO exercises (key, name_en, name_de, kind, aliases, custom) "
+                "VALUES (?, ?, ?, ?, ?, 1)",
+                (key, name_en, name_de, kind, json.dumps(aliases, ensure_ascii=False)),
+            )
+        e = self.exercise(int(cur.lastrowid or 0))
+        assert e is not None
+        return e
+
+    # -- workouts ----------------------------------------------------------------------------------
+    _W = "SELECT id, started_at, finished_at, title, template_id, source FROM workouts"
+
+    def workout(self, wid: int) -> Workout | None:
+        r = self._db.execute(f"{self._W} WHERE id = ?", (wid,)).fetchone()
+        return _workout(r) if r else None
+
+    def open_workouts(self) -> list[Workout]:
+        return [_workout(r) for r in self._db.execute(f"{self._W} WHERE finished_at IS NULL ORDER BY id")]
+
+    def workouts(self, limit: int = 50, before: str | None = None, since: str | None = None) -> list[Workout]:
+        sql, args = f"{self._W} WHERE 1=1", []
+        if before:
+            sql, args = sql + " AND started_at < ?", [*args, before]
+        if since:
+            sql, args = sql + " AND started_at >= ?", [*args, since]
+        rows = self._db.execute(sql + " ORDER BY started_at DESC, id DESC LIMIT ?", (*args, limit))
+        return [_workout(r) for r in rows]
+
+    def start(self, at: str, title: str = "", template_id: int | None = None, source: str = "") -> Workout:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO workouts (started_at, title, template_id, source) VALUES (?, ?, ?, ?)",
+                (at, title, template_id, source),
+            )
+        w = self.workout(int(cur.lastrowid or 0))
+        assert w is not None
+        return w
+
+    def finish(self, wid: int, at: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE workouts SET finished_at = ? WHERE id = ?", (at, wid))
+
+    def set_title(self, wid: int, title: str) -> None:
+        with self._db:
+            self._db.execute("UPDATE workouts SET title = ? WHERE id = ?", (title, wid))
+
+    def delete_workout(self, wid: int) -> bool:
+        with self._db:
+            self._db.execute("DELETE FROM sets WHERE workout_id = ?", (wid,))
+            return self._db.execute("DELETE FROM workouts WHERE id = ?", (wid,)).rowcount > 0
+
+    # -- sets --------------------------------------------------------------------------------------
+    def add_set(
+        self,
+        wid: int,
+        eid: int,
+        at: str,
+        *,
+        weight_kg: float | None = None,
+        reps: int | None = None,
+        seconds: int | None = None,
+        metres: float | None = None,
+        rpe: float | None = None,
+        warmup: bool = False,
+        client_id: str | None = None,
+    ) -> SetRow:
+        if client_id and (old := self.set_by_client(client_id)) is not None:
+            return old  # a retried upload from the phone's offline queue
+        with self._db:
+            pos = self._db.execute(
+                "SELECT COALESCE(MAX(pos), -1) + 1 FROM sets WHERE workout_id = ?", (wid,)
+            ).fetchone()[0]
+            cur = self._db.execute(
+                "INSERT INTO sets (workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, "
+                "warmup, "
+                "done_at, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (wid, eid, pos, weight_kg, reps, seconds, metres, rpe, int(warmup), at, client_id),
+            )
+        s = self.set(int(cur.lastrowid or 0))
+        assert s is not None
+        return s
+
+    def set(self, sid: int) -> SetRow | None:
+        r = self._db.execute(f"SELECT {_SET_COLS} FROM sets WHERE id = ?", (sid,)).fetchone()
+        return _set(r) if r else None
+
+    def set_by_client(self, client_id: str) -> SetRow | None:
+        r = self._db.execute(f"SELECT {_SET_COLS} FROM sets WHERE client_id = ?", (client_id,)).fetchone()
+        return _set(r) if r else None
+
+    def update_set(self, sid: int, **fields: Any) -> SetRow | None:
+        allowed = {"weight_kg", "reps", "seconds", "metres", "rpe", "warmup"}
+        upd = {k: (int(v) if k == "warmup" else v) for k, v in fields.items() if k in allowed}
+        if upd:
+            with self._db:
+                cols = ", ".join(f"{k} = ?" for k in upd)
+                self._db.execute(f"UPDATE sets SET {cols} WHERE id = ?", (*upd.values(), sid))  # noqa: S608
+        return self.set(sid)
+
+    def delete_sets(self, ids: list[int]) -> int:
+        if not ids:
+            return 0
+        with self._db:
+            marks = ",".join("?" * len(ids))
+            return self._db.execute(f"DELETE FROM sets WHERE id IN ({marks})", tuple(ids)).rowcount  # noqa: S608
+
+    def sets_of(self, wid: int) -> list[SetRow]:
+        rows = self._db.execute(f"SELECT {_SET_COLS} FROM sets WHERE workout_id = ? ORDER BY pos, id", (wid,))
+        return [_set(r) for r in rows]
+
+    def sets_for_exercise(self, eid: int, since: str | None = None) -> list[SetRow]:
+        sql = f"SELECT {_SET_COLS} FROM sets WHERE exercise_id = ?"
+        args: tuple[Any, ...] = (eid,)
+        if since:
+            sql, args = sql + " AND done_at >= ?", (eid, since)
+        return [_set(r) for r in self._db.execute(sql + " ORDER BY done_at, id", args)]
+
+    def all_sets(self, since: str | None = None) -> list[SetRow]:
+        sql = f"SELECT {_SET_COLS} FROM sets"
+        args: tuple[Any, ...] = ()
+        if since:
+            sql, args = sql + " WHERE done_at >= ?", (since,)
+        return [_set(r) for r in self._db.execute(sql + " ORDER BY done_at, id", args)]
+
+    def last_set_at(self, wid: int) -> str | None:
+        return self._db.execute("SELECT MAX(done_at) FROM sets WHERE workout_id = ?", (wid,)).fetchone()[0]
+
+    # -- templates ---------------------------------------------------------------------------------
+    _T = "SELECT id, name, items, created, uses FROM templates"
+
+    def templates(self) -> list[Template]:
+        rows = self._db.execute(f"{self._T} ORDER BY uses DESC, name")
+        return [Template(r[0], r[1], json.loads(r[2]), r[3], r[4]) for r in rows]
+
+    def template(self, tid: int) -> Template | None:
+        r = self._db.execute(f"{self._T} WHERE id = ?", (tid,)).fetchone()
+        return Template(r[0], r[1], json.loads(r[2]), r[3], r[4]) if r else None
+
+    def add_template(self, name: str, items: list[dict[str, Any]], at: str) -> Template:
+        with self._db:
+            cur = self._db.execute(
+                "INSERT INTO templates (name, items, created) VALUES (?, ?, ?)", (name, json.dumps(items), at)
+            )
+        t = self.template(int(cur.lastrowid or 0))
+        assert t is not None
+        return t
+
+    def rename_template(self, tid: int, name: str) -> bool:
+        with self._db:
+            return self._db.execute("UPDATE templates SET name = ? WHERE id = ?", (name, tid)).rowcount > 0
+
+    def used_template(self, tid: int) -> None:
+        with self._db:
+            self._db.execute("UPDATE templates SET uses = uses + 1 WHERE id = ?", (tid,))
+
+    def delete_template(self, tid: int) -> bool:
+        with self._db:
+            return self._db.execute("DELETE FROM templates WHERE id = ?", (tid,)).rowcount > 0
+
+    # -- prefs -------------------------------------------------------------------------------------
+    def pref(self, key: str, default: str | None = None) -> str | None:
+        r = self._db.execute("SELECT value FROM prefs WHERE key = ?", (key,)).fetchone()
+        return r[0] if r else default
+
+    def set_pref(self, key: str, value: str) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT INTO prefs (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )

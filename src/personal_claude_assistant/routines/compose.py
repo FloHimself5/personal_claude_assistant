@@ -34,7 +34,8 @@ INSTRUCTIONS = {
     ),
     "weekly": (
         "Weekly review for Discord, at most 18 lines: what got done, what is still open or overdue, "
-        "the long-term list, the week's usage and tasks, health, stocks and job-hunt (jobs) lines verbatim. "
+        "the long-term list, the week's usage and tasks, health, training (workouts), stocks and job-hunt "
+        "(jobs) lines verbatim. "
         "Omit empty sections. Use only the facts below."
     ),
 }
@@ -153,6 +154,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     lines.extend(x for x in (facts.get("kitchen"),) if x)
     section("Calendar", facts.get("calendar") or [])
     section("Health", facts.get("health") or [])
+    section("Training", facts.get("workouts") or [])
     t = facts.get("todos") or {}
     section("Overdue", t.get("overdue", []))
     section("Today", t.get("today", []))

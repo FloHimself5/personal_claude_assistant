@@ -47,6 +47,7 @@ BUILTIN: list[str] = [
     "notes.feature:NotesFeature",
     "paperwork.feature:PaperworkFeature",  # letters: scan, confirm, file, deadline reminders (library on)
     "lists.feature:ListsFeature",
+    "workouts.feature:WorkoutsFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 
