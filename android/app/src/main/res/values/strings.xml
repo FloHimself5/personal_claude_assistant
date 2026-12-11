@@ -1530,7 +1530,7 @@
     <string name="cmd_pins_full">At most %1$d pins.</string>
     <string name="shortcut_tool_long">Open %1$s</string>
     <!-- vault (end-to-end encrypted files) -->
-    <string name="vault_title">🔒 Vault</string>
+    <string name="vault_title">Vault</string>
     <string name="vault_share_label">Jarvis Vault</string>
     <string name="vault_lock">Lock</string>
     <string name="vault_close">Close</string>
@@ -1547,17 +1547,17 @@
     <string name="vault_passphrase_new">New passphrase</string>
     <string name="vault_hint">Hint (optional, stays on this phone)</string>
     <string name="vault_hint_shown">Hint: %1$s</string>
-    <string name="vault_understood">I understand a forgotten passphrase cannot be recovered</string>
+    <string name="vault_understood">I understand: if I forget this passphrase, the files can\'t be recovered</string>
     <string name="vault_create">Create vault</string>
     <string name="vault_locked">The vault is locked.</string>
     <string name="vault_unlock">Unlock</string>
-    <string name="vault_unlock_bio">Fingerprint / screen lock</string>
-    <string name="vault_add_file">Add file</string>
+    <string name="vault_unlock_bio">Use fingerprint</string>
+    <string name="vault_add_file">File</string>
     <string name="vault_add_photo">Photo</string>
     <string name="vault_add_note">Note</string>
     <string name="vault_empty">The vault is empty.</string>
     <string name="vault_hidden_item">Hidden item</string>
-    <string name="vault_hidden_tag">(name hidden from Jarvis)</string>
+    <string name="vault_hidden_tag">Name hidden from Jarvis</string>
     <string name="vault_open">Open</string>
     <string name="vault_rename">Rename</string>
     <string name="vault_delete">Delete</string>
@@ -1625,4 +1625,24 @@
     <string name="int_f_spoiler">Spoiler guard</string>
     <string name="int_f_spoiler_hint">Hide results and scores until you tap to reveal</string>
     <string name="int_open">Interests</string>
+    <string name="vault_setup_title">Set up your vault</string>
+    <string name="vault_unlock_title">Vault locked</string>
+    <string name="vault_unlock_sub">Enter your vault passphrase to open it.</string>
+    <string name="vault_lock_now">Lock now</string>
+    <string name="vault_more">More options</string>
+    <string name="vault_about">About the vault</string>
+    <string name="vault_add">Add</string>
+    <string name="vault_add_sheet">Add to the vault</string>
+    <string name="vault_add_file_sub">Pick a file on this phone</string>
+    <string name="vault_add_photo_sub">Take a photo; it never lands in the gallery</string>
+    <string name="vault_add_note_sub">Write a secret note</string>
+    <string name="vault_empty_title">Your vault is empty</string>
+    <string name="vault_empty_body">Three ways to put a secret file in:</string>
+    <string name="vault_way_chat">In chat: attach a file and write “in den Tresor” or “put this in the vault”</string>
+    <string name="vault_way_attach">When attaching: pick “🔒 To vault”</string>
+    <string name="vault_way_share">From any app: Share → “Jarvis Vault”</string>
+    <string name="vault_way_add">Or tap Add below.</string>
+    <string name="vault_view">View</string>
+    <string name="vault_show_name">Show the name to Jarvis</string>
+    <string name="vault_item_meta">%1$s · %2$s</string>
 </resources>

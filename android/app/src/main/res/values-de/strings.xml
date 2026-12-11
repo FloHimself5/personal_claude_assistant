@@ -1484,7 +1484,7 @@
     <string name="cmd_pins_full">Höchstens %1$d Pins.</string>
     <string name="shortcut_tool_long">%1$s öffnen</string>
     <!-- vault (end-to-end encrypted files) -->
-    <string name="vault_title">🔒 Tresor</string>
+    <string name="vault_title">Tresor</string>
     <string name="vault_share_label">Jarvis-Tresor</string>
     <string name="vault_lock">Sperren</string>
     <string name="vault_close">Schließen</string>
@@ -1501,17 +1501,17 @@
     <string name="vault_passphrase_new">Neues Passwort</string>
     <string name="vault_hint">Hinweis (optional, bleibt auf diesem Handy)</string>
     <string name="vault_hint_shown">Hinweis: %1$s</string>
-    <string name="vault_understood">Mir ist klar: Ein vergessenes Passwort lässt sich nicht wiederherstellen</string>
+    <string name="vault_understood">Ich habe verstanden: Ohne dieses Passwort lassen sich die Dateien nicht wiederherstellen</string>
     <string name="vault_create">Tresor anlegen</string>
     <string name="vault_locked">Der Tresor ist gesperrt.</string>
     <string name="vault_unlock">Entsperren</string>
-    <string name="vault_unlock_bio">Fingerabdruck / Displaysperre</string>
+    <string name="vault_unlock_bio">Fingerabdruck verwenden</string>
     <string name="vault_add_file">Datei</string>
     <string name="vault_add_photo">Foto</string>
     <string name="vault_add_note">Notiz</string>
     <string name="vault_empty">Der Tresor ist leer.</string>
     <string name="vault_hidden_item">Verborgenes Element</string>
-    <string name="vault_hidden_tag">(Name vor Jarvis verborgen)</string>
+    <string name="vault_hidden_tag">Name vor Jarvis verborgen</string>
     <string name="vault_open">Öffnen</string>
     <string name="vault_rename">Umbenennen</string>
     <string name="vault_delete">Löschen</string>
@@ -1579,4 +1579,24 @@
     <string name="int_f_spoiler">Spoiler-Schutz</string>
     <string name="int_f_spoiler_hint">Ergebnisse und Spielstände verbergen, bis du tippst</string>
     <string name="int_open">Interessen</string>
+    <string name="vault_setup_title">Tresor einrichten</string>
+    <string name="vault_unlock_title">Tresor gesperrt</string>
+    <string name="vault_unlock_sub">Gib dein Tresor-Passwort ein, um ihn zu öffnen.</string>
+    <string name="vault_lock_now">Jetzt sperren</string>
+    <string name="vault_more">Weitere Optionen</string>
+    <string name="vault_about">Über den Tresor</string>
+    <string name="vault_add">Hinzufügen</string>
+    <string name="vault_add_sheet">Zum Tresor hinzufügen</string>
+    <string name="vault_add_file_sub">Eine Datei auf diesem Handy wählen</string>
+    <string name="vault_add_photo_sub">Foto aufnehmen; landet nie in der Galerie</string>
+    <string name="vault_add_note_sub">Eine geheime Notiz schreiben</string>
+    <string name="vault_empty_title">Dein Tresor ist leer</string>
+    <string name="vault_empty_body">Drei Wege, eine geheime Datei hineinzulegen:</string>
+    <string name="vault_way_chat">Im Chat: Datei anhängen und „in den Tresor“ schreiben</string>
+    <string name="vault_way_attach">Beim Anhängen: „🔒 In den Tresor“ wählen</string>
+    <string name="vault_way_share">Aus jeder App: Teilen → „Jarvis-Tresor“</string>
+    <string name="vault_way_add">Oder unten auf Hinzufügen tippen.</string>
+    <string name="vault_view">Ansehen</string>
+    <string name="vault_show_name">Namen für Jarvis zeigen</string>
+    <string name="vault_item_meta">%1$s · %2$s</string>
 </resources>

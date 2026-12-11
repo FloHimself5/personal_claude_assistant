@@ -10,7 +10,7 @@ the key nor any decryption code.
 |---|---|
 | Phone (Android) | Derives the key from your vault passphrase, encrypts every file before upload, decrypts in memory to view. |
 | Server (`library/vault.py`) | Stores ciphertext blobs (`<data_dir>/vault/blobs/<id>.vblob`) and metadata in `<data_dir>/vault/vault.db`. No crypto code. |
-| Jarvis (model + tools) | `file_list` / `file_find` show vault items as `🔒 vault:<id> <name>` lines. Any attempt to read, open, send or summarise one returns "This file is in the vault; only you can open it in the app." |
+| Jarvis (model + tools) | `vault_list` lists names, sizes, dates and the count (hidden names as "Hidden item"; says when the vault isn't set up). `/vault` shows the status and how to add / open. `file_list` / `file_find` also show vault items as `🔒 vault:<id> <name>` lines. Any attempt to read, open, send or summarise one returns "This file is in the vault; only you can open it in the app." |
 | Dashboard `/vault` | Read-only page that downloads ciphertext and decrypts in the browser (WebCrypto) after you type the passphrase. |
 
 **Format v1** (`android/.../vault/VaultCrypto.kt`, `dashboard/static/vault.js`):
@@ -34,7 +34,7 @@ invalidated by a new fingerprint). The passphrase hint stays on the phone. Vault
 decrypts to memory; "Save a copy" writes through the system file picker (SAF); camera photos are written to a private
 cache file, encrypted, then overwritten and deleted. Changing the passphrase re-encrypts every file on the phone.
 
-**Putting files in:** the Vault tool (Add file / Photo / Note); "🔒 To vault" in the attach/share sheet; a note with
+**Putting files in:** the Vault screen (Add → File / Photo / Note; tap an item for View, Save a copy, Rename, Hide name, Delete); "🔒 To vault" in the attach/share sheet; a note with
 the attachment that asks for it ("vault", "put this in the vault", "Tresor", "in den Tresor", "geheim speichern" –
 checked on the phone before anything is uploaded); or the "Jarvis Vault" share target. Locked or not set up → the
 vault screen asks first; there is never a plaintext fallback. Jarvis then gets only `Saved '<name>' to the vault 🔒`.

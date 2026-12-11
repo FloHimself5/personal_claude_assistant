@@ -270,6 +270,23 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** "Save a copy" from the item sheet: decrypt in memory, write through SAF (no temp file), wipe the bytes. */
+    fun saveCopy(e: VaultEntry, target: Uri) {
+        val r = repo ?: return
+        val key = key() ?: return
+        work(str(R.string.vault_busy_decrypting)) {
+            val bytes = r.open(key, e)
+            try {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(target)?.use { it.write(bytes) }
+                }
+            } finally {
+                bytes.fill(0)
+            }
+            _ui.update { it.copy(message = str(R.string.vault_exported)) }
+        }
+    }
+
     fun closeView() {
         _view.value?.bytes?.fill(0)
         _view.value = null

@@ -323,4 +323,56 @@ def test_vault_feature_tells_jarvis_about_itself():
     from personal_claude_assistant.library.vault_feature import VaultFeature
 
     text = VaultFeature().prompt() or ""
-    assert "vault" in text.lower() and "never open" in text and "Library → " in text
+    assert "vault" in text.lower() and "never open" in text and "Tools → " in text
+    assert "vault_list" in text and "/vault" in text
+
+
+CFG = {"kdf": VECTOR["kdf"], "check_nonce": VECTOR["check_nonce"], "check_ct": VECTOR["check_ct"]}
+
+
+def _feature(lib) -> VaultFeature:
+    feat = VaultFeature()
+    feat.store = lib.vault
+    return feat
+
+
+async def test_vault_list_tool_names_only(lib):
+    from personal_claude_assistant.library.vault_feature import vault_list_text
+
+    feat = _feature(lib)
+    _server, names = feat.mcp_servers()["vault"]
+    assert names == ["mcp__vault__vault_list"]
+    assert "isn't set up" in vault_list_text(lib.vault)
+    lib.vault.set_config(CFG)
+    empty = vault_list_text(lib.vault)
+    assert "empty" in empty and "in den Tresor" in empty
+    lib.vault.put(ID1, item_body())
+    lib.vault.put(ID2, item_body("secret-name.txt", **HIDE))
+    out = vault_list_text(lib.vault)
+    assert out.startswith("Vault: 2 items") and "github-recovery-codes.txt" in out and "Hidden item" in out
+    assert "🔒" in out and f" · {len(PLAINTEXT)} B · " in out and "secret-name" not in out
+    assert PLAINTEXT not in out and VECTOR["ciphertext"] not in out and ID1[:8] not in out
+    hit = vault_list_text(lib.vault, "github")
+    assert "1 matching" in hit and "Hidden item" not in hit
+    assert "No vault item" in vault_list_text(lib.vault, "nothing-like-this")
+
+
+async def test_vault_read_still_refused(lib, tmp_path):
+    lib.vault.set_config(CFG)
+    lib.vault.put(ID1, item_body())
+    h = {t.name: t.handler for t in library_tools(lib, tmp_path / "inbox")}
+    assert text(await h["file_read"]({"id": f"vault:{ID1[:8]}"})) == REFUSAL
+    assert text(await h["file_read"]({"name": "github-recovery-codes.txt"})) == REFUSAL
+    assert "🔒" in text(await h["file_find"]({"query": "recovery"}))
+
+
+async def test_vault_command(lib):
+    cmd = _feature(lib).commands()["vault"]
+    msg = SimpleNamespace(channel="app", chat_id="c1", text="/vault")
+    before = await cmd(msg, "")
+    assert "isn't set up" in before and "To vault" in before
+    lib.vault.set_config(CFG)
+    lib.vault.put(ID1, item_body())
+    after = await cmd(msg, "")
+    assert "set up, 1 item " in after and "Tools → 🔒 Vault" in after and "github" not in after
+    assert VaultFeature().commands() == {} and VaultFeature().mcp_servers() == {}

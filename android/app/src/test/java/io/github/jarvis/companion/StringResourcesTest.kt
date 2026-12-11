@@ -29,7 +29,7 @@ class StringResourcesTest {
     fun everyKeyOfTheNewScreensIsTranslated() {
         val en = keys("values")
         val de = keys("values-de")
-        val prefixes = listOf("ui_", "inst_", "sys_", "w_", "nf_", "nt_quiet", "vm_", "cap_", "hr_", "help_", "inbox_", "qa_", "chat_thumb", "jt_")
+        val prefixes = listOf("ui_", "inst_", "sys_", "w_", "nf_", "nt_quiet", "vm_", "cap_", "hr_", "help_", "inbox_", "qa_", "chat_thumb", "jt_", "vault_")
         val missing = en.keys.filter { k -> prefixes.any { k.startsWith(it) } && k !in de }
         assertTrue("not translated: $missing", missing.isEmpty())
     }

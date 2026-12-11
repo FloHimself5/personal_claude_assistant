@@ -49,7 +49,7 @@ HELP = (
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
     "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
     "`/context on|off|status` day-context remarks\n"
-    "`/files [query] [category:<name>]` library files (send / open)\n"
+    "`/files [query] [category:<name>]` library files (send / open) · `/vault` encrypted vault status\n"
     "`/doctor` self-check · `/errors [hours]` recent errors, grouped · `/tools stats` tool-search use\n"
     "`/location [status|pause [hours]|resume|where]` phone location\n"
     "`/phone setup` Android checklist (Tailscale, OwnTracks)\n"
