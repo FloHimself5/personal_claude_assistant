@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.9 (2026-12-11) — 0.6 wave 4
+- **Weekly meal plan**: Sunday proposal of 7 dinners from your recipes (expiring stock first, fits your own calendar, a leftovers day, budget hint), plan card with Accept / Swap / Regenerate / Ask partner, Week tab in Kitchen with who cooks per day, missing items to the shopping list, tonight's dinner on Today and in the briefing, an afternoon nudge for the cook.
+- **Post tab (mail triage)**: needs reply / info / bulk sorted locally from headers; summary and draft only for the opened mail (redacted); sending stays locked until you confirm you checked the draft and then opens your mail app; archive-all for bulk, unsubscribe helper; reply mail in the action inbox.
+- **Settings from chat**: Jarvis changes everyday settings ("Sprachausgabe aus", "dark mode on", quiet hours …) with Undo, asks first for some, and points to the exact page (with an "Open settings" button) for permissions, logins and admin settings.
+- **Health is a full page**: Health Connect, today, trends and Training in one place; every entry point (More, Today shortcut, bottom tab, Connections, deep links) opens it.
+- **Navigation**: swipe between tabs inside More pages too, re-tap More to return to its list, predictive back gesture.
+
 ## 0.5.8 (2026-12-11) — 0.6 waves 3–4
 - **Workout tracking** (both instances, private per person): Training in Health with an active-workout logger (last time's values, +/- steppers, mic per exercise, rest timer notification, PR badge), history and exercise charts (weight, e1RM, volume, reps; 4W/3M/1Y/All), templates from sessions, optional Health Connect write, optional partner summary (sessions per week only, off by default). Chat and fast path: "Bankdrücken 3×8 mit 60" with Undo.
 - **Lists**: named checklists by chat or app (More → Lists), quick adds on the fast path, optional per-list sharing with the partner.
