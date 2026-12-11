@@ -988,4 +988,5 @@
     <string name="journal_empty">Noch keine Tagebucheinträge.</string>
     <string name="journal_today">Eine Zeile zu heute</string>
     <string name="journal_save">Speichern</string>
+    <string name="ui_recipe_upload">Datei hochladen</string>
 </resources>

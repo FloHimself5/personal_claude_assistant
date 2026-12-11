@@ -33,6 +33,13 @@ object ShareParser {
     /** Image shares a recipe draft can read (photos of a cookbook page or card, screenshots). */
     fun isImage(item: SharedItem) = item.mime?.startsWith("image/") == true
 
+    /** A recipe PDF (cookbook export, printed page, scan) can be shared into "Save as recipe" too. */
+    fun isPdf(item: SharedItem) = item.mime?.equals("application/pdf", ignoreCase = true) == true
+
+    /** What "Save as recipe" reads: the first PDF alone, else up to 4 images (pages in order). */
+    fun recipeFiles(items: List<SharedItem>): List<SharedItem> =
+        items.firstOrNull(::isPdf)?.let { listOf(it) } ?: items.filter(::isImage).take(4)
+
     /**
      * Lidl receipt: the same confirm card as [RECEIPT_PROMPT], tagged so the kitchen stock can follow. The items go
      * along (`expense_propose` `items`); after Save the server adds them to the stock when the kitchen is on.

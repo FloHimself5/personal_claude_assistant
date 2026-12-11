@@ -632,7 +632,10 @@ survive a restart; at most 30, the oldest goes first) and also show up in the ac
     note}], "steps"?}}`: the app's form, lines through the same local parser.
 
   → `{"draft": draft}`. `400` bad input / no recipe found, `502` the page or the model failed.
-- `POST /kitchen/recipe-drafts/photo` (multipart: 1-3 `file` images, ≤ 15 MB together; cookbook page,
+- `POST /kitchen/recipe-drafts/pdf` (multipart: one `file` PDF, ≤ 15 MB; cookbook export, printed page, scan)
+  → `{"draft"}` (`origin: "pdf"`). A text layer is parsed locally (model only for prose); a scan sends its first
+  4 pages as images in one vision call. `400` not a PDF, `413` too large. The file is deleted after reading.
+- `POST /kitchen/recipe-drafts/photo` (multipart: 1-4 `file` images, several pages = one draft, ≤ 15 MB together; cookbook page,
   handwritten card, screenshot) → `{"draft"}`. One vision call; the photos are deleted right after reading.
 - `GET /kitchen/recipe-drafts` → `{"drafts": [{"id", "title", "origin", "created", "ingredients": n}]}`, newest
   first. `GET /kitchen/recipe-drafts/<id>` → `{"draft"}` (`404` when gone).

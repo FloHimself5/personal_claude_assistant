@@ -144,6 +144,9 @@ object RecipeDraftLogic {
                 .put("steps", JSONArray(steps.lines().map { it.trim().replace(Regex("^\\d+[.)]\\s*"), "") }.filter { it.isNotEmpty() })),
         )
 
+    /** True when the bytes start like a PDF (`%PDF`): decides the PDF or the photo endpoint for picked files. */
+    fun isPdfHeader(head: ByteArray) = head.size >= 4 && String(head, 0, 4, Charsets.ISO_8859_1) == "%PDF"
+
     /** The first http(s) link in shared text, or null (then the text itself is the recipe). */
     fun linkIn(text: String): String? = Regex("""https?://[^\s"'<>]+""").find(text)?.value?.trimEnd('.', ',', ')')
 

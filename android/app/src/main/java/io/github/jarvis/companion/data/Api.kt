@@ -416,6 +416,14 @@ class Api(private val baseUrl: String, private val token: String?) {
         return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> RecipeDraftLogic.parse(JSONObject(checked(r))) } }
     }
 
+    /** `POST /kitchen/recipe-drafts/pdf`: one recipe PDF (text layer parsed locally, a scan read as images; deleted on the server). */
+    suspend fun recipeDraftPdf(file: java.io.File): RecipeDraft {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "recipe.pdf", file.asRequestBody("application/pdf".toMediaTypeOrNull())).build()
+        val req = request("/kitchen/recipe-drafts/pdf").post(form).build()
+        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> RecipeDraftLogic.parse(JSONObject(checked(r))) } }
+    }
+
     private fun checked(r: okhttp3.Response): String {
         val b = r.body.string()
         if (!r.isSuccessful) {

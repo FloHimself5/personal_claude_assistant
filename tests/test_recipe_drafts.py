@@ -413,3 +413,74 @@ async def test_feature_show_tool_and_inbox(store, tmp_path):
     assert "confirm card" in out and chan.sent and chan.sent[0].card.title == "Recipe: Rührei"
     servers = f.turn_servers(ChatRef("discord", "c1", "discord:c1"))
     assert servers["recipe_drafts"][1] == ["mcp__recipe_drafts__show_recipe_draft"]
+
+
+# ---- PDF import -------------------------------------------------------------------------------------------
+
+
+def text_pdf(lines: list[str]) -> bytes:
+    """A tiny one-page PDF with a text layer, built by hand."""
+    body = "BT /F1 12 Tf 14 TL 40 700 Td " + " T* ".join(f"({ln}) Tj" for ln in lines) + " ET"
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(body)} >>\nstream\n{body}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offs = b"%PDF-1.4\n", []
+    for n, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{n} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    return out + f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF".encode()
+
+
+def scan_pdf(pages: int = 1) -> bytes:
+    buf = io.BytesIO()
+    imgs = [Image.new("RGB", (40 + n, 40), "white") for n in range(pages)]
+    imgs[0].save(buf, "PDF", save_all=True, append_images=imgs[1:])
+    return buf.getvalue()
+
+
+async def test_pdf_with_text_is_parsed_locally(store, tmp_path):
+    imp = make_importer(store, tmp_path)
+    d = await imp.from_pdf(text_pdf(["Pfannkuchen fuer 4 Personen", "Zutaten:", "200 g Mehl", "3 Eier"]))
+    assert d.name.startswith("Pfannkuchen") and not imp.extract.calls
+    assert not list((tmp_path / "inbox").iterdir())  # the file is gone
+
+
+async def test_pdf_scan_goes_through_vision_and_is_capped(store, tmp_path):
+    imp = make_importer(store, tmp_path)
+    d = await imp.from_pdf(scan_pdf(6))
+    prompt, images = imp.extract.calls[0]
+    assert d.name == "Apfelkuchen" and 1 <= len(images) <= 4
+    assert not list((tmp_path / "inbox").iterdir())
+    with pytest.raises(ValueError):
+        await imp.from_pdf(b"not a pdf")
+    assert not list((tmp_path / "inbox").iterdir())
+
+
+async def test_multi_image_is_one_draft(store, tmp_path):
+    imp = make_importer(store, tmp_path)
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buf, "PNG")
+    await imp.from_photos([buf.getvalue()] * 4)
+    assert len(imp.extract.calls) == 1 and len(imp.extract.calls[0][1]) == 4
+    with pytest.raises(ValueError):
+        await imp.from_photos([buf.getvalue()] * 5)
+
+
+async def test_api_pdf_endpoint_and_size_cap(api, monkeypatch):
+    c, auth, svc = api
+    url = "/api/v1/kitchen/recipe-drafts/pdf"
+    r = await c.post(url, headers=auth, files=[("file", ("r.pdf", scan_pdf(), "application/pdf"))])
+    assert r.status_code == 200 and r.json()["draft"]["origin"] == "pdf"
+    r = await c.post(url, headers=auth, files=[("file", ("r.pdf", b"hello", "application/pdf"))])
+    assert r.status_code == 400
+    monkeypatch.setattr("personal_claude_assistant.kitchen.api.STOCKTAKE_MAX_BYTES", 1000)
+    r = await c.post(url, headers=auth, files=[("file", ("r.pdf", b"%PDF" + b"x" * 5000, "application/pdf"))])
+    assert r.status_code == 413

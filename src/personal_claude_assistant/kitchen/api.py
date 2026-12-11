@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from .off import LookupFailed
-from .recipe_import import DraftRecipe, apply_edits, parse_ingredient_line
+from .recipe_import import MAX_PHOTOS, DraftRecipe, apply_edits, parse_ingredient_line
 from .service import KitchenService
 from .stocktake import MAX_IMAGES, duplicates, for_service, tidy_duplicate
 from .units import name_key
@@ -344,7 +344,7 @@ def add_draft_routes(
             raise HTTPException(411, "Content-Length required")
         if int(declared) > STOCKTAKE_MAX_BYTES + 64 * 1024:
             raise HTTPException(413, "photos too large")
-        form = await request.form(max_files=MAX_IMAGES, max_fields=2)
+        form = await request.form(max_files=MAX_PHOTOS, max_fields=2)
         try:
             blobs = [
                 await f.read(STOCKTAKE_MAX_BYTES + 1) for f in form.getlist("file") if not isinstance(f, str)
@@ -354,6 +354,27 @@ def add_draft_routes(
         if sum(len(b) for b in blobs) > STOCKTAKE_MAX_BYTES:
             raise HTTPException(413, "photos too large")
         return await made(imp().from_photos(blobs), "photo")
+
+    @router.post("/kitchen/recipe-drafts/pdf")
+    async def post_draft_pdf(request: Request, device: authed) -> dict[str, Any]:
+        """Multipart: one `file` PDF (cookbook export, printed page, scan; <= 15 MB) -> {"draft"}. The text
+        layer is parsed locally; a scan sends its first pages as images. The file is deleted after reading."""
+        declared = request.headers.get("content-length")
+        if declared is None or not declared.isdigit():
+            raise HTTPException(411, "Content-Length required")
+        if int(declared) > STOCKTAKE_MAX_BYTES + 64 * 1024:
+            raise HTTPException(413, "PDF too large")
+        form = await request.form(max_files=1, max_fields=2)
+        try:
+            files = [f for f in form.getlist("file") if not isinstance(f, str)]
+            blob = await files[0].read(STOCKTAKE_MAX_BYTES + 1) if files else b""
+        finally:
+            await form.close()
+        if len(blob) > STOCKTAKE_MAX_BYTES:
+            raise HTTPException(413, "PDF too large")
+        if not blob.startswith(b"%PDF"):
+            raise HTTPException(400, "send a PDF file")
+        return await made(imp().from_pdf(blob), "pdf")
 
     @router.get("/kitchen/recipe-drafts/{draft_id}")
     async def get_draft(draft_id: str, device: authed) -> dict[str, Any]:

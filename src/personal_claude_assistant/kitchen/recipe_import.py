@@ -33,7 +33,8 @@ TEXT_EXT = {".txt", ".md", ".url", ".webloc"}
 MAX_TEXT = 30_000
 MAX_PAGE = 3_000_000  # chars of a fetched page that are parsed (tools/web caps the download too)
 MAX_DRAFTS = 30  # pending drafts kept; the oldest goes first
-MAX_PHOTOS = 3
+MAX_PHOTOS = 4
+MAX_PDF_PAGES = 4
 SIMILAR = 0.85  # title similarity that counts as "probably the same recipe"
 INBOX, IMPORTED, FAILED = "recipes/inbox", "recipes/imported", "recipes/failed"
 
@@ -793,6 +794,23 @@ class RecipeImporter:
                 path.unlink(missing_ok=True)
         return await self._ask("(the recipe is in the attached photo)", blocks, None)
 
+    async def from_pdf(self, data: bytes) -> DraftRecipe:
+        """An uploaded recipe PDF: text layer -> local parser (model only for prose); a scan -> its first
+        pages as images through the vision call. The file only lives in a temp folder removed right after."""
+        with tempfile.TemporaryDirectory(
+            dir=self.inbox_dir if self.inbox_dir and self.inbox_dir.is_dir() else None
+        ) as tmp:
+            path = Path(tmp) / "recipe.pdf"
+            path.write_bytes(data)
+            try:
+                return await self.from_file(path, source="pdf")
+            except ValueError:
+                raise
+            except Exception:
+                raise ValueError("could not read the PDF") from None
+            finally:
+                path.unlink(missing_ok=True)
+
     async def from_file(self, path: Path, source: str | None = None) -> DraftRecipe:
         from ..media.documents import image_block, pdf_scan_images, pdf_text
 
@@ -805,8 +823,9 @@ class RecipeImporter:
         if ext == ".pdf":
             text = await asyncio.to_thread(pdf_text, path)
             if text.strip():
-                return await self._ask(text, [], source)
-            scans = await asyncio.to_thread(pdf_scan_images, path)
+                text = re.sub(r"^\[page \d+\]\n", "", text, flags=re.M)
+                return await self.from_text(text, source)
+            scans = await asyncio.to_thread(pdf_scan_images, path, MAX_PDF_PAGES)
             if not scans:
                 raise ValueError("PDF has no text layer and no readable scan")
             return await self._ask("(the recipe is in the attached pages)", scans, source)

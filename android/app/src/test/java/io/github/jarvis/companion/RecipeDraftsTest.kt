@@ -92,6 +92,12 @@ class RecipeDraftsTest {
         assertTrue(ShareParser.message(Destination.RECIPE, "", "https://r.test").startsWith(ShareParser.RECIPE_PROMPT))
         assertTrue(ShareParser.isImage(SharedItem("content://x", "image/jpeg")))
         assertFalse(ShareParser.isImage(SharedItem("content://x", "application/pdf")))
+        val img = SharedItem("content://i", "image/png")
+        val pdf = SharedItem("content://p", "application/pdf")
+        assertEquals(listOf(pdf), ShareParser.recipeFiles(listOf(img, pdf)))
+        assertEquals(4, ShareParser.recipeFiles(List(6) { img }).size)
+        assertTrue(RecipeDraftLogic.isPdfHeader("%PDF-1.4".toByteArray()))
+        assertFalse(RecipeDraftLogic.isPdfHeader("GIF8".toByteArray()))
     }
 
     @Test

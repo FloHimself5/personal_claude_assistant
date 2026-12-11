@@ -521,13 +521,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "Save as recipe": photos or the link/text go straight to a recipe draft; the Recipes tab opens on its review. */
     private fun shareRecipe(d: ShareDraft) {
         val ctx = getApplication<Application>()
-        val images = d.request.items.filter(ShareParser::isImage).take(3)
+        val images = ShareParser.recipeFiles(d.request.items)
         val text = listOf(d.note.trim(), d.request.text.trim()).filter { it.isNotEmpty() }.joinToString("\n")
         _state.update { it.copy(share = d.copy(busy = true)) }
         viewModelScope.launch {
             try {
                 val staged = if (images.isEmpty()) emptyList() else Staging.stage(ctx, images, uploadCap())
-                kitchen.recipeAdd.fromShare(text, staged.map { it.file }) // deletes the staged photos when done
+                kitchen.recipeAdd.fromShare(text, staged.map { it.file }) // deletes the staged files when done
                 _state.update { it.copy(share = null) }
                 goTo("recipes")
             } catch (e: Exception) {

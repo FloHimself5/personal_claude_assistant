@@ -80,7 +80,7 @@ data class RecipeAddUi(
     val link: String = "",
 )
 
-/** Add recipe (Link · Photo · Text · Manual) → one draft → review (products, duplicates) → Save / Discard. */
+/** Add recipe (Link · Photo · Upload file · Text · Manual) → one draft → review (products, duplicates) → Save / Discard. */
 class RecipeAddController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
@@ -127,13 +127,21 @@ class RecipeAddController(
         create({ it.recipeDraftPhoto(files) }, AddStep.Photo) { files.forEach { f -> f.delete() } }
     }
 
+    /** Picked files (Upload file / share): a PDF goes to the PDF endpoint, images are pages of one draft. */
+    fun fromFiles(files: List<File>) {
+        if (files.isEmpty()) return
+        val pdf = files.firstOrNull { f -> runCatching { f.inputStream().use { i -> ByteArray(4).also { i.read(it) } } }.map(RecipeDraftLogic::isPdfHeader).getOrDefault(false) }
+        if (pdf == null) return fromPhotos(files.take(4))
+        create({ it.recipeDraftPdf(pdf) }, AddStep.Choose) { files.forEach { f -> f.delete() } }
+    }
+
     fun manual(body: JSONObject) = create({ it.recipeDraftCreate(body) }, AddStep.Manual)
 
     /** A share ("Save as recipe"): a link → link draft; text → text draft; photos → photo draft. */
     fun fromShare(text: String, photos: List<File>) {
         val link = RecipeDraftLogic.linkIn(text)
         when {
-            photos.isNotEmpty() -> fromPhotos(photos.take(3))
+            photos.isNotEmpty() -> fromFiles(photos)
             link != null -> { _state.update { it.copy(link = link) }; fromUrl(link) }
             text.isNotBlank() -> fromText(text)
         }
@@ -261,10 +269,15 @@ fun RecipeAddSheet(c: RecipeAddController) {
 
 @Composable
 private fun ChoosePage(c: RecipeAddController) {
+    val ctx = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        c.fromFiles(uris.take(4).mapNotNull { u -> recipeTemp(ctx, u) })
+    }
     Text(stringResource(R.string.ui_recipe_how), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 24.dp)) {
         Pill(stringResource(R.string.ui_recipe_link), strong = true) { c.choose(AddStep.Link) }
         Pill(stringResource(R.string.ui_recipe_photo), strong = true) { c.choose(AddStep.Photo) }
+        Pill(stringResource(R.string.ui_recipe_upload), strong = true) { picker.launch(arrayOf("image/*", "application/pdf")) }
         Pill(stringResource(R.string.ui_recipe_text), strong = true) { c.choose(AddStep.Text) }
         Pill(stringResource(R.string.ui_recipe_manual), strong = true) { c.choose(AddStep.Manual) }
     }
@@ -342,7 +355,7 @@ private fun PhotoPage(c: RecipeAddController) {
 
 /** Gallery pick → a private temp file (deleted after the upload); null when it cannot be read. */
 private fun recipeTemp(ctx: android.content.Context, uri: android.net.Uri): File? = runCatching {
-    val f = File(Staging.dir(ctx), "recipe-${System.nanoTime()}.jpg")
+    val f = File(Staging.dir(ctx), "recipe-${System.nanoTime()}.tmp")
     ctx.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: return null
     f
 }.getOrNull()

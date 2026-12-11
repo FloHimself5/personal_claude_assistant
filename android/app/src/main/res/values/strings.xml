@@ -1034,4 +1034,5 @@
     <string name="journal_empty">No journal entries yet.</string>
     <string name="journal_today">One line about today</string>
     <string name="journal_save">Save</string>
+    <string name="ui_recipe_upload">Upload file</string>
 </resources>
