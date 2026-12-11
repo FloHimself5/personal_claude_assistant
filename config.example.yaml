@@ -38,6 +38,7 @@ agent:
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)
   recent_notes_days: 2        # days of daily notes shown to a new session (with MEMORY.md)
   summary_min_turns: 3        # shorter conversations are reset without a summary call
+  summary_model: haiku        # model (alias from models, or ID) for summary calls; null = the session's model
   max_turns_per_session: 40   # summarize + start a fresh session after this many turns (0 = off)
   idle_reset_minutes: 180     # ... or after this long idle (0 = off)
   max_turns: 10

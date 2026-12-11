@@ -206,6 +206,7 @@ class MasterAgent:
         session_key: str,
         result: ResultMessage,
         cost: float | None = None,
+        model: str | None = None,
         **timing: int | None,
     ) -> None:
         """timing: optional total_ms / tool_calls for the usage row."""
@@ -215,7 +216,7 @@ class MasterAgent:
             self.usage_store.record(
                 source,
                 session_key,
-                self._model(session_key),
+                model or self._model(session_key),
                 result.usage,
                 result.total_cost_usd if cost is None else cost,
                 **timing,
@@ -225,6 +226,11 @@ class MasterAgent:
 
     def _model(self, key: str) -> str | None:
         return self.store.get_model(key) or self.cfg.model
+
+    def _summary_model(self, key: str) -> str | None:
+        """Model for summary calls (cheaper than the session's); falls back to the session model."""
+        name = (self.cfg.summary_model or "").strip()
+        return (self.cfg.models.get(name.lower()) or name) if name else self._model(key)
 
     def _build_prompt(self, now: datetime, *, with_memory: bool = False) -> str:
         """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`."""
@@ -573,7 +579,7 @@ class MasterAgent:
             options = self._options(
                 info.sdk_session_id,
                 info.system_prompt or self._build_prompt(datetime.now().astimezone()),
-                self._model(session_key),
+                self._summary_model(session_key),
                 summary=True,
             )
             result: ResultMessage | None = None
@@ -589,7 +595,9 @@ class MasterAgent:
                         self._record_rate_limit(msg)
             if result is None or result.is_error:
                 raise RuntimeError(f"summary call failed: {result.subtype if result else 'no result'}")
-            self._record_usage("summary", session_key, result)
+            # the resumed session's total is a running one: record only this call's share
+            cost = self.store.cost_delta(session_key, result.session_id, result.total_cost_usd)
+            self._record_usage("summary", session_key, result, cost, model=self._summary_model(session_key))
         except Exception as e:
             delay = retry_delay(self.rate_limit_store)
             self._summary_retry_at[session_key] = datetime.now().astimezone() + delay

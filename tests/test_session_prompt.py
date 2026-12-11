@@ -213,3 +213,38 @@ async def test_memory_context_after_topic_split(tmp_path, fake_sdk):
     await a.run("k", "hello")
     q = fake_sdk.instances[-1].queries[0]
     assert "PROFILEVALUE" in q and "likes tea" not in q
+
+
+async def test_summary_uses_summary_model_and_cost_delta(tmp_path, fake_sdk):
+    a = make_agent(tmp_path, summary_min_turns=1, summary_model="haiku")
+    await a.run("k", "1")
+    a.store.record_turn("k", "sid", 0.0, None, None)
+    a.store.set_sdk_total("k", 1.5)
+    recorded = []
+
+    class U:
+        def record(self, source, key, model, usage, cost, **kw):
+            recorded.append((source, model, cost))
+
+    a.usage_store = U()
+    orig = FakeClient.receive_response
+
+    async def rr(self):
+        async for m in orig(self):
+            if self.options.max_turns == 1:
+                m.total_cost_usd = 1.9
+            yield m
+
+    FakeClient.receive_response = rr
+    try:
+        await a.summarize_and_reset("k")
+    finally:
+        FakeClient.receive_response = orig
+    assert fake_sdk.instances[-1].options.model == a.cfg.models["haiku"]
+    assert recorded[-1][0] == "summary" and recorded[-1][1] == a.cfg.models["haiku"]
+    assert abs(recorded[-1][2] - 0.4) < 1e-9
+
+
+async def test_summary_model_off_uses_session_model(tmp_path, fake_sdk):
+    a = make_agent(tmp_path, summary_min_turns=1, summary_model=None, model="claude-x")
+    assert a._summary_model("k") == "claude-x"

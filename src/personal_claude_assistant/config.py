@@ -106,6 +106,8 @@ class AgentConfig(BaseModel):
     """Local hour after which an older session is summarized and restarted. None disables."""
     recent_notes_days: int = 2
     summary_min_turns: int = 3
+    summary_model: str | None = "haiku"
+    """Model for summary calls: an alias from `models` or a model ID. None/empty = the session's model."""
     """Conversations shorter than this are reset without a summary call."""
     max_turns_per_session: int = 40
     """A chat session with this many turns is summarized and restarted before the next message (0 = off)."""
