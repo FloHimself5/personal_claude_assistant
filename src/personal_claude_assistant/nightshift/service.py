@@ -17,7 +17,7 @@ from ..core.quiet import QuietHours, parse_hhmm
 from ..debugger.git import GitError
 from ..diagnostics.redact import redact
 from . import gitops
-from .cli import CliResult, CliRunner, cli_args, parse_limit, result_text
+from .cli import CliResult, CliRunner, cli_args, is_max_turns, parse_limit, result_text
 
 if TYPE_CHECKING:
     from ..config import NightShiftConfig
@@ -71,6 +71,8 @@ class NightShift:
         self._stop_req = asyncio.Event()
         self._session_stop: asyncio.Event | None = None
         self._yield = False
+        self._shutdown = False
+        self._resume_limit: datetime | None = None
         self._paused_until: datetime | None = None
         self._task: asyncio.Task[None] | None = None
         self._saved: dict[str, str] = self._load()
@@ -109,6 +111,23 @@ class NightShift:
         return t if t > now else t + timedelta(days=1)
 
     @property
+    def active(self) -> bool:
+        """A night is in progress (running, paused or waiting for a usage-limit reset)."""
+        return self.running
+
+    def _resume_state(self, key: str) -> dict[str, Any]:
+        """Persisted progress of tonight's unfinished night (empty when there is none)."""
+        try:
+            data = json.loads(self._saved.get("resume", ""))
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) and data.get("key") == key else {}
+
+    def _save_resume(self, key: str) -> None:
+        until = self.limit_until.isoformat() if self.limit_until else ""
+        self._save(resume=json.dumps({"key": key, "sessions": self.sessions, "limit_until": until}))
+
+    @property
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
@@ -135,11 +154,19 @@ class NightShift:
             return
         self._go = False
         stop_at = self.stop_time(now)
-        if now >= stop_at - timedelta(minutes=self.cfg.reserve_morning_minutes):
+        resume = self._resume_state(key)
+        if not resume and now >= stop_at - timedelta(minutes=self.cfg.reserve_morning_minutes):
             return
         self.key = key
         self._stop_req = asyncio.Event()
-        self._yield, self._paused_until, self.sessions = False, None, 0
+        self._yield, self._paused_until, self._shutdown = False, None, False
+        self.sessions = int(resume.get("sessions", 0) or 0)
+        self._resume_limit = None
+        if resume.get("limit_until"):
+            try:
+                self._resume_limit = datetime.fromisoformat(str(resume["limit_until"]))
+            except ValueError:
+                pass
         self.state = "starting"
         self._task = asyncio.create_task(self._night(key, stop_at))
 
@@ -174,6 +201,7 @@ class NightShift:
         return Path(self.cfg.worktrees_dir).expanduser() / key
 
     async def _night(self, key: str, stop_at: datetime) -> None:
+        keep_open = False
         if not self.lock.acquire():
             self.state, self.detail = "idle", "another night shift holds the lock"
             self._saved["done"] = key
@@ -188,22 +216,39 @@ class NightShift:
                 self._note(self.detail)
                 await self._say(f"Night shift: {self.detail}")
                 return
-            self._note(f"night {key} starts on {branch}, until {stop_at:%H:%M}")
+            verb = f"resumes after {self.sessions} session(s)" if self._saved.get("resume") else "starts"
+            self._note(f"night {key} {verb} on {branch}, until {stop_at:%H:%M}")
             await self._sessions(key, wt, stop_at)
+            if self._shutdown:  # the service is going down: the next start continues this night
+                keep_open = True
+                self._save_resume(key)
+                self._note("service stopping: night kept open for a resume")
+                return
             self.state = "finishing"
             await self._finish(key, branch, wt)
+        except asyncio.CancelledError:
+            keep_open = True
+            self._save_resume(key)
+            raise
         except Exception:
             log.exception("nightshift failed")
             self.detail = "crashed (see the log)"
         finally:
-            self._saved["done"] = key
-            self._save(done=key, last=key)
+            if not keep_open:
+                self._saved.pop("resume", None)
+                self._saved["done"] = key
+                self._save(done=key, last=key)
             self.state = "idle"
             self.lock.release()
 
     async def _sessions(self, key: str, wt: Path, stop_at: datetime) -> None:
-        cfg, fails, n = self.cfg, 0, 0
+        cfg, fails, n = self.cfg, 0, self.sessions
         reserve = timedelta(minutes=cfg.reserve_morning_minutes)
+        if (pending := self._resume_limit) is not None and pending > self._now():
+            self._resume_limit = None
+            self._note(f"resuming: usage limit until {pending:%H:%M}")
+            if not await self._wait_limit(pending - LIMIT_MARGIN, stop_at - reserve, key):
+                return
         while n < cfg.max_sessions and not self._stop_req.is_set():
             now = self._now()
             if now >= stop_at - reserve:
@@ -233,11 +278,15 @@ class NightShift:
             hit = parse_limit(res, self._now())
             if hit is not None:
                 self._note(f"usage limit: {hit.message}")
-                if not await self._wait_limit(hit.reset, stop_at - reserve):
+                if not await self._wait_limit(hit.reset, stop_at - reserve, key):
                     break
                 continue
             self.sessions = n = n + 1
-            if res.code != 0 and not res.interrupted:
+            self._save_resume(key)
+            if is_max_turns(res):
+                self._note(f"session {n} used all {cfg.max_turns} turns: continuing in the next session")
+                fails = 0
+            elif res.code != 0 and not res.interrupted:
                 fails += 1
                 self._note(f"session failed (exit {res.code}): {res.stderr.strip()[:200]}")
                 if fails >= 3:
@@ -246,7 +295,7 @@ class NightShift:
             else:
                 fails = 0
 
-    async def _wait_limit(self, reset: datetime | None, deadline: datetime) -> bool:
+    async def _wait_limit(self, reset: datetime | None, deadline: datetime, key: str = "") -> bool:
         """Sleep until the limit resets (+2 min; fallback: the retry interval). False = no use waiting."""
         now = self._now()
         until = reset + LIMIT_MARGIN if reset else now + timedelta(minutes=self.cfg.limit_retry_minutes)
@@ -255,6 +304,8 @@ class NightShift:
             return False
         self.state, self.limit_until = "waiting_limit", until
         self.detail = f"usage limit, continuing at {until:%H:%M}"
+        if key:
+            self._save_resume(key)
         while self._now() < until and not self._stop_req.is_set():
             await self._sleep(min(self.cfg.poll_seconds, (until - self._now()).total_seconds()))
         self.limit_until = None
@@ -522,6 +573,7 @@ class NightShift:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), self.cfg.poll_seconds)
         if self.running and self._task is not None:
+            self._shutdown = True
             self.request_stop()
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(asyncio.shield(self._task), self.cfg.grace_seconds + 30)

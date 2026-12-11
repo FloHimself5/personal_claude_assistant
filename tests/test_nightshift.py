@@ -445,3 +445,107 @@ async def test_failing_tests_keep_their_own_card_even_when_folding(repo, tmp_pat
     await finish(ns)
     assert len(posts) == 1 and posts[0][2].chip == "tests FAILING"
     assert ns.morning_info()["tests_ok"] is False
+
+
+# -- resume after restart / max turns -------------------------------------------------------------
+async def test_shutdown_keeps_the_night_open_and_restart_resumes_it(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    holder: dict = {}
+
+    def shutdown_during_session(cwd):
+        holder["ns"]._shutdown = True
+        holder["ns"].request_stop()
+        return commit_file("a.py", "add a")(cwd)
+
+    runner = FakeRunner([shutdown_during_session], clock)
+    ns, posts = make(repo, tmp_path, runner, clock, max_sessions=2)
+    holder["ns"] = ns
+    await ns.tick()
+    await finish(ns)
+    assert "done" not in ns._saved and not posts
+    assert ns._resume_state("2026-12-10")["sessions"] == 1
+
+    clock.now = at(11, 3, 0)  # service is back, still inside the night
+    runner2 = FakeRunner([commit_file("b.py", "add b")], clock)
+    ns2, _ = make(repo, tmp_path, runner2, clock, max_sessions=2)
+    await ns2.tick()
+    assert ns2.running
+    await finish(ns2)
+    assert len(runner2.calls) == 1 and "Session 2." in runner2.calls[0]["prompt"]
+    assert ns2._saved.get("done") == "2026-12-10"
+    assert "resume" not in ns2._saved
+
+
+async def test_restart_waits_for_pending_limit_reset(repo, tmp_path):
+    clock = Clock(at(11, 3, 0))
+    ns0, _ = make(repo, tmp_path, FakeRunner([]), clock)
+    gitops.prepare_worktree(repo, ns0.worktree("2026-12-10"), "night/2026-12-10", "main")
+    ns0._save(
+        resume=json.dumps({"key": "2026-12-10", "sessions": 1, "limit_until": at(11, 3, 40).isoformat()})
+    )
+    runner = FakeRunner([commit_file("c.py", "add c")], clock)
+    ns, _ = make(repo, tmp_path, runner, clock, max_sessions=2)
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 1
+    assert runner.calls[0]["at"] >= at(11, 3, 40)
+
+
+async def test_stop_and_off_are_not_resumed(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    ns, _ = make(repo, tmp_path, FakeRunner([]), clock)
+    ns._save(resume=json.dumps({"key": "2026-12-10", "sessions": 1, "limit_until": ""}))
+    await ns.command(SimpleNamespace(text=""), "off")
+    await ns.tick()
+    assert not ns.running  # skipped tonight
+    ns2, _ = make(repo, tmp_path / "other", FakeRunner([]), clock, max_sessions=1)
+    await ns2.tick()
+    ns2.request_stop()  # /night stop: the night finishes and is done
+    await finish(ns2)
+    assert ns2._saved.get("done") == "2026-12-10" and "resume" not in ns2._saved
+    await ns2.tick()
+    assert not ns2.running
+
+
+async def test_no_duplicate_loop(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    gate = asyncio.Event()
+
+    async def slow(*a):
+        await gate.wait()
+
+    ns, _ = make(repo, tmp_path, FakeRunner([]), clock, max_sessions=1)
+    ns._sleep = slow
+    await ns.tick()
+    first = ns._task
+    await ns.tick()
+    assert ns._task is first
+    gate.set()
+    ns.request_stop()
+    await finish(ns)
+
+
+async def test_max_turns_is_a_normal_session_end(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    mt = CliResult(1, json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True}))
+    runner = FakeRunner([mt, mt, mt, mt, commit_file("m.py", "add m")], clock)
+    ns, _ = make(repo, tmp_path, runner, clock, max_sessions=5)
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 5  # four max-turns ends did not count as failures (3 would stop the night)
+    log = next((tmp_path / "logs").glob("nightshift-*.log")).read_text()
+    assert "session failed" not in log and "turns" in log
+
+
+async def test_real_errors_still_fail(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    runner = FakeRunner([CliResult(1, "", "boom")] * 5, clock)
+    ns, _ = make(repo, tmp_path, runner, clock, max_sessions=5)
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 3
+
+
+def test_max_turns_default_is_configurable():
+    assert NightShiftConfig().max_turns == 150
+    assert NightShiftConfig(max_turns=200).max_turns == 200

@@ -274,3 +274,11 @@ async def test_alert_sent_once_to_main_channel(env, tmp_path):
     await svc.tick()
     alerts = [t for c, t in ch.sent if c == "1"]
     assert alerts == ["⚠️ Claude plan: 5-hour window at 84% (resets 14:00)"]
+
+
+def test_limit_reached_alert_mentions_night_shift_only_when_active():
+    rl = [RateLimit("five_hour", "rejected", None, ts(14), "x")]
+    assert "night shift" not in plan_alerts(view(50, 50), rl, 80, NOW, night_active=False)[0][1]
+    assert plan_alerts(view(50, 50), rl, 80, NOW, night_active=True)[0][1].endswith(
+        " — night shift resumes after reset"
+    )

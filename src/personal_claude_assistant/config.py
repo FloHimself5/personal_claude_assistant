@@ -776,8 +776,8 @@ class NightShiftConfig(BaseModel):
     """Git repo to work on (default: the config directory)."""
     base_branch: str = "main"
     worktrees_dir: Path = Path("~/.cache/personal-claude-assistant/nightshift")
-    max_turns: int = Field(60, ge=5)
-    """`--max-turns` per CLI session; sessions repeat until the stop time."""
+    max_turns: int = Field(150, ge=5)
+    """`--max-turns` per CLI session; reaching it ends the session normally and the next one continues."""
     max_sessions: int = Field(12, ge=1)
     session_timeout_minutes: int = Field(90, ge=5)
     reserve_morning_minutes: int = Field(60, ge=0)

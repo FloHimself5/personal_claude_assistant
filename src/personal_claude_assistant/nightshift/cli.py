@@ -232,6 +232,17 @@ def parse_limit(result: CliResult, now: datetime) -> LimitHit | None:
     return LimitHit(reset, " ".join(blob.split())[:200])
 
 
+def is_max_turns(result: CliResult) -> bool:
+    """The CLI stopped because it used up `--max-turns` (`subtype: error_max_turns`): a normal session end."""
+    try:
+        data: Any = json.loads(result.stdout)
+    except ValueError:
+        return "error_max_turns" in result.stdout
+    if isinstance(data, list):
+        data = next((d for d in reversed(data) if isinstance(d, dict) and d.get("type") == "result"), {})
+    return isinstance(data, dict) and data.get("subtype") == "error_max_turns"
+
+
 def result_text(result: CliResult) -> str:
     """The model's final text (JSON `result`), else the raw output."""
     try:

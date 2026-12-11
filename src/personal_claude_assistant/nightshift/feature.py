@@ -49,6 +49,9 @@ class NightShiftFeature(Feature):
             slots=slots,
             diff_url=settings.dashboard.public_url,
         )
+        from ..board import alerts
+
+        alerts.NIGHT_ACTIVE = lambda: self.svc.active
         log.info("night shift on (%s-%s, %s)", cfg.start, cfg.end, cfg.model)
         return self.svc
 
