@@ -688,3 +688,79 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
   - `GET /money/top?n=10` -> like `query`, sorted by amount descending.
 - `POST /money/settle` body `{to, amount? | amount_cents?, from? (default me), group?}` records that `from` paid
   `to` (amount defaults to the planned transfer) -> `{ok, entry, summary}`.
+
+## Connections (services linked from the phone)
+
+Bearer auth like every route. Services: `calendar`, `health`, `location`, `home`, `hue`, `mail`, `music`,
+`driving`, `contacts`. Server config: `connections:` and `calendar.provider` in `config.yaml`.
+
+### `GET /connections`
+`{connections: {<service>: {state, source, last_sync, last_sent_summary, settings}}}`. `state`: `on` (working),
+`basic` (limited: stale phone calendar, zones-only location, keyless driving), `needs_action` (e.g. Hue pairing
+running, music permission missing), `off`. `source`: where the data comes from (`phone`, `google`, `tomtom`,
+`osrm`, `bridge`, ...). `last_sync` ISO time and `last_sent_summary` ("08:02, 14 events") feed the visible
+"last sent" log (P08).
+
+### `POST /connections/<service>` · `DELETE /connections/<service>`
+`POST` body = the settings object (or `{"settings": {...}}`), e.g. calendar `{share_notes, share_attendees}`,
+location `{zones_only}`, music `{enabled, permission: "granted"|"missing"}`, contacts `{enabled}`. Returns the
+new status entry. `DELETE` stops using the service **and deletes what was stored for it** (phone calendar data,
+queued commands, mail password, Hue credentials, home location, playlist aliases, settings, sync log);
+returns `{ok, deleted: [...], status}`. Unknown service: 404.
+
+### Calendar from the phone: `POST /calendar/sync`
+```json
+{"calendars": [{"id": "1", "name": "Work", "color": "#4285f4", "account": "alex@example.com",
+  "events": [{"id": "e1", "start": "2026-12-14T09:00:00+01:00", "end": "2026-12-14T10:00:00+01:00",
+              "all_day": false, "title": "Standup", "location": "Room 1",
+              "notes": "only if share_notes", "attendees": ["only if share_attendees"]}]}],
+ "window": {"past_days": 1, "future_days": 30}, "removed": ["<calendar id no longer shared>"]}
+```
+Each listed calendar is **replaced** (snapshot); events outside the window are dropped (server default -1/+30
+days, the phone may only narrow it). Times are ISO 8601 (or epoch ms); all-day events use dates, end exclusive.
+Stored in `data/calendar_phone.db`. Reply `{ok, calendars, events, dropped}`; 400 on a malformed body. Suggested
+triggers: content change (debounced), every 30 min, app open, before the briefing.
+`calendar.provider: auto` uses the phone while its last sync is younger than `calendar.phone_fresh_hours`, else
+Google, else "not connected" (an older phone snapshot is still used as last resort; the briefing then says
+"calendar as of HH:MM" when it is older than 1 h). ICS is not implemented.
+
+### Command protocol (server -> phone)
+The server sends a command as the live SSE event `command` on `GET /events` (no `id`, not replayed):
+`{"id": "a1b2c3d4e5f6", "type": "calendar.write", "payload": {...}, "created": 1765700000.0}`. The phone does
+it and answers `POST /commands/<id>/ack` with `{"result": {"ok": true, ...}}` (`{"ok": false, "error": "..."}` on
+failure; 404 for an unknown or expired id). On every event-stream connect the phone must also call
+`GET /commands` -> `{commands: [{id, type, payload, created}]}` and run what is still pending (commands sent
+while it was offline, expire after `connections.command_ttl_hours`).
+
+| type | payload | ack result | notes |
+|---|---|---|---|
+| `calendar.write` | `{op: "create", calendar_id, event: {title, start, end, all_day, location}}` / `{op: "update", calendar_id, event_id, patch: {title?, start?, end?, location?}}` / `{op: "delete", calendar_id, event_id}` | `{ok}` | Queued (persisted) when not acked within `command_timeout_seconds`; Jarvis asks the user to confirm first (P07). Re-sync the calendar after. |
+| `contacts.lookup` | `{name}` | `{ok, contacts: [{name, phones[], emails[], address?, birthday?, organization?}]}` | Only the matches; never stored on the server; not queued. |
+| `media.control` | `{action: play\|pause\|next\|previous\|volume_up\|volume_down}` | `{ok}` | Not queued; no answer within `media_timeout_seconds` -> "Phone not reachable." |
+| `media.now_playing` | `{}` | `{ok, title?, artist?, playing?, app?}` | Same. |
+| `media.open` | `{uri}` (`spotify:playlist:...`) | `{ok}` | Playlist by link or alias (S02). |
+
+Jarvis tools: `calendar_add/update/delete` (phone source), `contact_lookup`, `media_control`,
+`media_now_playing`, `media_play`, `media_alias` (aliases in `data/connections.json`).
+
+### Home: `POST /home {lat, lon, label}`
+Sets the instance's weather location, DWD warnings area and transit home stop (nearest stop via the EFA
+client), saved in `data/home.json` (wins over config). Same path as the smart-home actions: a body with `lat`/`lon`
+is "set home", `{action, id, ...}` is a Hue action. Reply `{ok, home, weather, warnings, transit_stop: {id, name}|null}`.
+
+### Hue pairing: `POST /home/hue/pair` · `GET /home/hue/pair`
+`POST` starts discovery (`smarthome.hue.host`, else mDNS, else discovery.meethue.com) and polls the bridge
+(`POST /api {devicetype, generateclientkey}`) every 2 s for 30 s. `GET` -> `{state: idle|searching|waiting_button|
+paired|timeout|failed, seconds_left, host, error?}` for the countdown. On success the credentials are saved
+where `smarthome` reads them (set `smarthome.enabled: true`, restart to use the lights).
+
+### Mail: `POST /connections/mail` · `GET /connections/mail`
+`POST {provider, user, app_password, host?, port?}`; providers `gmail icloud gmx webde posteo mailbox.org other`
+(`other` needs host and port). The IMAP login is tested first (400 on failure), then the password goes to the OS
+keyring (service `jarvis-mail`, 0600 file fallback) and is never logged or returned. `GET` -> `{provider,
+connected}`. With `mail_listener.enabled` and no `mail_listener.host`, the listener uses this account.
+
+### Driving without a key
+Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `connections.osrm_url` + Nominatim
+`geocode_url`, plus `rush_margin_percent` on weekday rush hours), marked "no live traffic"; `GET /connections`
+shows driving as `basic`/`osrm`. With a key TomTom is used as before.

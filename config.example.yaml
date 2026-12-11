@@ -164,8 +164,9 @@ credits:
 # (writes ask for confirmation). Setup: create an OAuth client of type "Desktop app" in Google Cloud
 # (Calendar API enabled), save its JSON as <credentials_dir>/client_secret.json, run `uv run calendar-auth`.
 calendar:
-  enabled: false
-  provider: google
+  enabled: false              # Google Calendar; the phone calendar needs no flag (see `connections`)
+  provider: auto              # auto (phone while fresh, else Google) | phone | google | ics (not implemented)
+  phone_fresh_hours: 6        # auto: the phone snapshot counts as fresh this long
   calendars: []               # calendar IDs (calendar-auth prints them); empty = all selected in Google
   credentials_dir: ./data/google   # client_secret.json + token.json (git-ignored)
 
@@ -331,6 +332,23 @@ driving:
   enabled: false
   daily_cap: 500              # TomTom requests per day (cache hits are free)
   cache_minutes: 5            # reuse route results this long (address lookups: a week)
+
+# Without TOMTOM_API_KEY, driving uses a keyless estimate (OSRM route + Nominatim address lookup, no live
+# traffic, weekday rush-hour margin). With a key, TomTom stays in use.
+# Services linked from the phone app: /api/v1/connections, calendar sync, command queue, home, Hue
+# pairing, mail login (docs/app-api.md). Data: data/calendar_phone.db, data/connections.json.
+connections:
+  enabled: true
+  window_past_days: 1         # phone calendar window kept on the server: -1 / +30 days
+  window_future_days: 30
+  command_timeout_seconds: 20 # calendar.write not acked in time -> "queued, will run when the phone is online"
+  media_timeout_seconds: 6    # media.* / contacts.lookup: no answer -> "phone not reachable"
+  command_ttl_hours: 24       # queued commands expire after this
+  osrm_url: https://router.project-osrm.org   # keyless car estimate (public demo server)
+  geocode_url: https://nominatim.openstreetmap.org
+  rush_margin_percent: 25     # weekdays 07-09 and 16-19
+  hue_pair_seconds: 30
+  hue_poll_seconds: 2
 
 # Daily commute suggestion in the morning briefing (and Jarvis tool commute_now): car time with live traffic
 # (needs driving) and the next train/bus connections (needs transit) from home to the work address.

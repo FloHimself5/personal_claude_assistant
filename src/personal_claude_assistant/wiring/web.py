@@ -228,6 +228,7 @@ def _mount_app_api(
     except PackageNotFoundError:
         ver = "0"
     channel, devices = app_parts
+    conn = next((a.service for a in features if a.feature.name == "connections"), None)
     upd = settings.app.app_update
     dctx.web_sessions.is_active = devices.is_active
     dctx.web_sessions.persist_to(settings.data_dir / "app.db")
@@ -242,7 +243,7 @@ def _mount_app_api(
             max_upload=int(settings.app.max_upload_mb * 1024 * 1024),
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
-            apk_path=settings.base_dir / upd.apk_path if upd.enabled else None,
+            apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
             features={
                 "streaming": settings.agent.stream_replies,
                 **{a.feature.app_capability: True for a in features if a.feature.app_capability},
@@ -259,8 +260,20 @@ def _mount_app_api(
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
             extra_routes=[a.feature.api_routes for a in features if overrides(a.feature, "api_routes")],
+            set_home=getattr(conn, "set_home", None),
+            on_ingest=getattr(conn, "touch", None),
         )
     )
     if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events
         dctx.job_manager.live.listeners.append(channel.broadcast)
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")
+
+
+def _apk_path(base_dir: Path, apk_path: Path) -> Path:
+    """Relative APK paths: the instance base dir, else the code checkout (where Gradle builds)."""
+    p = apk_path.expanduser()
+    if p.is_absolute():
+        return p
+    here = base_dir / p
+    repo = Path(__file__).resolve().parents[3] / p
+    return here if here.exists() or not repo.exists() else repo

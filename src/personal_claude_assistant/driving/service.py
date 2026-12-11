@@ -30,6 +30,10 @@ def duration_text(seconds: int) -> str:
 def route_text(r: Route) -> str:
     delay = _mins(r.delay_s)
     traffic = f"+{delay} min traffic" if delay else "no traffic delay"
+    if not r.live_traffic:
+        traffic = (
+            f"estimate, no live traffic, incl. {delay} min margin" if delay else "estimate, no live traffic"
+        )
     return f"{duration_text(r.travel_s)} ({traffic}), {r.length_m / 1000:.1f} km"
 
 

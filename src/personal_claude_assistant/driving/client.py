@@ -38,6 +38,8 @@ class Route:
     arrival: datetime | None
     points: list[tuple[float, float]] = field(default_factory=list)
     """Route geometry (lat, lon), simplified to at most `MAX_POINTS`; empty when TomTom sent none."""
+    live_traffic: bool = True
+    """False for the keyless estimate (free-flow time plus a rush-hour margin)."""
 
 
 MAX_POINTS = 300

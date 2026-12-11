@@ -664,3 +664,18 @@ async def test_app_update_unavailable_and_cache(parts, clock, tmp_path):
     first = src.info()
     src._hashed = (src._hashed[0], src._hashed[1], "cached")  # same mtime: served from the cache
     assert src.info()["sha256"] == "cached" and first["sha256"] != "cached"
+
+
+def test_apk_path_falls_back_to_code_checkout(tmp_path):
+    from pathlib import Path
+
+    from personal_claude_assistant.wiring.web import _apk_path
+
+    rel = Path("android/app/build/outputs/apk/debug/app-debug.apk")
+    repo = Path(__file__).resolve().parents[1]
+    got = _apk_path(tmp_path, rel)  # instance dir has no android/ build
+    assert got == (repo / rel if (repo / rel).exists() else tmp_path / rel)
+    (tmp_path / rel).parent.mkdir(parents=True)
+    (tmp_path / rel).write_bytes(b"x")
+    assert _apk_path(tmp_path, rel) == tmp_path / rel  # instance-local copy wins
+    assert _apk_path(tmp_path, Path("/abs/x.apk")) == Path("/abs/x.apk")

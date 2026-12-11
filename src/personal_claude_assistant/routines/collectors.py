@@ -199,9 +199,10 @@ async def calendar(ctx: CollectCtx, kind: str) -> Any:
     except Exception as e:  # auth, network: skip the section
         log.warning("calendar unavailable: %s", e)
         return None
+    note = getattr(client, "as_of_note", lambda: None)()  # phone data older than 1 h
     if kind == "evening":
-        return [f"tomorrow {x}" for x in lines] or None
-    return lines or ["no appointments today"]
+        return [f"tomorrow {x}" for x in lines] + ([note] if note else []) or None
+    return (lines or ["no appointments today"]) + ([note] if note else [])
 
 
 # --- health (Zepp) ------------------------------------------------------------------------------

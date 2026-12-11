@@ -112,7 +112,8 @@ def _make_driving(settings, location=None):
     if not cfg.enabled:
         return None
     key = os.environ.get("TOMTOM_API_KEY", "").strip()
-    if not key:
+    cc = settings.connections
+    if not key and not cc.enabled:
         log.warning("driving enabled but TOMTOM_API_KEY is not set: car routing off")
         return None
     from zoneinfo import ZoneInfo
@@ -121,9 +122,21 @@ def _make_driving(settings, location=None):
     from ..driving.service import DrivingService
 
     ttl = cfg.cache_minutes * 60
-    client = DrivingClient(
-        key, api_url=cfg.api_url, country=cfg.country, daily_cap=cfg.daily_cap, route_ttl=ttl
-    )
+    if key:
+        client = DrivingClient(
+            key, api_url=cfg.api_url, country=cfg.country, daily_cap=cfg.daily_cap, route_ttl=ttl
+        )
+    else:  # D01: keyless estimate, no live traffic
+        from ..driving.keyless import KeylessDrivingClient
+
+        client = KeylessDrivingClient(
+            cc.osrm_url,
+            cc.geocode_url,
+            country=cfg.country,
+            rush_margin_percent=cc.rush_margin_percent,
+            ttl=ttl,
+        )
+        log.info("driving: no TOMTOM_API_KEY, keyless estimate (OSRM, no live traffic)")
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
     svc = DrivingService(
         cfg,
@@ -134,7 +147,8 @@ def _make_driving(settings, location=None):
         buffer_minutes=settings.transit.buffer_minutes,
         tz=tz,
     )
-    log.info("driving on (TomTom, cap %s/day)", cfg.daily_cap)
+    if key:
+        log.info("driving on (TomTom, cap %s/day)", cfg.daily_cap)
     return svc
 
 
@@ -267,21 +281,35 @@ def _make_football(settings):
 
 
 def _make_calendar(settings):
-    """GoogleCalendarClient when calendar.enabled (works once `uv run calendar-auth` has run), else None."""
+    """CalendarSource (phone/Google by calendar.provider); the bare Google client when connections are off."""
     cc = settings.calendar
-    if not cc.enabled:
-        return None
     from zoneinfo import ZoneInfo
 
-    from ..calendar_g.auth import TokenProvider
-    from ..calendar_g.client import GoogleCalendarClient
-
-    tokens = TokenProvider(cc.credentials_dir)
-    if not tokens.available():
-        log.warning("calendar enabled but not authorized yet: run `uv run calendar-auth`")
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
-    log.info("calendar on (%s)", ", ".join(cc.calendars) or "all selected calendars")
-    return GoogleCalendarClient(tokens, cc.calendars, tz)
+    google = None
+    if cc.enabled:
+        from ..calendar_g.auth import TokenProvider
+        from ..calendar_g.client import GoogleCalendarClient
+
+        tokens = TokenProvider(cc.credentials_dir)
+        if not tokens.available():
+            log.warning("calendar enabled but not authorized yet: run `uv run calendar-auth`")
+        log.info("calendar on (%s)", ", ".join(cc.calendars) or "all selected calendars")
+        google = GoogleCalendarClient(tokens, cc.calendars, tz)
+    if not settings.connections.enabled:
+        return google
+    from ..connections.phone_calendar import PhoneCalendarStore
+    from ..connections.source import CalendarSource
+
+    zone = tz or datetime.now().astimezone().tzinfo
+    k = settings.connections
+    phone = PhoneCalendarStore(
+        settings.data_dir / "calendar_phone.db",
+        zone,
+        past_days=k.window_past_days,
+        future_days=k.window_future_days,
+    )
+    return CalendarSource(phone, google, zone, cc.provider, cc.phone_fresh_hours)
 
 
 def _make_routines(

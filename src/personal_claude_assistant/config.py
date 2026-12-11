@@ -457,12 +457,41 @@ class CalendarConfig(BaseModel):
     """Google Calendar (OAuth desktop client; run `uv run calendar-auth` once)."""
 
     enabled: bool = False
-    provider: Literal["google"] = "google"
+    """Google Calendar on/off (the phone calendar needs no flag: see ``connections``)."""
+    provider: Literal["auto", "phone", "google", "ics"] = "auto"
+    """Where events come from. auto: the phone while its last sync is fresh, else Google (when enabled),
+    else ICS (not implemented yet: treated as not connected). Fixed values never fall back."""
+    phone_fresh_hours: float = Field(6, gt=0)
+    """auto: the phone's calendar snapshot counts as fresh this long."""
     calendars: list[str] = Field(default_factory=list)
     """Calendar IDs to read; empty = all calendars selected (visible) in Google Calendar."""
     credentials_dir: Path | None = None
     """Holds client_secret.json (you) and token.json (written by calendar-auth); default
     <data_dir>/google; a relative path is relative to the config dir."""
+
+
+class ConnectionsConfig(BaseModel):
+    """Services linked from the phone app (Android permissions instead of developer setup): status API,
+    phone calendar sync, server-to-phone command queue, home, Hue pairing, mail login, keyless driving."""
+
+    enabled: bool = True
+    window_past_days: int = Field(1, ge=0, le=31)
+    window_future_days: int = Field(30, ge=1, le=366)
+    """Phone calendar events outside [-past, +future] days are dropped."""
+    command_timeout_seconds: float = Field(20, gt=0)
+    """calendar.write: not acked within this long -> "queued, will run when the phone is online"."""
+    media_timeout_seconds: float = Field(6, gt=0)
+    """media.* / contacts.lookup: no answer within this long -> "phone not reachable"."""
+    command_ttl_hours: float = Field(24, gt=0)
+    """A queued command the phone never acked expires after this long."""
+    osrm_url: str = "https://router.project-osrm.org"
+    """Keyless car estimate (no TomTom key): OSRM route service; the public demo by default."""
+    geocode_url: str = "https://nominatim.openstreetmap.org"
+    """Keyless address lookup for the estimate (Nominatim)."""
+    rush_margin_percent: float = Field(25, ge=0, le=200)
+    """Added to the free-flow time on weekdays 07-09 and 16-19."""
+    hue_pair_seconds: float = Field(30, gt=0)
+    hue_poll_seconds: float = Field(2, gt=0)
 
 
 class HealthRetention(BaseModel):
@@ -1251,6 +1280,7 @@ class Settings(BaseModel):
     routines: RoutinesConfig = Field(default_factory=RoutinesConfig)
     credits: CreditsConfig = Field(default_factory=CreditsConfig)
     calendar: CalendarConfig = Field(default_factory=CalendarConfig)
+    connections: ConnectionsConfig = Field(default_factory=ConnectionsConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
     context: ContextConfig = Field(default_factory=ContextConfig)
     doctor: DoctorConfig = Field(default_factory=DoctorConfig)
@@ -1318,6 +1348,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
+    from .connections.home import apply_home_override
+
+    apply_home_override(settings)  # "Set home here" from the app (data/home.json) wins over config
     lib = (settings.library.dir or settings.data_dir / "library").expanduser()
     settings.library.dir = lib if lib.is_absolute() else (base_dir / lib).resolve()
     ld = settings.logging.dir.expanduser()

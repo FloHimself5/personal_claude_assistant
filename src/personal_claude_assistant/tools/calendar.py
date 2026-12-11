@@ -6,6 +6,7 @@ one, a write returns a summary and only runs when called again with confirm=true
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -15,6 +16,7 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 from ..calendar_g.auth import CalendarAuthError
 from ..calendar_g.client import CalendarError, Event, GoogleCalendarClient
 from ..calendar_g.format import agenda, line
+from ..connections.source import CalendarSource
 from ..core.interfaces import Channel
 
 Confirm = Callable[[str], Awaitable[bool | None]]
@@ -81,6 +83,15 @@ async def _locate(client: GoogleCalendarClient, args: dict[str, Any]) -> str:
     return client.calendar_of(str(args["id"])) or (await client.resolve(None)).id
 
 
+def _route(client: Any) -> tuple[Any, bool]:
+    """(client to use for a write, True when the phone is the source and the write goes by command)."""
+    if isinstance(client, CalendarSource):
+        if client.active() == "phone":
+            return client, True
+        return client.google_client(), False
+    return client, False
+
+
 def _guard(fn: Callable[..., Awaitable[str]]) -> Callable[..., Awaitable[str]]:
     async def wrapped(*a: Any) -> str:
         try:
@@ -116,6 +127,11 @@ def _describe(e: Event) -> str:
 
 @_guard
 async def calendar_add(client: GoogleCalendarClient, args: dict[str, Any], confirm: Confirm | None) -> str:
+    client, by_phone = _route(client)
+    if by_phone:
+        from ..connections import calwrite
+
+        return await calwrite.add(client, args, confirm, sys.modules[__name__])
     title = str(args.get("title") or "").strip()
     if not title:
         raise ValueError("title is required")
@@ -139,6 +155,11 @@ async def calendar_add(client: GoogleCalendarClient, args: dict[str, Any], confi
 
 @_guard
 async def calendar_update(client: GoogleCalendarClient, args: dict[str, Any], confirm: Confirm | None) -> str:
+    client, by_phone = _route(client)
+    if by_phone:
+        from ..connections import calwrite
+
+        return await calwrite.update(client, args, confirm, sys.modules[__name__])
     event_id = str(args["id"])
     cal_id = await _locate(client, args)
     cur = await client.get(cal_id, event_id)
@@ -179,6 +200,11 @@ async def calendar_update(client: GoogleCalendarClient, args: dict[str, Any], co
 
 @_guard
 async def calendar_delete(client: GoogleCalendarClient, args: dict[str, Any], confirm: Confirm | None) -> str:
+    client, by_phone = _route(client)
+    if by_phone:
+        from ..connections import calwrite
+
+        return await calwrite.delete(client, args, confirm, sys.modules[__name__])
     event_id = str(args["id"])
     cal_id = await _locate(client, args)
     cur = await client.get(cal_id, event_id)
