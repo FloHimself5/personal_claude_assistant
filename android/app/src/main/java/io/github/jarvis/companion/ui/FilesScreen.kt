@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -103,7 +106,7 @@ private fun kindGlyph(kind: String) = when (kind) {
  * sort and grid / list; a sheet per file; Senders, Storage and Trash. [onOpen] shows the file, [onChat] jumps to the chat
  * after "Ask about this file", [onVault] opens the vault unlock screen.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Unit, onVault: () -> Unit, modifier: Modifier = Modifier) {
     val ui by c.state.collectAsStateWithLifecycle()
@@ -145,12 +148,15 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
             )
             if (ui.offline) Text(stringResource(R.string.files_offline), Modifier.padding(horizontal = 20.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall)
             ui.error?.let { e -> Text(e, Modifier.clickable { c.errorShown() }.padding(horizontal = 20.dp, vertical = 4.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
+            if (ui.selected.isNotEmpty()) SelectionBar(c, ui)
+            PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { c.refresh(); if (ui.view == FilesView.KIND) c.loadList() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 ui.results != null -> ResultsList(c, ui.results.orEmpty(), ui.query) { c.show(it) }
                 ui.view == FilesView.HOME -> HomeList(c, ui, onVault)
                 ui.view == FilesView.KIND -> KindList(c, ui, grid, onGrid = { grid = it; gridPref(ctx).edit().putBoolean("grid", it).apply() })
                 ui.view == FilesView.SENDERS -> SendersList(c, ui)
                 else -> StorageList(c, ui)
+            }
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
@@ -292,7 +298,11 @@ private fun KindList(c: FilesController, ui: FilesUi, grid: Boolean, onGrid: (Bo
             }
         }
         if (ui.items.isEmpty() && !ui.loading) item(span = span) { Text(stringResource(R.string.files_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
-        gridItems(ui.items, key = { it.id }) { item -> if (grid) GridCell(c, item) { c.show(item) } else ItemRow(c, item, null) { c.show(item) } }
+        gridItems(ui.items, key = { it.id }) { item ->
+            val on = item.id in ui.selected
+            val tap = { if (ui.selected.isNotEmpty()) c.toggleSelect(item) else c.show(item) }
+            if (grid) GridCell(c, item, on, { c.toggleSelect(item) }, tap) else ItemRow(c, item, null, on, { c.toggleSelect(item) }, tap)
+        }
         if (ui.loading) item(span = span) { CircularProgressIndicator(color = Jarvis.Accent) }
         else if (ui.items.size < ui.total) item(span = span) { ActionButton(stringResource(R.string.files_load_more, ui.total - ui.items.size), Modifier.fillMaxWidth(), filled = false) { c.loadMore() } }
     }
@@ -320,8 +330,8 @@ private fun itemSub(item: LibItem): String =
     ).joinToString(" · ")
 
 @Composable
-private fun ItemRow(c: FilesController, item: LibItem, snippet: String?, onClick: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), padding = 10.dp, onClick = onClick) {
+private fun ItemRow(c: FilesController, item: LibItem, snippet: String?, selected: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), border = if (selected) Jarvis.Accent else Jarvis.BorderSoft, padding = 10.dp, onClick = onClick, onLongClick = onLong) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LibThumb(c, item, Modifier.size(52.dp))
             Column(Modifier.weight(1f)) {
@@ -335,8 +345,8 @@ private fun ItemRow(c: FilesController, item: LibItem, snippet: String?, onClick
 }
 
 @Composable
-private fun GridCell(c: FilesController, item: LibItem, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun GridCell(c: FilesController, item: LibItem, selected: Boolean, onLong: () -> Unit, onClick: () -> Unit) {
+    Column(Modifier.then(if (selected) Modifier.border(2.dp, Jarvis.Accent) else Modifier).combinedClickable(onLongClick = onLong, onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LibThumb(c, item, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(item.title, color = Jarvis.Text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -482,4 +492,32 @@ private fun TextDialog(title: String, initial: String, label: String, onDismiss:
         confirmButton = { TextButton(onClick = { onSave(text) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.files_save), color = Jarvis.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.files_cancel)) } },
     )
+}
+
+/** Bulk bar: how many files are ticked; move or delete them, or cancel. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionBar(c: FilesController, ui: FilesUi) {
+    var dialog by remember { mutableStateOf<String?>(null) } // move | delete
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.files_selected, ui.selected.size), Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = { dialog = "move" }) { Text(stringResource(R.string.files_move)) }
+        TextButton(onClick = { dialog = "delete" }) { Text(stringResource(R.string.files_delete), color = Jarvis.Error) }
+        TextButton(onClick = { c.clearSelection() }) { Text(stringResource(R.string.files_cancel)) }
+    }
+    when (dialog) {
+        "move" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.files_move_to)) },
+            text = { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { FilesLogic.KINDS.forEach { k -> Chip(kindLabel(k), false) { c.moveSelected(k); dialog = null } } } },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.files_cancel)) } },
+        )
+        "delete" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.files_delete_selected_title, ui.selected.size)) },
+            confirmButton = { TextButton(onClick = { dialog = null; c.deleteSelected() }) { Text(stringResource(R.string.files_delete), color = Jarvis.Error) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.files_cancel)) } },
+        )
+    }
 }

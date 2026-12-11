@@ -1693,6 +1693,8 @@
     <string name="files_title_label">Titel</string>
     <string name="files_tags_hint">Tags, durch Kommas getrennt</string>
     <string name="files_move_to">Verschieben nach</string>
+    <string name="files_selected">%d ausgewählt</string>
+    <string name="files_delete_selected_title">%d Dateien löschen?</string>
     <string name="files_no_file">Das ist ein Eintrag ohne Datei.</string>
     <string name="files_open_vault">Tresor öffnen</string>
     <string name="files_delete_forever_title">Endgültig entfernen?</string>

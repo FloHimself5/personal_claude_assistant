@@ -60,6 +60,8 @@ data class FilesUi(
     val trash: List<LibTrashItem> = emptyList(),
     val undo: UndoNote? = null,
     val busy: Boolean = false,
+    /** Ids ticked for a bulk action (long-press starts it); empty = not selecting. */
+    val selected: Set<String> = emptySet(),
 ) {
     val filtering get() = sender != null || year != null || tag != null
 }
@@ -304,6 +306,35 @@ class FilesController(private val scope: CoroutineScope, private val api: () -> 
                 if (kind == UndoKind.MOVED) { refresh(); if (_state.value.view == FilesView.KIND) loadList() }
             } catch (e: Exception) {
                 fail(e)
+            }
+        }
+    }
+
+    fun toggleSelect(item: LibItem) = _state.update { s ->
+        if (item.source == "vault") s else s.copy(selected = if (item.id in s.selected) s.selected - item.id else s.selected + item.id)
+    }
+
+    fun clearSelection() = _state.update { it.copy(selected = emptySet()) }
+
+    /** Moves every ticked file to [kind] (one request each; failures stop the run and show the error). */
+    fun moveSelected(kind: String) = bulk { a, id -> a.libraryPatch(id, JSONObject().put("kind", kind)) }
+
+    fun deleteSelected() = bulk { a, id -> a.libraryDelete(id) }
+
+    private fun bulk(op: suspend (Api, String) -> Unit) {
+        val a = api() ?: return
+        val ids = _state.value.selected.toList()
+        if (ids.isEmpty()) return
+        _state.update { it.copy(busy = true, selected = emptySet()) }
+        scope.launch {
+            try {
+                ids.forEach { op(a, it) }
+                _state.update { it.copy(busy = false) }
+                refresh()
+                if (_state.value.view == FilesView.KIND) loadList()
+            } catch (e: Exception) {
+                fail(e)
+                refresh()
             }
         }
     }

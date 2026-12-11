@@ -1739,6 +1739,8 @@
     <string name="files_title_label">Title</string>
     <string name="files_tags_hint">Tags, separated by commas</string>
     <string name="files_move_to">Move to</string>
+    <string name="files_selected">%d selected</string>
+    <string name="files_delete_selected_title">Delete %d files?</string>
     <string name="files_no_file">This is a record without a file.</string>
     <string name="files_open_vault">Open the vault</string>
     <string name="files_delete_forever_title">Remove for good?</string>
