@@ -10,13 +10,15 @@ import java.io.File
 
 /** Tracking modes, OwnTracks-style. */
 enum class TrackMode(val label: String, val intervalMs: Long, val distanceM: Float, val highAccuracy: Boolean) {
+    /** Only arrivals/departures at saved places (proximity alerts, no foreground service, no notification). */
+    ZONES("Nur Orte", 0L, 0f, false),
     SIGNIFICANT("Significant", 15 * 60_000L, 500f, false),
     MOVE("Move", 60_000L, 50f, true),
     OFF("Off", 0L, 0f, false),
 }
 
 data class LocationSnapshot(
-    val mode: TrackMode = TrackMode.SIGNIFICANT,
+    val mode: TrackMode = TrackMode.ZONES,
     val paused: Boolean = false,
     val startOnBoot: Boolean = true,
     val running: Boolean = false,
@@ -31,6 +33,15 @@ data class LocationSnapshot(
     val zones: List<Zone> = emptyList(),
 )
 
+object TrackModes {
+    /** [stored] is the saved mode name. Zones-only is the default; an install that already shared positions
+     *  keeps full tracking (leave-by and parking use coordinates), now with a silent notification. */
+    fun initial(stored: String?, usedBefore: Boolean): TrackMode =
+        runCatching { TrackMode.valueOf(stored ?: "") }.getOrNull() ?: if (usedBefore) TrackMode.SIGNIFICANT else TrackMode.ZONES
+
+    val FULL = setOf(TrackMode.SIGNIFICANT, TrackMode.MOVE)
+}
+
 /** Persistent location settings/state (SharedPreferences) plus a process-wide flow for the UI. */
 class LocationSettings private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("location", Context.MODE_PRIVATE)
@@ -44,7 +55,7 @@ class LocationSettings private constructor(context: Context) {
         set(v) = prefs.edit().putLong("zones_at", v).apply()
 
     private fun load() = LocationSnapshot(
-        mode = runCatching { TrackMode.valueOf(prefs.getString("mode", null) ?: "") }.getOrDefault(TrackMode.SIGNIFICANT),
+        mode = TrackModes.initial(prefs.getString("mode", null), prefs.getLong("fix_ms", 0) > 0 || prefs.getLong("upload_ms", 0) > 0),
         paused = prefs.getBoolean("paused", false),
         startOnBoot = prefs.getBoolean("boot", true),
         lastFixMs = prefs.getLong("fix_ms", 0).takeIf { it > 0 },

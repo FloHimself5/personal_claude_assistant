@@ -10,7 +10,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val track = LocationSettings.get(context).state.value.startOnBoot && LocationController.shouldRun(context)
-        if (track) LocationController.apply(context)
+        if (track || LocationSettings.get(context).state.value.mode == TrackMode.ZONES) LocationController.apply(context)
         ConnectionController.apply(context, locationRunning = track)
     }
 }

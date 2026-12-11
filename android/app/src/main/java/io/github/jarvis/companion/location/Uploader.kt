@@ -71,6 +71,7 @@ object Uploader {
         return try {
             val (zones, _) = api.zones()
             LocationSettings.get(context).setZones(zones)
+            LocationController.apply(context) // re-register the zone alerts
             true
         } catch (e: Exception) {
             Log.i(TAG, "zone refresh failed: ${e.message}")

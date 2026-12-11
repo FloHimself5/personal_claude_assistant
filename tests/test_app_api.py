@@ -679,3 +679,23 @@ def test_apk_path_falls_back_to_code_checkout(tmp_path):
     (tmp_path / rel).write_bytes(b"x")
     assert _apk_path(tmp_path, rel) == tmp_path / rel  # instance-local copy wins
     assert _apk_path(tmp_path, Path("/abs/x.apk")) == Path("/abs/x.apk")
+
+
+def test_apk_watcher_announces_changes_not_the_first_look(tmp_path):
+    import os
+
+    from personal_claude_assistant.app_api.update import ApkSource, ApkWatcher
+
+    class Chan:
+        sent: list = []
+
+        def broadcast(self, t, d):
+            self.sent.append((t, d))
+
+    apk = make_apk(tmp_path)
+    ch = Chan()
+    w = ApkWatcher(ApkSource(apk), ch)
+    assert w.check() is False and ch.sent == []  # baseline
+    assert w.check() is False  # unchanged
+    os.utime(apk, (1, apk.stat().st_mtime + 100))
+    assert w.check() is True and ch.sent == [("app_update", {"versionCode": 27})]

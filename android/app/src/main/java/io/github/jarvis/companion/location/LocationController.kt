@@ -26,15 +26,22 @@ object LocationController {
     private fun granted(ctx: Context, p: String) =
         ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 
+    /** Full tracking needs the (silent) foreground service; zones-only does not. */
     fun shouldRun(ctx: Context): Boolean {
         val s = LocationSettings.get(ctx).state.value
-        return s.mode != TrackMode.OFF && !s.paused && hasForeground(ctx) && Uploader.api(ctx) != null
+        return s.mode in TrackModes.FULL && !s.paused && hasForeground(ctx) && Uploader.api(ctx) != null
+    }
+
+    private fun zonesOnly(ctx: Context): Boolean {
+        val s = LocationSettings.get(ctx).state.value
+        return s.mode == TrackMode.ZONES && !s.paused && hasForeground(ctx) && hasBackground(ctx) && Uploader.api(ctx) != null
     }
 
     /** Starts (or re-configures) the service when tracking should run, otherwise stops it. */
     fun apply(ctx: Context) {
         val run = shouldRun(ctx)
         if (run) send(ctx, TrackerService.ACTION_START) else stop(ctx)
+        if (zonesOnly(ctx)) ZoneWatcher.register(ctx) else ZoneWatcher.unregister(ctx)
         ConnectionController.apply(ctx, run)
     }
 

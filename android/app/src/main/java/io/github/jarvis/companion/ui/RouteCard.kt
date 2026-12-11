@@ -89,7 +89,7 @@ fun RouteCardView(card: Card, route: RouteData) {
                 Text(route.kmText, style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
             }
             if (route.leaveBy.isNotEmpty()) MonoLabel("leave by ${route.leaveBy}")
-            Pill("Navigate", strong = true) { openMaps(ctx, route.mapsUrl) }
+            Pill("Navigieren", strong = true) { openNavigation(ctx, route) }
         }
     }
     if (full) RouteDialog(route) { full = false }
@@ -117,7 +117,7 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
                     Text("${route.durationText} · ${route.kmText}", color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
                     Text(route.trafficText, color = if (route.delayMin > 0) Jarvis.Warn else Jarvis.Ok, style = MaterialTheme.typography.bodyMedium)
                 }
-                Pill("Navigate", strong = true) { openMaps(ctx, route.mapsUrl) }
+                Pill("Navigieren", strong = true) { openNavigation(ctx, route) }
             }
         }
     }
@@ -254,6 +254,16 @@ private fun configureOsmdroid(ctx: Context) {
     val base = File(ctx.cacheDir, "osmdroid")
     c.osmdroidBasePath = base
     c.osmdroidTileCache = File(base, "tiles")
+}
+
+/** D02: turn-by-turn in Google Maps (`google.navigation:`), the maps link when no navigation app answers. */
+private fun openNavigation(ctx: Context, route: RouteData) {
+    val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${route.end.lat},${route.end.lon}&mode=d")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        ctx.startActivity(nav)
+    } catch (_: ActivityNotFoundException) {
+        openMaps(ctx, route.mapsUrl)
+    }
 }
 
 private fun openMaps(ctx: Context, url: String) {

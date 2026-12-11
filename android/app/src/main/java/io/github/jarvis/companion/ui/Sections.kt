@@ -70,7 +70,8 @@ object Sections {
         MONEY -> features == null || features["expenses"] == true
         MorePage.KITCHEN -> features == null || features["kitchen"] == true
         MorePage.LEARN -> features == null || features["learning"] == true
-        MorePage.LOCATION -> features == null || features["location"] != false
+        // Gesundheit and Orte moved into Verbindungen (cards); the old sections stay reachable only through it
+        MorePage.HEALTH, MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true
         MorePage.DASHBOARD -> hasDashboard
         else -> true

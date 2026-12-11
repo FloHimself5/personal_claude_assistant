@@ -23,6 +23,10 @@
     <!-- "Take a photo" in the chat (declared by the QR scanner library too) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Verbindungen: phone calendar (read to share, write when Jarvis adds an event) and contacts lookup -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -41,6 +45,7 @@
     <queries>
         <package android:name="com.tailscale.ipn" />
         <package android:name="com.spotify.music" />
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="spotify" /></intent>
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -183,6 +188,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <!-- lets the app read the active media sessions (music card); it reads no notification text -->
+        <service
+            android:name=".connections.JarvisNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
 
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
 
@@ -341,6 +355,8 @@
             android:name=".location.TrackerService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <receiver android:name=".location.ZoneReceiver" android:exported="false" />
 
         <receiver
             android:name=".location.BootReceiver"

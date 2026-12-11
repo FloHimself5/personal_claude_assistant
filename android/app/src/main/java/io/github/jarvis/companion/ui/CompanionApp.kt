@@ -72,7 +72,9 @@ fun CompanionApp(vm: AppViewModel) {
         if (pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { tab = it }
     }
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
-    val open: (String) -> Unit = { id ->
+    val open: (String) -> Unit = { raw ->
+        // Gesundheit and Orte live in the Verbindungen cards now
+        val id = if (raw == MorePage.HEALTH || raw == MorePage.LOCATION) { vm.connections.openSheet(raw); MorePage.CONNECTIONS } else raw
         if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE }
     }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
@@ -197,6 +199,7 @@ fun CompanionApp(vm: AppViewModel) {
                     }
                 }
             }
+            if (state.paired && state.onboarding) OnboardingScreen(vm) { open(MorePage.CONNECTIONS) }
             state.viewer?.let { FileViewer(it, vm) }
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }
@@ -225,6 +228,7 @@ private fun MorePane(
     when {
         page == null -> MoreScreen(state, unpinned, { setPage(it) }, openDashboard, update = vm.update.state.collectAsStateWithLifecycle().value.info)
         page == Sections.CUSTOMIZE -> MoreSubPage(MorePage.title(page), back) { CustomizeTabsScreen(store, avail) }
+        page == MorePage.CONNECTIONS -> MoreSubPage(MorePage.title(page), back, scroll = false) { ConnectionsScreen(vm) }
         page == MorePage.UPDATE -> MoreSubPage(MorePage.title(page), back) { UpdateSection(vm.update) }
         page == MorePage.NOTIFICATIONS -> MoreSubPage(MorePage.title(page), back) { NotificationsSection(vm) }
         Sections.byId(page) != null ->

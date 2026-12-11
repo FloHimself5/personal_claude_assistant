@@ -342,6 +342,33 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
 
+    // --- Connections (`/connections`, `/calendar/sync`, `/commands`, `/home`, Hue, mail) ---
+    suspend fun connections(): JSONObject = call(request("/connections").build())
+
+    suspend fun saveConnection(name: String, settings: JSONObject): JSONObject = call(post("/connections/$name", settings))
+
+    suspend fun deleteConnection(name: String): JSONObject = call(request("/connections/$name").delete().build())
+
+    suspend fun calendarSync(body: JSONObject): JSONObject = call(post("/calendar/sync", body))
+
+    suspend fun commands(): JSONObject = call(request("/commands").build())
+
+    suspend fun ack(id: String, result: JSONObject) {
+        call(post("/commands/$id/ack", JSONObject().put("result", result)))
+    }
+
+    /** `POST /home {lat, lon, label}`: weather, warnings and transit stop follow. */
+    suspend fun setHomeLocation(lat: Double, lon: Double, label: String): JSONObject =
+        call(post("/home", JSONObject().put("lat", lat).put("lon", lon).put("label", label)))
+
+    suspend fun huePair(): JSONObject = call(post("/home/hue/pair", JSONObject()))
+
+    suspend fun huePairStatus(): JSONObject = call(request("/home/hue/pair").build())
+
+    suspend fun saveMail(body: JSONObject): JSONObject = call(post("/connections/mail", body))
+
+    suspend fun mailStatus(): JSONObject = call(request("/connections/mail").build())
+
     /** A one-time `/app-login?t=…` path (valid 60 s) that signs the dashboard WebView in. */
     suspend fun dashboardSession(): String = call(post("/dashboard-session", JSONObject())).getString("path")
 

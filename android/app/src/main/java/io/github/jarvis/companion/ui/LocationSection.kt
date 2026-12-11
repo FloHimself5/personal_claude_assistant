@@ -47,7 +47,7 @@ private fun ago(ms: Long?): String = ms?.let { DateUtils.getRelativeTimeSpanStri
 private enum class Explain { BACKGROUND, BATTERY, HOME }
 
 @Composable
-fun LocationSection(vm: AppViewModel) {
+fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
     val ctx = LocalContext.current
     val settings = remember { LocationSettings.get(ctx) }
     val loc by settings.state.collectAsStateWithLifecycle()
@@ -80,17 +80,20 @@ fun LocationSection(vm: AppViewModel) {
 
     Text("Location", style = MaterialTheme.typography.titleMedium)
     Text(
-        "Jarvis gets your position from this app (replaces OwnTracks). Significant: about every 500 m / 15 min, " +
-            "low battery use. Move: about every 50 m / 1 min, for trips.",
+        "Nur Orte (empfohlen): Jarvis erfährt nur, wann du einen deiner Orte erreichst oder verlässt. Keine Dauer-Meldung " +
+            "in der Statusleiste. Laufend (Significant: etwa alle 500 m / 15 min, Move: etwa alle 50 m / 1 min) sendet deine " +
+            "Position dauerhaft; Android zeigt dafür eine stille Mini-Meldung \"Standort aktiv\". " +
+            "Abfahrtszeit und Parkplatz profitieren von der laufenden Position.",
         style = MaterialTheme.typography.bodySmall,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TrackMode.entries.forEach { m ->
+        TrackMode.entries.filter { it != TrackMode.OFF }.forEach { m ->
             FilterChip(
                 selected = loc.mode == m,
                 onClick = {
                     settings.setMode(m)
                     LocationController.apply(ctx)
+                    onModeChanged(m)
                 },
                 label = { Text(m.label) },
             )
@@ -98,18 +101,21 @@ fun LocationSection(vm: AppViewModel) {
     }
 
     // ---- permissions checklist ----
+    if (loc.mode == TrackMode.ZONES && fg && !bg) {
+        PermissionRow("Hintergrund-Standort", "Für Ankunft und Abfahrt bei geschlossener App: \"Immer erlauben\".", "Erlauben") { explain = Explain.BACKGROUND }
+    }
     if (!fg) {
         PermissionRow("Location access", "Needed to report your position.", "Allow") {
             fgLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
-    } else if (!bg) {
+    } else if (!bg && loc.mode != TrackMode.ZONES) {
         PermissionRow(
             "Background location",
             "Choose \"Allow all the time\" so positions and arrivals are sent while the app is closed.",
             "Allow all the time",
         ) { explain = Explain.BACKGROUND }
     }
-    if (!notif && Build.VERSION.SDK_INT >= 33) {
+    if (!notif && Build.VERSION.SDK_INT >= 33 && loc.mode in io.github.jarvis.companion.location.TrackModes.FULL) {
         PermissionRow("Notifications", "Android shows a small notification while location is shared.", "Allow") {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

@@ -102,6 +102,7 @@ object EventStream {
         override fun onOpen(eventSource: EventSource, response: Response) {
             backoff = MIN_BACKOFF
             NotifySettings.get(app).connected(true)
+            io.github.jarvis.companion.connections.CommandRunner.catchUp(app)
         }
 
         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -109,6 +110,8 @@ object EventStream {
             id?.toLongOrNull()?.let { settings.lastEventId = it }
             settings.event()
             when (type) {
+                "command" -> io.github.jarvis.companion.connections.CommandRunner.onEvent(app, data)
+                "app_update" -> AppEvents.appUpdate.tryEmit(Unit)
                 "message.created", "message.edited" -> {
                     val json = runCatching { JSONObject(data) }.getOrNull() ?: return
                     val m = parseMessage(json)

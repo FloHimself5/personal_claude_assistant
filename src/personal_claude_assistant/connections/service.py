@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import sqlite3
 from datetime import datetime
 from typing import Any
 
@@ -91,6 +93,12 @@ class ConnectionsService:
             self.commands.clear()
             self.source.changed()
             gone.append("phone calendar data")
+        elif svc == "health":
+            if await asyncio.to_thread(self._wipe_health):
+                gone.append("health data")
+        elif svc == "location":
+            if await asyncio.to_thread(self._wipe_location):
+                gone.append("location history")
         elif svc == "mail":
             user = self.store.settings("mail").get("user")
             if user:
@@ -108,6 +116,32 @@ class ConnectionsService:
             gone.append("playlist aliases")
         self.store.forget(svc)
         return gone
+
+    def _wipe(self, path: Any, tables: tuple[str, ...]) -> bool:
+        if not path.exists():
+            return False
+        db = sqlite3.connect(path, timeout=10)
+        try:
+            for t in tables:
+                try:
+                    db.execute(f"DELETE FROM {t}")  # noqa: S608 - fixed table names
+                except sqlite3.OperationalError:
+                    pass  # table not created yet
+            db.commit()
+        finally:
+            db.close()
+        return True
+
+    def _wipe_health(self) -> bool:
+        from ..health import ARCHIVE_FILE
+
+        return self._wipe(
+            self.settings.data_dir / ARCHIVE_FILE,
+            ("days", "sleep_sessions", "exercises", "heart_rate_5min", "spo2"),
+        )
+
+    def _wipe_location(self) -> bool:
+        return self._wipe(self.settings.data_dir / "state.db", ("locations", "location_events"))
 
     # -- status ----------------------------------------------------------------------------------
 

@@ -34,6 +34,7 @@ object MorePage {
     const val CONNECTION = "connection"
     const val LEARN = "learn"
     const val UPDATE = "update"
+    const val CONNECTIONS = "connections"
 
     fun title(page: String) = when (page) {
         TOOLS -> "Tools"
@@ -50,6 +51,7 @@ object MorePage {
         Sections.MONEY -> "Money"
         NOTIFICATIONS -> "Notifications"
         UPDATE -> "App update"
+        CONNECTIONS -> "Verbindungen"
         else -> "Connection & pairing"
     }
 }
@@ -71,6 +73,7 @@ fun MoreScreen(
         unpinned.forEach { sec ->
             add(Entry(sec.title, sec.detail) { if (sec.id == MorePage.DASHBOARD && openDashboard != null) openDashboard("/") else open(sec.id) })
         }
+        add(Entry("Verbindungen", "Kalender, Gesundheit, Orte, Musik, Mail und mehr") { open(MorePage.CONNECTIONS) })
         if (openDashboard != null) add(Entry("Files", "Library and reports from Jarvis") { openDashboard("/files") })
         add(Entry("Customize tabs", "Choose what sits in the bottom bar") { open(Sections.CUSTOMIZE) })
         add(Entry("Make Jarvis your assistant", "Long-press power to talk · Samsung: Device assistance app") {

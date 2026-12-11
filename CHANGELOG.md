@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.7 (2026-12-11)
+- **Verbindungen (app)**: new screen under More with cards for Kalender, Gesundheit, Orte, Musik, Kontakte, Hue, Zuhause festlegen, Mail and Verkehr. Status chips combine the server state with the phone permission; each card opens a sheet (what is shared, last sent, sync now, Trennen with a link to the Android settings). Health and Location moved into their cards.
+- **Calendar**: pick which phone calendars to share (all off by default, new ones too), window past 0/1/7 and ahead 7/30/90 days, notes and attendees off by default; a WorkManager sync on calendar change (debounced 1 min), every 30 min and on app open; Jarvis can add, change and delete events (`calendar.write`).
+- **Commands**: the app runs server commands from the SSE `command` event and `GET /commands` (calendar, contacts lookup, media control/now playing/open) and acks each one, unknown ones with an error. Contacts need READ_CONTACTS; music uses a notification listener, with a step-by-step coach for "restricted settings" on sideloaded apps.
+- **Setup**: Zuhause festlegen (current place or address), Hue pairing with countdown, mail wizard with per-provider app-password steps, onboarding after QR pairing (home, then a connect checklist ending at the calendar picker). "Navigieren" on route cards opens Google Maps navigation.
+- **Location**: the new default "Nur Orte" uses system proximity alerts for arrive/leave: no foreground service and no notification. Continuous tracking keeps a foreground service but on a silent minimum-importance channel ("Standort aktiv", only a Stoppen action). Installs that already shared positions keep continuous tracking.
+- **Updates**: the server sends `app_update` when the APK changes (checked every 5 min); the app then runs its update check immediately.
+- **Server**: `DELETE /connections/health` and `/location` also delete the stored health data and location history.
+
 ## 0.4.6 (2026-12-11)
 - **More**: the update row now shows the installed app version ("App-Version 0.4.6").
 

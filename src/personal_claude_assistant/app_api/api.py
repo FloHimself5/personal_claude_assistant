@@ -24,7 +24,7 @@ from ..core.interfaces import Attachment
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from .devices import Device, DeviceStore
-from .update import ApkSource
+from .update import ApkSource, ApkWatcher
 
 log = logging.getLogger(__name__)
 
@@ -273,6 +273,7 @@ def app_api_router(
             raise HTTPException(503, "assistant is not ready")
 
     apk = ApkSource(apk_path) if apk_path is not None else None
+    apk_watch = ApkWatcher(apk, channel) if apk is not None else None
 
     @router.get("/app/update")
     async def app_update(device: Authed) -> dict[str, Any]:
@@ -680,6 +681,8 @@ def app_api_router(
         last_event_id: int | None = None,
         stream: int = 1,
     ) -> Response:
+        if apk_watch is not None:
+            apk_watch.ensure_started()  # slow timer: announces a rebuilt APK as `app_update`
         header = request.headers.get("last-event-id", "")
         after = int(header) if header.isdigit() else (last_event_id or 0)
         if not stream:

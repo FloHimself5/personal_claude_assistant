@@ -1,7 +1,9 @@
 """The newest companion-app APK on this machine, for ``GET /app/update`` (docs/app-api.md)."""
 
+import asyncio
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,3 +40,51 @@ class ApkSource:
             }
         except (OSError, ValueError, KeyError, StopIteration, TypeError):
             return None
+
+
+log = logging.getLogger("assistant")
+
+
+class ApkWatcher:
+    """Tells open app streams (`app_update` event) when the APK's mtime or versionCode changes."""
+
+    def __init__(self, src: ApkSource, channel: Any, every: float = 300.0) -> None:
+        self.src, self.channel, self.every = src, channel, every
+        self._seen: tuple[float, int | None] | None = None
+        self._task: asyncio.Task[None] | None = None
+
+    def signature(self) -> tuple[float, int | None] | None:
+        try:
+            mtime = self.src.path.stat().st_mtime
+        except OSError:
+            return None
+        try:
+            meta = json.loads((self.src.path.parent / "output-metadata.json").read_text("utf-8"))
+            code = int(meta["elements"][0]["versionCode"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            code = None
+        return mtime, code
+
+    def check(self) -> bool:
+        """True when a change was announced. The first look only sets the baseline."""
+        sig = self.signature()
+        if sig is None or sig == self._seen:
+            return False
+        first = self._seen is None
+        self._seen = sig
+        if first:
+            return False
+        self.channel.broadcast("app_update", {"versionCode": sig[1]})
+        return True
+
+    def ensure_started(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self._run())
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(self.check)
+            except Exception:
+                log.exception("apk watcher failed")
+            await asyncio.sleep(self.every)

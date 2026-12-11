@@ -646,3 +646,29 @@ def test_feature_registered():
     from personal_claude_assistant.core.features_registry import load_features
 
     assert "connections" in [f.name for f in load_features()]
+
+
+async def test_disconnect_health_and_location_delete_stored_data(rig, tmp_path):
+    import sqlite3
+
+    from personal_claude_assistant.health import ARCHIVE_FILE
+    from personal_claude_assistant.health.archive import HealthArchive
+    from personal_claude_assistant.location.store import LocationStore
+
+    svc, _, _ = rig
+    ha = HealthArchive(tmp_path / ARCHIVE_FILE)
+    ha.upsert_spo2([(1700000000, 96.0)], "app")
+    ls = LocationStore(tmp_path / "state.db")
+    db = sqlite3.connect(tmp_path / "state.db")
+    db.execute("INSERT INTO locations(ts, lat, lon) VALUES (1, 52.5, 13.4)")
+    db.execute("INSERT INTO location_events VALUES (1, 'enter', 'home', 'app')")
+    db.commit()
+    async with client(svc) as c:
+        r = await c.delete("/api/v1/connections/health")
+        assert "health data" in r.json()["deleted"]
+        r = await c.delete("/api/v1/connections/location")
+        assert "location history" in r.json()["deleted"]
+    assert ha._db.execute("SELECT COUNT(*) FROM spo2").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM location_events").fetchone()[0] == 0
+    db.close(), ha.close(), ls.close()

@@ -106,6 +106,8 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `typing` | `{"active": true \| false}` (assistant is working) | no (not replayed) |
 | `job.updated` | Job (live sub-agent state, at most one per job every 2 s) | no (not replayed) |
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
+| `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
+| `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
 Streaming: a long reply is posted early and then edited about every 1.2 s, with ` ▌` at the end while it is
@@ -704,7 +706,7 @@ running, music permission missing), `off`. `source`: where the data comes from (
 ### `POST /connections/<service>` · `DELETE /connections/<service>`
 `POST` body = the settings object (or `{"settings": {...}}`), e.g. calendar `{share_notes, share_attendees}`,
 location `{zones_only}`, music `{enabled, permission: "granted"|"missing"}`, contacts `{enabled}`. Returns the
-new status entry. `DELETE` stops using the service **and deletes what was stored for it** (phone calendar data,
+new status entry. `DELETE` stops using the service **and deletes what was stored for it** (phone calendar data, stored health data, location history,
 queued commands, mail password, Hue credentials, home location, playlist aliases, settings, sync log);
 returns `{ok, deleted: [...], status}`. Unknown service: 404.
 

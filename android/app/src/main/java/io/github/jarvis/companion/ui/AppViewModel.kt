@@ -97,6 +97,8 @@ data class UiState(
     val draft: String? = null,
     /** Sub-agent jobs for the agents strip: active ones plus just-finished ones (✓ for a few seconds). */
     val jobs: List<LiveJob> = emptyList(),
+    /** Right after QR pairing: home first, then the connect checklist (O01). */
+    val onboarding: Boolean = false,
 )
 
 data class ShareDraft(
@@ -144,6 +146,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, viewModelScope) { api }
 
+    /** Verbindungen screen (`/connections`). */
+    val connections = ConnectionsController(viewModelScope) { api }
+
+    init {
+        viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
+    }
+
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }
 
@@ -165,7 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 store.save(base, token, device)
                 api = Api(base, token)
                 lastEventId = null
-                _state.value = UiState(paired = true, serverUrl = base)
+                _state.value = UiState(paired = true, serverUrl = base, onboarding = true)
                 if (active) start()
             } catch (e: Exception) {
                 setError(if (e is ApiException && e.code == 401) "Code wrong, used or expired" else e.message ?: "$e")
@@ -184,6 +193,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         NotifySettings.get(ctx).reset()
         HealthWork.cancelAll(ctx)
         HealthSync.reset(ctx)
+        io.github.jarvis.companion.connections.CalendarWork.cancelAll(ctx)
+        io.github.jarvis.companion.connections.CalendarPrefs(ctx).clear()
         WidgetWork.cancelAll(ctx)
         viewModelScope.launch { runCatching { WidgetWork.redraw(ctx) } }
         stopEvents()
@@ -197,6 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         today.clear()
         brief.clear()
         learn.clear()
+        connections.clear()
         _state.value = UiState()
     }
 
@@ -219,6 +231,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             Staging.sweep(ctx)
             update.check()
+            io.github.jarvis.companion.connections.CalendarWork.schedule(ctx)
+            viewModelScope.launch { io.github.jarvis.companion.connections.PhoneCalendar.sync(ctx) }
         }
         start()
     }
@@ -638,6 +652,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun fileUrl(path: String): String = api?.resolve(path) ?: path
 
+    fun finishOnboarding() = _state.update { it.copy(onboarding = false) }
+
     fun dismissError() = _state.update { it.copy(error = null) }
 
     // ---- events ----
@@ -671,12 +687,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backoffMs = 1_000
             _state.update { it.copy(connected = true, error = null) }
             synced()
+            io.github.jarvis.companion.connections.CommandRunner.catchUp(getApplication())
             refreshJobs()
         }
 
         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
             id?.toLongOrNull()?.let { lastEventId = it }
             synced()
+            if (type == "command") io.github.jarvis.companion.connections.CommandRunner.onEvent(getApplication(), data)
+            if (type == "app_update") update.check(force = true)
             val json = runCatching { JSONObject(data) }.getOrNull() ?: return
             when (type) {
                 "message.created", "message.edited" -> parseMessage(json).let { m ->

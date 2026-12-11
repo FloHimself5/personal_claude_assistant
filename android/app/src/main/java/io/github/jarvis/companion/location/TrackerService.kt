@@ -55,6 +55,12 @@ class TrackerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { // the notification's "Stoppen": back to zones-only
+            settings.setMode(TrackMode.ZONES)
+            stopSelf()
+            LocationController.apply(this)
+            return START_NOT_STICKY
+        }
         if (!goForeground()) {
             stopSelf()
             return START_NOT_STICKY
@@ -95,26 +101,26 @@ class TrackerService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel(OLD_CHANNEL) // the old LOW channel showed a status-bar icon and a banner
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Location sharing", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Shown while Jarvis reports your location"
+                NotificationChannel(CHANNEL, "Standort (still)", NotificationManager.IMPORTANCE_MIN).apply {
+                    description = "Pflichthinweis von Android, solange der Standort laufend gesendet wird"
                     setShowBadge(false)
                 },
             )
         }
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, TrackerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
-        val mode = settings.state.value.mode
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Sharing location with Jarvis")
-            .setContentText(if (mode == TrackMode.OFF) "Sending one position" else "${mode.label} mode")
-            .setContentIntent(open)
+            .setContentTitle("Standort aktiv")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "Stoppen", stop)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .build()
     }
 
@@ -247,9 +253,11 @@ class TrackerService : Service() {
 
     companion object {
         const val ACTION_START = "io.github.jarvis.companion.location.START"
+        const val ACTION_STOP = "io.github.jarvis.companion.location.STOP"
         const val ACTION_SEND_NOW = "io.github.jarvis.companion.location.SEND_NOW"
         private const val TAG = "JarvisLocation"
-        private const val CHANNEL = "location"
+        private const val CHANNEL = "location_min"
+        private const val OLD_CHANNEL = "location"
         private const val NOTIFICATION_ID = 7
         private const val MIN_BACKOFF_MS = 60_000L
         private const val MAX_BACKOFF_MS = 30 * 60_000L
