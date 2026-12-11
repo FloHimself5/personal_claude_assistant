@@ -1,0 +1,70 @@
+# Fast path (local commands)
+
+Simple, unambiguous commands are answered instantly and locally, without a Claude run, even while Claude is
+busy with another turn or offline. The idea comes from Home Assistant Assist's local sentence matching. Replies
+are short, in the language of the message, and start with ⚡ so you can tell they were handled locally.
+Anything the fast path is not sure about goes to Claude unchanged.
+
+It works in the app chat, on Discord and for voice memos (the router transcribes the memo first; a spoken
+reply is attached as for a model reply). `/fast` lists the phrases, which intents are on and how often each
+one ran since the start.
+
+## What it understands
+
+| Intent | Examples | Needs |
+|---|---|---|
+| `lights` | "turn off the kitchen light", "Licht im Arbeitszimmer aus", "dim the bedroom to 40%", "alle Lichter aus" | `smarthome` (Hue) |
+| `shopping` | "milk and eggs on the shopping list", "Milch auf die Einkaufsliste", "add milk" | `kitchen` |
+| `timers` | "timer 10 minutes", "Stell einen Timer für 5 Minuten" | app chat + `device_actions` (phone timer); elsewhere a reminder |
+| `reminders` | "remind me in 20 minutes to call back", "Erinnere mich in 20 Minuten an den Ofen" | `reminders` (todos) |
+| `stock` | "where is the rice in stock?", "Haben wir noch Eier?" | `kitchen` |
+
+## When it falls through to Claude
+
+The fast path runs only when exactly one action comes out of the message:
+
+- The whole message must match a template; "Can you ...", questions with more in them, or several lines do not.
+- Slot values are checked against live data. A room, zone or light must exist by name (a Hue name, or "all";
+  two lights with the same name count as ambiguous). The stock lookup needs a product the kitchen knows.
+- "add X" or "X on the list" without saying *shopping list* / *Einkaufsliste* only takes products the kitchen
+  already knows.
+- Extra clauses ("... and then ...", "und dann", a second time), more than 8 items, brightness above 100 %, or a
+  timer/reminder longer than 24 h.
+- Two templates reading the message differently, or a backend that cannot be reached during the lookup.
+
+## Reminders and timers
+
+"Remind me in 20 minutes" adds a timed todo. The reminders loop announces a todo created inside its own lead
+window once, at its due time (`⏰ text (#id, 14:20)`), instead of right away, and never lists it as overdue. A
+timer in the app chat goes to the phone's clock app, the same way as the `set_timer` tool. On other channels
+it becomes such a reminder.
+
+## Config
+
+```yaml
+fastpath:
+  enabled: true        # default
+  intents:             # each one defaults to true
+    lights: true
+    shopping: true
+    timers: true
+    reminders: true
+    stock: true
+```
+
+An intent whose backend is off (no Hue, no kitchen, reminders disabled) is skipped automatically.
+
+## Privacy and logs
+
+Everything runs locally. The log gets only the intent name and the outcome (`fastpath lights: ok`), never the
+message text.
+
+## Adding phrases
+
+Templates live in `src/personal_claude_assistant/fastpath/matcher.py`: `[optional]`, `(a|b)` alternatives and
+`{slot}` slots (`room`, `onoff`, `pct`, `n`, `unit`, `items`, `product`, `what`). Add a positive case and a
+near miss to `tests/test_fastpath.py`. For the weekly regression set (`regression/requests.yaml`), tag a
+request with `fastpath: <intent>`; the test checks that the fast path answers it.
+
+For other features: `Feature.intercepts()` returns async functions that may answer a plain-text message
+before the agent (see docs/plugins.md).

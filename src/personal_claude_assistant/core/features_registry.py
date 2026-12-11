@@ -38,6 +38,7 @@ BUILTIN: list[str] = [
     "lidl.feature:LidlFeature",  # after connections: registers itself as a connection
     "regression.feature:RegressionFeature",
     "admin_console.feature:AdminConsoleFeature",
+    "fastpath.feature:FastPathFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

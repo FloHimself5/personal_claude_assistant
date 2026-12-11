@@ -23,7 +23,7 @@ SentKey = tuple[str, str]
 @dataclass(frozen=True)
 class Reminder:
     todo_id: int
-    kind: str  # "lead" | "due_today" | "overdue"
+    kind: str  # "lead" | "at" | "due_today" | "overdue"
     text: str
     key: SentKey
 
@@ -31,6 +31,18 @@ class Reminder:
 def _morning(cfg: RemindersConfig) -> time:
     h, m = cfg.morning_time.split(":")
     return time(int(h), int(m))
+
+
+def short_notice(todo: Todo, due: datetime, lead: timedelta) -> bool:
+    """A timed todo created inside its own lead window ("remind me in 20 minutes"): it is announced once at
+    its due time instead of right away (lead) and never listed as overdue."""
+    try:
+        created = datetime.fromisoformat(todo.created_at)
+    except (TypeError, ValueError):
+        return False
+    if created.tzinfo is not None:
+        created = created.astimezone().replace(tzinfo=None)  # stored in UTC; due is naive local time
+    return due - lead < created <= due
 
 
 def due_reminders(
@@ -49,6 +61,11 @@ def due_reminders(
         due = parse_due(t.due)
         timed = " " in t.due
         if timed:
+            if short_notice(t, due, lead):
+                key = ("at", f"{t.id}|{t.due}")
+                if due <= now and key not in already_sent:
+                    out.append(Reminder(t.id, "at", f"⏰ {t.text} (#{t.id}, {due:%H:%M})", key))
+                continue
             if due - lead <= now < due:
                 key = ("lead", f"{t.id}|{t.due}")
                 if key not in already_sent:
@@ -149,9 +166,9 @@ class ReminderService:
     async def tick(self, now: datetime) -> None:
         sent = self.store.sent_keys()
         due = due_reminders(self.todos.list("open"), now, self.cfg, sent)
-        for r in (r for r in due if r.kind == "lead"):
+        for r in (r for r in due if r.kind in ("lead", "at")):
             await self._deliver(r.text, [r], now)
-        morning = [r for r in due if r.kind != "lead"]
+        morning = [r for r in due if r.kind not in ("lead", "at")]
         if morning:
             await self._deliver(format_morning(morning), morning, now)
         self.store.prune(now)

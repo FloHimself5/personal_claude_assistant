@@ -58,6 +58,7 @@ HELP = (
     "`/app pair|devices|revoke <name>` companion app devices (if enabled)\n"
     "`/tell [name text]` message another Jarvis · `/todo-for <name> <text>` add to their todos "
     "(if the messages share point is on)\n"
+    "`/fast` ⚡ instant local phrases: lights, shopping list, timers, reminders, stock (no model run)\n"
     "`/help` this list"
 )
 
@@ -138,6 +139,8 @@ class Router:
         """Called for every allowed incoming message before routing (e.g. messages: mark read)."""
         self.reply_hooks: list[Callable[[str, str, str, list[str], bool], Awaitable[None]]] = []
         """Called after a model reply was posted: (channel, chat_id, text, message_ids, user_turn)."""
+        self.intercepts: list[Callable[[IncomingMessage], Awaitable[str | OutgoingMessage | None]]] = []
+        """Tried in order for a plain-text message before the agent; the first non-None result answers it."""
         self._pending: defaultdict[
             str, list[tuple[str, dict[str, ActionCallback], bool, list[dict], Card | None, CardSent | None]]
         ] = defaultdict(list)
@@ -270,6 +273,9 @@ class Router:
                 if reply := await handler(msg, arg.strip()):  # "" = the handler posted its own reply
                     await self._reply(msg, reply)
                 return
+        if self.intercepts and text and not msg.attachments and not text.startswith("/"):
+            if await self._intercept(msg):
+                return
 
         images: list[dict] = []
         if msg.attachments and self.media:
@@ -302,6 +308,31 @@ class Router:
             is_dm=msg.is_dm,
             images=images,
         )
+
+    async def _intercept(self, msg: IncomingMessage) -> bool:
+        """True when an intercept answered `msg` (no agent turn; works while a turn is running)."""
+        for fn in self.intercepts:
+            try:
+                out = await fn(msg)
+            except Exception:
+                log.exception("intercept failed")
+                continue
+            if out is None:
+                continue
+            if out == "":
+                return True
+            if isinstance(out, str):
+                out = OutgoingMessage(msg.chat_id, out, reply_to=msg.message_id)
+            elif out.reply_to is None:
+                out = replace(out, reply_to=msg.message_id)
+            ids = await self.channels[msg.channel].send(out)
+            for hook in self.reply_hooks:  # e.g. a spoken reply to a voice memo
+                try:
+                    await hook(msg.channel, msg.chat_id, out.text, list(ids or []), True)
+                except Exception:
+                    log.exception("reply hook failed")
+            return True
+        return False
 
     async def _transcribe_voice(self, msg: IncomingMessage) -> IncomingMessage | None:
         """Transcribe voice memos, echo each transcript, and return the message with the transcript as its

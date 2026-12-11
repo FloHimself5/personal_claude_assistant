@@ -15,7 +15,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .interfaces import Channel, CommandHandler, IncomingMessage
+from .interfaces import Channel, CommandHandler, IncomingMessage, OutgoingMessage
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -28,6 +28,9 @@ BackgroundTask = Callable[[asyncio.Event], Awaitable[None]]
 IncomingHook = Callable[[IncomingMessage], Awaitable[None]]
 ReplyHook = Callable[[str, str, str, list[str], bool], Awaitable[None]]
 """(channel, chat_id, reply_text, sent_message_ids, user_turn) after a reply was posted."""
+Intercept = Callable[[IncomingMessage], Awaitable[str | OutgoingMessage | None]]
+"""Answers a plain-text message without a model turn: None = not handled (the message goes on to the agent),
+a reply text / message = handled (the router posts it), "" = handled and already replied."""
 Collector = Callable[[Any, str], Awaitable[Any]]
 """Briefing collector: (CollectCtx, kind) -> fact | None (see routines/collectors.py)."""
 DoctorCheck = Callable[[], Awaitable[Any]]
@@ -141,6 +144,10 @@ class Feature:
         return []
 
     def reply_hooks(self) -> list[ReplyHook]:
+        return []
+
+    def intercepts(self) -> list[Intercept]:
+        """Handle a plain-text message locally before it reaches the agent (e.g. the fast path)."""
         return []
 
     def today_items(self, now: datetime) -> list[dict[str, Any]]:

@@ -47,6 +47,7 @@ def build_features(app: App) -> None:
             "transit": app.transit,
             "kitchen": app.kitchen,
             "todos": app.todo_store,
+            "smarthome": app.home,
         }.items()
         if v is not None
     }
@@ -137,6 +138,8 @@ def router_contributions(app: App, router: Any) -> None:
             router.commands[name] = handler
         router.incoming_hooks.extend(_guard(f, "incoming_hooks", f.incoming_hooks, []))
         router.reply_hooks.extend(_guard(f, "reply_hooks", f.reply_hooks, []))
+        if overrides(f, "intercepts"):
+            router.intercepts.extend(_guard(f, "intercepts", f.intercepts, []))
 
 
 def start_feature_tasks(app: App, bg: Callable[[App, Any, str], None]) -> None:

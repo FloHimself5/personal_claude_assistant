@@ -19,6 +19,7 @@ same places the built-in features use. Override only what you need; everything d
 | `background()` | async tasks `run(stop: asyncio.Event)`; cancelled on shutdown |
 | `doctor_checks()` | `/doctor` checks |
 | `incoming_hooks()`, `reply_hooks()` | before routing / after a model reply was posted |
+| `intercepts()` | answer a plain-text message locally before the agent: `async (msg) -> str \| OutgoingMessage \| None` (None = not handled); used by the fast path (docs/fastpath.md) |
 | `turn_context(chat_key, now)` | a line prepended to each user turn (async; like the day-context line) |
 | `started(ctx)`, `close()` | the agent exists (`ctx.agent`) / shutdown (reverse build order) |
 | `share_point` | name used when instances share this feature's data |

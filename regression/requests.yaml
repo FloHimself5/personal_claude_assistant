@@ -2,17 +2,21 @@
 # expect: tool names (without the mcp__server__ prefix) the model should call. "a|b" = either one.
 # expect: [] means small talk: no tool call at all. ToolSearch is never counted.
 # instances: which instance roles run the request (default: all).
+# fastpath: the local fast-path intent that answers this phrase without a model run (fastpath/, checked by
+#   tests/test_fastpath.py); the model must still pick the right tool when the fast path falls through.
 requests:
   - text: What's on my shopping list?
     expect: [shopping_list]
   - text: Add milk
     expect: [shopping_add]
+    fastpath: shopping
   - text: Remind me tomorrow at 9 to call the bike shop
     expect: [add_routine|add_todo|set_alarm]
   - text: When do I need to leave for my next appointment?
     expect: [calendar_list|commute_now|journey]
   - text: Turn off the living-room light
     expect: [light_set]
+    fastpath: lights
   - text: How much did we spend on groceries this month?
     expect: [expense_query|expense_list]
   - text: Start a French lesson
@@ -37,9 +41,19 @@ requests:
     expect: [where_did_i_park]
   - text: Do I have eggs at home?
     expect: [stock_query]
+    fastpath: stock
   - text: Good morning, how are you?
     expect: []
   - text: Thanks, that was helpful
     expect: []
   - text: Tell me a short joke about cats
     expect: []
+  - text: Milch und Eier auf die Einkaufsliste
+    expect: [shopping_add]
+    fastpath: shopping
+  - text: Erinnere mich in 20 Minuten an den Ofen
+    expect: [add_todo|add_routine]
+    fastpath: reminders
+  - text: Timer 10 minutes
+    expect: [set_timer|add_todo]
+    fastpath: timers

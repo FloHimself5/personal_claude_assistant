@@ -553,3 +553,7 @@ spotify:
   playlists: {}            # aliases, e.g. {focus: "Deep Focus Mix"}
   # after_briefing: {playlist: "Morning Coffee", device: "Kitchen Speaker", volume: 30}
   # french_days_playlist: "Chansons"
+
+fastpath:                     # ⚡ simple commands answered locally, no model run (docs/fastpath.md); /fast lists them
+  enabled: true
+  intents: {lights: true, shopping: true, timers: true, reminders: true, stock: true}

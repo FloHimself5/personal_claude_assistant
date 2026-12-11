@@ -1241,7 +1241,7 @@ class RegressionConfig(BaseModel):
     weekday: int = Field(6, ge=0, le=6)
     """0 = Monday ... 6 = Sunday."""
     hour: int = Field(23, ge=0, le=23)
-    max_requests: int = Field(20, ge=1, le=50)
+    max_requests: int = Field(25, ge=1, le=50)
     skip_above_percent: float = Field(70, ge=0, le=100)
     """Skip the run when a plan window (5-hour / 7-day) is used above this."""
     requests_file: Path = Path("regression/requests.yaml")
@@ -1400,6 +1400,25 @@ class NoticeConfig(NotificationsConfig):
     """Language of titles and buttons (learning content is unaffected)."""
 
 
+class FastpathIntentsConfig(BaseModel):
+    """Per-intent switches of the local fast path."""
+
+    lights: bool = True
+    shopping: bool = True
+    timers: bool = True
+    reminders: bool = True
+    stock: bool = True
+
+
+class FastpathConfig(BaseModel):
+    """Local fast path (fastpath/): simple, unambiguous commands ("kitchen light off", "milk on the shopping
+    list", "timer 10 minutes") are matched against German/English templates and run without a Claude turn;
+    anything unsure goes to Claude unchanged."""
+
+    enabled: bool = True
+    intents: FastpathIntentsConfig = Field(default_factory=FastpathIntentsConfig)
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1453,6 +1472,7 @@ class Settings(BaseModel):
     messages: MessagesConfig = Field(default_factory=MessagesConfig)
     instance: InstanceConfig = Field(default_factory=InstanceConfig)
     admin_console: AdminConsoleConfig = Field(default_factory=AdminConsoleConfig)
+    fastpath: FastpathConfig = Field(default_factory=FastpathConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
