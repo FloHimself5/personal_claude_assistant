@@ -92,7 +92,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.6 -->
 <!-- auto:stats -->
-Version **0.6.0** (Android app 0.6.0) · 37 pluggable built-in features · about 167 MCP tools · about 1974 tests
+Version **0.6.11** (Android app 0.6.11) · 46 pluggable built-in features · about 186 MCP tools · about 2286 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -116,7 +116,8 @@ flowchart LR
         T[In-process MCP tools<br/>memory · web · calendar · todos · files · home · transit · kitchen …]
         D[Delegation<br/>registry · job manager · approval bridge · watchdog]
         BG[Background services<br/>routines · reminders · doctor · listeners · nightly self-check]
-        N[Notify fan-out<br/>discord · app · both]
+        AUT[Autonomy policy<br/>kinds · levels · undo · Jarvis did log]
+        N[Notify fan-out<br/>discord · app · both<br/>quiet hours · digests]
         DB[(SQLite<br/>state.db, kitchen.db, health.db)]
         WS[[workspace/<br/>personality + memory .md]]
     end
@@ -144,7 +145,7 @@ flowchart LR
     MA --> T
     MA --> D --> A1 & A2
     D -- cards, questions, approvals --> N
-    BG --> N --> CH
+    BG --> AUT --> N --> CH
     T --> DB
     D --> DB
     MA -. acquires .-> SL
@@ -175,6 +176,8 @@ valid across turns. Everything that changes lives in the user turn:
   facts they touch, retries when a usage limit is hit, and old notes move to `memory/archive/`, never deleted.
 - **Tool search watch:** ToolSearch use and "can't" replies without a tool call are counted (no content);
   `/tools stats` (admin) lists the most searched tools of the last 7 days to tune the always-loaded set.
+- **Interests and autonomy stay out of the prompt.** Scores, the "Jarvis did" log and digests are computed
+  locally; Claude sees only the few interest names or card texts a reply needs.
 - **Overnight jobs:** the [night shift](docs/nightshift.md) improves the repo in a worktree, the nightly
   self-check diagnoses recent errors, and the nightly security check scans new files locally (no model) and
   only posts when it finds something; a clean night is one line in the briefing.
@@ -209,6 +212,28 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
   ticks, notes and messages made without a connection sync exactly once.
 - **Durable work.** Card buttons, sub-agent jobs and approvals survive restarts (`data/actions.db`, job
   checkpoints); per-instance app update channels decide which build each phone is offered.
+- **Autonomy framework.** Everything Jarvis does on its own is a named *kind* (for example `kitchen.shopping_add`)
+  with a level: `off`, `ask` (one Do it / Skip card), `tell` (done, one line with a 24 h Undo) or `silent` (only
+  in the "Jarvis did" log). A kind declares its cap and whether it is reversible; irreversible kinds stay at
+  `ask`, and paying, deleting data and reading the partner's data are hard-never. The policy adds a kill switch,
+  an adaptive drop (undone 3 times in 14 days: one level lower), a daily token budget and a per-day rate cap.
+  Work that needs a model is deferred while the 5-hour Claude window is at 90 % or more; user requests never wait.
+  Feature loops run under a supervisor (back-off restarts, at most 3 per hour, then an admin notice), and
+  features talk to each other over a small in-process event bus (`core/events.py`).
+- **Notification gate.** Proactive messages carry a kind and tier. Quiet hours hold everything except safety and
+  running approvals; low-tier reports are collected into one digest; held items go into the morning briefing's
+  "while you slept" block; the driving flag holds `tell` lines until you stop.
+- **Interests.** A local store of what you like (confirmed in chat, learned weekly from Spotify, chat facts,
+  newsletters and recurring calendar entries, at most 3 offers a week). Source plugins (football, TV via TVmaze,
+  markets) produce events; scoring is local (strength x event weight x freshness x nearness, zero tokens) and
+  feeds the briefing's "For you" block and My day. Small talk may name up to 3 fitting interests to Claude.
+  An interest becomes shared with a partner only when both confirm.
+- **Presence between partners.** Each instance reduces its own location to `home`, `away` or `on_the_way` plus a
+  5-minute-step ETA; only that state reaches the shared store (opt-in, pausable, stale after a while). Coordinates
+  and zone names never leave the instance.
+- **End-to-end vault.** Secret files are encrypted on the phone (PBKDF2-SHA256 600k, AES-256-GCM); the server and
+  Jarvis hold ciphertext and names only, and vault items are excluded from memory, search, OCR and plaintext
+  backups ([docs/vault.md](docs/vault.md)).
 - **Workspace guard.** A `PreToolUse` hook locks the master agent's file tools to its workspace, with symlinks
   resolved; individual extra files can be allow-listed. The master has no shell.
 
@@ -219,10 +244,11 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 |---|---|
 | `parking` | The parking feature: car Bluetooth events -> spot; `where_did_i_park` tool, `/park`, `/api/v1/car/*` |
 | `learning` | The learning feature: tools, /learn, immersion, rescue, quiz notifications, briefing, app API |
-| `tts` | The tts feature: spoken replies (local Piper). `/speak on/off/voice`; the reply to a voice message is |
+| `tts` | The tts feature: spoken replies (Qwen3 voice or Piper, locally). `/speak on/off/voice`, |
 | `device_actions` | The device_actions feature: `set_timer` / `set_alarm` / `suggest_wake_alarm` tools; the phone app runs the |
 | `capture` | The capture feature: `POST /api/v1/capture {text}` -> {routed_to, id, undo_token}; `POST /capture/undo` |
 | `routines_care` | The routines_care feature: medication/routine reminders with a Taken button (`/meds`; local) |
+| `checkups` | CheckupsFeature: the checkups list (A25): chat tools, `/checkups`, phone API, My day / This week items and |
 | `spotify` | The spotify feature: music tools, /music, /api/v1/music/*, OAuth callback, briefing autoplay, doctor check |
 | `jokes` | The jokes feature: shared inside-jokes database (share point `jokes`), tools, `/jokes`, `/api/v1/jokes` |
 | `us` | The us feature: two Jarvis, one couple (share point `us`, ``<root>/shared/us/us.db``) |
@@ -248,12 +274,20 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `workouts` | The workouts feature: gym logging in this instance's own ``<data_dir>/workouts.db`` (never a share point), |
 | `mealplan` | The meal plan feature: Sunday proposal card, Kitchen → Week in the app (``/api/v1/kitchen/mealplan``), |
 | `mail_triage` | The mail triage feature (R36): the app's Post tab |
+| `smarthome_auto` | SmarthomeAutoFeature: lights on when you arrive home after dark, off when everyone has left |
+| `smarthome_groups` | Light group aliases from chat: tool ``light_group`` and ``/lightgroup`` (smarthome/groups.py) |
+| `mail_auto` | MailAutoFeature: the mail automations (service.py) on top of mail triage. Listens to the mail events on |
+| `travel_auto` | TravelAutoFeature: travel blocks, morning commute check, trip prep and birthday gift prep (service.py) |
 | `usersettings` | The usersettings feature: Jarvis reads and changes the user's settings from chat (tools settings_get / |
 | `inbox` | Chat side of the action inbox: `/inbox` and the `inbox` tool list what waits for a decision and can snooze, |
 | `contracts` | The contracts feature: subscriptions and contracts with notice deadlines |
 | `claude_login` | ClaudeLoginFeature (R09): notice when Claude's subscription login is gone, and log in again from the app |
+| `interests` | The interests feature (C1/C2/C4/C5): `interests.db` per instance, source plugins polled in the background, |
 | `ideas` | The ideas feature: an ideas inbox per instance (`<workspace>/ideas.md`) the developer session reads later |
 | `update_canary` | Update canary feature: weekly background check, `/updates`. Admin instance only; off by default |
+| `autonomy` | AutonomyFeature: builds the autonomy service (policy + done-log), the usage gate (A32), the phone API |
+| `overview` | OverviewFeature: `/status all [group]`, overview_get / automation_set_level, `GET /status/overview` |
+| `vault` | Vault feature: the phone API for end-to-end encrypted files (`/api/v1/vault`, docs/app-api.md) |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use

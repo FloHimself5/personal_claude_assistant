@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.7.0 (unreleased) — Jarvis does things on its own, and knows what you like
+Summary of 0.6.1–0.6.11.
+
+**My day and app**
+- **My day** (was Today): up to 7 small cards that reorder by time of day, a "This week" card, hideable cards, briefing in a sheet; "More › page" breadcrumbs, scroll-to-top on tab re-tap, settings links from chat that highlight the section.
+- **Command sheet**: a ⊞ button opens quick actions, pins and all tools (Voice memo, Photo, Scan letter included); suggestion chips appear only when time or place fits; pins become launcher shortcuts.
+- **Notes and workouts**: Learned and Ideas tabs; custom exercises and voice-logged sets work offline and sync later.
+- **Mail**: contacts count as known senders (hashes only on the server), new mail is sorted on arrival (IMAP IDLE), reply drafts show in the editor and are only sent after "I checked the draft".
+
+**Automation and autonomy**
+- **Autonomy framework**: every automatic action is a kind with a level (off, ask first, tell with 24 h Undo, silent); hard limits (never pay, delete data or read the partner's data; outside mail only after approval); kill switch `/auto off`; adaptive drop after repeated undos.
+- **"Jarvis did"**: a feed of everything done on its own, by day, with Undo countdown and Do it / Skip for open asks; a Levels page and a My day card.
+- **Usage-aware**: at 90 % of the 5-hour window background model work waits for the reset; chat always runs. Crashed feature loops restart on their own (1/5/15 min, then a notice).
+- **Automations**: kitchen (low stock to list, meal plan ingredients, use-it-up swap, Lidl receipts), mail (deliveries, appointments to calendar, invoices, folder rules, newsletter unsubscribe), calendar and travel (travel blocks, commute check, packing list), health (checkups, refill reminders), money (receipts to split expenses, price changes, cancellation drafts), contracts (keep / cancel / unused), system (security fixes in a worktree, weekly disk tidy). "Off" also stops the older direct behaviour.
+- **Notification gate**: quiet hours, digests and a driving hold; held items show up in the briefing's "while you slept" block.
+
+**Interests**
+- **Interests**: tell Jarvis what you like; a "For you" block in the brief (max 3, scored locally, no push). Sources: football, TV shows (TVmaze), stocks and crypto. Interests screen with stars, watch-for, mute, forget, "why did I get this?" and a spoiler guard; match-day live card.
+- **Learned suggestions**: a nightly local pass offers at most 3 interests a week as Yes / No / Never cards.
+- **Small talk and shared interests**: replies may use up to 3 fitting interests (per-user switch); an interest is shared only when both partners confirm; date and gift ideas use shared interests only.
+
+**Vault and files**
+- **Vault**: secret files encrypted on the phone (PBKDF2-SHA256 600k + AES-256-GCM); the server stores ciphertext and names only; Jarvis can list names but never read them; excluded from memory, search, OCR and plaintext backups. Passphrase or fingerprint unlock, auto-lock, send from chat or the share target, read-only browser decrypt at `/vault`. Threat model in docs/vault.md.
+- **Scans**: confident scans file themselves with "Filed as ..." and Undo.
+
+**Home and presence**
+- **Presence**: home / away / on the way with a rounded ETA, shared only as these words, pausable (`/presence pause 2h`); lights on when you arrive after dark, off when everyone left.
+- **Light groups**: name lights that go together and control them as one in chat, fast path and app; an alias that matches exactly a room's lights replaces that room in lists.
+- **On/off overview**: `/status all` lists features, automations with levels, settings and sharing.
+
+**Voice and orb**
+- **Orb**: animated body and orbiting dots per state, smooth eased transitions, red when recording, six orb app icons.
+- **Voice**: a designed voice (Qwen3-TTS on Apple Silicon, optional extra) with Piper and the phone voice as fallbacks; times, dates, units and money are spoken properly.
+
+**Admin and instances**
+- **Admin app**: sidebar (Overview, People, Compare, Activity, System), a page per person, permissions as a form, typed confirms, Automations tab with levels, kill switch and a compared matrix, activity across both instances.
+
+**Quality**
+- Tests no longer start the real Claude CLI; TV listings use the configured country; German titles for automation kinds; partner messages show full text in notifications.
+
 ## 0.6.11 (2026-12-11) — interests wave 3, cleanups
 - **Learned interests**: a nightly local pass over Spotify top artists, chat facts, newsletter senders and recurring calendar entries offers at most 3 interests a week as Yes / No / Never cards; candidates are matched against the football, TV and market catalogs where possible.
 - **Interest small talk**: replies may pick up to 3 interests that fit the message (only those names go to Claude); per-user switch in settings.
