@@ -503,3 +503,13 @@ def test_registered_builtin():
     from personal_claude_assistant.core.features_registry import BUILTIN
 
     assert "autonomy.feature:AutonomyFeature" in BUILTIN
+
+
+def test_every_kind_title_has_german(monkeypatch):
+    import personal_claude_assistant.core.notice as notice
+    from personal_claude_assistant.core.autonomy import TITLES_DE, ActionKind, kind_title
+
+    monkeypatch.setattr(notice, "stored_language", lambda: "de")
+    k = ActionKind("paperwork.file_scan", reversible=True, title="Confident scans file themselves")
+    assert kind_title(k) == TITLES_DE["paperwork.file_scan"]
+    assert kind_title(ActionKind("x.y", reversible=True, title="T")) == "T"

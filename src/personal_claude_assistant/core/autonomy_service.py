@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .actions import durable, durable_choices, register_action
-from .autonomy import Decision, Policy, get_kind, handlers
+from .autonomy import Decision, Policy, get_kind, handlers, kind_title
 from .donelog import ASK_TTL, UNDO_TTL, DoneLog
 from .notice import FOR_YOU, REPORT, WHENEVER, make_notice
 
@@ -197,7 +197,7 @@ class Autonomy:
         return {
             "id": row["id"],
             "kind": row["kind"],
-            "kind_title": (k.title if k else "") or row["kind"],
+            "kind_title": kind_title(k) if k else row["kind"],
             "title": row["title"],
             "level": row["level"],
             "state": row["state"],

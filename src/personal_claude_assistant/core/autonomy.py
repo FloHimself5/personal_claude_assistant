@@ -137,6 +137,47 @@ class _Entry:
 
 _KINDS: dict[str, _Entry] = {}
 
+TITLES_DE: dict[str, str] = {
+    "kitchen.shopping_add": "Auf die Einkaufsliste setzen",
+    "kitchen.shopping_add_low_stock": "Wenig Vorrat kommt auf die Einkaufsliste",
+    "kitchen.receipt_apply": "Kassenbon füllt den Vorrat und hakt die Liste ab",
+    "system.loop_restart": "Abgestürzte Funktionsschleife neu starten",
+    "system.usage_defer": "Auf das Zurücksetzen des 5-Stunden-Fensters warten",
+    "smarthome.arrive_lights_on": "Licht an, wenn du nach Einbruch der Dunkelheit heimkommst",
+    "smarthome.leave_lights_off": "Licht aus, wenn alle gegangen sind",
+    "mail.delivery": "Lieferungen in Mein Tag",
+    "mail.calendar_draft": "Termine aus Mails in den Kalender",
+    "mail.invoice_file": "Rechnungsmails in Papierkram und Zahlen-bis-Aufgabe",
+    "mail.folder_rule": "Ordnerregeln aus deinen Verschiebungen",
+    "mail.unsubscribe": "Ignorierte Newsletter abbestellen",
+    "mail.reply_draft": "Antwortentwürfe (Jarvis sendet nie)",
+    "expenses.receipt_expense": "Ein Beleg wird zur gemeinsamen Ausgabe",
+    "expenses.price_change": "Ein Abo wurde teurer",
+    "contracts.cancel_letter": "Kündigungsschreiben vor Fristende",
+    "checkups.book_todo": "Aufgaben zum Termin-Buchen für Vorsorge",
+    "checkups.learn_done": "Vorsorgetermine aus dem Kalender lernen",
+    "care.refill": "Medikamenten-Nachschub auf die Liste",
+    "update_canary.security_update": "Getestetes Sicherheitsupdate einspielen",
+    "mealplan.shopping_fill": "Angenommener Essensplan füllt die Einkaufsliste",
+    "mealplan.use_it_up_swap": "Abendessen tauschen, um Ablaufendes zu verbrauchen",
+    "routines.calm_morning": "Ruhigerer Morgen nach kurzer Nacht",
+    "travel.block": "Reisezeit-Blöcke vor Terminen außer Haus",
+    "travel.commute_check": "Pendel-Check am Morgen",
+    "travel.trip_prep": "Reisevorbereitung: Packliste und Aufgaben",
+    "birthdays.gift_prep": "Geschenkideen als Aufgabe",
+    "backup.disk_tidy": "Speicher aufräumen (alte Logs, Caches, Teil-Downloads)",
+    "paperwork.file_scan": "Sichere Scans legen sich selbst ab",
+}
+
+
+def kind_title(k: ActionKind, lang: str | None = None) -> str:
+    """The kind's title in the app language (German when the phone chose it or `lang` is "de")."""
+    from .notice import stored_language
+
+    if (stored_language() or lang) == "de" and k.name in TITLES_DE:
+        return TITLES_DE[k.name]
+    return k.title or k.name
+
 
 def register_kind(kind: ActionKind, do: Handler | None = None, undo: Handler | None = None) -> ActionKind:
     """Register (or replace) a kind. `do(payload)` does the work (may return ``{"undo": payload}`` for the
@@ -276,12 +317,12 @@ class Policy:
                 return Decision(False, level, "rate cap")
         return Decision(True, level, hold=self._hold() if level == "tell" else "")
 
-    def describe(self, name: str) -> dict[str, Any]:
+    def describe(self, name: str, lang: str | None = None) -> dict[str, Any]:
         k = get_kind(name)
         assert k is not None
         return {
             "name": k.name,
-            "title": k.title or k.name,
+            "title": kind_title(k, lang),
             "reversible": k.reversible,
             "max_level": k.max_level,
             "cap": k.cap,
