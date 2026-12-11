@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.interfaces import Card, CardSection
-from ..diagnostics.redact import redact
+from ..diagnostics.redact import hide_personal, redact
 from ..diagnostics.tracker import ErrorStore, fingerprint
 from ..util.filelock import try_lock
 
@@ -302,8 +302,8 @@ class NightlyDebug:
         actions: dict[str, Callable[[], Awaitable[None]]] = {}
         dbg = self.debugger
         for n, i in enumerate(issues, 1):
-            what = _short(f"{i.component}: {i.message}")
-            tail = f" — {_short(i.detail, 80)}" if i.detail else ""
+            what = _short(hide_personal(f"{i.component}: {i.message}"))  # posted to chat
+            tail = f" — {_short(hide_personal(i.detail), 80)}" if i.detail else ""
             lines.append(f"{n}. {what} (×{i.count}) · {i.status}{tail}")
             if i.fix_id:
                 actions[f"Apply {n}"] = lambda fid=i.fix_id: dbg.apply(fid)
