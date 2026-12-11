@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2 (2026-12-11) — autonomy, kitchen and system automations, presence
+- **Autonomy framework**: every automatic action has a level (silent / tell with 24 h undo / ask first), hard limits (never pay, delete data or read the partner's data; outside mail only after approval), kill switch `/auto off`, "Jarvis did" feed API, audit log entries.
+- **Usage-aware**: at 90 % of the 5-hour window background work waits for the reset; chat always runs. Crashed feature loops restart on their own (1/5/15 min, then a notice).
+- **Kitchen automations**: low stock → shopping list, accepted meal plan → missing ingredients on the list, use-it-up dinner swap (ask), Lidl receipt ticks off the list and fills stock.
+- **System automations**: security fixes tested right away in a worktree (ask), weekly disk tidy with a 24 h trash.
+- **Us presence**: home / away / on the way with a rounded ETA, shared only as these words; pause any time (`/presence pause 2h`); card on the Us screen and a line on My day.
+- **Admin app overhaul**: sidebar (Overview · People · Compare · Activity · System), a page per person, permissions as a form, typed confirms in a sheet, popover in sections.
+- **Fix**: partner messages show the full text in the notification.
+
 ## 0.6.1 (2026-12-11) — after-0.6 wave 1
 - **My day** (was Today): up to 7 small cards that reorder by time of day (morning: weather, leave-by, agenda; evening: tonight, tomorrow, done today, wrap-up); empty cards disappear; "This week" card for the next 7 days; briefing opens in a sheet; cards can be hidden (⋮ or long-press); shortcuts moved under the orb on the Jarvis tab.
 - **Notes**: new "Learned" tab with an Edit dialog (edit, forget) and an "Ideas" tab (add, delete).
