@@ -93,8 +93,9 @@ fun CompanionApp(vm: AppViewModel) {
         (EntryPoints.resolve(raw) as? NavTarget.Page)?.let { focus.ask(it.id, it.section) }
         if (id != null) { if (id == Sections.MORE) { page = null; tab = id } else if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE } }
     }
+    var dashFrom by remember { mutableStateOf<String?>(null) } // page Back returns to from the dashboard
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
-        { path: String -> host.open(path); open(MorePage.DASHBOARD) }
+        { path: String -> host.open(path); if (page != MorePage.DASHBOARD) dashFrom = page; open(MorePage.DASHBOARD) }
     }
 
     val badges = if (state.paired) rememberMoreBadges(vm) else emptyMap()
@@ -133,7 +134,7 @@ fun CompanionApp(vm: AppViewModel) {
 
     // Back: viewer > dashboard history > More sub-page > back to the first tab (later handlers win).
     BackHandler(enabled = state.paired && tab != tabs.first() && page == null) { tab = tabs.first() }
-    val (backProgress, backEdge) = SubPageBackHandler(tab == Sections.MORE && page != null) { page = null }
+    val (backProgress, backEdge) = SubPageBackHandler(tab == Sections.MORE && page != null) { page = if (page == MorePage.DASHBOARD) dashFrom.also { dashFrom = null } else null }
     BackHandler(enabled = page == MorePage.DASHBOARD && tab == Sections.MORE && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = tab == MorePage.DASHBOARD && dashboard?.canGoBack == true) { dashboard?.web?.goBack() }
     BackHandler(enabled = state.viewer != null) { vm.closeViewer() }
@@ -219,10 +220,7 @@ fun CompanionApp(vm: AppViewModel) {
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
-            MorePage.HEALTH -> {
-                HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
-                if (state.status?.features?.get("workouts") == true) SettingsAnchor("health/training") { TrainingSection(vm.training) { HcWriteRow() } }
-            }
+            MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.NOTES -> NotesScreen(

@@ -1692,4 +1692,18 @@
     <string name="tool_contracts_desc">Abos, Verträge und ihre Kündigungsfristen</string>
     <string name="tool_drive_name">Fahrmodus</string>
     <string name="tool_drive_desc">Große Tasten fürs Auto</string>
+    <string name="ui_health_tab_sync">Abgleich</string>
+    <string name="ui_hc_needs_update">Health Connect braucht ein Update</string>
+    <string name="ui_hc_unavailable">Health Connect nicht verfügbar</string>
+    <string name="ui_hc_update">Health Connect aktualisieren</string>
+    <string name="ui_hc_install">Health Connect installieren</string>
+    <string name="ui_hc_history_yes">Verlauf: ja</string>
+    <string name="ui_hc_history_no">Verlauf: nein (nur die letzten 30 Tage)</string>
+    <string name="ui_hc_background_yes">Hintergrund: ja</string>
+    <string name="ui_hc_background_no">Hintergrund: nein (Abgleich bei geöffneter App)</string>
+    <string name="ui_hc_no_data_today">Heute noch keine Daten abgeglichen</string>
+    <string name="ui_hc_last_result">Letztes Ergebnis: %1$s</string>
+    <string name="ui_hc_history_imported"> · Verlauf importiert</string>
+    <string name="ui_hc_history_importing"> · Verlauf wird importiert (bei %1$s)</string>
+    <string name="ui_hc_tip_dismiss">Verstanden</string>
 </resources>

@@ -1738,4 +1738,18 @@
     <string name="tool_contracts_desc">Subscriptions, contracts and their notice periods</string>
     <string name="tool_drive_name">Drive mode</string>
     <string name="tool_drive_desc">Big buttons for the car</string>
+    <string name="ui_health_tab_sync">Sync</string>
+    <string name="ui_hc_needs_update">Health Connect needs an update</string>
+    <string name="ui_hc_unavailable">Health Connect not available</string>
+    <string name="ui_hc_update">Update Health Connect</string>
+    <string name="ui_hc_install">Install Health Connect</string>
+    <string name="ui_hc_history_yes">history: yes</string>
+    <string name="ui_hc_history_no">history: no (only the last 30 days)</string>
+    <string name="ui_hc_background_yes">background: yes</string>
+    <string name="ui_hc_background_no">background: no (syncs when the app is open)</string>
+    <string name="ui_hc_no_data_today">No data synced yet today</string>
+    <string name="ui_hc_last_result">Last result: %1$s</string>
+    <string name="ui_hc_history_imported"> · history imported</string>
+    <string name="ui_hc_history_importing"> · importing history (at %1$s)</string>
+    <string name="ui_hc_tip_dismiss">Got it</string>
 </resources>

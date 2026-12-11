@@ -85,7 +85,7 @@ private fun isDe(): Boolean = AppLocale.current(LocalContext.current).startsWith
 
 /** The Training part of More → Health: this week, start/continue, templates, weekly chart, recent workouts. */
 @Composable
-fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Unit)? = null) {
+fun TrainingSection(training: TrainingController) {
     val ui by training.state.collectAsStateWithLifecycle()
     val de = isDe()
     LaunchedEffect(Unit) { training.refresh() }
@@ -93,9 +93,8 @@ fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Un
     val st = ui.state
     val unit = ui.unit
 
-    Spacer(Modifier.height(20.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.ui_wo_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Spacer(Modifier.weight(1f))
         listOf("kg", "lb").forEach { u ->
             Pill(u, Modifier.padding(start = 6.dp), strong = unit == u) { training.setPrefs(unit = u) }
         }
@@ -162,7 +161,6 @@ fun TrainingSection(training: TrainingController, hcWrite: (@Composable () -> Un
         }
         Switch(checked = st?.sharePartner == true, onCheckedChange = { training.setPrefs(sharePartner = it) })
     }
-    hcWrite?.invoke()
 
     if (showActive && ui.active != null) ActiveWorkoutDialog(training) { showActive = false }
     ui.finished?.let { FinishedDialog(it, unit, training) }

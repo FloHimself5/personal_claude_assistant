@@ -6,8 +6,13 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,8 +36,52 @@ import io.github.jarvis.companion.health.HcAvailability
 import io.github.jarvis.companion.health.HealthAccess
 import io.github.jarvis.companion.health.HealthSync
 
+/** Which blocks the Health page shows; pure so it can be unit-tested. */
+object HealthPageLogic {
+    enum class Tab { TRAINING, SYNC }
+
+    /** Training first when workouts is on; Sync only when the health feature is on. */
+    fun tabs(health: Boolean, workouts: Boolean): List<Tab> =
+        listOfNotNull(if (workouts) Tab.TRAINING else null, if (health) Tab.SYNC else null)
+
+    /** The page needs a switch only when both parts exist. */
+    fun showSwitch(tabs: List<Tab>) = tabs.size > 1
+
+    fun showTrends(serverEnabled: Boolean?, hasDashboard: Boolean) = hasDashboard && serverEnabled != false
+
+    /** Tip for Zepp users: only while no data type is granted, until dismissed. */
+    fun showZeppTip(dataGranted: Int, dismissed: Boolean) = dataGranted == 0 && !dismissed
+}
+
+private const val TIP_PREFS = "health_ui"
+private const val TIP_KEY = "zepp_tip_dismissed"
+
+/** The Health page body: one switch (Training | Sync), then GlassCards. The title comes from the page frame. */
 @Composable
-fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -> Unit)? = null) {
+fun HealthPage(vm: AppViewModel, features: Map<String, Boolean>?, onViewTrends: (() -> Unit)?) {
+    val health = features == null || features["health"] == true
+    val workouts = features?.get("workouts") == true
+    val tabs = HealthPageLogic.tabs(health, workouts)
+    var sel by rememberSaveable { mutableIntStateOf(0) }
+    val cur = tabs.getOrNull(sel) ?: tabs.firstOrNull()
+    if (HealthPageLogic.showSwitch(tabs)) {
+        Segmented(tabs.map { stringResource(if (it == HealthPageLogic.Tab.TRAINING) R.string.ui_wo_title else R.string.ui_health_tab_sync) }, tabs.indexOf(cur)) { sel = it }
+    }
+    when (cur) {
+        HealthPageLogic.Tab.TRAINING -> SettingsAnchor("health/training") { TrainingSection(vm.training) }
+        HealthPageLogic.Tab.SYNC -> HealthSection(vm, features?.get("health"), onViewTrends, showTitle = false) { HcWriteRow() }
+        null -> {}
+    }
+}
+
+@Composable
+fun HealthSection(
+    vm: AppViewModel,
+    serverEnabled: Boolean?,
+    onViewTrends: (() -> Unit)? = null,
+    showTitle: Boolean = true,
+    hcWrite: (@Composable () -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
@@ -52,76 +101,80 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
         tick++
         if (got.any { it in HealthAccess.DATA }) vm.healthSyncNow()
     }
+    var tipGone by remember { mutableStateOf(runCatching { ctx.getSharedPreferences(TIP_PREFS, 0).getBoolean(TIP_KEY, false) }.getOrDefault(false)) }
+    val muted = MaterialTheme.typography.bodySmall
+    val trends = onViewTrends != null && HealthPageLogic.showTrends(serverEnabled, true)
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.sec_health_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        if (onViewTrends != null && serverEnabled != false) {
-            FilledTonalButton(onClick = onViewTrends) { Text(stringResource(R.string.ui_view_trends)) }
+    if (showTitle || trends) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showTitle) Text(stringResource(R.string.sec_health_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            else Spacer(Modifier.weight(1f))
+            if (trends) TextButton(onClick = onViewTrends!!) { Text(stringResource(R.string.ui_view_trends)) }
         }
     }
-    if (serverEnabled == false) {
-        Text(stringResource(R.string.ui_health_sync_is_off_on_the_),
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-    when (availability) {
-        HcAvailability.NOT_INSTALLED, HcAvailability.NEEDS_UPDATE -> {
-            ClearListItem(
-                headlineContent = {
-                    Text(if (availability == HcAvailability.NEEDS_UPDATE) "Health Connect needs an update" else "Health Connect not available")
-                },
-                supportingContent = { Text(stringResource(R.string.ui_built_into_android_14_on_o)) },
-            )
-            OutlinedButton(onClick = {
-                runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
-            }) { Text(if (availability == HcAvailability.NEEDS_UPDATE) "Update Health Connect" else "Install Health Connect") }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.ui_health_connect), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+        if (serverEnabled == false) {
+            Text(stringResource(R.string.ui_health_sync_is_off_on_the_), style = muted, color = Jarvis.TextMuted, modifier = Modifier.padding(top = 4.dp))
         }
-        HcAvailability.AVAILABLE -> {
-            val data = granted.count { it in HealthAccess.DATA }
-            val missing = requested - granted
-            ClearListItem(
-                headlineContent = { Text(stringResource(R.string.ui_health_access, data, HealthAccess.DATA.size)) },
-                supportingContent = {
-                    Text(
-                        listOf(
-                            if (HealthAccess.HISTORY in granted) "history: yes" else "history: no (only the last 30 days)",
-                            if (HealthAccess.BACKGROUND in granted) "background: yes" else "background: no (syncs when the app is open)",
-                        ).joinToString(" · "),
-                    )
-                },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (missing.isNotEmpty()) Button(onClick = { launcher.launch(requested) }) { Text(stringResource(R.string.ui_grant_access)) }
-                OutlinedButton(onClick = {
-                    runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
-                }) { Text(stringResource(R.string.ui_health_connect)) }
+        when (availability) {
+            HcAvailability.NOT_INSTALLED, HcAvailability.NEEDS_UPDATE -> {
+                val update = availability == HcAvailability.NEEDS_UPDATE
+                Text(stringResource(if (update) R.string.ui_hc_needs_update else R.string.ui_hc_unavailable), Modifier.padding(top = 8.dp), color = Jarvis.Text)
+                Text(stringResource(R.string.ui_built_into_android_14_on_o), style = muted, color = Jarvis.TextMuted)
+                OutlinedButton(
+                    onClick = { runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) } },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text(stringResource(if (update) R.string.ui_hc_update else R.string.ui_hc_install)) }
             }
-            ClearListItem(
-                headlineContent = { Text(health.today ?: "No data synced yet today") },
-                supportingContent = {
-                    Text(
-                        buildString {
-                            append(
-                                if (health.syncing) stringResource(R.string.ui_syncing)
-                                else stringResource(R.string.ui_last_sync, health.lastSyncMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() } ?: stringResource(R.string.ui_never)),
-                            )
-                            health.lastError?.let { append(" · $it") }
-                            health.report?.let { append("\nLast result: $it") }
-                            append(
-                                when {
-                                    health.backfillDone -> " · history imported"
-                                    health.backfillFrom != null -> " · importing history (at ${health.backfillFrom})"
-                                    else -> ""
-                                },
-                            )
-                        },
-                    )
-                },
-            )
-            if (data > 0) OutlinedButton(onClick = { vm.healthSyncNow() }) { Text(stringResource(R.string.cs_sync_now)) }
-            Text(stringResource(R.string.ui_tip_in_the_zepp_app_enable),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            HcAvailability.AVAILABLE -> {
+                val data = granted.count { it in HealthAccess.DATA }
+                val missing = requested - granted
+                Text(stringResource(R.string.ui_health_access, data, HealthAccess.DATA.size), Modifier.padding(top = 8.dp), color = Jarvis.Text)
+                Text(
+                    listOf(
+                        stringResource(if (HealthAccess.HISTORY in granted) R.string.ui_hc_history_yes else R.string.ui_hc_history_no),
+                        stringResource(if (HealthAccess.BACKGROUND in granted) R.string.ui_hc_background_yes else R.string.ui_hc_background_no),
+                    ).joinToString(" · "),
+                    style = muted, color = Jarvis.TextMuted,
+                )
+                Text(health.today ?: stringResource(R.string.ui_hc_no_data_today), Modifier.padding(top = 8.dp), color = Jarvis.Text)
+                val never = stringResource(R.string.ui_never)
+                val synced = if (health.syncing) stringResource(R.string.ui_syncing)
+                else stringResource(R.string.ui_last_sync, health.lastSyncMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() } ?: never)
+                val history = when {
+                    health.backfillDone -> stringResource(R.string.ui_hc_history_imported)
+                    health.backfillFrom != null -> stringResource(R.string.ui_hc_history_importing, health.backfillFrom.toString())
+                    else -> ""
+                }
+                val lastResult = health.report?.let { stringResource(R.string.ui_hc_last_result, it) }
+                Text(
+                    buildString {
+                        append(synced)
+                        health.lastError?.let { append(" · $it") }
+                        lastResult?.let { append("\n").append(it) }
+                        append(history)
+                    },
+                    style = muted, color = Jarvis.TextMuted,
+                )
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (missing.isNotEmpty()) Button(onClick = { launcher.launch(requested) }) { Text(stringResource(R.string.ui_grant_access)) }
+                    if (data > 0) FilledTonalButton(onClick = { vm.healthSyncNow() }) { Text(stringResource(R.string.cs_sync_now)) }
+                    OutlinedButton(onClick = {
+                        runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
+                    }) { Text(stringResource(R.string.ui_health_connect)) }
+                }
+                hcWrite?.invoke()
+                if (HealthPageLogic.showZeppTip(data, tipGone)) {
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.ui_tip_in_the_zepp_app_enable), style = muted, color = Jarvis.TextMuted, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            tipGone = true
+                            runCatching { ctx.getSharedPreferences(TIP_PREFS, 0).edit().putBoolean(TIP_KEY, true).apply() }
+                        }) { Text(stringResource(R.string.ui_hc_tip_dismiss)) }
+                    }
+                }
+            }
         }
     }
 }

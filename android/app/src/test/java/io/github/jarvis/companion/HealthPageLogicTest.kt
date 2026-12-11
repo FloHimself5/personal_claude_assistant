@@ -1,0 +1,46 @@
+package io.github.jarvis.companion
+
+import io.github.jarvis.companion.ui.HealthPageLogic
+import io.github.jarvis.companion.ui.HealthPageLogic.Tab
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HealthPageLogicTest {
+    @Test
+    fun trainingComesFirstWhenBothAreOn() {
+        val tabs = HealthPageLogic.tabs(health = true, workouts = true)
+        assertEquals(listOf(Tab.TRAINING, Tab.SYNC), tabs)
+        assertTrue(HealthPageLogic.showSwitch(tabs))
+    }
+
+    @Test
+    fun workoutsOnlyHidesTheSyncBlockAndSwitch() {
+        val tabs = HealthPageLogic.tabs(health = false, workouts = true)
+        assertEquals(listOf(Tab.TRAINING), tabs)
+        assertFalse(HealthPageLogic.showSwitch(tabs))
+    }
+
+    @Test
+    fun healthOnlyShowsSyncWithoutSwitch() {
+        val tabs = HealthPageLogic.tabs(health = true, workouts = false)
+        assertEquals(listOf(Tab.SYNC), tabs)
+        assertFalse(HealthPageLogic.showSwitch(tabs))
+    }
+
+    @Test
+    fun trendsNeedADashboardAndServerSync() {
+        assertTrue(HealthPageLogic.showTrends(true, true))
+        assertTrue(HealthPageLogic.showTrends(null, true))
+        assertFalse(HealthPageLogic.showTrends(false, true))
+        assertFalse(HealthPageLogic.showTrends(true, false))
+    }
+
+    @Test
+    fun zeppTipOnlyWithoutDataAndUntilDismissed() {
+        assertTrue(HealthPageLogic.showZeppTip(0, false))
+        assertFalse(HealthPageLogic.showZeppTip(0, true))
+        assertFalse(HealthPageLogic.showZeppTip(3, false))
+    }
+}
