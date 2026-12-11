@@ -672,6 +672,38 @@ product's name. `product_id` links the line to a kitchen product (name/alias, si
 likely product for an unmatched line (shown, never applied). In chat the same draft gets a compact confirm card
 (`show_recipe_draft`: Save / Discard, or Update / Keep both for a duplicate).
 
+### Paperwork (`/paperwork/...`, `features.paperwork`)
+
+Scan a letter, confirm what was read, file it. The app scans with the ML Kit Document Scanner (edge detection,
+multi-page, on device) or takes a shared PDF/image, uploads it, and shows the extracted fields in an editable
+review sheet (Save / Discard). A PDF's text layer is read locally; only a scan without text (page images, at most 6)
+goes to the model, in one call with a fixed JSON schema. Nothing is filed before Save. Saved letters go into the
+library as `paperwork/<type>/<year>/<YYYY-MM-DD> <sender> <type>.pdf` (page images are merged into one PDF);
+deadlines get a reminder 7 days ahead (nudge, for you) and the day before (time critical); quiet hours apply.
+A letter that needs a reply or a payment stays in the action inbox (`kind: "paperwork"`, `open: "paperwork"`) until
+it is marked done; pending drafts are listed there too.
+
+- `POST /paperwork/scan` (multipart: `file` parts, one PDF and/or up to 12 JPEG/PNG pages, ≤ 25 MB together)
+  → `{"draft"}`. `400` unsupported file / not a letter, `502` the model failed.
+- `GET /paperwork/drafts` → `{"drafts": [draft]}`, newest first. `GET /paperwork/drafts/<id>` → `{"draft"}`
+  (`404` when gone).
+- `PATCH /paperwork/drafts/<id>` with any field keys → `{"draft"}` (validated: unknown types become `other`,
+  unreadable dates and amounts are dropped).
+- `POST /paperwork/drafts/<id>/save` with `{"fields"?: {...}}` (last edits) → `{"ok": true, "letter"}`.
+- `DELETE /paperwork/drafts/<id>` → `{"ok": true}` (discard; the scan is deleted).
+- `GET /paperwork/letters?q=&type=&month=&year=` → `{"letters": [letter]}` (words match sender, summary,
+  references; month 1-12; "insurance march" in `q` works too).
+- `GET /paperwork/deadlines?days=60` → `{"deadlines": [{"id", "date", "what", "days_left", "letter"}]}` (open ones).
+- `POST /paperwork/letters/<id>/done` → `{"ok": true}`: reply/payment handled (leaves the inbox, no more reminders).
+
+**fields**: `{"sender", "type": "invoice|contract|tax|insurance|official|other", "date": "YYYY-MM-DD"|"",
+"deadlines": [{"date", "what"}], "amount": number|null, "currency", "references": [str], "summary",
+"action": ""|"reply"|"payment"}`. A **draft**: `{"id", "created", "origin": "app|chat", "pages", "has_pdf",
+"fields"}`. A **letter**: `{"id", "created", "path" (relative to the library), "library_id", "action_done",
+"fields"}`. In chat, a photo/PDF the user sends can be filed with `paperwork_scan` (same draft, a confirm card with
+Save / Discard); `paperwork_deadlines`, `paperwork_find` and `paperwork_notice_deadline` (contract notice periods)
+answer questions.
+
 ### `POST /location`
 
 An OwnTracks JSON message (`_type` `location`, `transition` or `waypoints`, same fields as OwnTracks HTTP

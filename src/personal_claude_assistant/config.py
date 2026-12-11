@@ -1481,6 +1481,15 @@ class NotesConfig(BaseModel):
     journal_time: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     answer_window_hours: float = Field(4.0, ge=0.5, le=24)
     """How long the next plain message counts as the answer."""
+class PaperworkConfig(BaseModel):
+    """Paperwork scanner (paperwork/): a scanned letter is read (PDF text layer locally, otherwise one model
+    call), confirmed, filed into the library under paperwork/<type>/<year>/ and its deadlines are reminded
+    `lead_days` ahead (quiet hours apply). Needs library.enabled."""
+
+    enabled: bool = True
+    lead_days: list[int] = Field(default_factory=lambda: [7, 1])
+    hour: int = Field(9, ge=0, le=23)
+    """Local hour from which the daily reminder check runs."""
 
 
 class Settings(BaseModel):
@@ -1542,6 +1551,7 @@ class Settings(BaseModel):
     instance: InstanceConfig = Field(default_factory=InstanceConfig)
     admin_console: AdminConsoleConfig = Field(default_factory=AdminConsoleConfig)
     fastpath: FastpathConfig = Field(default_factory=FastpathConfig)
+    paperwork: PaperworkConfig = Field(default_factory=PaperworkConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

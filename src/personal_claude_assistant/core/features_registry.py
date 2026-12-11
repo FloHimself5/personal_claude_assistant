@@ -45,6 +45,7 @@ BUILTIN: list[str] = [
     "health_weekly.feature:HealthWeeklyFeature",
     "kitchen.drafts_feature:RecipeDraftsFeature",  # recipe draft confirm card + inbox (kitchen on)
     "notes.feature:NotesFeature",
+    "paperwork.feature:PaperworkFeature",  # letters: scan, confirm, file, deadline reminders (library on)
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 
