@@ -38,11 +38,11 @@ import io.github.jarvis.companion.health.HealthSync
 
 /** Which blocks the Health page shows; pure so it can be unit-tested. */
 object HealthPageLogic {
-    enum class Tab { TRAINING, SYNC }
+    enum class Tab { TODAY, TRAINING, SYNC }
 
-    /** Training first when workouts is on; Sync only when the health feature is on. */
+    /** Today (summary cards) and Sync need the health feature; Training needs workouts. */
     fun tabs(health: Boolean, workouts: Boolean): List<Tab> =
-        listOfNotNull(if (workouts) Tab.TRAINING else null, if (health) Tab.SYNC else null)
+        listOfNotNull(if (health) Tab.TODAY else null, if (workouts) Tab.TRAINING else null, if (health) Tab.SYNC else null)
 
     /** The page needs a switch only when both parts exist. */
     fun showSwitch(tabs: List<Tab>) = tabs.size > 1
@@ -56,7 +56,7 @@ object HealthPageLogic {
 private const val TIP_PREFS = "health_ui"
 private const val TIP_KEY = "zepp_tip_dismissed"
 
-/** The Health page body: one switch (Training | Sync), then GlassCards. The title comes from the page frame. */
+/** The Health page body: one switch (Today | Training | Sync), then GlassCards. The title comes from the page frame. */
 @Composable
 fun HealthPage(vm: AppViewModel, features: Map<String, Boolean>?, onViewTrends: (() -> Unit)?) {
     val health = features == null || features["health"] == true
@@ -65,9 +65,21 @@ fun HealthPage(vm: AppViewModel, features: Map<String, Boolean>?, onViewTrends: 
     var sel by rememberSaveable { mutableIntStateOf(0) }
     val cur = tabs.getOrNull(sel) ?: tabs.firstOrNull()
     if (HealthPageLogic.showSwitch(tabs)) {
-        Segmented(tabs.map { stringResource(if (it == HealthPageLogic.Tab.TRAINING) R.string.ui_wo_title else R.string.ui_health_tab_sync) }, tabs.indexOf(cur)) { sel = it }
+        Segmented(
+            tabs.map {
+                stringResource(
+                    when (it) {
+                        HealthPageLogic.Tab.TODAY -> R.string.hs_tab_today
+                        HealthPageLogic.Tab.TRAINING -> R.string.ui_wo_title
+                        HealthPageLogic.Tab.SYNC -> R.string.ui_health_tab_sync
+                    },
+                )
+            },
+            tabs.indexOf(cur),
+        ) { sel = it }
     }
     when (cur) {
+        HealthPageLogic.Tab.TODAY -> HealthTodayTab(vm.healthSummary, features?.get("health"))
         HealthPageLogic.Tab.TRAINING -> SettingsAnchor("health/training") { TrainingSection(vm.training) }
         HealthPageLogic.Tab.SYNC -> HealthSection(vm, features?.get("health"), onViewTrends, showTitle = false) { HcWriteRow() }
         null -> {}
@@ -138,6 +150,7 @@ fun HealthSection(
                     ).joinToString(" · "),
                     style = muted, color = Jarvis.TextMuted,
                 )
+                Text(stringResource(R.string.hs_source) + ": " + stringResource(R.string.hs_source_value), style = muted, color = Jarvis.TextMuted)
                 Text(health.today ?: stringResource(R.string.ui_hc_no_data_today), Modifier.padding(top = 8.dp), color = Jarvis.Text)
                 val never = stringResource(R.string.ui_never)
                 val synced = if (health.syncing) stringResource(R.string.ui_syncing)

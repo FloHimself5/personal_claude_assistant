@@ -227,6 +227,7 @@ fun CompanionApp(vm: AppViewModel) {
             )
             Sections.TODAY -> TodayScreen(
                 vm.today, brief = vm.brief,
+                health = if (state.status?.features?.get("health") == true) vm.healthSummary else null,
                 learn = if (state.status?.features?.get("learning") == true) vm.learn else null,
                 did = if (state.status?.features?.get("autonomy") == true) vm.autonomy else null,
                 onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },

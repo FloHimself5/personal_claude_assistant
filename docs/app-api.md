@@ -928,6 +928,21 @@ Everything lands in the never-pruned archive `<data_dir>/health/health.db` (sour
 writes source `zepp`). Briefing/context read it through `health.provider`: `app` uses only app data, `auto`
 prefers app data while the last sync is < `health.app_fresh_hours` (36) old and falls back to Zepp.
 
+### `GET /health/summary`
+
+Numbers for the app's Health cards and the My day card, read from the archive (local, no third party). Always
+`200`; a metric without data is `null`, and `enabled` is `false` when health sync is off. Cacheable offline.
+
+```json
+{"enabled": true, "date": "2026-12-12",
+ "sleep": {"as_of": "2026-12-12", "last_min": 430, "avg7_min": 415},
+ "steps": {"as_of": "2026-12-12", "today": 8432, "latest": 8432, "avg7": 7600, "avg30": 7100},
+ "resting_hr": {"as_of": "2026-12-12", "latest": 54, "avg7": 55.2, "trend7": [56, 55, 55, 54]},
+ "weight": {"as_of": "2026-12-10", "latest_kg": 72.3, "change7_kg": -0.4, "change30_kg": -1.1}}
+```
+
+`steps.today` is `null` until today has data (`latest` is then the most recent day, see `as_of`).
+
 ### `GET /zones`
 
 Saved places (zones) for geofencing in the app; config placeholders are excluded. `404` when location is off.

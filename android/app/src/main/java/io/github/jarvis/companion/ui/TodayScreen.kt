@@ -180,6 +180,8 @@ fun TodayScreen(
     /** "Jarvis did" feed; the card shows when something ran in the last 24 h. */
     did: AutonomyController? = null,
     brief: BriefController? = null,
+    /** Sleep + steps for the Health card; null when the health feature is off. */
+    health: HealthSummaryController? = null,
     /** Opens a tab or page by its goTo name (`jarvis`, `money`, `learn`, `us`, `paperwork`, `mealplan`). */
     onOpen: (String) -> Unit = {},
     onRoute: () -> Unit = {},
@@ -190,6 +192,8 @@ fun TodayScreen(
     var sheet by rememberSaveable { mutableStateOf<DaySheet?>(null) }
     LaunchedEffect(Unit) { today.refresh(force = false) }
     LaunchedEffect(learn) { learn?.refresh() }
+    LaunchedEffect(health) { health?.refresh() }
+    val healthSummary = health?.state?.collectAsStateWithLifecycle()?.value?.summary
     val live = rememberLiveLeave()
     val learnToday = learn?.state?.collectAsStateWithLifecycle()?.value?.today
     val now = rememberNow()
@@ -200,7 +204,7 @@ fun TodayScreen(
     val didCount = didFeed?.let { AutonomyLogic.recentCount(it.items, didNow) } ?: 0
     val didPending = didFeed?.let { AutonomyLogic.pending(it.items, didNow) } ?: 0
     LaunchedEffect(did != null) { did?.refresh() }
-    val cards = remember(data, live, jobs, learnToday, ui.money, ui.presence, now, store.hidden, didCount, didPending) {
+    val cards = remember(data, live, jobs, learnToday, ui.money, healthSummary, ui.presence, now, store.hidden, didCount, didPending) {
         if (data == null) emptyList()
         else DayCards.cards(
             DayInput(
@@ -215,6 +219,7 @@ fun TodayScreen(
                 learnDue = learnToday?.due ?: 0,
                 learnStreakAtRisk = learnToday?.takeIf { LearnLogic.streakAtRisk(it) }?.streak?.current,
                 money = ui.money,
+                health = healthSummary,
                 presence = ui.presence,
                 didCount = didCount,
                 didPending = didPending,
@@ -246,6 +251,7 @@ fun TodayScreen(
             CardKind.LEARN -> onOpen("learn")
             CardKind.US -> onOpen("us")
             CardKind.MONEY -> onOpen("money")
+            CardKind.HEALTH -> onOpen("health")
             CardKind.PAPERWORK -> onOpen("paperwork")
             CardKind.DID -> onOpen("did")
             CardKind.BIRTHDAYS -> onAsk("/birthdays")

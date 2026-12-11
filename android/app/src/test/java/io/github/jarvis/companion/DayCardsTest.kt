@@ -124,7 +124,7 @@ class DayCardsTest {
         assertFalse(CardKind.DINNER in kinds(cards))
         assertTrue(CardKind.AGENDA in kinds(cards)) // not hideable
         assertEquals(
-            setOf("weather", "dinner", "learn", "us", "money", "paperwork", "did", "birthdays", "routines"),
+            setOf("weather", "dinner", "learn", "us", "money", "health", "paperwork", "did", "birthdays", "routines"),
             DayCards.HIDEABLE.map { it.key }.toSet(),
         )
     }

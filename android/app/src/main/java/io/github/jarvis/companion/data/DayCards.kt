@@ -24,6 +24,7 @@ enum class CardKind(val key: String, val hideable: Boolean, val label: Int) {
     LEARN("learn", true, R.string.md_card_learn),
     US("us", true, R.string.md_card_us),
     MONEY("money", true, R.string.md_card_money),
+    HEALTH("health", true, R.string.md_card_health),
     PAPERWORK("paperwork", true, R.string.md_card_paperwork),
     DID("did", true, R.string.md_card_did),
     BIRTHDAYS("birthdays", true, R.string.md_card_birthdays),
@@ -52,6 +53,8 @@ data class DayInput(
     /** The streak when it is at risk today, else null. */
     val learnStreakAtRisk: Int? = null,
     val money: MoneySummary? = null,
+    /** Sleep + steps for the Health card (null when health is off or not loaded). */
+    val health: HealthSummary? = null,
     /** Coarse presence of the partner (Us card line); null when the us feature is off. */
     val presence: PresenceInfo? = null,
     /** Autonomous actions of the last 24 h and asks waiting (the "Jarvis did" card shows when the first is above 0). */
@@ -75,15 +78,15 @@ object DayCards {
     val ORDER: Map<DayMode, List<CardKind>> = mapOf(
         DayMode.MORNING to listOf(
             CardKind.WEATHER, CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.DID, CardKind.PAPERWORK,
-            CardKind.BIRTHDAYS, CardKind.DINNER, CardKind.LEARN, CardKind.US, CardKind.ROUTINES, CardKind.MONEY,
+            CardKind.BIRTHDAYS, CardKind.DINNER, CardKind.LEARN, CardKind.US, CardKind.ROUTINES, CardKind.HEALTH, CardKind.MONEY,
         ),
         DayMode.DAY to listOf(
             CardKind.LEAVE, CardKind.AGENDA, CardKind.TODOS, CardKind.JARVIS, CardKind.DID, CardKind.DINNER, CardKind.PAPERWORK,
-            CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.WEATHER, CardKind.ROUTINES, CardKind.MONEY,
+            CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.WEATHER, CardKind.ROUTINES, CardKind.HEALTH, CardKind.MONEY,
         ),
         DayMode.EVENING to listOf(
             CardKind.LEAVE, CardKind.TONIGHT, CardKind.TOMORROW, CardKind.DONE, CardKind.SHUTDOWN, CardKind.JARVIS, CardKind.DID,
-            CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.PAPERWORK, CardKind.MONEY, CardKind.ROUTINES,
+            CardKind.LEARN, CardKind.BIRTHDAYS, CardKind.US, CardKind.PAPERWORK, CardKind.HEALTH, CardKind.MONEY, CardKind.ROUTINES,
         ),
     )
 
@@ -164,6 +167,11 @@ object DayCards {
             val other = m.members.firstOrNull { it.key != m.meKey }?.name.orEmpty()
             val line = if (m.youCents < 0) s.get(R.string.md_money_owe, other) else s.get(R.string.md_money_owed, other)
             put(DayCard(CardKind.MONEY, MoneyFormat.cents(kotlin.math.abs(m.youCents), m.currency), line))
+        }
+
+        i.health?.let { HealthSummaryLogic.dayValue(it) }?.let { (value, steps) ->
+            val line = steps?.let { s.get(R.string.md_health_steps, it) } ?: s.get(R.string.hs_sleep)
+            put(DayCard(CardKind.HEALTH, value, line))
         }
 
         // the next routine still ahead (one that has not run yet and whose slot passed is not "next")

@@ -1879,4 +1879,20 @@
     <string name="ts_cook_title">Kochbar aus deinem Vorrat</string>
     <string name="ts_cook_all">Alle Rezepte</string>
     <string name="ts_cook_empty">Noch nichts passt zu deinem Vorrat.</string>
+    <string name="hs_tab_today">Heute</string>
+    <string name="hs_sleep">Schlaf</string>
+    <string name="hs_steps">Schritte</string>
+    <string name="hs_resting_hr">Ruhepuls</string>
+    <string name="hs_weight">Gewicht</string>
+    <string name="hs_as_of">Stand %1$s</string>
+    <string name="hs_sleep_line">7-Tage-Schnitt %1$s</string>
+    <string name="hs_steps_line">7 Tage %1$s · 30 Tage %2$s</string>
+    <string name="hs_hr_line">%1$s bpm · 7-Tage-Schnitt %2$s</string>
+    <string name="hs_weight_line">7 Tage %1$s kg · 30 Tage %2$s kg</string>
+    <string name="hs_no_data">Noch keine Daten</string>
+    <string name="hs_off">Der Gesundheitsabgleich ist auf diesem Server aus.</string>
+    <string name="hs_source">Quelle</string>
+    <string name="hs_source_value">Health Connect (dieses Handy)</string>
+    <string name="md_card_health">Gesundheit</string>
+    <string name="md_health_steps">%1$s Schritte</string>
 </resources>

@@ -166,3 +166,72 @@ def trend_series(archive: HealthArchive, start: date, end: date) -> dict[str, di
 
 def day_list(start: date, end: date) -> list[str]:
     return [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+
+
+def _avg(vals: list[float]) -> float | None:
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
+def summary(archive: HealthArchive | None, today: date | None = None) -> dict[str, Any]:
+    """Compact dashboard numbers for ``GET /health/summary``; anything without data is ``None``."""
+    today = today or date.today()
+    out: dict[str, Any] = {
+        "date": today.isoformat(),
+        "sleep": None,
+        "steps": None,
+        "resting_hr": None,
+        "weight": None,
+    }
+    if archive is None:
+        return out
+    try:
+        rows = archive.day_rows((today - timedelta(days=30)).isoformat(), today.isoformat())
+    except Exception:  # noqa: BLE001 - a broken archive must not break the page
+        return out
+    by = {r["date"]: r for r in rows}
+
+    def series(col: str, days: int) -> list[tuple[str, float]]:
+        lo = (today - timedelta(days=days - 1)).isoformat()
+        return [(d, float(by[d][col])) for d in sorted(by) if d >= lo and by[d].get(col) is not None]
+
+    sleep = [(d, v) for d, v in series("sleep_min", 7) if v > 0]
+    if sleep:
+        out["sleep"] = {
+            "as_of": sleep[-1][0],
+            "last_min": round(sleep[-1][1]),
+            "avg7_min": round(_avg([v for _, v in sleep]) or 0),
+        }
+    st = [(d, v) for d, v in series("steps", 30) if v > 0]
+    if st:
+        lo7 = (today - timedelta(days=6)).isoformat()
+        out["steps"] = {
+            "as_of": st[-1][0],
+            "today": round(st[-1][1]) if st[-1][0] == today.isoformat() else None,
+            "latest": round(st[-1][1]),
+            "avg7": round(_avg([v for d, v in st if d >= lo7]) or 0),
+            "avg30": round(_avg([v for _, v in st]) or 0),
+        }
+    hr = series("resting_hr", 7)
+    if hr:
+        out["resting_hr"] = {
+            "as_of": hr[-1][0],
+            "latest": round(hr[-1][1]),
+            "avg7": _avg([v for _, v in hr]),
+            "trend7": [round(v) for _, v in hr],
+        }
+    wt = series("weight_kg", 30)
+    if wt:
+        d, latest = wt[-1]
+
+        def change(days: int) -> float | None:
+            lo = (date.fromisoformat(d) - timedelta(days=days)).isoformat()
+            older = [v for dd, v in wt if lo <= dd < d]
+            return round(latest - older[0], 1) if older else None
+
+        out["weight"] = {
+            "as_of": d,
+            "latest_kg": round(latest, 1),
+            "change7_kg": change(7),
+            "change30_kg": change(30),
+        }
+    return out

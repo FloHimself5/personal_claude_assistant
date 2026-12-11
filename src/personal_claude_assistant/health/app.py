@@ -197,6 +197,11 @@ class HealthIngest:
             self.cache.invalidate([d.date for d in up.days])
         return counts
 
+    def summary(self) -> dict[str, Any]:
+        from .query import summary
+
+        return summary(self.archive)
+
 
 class AppHealthProvider:
     """``health.provider: app``: only what the companion app pushed."""

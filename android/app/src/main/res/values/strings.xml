@@ -1880,4 +1880,20 @@
     <string name="ts_cook_title">Cookable from your stock</string>
     <string name="ts_cook_all">All recipes</string>
     <string name="ts_cook_empty">Nothing fits your stock yet.</string>
+    <string name="hs_tab_today">Today</string>
+    <string name="hs_sleep">Sleep</string>
+    <string name="hs_steps">Steps</string>
+    <string name="hs_resting_hr">Resting heart rate</string>
+    <string name="hs_weight">Weight</string>
+    <string name="hs_as_of">as of %1$s</string>
+    <string name="hs_sleep_line">7-day average %1$s</string>
+    <string name="hs_steps_line">7 days %1$s · 30 days %2$s</string>
+    <string name="hs_hr_line">%1$s bpm · 7-day average %2$s</string>
+    <string name="hs_weight_line">7 days %1$s kg · 30 days %2$s kg</string>
+    <string name="hs_no_data">No data yet</string>
+    <string name="hs_off">Health sync is off on this server.</string>
+    <string name="hs_source">Source</string>
+    <string name="hs_source_value">Health Connect (this phone)</string>
+    <string name="md_card_health">Health</string>
+    <string name="md_health_steps">%1$s steps</string>
 </resources>

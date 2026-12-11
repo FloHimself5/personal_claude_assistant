@@ -213,6 +213,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cache = offlineCache,
     ).also { it.offline = offline }
 
+    /** `/health/summary` for the Health page's Today tab and the My day card. */
+    val healthSummary = HealthSummaryController(safeScope, { api }, offlineCache)
+
     /** Post tab (`/mail*`), shown when the server reports `features.mail`. */
     val post = PostController(safeScope, { api }) { inbox.refreshSoon() }
 

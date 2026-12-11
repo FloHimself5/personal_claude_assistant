@@ -343,6 +343,50 @@ async def test_post_health(api, clock, archive, caplog):
         assert (await c.post("/api/v1/health", headers=auth, json=body)).status_code == 404
 
 
+async def test_health_summary(api, clock, archive):
+    from datetime import date, timedelta
+
+    ch, devices, auth = api
+    async with _client(ch, devices, clock, health=HealthIngest(archive)) as c:
+        r = await c.get("/api/v1/health/summary", headers=auth)  # empty archive: nulls, no error
+        assert r.status_code == 200
+        j = r.json()
+        assert j["enabled"] is True
+        assert j["sleep"] is None and j["steps"] is None and j["resting_hr"] is None and j["weight"] is None
+        assert (await c.get("/api/v1/health/summary")).status_code == 401
+    from personal_claude_assistant.health.models import DaySummary
+    from personal_claude_assistant.health.query import summary
+
+    today = date(2026, 12, 12)
+    days = [
+        DaySummary(
+            date=(today - timedelta(days=i)).isoformat(),
+            steps=1000 * (10 - i),
+            sleep_min=420 + i,
+            resting_hr=55 + i,
+            weight_kg=72.0 + i / 10 if i in (0, 8) else None,
+        )
+        for i in range(10)
+    ]
+    archive.upsert_days(days, "app")
+    s = summary(archive, today)
+    assert (
+        s["sleep"]["as_of"] == "2026-12-12"
+        and s["sleep"]["last_min"] == 420
+        and s["sleep"]["avg7_min"] == 423
+    )
+    assert s["steps"]["today"] == 10000 and s["steps"]["avg7"] == 7000
+    assert s["resting_hr"]["latest"] == 55 and len(s["resting_hr"]["trend7"]) == 7
+    assert (
+        s["weight"]["latest_kg"] == 72.0
+        and s["weight"]["change7_kg"] is None
+        and s["weight"]["change30_kg"] == -0.8
+    )
+    async with _client(ch, devices, clock) as c:  # health off: still 200, all null
+        j = (await c.get("/api/v1/health/summary", headers=auth)).json()
+        assert j["enabled"] is False and j["sleep"] is None
+
+
 # ---- notification importance -----------------------------------------------------------------------
 
 

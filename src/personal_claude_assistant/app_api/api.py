@@ -59,6 +59,8 @@ class HealthSink(Protocol):
 
     def ingest(self, up: Any) -> dict[str, int]: ...
 
+    def summary(self) -> dict[str, Any]: ...
+
 
 class WidgetSource(Protocol):
     """``app_api.widgets.WidgetFeed``: cached compact JSON for the home-screen widgets."""
@@ -535,6 +537,15 @@ def app_api_router(
             on_ingest("health", f"{received['days']} days")
         log.info("app: health sync from %r: received %s, stored %s", device.name, received, counts)
         return {"ok": True, "stored": counts}
+
+    @router.get("/health/summary")
+    async def get_health_summary(device: Authed) -> dict[str, Any]:
+        """Sleep / steps / resting HR / weight for the Health cards; no data -> null fields."""
+        from ..health.query import summary
+
+        if health is None:
+            return {**summary(None), "enabled": False}
+        return {**health.summary(), "enabled": True}
 
     def need_location() -> Any:
         if location is None:

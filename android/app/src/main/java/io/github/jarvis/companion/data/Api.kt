@@ -360,6 +360,9 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun workoutsDelete(path: String): JSONObject = call(request("/workouts$path").delete().build())
 
+    /** `GET /health/summary`: sleep, steps, resting HR, weight (null blocks when empty). */
+    suspend fun rawHealthSummary(): String = callText(request("/health/summary").build())
+
     // --- Money (`/money/...`, `features.expenses`) ---
     suspend fun moneySummary(): MoneySummary = MoneyParse.summary(call(request("/money/summary").build()))
 

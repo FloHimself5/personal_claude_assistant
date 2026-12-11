@@ -9,24 +9,24 @@ import org.junit.Test
 
 class HealthPageLogicTest {
     @Test
-    fun trainingComesFirstWhenBothAreOn() {
+    fun todayTrainingSyncWhenBothAreOn() {
         val tabs = HealthPageLogic.tabs(health = true, workouts = true)
-        assertEquals(listOf(Tab.TRAINING, Tab.SYNC), tabs)
+        assertEquals(listOf(Tab.TODAY, Tab.TRAINING, Tab.SYNC), tabs)
         assertTrue(HealthPageLogic.showSwitch(tabs))
     }
 
     @Test
-    fun workoutsOnlyHidesTheSyncBlockAndSwitch() {
+    fun workoutsOnlyHidesTodayAndSyncAndSwitch() {
         val tabs = HealthPageLogic.tabs(health = false, workouts = true)
         assertEquals(listOf(Tab.TRAINING), tabs)
         assertFalse(HealthPageLogic.showSwitch(tabs))
     }
 
     @Test
-    fun healthOnlyShowsSyncWithoutSwitch() {
+    fun healthOnlyShowsTodayAndSync() {
         val tabs = HealthPageLogic.tabs(health = true, workouts = false)
-        assertEquals(listOf(Tab.SYNC), tabs)
-        assertFalse(HealthPageLogic.showSwitch(tabs))
+        assertEquals(listOf(Tab.TODAY, Tab.SYNC), tabs)
+        assertTrue(HealthPageLogic.showSwitch(tabs))
     }
 
     @Test
