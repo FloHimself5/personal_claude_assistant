@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5 (2026-12-11) — smoother orb
+- **Orb transitions**: the orb now morphs as one object — size, glow, colour (OKLab), breathing and moons ease from the current look (~0.5 s), can be interrupted mid-way and never restart their rhythm; the big/small collapse uses the same spring.
+- **Recording**: no colour jump or size pop — slightly larger and warmer, glow follows a smoothed mic level; the lightest haptic tick on press-down only.
+- **Preview**: "auto-cycle transitions" in the orb gallery (long-press the version line in More).
+
 ## 0.6.4 (2026-12-11) — animated orb, orb icons, light groups, on/off overview
 - **Animated orb**: breathing body, orbiting dots or both, chosen per state (idle, listening, recording, thinking, speaking, tools, needs-you, offline); crossfades between states, light haptics when recording starts, a reply arrives or Jarvis needs you; follows the accent colour; reduced motion keeps it still. Long-press the version line in More to preview all states.
 - **Orb app icons**: six new orb icons (one per accent) next to the classic cyan and rose ones; optional "App icon matches accent".
