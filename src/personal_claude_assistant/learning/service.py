@@ -10,7 +10,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
@@ -119,6 +119,7 @@ class LearningService:
         self.live: Live | None = None
         self.voice_sessions: set[str] = set()
         self._seed()
+        self._enforce_rescue_config()
         if not self.store.get_settings().enabled_on:  # first start (or a database from before this setting)
             self.store.update_settings(enabled_on=self.today().isoformat())
 
@@ -156,6 +157,26 @@ class LearningService:
         )
         self.set_kv("seeded", True)
 
+    @property
+    def rescue_allowed(self) -> bool:
+        """Per-instance config is authoritative: `immersion.rescue: false` always wins."""
+        return bool(getattr(self.cfg.immersion, "rescue", True))
+
+    def _enforce_rescue_config(self) -> None:
+        if self.rescue_allowed:
+            return
+        s = self.store.get_settings()
+        if s.rescue_switch or s.rescue_active_until is not None:
+            log.warning(
+                "learning: config has immersion.rescue=false but the stored setting differed; config wins"
+            )
+            self.store.update_settings(rescue_switch=False, rescue_active_until=None)
+
+    def next_midnight(self, now: datetime | None = None) -> datetime:
+        """The next local midnight (end of the local day), never `now + 24h`."""
+        now = (now or self.now()).astimezone(self.tz) if self.tz else (now or self.now())
+        return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
     def level(self) -> str:
         return self.store.get_levels()["read"]
 
@@ -164,7 +185,10 @@ class LearningService:
         now = now or self.now()
         day = self.today(now)
         recent = bool(self.store.sessions_between(day - timedelta(days=3), day))
-        return self.store.get_settings().immersion(recent)
+        state = self.store.get_settings().immersion(recent)
+        if not self.rescue_allowed:
+            state = replace(state, rescue_switch=False, rescue_active_until=None)
+        return state
 
     def decision(self, surface: str, now: datetime | None = None) -> Decision:
         now = now or self.now()
@@ -183,7 +207,7 @@ class LearningService:
         """Skip French for the rest of the local day (on) or end the pause (off)."""
         now = self.now()
         if on:
-            midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            midnight = self.next_midnight(now)
             self.store.update_settings(paused_until=midnight, rescue_active_until=None)
             return "Okay, heute kein Französisch mehr. Morgen geht es weiter."
         self.store.update_settings(paused_until=None)
@@ -196,10 +220,13 @@ class LearningService:
             return None
         return (
             f"[immersion ({d.reason}): answer in French at the user's level {self.level()}: short sentences, "
-            "mostly words the user knows, a short German hint in parentheses for each new word. Warnings, "
-            "approvals, money and health stay German (a French line may follow). "
-            "If the user is stuck, switch "
-            "to German for that answer.]"
+            "mostly words the user knows, a short German hint in parentheses for each new word. This only "
+            "sets the language of your own reply text to the user. Always German or unchanged: tool "
+            "arguments, file contents, todos, shopping items, calendar events, saved notes, memory, "
+            "sub-agent briefs and reports, approvals and questions, errors and alerts, mail summaries, "
+            "messages to other people or instances, timers, reminders, medication, home/music control "
+            "confirmations, warnings, money and health. If the user is stuck or asks to stop "
+            '("heute kein Französisch"), switch to German and call learn_pause_today.]'
         )
 
     # -- session -------------------------------------------------------------------------
@@ -444,6 +471,8 @@ class LearningService:
         for k in ("full_switch", "rescue_switch", "daily_goal_min", "language"):
             if ch.get(k) is not None:
                 changes[k] = ch[k]
+        if changes.get("rescue_switch") and not self.rescue_allowed:
+            changes["rescue_switch"] = False  # config says no rescue on this instance
         if changes:
             self.store.update_settings(**changes)
         if ch.get("pause_today") is not None:
@@ -460,8 +489,10 @@ class LearningService:
             "french_days_random_per_week": s.french_days_random_per_week,
             "paused_until": s.paused_until.isoformat() if self.paused() else None,
             "full_switch": s.full_switch,
-            "rescue_switch": s.rescue_switch,
-            "rescue_active": bool(s.rescue_active_until and s.rescue_active_until > self.now()),
+            "rescue_switch": s.rescue_switch and self.rescue_allowed,
+            "rescue_active": bool(
+                self.rescue_allowed and s.rescue_active_until and s.rescue_active_until > self.now()
+            ),
         }
 
     def settings_text(self) -> str:

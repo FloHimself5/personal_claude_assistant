@@ -416,3 +416,41 @@ def test_feature_contract(tmp_path):
     svc = f.build(FeatureContext(None, {}, tmp_path, TZ), LearningConfig(enabled=True))
     assert (tmp_path / "learning.db").exists() and "learn_start" in f.prompt()
     assert set(f.mcp_servers()) == {"learning"} and set(f.commands()) == {"learn"} and svc is f.svc
+
+
+async def test_config_rescue_false_wins_over_stored_setting():
+    svc, clock, sent = make({"immersion": {"surfaces": ["chat"], "rescue": False, "rescue_hour": 19}})
+    svc.store.update_settings(rescue_switch=True, rescue_active_until=MON + timedelta(hours=5))
+    assert svc.immersion_line("chat") is None  # even a stale stored rescue window is ignored
+    svc.update_settings(rescue_switch=True)
+    assert not svc.settings_dict()["rescue_switch"]
+    svc.store.update_settings(rescue_switch=True)
+    svc2 = LearningService(svc.cfg, svc.store, TZ, clock=clock)  # restart: config enforced and stored
+    assert not svc2.store.get_settings().rescue_switch
+    svc.store.add_session(MON.date() - timedelta(days=1), 10)
+    svc.store.update_settings(enabled_on=(MON.date() - timedelta(days=5)).isoformat())
+    clock.now = MON.replace(hour=21)
+    assert not await rescue_check(svc) and not sent
+
+
+async def test_rescue_ends_at_local_midnight_and_pause_wins_mid_rescue():
+    svc, clock, sent = make({"immersion": {"surfaces": ["chat"], "rescue": True, "rescue_hour": 19}})
+    svc.store.add_session(MON.date() - timedelta(days=1), 10)
+    svc.store.update_settings(enabled_on=(MON.date() - timedelta(days=5)).isoformat())
+    clock.now = MON.replace(hour=20)
+    assert await rescue_check(svc)
+    assert svc.store.get_settings().rescue_active_until == (MON + timedelta(days=1)).replace(hour=0, minute=0)
+    assert svc.immersion_line("chat") is not None
+    clock.now = MON.replace(hour=23, minute=59)
+    assert svc.immersion_line("chat") is not None
+    svc.pause_today(True)
+    assert svc.immersion_line("chat") is None
+    clock.now = MON + timedelta(days=1, hours=1)
+    assert svc.immersion_line("chat") is None  # next morning: German again
+
+
+async def test_widgets_and_unlisted_surfaces_stay_german_and_line_lists_exclusions():
+    svc, _, _ = make({"immersion": {"surfaces": ["chat"], "french_days": ["mon"]}})
+    assert svc.immersion_line("widgets") is None and svc.immersion_line("notifications") is None
+    line = svc.immersion_line("chat")
+    assert line and "tool arguments" in line and "sub-agent" in line and "learn_pause_today" in line

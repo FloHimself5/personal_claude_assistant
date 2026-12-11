@@ -32,7 +32,7 @@ async def rescue_check(svc: LearningService, now: datetime | None = None) -> boo
     hour = svc.rescue_hour
     if not rescue_due(now, svc.immersion_state(now), svc.store.minutes_on(svc.today(now)), hour):
         return False
-    svc.store.update_settings(rescue_active_until=now + timedelta(hours=24))
+    svc.store.update_settings(rescue_active_until=svc.next_midnight(now))
     if svc.alert is not None:
         await svc.alert(
             "Dein Lern-Streak wartet noch. Ab jetzt antworte ich auf Französisch, "

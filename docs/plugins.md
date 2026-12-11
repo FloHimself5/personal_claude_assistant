@@ -122,3 +122,20 @@ kwarg, `App.speaker`, `_make_tts` and the hard-coded `tts` status flag; `core/` 
 | `close()` | waits for pending synthesis |
 
 The learning feature keeps using `tts.text` helpers (`pick_language`, word lists) directly.
+
+### Learning safety
+
+Immersion only changes the language of Jarvis's own reply text to the user, and only on user turns (chat, voice) plus
+the briefing line. It is never applied to, and never translates:
+
+- tool arguments, file contents, todos, shopping items, calendar events, saved notes and memory
+- sub-agent briefs, reports and job-hunt cards, approvals and questions from agents
+- errors, alerts, doctor and connectivity messages, mail summaries
+- messages to or from other people or the other instance, inside-joke notices
+- timers, alarms, reminders (medication), device, Spotify and home-control confirmations
+- the debugger, memory upkeep and routines' internal one-shots (they are not user turns)
+- widgets and app API payloads (German unless the `widgets` surface is on); TTS picks the French voice only when the reply text is French
+
+Rules: `learning.immersion.rescue: false` always wins over the stored setting (logged when they differ), the
+streak rescue ends at local midnight, `/learn off today` or "heute kein Französisch" works at any time including
+mid-rescue, and each instance keeps its own `learning.db`.
