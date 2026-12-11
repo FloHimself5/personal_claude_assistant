@@ -1,7 +1,12 @@
 # Changelog
 
-## 0.7.0 (unreleased) — Jarvis does things on its own, and knows what you like
-Summary of 0.6.1–0.6.11.
+## 0.7.0 (2026-12-11) — Jarvis does things on its own, knows what you like, and the app is reorganised
+Summary of 0.6.1–0.6.11, plus the new Apps tab and Files library.
+
+**Apps tab and Files (new in 0.7.0)**
+- **Apps** (was More): six spaces — Household, Papers, Us & people, Me, On the go, Jarvis — each a hub with its areas and tools; search over pages, tools, settings and files; recents, favourites, badges; long-press to pin to the bottom bar or launcher; one Settings page with its own search; the separate Tools screen is gone (old links still work). The Mac admin console, `/status all` and the dashboard menu use the same spaces.
+- **Files**: one native library for reports, uploads, scanned letters, receipts, contracts and the vault (locked folder, names only). By kind first, then sender / year / tag chips, a Senders view, full-text search (local SQLite FTS5 index), Needs attention and Recents, thumbnails, grid/list; rename, re-tag, move, delete with Undo, trash and storage view; "Ask about this file" sends only that file to Claude.
+- **Jarvis manages files with permission**: `files_find`, `files_rename`, `files_move`, `files_delete` propose a change (autonomy kind `files.manage`, ask first), every change is undoable and listed in Jarvis did; vault deletes always ask.
 
 **My day and app**
 - **My day** (was Today): up to 7 small cards that reorder by time of day, a "This week" card, hideable cards, briefing in a sheet; "More › page" breadcrumbs, scroll-to-top on tab re-tap, settings links from chat that highlight the section.

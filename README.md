@@ -90,7 +90,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 ## Architecture
 
-<!-- readme-for: 0.6 -->
+<!-- readme-for: 0.7 -->
 <!-- auto:stats -->
 Version **0.6.11** (Android app 0.6.11) · 46 pluggable built-in features · about 186 MCP tools · about 2286 tests
 <!-- /auto:stats -->
