@@ -24,6 +24,9 @@ data class StockRow(
     val unit: String,
     val bestBefore: String?,
     val addedByInstance: String? = null,
+    val aliases: List<String> = emptyList(),
+    val brand: String? = null,
+    val category: String? = null,
 )
 
 data class RecipeSummary(val id: Int, val title: String, val servings: Int, val timeMin: Int?, val tags: List<String>)
@@ -123,7 +126,8 @@ object KitchenParse {
     }
 
     fun stock(o: JSONObject): List<StockRow> = o.optJSONArray("items").objs {
-        StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"))
+        StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"),
+            it.optJSONArray("aliases").strings(), it.strOrNull("brand"), it.strOrNull("category"))
     }
 
     fun locations(o: JSONObject): List<String> = o.optJSONArray("locations").strings()

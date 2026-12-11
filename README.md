@@ -90,9 +90,9 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 ## Architecture
 
-<!-- readme-for: 0.4 -->
+<!-- readme-for: 0.5 -->
 <!-- auto:stats -->
-Version **0.4.10** (Android app 0.4.10) · 15 pluggable built-in features · about 126 MCP tools · about 1445 tests
+Version **0.5.0** (Android app 0.5.0) · 18 pluggable built-in features · about 128 MCP tools · about 1552 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -213,9 +213,12 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `expenses` | The expenses feature: shared ledger (share point `expenses`), tools, `/money`, `/api/v1/money/*` |
 | `nightshift` | The night shift feature: `/night`, a background scheduler, an incoming hook (good night / first morning |
 | `security` | Security check feature: nightly scan (04:30) + `/security`. Local only, zero tokens |
+| `feedback` | Weekly review of thumbs-down replies (M05): the app posts thumbs on Jarvis replies; once a week the |
 | `backup` | Backup feature: nightly backup, `/backup`, doctor check, briefing line, start smoke test, disk watch |
 | `notifications` | Feature: runs the digest release loop and exposes the gate (`morning_info()`) to the briefing |
 | `connections` | The connections feature: services linked from the phone app (see docs/app-api.md) |
+| `lidl` | The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`) |
+| `regression` | Weekly tool-choice regression (Sunday night, admin instance only); `/regression` runs it now |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use

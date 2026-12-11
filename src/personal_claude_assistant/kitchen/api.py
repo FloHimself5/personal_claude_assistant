@@ -35,7 +35,17 @@ def add_kitchen_routes(
         return {"items": [i.json() for i in st.shopping()]}
 
     def stock(location: str | None = None) -> dict[str, Any]:
-        return {"items": [s.json() for s in st.stock(location=location)], "locations": st.locations()}
+        meta = {p.id: p for p in st.products()}  # aliases/brand/category let the app search client-side
+        items = []
+        for s in st.stock(location=location):
+            d, p = s.json(), meta.get(s.product_id)
+            d.update(
+                aliases=p.aliases if p else [],
+                brand=p.brand if p else None,
+                category=p.category if p else None,
+            )
+            items.append(d)
+        return {"items": items, "locations": st.locations()}
 
     @router.get("/kitchen/shopping")
     async def get_shopping(device: authed) -> dict[str, Any]:

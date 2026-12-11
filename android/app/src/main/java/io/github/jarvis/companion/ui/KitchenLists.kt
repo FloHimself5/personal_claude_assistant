@@ -34,6 +34,18 @@ import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.ShopEntry
 import io.github.jarvis.companion.data.StockRow
+import io.github.jarvis.companion.data.StockSearch
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.key
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 
 // ---- Shopping tab ----
 
@@ -67,9 +79,14 @@ private fun ShopRow(e: ShopEntry, me: String, kitchen: KitchenController) {
 
 /** Item name plus a small "by <name>" chip when another Jarvis instance added it (shared kitchen). */
 @Composable
-private fun NameWithBy(name: String, by: String?) {
+private fun NameWithBy(name: String, by: String?, query: String = "") {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        val hl = StockSearch.highlight(name, query)
+        val text = buildAnnotatedString {
+            append(name)
+            hl?.let { addStyle(SpanStyle(color = Jarvis.Accent, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+        }
+        Text(text, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (by != null) {
             Box(
                 Modifier
@@ -85,20 +102,52 @@ private fun NameWithBy(name: String, by: String?) {
 
 fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
     item { AddItemRow("Add") { n, q, u -> kitchen.addStock(n, q, u, null) } }
-    if (ui.stock.isEmpty()) emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
-    // Expiring first, then by location and name.
-    val sorted = ui.stock.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
-    items(sorted, key = { "k${it.id}" }) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen) }
+    if (ui.stock.isEmpty()) {
+        emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
+        return
+    }
+    item { StockSearchBar(ui, kitchen) }
 }
 
 @Composable
-private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController) {
+private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var loc by rememberSaveable { mutableStateOf<String?>(null) }
+    val counts = StockSearch.counts(ui.stock, query)
+    val locations = (ui.locations + ui.stock.map { it.location }).distinct()
+    val shown = StockSearch.filter(ui.stock, query, loc)
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.ui_stock_search)) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null, tint = Jarvis.TextMuted) } },
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(loc == null, { loc = null }, { Text("${stringResource(R.string.ui_stock_all)} ${counts[null] ?: 0}") })
+            locations.forEach { l ->
+                FilterChip(loc == l, { loc = l }, { Text("${l.replaceFirstChar { it.uppercase() }} ${counts[l] ?: 0}") })
+            }
+        }
+        Text(stringResource(R.string.ui_stock_n_of_m, shown.size, ui.stock.size), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        if (shown.isEmpty()) {
+            val q = query.trim()
+            Text(stringResource(R.string.ui_stock_no_match, q), Modifier.padding(vertical = 12.dp), color = Jarvis.TextMuted)
+            if (q.isNotEmpty()) TextButton(onClick = { kitchen.addShopping(q, null, null) }) { Text(stringResource(R.string.ui_stock_add_to_list, q)) }
+        }
+        // Expiring first, then by location and name.
+        val sorted = shown.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
+        sorted.forEach { key(it.id) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen, query); Spacer(Modifier.height(8.dp)) } }
+    }
+}
+
+@Composable
+private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController, query: String) {
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     val step = KitchenFormat.step(row.unit)
     GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (expiring) Jarvis.Warn else Jarvis.BorderSoft, onClick = { editing = true }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me))
+                NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me), query)
                 val bb = row.bestBefore?.let { " · best before $it" }.orEmpty()
                 Text(
                     "${KitchenFormat.qty(row.qty, row.unit)} · ${row.location}$bb",

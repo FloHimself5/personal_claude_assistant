@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (2026-12-11)
+**Ready for a second person, and steady on its own.** Summary of 0.4.1–0.4.18:
+- **Roles**: admin and user instances; operator notices (errors, security, backup, disk) go to the admin, the user gets plain status lines; admin-only commands, dashboard panels and an Instances page with counts only; the app shows a System section and Server tab to the admin.
+- **Memory**: stable system prompt, session caps, limit-aware nightly upkeep; SDK tool search (12 core tools per call, ~70% fewer tokens); a local fact store with a `recall` tool, topic files and a short profile; a recall eval and a weekly dry-run regression set for tool choice.
+- **Notifications v2**: three tiers, quiet hours and digests, clean sub-agent notifications (conversations, progress, full approval buttons), live leave-by (train and car), lock-screen privacy, deep links, an action inbox, buttons that survive restarts.
+- **Connections from the phone**: calendar sync and writes, contacts lookup, music control, Hue pairing, guided mail setup, set home, zones-only location, keyless driving estimate, Lidl Plus receipts (unofficial, off by default) into expenses and kitchen stock.
+- **App**: self-update banner, More in three groups with setup card and badges, English/German UI, Appearance (instance color, theme mode), maps with route preview and styles, driving mode, vocabulary list, money receipts/quick-add/reports, kitchen stock take and stock search, thumbs feedback.
+- **Ops**: nightly local backups with restore test, smoke test after restart, disk watch, nightly security check, night shift that resumes after limits and restarts, one VERSION file for server and app, README auto-refresh on 0.x bumps.
+
+- **Kitchen**: search in the stock list (name, alias, brand, category; place chips with counts; add a missing item to the shopping list).
+
 ## 0.4.18 (2026-12-11)
 - **Kitchen stock take**: Kitchen → Stock take: photos (or text) per place → a check list matched to the existing stock (quantities are set, not added; unseen items stay unless you remove them); photos are deleted after recognition. Also as a chat tool.
 - **Lidl**: the keyring entry for the token is per instance.

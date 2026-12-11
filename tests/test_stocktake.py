@@ -199,3 +199,13 @@ async def test_tool_propose_then_apply(store):
     assert {r["name"] for r in rows} == {"Milk", "Eggs", "Butter"}
     done = await text({"location": "fridge", "rows": json.dumps(rows)})
     assert "applied" in done and len(store.products()) == 3
+
+
+async def test_api_stock_carries_search_fields(api):
+    c, auth, svc, _ = api
+    p = svc.store.ensure_product("Oat Drink", brand="Acme", category="drinks")
+    svc.store.update_product(p.id, aliases=["oat milk"])
+    svc.store.stock_add("Oat Drink", 1, "pcs", "fridge")
+    r = await c.get("/api/v1/kitchen/stock", headers=auth)
+    item = next(i for i in r.json()["items"] if i["name"] == "Oat Drink")
+    assert item["aliases"] == ["oat milk"] and item["brand"] == "Acme" and item["category"] == "drinks"

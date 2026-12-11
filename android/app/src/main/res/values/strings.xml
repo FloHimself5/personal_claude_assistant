@@ -904,4 +904,9 @@
     <string name="ui_stocktake_finish">Done</string>
     <string name="ui_action_used">Already done</string>
     <string name="ui_action_expired">This button expired, ask again</string>
+    <string name="ui_stock_search">Search stock</string>
+    <string name="ui_stock_all">All</string>
+    <string name="ui_stock_n_of_m">%1$d of %2$d items</string>
+    <string name="ui_stock_no_match">Nothing in stock matches \'%1$s\'</string>
+    <string name="ui_stock_add_to_list">Add \'%1$s\' to shopping list</string>
 </resources>

@@ -858,4 +858,9 @@
     <string name="ui_stocktake_finish">Fertig</string>
     <string name="ui_action_used">Schon erledigt</string>
     <string name="ui_action_expired">Dieser Knopf ist abgelaufen, bitte neu fragen</string>
+    <string name="ui_stock_search">Vorrat durchsuchen</string>
+    <string name="ui_stock_all">Alle</string>
+    <string name="ui_stock_n_of_m">%1$d von %2$d Artikeln</string>
+    <string name="ui_stock_no_match">Nichts im Vorrat passt zu \'%1$s\'</string>
+    <string name="ui_stock_add_to_list">\'%1$s\' auf die Einkaufsliste</string>
 </resources>
