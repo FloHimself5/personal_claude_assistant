@@ -135,7 +135,7 @@ def test_filter_masks_args_and_traceback():
     lg.addHandler(h)
     lg.propagate = False
     try:
-        lg.warning("login %s for %s", "token=abc", "me@example.com")
+        lg.warning("login %s for %s", "token=qx7secretqx7", "me@example.com")
         try:
             raise ValueError("bad password=topsecret")
         except ValueError:
@@ -144,7 +144,7 @@ def test_filter_masks_args_and_traceback():
         lg.removeHandler(h)
         lg.propagate = True
     out = stream.getvalue()
-    assert "abc" not in out and "me@example.com" not in out and "topsecret" not in out
+    assert "qx7secretqx7" not in out and "me@example.com" not in out and "topsecret" not in out
     assert "token=<redacted>" in out and "<email>" in out and "ValueError" in out
 
 
