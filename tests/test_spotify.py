@@ -365,3 +365,93 @@ async def test_doctor_check(tmp_path):
     token_file(tmp_path)
     r = await check()
     assert r.ok and "Premium" in r.detail
+
+
+# -- phone as device ---------------------------------------------------------------------------
+PHONE = {"id": "ph", "name": "SM-S918B", "type": "Smartphone", "is_active": False, "volume_percent": 40}
+
+
+def phone_svc(tmp_path, posted, remembered=True, **kw):
+    svc, fake, slept = make(tmp_path, **kw)
+    svc.store = tmp_path / "spotify_devices.json"
+    if remembered:
+        svc.store.write_text(json.dumps([{"name": "SM-S918B", "type": "Smartphone", "last_seen": 1}]))
+
+    async def post(text, card):
+        posted.append(card)
+        return True
+
+    view = svc.with_poster(post)
+    view.sleep = svc.client.sleep  # records instead of waiting
+    return view, fake, slept
+
+
+async def test_phone_is_remembered_and_aliases_map(tmp_path):
+    svc, fake, _ = make(tmp_path)
+    svc.store = tmp_path / "spotify_devices.json"
+    assert svc.is_phone("phone") and not svc.is_phone("SM-S918B")
+    assert svc.is_phone("Handy") and not svc.is_phone("Kitchen")
+    import personal_claude_assistant.spotify.service as mod
+
+    DEVICES.append(PHONE)
+    try:
+        await svc.devices()
+    finally:
+        DEVICES.remove(PHONE)
+    assert svc.phone_name() == "SM-S918B" and svc.is_phone("sm-s918b")
+    assert json.loads(svc.store.read_text())[0]["type"] == "Smartphone"
+    assert mod.norm("Handy") in mod.PHONE_ALIASES
+
+
+async def test_absent_phone_emits_open_app_with_uri_then_polls_and_plays(tmp_path):
+    posted: list = []
+    svc, fake, slept = phone_svc(tmp_path, posted)
+    polls = {"n": 0}
+    orig = fake.__call__
+
+    def route(req):
+        if req.url.path.endswith("/me/player/devices"):
+            polls["n"] += 1
+            devs = DEVICES + ([PHONE] if polls["n"] >= 3 else [])
+            fake.calls.append((req.method, "/me/player/devices", {}, None))
+            return httpx.Response(200, json={"devices": devs})
+        return orig(req)
+
+    svc.client.transport = httpx.MockTransport(route)
+    out = await svc.play("focus", device="phone")
+    act = posted[0].data["actions"][0]
+    assert (act["type"], act["app"], act["uri"]) == ("open_app", "spotify", "spotify:playlist:p1")
+    assert slept == [1.0, 1.0]  # polled until it showed up
+    m, path, params, body = fake.calls[-1]
+    assert (path, params["device_id"], body) == (
+        "/me/player/play",
+        "ph",
+        {"context_uri": "spotify:playlist:p1"},
+    )
+    assert "Opening Spotify on your phone and playing playlist Deep Focus" in out
+
+
+async def test_absent_phone_gives_up_honestly_and_no_poster_without_app(tmp_path):
+    posted: list = []
+    svc, fake, slept = phone_svc(tmp_path, posted)
+    out = await svc.play("focus", device="Handy")
+    assert len(slept) == 8 and "Opening Spotify on your phone" in out
+    assert not any(c[1] == "/me/player/play" for c in fake.calls)
+    svc2, _, _ = phone_svc(tmp_path, [], remembered=False)
+    svc2.poster = None
+    assert "open Spotify on it" in await svc2.play("focus", device="phone")
+
+
+async def test_transfer_to_absent_phone_opens_app(tmp_path):
+    posted: list = []
+    svc, fake, _ = phone_svc(tmp_path, posted)
+    svc.poll_seconds = 2
+    out = await svc.control("transfer", "phone")
+    assert posted[0].data["actions"][0].get("uri") is None
+    assert "Opening Spotify" in out
+
+
+async def test_music_devices_labels_offline_phone(tmp_path):
+    svc, _, _ = phone_svc(tmp_path, [])
+    text = await svc.devices()
+    assert "SM-S918B (Smartphone, asleep — will be woken)" in text

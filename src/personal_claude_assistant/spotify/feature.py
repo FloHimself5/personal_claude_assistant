@@ -40,12 +40,16 @@ class SpotifyFeature(Feature):
         self.learning: Any = None
         self._autoplay_day: date | None = None
         self._tasks: set[asyncio.Task] = set()
+        self.channels: dict[str, Any] = {}
 
     def build(self, ctx: FeatureContext, cfg: SpotifyConfig) -> SpotifyService:
         auth = SpotifyAuth(
             cfg.client_id, cfg.redirect_uri, ctx.data_dir / "spotify_token.json", self.transport
         )
-        self.svc = SpotifyService(cfg, auth, SpotifyClient(auth, self.transport))
+        self.svc = SpotifyService(
+            cfg, auth, SpotifyClient(auth, self.transport), store=ctx.data_dir / "spotify_devices.json"
+        )
+        self.channels = ctx.channels
         self.cfg = cfg
         self.learning = ctx.get("learning")
         if not cfg.client_id:
@@ -65,6 +69,24 @@ class SpotifyFeature(Feature):
         return {"music": create_music_server(self.svc)} if self.svc else {}
 
     # -- /music ------------------------------------------------------------------------------
+    def turn_servers(self, chat: Any) -> dict[str, McpServer]:
+        """App chats get a music server whose phone actions (open Spotify) go to that chat."""
+        channel = self.channels.get(chat.channel)
+        if self.svc is None or chat.channel != "app" or channel is None:
+            return {}
+        from ..core.interfaces import OutgoingMessage
+        from .tools import create_music_server
+
+        async def post(text: str, card: Any) -> bool:
+            try:
+                await channel.send(OutgoingMessage(chat.chat_id, text, card=card))
+            except Exception:
+                log.exception("could not post the open_app action")
+                return False
+            return True
+
+        return {"music": create_music_server(self.svc.with_poster(post))}
+
     def commands(self) -> dict[str, CommandHandler]:
         async def music(msg: Any, arg: str) -> str:
             svc = self.svc

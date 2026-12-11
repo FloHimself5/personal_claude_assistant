@@ -310,6 +310,8 @@ holds `{"actions": [...], "auto": true|false, "confirm_label": "..."}` (the card
 Action objects, each with a `summary` line:
 
 - `{"type": "set_timer", "seconds": 600, "label": "pasta", "ends_at": "18:42", "summary": "⏱ 10 min · pasta · ends 18:42"}`
+- `{"type": "open_app", "app": "spotify", "package": "com.spotify.music", "uri": "spotify:playlist:<id>"?, "summary": "Open Spotify"}`
+  (whitelisted apps only; the app maps `app` to its own package; `uri` = Spotify deep link)
 - `{"type": "set_alarm", "hour": 7, "minute": 30, "days": ["mon", "fri"], "label": "...", "summary": "⏰ 07:30 mon,fri"}`
   (`days` empty = once)
 

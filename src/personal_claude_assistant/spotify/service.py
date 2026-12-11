@@ -3,10 +3,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from ..config import SpotifyConfig
+from ..core.device_actions import action_card, open_app
+from ..core.interfaces import Card
 from .auth import AuthError, SpotifyAuth
 from .client import SpotifyClient, SpotifyError
 
@@ -14,6 +21,18 @@ LINK = re.compile(
     r"(?:open\.spotify\.com/(?:intl-\w+/)?|spotify:)(track|album|artist|playlist)[/:]([A-Za-z0-9]+)"
 )
 PERIODS = {"week": "short_term", "4weeks": "short_term", "6months": "medium_term", "alltime": "long_term"}
+PHONE_ALIASES = {
+    "phone",
+    "my phone",
+    "handy",
+    "mein handy",
+    "mein telefon",
+    "smartphone",
+    "mobile",
+    "cellphone",
+}
+PhonePoster = Callable[[str, Card], Awaitable[bool]]
+"""(text, action card) -> sent to the phone app chat that asked."""
 KIND_PLURAL = {"track": "tracks", "album": "albums", "artist": "artists", "playlist": "playlists"}
 
 
@@ -35,8 +54,86 @@ def track_line(t: dict) -> str:
 
 
 class SpotifyService:
-    def __init__(self, cfg: SpotifyConfig, auth: SpotifyAuth, client: SpotifyClient) -> None:
+    def __init__(
+        self,
+        cfg: SpotifyConfig,
+        auth: SpotifyAuth,
+        client: SpotifyClient,
+        store: Path | None = None,
+        poster: PhonePoster | None = None,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    ) -> None:
         self.cfg, self.auth, self.client = cfg, auth, client
+        self.store = store  # <data_dir>/spotify_devices.json: devices seen once (the phone sleeps)
+        self.poster = poster  # set for turns from the phone app
+        self.sleep = sleep
+        self.poll_seconds, self.poll_interval = 8.0, 1.0
+
+    def with_poster(self, poster: PhonePoster | None) -> SpotifyService:
+        """A view of this service whose phone actions go to one app chat."""
+        other = SpotifyService(self.cfg, self.auth, self.client, self.store, poster, self.sleep)
+        other.poll_seconds, other.poll_interval = self.poll_seconds, self.poll_interval
+        return other
+
+    # -- remembered devices (the phone is only listed while Spotify is in the foreground) ----
+    def remembered(self) -> list[dict]:
+        if self.store is None:
+            return []
+        try:
+            data = json.loads(self.store.read_text())
+        except (OSError, ValueError):
+            return []
+        return [d for d in data if isinstance(d, dict) and d.get("name")] if isinstance(data, list) else []
+
+    def remember(self, devices: list[dict]) -> None:
+        if self.store is None:
+            return
+        seen = {d["name"]: d for d in self.remembered()}
+        changed = False
+        for d in devices:
+            if str(d.get("type", "")).casefold() == "smartphone" and d.get("name"):
+                seen[d["name"]] = {"name": d["name"], "type": "Smartphone", "last_seen": int(time.time())}
+                changed = True
+        if changed:
+            try:
+                self.store.write_text(json.dumps(list(seen.values())))
+            except OSError:
+                pass
+
+    def phone_name(self) -> str | None:
+        phones = [d for d in self.remembered() if str(d.get("type", "")).casefold() == "smartphone"]
+        return max(phones, key=lambda d: d.get("last_seen", 0))["name"] if phones else None
+
+    def is_phone(self, wanted: str | None) -> bool:
+        """Does `wanted` mean the user's phone (alias, its remembered name, or the configured phone name)?"""
+        if not wanted:
+            return False
+        w = norm(wanted)
+        names = [self.phone_name(), self.cfg.phone_name]
+        return w in PHONE_ALIASES or any(n and norm(n) == w for n in names)
+
+    @staticmethod
+    def _find_phone(devices: list[dict], remembered: str | None) -> dict | None:
+        return next((d for d in devices if remembered and norm(d["name"]) == norm(remembered)), None) or next(
+            (d for d in devices if str(d.get("type", "")).casefold() == "smartphone"), None
+        )
+
+    async def _wake_phone(self, uri: str | None, label: str) -> dict | None:
+        """Ask the phone app to open Spotify (on `uri`), then poll for the phone for a few seconds."""
+        if self.poster is not None:
+            text, card = action_card([open_app("spotify", uri, label)])
+            await self.poster(text, card)
+        elif not self.phone_name():
+            return None
+        waited = 0.0
+        while waited < self.poll_seconds:
+            await self.sleep(self.poll_interval)
+            waited += self.poll_interval
+            devices = await self.client.devices()
+            self.remember(devices)
+            if hit := self._find_phone(devices, self.phone_name()):
+                return hit
+        return None
 
     @property
     def logged_in(self) -> bool:
@@ -46,6 +143,7 @@ class SpotifyService:
     async def pick_device(self, name: str | None = None) -> dict | None:
         """Device by (partial) name, else the configured default, else the active one, else None."""
         devices = await self.client.devices()
+        self.remember(devices)
         for wanted in (name, self.cfg.default_device):
             if wanted:
                 w = norm(wanted)
@@ -59,16 +157,21 @@ class SpotifyService:
         return next((d for d in devices if d.get("is_active")), None)
 
     def devices_text(self, devices: list[dict]) -> str:
-        if not devices:
+        online = {norm(d["name"]) for d in devices}
+        asleep = [d for d in self.remembered() if norm(d["name"]) not in online]
+        if not devices and not asleep:
             return "No Spotify devices online: open Spotify on a device."
-        return "Devices: " + "; ".join(
+        parts = [
             f"{d['name']} ({d.get('type', '?')}{', active' if d.get('is_active') else ''}"
             f"{', vol ' + str(d['volume_percent']) if d.get('volume_percent') is not None else ''})"
             for d in devices
-        )
+        ] + [f"{d['name']} ({d.get('type', 'Smartphone')}, asleep — will be woken)" for d in asleep]
+        return "Devices: " + "; ".join(parts)
 
     async def devices(self) -> str:
-        return self.devices_text(await self.client.devices())
+        devices = await self.client.devices()
+        self.remember(devices)
+        return self.devices_text(devices)
 
     # -- resolving what to play ------------------------------------------------------------
     async def find_playlist(self, query: str) -> dict | None:
@@ -122,6 +225,12 @@ class SpotifyService:
 
     # -- actions ---------------------------------------------------------------------------
     async def play(self, query: str | None = None, kind: str = "auto", device: str | None = None) -> str:
+        if self.is_phone(device or self.cfg.default_device):
+            devices = await self.client.devices()
+            self.remember(devices)
+            if not self._find_phone(devices, self.phone_name()):
+                return await self._play_on_sleeping_phone(query, kind)
+            device = (self._find_phone(devices, self.phone_name()) or {})["name"]
         dev = await self.pick_device(device)
         did = dev["id"] if dev else None
         if not query:
@@ -133,6 +242,28 @@ class SpotifyService:
         else:
             await self.client.play(did, context_uri=uri)
         return f"Playing {label}" + (f" on {dev['name']}." if dev else ".")
+
+    async def _play_on_sleeping_phone(self, query: str | None, kind: str) -> str:
+        uri = label = None
+        is_track = False
+        if query:
+            uri, label, is_track = await self.resolve(query, kind)
+        if self.poster is None and not self.phone_name():
+            return "Your phone is not showing up in Spotify: open Spotify on it once (see music_devices)."
+        what = f" and playing {label}" if label else ""
+        phone = await self._wake_phone(uri, (label or "").removeprefix("playlist "))
+        if phone is None:
+            if self.poster is None:
+                return "Your phone is asleep: open Spotify on it, then ask again."
+            return f"Opening Spotify on your phone{what} (Spotify itself starts it; the phone did not show up for remote control)."
+        if uri:
+            if is_track:
+                await self.client.play(phone["id"], uris=[uri])
+            else:
+                await self.client.play(phone["id"], context_uri=uri)
+        else:
+            await self.client.play(phone["id"])
+        return f"Opening Spotify on your phone{what}: it is up on {phone['name']}."
 
     async def control(self, action: str, value: str | None = None) -> str:
         a = action.casefold().strip()
@@ -178,6 +309,14 @@ class SpotifyService:
             uri, label, is_track = await self.resolve(value, "track")
             await self.client.queue_add(uri)
             return f"Queued {label}."
+        if a == "transfer" and self.is_phone(value):
+            devices = await self.client.devices()
+            self.remember(devices)
+            phone = self._find_phone(devices, self.phone_name()) or await self._wake_phone(None, "")
+            if phone is None:
+                return "Opening Spotify on your phone; it did not show up for transfer yet, try again in a moment."
+            await self.client.transfer(phone["id"])
+            return f"Moved playback to {phone['name']}."
         if a == "transfer":
             dev = await self.pick_device(value)
             if dev is None:

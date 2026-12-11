@@ -31,7 +31,7 @@ NAMES = [
 MUSIC_PROMPT = (
     'Music (Spotify): for play/pause/skip/volume/"put on X" use music_play / music_control; music_now says what is '
     "playing; music_save likes the current song or adds it to a playlist; music_playlist_create builds a private "
-    "playlist; music_devices lists speakers. Never read the user's listening history (music_stats) or favourites "
+    "playlist; music_devices lists speakers. For the user's phone pass device \"phone\" (it is woken by opening Spotify).  Never read the user's listening history (music_stats) or favourites "
     "unless they ask for it, and never repeat it unprompted."
 )
 

@@ -39,6 +39,7 @@
 
     <queries>
         <package android:name="com.tailscale.ipn" />
+        <package android:name="com.spotify.music" />
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.speech.RecognitionService" />

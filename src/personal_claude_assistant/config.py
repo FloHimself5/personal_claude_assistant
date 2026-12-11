@@ -869,6 +869,8 @@ class SpotifyConfig(BaseModel):
     redirect_uri: str = "http://127.0.0.1:8787/spotify/callback"
     """Must be a loopback IP (127.0.0.1), not "localhost", and match the Spotify app's setting exactly."""
     default_device: str | None = None
+    phone_name: str | None = None
+    """The phone's Spotify device name (optional; learned automatically once it has been seen online)."""
     playlists: dict[str, str] = Field(default_factory=dict)
     """Aliases: "focus" -> playlist name, URI or open.spotify.com link."""
     after_briefing: SpotifyAfterBriefing | None = None

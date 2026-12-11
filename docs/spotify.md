@@ -46,6 +46,23 @@ spotify:
 
 Shortly after the morning briefing is posted, the playlist starts quietly (once per day).
 
+## Phone as device
+
+Spotify lists a phone in Connect only while its Spotify app is in the foreground, so "play on my phone" cannot rely
+on the device list. The assistant remembers the phone once it has been seen (`data/spotify_devices.json`, name +
+`Smartphone`), so `device: "phone"` / "Handy" / that name (or `default_device` set to it) always maps to it;
+`music_devices` marks it "asleep — will be woken" while it is offline. Optionally set `spotify.phone_name`.
+
+When the phone is not listed and the request came from the phone app:
+
+1. The app gets an `open_app` device action for Spotify **with the Spotify URI** of what to play, so Spotify itself
+   starts that playlist/track (no Connect needed). It runs at once when the app (or the assistant overlay) is on
+   screen, otherwise a "Tap to open Spotify" notification appears.
+2. The server polls the device list for ~8 s; when the phone shows up it also calls `play` on it via the Web API.
+
+Tips on the phone: Spotify, Settings, Devices: enable **Spotify Connect in background**; Samsung, Settings, Apps,
+Spotify, Battery: **Unrestricted**.
+
 ## Notes
 
 - Scopes requested: playback state/control, currently playing, playlists (read/modify), library read/modify, top

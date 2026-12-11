@@ -56,6 +56,22 @@ class DeviceActionsTest {
         assertTrue(mixed.auto) // default: run at once
     }
 
+    @Test fun openAppIsWhitelistedAndBuildsSpotifyViewIntent() {
+        val req = DeviceActions.parse(
+            data("""{"actions":[{"type":"open_app","app":"spotify","package":"evil.app","uri":"spotify:playlist:abc123","summary":"Open Spotify"}]}"""),
+        )!!
+        val a = req.actions.single() as DeviceAction.OpenApp
+        assertEquals("com.spotify.music", a.packageName) // server's package is ignored
+        val (action, extras) = DeviceActions.intentSpec(a)
+        assertEquals("android.intent.action.VIEW", action)
+        assertEquals("spotify:playlist:abc123", extras[DeviceActions.EXTRA_DATA])
+        assertEquals("com.spotify.music", extras[DeviceActions.EXTRA_PACKAGE])
+        val plain = DeviceActions.parse(data("""{"actions":[{"type":"open_app","app":"spotify"}]}"""))!!.actions.single()
+        assertEquals("", DeviceActions.intentSpec(plain).first) // launch intent
+        assertNull(DeviceActions.parse(data("""{"actions":[{"type":"open_app","app":"bank"}]}""")))
+        assertNull(DeviceActions.parse(data("""{"actions":[{"type":"open_app","app":"spotify","uri":"https://evil.example"}]}""")))
+    }
+
     @Test fun onlyFreshMessagesRun() {
         val now = 1_000_000_000L
         assertTrue(DeviceActions.fresh(now / 1000.0 - 5, now))

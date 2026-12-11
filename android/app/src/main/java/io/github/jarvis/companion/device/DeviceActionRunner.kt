@@ -3,6 +3,7 @@ package io.github.jarvis.companion.device
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import io.github.jarvis.companion.R
@@ -48,7 +49,7 @@ object DeviceActionRunner {
         var ok = false
         for (a in actions) {
             try {
-                launch(intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                launch(intent(ctx, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 ok = true
             } catch (_: Exception) { // no clock app, or SET_ALARM missing
             }
@@ -61,8 +62,12 @@ object DeviceActionRunner {
     @Synchronized
     fun takePending(): List<Pair<String, List<DeviceAction>>> = pending.toList().also { pending.clear() }
 
-    fun intent(a: DeviceAction): Intent {
+    fun intent(ctx: Context, a: DeviceAction): Intent {
         val (action, extras) = DeviceActions.intentSpec(a)
+        if (a is DeviceAction.OpenApp) {
+            return if (a.uri != null) Intent(action, Uri.parse(a.uri)).setPackage(a.packageName)
+            else ctx.packageManager.getLaunchIntentForPackage(a.packageName) ?: throw IllegalStateException("${a.app} not installed")
+        }
         return Intent(action).apply {
             extras.forEach { (k, v) ->
                 when (v) {
@@ -91,12 +96,12 @@ object DeviceActionRunner {
         val first = actions.first()
         val id = NotifyRules.notificationId("device:${m.id}")
         val run = PendingIntent.getActivity(
-            ctx, id, intent(first).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ctx, id, intent(ctx, first).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(ctx, NotifyRules.ALERTS)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle(first.summary)
-            .setContentText("Tap to set it on this phone")
+            .setContentText(if (first is DeviceAction.OpenApp) "Tap to open ${first.app.replaceFirstChar { it.uppercase() }}" else "Tap to set it on this phone")
             .setContentIntent(run)
             .setAutoCancel(true)
             .build()

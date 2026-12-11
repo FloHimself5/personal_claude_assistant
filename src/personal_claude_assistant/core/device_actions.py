@@ -74,6 +74,25 @@ def set_alarm(time: str, label: str = "", days: Any = None) -> dict[str, Any]:
     }
 
 
+OPEN_APPS = {"spotify": "com.spotify.music"}
+_SPOTIFY_URI = re.compile(r"^spotify:(track|album|artist|playlist|show|episode):[A-Za-z0-9]+$")
+
+
+def open_app(app: str, uri: str | None = None, label: str = "") -> dict[str, Any]:
+    """An `open_app` action: `app`, `package`, optional `uri`, `summary`; whitelisted apps only."""
+    key = str(app).strip().lower()
+    if key not in OPEN_APPS:
+        raise ValueError("app must be one of: " + ", ".join(OPEN_APPS))
+    if uri and not (key == "spotify" and _SPOTIFY_URI.match(uri)):
+        raise ValueError("uri must be a spotify:<kind>:<id> link")
+    label = " ".join(str(label or "").split())[:80]
+    summary = " · ".join(p for p in (f"Open {key.capitalize()}", label) if p)
+    action: dict[str, Any] = {"type": "open_app", "app": key, "package": OPEN_APPS[key], "summary": summary}
+    if uri:
+        action["uri"] = uri
+    return action
+
+
 def action_card(
     actions: list[dict[str, Any]], *, auto: bool = True, confirm_label: str = ""
 ) -> tuple[str, Card]:
