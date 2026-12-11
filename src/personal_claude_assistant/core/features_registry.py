@@ -51,6 +51,7 @@ BUILTIN: list[str] = [
     "mealplan.feature:MealPlanFeature",  # weekly dinner plan (kitchen on)
     "mail_triage.feature:MailTriageFeature",  # Post tab: local mail sorting, redacted summaries/drafts
     "usersettings.feature:UserSettingsFeature",  # settings from chat (allow-list, Undo, deep links)
+    "app_api.inbox_feature:InboxFeature",  # chat: /inbox + inbox tool (snooze, dismiss)
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

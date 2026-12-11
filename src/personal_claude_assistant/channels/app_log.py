@@ -73,6 +73,10 @@ class AppLog:
         self._db.commit()
         return int(cur.lastrowid or 0)
 
+    def connection(self) -> sqlite3.Connection:
+        """The shared `app.db` connection (small side tables, e.g. the inbox snooze state)."""
+        return self._db
+
     def message(self, chat_id: str, message_id: int | str) -> dict[str, Any] | None:
         try:
             mid = int(message_id)

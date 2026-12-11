@@ -163,6 +163,7 @@ class RecipeDraftsFeature(Feature):
                 "body": f"{d['ingredients']} ingredients, waiting for review",
                 "actions": [],
                 "open": "recipes",
+                "open_action": "review",
             }
             for d in imp.drafts_json()
         ]

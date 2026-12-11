@@ -106,4 +106,31 @@ class InboxTest {
         assertTrue(text.contains("receipt") && text.contains("confirm"))
         assertEquals("Add as expense", Destination.RECEIPT.label)
     }
+
+    @Test
+    fun swipeRightDismissesLeftSnoozesAndMenuOffersTheSameForEveryKind() {
+        assertEquals(io.github.jarvis.companion.data.InboxChoice.Dismiss, InboxLogic.swipe(true))
+        assertEquals(io.github.jarvis.companion.data.InboxChoice.Snooze("tomorrow"), InboxLogic.swipe(false))
+        val menu = InboxLogic.menu()
+        val snoozes = menu.filterIsInstance<io.github.jarvis.companion.data.InboxChoice.Snooze>().map { it.whenValue }
+        assertEquals(listOf("later_today", "tomorrow", "next_week"), snoozes)
+        assertTrue(io.github.jarvis.companion.data.InboxChoice.PickDate in menu && io.github.jarvis.companion.data.InboxChoice.Dismiss in menu)
+    }
+
+    @Test
+    fun parsesSnoozedItemsAndOpenAction() {
+        val o = JSONObject("""{"items":[{"id":"money:settle:EUR:bob","kind":"money","title":"Settle","open":"money","open_action":"settle"}],
+            "snoozed":[{"id":"paperwork:1","kind":"paperwork","title":"Pay","until":1797000000.5}]}""")
+        val all = InboxLogic.parseAll(o)
+        assertEquals("settle", all.items[0].openAction)
+        assertEquals(io.github.jarvis.companion.R.string.inbox_settle_now, InboxLogic.openRes(all.items[0].openAction))
+        assertEquals(1797000000L, all.snoozed[0].until)
+        assertEquals("open", all.snoozed[0].openAction)
+        assertTrue(InboxLogic.withoutSnoozed(all.snoozed, "paperwork:1").isEmpty())
+    }
+
+    @Test
+    fun datePickerValueBecomesAnIsoDay() {
+        assertEquals("2026-12-24", InboxLogic.dateWhen(1_798_070_400_000L))
+    }
 }

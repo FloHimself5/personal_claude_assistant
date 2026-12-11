@@ -57,6 +57,7 @@ def build_features(app: App) -> None:
     fctx = app.feature_ctx = FeatureContext(
         settings, app.ctx.channels, settings.data_dir, tz, app.alert, services, notify=app.notify
     )
+    fctx.active = app.features
     for f in load_features():
         try:
             cfg = feature_config(settings, f)

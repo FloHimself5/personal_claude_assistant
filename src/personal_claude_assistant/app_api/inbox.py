@@ -4,13 +4,20 @@ Chat cards with open buttons (sub-agent approvals and questions, calendar confir
 merge card, Us questions and surprises) are listed with exactly their own buttons, so acting from the inbox
 is the same `POST /actions` call as pressing the button in the chat. Unread digests have no buttons (they
 are marked read). Features add items that are not cards (money to settle or categorise) through
-``Feature.inbox_items``."""
+``Feature.inbox_items``.
+
+Every item, whatever its kind, can be snoozed or dismissed (`inbox_state.py`): the state is kept server-side
+per item id and content fingerprint, so a new kind needs no extra code. A source may add `fp` (fingerprint:
+a dismissed item returns when it changes) and `open_action` (`settle | review | open`: the label of the
+button that opens it)."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
 from typing import Any
+
+from .inbox_state import CONTROLS, InboxState, fingerprint
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +93,8 @@ def card_items(channel: Any) -> list[dict[str, Any]]:
     return items
 
 
-def build_inbox(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]]) -> dict[str, Any]:
+def collect(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    """Every open item (cards, then feature items) before snooze/dismiss, each with `fp` and `controls`."""
     items = card_items(channel)
     for source in sources:
         try:
@@ -94,7 +102,29 @@ def build_inbox(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]])
                 items.append({"actions": [], "open": "", "body": "", **it})
         except Exception:  # noqa: BLE001 - one broken source must not empty the inbox
             log.exception("inbox: source failed")
-    return {"items": items, "count": len(items)}
+    seen: set[str] = set()
+    out = []
+    for it in items:
+        if it.get("id") and it["id"] not in seen:
+            seen.add(it["id"])
+            out.append({**it, "fp": fingerprint(it), "controls": CONTROLS})
+    return out
+
+
+def build_inbox(
+    channel: Any, sources: list[Callable[[], list[dict[str, Any]]]], state: InboxState | None = None
+) -> dict[str, Any]:
+    items = collect(channel, sources)
+    snoozed: list[dict[str, Any]] = []
+    if state is not None:
+        items, snoozed = state.split(items)
+    return {"items": items, "count": len(items), "snoozed": snoozed, "snoozed_count": len(snoozed)}
+
+
+def find(
+    channel: Any, sources: list[Callable[[], list[dict[str, Any]]]], item_id: str
+) -> dict[str, Any] | None:
+    return next((i for i in collect(channel, sources) if i["id"] == item_id), None)
 
 
 def mark_read(channel: Any, item_id: str) -> bool:

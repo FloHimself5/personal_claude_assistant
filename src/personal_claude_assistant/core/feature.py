@@ -57,6 +57,7 @@ class FeatureContext:
     services: dict[str, Any] = field(default_factory=dict)  # name -> service of other active features
     agent: Any = None  # the MasterAgent; None until it exists (see Feature.started)
     notify: Any = None  # core/notify.Notify: send(text, actions, card=, importance=)
+    active: list[Any] = field(default_factory=list)  # built features so far (wiring ActiveFeature)
 
     def get(self, name: str) -> Any | None:
         """Another feature's service (e.g. "location"), None when that feature is off."""
@@ -156,7 +157,9 @@ class Feature:
 
     def inbox_items(self) -> list[dict[str, Any]]:
         """Things waiting for the user's decision that are not chat cards (action inbox):
-        ``{id, kind, title, body, actions: [], open}``; [] = none."""
+        ``{id, kind, title, body, actions: [], open}``; [] = none. Optional: ``fp`` (content fingerprint: a
+        dismissed item returns when it changes; default = hash of kind/title/body) and ``open_action``
+        (``settle | review | open``). Every item can be snoozed and dismissed with no extra code."""
         return []
 
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:

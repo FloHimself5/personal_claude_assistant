@@ -371,6 +371,7 @@ class PaperworkService:
                 "title": f"Letter to review: {d.fields.sender or 'Unknown'}",
                 "body": f"{d.fields.type}, scanned - check the fields, then Save or Discard",
                 "open": "paperwork",
+                "open_action": "review",
             }
             for d in self.store.drafts()
         ]
@@ -388,6 +389,7 @@ class PaperworkService:
                     "title": f"{verb} {f.sender or 'letter'}{amount}",
                     "body": (f"by {due}: " if due else "") + (f.summary or f.type),
                     "open": "paperwork",
+                    "open_action": "review",
                 }
             )
         return items

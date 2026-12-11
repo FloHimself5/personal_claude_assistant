@@ -910,6 +910,19 @@ Us questions) and from features (`Feature.inbox_items`: money to settle, uncateg
 (the same callback runs; an expired one answers 410). `open` is the deep-link target (`chat`, `money`, `task:<id>`).
 `POST /inbox/read {id}` marks a digest (`msg:<id>`) read; other items leave when they are answered.
 
+**Snooze and dismiss (every item, every kind).** Each item carries `controls: ["snooze","dismiss"]`, `fp` (a fingerprint of
+its content) and optionally `open_action` (`settle | review | open`, the label of the button that opens it). State is kept
+server-side per instance, keyed by the item `id` and `fp`; new kinds get both automatically.
+- `GET /inbox` also returns `snoozed: [{...item, until}]` and `snoozed_count` (hidden items, `until` = epoch seconds).
+- `POST /inbox/snooze {id, when}`: `when` is `later_today | tomorrow | next_week | YYYY-MM-DD` (08:00) or a future epoch.
+  The item disappears until then. 404 unknown item, 400 bad `when`.
+- `POST /inbox/dismiss {id}`: hidden until its content changes (a settle-up amount, a new expense, ...), then it returns.
+- `POST /inbox/restore {id}` -> `{ok}`: undo either (the app's Undo).
+Item kinds and what they offer (besides snooze and dismiss): approval/question/calendar/invite/nightshift: the card's own
+buttons; digest: Mark read; money (settle up): Settle now (opens Money); money (uncategorised): Open; recipe draft and
+paperwork (draft or letter to act on): Review (opens the page); any other kind: Open when it has a target. In chat:
+`/inbox`, `/inbox snooze <n> <when>`, `/inbox dismiss <n>`, `/inbox restore <n>`, and the `inbox` tool.
+
 ## Thumbs: `POST /chat/feedback`
 
 Body `{message_id, rating: 1 | -1 | 0, note?}` (0 clears). Only assistant replies; kept in the instance's `app.db`. Messages carry

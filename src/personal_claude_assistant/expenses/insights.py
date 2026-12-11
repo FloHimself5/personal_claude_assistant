@@ -235,6 +235,8 @@ def inbox_items(svc: ExpenseService, limit: int = 200) -> list[dict[str, Any]]:
                             "title": f"Settle up: pay {to} {money(tr.cents, cur)}",
                             "body": "",
                             "open": "money",
+                            "open_action": "settle",
+                            "fp": f"{cur}:{tr.receiver}:{tr.cents}",  # a changed amount brings it back
                         }
                     )
     except (LookupError, ValueError):

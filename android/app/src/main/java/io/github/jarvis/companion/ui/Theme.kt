@@ -4,7 +4,9 @@ import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -219,16 +221,23 @@ fun Modifier.jarvisBackground(): Modifier = background(Jarvis.BgBottom).drawBehi
 fun Modifier.glass(shape: Shape = Jarvis.Card, border: Color = Jarvis.BorderSoft, fill: Color = Jarvis.Surface): Modifier =
     clip(shape).background(fill, shape).border(BorderStroke(1.dp, border), shape)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     border: Color = Jarvis.BorderSoft,
     padding: Dp = 14.dp,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val tap = when {
+        onLongClick != null -> Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
     Column(
-        modifier.glass(border = border).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding),
+        modifier.glass(border = border).then(tap).padding(padding),
         content = content,
     )
 }

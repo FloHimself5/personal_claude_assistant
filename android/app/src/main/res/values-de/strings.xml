@@ -1228,4 +1228,19 @@
     <!-- settings from chat / Health page -->
     <string name="search_kw_health">gesundheit training workout fitness schritte schlaf health connect trends</string>
     <string name="cs_open_health_page">Gesundheit öffnen (heute, Trends, Training)</string>
+    <string name="inbox_snooze">Zurückstellen</string>
+    <string name="inbox_later">Später erinnern</string>
+    <string name="inbox_dismiss">Ausblenden</string>
+    <string name="inbox_undo">Rückgängig</string>
+    <string name="inbox_restore">Zurückholen</string>
+    <string name="inbox_snooze_later">Später heute</string>
+    <string name="inbox_snooze_tomorrow">Morgen</string>
+    <string name="inbox_snooze_week">Nächste Woche</string>
+    <string name="inbox_snooze_pick">Datum wählen</string>
+    <string name="inbox_snoozed_msg">Zurückgestellt: %1$s</string>
+    <string name="inbox_dismissed_msg">Ausgeblendet. Kommt wieder, wenn sich etwas ändert.</string>
+    <string name="inbox_snoozed_n">Zurückgestellt (%1$d)</string>
+    <string name="inbox_snoozed_until">Bis %1$s</string>
+    <string name="inbox_settle_now">Jetzt abrechnen</string>
+    <string name="inbox_review">Prüfen</string>
 </resources>

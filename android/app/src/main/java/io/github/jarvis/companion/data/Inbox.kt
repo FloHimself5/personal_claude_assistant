@@ -14,11 +14,55 @@ data class InboxItem(
     val body: String,
     val actions: List<InboxAction>,
     val open: String,
+    /** "settle", "review" or "open": the label of the button that opens the item. */
+    val openAction: String = "open",
+    /** Epoch seconds a snoozed item comes back, null when it is not snoozed. */
+    val until: Long? = null,
 )
 
+/** The inbox as the server returns it: what waits, and what is snoozed (hidden until `until`). */
+data class InboxData(val items: List<InboxItem>, val snoozed: List<InboxItem>)
+
+/** What a swipe or a menu entry does to an item. */
+sealed class InboxChoice {
+    data class Snooze(val whenValue: String) : InboxChoice()
+    object PickDate : InboxChoice()
+    object Dismiss : InboxChoice()
+}
+
 object InboxLogic {
-    fun parse(o: JSONObject): List<InboxItem> {
-        val arr = o.optJSONArray("items") ?: return emptyList()
+    val presets = listOf("later_today", "tomorrow", "next_week")
+
+    fun parseAll(o: JSONObject): InboxData = InboxData(parse(o), parse(o, "snoozed"))
+
+    /** Swipe right dismisses, swipe left snoozes (until tomorrow; the long-press menu has the other times). */
+    fun swipe(startToEnd: Boolean): InboxChoice = if (startToEnd) InboxChoice.Dismiss else InboxChoice.Snooze("tomorrow")
+
+    /** The long-press menu: every snooze time, a date, dismiss. Every item kind gets the same entries. */
+    fun menu(): List<InboxChoice> = presets.map { InboxChoice.Snooze(it) } + InboxChoice.PickDate + InboxChoice.Dismiss
+
+    /** `YYYY-MM-DD` of a date picker value (UTC midnight millis), as the server's `when` takes it. */
+    fun dateWhen(pickerMillis: Long): String =
+        java.time.Instant.ofEpochMilli(pickerMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+
+    fun snoozeRes(whenValue: String): Int = when (whenValue) {
+        "later_today" -> R.string.inbox_snooze_later
+        "next_week" -> R.string.inbox_snooze_week
+        else -> R.string.inbox_snooze_tomorrow
+    }
+
+    /** Label of the button that opens an item (a settle-up says "Settle now"). */
+    fun openRes(openAction: String): Int = when (openAction) {
+        "settle" -> R.string.inbox_settle_now
+        "review" -> R.string.inbox_review
+        else -> R.string.inbox_open
+    }
+
+    /** Restoring puts the item back: it leaves the snoozed list at once. */
+    fun withoutSnoozed(items: List<InboxItem>, id: String): List<InboxItem> = items.filterNot { it.id == id }
+
+    fun parse(o: JSONObject, key: String = "items"): List<InboxItem> {
+        val arr = o.optJSONArray(key) ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val it = arr.optJSONObject(i) ?: return@mapNotNull null
             val acts = it.optJSONArray("actions")
@@ -31,6 +75,8 @@ object InboxLogic {
                     acts!!.optJSONObject(j)?.let { a -> InboxAction(a.optString("label"), a.optString("action_id"), a.optString("message_id")) }
                 },
                 open = it.optString("open"),
+                openAction = it.optString("open_action").ifEmpty { "open" },
+                until = if (it.has("until")) it.optDouble("until").toLong() else null,
             )
         }.filter { it.id.isNotEmpty() }
     }

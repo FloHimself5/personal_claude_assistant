@@ -1274,4 +1274,19 @@
     <!-- settings from chat / Health page -->
     <string name="search_kw_health">health training workouts gym steps sleep health connect trends</string>
     <string name="cs_open_health_page">Open Health page (today, trends, Training)</string>
+    <string name="inbox_snooze">Snooze</string>
+    <string name="inbox_later">Remind me later</string>
+    <string name="inbox_dismiss">Dismiss</string>
+    <string name="inbox_undo">Undo</string>
+    <string name="inbox_restore">Bring back</string>
+    <string name="inbox_snooze_later">Later today</string>
+    <string name="inbox_snooze_tomorrow">Tomorrow</string>
+    <string name="inbox_snooze_week">Next week</string>
+    <string name="inbox_snooze_pick">Pick a date</string>
+    <string name="inbox_snoozed_msg">Snoozed: %1$s</string>
+    <string name="inbox_dismissed_msg">Dismissed. It comes back if it changes.</string>
+    <string name="inbox_snoozed_n">Snoozed (%1$d)</string>
+    <string name="inbox_snoozed_until">Until %1$s</string>
+    <string name="inbox_settle_now">Settle now</string>
+    <string name="inbox_review">Review</string>
 </resources>

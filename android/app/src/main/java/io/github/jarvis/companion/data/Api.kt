@@ -100,7 +100,25 @@ class Api(private val baseUrl: String, private val token: String?) {
     }
 
     /** Everything waiting for a decision (`GET /inbox`). */
-    suspend fun inbox(): List<InboxItem> = InboxLogic.parse(call(request("/inbox").build()))
+    suspend fun inbox(): List<InboxItem> = inboxAll().items
+
+    /** The inbox with its snoozed items (`GET /inbox`). */
+    suspend fun inboxAll(): InboxData = InboxLogic.parseAll(call(request("/inbox").build()))
+
+    /** Hides an item until [whenValue]: later_today | tomorrow | next_week | YYYY-MM-DD (`POST /inbox/snooze`). */
+    suspend fun inboxSnooze(id: String, whenValue: String) {
+        call(post("/inbox/snooze", JSONObject().put("id", id).put("when", whenValue)))
+    }
+
+    /** Hides an item until its content changes (`POST /inbox/dismiss`). */
+    suspend fun inboxDismiss(id: String) {
+        call(post("/inbox/dismiss", JSONObject().put("id", id)))
+    }
+
+    /** Undoes a snooze or dismiss (`POST /inbox/restore`). */
+    suspend fun inboxRestore(id: String) {
+        call(post("/inbox/restore", JSONObject().put("id", id)))
+    }
 
     /** Marks an unread digest as read (`POST /inbox/read`). */
     suspend fun inboxRead(id: String) {

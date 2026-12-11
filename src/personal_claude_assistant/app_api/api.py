@@ -27,6 +27,7 @@ from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from . import help as help_request
 from .devices import Device, DeviceStore
+from .inbox_state import InboxState
 from .update import ApkSource, ApkWatcher
 
 log = logging.getLogger(__name__)
@@ -833,13 +834,55 @@ def app_api_router(
 
         add_kitchen_routes(router, kitchen, Authed, read_json, CHAT_BODY)
 
+    inbox_states: list[InboxState] = []
+
+    def state_() -> InboxState:  # made on first use (the shared app.db connection)
+        if not inbox_states:
+            inbox_states.append(InboxState(channel.log.connection(), wall))
+        return inbox_states[0]
+
     @router.get("/inbox")
     async def get_inbox(device: Authed) -> dict[str, Any]:
-        """Everything waiting for a decision: [{id, kind, title, body, actions[], open}] and a count.
-        An action is {label, action_id, message_id}: send it to `POST /actions` like a chat button."""
+        """Everything waiting for a decision: [{id, kind, title, body, actions[], open, controls}], a count
+        and `snoozed` (hidden until `until`). An action is {label, action_id, message_id}: send it to
+        `POST /actions` like a chat button. Every item can be snoozed or dismissed."""
         from .inbox import build_inbox
 
-        return build_inbox(channel, list(inbox_sources))
+        return build_inbox(channel, list(inbox_sources), state_())
+
+    @router.post("/inbox/snooze")
+    async def inbox_snooze(request: Request, device: Authed) -> dict[str, Any]:
+        """Body {id, when}: `when` = later_today | tomorrow | next_week | YYYY-MM-DD | epoch seconds."""
+        from .inbox import find
+        from .inbox_state import parse_when
+
+        data = await read_json(request, SMALL_BODY)
+        item = find(channel, list(inbox_sources), str(data.get("id") or ""))
+        if item is None:
+            raise HTTPException(404, "no such inbox item")
+        until = parse_when(data.get("when"), wall())
+        if until is None:
+            raise HTTPException(400, "when: later_today | tomorrow | next_week | YYYY-MM-DD | a future time")
+        state_().snooze(item, until)
+        return {"ok": True, "until": until}
+
+    @router.post("/inbox/dismiss")
+    async def inbox_dismiss(request: Request, device: Authed) -> dict[str, Any]:
+        """Body {id}: hidden until the item's content changes (the amount, a new expense, ...)."""
+        from .inbox import find
+
+        data = await read_json(request, SMALL_BODY)
+        item = find(channel, list(inbox_sources), str(data.get("id") or ""))
+        if item is None:
+            raise HTTPException(404, "no such inbox item")
+        state_().dismiss(item)
+        return {"ok": True}
+
+    @router.post("/inbox/restore")
+    async def inbox_restore(request: Request, device: Authed) -> dict[str, Any]:
+        """Body {id}: undo a snooze or dismiss."""
+        data = await read_json(request, SMALL_BODY)
+        return {"ok": state_().restore(str(data.get("id") or ""))}
 
     @router.post("/inbox/read")
     async def inbox_read(request: Request, device: Authed) -> dict[str, Any]:

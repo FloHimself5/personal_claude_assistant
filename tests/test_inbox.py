@@ -72,7 +72,7 @@ async def test_inbox_empty_and_expired(parts, tmp_path):
     async with make_client(ch, devices, clock, tmp_path) as c:
         assert (await c.get("/api/v1/inbox", headers=h)).json()["count"] == 1
         clock.t += 20
-        assert (await c.get("/api/v1/inbox", headers=h)).json() == {"items": [], "count": 0}
+        assert (await c.get("/api/v1/inbox", headers=h)).json()["count"] == 0
         assert (await c.get("/api/v1/inbox")).status_code == 401
 
 
