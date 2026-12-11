@@ -416,6 +416,14 @@ messages:                     # messages between Jarvis instances; only active f
 # Night shift (docs/nightshift.md): while you sleep, headless Claude Code (subscription login) improves the repo
 # in a git worktree on a branch night/YYYY-MM-DD; the morning card offers Merge / Discard. Never pushes.
 # Enable it on ONE instance (yours). /night, /night off, /night status.
+security:                     # nightly local scan (no model): insecure files made by Jarvis / sub-agents; /security runs it now
+  enabled: true
+  time: "04:30"
+  window_hours: 24            # files created or changed within this window
+  fix_permissions: false      # true: chmod 0600 on group/world-readable secret files (else only reported)
+  ignore: []                  # globs of known-fine files, e.g. ["*/fixtures/*"]
+  extra_patterns: []          # private regexes that must not be in the repo, e.g. ["<your-name>", "<your-ip>"]; keep real values in config.yaml only
+
 nightshift:
   enabled: false
   start: "22:30"              # shift starts here (or earlier with /night or "good night")

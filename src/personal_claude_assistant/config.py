@@ -760,6 +760,22 @@ class NightlyDebugConfig(BaseModel):
     max_issues: int = Field(3, ge=1, le=10)
 
 
+class SecurityCheckConfig(BaseModel):
+    """Nightly local security scan (no model, no tokens): did the assistant or its sub-agents create insecure
+    files in the last `window_hours`? Findings come as one card; a clean night only shows in the briefing."""
+
+    enabled: bool = True
+    time: str = Field("04:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    window_hours: float = Field(24, gt=0)
+    fix_permissions: bool = False
+    """Tighten group/world-readable secret files to 0600 (otherwise they are only reported)."""
+    ignore: list[str] = Field(default_factory=list)
+    """Globs (matched against the full path and the file name) of known-fine files."""
+    extra_patterns: list[str] = Field(default_factory=list)
+    """Private regexes that must not appear in the repo (names, IPs, ...). Keep them in config.yaml only."""
+    max_file_mb: float = Field(2, gt=0)
+
+
 class NightShiftConfig(BaseModel):
     """Night shift: while the owner sleeps, Claude Code (headless, subscription login) improves the repo in a
     git worktree on a branch `night/YYYY-MM-DD`; the morning card offers merge / discard (docs/nightshift.md).
@@ -1229,6 +1245,7 @@ class Settings(BaseModel):
     spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
     jokes: JokesConfig = Field(default_factory=JokesConfig)
     nightshift: NightShiftConfig = Field(default_factory=NightShiftConfig)
+    security: SecurityCheckConfig = Field(default_factory=SecurityCheckConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)

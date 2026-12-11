@@ -778,6 +778,12 @@ async def slept(ctx: CollectCtx, kind: str) -> Any:
             out["nightshift"] = info
     except Exception:
         log.exception("night shift report failed")
+    if (sec := getattr(ctx.extra.get("security"), "morning_info", None)) is not None:
+        try:
+            if line := sec():
+                out["security"] = line
+        except Exception:
+            log.exception("security info failed")
     if ctx.jobs is None:
         return out or None
     since = ctx.now.replace(hour=18, minute=0, second=0, microsecond=0) - timedelta(days=1)

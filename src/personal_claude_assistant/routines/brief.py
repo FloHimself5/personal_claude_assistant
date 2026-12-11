@@ -113,6 +113,8 @@ def _slept_lines(
         q = f", {len(n['questions'])} open question(s)" if n.get("questions") else ""
         hint = " (/night merge)" if n.get("branch") else ""
         out.append(f"Night shift: {n.get('commits', 0)} commit(s), {tests}{q}{hint}")
+    if line := s.get("security"):
+        out.append(str(line))
     seen = set()
     for d in [*(s.get("delegation") or []), *absorbed]:
         if d["job"] in seen:
