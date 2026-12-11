@@ -73,10 +73,6 @@ class LidlStore:
     def count(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM receipts").fetchone()[0])
 
-    def latest_date(self) -> str | None:
-        row = self._db.execute("SELECT MAX(date) FROM receipts").fetchone()
-        return row[0] if row else None
-
     def expense_status(self, receipt_id: str) -> str | None:
         row = self._db.execute("SELECT expense FROM receipts WHERE id=?", (receipt_id,)).fetchone()
         return row[0] if row else None
@@ -114,10 +110,6 @@ class LidlStore:
             g["count"] += 1
             g["qty"] += r["qty"] or 1
         return sorted(groups.values(), key=lambda g: (-g["count"], g["name"].casefold()))
-
-    def mappings(self) -> list[dict[str, str]]:
-        rows = self._db.execute("SELECT key, product FROM item_map ORDER BY key")
-        return [{"name": r[0], "product": r[1]} for r in rows]
 
     def review_delete(self, row_id: int) -> None:
         self._db.execute("DELETE FROM review WHERE id=?", (row_id,))

@@ -48,7 +48,6 @@ _CLAUSE_RX = re.compile(r"\b(?:and then|und dann|then|dann|danach|afterwards|abe
 _ARTICLES = re.compile(
     r"^(?:the|my|a|an|some|any|der|die|das|den|dem|des|ein|eine|einen|etwas|noch)\s+", re.I
 )
-_ITEM_SPLIT = re.compile(r"\s*(?:,|&|\band\b|\bund\b|\bsowie\b)\s*", re.I)
 _DE_HINTS = re.compile(
     r"[äöüß]|\b(?:minuten?|sekunden?|stunden?|std|für|fuer|auf|mich|wir|ich|haben|licht|lichter|einkaufsliste|"
     r"liste|aus|ein|einen|einer|stelle?|mach|mache|schalte?|erinnere?|wo|ist|sind|im|noch)\b",

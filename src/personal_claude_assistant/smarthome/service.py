@@ -50,7 +50,6 @@ _COLORS: dict[str, tuple[int, int, int] | tuple[str, int]] = {
     "daylight": ("ct", 175),
     "tageslicht": ("ct", 175),
 }
-COLOR_PRESETS = ["warm", "neutral", "cold", "red", "orange", "yellow", "green", "blue", "purple", "pink"]
 
 
 def norm(s: str) -> str:

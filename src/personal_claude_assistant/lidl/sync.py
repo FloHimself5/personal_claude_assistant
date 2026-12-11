@@ -182,9 +182,6 @@ class LidlSync:
     def decide(self, name: str) -> Decision:
         return decide(name, self.store, getattr(self.kitchen, "store", None), self.cfg)
 
-    async def add_to_kitchen(self, product: str, it: Item) -> None:
-        await put_in_stock(self.kitchen, Decision("product", product), it)
-
     async def _ask_model(self, names: list[str]) -> dict[str, tuple[str, str]]:
         """Optional fallback: bare unclear names only -> {name: (clean name, category)}."""
         if not names or self.oneshot is None:

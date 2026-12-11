@@ -60,10 +60,6 @@ def activate(home: Path) -> Path:
     return home
 
 
-def default_name(home: Path) -> str:
-    return Path(home).name
-
-
 def label(name: str | None) -> str:
     """launchd label: the classic single service keeps ``.bot``."""
     return f"com.personal-claude-assistant.{name}" if name else "com.personal-claude-assistant.bot"

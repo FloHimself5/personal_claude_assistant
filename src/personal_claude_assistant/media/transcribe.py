@@ -111,13 +111,6 @@ def pick_backend(configured: str, apple_silicon: bool | None = None) -> str:
     return "mlx" if apple_silicon else "faster-whisper"
 
 
-def backend_ready(backend: str) -> bool:
-    """Whether the backend's package is importable (checked without importing it)."""
-    from importlib.util import find_spec
-
-    return find_spec("mlx_whisper" if backend == "mlx" else "faster_whisper") is not None
-
-
 def make_transcriber(cfg, apple_silicon: bool | None = None) -> Transcriber:
     """The transcriber for a ``MediaConfig``."""
     if pick_backend(cfg.stt_backend, apple_silicon) == "mlx":

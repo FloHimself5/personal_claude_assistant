@@ -64,13 +64,6 @@ def read_plan_file(path: Path) -> PlanFile | None:
     return PlanFile(int(updated), windows)
 
 
-def file_mtime(path: Path) -> float:
-    try:
-        return Path(path).expanduser().stat().st_mtime
-    except OSError:
-        return 0.0
-
-
 @dataclass(frozen=True)
 class RateLimit:
     rate_limit_type: str

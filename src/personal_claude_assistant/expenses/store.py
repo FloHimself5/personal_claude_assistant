@@ -208,12 +208,6 @@ class ExpenseStore:
                 self._db.rollback()
                 raise
 
-    def has_import_ref(self, group_id: str, ref: str) -> bool:
-        r = self._db.execute(
-            "SELECT 1 FROM entries WHERE group_id=? AND import_ref=? LIMIT 1", (group_id, ref)
-        ).fetchone()
-        return r is not None
-
     # -- events ----------------------------------------------------------------------------------
     def add_event(
         self, who: str, entry: str, kind: str, old: Any, new: Any, now: float | None = None

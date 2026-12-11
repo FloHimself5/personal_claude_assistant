@@ -18,7 +18,6 @@ from typing import Any
 from . import fsrs
 from .immersion import SURFACES, Decision, is_french_day, language_for
 from .session import (
-    STREAK_MIN_MINUTES,
     SessionResult,
     advance_new_item,
     build_session,
@@ -743,6 +742,3 @@ class LearningService:
         self.set_kv(key, n + 1)
         self.store.add_session(day, PRACTICE_MIN, PRACTICE_XP, "speak", 0, 0)
         return True
-
-    def has_session_today(self, now: datetime | None = None) -> bool:
-        return self.store.minutes_on(self.today(now)) >= STREAK_MIN_MINUTES

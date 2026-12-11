@@ -48,11 +48,6 @@ def _input_all(r: dict[str, Any]) -> int:
     return int(r["input_tokens"] + r["cache_creation_tokens"] + r["cache_read_tokens"])
 
 
-def _cache_share(r: dict[str, Any]) -> float | None:
-    total = _input_all(r)
-    return 100.0 * r["cache_read_tokens"] / total if total else None
-
-
 def _day_list(n: int = DAYS) -> list[str]:
     return [local_midnight(i).date().isoformat() for i in range(n - 1, -1, -1)]
 

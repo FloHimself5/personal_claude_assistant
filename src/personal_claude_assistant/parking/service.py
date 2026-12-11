@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..config import ParkingConfig
-from ..location.zones import Zone, distance_m, fmt_distance
+from ..location.zones import Zone, distance_m
 from .store import ParkingStore, Spot
 
 log = logging.getLogger(__name__)
@@ -165,6 +165,3 @@ class ParkingService:
         if s is not None:
             text += f"\n{len(self.store.history(50))} spot(s) kept for {self.store.keep_days:.0f} days."
         return text
-
-    def distance_text(self, lat: float, lon: float, s: Spot) -> str:
-        return fmt_distance(distance_m(lat, lon, s.lat, s.lon))

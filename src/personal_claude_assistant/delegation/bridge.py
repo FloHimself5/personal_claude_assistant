@@ -93,8 +93,6 @@ AutoAnswer = Callable[[Job, str, list[str] | None], Awaitable[str | None]]
 
 log = logging.getLogger(__name__)
 
-APPROVAL_OPTIONS = approval_options("en")
-"""Button label -> decision in English (the bridge's own language is `ChatBridge.lang`)."""
 NO_ANSWER = "No answer from the user. Stop, don't change anything, and finish with a summary."
 DRAFT_KINDS = ("draft", "revise")
 """Message kinds whose replies are revision requests for the job's saved draft."""
@@ -958,9 +956,6 @@ class ChatBridge:
         groups = [(c, s) for c, s in groups if s.shown]
         if groups:
             await self.post_item_groups(job, groups)
-
-    async def post_items(self, job: Job, cfg: ItemActions, sel: Selection) -> None:
-        await self.post_item_groups(job, [(cfg, sel)])
 
     async def post_item_groups(self, job: Job, groups: list[tuple[ItemActions, Selection]]) -> None:
         """One card per shown item; `auto` actions start right away, a click starts the action's

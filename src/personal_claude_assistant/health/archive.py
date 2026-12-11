@@ -229,15 +229,6 @@ class HealthArchive:
         keys = [d[0] for d in cur.description]
         return [dict(zip(keys, r, strict=True)) for r in cur.fetchall()]
 
-    def hr_daily(self, start_ts: int, end_ts: int) -> dict[str, float]:
-        """Average of the 5-min buckets per local day (any source)."""
-        rows = self._db.execute(
-            "SELECT date(ts, 'unixepoch', 'localtime') d, AVG(avg) FROM heart_rate_5min "
-            "WHERE ts >= ? AND ts < ? GROUP BY d",
-            (start_ts, end_ts),
-        ).fetchall()
-        return {d: v for d, v in rows}
-
     def prune(self, intraday_before: int, stages_before: int) -> dict[str, int]:
         """Drop 5-min HR and SpO2 rows older than `intraday_before` (epoch s) and the stage intervals of
         sleep sessions that ended before `stages_before`. Day summaries are kept."""
