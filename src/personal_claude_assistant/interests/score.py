@@ -22,6 +22,9 @@ WEIGHTS: dict[str, float] = {
     "episode": 0.8,
     "show_ended": 0.7,
     "transfer": 0.6,
+    "move": 0.9,
+    "high52": 0.7,
+    "low52": 0.7,
     "news": 0.4,
 }
 DEFAULT_WEIGHT = 0.4

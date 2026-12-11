@@ -1406,12 +1406,19 @@ An interest is `{id, name, kind, kind_label, strength: 1|2|3, strength_label, wa
   never suggested again).
 - `GET /interests/{id}/why` -> `{interest, rule, sources[], events: [{type, title, ts, source, url, score, strength, weight,
   freshness, nearness, passes, shown}]}`: "Why did I get this?".
+- `GET /interests/live` -> `{matches: [{interest_id, interest, opponent, kickoff, started, finished, score, minute, last_goal, title}]}`:
+  match-day live mode (`interests.live_enabled`): a followed club's match from `live_before_min` (15) before kick-off until the final
+  whistle or `live_after_min` (120) after it, polled every `live_poll_seconds` (120). A spoiler interest only gets
+  `{interest_id, interest, opponent, kickoff, started, spoiler: true}`. The My day feed carries the same match as an item with
+  `live: true` (title e.g. "Example FC 1-0 Other . 30'", detail = last goal; spoiler interests: "Live - tap to reveal" with `spoiler: true`).
+- `GET /interests/{id}/live` -> the full match (what "tap to reveal" fetches); 404 when no match is live. Never pushed. After the
+  final whistle the card goes and the result reaches For you as usual.
 - `GET /interests/for-you` -> `{items: [{interest_id, interest, kind, type, title, ts, url, source, score, ...}]}`: every current
   candidate (score >= `interests.threshold`), best first; the brief shows the top `max_for_you`.
 
 Scoring: `strength x event weight x freshness x nearness` (weights e.g. match today 0.9, release 0.8, result 0.6, table 0.5, news 0.4;
 freshness halves every 24 h). An event shown in the brief is not shown again on a later day for `dedupe_days` (30). Today feed:
-items with kind `interest` for today's events scoring at least `today_threshold`. Spoiler mode replaces a result with "the result
+items with kind `interest` for today's events scoring at least `today_threshold`. Stock/crypto interests (`interests.markets_enabled`, Yahoo quotes, no key) add `move` events (daily change of `move_pct_stock` 5 % / `move_pct_crypto` 8 %, up or down) and new 52-week highs/lows (`market_52w`); For you only, never My day. Spoiler mode replaces a result with "the result
 is in". Chat: "I like X" / "ich mag X" / "follow X" / "I'm a fan of X" (one confirm card: Add · Kind · Strength · Not now; nothing
 is saved without a tap), "forget X as interest", `/interests [add|mute|unmute|forget|why|spoiler]`, tools `interest_add`,
 `interests_list`, `interest_mute`, `interest_forget`. Football: the clubs in `routines.football` are seeded once as `team` interests

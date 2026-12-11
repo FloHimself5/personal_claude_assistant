@@ -24,6 +24,8 @@ from .store import InterestsStore
 log = logging.getLogger("assistant")
 
 TTL = 7 * 86400.0
+FOR_YOU_ONLY = ("move", "high52", "low52")
+"""Market events go to For you only, never to My day."""
 
 
 @dataclass
@@ -66,6 +68,7 @@ class InterestsService:
         self.clock = clock or (lambda: datetime.now(self.tz).astimezone())
         self.poller = Poller(sources or [], clock=lambda: self.clock().timestamp())
         self._lock = asyncio.Lock()
+        self.live: Any = None  # LiveTracker, set by the feature (needs the football client)
         register_action("interests.add", self._add_stored)
         register_action("interests.cycle", self._cycle_stored)
         register_action("interests.forget", self._forget_stored)
@@ -183,8 +186,16 @@ class InterestsService:
     def today_items(self, now: datetime) -> list[dict[str, Any]]:
         """My day: today's events (or found today) that scored high; no notification."""
         day = now.date()
-        out = []
+        out: list[dict[str, Any]] = []
+        live_ids: set[int] = set()
+        if self.live is not None:
+            out = self.live.items({i.id: i for i in self.active()})
+            live_ids = {int(x["interest_id"]) for x in out}
         for p in self.ranked(include_shown=True):
+            if p.interest.id in live_ids and p.event.type.startswith("match"):
+                continue  # the live card replaces "play today"
+            if p.event.type in FOR_YOU_ONLY:
+                continue
             when = datetime.fromtimestamp(p.event.ts, self.tz)
             if p.score.value < self.cfg.today_threshold or when.date() != day:
                 continue
@@ -196,6 +207,19 @@ class InterestsService:
         from .watch import watch_tonight
 
         return out[:3] + watch_tonight(self, now)
+        return out[:4]
+
+    async def run_live(self, stop: asyncio.Event) -> None:
+        """Match-day loop: a local check every `live_poll_seconds`; the network only inside a match window."""
+        while not stop.is_set() and self.live is not None:
+            try:
+                await self.live.tick(self.clock())
+            except Exception:
+                log.exception("interests: live tick failed")
+            try:
+                await asyncio.wait_for(stop.wait(), self.cfg.live_poll_seconds)
+            except TimeoutError:
+                pass
 
     def why(self, iid: int) -> dict[str, Any] | None:
         it = self.store.get_interest(iid)

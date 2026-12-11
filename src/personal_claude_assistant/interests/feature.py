@@ -46,14 +46,29 @@ class InterestsFeature(Feature):
         self.cfg = cfg
         store = InterestsStore(ctx.data_dir / "interests.db")
         teams = list(getattr(getattr(ctx.settings, "routines", None), "football", None) or [])
+        football = FootballSource(store, tz=ctx.tz)
+        sources: list[Any] = [football]
+        if cfg.markets_enabled:
+            from .sources.markets import MarketSource
+
+            sources.append(MarketSource(store, None, cfg.move_pct_stock, cfg.move_pct_crypto, cfg.market_52w))
         self.svc = InterestsService(
             store,
             cfg,
             sources=[FootballSource(store, tz=ctx.tz), TvmazeSource(store, tz=ctx.tz)],
+            sources=sources,
             channels=ctx.channels,
             tz=ctx.tz,
             known_teams=[t.team for t in teams],
         )
+        if cfg.live_enabled:
+            from .live import LiveTracker
+
+            svc = self.svc
+            self.svc.live = LiveTracker(
+                football.client, store.events, svc.football_teams, cfg, ctx.tz,
+                on_finish=lambda: svc.poll(force=True),
+            )  # fmt: skip
         try:
             if seeded := self.svc.seed_football(teams):
                 log.info("interests: seeded %d club(s) from the football config", len(seeded))
@@ -103,7 +118,9 @@ class InterestsFeature(Feature):
         return [capture]
 
     def background(self) -> list[BackgroundTask]:
-        return [self.svc.run] if self.svc else []
+        if not self.svc:
+            return []
+        return [self.svc.run, self.svc.run_live] if self.svc.live is not None else [self.svc.run]
 
     def collectors(self) -> dict[str, Collector]:
         from ..routines.collectors import KINDS as ROUTINE_KINDS
@@ -173,6 +190,30 @@ class InterestsFeature(Feature):
                 "interests": [i.as_dict(today) for i in svc.store.all()],
                 "kinds": [{"key": k, "label": v} for k, v in KINDS.items()],
             }
+
+        @router.get("/interests/live")
+        async def interests_live(device: Authed) -> dict[str, Any]:
+            """Matches live now; a spoiler interest only reports that one is on (no score)."""
+            out = []
+            for m in svc.live.matches.values() if svc.live else []:
+                it = svc.store.get_interest(m.interest_id)
+                if it is None:
+                    continue
+                d = m.as_dict(svc.tz)
+                if it.spoiler:
+                    d = {k: d[k] for k in ("interest_id", "interest", "opponent", "kickoff", "started")}
+                    d["spoiler"] = True
+                out.append(d)
+            return {"matches": out}
+
+        @router.get("/interests/{iid}/live")
+        async def interests_live_one(iid: int, device: Authed) -> dict[str, Any]:
+            """The full live card (score, minute, last goal): what "tap to reveal" fetches."""
+            one(iid)
+            m = svc.live.matches.get(iid) if svc.live else None
+            if m is None:
+                raise HTTPException(404, "no live match")
+            return m.as_dict(svc.tz)
 
         @router.get("/interests/for-you")
         async def interests_for_you(device: Authed) -> dict[str, Any]:

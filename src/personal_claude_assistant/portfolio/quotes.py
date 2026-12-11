@@ -33,6 +33,9 @@ class Quote:
     """Close before the latest one (daily change base)."""
     week_base: float | None
     """First close of the 5-day range (weekly change base)."""
+    high52: float | None = None
+    low52: float | None = None
+    """52-week range from the chart meta (when Yahoo sends it)."""
 
 
 Fetcher = Callable[[str], Awaitable[Quote]]
@@ -43,6 +46,10 @@ def looks_like_id(arg: str) -> bool:
     """WKN (6 chars incl. a digit) or ISIN."""
     a = arg.strip().upper()
     return bool(ISIN_RE.match(a) or WKN_RE.match(a))
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, int | float) and v > 0 else None
 
 
 def parse_chart(symbol: str, data: dict[str, Any]) -> Quote:
@@ -62,6 +69,8 @@ def parse_chart(symbol: str, data: dict[str, Any]) -> Quote:
         currency=meta.get("currency") or "",
         prev_close=float(prev) if prev else None,
         week_base=closes[0] if len(closes) >= 2 else None,
+        high52=_num(meta.get("fiftyTwoWeekHigh")),
+        low52=_num(meta.get("fiftyTwoWeekLow")),
     )
 
 

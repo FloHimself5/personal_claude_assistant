@@ -655,6 +655,14 @@ interests:                    # what you follow (club, band, show ...) in data/i
   max_for_you: 3
   dedupe_days: 30             # an item shown in the brief does not come back for this long
   fold_football: true         # routines.football clubs become team interests (seeded once); their lines go to For you
+  live_enabled: true          # match-day live card on My day (score, minute, last goal) for followed clubs; never pushed
+  live_poll_seconds: 120      # poll rate during a match (from live_before_min before kick-off to live_after_min after)
+  live_before_min: 15
+  live_after_min: 120
+  markets_enabled: true       # big stock/crypto moves for "stock" interests -> For you only (zero tokens)
+  move_pct_stock: 5.0         # daily move that counts as big (percent, up or down)
+  move_pct_crypto: 8.0
+  market_52w: true            # also a new 52-week high/low
 
 autonomy:                     # what Jarvis does on its own (docs/plugins.md "Autonomy"); app: /autonomy/feed, chat: /auto
   enabled: true

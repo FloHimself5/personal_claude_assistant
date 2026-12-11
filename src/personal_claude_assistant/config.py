@@ -1655,6 +1655,20 @@ class InterestsConfig(BaseModel):
     """An event shown in the brief is not shown again on a later day for this long."""
     fold_football: bool = True
     """The football interests replace the brief's separate Football section (their lines go to "For you")."""
+    live_enabled: bool = True
+    """Match-day live mode: a My day card (score, minute, last goal) for a followed club's match. No push."""
+    live_poll_seconds: int = Field(120, ge=30, le=900)
+    live_before_min: int = Field(15, ge=0, le=120)
+    """The live card starts this many minutes before kick-off ..."""
+    live_after_min: int = Field(120, ge=30, le=360)
+    """... and stops this many minutes after it (or at the final whistle)."""
+    markets_enabled: bool = True
+    """Big stock/crypto moves for `stock` interests (Yahoo quotes, no key); For you only."""
+    move_pct_stock: float = Field(5.0, ge=0.5, le=50.0)
+    move_pct_crypto: float = Field(8.0, ge=0.5, le=80.0)
+    """Daily move (percent, up or down) that counts as big."""
+    market_52w: bool = True
+    """Also report a new 52-week high or low."""
 
 
 class PaperworkConfig(BaseModel):
