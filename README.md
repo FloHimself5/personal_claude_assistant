@@ -303,8 +303,9 @@ the same `Feature` contract, and third parties add theirs through entry points (
   APIs (transit, routing, weather, quotes) receive only the query they need, such as an address to route.
 - **Redaction.** Application logs are masked at write time (tokens, passwords, API keys, bearer headers,
   long URL secrets, e-mail addresses, IBANs). Text that leaves the machine (error notes in chat, debug bundles
-  for the debugger agent) additionally loses home folders, coordinates, phone numbers and personal config
-  values. That agent is denied access to `.env`, `config.yaml`, `data/`, `workspace/` and token files.
+  for the debugger agent) additionally loses home folders, coordinates, phone numbers, hardware (MAC)
+  addresses and personal config values. That agent is denied access to `.env`, `config.yaml`, `data/`,
+  `workspace/` and token files.
 - **Secrets.** Secrets live in a git-ignored `.env` or the macOS Keychain, never in the workspace or prompts.
   The repository contains only `*.example*` templates.
 - **Network exposure.** The dashboard and app API bind to `127.0.0.1` and are exposed only to your own devices

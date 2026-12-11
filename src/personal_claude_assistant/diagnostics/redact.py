@@ -105,6 +105,8 @@ _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
 _PHONE = re.compile(r"(?<![\w.+])\+\d{1,3}(?:[ /-]?\d){7,13}\b")
 """A phone number in international form (`+49 151 2345678`); national forms look like any other number."""
+_MAC = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}(?![\w:-])")
+"""A hardware address (Bluetooth speaker, phone, network card): six hex pairs joined by `:` or `-`."""
 
 
 def hide_home(text: str, home: str | None = None) -> str:
@@ -117,10 +119,11 @@ def hide_home(text: str, home: str | None = None) -> str:
 
 def hide_personal(text: str, home: str | None = None) -> str:
     """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
-    folders become `~`, precise coordinates `<coords>` / `<coord>` and international phone numbers
-    `<phone>`. Log files keep these: they stay local."""
+    folders become `~`, precise coordinates `<coords>` / `<coord>`, international phone numbers
+    `<phone>` and hardware addresses `<mac>`. Log files keep these: they stay local."""
     text = _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
-    return _PHONE.sub("<phone>", _LATLON.sub(lambda m: m[1] + "<coord>", text))
+    text = _PHONE.sub("<phone>", _LATLON.sub(lambda m: m[1] + "<coord>", text))
+    return _MAC.sub("<mac>", text)
 
 
 class RedactFilter(logging.Filter):

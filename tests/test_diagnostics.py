@@ -428,6 +428,17 @@ def test_hide_personal_keeps_ordinary_numbers():
         assert hide_personal(s, home="/nonexistent") == s
     for s in ("at 2026-12-10T08:00:00+0100 ok", "delta +1234 lines, 1e+12345678", "sum 5+12345678901"):
         assert hide_personal(s, home="/nonexistent") == s
+    for s in ("at 08:15:30, 10:20:30:40", "net fd7a:115c:a1e0::/48", "id 2026-12-10-11-12", "aa:bb:cc:dd:ee"):
+        assert hide_personal(s, home="/nonexistent") == s
+
+
+def test_hide_personal_masks_hardware_addresses():
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    raw = "speaker box: not yet (Device AA:BB:CC:0D:1E:2F not available), host aa-bb-cc-0d-1e-2f."
+    out = hide_personal(raw, home="/nonexistent")
+    assert out == "speaker box: not yet (Device <mac> not available), host <mac>."
+    assert hide_personal(out, home="/nonexistent") == out
 
 
 @pytest.mark.parametrize(
