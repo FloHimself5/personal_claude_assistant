@@ -18,7 +18,7 @@ from typing import Any
 
 from ..core.interfaces import Channel, OutgoingMessage
 from .recipe_import import INBOX
-from .service import KitchenService, shop_line
+from .service import KitchenService, loc_label, shop_line
 from .units import parse_item
 
 SHOP_USAGE = "Usage: /shop · /shop add 2 l Milch, Eier · /shop done <name|#id> · /shop remove <name|#id>"
@@ -52,7 +52,9 @@ def run_shop(svc: KitchenService, arg: str) -> str:
             out = []
             for part in _split(rest):
                 item, stock = st.shopping_check(part)
-                out.append(f"{item.text} → {stock.location}" if stock else f"{item.text} (already done)")
+                out.append(
+                    f"{item.text} → {loc_label(stock.location)}" if stock else f"{item.text} (already done)"
+                )
             return "Bought: " + ", ".join(out)
         if verb in ("remove", "rm", "delete", "del"):
             return "Removed: " + ", ".join(st.shopping_remove(p).text for p in _split(rest))

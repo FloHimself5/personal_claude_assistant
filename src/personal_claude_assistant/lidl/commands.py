@@ -9,6 +9,7 @@ from ..core.interfaces import CommandHandler, IncomingMessage
 
 HELP = (
     "/lidl status · /lidl sync · /lidl review · /lidl map <receipt name> = <product> · "
+    "/lidl mapall (map names with exactly one strong suggestion; asks to confirm) · "
     "/lidl ignore <receipt name> · /lidl reprocess (re-match the review list) · "
     "/lidl pending (re-post unanswered expense cards) · /lidl login"
 )
@@ -54,6 +55,15 @@ def lidl_command(feature: Any) -> CommandHandler:
             new = product.strip().casefold() not in known
             n = await sync.map_item(name.strip(), product.strip(), new=new)
             return f"Learned: {name.strip()} → {product.strip()} ({n} line(s) put into stock)."
+        if verb == "mapall":
+            pairs = sync.bulk_candidates()
+            if not pairs:
+                return "No review item has exactly one strong suggestion."
+            if rest.lower() != "confirm":
+                rows = "\n".join(f"• {p['name']} → {p['product']}" for p in pairs)
+                return f"Map {len(pairs)} item(s)?\n{rows}\nConfirm with /lidl mapall confirm."
+            done = await sync.map_all_suggested()
+            return f"Mapped {len(done)} item(s); {len(sync.store.review_groups())} left to review."
         if verb == "ignore":
             if not rest:
                 return "Usage: /lidl ignore <receipt name>"

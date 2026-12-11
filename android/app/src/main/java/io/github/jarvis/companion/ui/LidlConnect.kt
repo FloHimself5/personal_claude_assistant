@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
@@ -165,6 +166,15 @@ private fun LidlLoginDialog(authUrl: String, onCallback: (String) -> Unit, onClo
 /** Map each unmatched receipt name to a stock product (tap a suggestion), add it as new, or ignore it. */
 @Composable
 private fun LidlReviewDialog(items: List<LidlReviewItem>, vm: AppViewModel) {
+    val bulk = items.filter { it.strong != null }
+    var confirmBulk by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (confirmBulk && bulk.isNotEmpty()) AlertDialog(
+        onDismissRequest = { confirmBulk = false },
+        title = { Text(stringResource(R.string.cs_lidl_map_all_title, bulk.size)) },
+        text = { Text(bulk.joinToString("\n") { "${it.name} → ${it.strong}" }, color = Jarvis.Text) },
+        confirmButton = { TextButton(onClick = { confirmBulk = false; vm.connections.lidlMapAll() }) { Text(stringResource(R.string.cs_lidl_map_all_ok)) } },
+        dismissButton = { TextButton(onClick = { confirmBulk = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     AlertDialog(
         onDismissRequest = { vm.connections.lidlReviewClose() },
         title = { Text(stringResource(R.string.cs_lidl_review_title)) },
@@ -172,6 +182,10 @@ private fun LidlReviewDialog(items: List<LidlReviewItem>, vm: AppViewModel) {
         text = {
             if (items.isEmpty()) Text(stringResource(R.string.cs_lidl_review_empty), color = Jarvis.TextMuted)
             else androidx.compose.foundation.lazy.LazyColumn {
+                if (bulk.isNotEmpty()) item {
+                    Pill(stringResource(R.string.cs_lidl_map_all, bulk.size), strong = true) { confirmBulk = true }
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                }
                 items(items.size) { i ->
                     val it = items[i]
                     Column(Modifier.padding(bottom = 12.dp)) {

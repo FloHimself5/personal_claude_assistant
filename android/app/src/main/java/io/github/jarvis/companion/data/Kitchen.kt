@@ -45,6 +45,17 @@ data class RecipeDetail(
     val coverage: Coverage?,
 )
 
+/** One stock row that expires soon (`GET /kitchen/use-it-up`); [daysLeft] < 0 = already expired. */
+data class ExpiringRow(val name: String, val qty: Double, val unit: String, val bestBefore: String, val daysLeft: Int)
+
+/** A recipe that uses expiring stock; [uses] are the ingredient names. */
+data class UseItUpRecipe(val id: Int, val title: String, val uses: List<String>)
+
+data class UseItUp(val items: List<ExpiringRow>, val recipes: List<UseItUpRecipe>)
+
+/** Receipt unit prices of one product (`GET /kitchen/prices`): [points] oldest first, in [unit] (kg / l / Stk). */
+data class PriceSeries(val product: String, val unit: String, val points: List<Double>, val latest: Double, val median: Double)
+
 /** Result of `GET /kitchen/barcode/<ean>`. */
 data class BarcodeHit(
     val found: Boolean,
@@ -62,6 +73,18 @@ data class PurchaseItem(val name: String, val barcode: String?, val qty: Double?
         barcode?.let { put("barcode", it) }
         qty?.let { put("qty", it) }
         unit?.takeIf { it.isNotBlank() }?.let { put("unit", it.trim()) }
+    }
+}
+
+/** Sparkline geometry: points scaled into 0..1 (x left to right, y 0 = lowest price); a flat series sits in the middle. */
+object PriceSpark {
+    fun normalize(values: List<Double>): List<Pair<Float, Float>> {
+        if (values.size < 2) return emptyList()
+        val lo = values.min()
+        val span = values.max() - lo
+        return values.mapIndexed { i, v ->
+            i / (values.size - 1).toFloat() to (if (span <= 1e-9) 0.5f else ((v - lo) / span).toFloat())
+        }
     }
 }
 
@@ -129,6 +152,25 @@ object KitchenParse {
         StockRow(it.optInt("id"), it.str("name"), it.str("location"), it.dbl("qty") ?: 0.0, it.str("unit"), it.strOrNull("best_before"), it.strOrNull("added_by_instance"),
             it.optJSONArray("aliases").strings(), it.strOrNull("brand"), it.strOrNull("category"))
     }
+
+    fun useItUp(o: JSONObject) = UseItUp(
+        o.optJSONArray("items").objs {
+            ExpiringRow(it.str("name"), it.dbl("qty") ?: 0.0, it.str("unit"), it.str("best_before"), it.optInt("days_left"))
+        },
+        o.optJSONArray("recipes").objs {
+            val r = it.optJSONObject("recipe")
+            UseItUpRecipe(r?.optInt("id") ?: 0, r?.str("title").orEmpty(), it.optJSONArray("uses").strings())
+        },
+    )
+
+    /** The first series of `{series: [...]}`, or null (Lidl receipts off, or never bought). */
+    fun prices(o: JSONObject): PriceSeries? = o.optJSONArray("series").objs {
+        PriceSeries(
+            it.str("product"), it.str("unit"),
+            it.optJSONArray("points").objs { p -> p.optDouble("price", 0.0) },
+            it.optDouble("latest", 0.0), it.optDouble("median", 0.0),
+        )
+    }.firstOrNull()
 
     fun locations(o: JSONObject): List<String> = o.optJSONArray("locations").strings()
 

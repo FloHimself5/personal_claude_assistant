@@ -4,6 +4,7 @@ import io.github.jarvis.companion.data.Coverage
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.KitchenParse
 import io.github.jarvis.companion.data.Missing
+import io.github.jarvis.companion.data.PriceSpark
 import io.github.jarvis.companion.data.PurchaseItem
 import io.github.jarvis.companion.data.RecipeIngredient
 import org.json.JSONObject
@@ -86,5 +87,25 @@ class KitchenTest {
         assertEquals("Hafer", o.getString("name"))
         assertFalse(o.has("qty"))
         assertFalse(o.has("unit"))
+    }
+
+    @Test
+    fun useItUpAndPricesParse() {
+        val u = KitchenParse.useItUp(JSONObject("""{"items":[{"name":"Spinat","qty":200,"unit":"g","best_before":"2026-12-10","days_left":0}],
+            "recipes":[{"recipe":{"id":4,"title":"Pfanne"},"score":1.0,"uses":["Spinat"]}]}"""))
+        assertEquals(0, u.items[0].daysLeft)
+        assertEquals("Pfanne", u.recipes[0].title)
+        assertEquals(listOf("Spinat"), u.recipes[0].uses)
+        val p = KitchenParse.prices(JSONObject("""{"series":[{"product":"Butter","unit":"kg","points":[{"date":"a","price":8.0},{"date":"b","price":10.0}],"latest":10.0,"median":9.0}]}"""))!!
+        assertEquals(listOf(8.0, 10.0), p.points)
+        assertNull(KitchenParse.prices(JSONObject("""{"series":[]}""")))
+    }
+
+    @Test
+    fun sparklineScalesIntoUnitBox() {
+        assertTrue(PriceSpark.normalize(listOf(5.0)).isEmpty())
+        val n = PriceSpark.normalize(listOf(2.0, 4.0, 3.0))
+        assertEquals(listOf(0f to 0f, 0.5f to 1f, 1f to 0.5f), n)
+        assertEquals(0.5f, PriceSpark.normalize(listOf(3.0, 3.0))[0].second, 0f)
     }
 }

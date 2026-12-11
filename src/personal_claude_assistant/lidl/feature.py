@@ -103,7 +103,15 @@ class LidlFeature(Feature):
             oneshot=self._oneshot,
             on_ok=(lambda s: conn.touch("lidl", s)) if conn is not None and hasattr(conn, "touch") else None,
             blocked=self.blocked,
+            say_note=self._say_note,
         )
+        kitchen = ctx.get("kitchen")
+        if kitchen is not None:
+            kitchen.prices = self.sync.prices  # chat tool + app sparkline read it
+            try:
+                self.sync.prices.backfill(self.sync.price_name)
+            except Exception:
+                log.exception("lidl: price backfill failed")
         self.accounts = _account_registry(ctx.settings)
         self._claim()
         if conn is not None and hasattr(conn, "register"):
@@ -175,6 +183,12 @@ class LidlFeature(Feature):
             log.warning("%s", text)
             return
         await notify.send(text, None, card=card, kind="report", open="chat", audience="system")
+
+    async def _say_note(self, text: str) -> None:
+        """A price jump: quiet (nudge, whenever tier), to the user, nothing leaves the instance."""
+        notify = self.ctx.notify if self.ctx else None
+        if notify is not None:
+            await notify.send(text, None, kind="nudge", open="chat")
 
     async def _post_card(self, text: str, actions: Any, card: Any, notice: Any) -> None:
         from ..core.interfaces import send_with_actions
@@ -295,6 +309,21 @@ class LidlFeature(Feature):
                     name, "" if action == "ignore" else product, new=action == "new"
                 )
             return {"resolved": n, "remaining": len(feature.sync.store.review_groups())}
+
+        @router.post("/lidl/review/map-all")
+        async def lidl_review_map_all(request: Request, device: Authed) -> dict[str, Any]:
+            """Names with exactly one strong suggestion. `{confirm: false}` (default) only lists them:
+            `{pairs: [{name, product}]}`; `{confirm: true}` maps them -> `{mapped, pairs, remaining}`."""
+            data = await read_json(request, SMALL_BODY)
+            if data.get("confirm") is not True:
+                return {"pairs": feature.sync.bulk_candidates()}
+            async with feature.sync_lock:
+                pairs = await feature.sync.map_all_suggested()
+            return {
+                "mapped": len(pairs),
+                "pairs": pairs,
+                "remaining": len(feature.sync.store.review_groups()),
+            }
 
         @router.post("/connections/lidl/callback")
         async def lidl_callback(request: Request, device: Authed) -> dict[str, Any]:

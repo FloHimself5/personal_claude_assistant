@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS review (
     id INTEGER PRIMARY KEY, receipt_id TEXT NOT NULL, name TEXT NOT NULL, qty REAL, unit TEXT,
     price_cents INTEGER, added TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS item_map (key TEXT PRIMARY KEY, product TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prices (
+    receipt_id TEXT NOT NULL, line INTEGER NOT NULL, date TEXT NOT NULL, product TEXT NOT NULL,
+    per_base REAL NOT NULL, base TEXT NOT NULL, price_cents INTEGER NOT NULL, PRIMARY KEY (receipt_id, line));
+CREATE INDEX IF NOT EXISTS prices_product ON prices (product, date);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 """
 
@@ -138,10 +142,40 @@ class LidlStore:
         self._db.commit()
 
     def clear(self) -> None:
-        for t in ("receipts", "review", "item_map", "meta"):
+        for t in ("receipts", "review", "item_map", "prices", "meta"):
             self._db.execute(f"DELETE FROM {t}")  # noqa: S608 - fixed table names
         self._db.commit()
         self._db.execute("VACUUM")
+
+    # -- unit prices (lidl/prices.py) ------------------------------------------------------------------
+    def price_add(
+        self, receipt_id: str, line: int, day: str, product: str, per_base: float, base: str, cents: int
+    ) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,?,?)",
+            (receipt_id, line, day, product, per_base, base, cents),
+        )
+        self._db.commit()
+
+    def price_products(self) -> list[str]:
+        return [r[0] for r in self._db.execute("SELECT DISTINCT product FROM prices ORDER BY product")]
+
+    def price_bases(self, product: str) -> list[str]:
+        rows = self._db.execute(
+            "SELECT base FROM prices WHERE product=? GROUP BY base ORDER BY COUNT(*) DESC", (product,)
+        )
+        return [r[0] for r in rows]
+
+    def price_rows(self, product: str, base: str) -> list[tuple[str, float]]:
+        """[(date, cents per base unit)] oldest first."""
+        rows = self._db.execute(
+            "SELECT date, per_base FROM prices WHERE product=? AND base=? ORDER BY date, receipt_id, line",
+            (product, base),
+        )
+        return [(r[0], r[1]) for r in rows]
+
+    def receipt_ids(self) -> list[str]:
+        return [r[0] for r in self._db.execute("SELECT id FROM receipts ORDER BY date, id")]
 
     # -- state ---------------------------------------------------------------------------------------
     def meta(self, k: str) -> str | None:

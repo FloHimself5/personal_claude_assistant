@@ -32,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.data.DuplicateRow
+import io.github.jarvis.companion.data.PriceSeries
+import io.github.jarvis.companion.data.PriceSpark
+import io.github.jarvis.companion.data.UseItUp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.ShopEntry
 import io.github.jarvis.companion.data.StockRow
@@ -107,8 +112,61 @@ fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
         emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
         return
     }
+    ui.useItUp?.takeIf { it.items.isNotEmpty() }?.let { u -> item { UseItUpSection(u, kitchen) } }
     if (ui.duplicates.isNotEmpty()) item { DuplicatesSection(ui.duplicates, kitchen) }
     item { StockSearchBar(ui, kitchen) }
+}
+
+/** "Use it up": stock that expires soon and the top recipes that use it (ranked on the server, no model). */
+@Composable
+private fun UseItUpSection(u: UseItUp, kitchen: KitchenController) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MonoLabel(stringResource(R.string.ui_useup_title))
+        GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Warn) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                u.items.take(8).forEach { e ->
+                    val whenText = when {
+                        e.daysLeft < 0 -> stringResource(R.string.ui_useup_expired)
+                        e.daysLeft == 0 -> stringResource(R.string.ui_useup_today)
+                        e.daysLeft == 1 -> stringResource(R.string.ui_useup_tomorrow)
+                        else -> stringResource(R.string.ui_useup_in_days, e.daysLeft)
+                    }
+                    Text("${e.name} · ${KitchenFormat.qty(e.qty, e.unit)} · $whenText", color = Jarvis.Text, style = MaterialTheme.typography.bodySmall)
+                }
+                if (u.items.size > 8) Text(stringResource(R.string.ui_useup_more, u.items.size - 8), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        u.recipes.forEach { r ->
+            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, onClick = { kitchen.openRecipe(r.id) }) {
+                Text(r.title, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.ui_uses_up, r.uses.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Receipt unit prices of a product over time (stock dialog); nothing when fewer than two purchases. */
+@Composable
+private fun PriceSparkline(series: PriceSeries) {
+    val pts = PriceSpark.normalize(series.points)
+    if (pts.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.ui_price_title, series.unit), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+        val line = Jarvis.Accent
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+            val path = androidx.compose.ui.graphics.Path()
+            pts.forEachIndexed { i, (x, y) ->
+                val px = x * size.width
+                val py = size.height - y * size.height
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+            val (lx, ly) = pts.last()
+            drawCircle(line, 5f, androidx.compose.ui.geometry.Offset(lx * size.width, size.height - ly * size.height))
+        }
+        Text(stringResource(R.string.ui_price_now, series.latest, series.median), color = Jarvis.Text, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /** "In two places": products an earlier stock take left in more than one place; keep both or only one. */
@@ -187,7 +245,7 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 NameWithBy(row.name, KitchenFormat.byOther(row.addedByInstance, me), query)
-                val bb = row.bestBefore?.let { " · best before $it" }.orEmpty()
+                val bb = row.bestBefore?.let { " · " + stringResource(R.string.ui_stock_bb, it) }.orEmpty()
                 Text(
                     "${KitchenFormat.qty(row.qty, row.unit)} · ${stockLocLabel(row.location)}$bb",
                     style = MaterialTheme.typography.bodySmall,
@@ -207,13 +265,16 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
 private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, locations: List<String>, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(KitchenFormat.num(row.qty)) }
     val qty = text.trim().replace(',', '.').toDoubleOrNull()
+    var prices by remember(row.name) { mutableStateOf<PriceSeries?>(null) }
+    LaunchedEffect(row.name) { prices = kitchen.prices(row.name) }
     AlertDialog(
         onDismissRequest = close,
         containerColor = Jarvis.Panel,
         title = { Text(row.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, row.location)) }, singleLine = true)
+                OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, stockLocLabel(row.location))) }, singleLine = true)
+                prices?.let { PriceSparkline(it) }
                 Text(stringResource(R.string.ui_stock_move_to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     locations.filter { it != row.location && !(it == "pantry" && row.location == "storage") }.forEach { l ->

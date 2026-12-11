@@ -20,7 +20,7 @@ data class HueUi(val state: String = "idle", val secondsLeft: Int = 0, val error
 }
 
 /** One unmatched Lidl receipt name with similar stock products. */
-data class LidlReviewItem(val name: String, val clean: String, val count: Int, val suggestions: List<String>)
+data class LidlReviewItem(val name: String, val clean: String, val count: Int, val suggestions: List<String>, val strong: String? = null)
 
 data class ConnUi(
     /** Open Lidl review list; null = dialog closed. */
@@ -119,7 +119,7 @@ class ConnectionsController(
                     val items = (0 until arr.length()).map { i ->
                         val o = arr.getJSONObject(i)
                         val sg = o.optJSONArray("suggestions")
-                        LidlReviewItem(o.getString("name"), o.optString("clean"), o.optInt("count", 1), (0 until (sg?.length() ?: 0)).map { sg!!.getString(it) })
+                        LidlReviewItem(o.getString("name"), o.optString("clean"), o.optInt("count", 1), (0 until (sg?.length() ?: 0)).map { sg!!.getString(it) }, if (o.isNull("strong")) null else o.optString("strong").ifBlank { null })
                     }
                     _state.update { it.copy(lidlReview = items) }
                 }
@@ -138,6 +138,19 @@ class ConnectionsController(
         scope.launch {
             runCatching { a.lidlResolve(item.name, action, product) }
                 .onSuccess { _state.update { st -> st.copy(lidlReview = st.lidlReview?.filter { it.name != item.name }) } }
+                .onFailure { e -> _state.update { it.copy(message = e.message) } }
+        }
+    }
+
+    /** After the user confirmed: maps every name with exactly one strong suggestion; the list keeps the rest. */
+    fun lidlMapAll() {
+        val a = api() ?: return
+        scope.launch {
+            runCatching { a.lidlMapAll() }
+                .onSuccess { o ->
+                    val done = o.optJSONArray("pairs")?.let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).getString("name") } }.orEmpty().toSet()
+                    _state.update { st -> st.copy(lidlReview = st.lidlReview?.filter { it.name !in done }) }
+                }
                 .onFailure { e -> _state.update { it.copy(message = e.message) } }
         }
     }

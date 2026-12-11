@@ -960,4 +960,16 @@
     <string name="jt_speak_stop">⏸ Stop</string>
     <string name="jt_action_sent">✓ Sent to the clock</string>
     <string name="jt_action_set_now">Set it now</string>
+    <string name="ui_useup_title">Use it up</string>
+    <string name="ui_useup_expired">expired</string>
+    <string name="ui_useup_today">today</string>
+    <string name="ui_useup_tomorrow">tomorrow</string>
+    <string name="ui_useup_in_days">in %1$d days</string>
+    <string name="ui_useup_more">+%1$d more</string>
+    <string name="ui_price_title">Price per %1$s from your receipts</string>
+    <string name="ui_price_now">Latest %1$.2f · median %2$.2f</string>
+    <string name="ui_stock_bb">best before %1$s</string>
+    <string name="cs_lidl_map_all">Map all suggested (%1$d)</string>
+    <string name="cs_lidl_map_all_title">Map %1$d items?</string>
+    <string name="cs_lidl_map_all_ok">Map them</string>
 </resources>

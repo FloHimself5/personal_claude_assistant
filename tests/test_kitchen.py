@@ -374,7 +374,7 @@ async def test_shop_command(svc):
     assert "Milch — 2 l" in out and "Eier" in out and "Reis — 500 g" in out
     listing = run_shop(svc, "")
     assert listing.startswith("Shopping list:") and listing.count("•") == 3
-    assert run_shop(svc, "done milch, Eier").startswith("Bought: Milch → storage, Eier → storage")
+    assert run_shop(svc, "done milch, Eier").startswith("Bought: Milch → Pantry, Eier → Pantry")
     assert "No such" not in run_shop(svc, "remove Reis") and run_shop(svc, "") == "Shopping list is empty."
     assert "not on the shopping list" in run_shop(svc, "done Butter")
     assert run_shop(svc, "frobnicate").startswith("Usage")
@@ -409,7 +409,7 @@ async def test_stock_and_cook_commands(svc):
 
 async def test_tools(svc):
     _, names = create_kitchen_server(svc)
-    assert len(names) == 17 and "mcp__kitchen__purchases_add" in names
+    assert len(names) == 19 and "mcp__kitchen__purchases_add" in names
     assert "confirm" in KITCHEN_PROMPT and "purchases_add" in KITCHEN_PROMPT
     desc = {x.name: x.description for x in kitchen_tools(svc)}
     assert "Pfand" in desc["purchases_add"] and "confirm" in desc["purchases_add"]

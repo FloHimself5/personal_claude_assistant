@@ -329,6 +329,13 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun kitchenExpiring(days: Int = 3): List<StockRow> = KitchenParse.stock(call(request("/kitchen/expiring?days=$days").build()))
 
+    /** Stock expiring within [days] and the top recipes that use it (local ranking). */
+    suspend fun kitchenUseItUp(days: Int = 3): UseItUp = KitchenParse.useItUp(call(request("/kitchen/use-it-up?days=$days").build()))
+
+    /** Receipt unit-price series of a product, or null (older server, Lidl off, never bought). */
+    suspend fun kitchenPrices(name: String): PriceSeries? =
+        KitchenParse.prices(call(request("/kitchen/prices?name=${java.net.URLEncoder.encode(name, "UTF-8")}").build()))
+
     suspend fun kitchenRecipes(): List<RecipeSummary> = KitchenParse.recipes(call(request("/kitchen/recipes").build()))
 
     suspend fun kitchenCookable(limit: Int = 50): List<Coverage> =
@@ -454,6 +461,9 @@ class Api(private val baseUrl: String, private val token: String?) {
     /** [action] map (existing [product]) | new (create [product]) | ignore. */
     suspend fun lidlResolve(name: String, action: String, product: String): JSONObject =
         call(post("/lidl/review", JSONObject().put("name", name).put("action", action).put("product", product)))
+
+    /** Maps every review name that has exactly one strong suggestion; returns `{mapped, pairs, remaining}`. */
+    suspend fun lidlMapAll(): JSONObject = call(post("/lidl/review/map-all", JSONObject().put("confirm", true)))
 
     suspend fun deleteConnection(name: String): JSONObject = call(request("/connections/$name").delete().build())
 

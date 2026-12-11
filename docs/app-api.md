@@ -569,6 +569,12 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   `{"product_id", "keep": "<location>"|"both"}` clears the other places (`both` changes nothing) →
   `{"ok": true, "items", "locations", "duplicates"}` (`items` is the stock list).
 - `GET /kitchen/expiring?days=3` → `{"items": [stock row]}` sorted by best-before.
+- `GET /kitchen/use-it-up?days=3` → `{"items": [{name, qty, unit, best_before, days_left}], "recipes": [{recipe, score, uses}]}`:
+  stock expiring soon and the top 3 recipes that use it (local ranking, `kitchen/useitup.py`; no model).
+- `GET /kitchen/prices?name=butter` → `{"series": [{product, unit (kg|l|Stk), points: [{date, price}], latest, min, max,
+  median}]}` from synced Lidl receipts (unit price, pack sizes normalised; EUR). `[]` when Lidl is off or never bought.
+- `POST /lidl/review/map-all` `{"confirm": false}` lists `{pairs: [{name, product}]}` (review names with exactly one
+  strong suggestion; `/lidl/review` items carry `strong`); `{"confirm": true}` maps them -> `{mapped, pairs, remaining}`.
 - `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
 - `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
 - `POST /kitchen/recipes` with `{"title", "ingredients": [{"name", "qty"?, "unit"?, "optional"?}], "steps"?,

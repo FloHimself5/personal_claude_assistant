@@ -20,6 +20,7 @@ from ..core.notice import make_notice
 from .match import Decision, decide, put_in_stock, reprocess_review
 from .normalize import CATEGORIES_ALL, Norm, normalize
 from .parse import Item, LidlError, Receipt, parse_list, parse_ticket
+from .prices import PriceBook
 from .store import LidlStore, name_key
 
 log = logging.getLogger("assistant")
@@ -50,7 +51,10 @@ class LidlSync:
         on_ok: Callable[[str], None] | None = None,
         oneshot: Callable[[str], Awaitable[str | None]] | None = None,
         blocked: Callable[[], str | None] | None = None,
+        say_note: Post | None = None,
     ) -> None:
+        self.say_note = say_note  # (text) -> a quiet, low-tier note (price jumps)
+        self.prices = PriceBook(store, lambda: self.clock().date())
         self.blocked = blocked  # -> a reason when another Jarvis syncs this Lidl account (lidl/accounts.py)
         self.last: dict[str, int] = {}  # result of the latest run_once (the app's Sync now answer)
         self.oneshot = oneshot  # bare-name model fallback (lidl.model_normalize)
@@ -114,6 +118,7 @@ class LidlSync:
             new.append(r)
             if status == "pending" and self.cfg.auto_confirm_expenses:
                 self.save_expense(r.id)
+        await self._price_history(new)
         stocked, reviewed = await self._kitchen(new)
         self.store.set_meta("last_ok", self.clock().isoformat(timespec="seconds"))
         self.store.set_meta("last_error", None)
@@ -137,6 +142,33 @@ class LidlSync:
             except Exception:
                 log.exception("lidl: could not post the failure card")
         return STOPPED.format(reason=reason)
+
+    # -- price history -------------------------------------------------------------------------------
+    def price_name(self, it: Item) -> str:
+        """The product a receipt line is filed under in the price history ('' = not food / ignored)."""
+        d = self.decide(it.name)
+        if d.kind in ("product", "new"):
+            return d.name
+        return normalize(it.name).name if d.kind == "review" else ""
+
+    async def _price_history(self, receipts: list[Receipt]) -> None:
+        """Record unit prices of new receipts; a jump of a usual item (>15% over its 90-day median) gets one
+        quiet note per product and week. Local only."""
+        try:
+            self.prices.backfill(self.price_name)
+            today = self.clock().date()
+            for r in receipts:
+                self.prices.record(r, self.price_name)
+            for r in receipts:
+                if (today - date.fromisoformat(r.date)).days > 7:
+                    continue  # an old receipt: history only
+                for j in self.prices.jump_for(r, self.price_name):
+                    if self.say_note is None or not self.prices.due(j.product):
+                        continue
+                    await self.say_note(j.text())
+                    self.prices.mark(j.product)
+        except Exception:
+            log.exception("lidl: price history failed")
 
     # -- kitchen -------------------------------------------------------------------------------------
     def _skip(self, it: Item) -> bool:
@@ -205,15 +237,34 @@ class LidlSync:
     def review_items(self) -> list[dict[str, Any]]:
         """The review list grouped by receipt name, each with a clean name
         guess and similar stock products."""
-        from .match import suggest
+        from .match import strong_suggestion, suggest_scored
 
         kstore = getattr(self.kitchen, "store", None)
         products = kstore.products() if kstore is not None else []
         out = []
         for g in self.store.review_groups():
             n = normalize(g["name"])
-            out.append({**g, "clean": n.name, "suggestions": suggest(g["name"], products)})
+            scored = suggest_scored(g["name"], products)
+            out.append(
+                {
+                    **g,
+                    "clean": n.name,
+                    "suggestions": [k for k, _ in scored],
+                    "strong": strong_suggestion(scored),
+                }
+            )
         return out
+
+    def bulk_candidates(self) -> list[dict[str, str]]:
+        """Review names with exactly one strong suggestion: [{name, product}] (nothing is changed)."""
+        return [{"name": g["name"], "product": g["strong"]} for g in self.review_items() if g["strong"]]
+
+    async def map_all_suggested(self) -> list[dict[str, str]]:
+        """Map every `bulk_candidates` name to its suggestion (the caller confirmed). Returns the pairs."""
+        pairs = self.bulk_candidates()
+        for p in pairs:
+            await self.map_item(p["name"], p["product"])
+        return pairs
 
     async def map_item(self, name: str, product: str, new: bool = False) -> int:
         """Learn `name` -> `product` ("" = ignore) and put the open review lines into stock. Returns count.

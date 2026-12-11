@@ -39,8 +39,22 @@ def _tokens(s: str) -> frozenset[str]:
     return frozenset(fold(s).split())
 
 
+STRONG = 0.7
+"""A suggestion this close counts as strong (a name containing the other scores 0.7)."""
+
+
 def suggest(name: str, products: list[Any], limit: int = 3) -> list[str]:
     """Existing kitchen products that look like this receipt name, best first (for the review list)."""
+    return [k for k, _ in suggest_scored(name, products, limit)]
+
+
+def strong_suggestion(scored: list[tuple[str, float]]) -> str | None:
+    """The product when exactly one suggestion is strong, else None."""
+    strong = [k for k, r in scored if r >= STRONG]
+    return strong[0] if len(strong) == 1 else None
+
+
+def suggest_scored(name: str, products: list[Any], limit: int = 3) -> list[tuple[str, float]]:
     n = normalize(name).name or name
     key = fold(n)
     if not key:
@@ -56,7 +70,7 @@ def suggest(name: str, products: list[Any], limit: int = 3) -> list[str]:
                 r = max(r, 0.7)  # one name contains the other ("Milch" / "Vollmilch Bio")
             if r >= 0.5:
                 scored[p.name] = max(scored.get(p.name, 0.0), r)
-    return [k for k, _ in sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+    return sorted(scored.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
 
 
 def match_existing(name: str, products: list[Any]) -> str | None:

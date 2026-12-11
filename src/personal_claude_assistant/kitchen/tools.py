@@ -9,8 +9,9 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
 from .off import LookupFailed
-from .service import KitchenService, shop_line, stock_line
+from .service import KitchenService, loc_label, shop_line, stock_line
 from .stocktake import duplicates, for_service, tidy_duplicate
+from .store import norm_location
 from .units import fmt_qty
 
 TOOLS = (
@@ -31,12 +32,15 @@ TOOLS = (
     "stock_take",
     "stock_duplicates",
     "stock_move",
+    "use_it_up",
+    "price_history",
 )
 NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
 
 KITCHEN_PROMPT = (
     "## Kitchen\nStock (storage/fridge/freezer), shopping list and recipes: tools `stock_*`, `shopping_*`, "
-    "`recipe_*`, `cookable`, `cooked`, `purchases_add`, `import_recipe`, `stock_take`, `barcode_lookup` "
+    "`recipe_*`, `cookable`, `cooked`, `purchases_add`, `import_recipe`, `stock_take`, "
+    "`use_it_up`, `price_history`, `barcode_lookup` "
     "(search them when needed; their descriptions say how). Receipt photo: parse it, let the user confirm "
     "the list, only then "
     "`purchases_add`. Recipe photo/PDF/card/link: `import_recipe`, never free text. Commands: `/shop`, "
@@ -95,7 +99,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         if args.get("set"):
             item = st.stock_set(name, args.get("qty") or 0, _str(args, "unit"), _str(args, "location"))
             msg = (
-                f"Set: {stock_line(item, st.today(), st.instance)} ({item.location})."
+                f"Set: {stock_line(item, st.today(), st.instance)} ({loc_label(item.location)})."
                 if item
                 else f"{name}: none left."
             )
@@ -108,7 +112,7 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 _str(args, "best_before"),
                 _str(args, "category"),
             )
-            msg = f"Added: {stock_line(item, st.today(), st.instance)} ({item.location})."
+            msg = f"Added: {stock_line(item, st.today(), st.instance)} ({loc_label(item.location)})."
         if args.get("min_qty") is not None:
             p = st.set_min(name, args.get("min_qty"), _str(args, "unit"))
             msg += f" Minimum {fmt_qty(p.min_qty, p.default_unit) or 'cleared'}."
@@ -129,15 +133,26 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             args.get("qty"),
             _str(args, "unit"),
         )
-        return f"Moved {fmt_qty(moved, unit)} {p.name} to {args.get('to_location')}.".replace("  ", " ")
+        dest = loc_label(norm_location(str(args.get("to_location") or "")) or "")
+        return f"Moved {fmt_qty(moved, unit)} {p.name} to {dest}.".replace("  ", " ")
 
     async def _stock_query(args: dict[str, Any]) -> str:
         if args.get("expiring_days") is not None:
             items = st.expiring(int(args["expiring_days"]))
             if not items:
                 return "Nothing expires in that window."
-            return "\n".join(f"• {stock_line(i, st.today(), st.instance)} ({i.location})" for i in items)
+            return "\n".join(
+                f"• {stock_line(i, st.today(), st.instance)} ({loc_label(i.location)})" for i in items
+            )
         return svc.stock_text(str(args.get("location") or args.get("query") or ""))
+
+    async def _use_it_up(args: dict[str, Any]) -> str:
+        return svc.use_it_up_text(max(0, min(int(args.get("days") or 3), 30)))
+
+    async def _price_history(args: dict[str, Any]) -> str:
+        if svc.prices is None:
+            return "No receipt prices: Lidl receipt sync is off."
+        return svc.prices.text(str(args.get("product") or ""))
 
     async def _shopping_add(args: dict[str, Any]) -> str:
         items = _list(args.get("items")) or [args]
@@ -157,7 +172,8 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         )
         if stock is None:
             return f"{item.text} was already ticked off."
-        return f"Bought {item.text}: {stock_line(stock, st.today(), st.instance)} in {stock.location}."
+        line = stock_line(stock, st.today(), st.instance)
+        return f"Bought {item.text}: {line} in {loc_label(stock.location)}."
 
     async def _recipe_add(args: dict[str, Any]) -> str:
         r = st.recipe_add(
@@ -514,6 +530,20 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 "properties": {"product": {"type": "string"}, "keep": {"type": "string"}},
             },
             _stock_duplicates,
+        ),
+        (
+            "use_it_up",
+            "Stock that expires within `days` (default 3) and the top 3 saved recipes that use it up. Local "
+            "ranking, no model. Use for 'what should I cook so nothing spoils?'.",
+            {"type": "object", "properties": {"days": {"type": "integer"}}},
+            _use_it_up,
+        ),
+        (
+            "price_history",
+            "Unit price over time of a product from the user's synced Lidl receipts ('what did butter cost "
+            "over time?'): latest, median, range and the recent purchases (EUR per kg / l / piece).",
+            {"type": "object", "properties": {"product": {"type": "string"}}, "required": ["product"]},
+            _price_history,
         ),
         (
             "barcode_lookup",

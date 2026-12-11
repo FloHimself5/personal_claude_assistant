@@ -9,6 +9,7 @@ from typing import Any
 from .off import LookupFailed, OpenFoodFacts, valid_code
 from .store import Cookable, KitchenStore, Product, Recipe, ShopItem, StockItem
 from .units import fmt_qty
+from .useitup import DEFAULT_DAYS, Expiring, Suggestion, expiring_items, rank_recipes
 
 LOCATION_LABEL = {"storage": "Pantry", "fridge": "Fridge", "freezer": "Freezer"}
 MAX_BATCH = 100
@@ -50,6 +51,7 @@ class KitchenService:
     def __init__(self, store: KitchenStore, off: OpenFoodFacts | None = None, expiring_days: int = 2) -> None:
         self.store, self.off, self.expiring_days = store, off, expiring_days
         self.importer: Any = None  # RecipeImporter, attached by the wiring once the model is available
+        self.prices: Any = None  # lidl.prices.PriceBook, attached by the lidl feature (receipt unit prices)
 
     # ---- text ----------------------------------------------------------------------------------
 
@@ -119,7 +121,33 @@ class KitchenService:
         today = self.store.today()
         parts = [f"{i.name} ({when(i.best_before or '', today)})" for i in items[:8]]
         more = f" +{len(items) - 8} more" if len(items) > 8 else ""
-        return "🥫 Use soon: " + ", ".join(parts) + more
+        line = "🥫 Use soon: " + ", ".join(parts) + more
+        if any(i.best_before and when(i.best_before, today) in ("today", "tomorrow") for i in items):
+            _, sugg = self.use_it_up()
+            if sugg:
+                line += f" → try {sugg[0].recipe.title}"
+        return line
+
+    def use_it_up(self, days: int = DEFAULT_DAYS, top: int = 3) -> tuple[list[Expiring], list[Suggestion]]:
+        """Stock expiring within `days` and the top recipes that use it (local ranking, no model)."""
+        items = expiring_items(self.store.expiring(days), self.store.today(), days)
+        return items, (rank_recipes(items, self.store.recipes(), days, top) if items else [])
+
+    def use_it_up_text(self, days: int = DEFAULT_DAYS, top: int = 3) -> str:
+        items, sugg = self.use_it_up(days, top)
+        if not items:
+            return f"Nothing expires within {days} days."
+        today = self.store.today()
+        lines = ["Expiring soon:"]
+        lines += [
+            f"• {e.name} {fmt_qty(e.qty, e.unit)} ({when(e.best_before, today)})".replace("  ", " ")
+            for e in items[:12]
+        ]
+        if not sugg:
+            return "\n".join([*lines, "No saved recipe uses these."])
+        lines.append("Use it up:")
+        lines += [f"• #{s.recipe.id} {s.recipe.title}: uses {', '.join(s.uses)}" for s in sugg]
+        return "\n".join(lines)
 
     # ---- barcodes + purchases ------------------------------------------------------------------
 

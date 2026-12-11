@@ -914,4 +914,16 @@
     <string name="jt_speak_stop">⏸ Stopp</string>
     <string name="jt_action_sent">✓ An die Uhr geschickt</string>
     <string name="jt_action_set_now">Jetzt stellen</string>
+    <string name="ui_useup_title">Aufbrauchen</string>
+    <string name="ui_useup_expired">abgelaufen</string>
+    <string name="ui_useup_today">heute</string>
+    <string name="ui_useup_tomorrow">morgen</string>
+    <string name="ui_useup_in_days">in %1$d Tagen</string>
+    <string name="ui_useup_more">+%1$d weitere</string>
+    <string name="ui_price_title">Preis pro %1$s laut deinen Kassenbons</string>
+    <string name="ui_price_now">Zuletzt %1$.2f · Median %2$.2f</string>
+    <string name="ui_stock_bb">MHD %1$s</string>
+    <string name="cs_lidl_map_all">Alle Vorschläge zuordnen (%1$d)</string>
+    <string name="cs_lidl_map_all_title">%1$d Artikel zuordnen?</string>
+    <string name="cs_lidl_map_all_ok">Zuordnen</string>
 </resources>

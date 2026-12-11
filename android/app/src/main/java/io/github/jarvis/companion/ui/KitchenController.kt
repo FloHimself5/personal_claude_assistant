@@ -5,12 +5,14 @@ import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.BarcodeHit
 import io.github.jarvis.companion.data.Coverage
 import io.github.jarvis.companion.data.DuplicateRow
+import io.github.jarvis.companion.data.PriceSeries
 import io.github.jarvis.companion.data.PurchaseItem
 import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSummary
 import io.github.jarvis.companion.data.ShopEntry
 import io.github.jarvis.companion.data.StockRow
 import io.github.jarvis.companion.data.Strings
+import io.github.jarvis.companion.data.UseItUp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,8 @@ data class KitchenUi(
     val me: String = "",
     /** Products stocked in two places ("In two places" on the stock list). */
     val duplicates: List<DuplicateRow> = emptyList(),
+    /** "Use it up": stock expiring soon and the top recipes for it (null = not loaded / older server). */
+    val useItUp: UseItUp? = null,
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -82,6 +86,7 @@ class KitchenController(
                 val rec = async { a.kitchenRecipes() }
                 val cook = async { a.kitchenCookable() }
                 val dups = async { runCatching { a.kitchenDuplicates() }.getOrDefault(emptyList()) } // older servers: none
+                val useUp = async { runCatching { a.kitchenUseItUp() }.getOrNull() } // older servers: no section
                 val (rows, locs) = stock.await()
                 _state.update {
                     it.copy(
@@ -92,6 +97,7 @@ class KitchenController(
                         recipes = rec.await(),
                         cookable = cook.await().associateBy { c -> c.recipeId },
                         duplicates = dups.await(),
+                        useItUp = useUp.await(),
                         loaded = true,
                         loading = false,
                         error = null,
@@ -103,6 +109,12 @@ class KitchenController(
                 _state.update { it.copy(loading = false, error = e.message ?: "$e") }
             }
         }
+    }
+
+    /** Receipt price history of one product for the stock dialog; null when there is none (or no server). */
+    suspend fun prices(name: String): PriceSeries? {
+        val a = api() ?: return null
+        return runCatching { a.kitchenPrices(name) }.getOrNull()
     }
 
     fun clear() = _state.update { KitchenUi() }
@@ -262,7 +274,8 @@ class KitchenController(
         val (rows, locs) = a.kitchenStock()
         val exp = a.kitchenExpiring().map { it.id }.toSet()
         val cook = a.kitchenCookable().associateBy { it.recipeId }
-        _state.update { it.copy(stock = rows, locations = locs, expiringIds = exp, cookable = cook) }
+        val useUp = runCatching { a.kitchenUseItUp() }.getOrNull()
+        _state.update { it.copy(stock = rows, locations = locs, expiringIds = exp, cookable = cook, useItUp = useUp) }
     }
 
     private suspend fun reloadShopping(a: Api) {

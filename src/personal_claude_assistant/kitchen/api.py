@@ -118,6 +118,18 @@ def add_kitchen_routes(
     async def get_expiring(device: authed, days: int = 3) -> dict[str, Any]:
         return {"items": [s.json() for s in st.expiring(max(0, min(days, 60)))]}
 
+    @router.get("/kitchen/use-it-up")
+    async def get_use_it_up(device: authed, days: int = 3) -> dict[str, Any]:
+        """{"items": [{name, qty, unit, best_before, days_left}], "recipes": [top 3 {recipe, score, uses}]}"""
+        items, sugg = svc.use_it_up(max(0, min(days, 30)))
+        return {"items": [e.json() for e in items], "recipes": [x.json() for x in sugg]}
+
+    @router.get("/kitchen/prices")
+    async def get_prices(device: authed, name: str = "") -> dict[str, Any]:
+        """Receipt unit prices of a product: {"series": [{product, unit, points: [{date, price}], latest, min,
+        max, median}]}; empty when Lidl receipts are off or the product was never bought."""
+        return {"series": svc.prices.history(name, 1) if svc.prices is not None else []}
+
     @router.get("/kitchen/recipes")
     async def get_recipes(device: authed, q: str | None = None) -> dict[str, Any]:
         return {"recipes": [r.json(full=False) for r in st.recipe_find(q)]}
