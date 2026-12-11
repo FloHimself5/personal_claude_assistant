@@ -100,6 +100,18 @@ def _fmt(row: dict[str, Any]) -> str:
     return f"{q:g} {row['unit']}".strip()
 
 
+def _place_label(loc: str) -> str:
+    return "pantry" if loc == "storage" else loc
+
+
+def _add_place(places: list[dict[str, Any]], loc: str, qty: float, unit: str) -> None:
+    for p in places:
+        if p["location"] == loc and p["unit"] == unit:
+            p["qty"] += qty
+            return
+    places.append({"location": loc, "qty": qty, "unit": unit})
+
+
 class StockTake:
     def __init__(
         self, store: KitchenStore, extract: Extractor | None = None, tmp_dir: Path | None = None
@@ -163,6 +175,10 @@ class StockTake:
         at_loc: dict[int, list[Any]] = {}
         for s in self.store.stock(location=location):
             at_loc.setdefault(s.product_id, []).append(s)
+        elsewhere: dict[int, list[dict[str, Any]]] = {}
+        for s in self.store.stock():
+            if s.location != location:
+                _add_place(elsewhere.setdefault(s.product_id, []), s.location, s.qty, s.unit)
         merged: dict[Any, dict[str, Any]] = {}
         for it in seen:
             p, name, category = self._match(it["name"], products)
@@ -174,6 +190,7 @@ class StockTake:
                 row["confidence"] = max(row["confidence"], it["confidence"])
                 continue
             have = at_loc.get(p.id, []) if p else []
+            other = elsewhere.get(p.id, []) if p else []
             in_unit = have[0].unit if have else ""
             merged[key] = {
                 "product_id": p.id if p else None,
@@ -182,9 +199,11 @@ class StockTake:
                 "in_stock_qty": sum(s.qty for s in have if s.unit == in_unit),
                 "seen_qty": it["qty"],
                 "unit": unit or in_unit or (p.default_unit if p else "pcs"),
-                "action": "update" if have else "new",
+                "action": "update" if have else ("move" if other else "new"),
                 "confidence": it["confidence"],
             }
+            if other:  # same item stocked in another place: a move (nothing here) or a hint (also here)
+                merged[key]["from" if not have else "elsewhere"] = other
         rows = list(merged.values())
         seen_ids = {r["product_id"] for r in rows if r["product_id"] is not None}
         for pid, items in at_loc.items():
@@ -210,7 +229,14 @@ class StockTake:
         gone = [r for r in rows if r["action"] == "not_seen"]
         lines = [f"Stock take ({location}):"]
         for r in seen:
-            was = f" (was {r['in_stock_qty']:g})" if r["action"] == "update" else " (new)"
+            if r["action"] == "move":
+                was = f" (move from {', '.join(_place_label(f['location']) for f in r.get('from', []))})"
+            elif r["action"] == "update":
+                was = f" (was {r['in_stock_qty']:g})"
+                if r.get("elsewhere"):
+                    was += f" (also in {', '.join(_place_label(f['location']) for f in r['elsewhere'])})"
+            else:
+                was = " (new)"
             lines.append(f"• {r['name']}: {_fmt({'qty': r['seen_qty'], 'unit': r['unit']})}{was}")
         if gone:
             lines.append("Not seen (kept unless you say remove): " + ", ".join(r["name"] for r in gone))
@@ -222,7 +248,7 @@ class StockTake:
         loc = location_of(location)
         if not isinstance(rows, list) or len(rows) > MAX_ROWS or not all(isinstance(r, dict) for r in rows):
             raise ValueError("rows must be a list of objects")
-        out = {"updated": 0, "created": 0, "removed": 0, "skipped": 0}
+        out = {"updated": 0, "created": 0, "removed": 0, "moved": 0, "skipped": 0}
         for r in rows:
             p = self.store.product(int(r["product_id"])) if r.get("product_id") is not None else None
             if r.get("product_id") is not None and p is None:
@@ -253,9 +279,60 @@ class StockTake:
                 out["updated" if found else "created"] += 1
             else:
                 out["updated"] += 1
+            old = [s.location for s in self.store.stock_of(p.id) if s.location != loc]
+            moves = bool(old) and _wants_move(r, has_here=bool(self.store.stock_of(p.id, loc)))
             self.store.stock_set(p.name, qty, unit or p.default_unit, loc)
+            if moves:
+                for place in _from_places(r, old):
+                    try:
+                        self.store.stock_remove(p.name, None, None, place)
+                        out["moved"] += 1
+                    except LookupError:
+                        pass
         log.info("stocktake apply (%s): %s", loc, out)
         return out
+
+
+def _wants_move(r: dict[str, Any], has_here: bool) -> bool:
+    """`move` wins; else a row that names `from_location` moves, and so does one with nothing here yet
+    (one physical item). A row that already has stock here only moves when asked."""
+    if "move" in r:
+        return bool(r["move"])
+    return bool(r.get("from_location")) or not has_here
+
+
+def _from_places(r: dict[str, Any], old: list[str]) -> list[str]:
+    want = r.get("from_location")
+    if not want:
+        return list(dict.fromkeys(old))
+    names = want if isinstance(want, list) else [want]
+    keep = {norm_location(str(n)) for n in names}
+    return [o for o in dict.fromkeys(old) if o in keep]
+
+
+def duplicates(store: KitchenStore) -> list[dict[str, Any]]:
+    """Products in stock at more than one location (left by earlier stock takes)."""
+    by: dict[int, dict[str, Any]] = {}
+    for s in store.stock():
+        row = by.setdefault(s.product_id, {"product_id": s.product_id, "name": s.name, "places": []})
+        _add_place(row["places"], s.location, s.qty, s.unit)
+    return [r for r in by.values() if len({p["location"] for p in r["places"]}) > 1]
+
+
+def tidy_duplicate(store: KitchenStore, product_id: int, keep: str) -> int:
+    """keep = a location (clear the other places) or "both" (nothing to do). Returns places cleared."""
+    p = store.product(int(product_id))
+    if p is None:
+        raise LookupError("no such product")
+    if keep == "both":
+        return 0
+    k = norm_location(keep)
+    places = {s.location for s in store.stock_of(p.id)}
+    if k not in places:
+        raise ValueError(f"{p.name} is not stocked in {keep}")
+    for place in places - {k}:
+        store.stock_remove(p.name, None, None, place)
+    return len(places) - 1
 
 
 def for_service(svc: Any) -> StockTake:

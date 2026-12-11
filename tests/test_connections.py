@@ -109,8 +109,20 @@ def rig(tmp_path, clock):
     chan = FakeChannel()
     q = CommandQueue(tmp_path / "connections.db", 3600, clock)
     q.bind(chan)
+    ticks = [0.0]
+
+    async def tick_sleep(s):  # fake time: each sleep advances the pairing clock, no real waiting
+        ticks[0] += s
+        await asyncio.sleep(0)
+
     pairing = HuePairing(
-        tmp_path / "hue" / "c.json", _noop_discover, _noop_post, seconds=6, poll=2, sleep=_nosleep
+        tmp_path / "hue" / "c.json",
+        _noop_discover,
+        _noop_post,
+        seconds=6,
+        poll=2,
+        sleep=tick_sleep,
+        clock=lambda: ticks[0],
     )
     svc = ConnectionsService(
         settings, ConnectionsStore(tmp_path / "connections.json", clock), source, q, pairing
@@ -123,12 +135,12 @@ async def _noop_discover():
     return "bridge.local"
 
 
-async def _noop_post(host, body):
-    return [{"error": {"type": 101}}]
-
-
 async def _nosleep(s):
     await asyncio.sleep(0)
+
+
+async def _noop_post(host, body):
+    return [{"error": {"type": 101}}]
 
 
 async def answer(chan, queue, result, after=0.0):
@@ -640,12 +652,6 @@ async def test_doctor_check_phone_calendar(rig, clock):
     clock.t += 7 * 3600
     c = await check()
     assert not c.ok and "7.0 h" in c.detail
-
-
-def test_feature_registered():
-    from personal_claude_assistant.core.features_registry import load_features
-
-    assert "connections" in [f.name for f in load_features()]
 
 
 async def test_disconnect_health_and_location_delete_stored_data(rig, tmp_path):

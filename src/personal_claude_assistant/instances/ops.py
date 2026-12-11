@@ -38,8 +38,16 @@ SUMMARY_KEYS = frozenset(
         "jobs_active",
         "doctor_failing",
         "app_versions",
+        # v2 (admin console): states, timestamps and counts only
+        "features",
+        "connections",
+        "backup",
+        "security",
+        "devices_count",
+        "usage_7d",
     }
 )
+CONNECTION_STATES = frozenset({"on", "basic", "off", "needs_action", "paused", "error"})
 """Every key a summary may carry (tests assert nothing else leaks in)."""
 
 
@@ -55,9 +63,17 @@ def make_summary(
     jobs: Any = None,
     devices: Any = None,
     doctor: Any = None,
+    features: Callable[[], dict[str, bool]] | None = None,
+    connections: Any = None,
+    backup: Any = None,
+    security: Any = None,
     clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
 ) -> Callable[[], dict[str, Any]]:
-    """A function returning this instance's counts-only summary (each part None when unavailable)."""
+    """A function returning this instance's counts-only summary (each part None when unavailable).
+
+    v2 parts: ``features`` (config section -> on), ``connections`` (ConnectionsService: only state and
+    last sync time per service, never accounts or calendar names), ``backup`` (BackupService),
+    ``security`` (SecurityCheck: time, files, new findings)."""
 
     def summary() -> dict[str, Any]:
         now = clock()
@@ -74,6 +90,12 @@ def make_summary(
             "jobs_active": None,
             "doctor_failing": None,
             "app_versions": [],
+            "features": None,
+            "connections": None,
+            "backup": None,
+            "security": None,
+            "devices_count": None,
+            "usage_7d": None,
         }
         try:
             if errors is not None:
@@ -89,11 +111,98 @@ def make_summary(
                 out["doctor_failing"] = sum(1 for c in last.get("checks", []) if not c.get("ok"))
             if devices is not None:
                 out["app_versions"] = [str(d["app_version"] or "?") for d in devices.app_versions()]
+                out["devices_count"] = len(out["app_versions"])
+            if usage_store is not None:
+                out["usage_7d"] = _week(usage_store.daily(7, tz=now.tzinfo), now)
         except Exception:
             log.exception("ops summary: a count failed")
+        for key, part in (
+            ("features", lambda: _features(features)),
+            ("connections", lambda: _connections(connections)),
+            ("backup", lambda: _backup(backup)),
+            ("security", lambda: _security(security)),
+        ):
+            try:
+                out[key] = part()
+            except Exception:
+                log.exception("ops summary: %s failed", key)
         return {k: v for k, v in out.items() if k in SUMMARY_KEYS}
 
     return summary
+
+
+def _iso(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="seconds")
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds")
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value).isoformat(timespec="seconds")
+        except ValueError:
+            return None
+    return None
+
+
+def _week(rows: list[dict[str, Any]], now: datetime) -> list[float]:
+    """Spend per local day for the last 7 days (oldest first, zeros for quiet days)."""
+    per_day: dict[str, float] = {}
+    for r in rows:
+        per_day[r["date"]] = per_day.get(r["date"], 0.0) + float(r.get("cost_usd") or 0)
+    days = [(now.date() - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    return [round(per_day.get(d, 0.0), 2) for d in days]
+
+
+def _features(fn: Callable[[], dict[str, bool]] | None) -> dict[str, bool] | None:
+    if fn is None:
+        return None
+    return {str(k): bool(v) for k, v in fn().items()}
+
+
+def _connections(svc: Any) -> dict[str, dict[str, Any]] | None:
+    """name -> {state, last_sync}: nothing else of a connection's status leaves the instance."""
+    if svc is None:
+        return None
+    raw = (svc.status() or {}).get("connections", {})
+    out = {}
+    for name, st in raw.items():
+        state = str(st.get("state") or "")
+        out[str(name)] = {
+            "state": state if state in CONNECTION_STATES else "error",
+            "last_sync": _iso(st.get("last_sync")),
+        }
+    return out
+
+
+def _backup(svc: Any) -> dict[str, Any] | None:
+    if svc is None:
+        return None
+    ok, _detail = svc.healthy()  # the detail line may name paths: not passed on
+    return {"ok": bool(ok), "last_success": _iso(svc.last_success())}
+
+
+def _security(svc: Any) -> dict[str, Any] | None:
+    last = getattr(svc, "last", None) if svc is not None else None
+    if not last:
+        return None
+    return {
+        "at": _iso(last.get("at")),
+        "files": int(last.get("files") or 0),
+        "new": int(last.get("new") or 0),
+    }
+
+
+def feature_flags(settings: Any) -> dict[str, bool]:
+    """Every top-level config section with an ``enabled`` switch -> its value (names only)."""
+    out: dict[str, bool] = {}
+    for name in type(settings).model_fields:
+        v = getattr(settings, name, None)
+        if isinstance(getattr(v, "enabled", None), bool):
+            out[name] = v.enabled
+    for name, raw in (getattr(settings, "plugins", None) or {}).items():
+        if isinstance(raw, dict):
+            out[f"plugins.{name}"] = bool(raw.get("enabled", False))
+    return out
 
 
 # ---- the admin's overview -----------------------------------------------------------------------
@@ -178,8 +287,27 @@ def format_overview(rows: list[dict[str, Any]]) -> str:
 RESTART_CODE = "from personal_claude_assistant.instances.cli import run; run()"
 
 
-def spawn_restart(name: str, root: Path | None = None, popen: Callable[..., Any] = subprocess.Popen) -> str:
+RestartHook = Callable[[str, str], None]
+"""(instance name, result line) after a restart was requested: the admin console's audit log."""
+
+
+def spawn_restart(
+    name: str,
+    root: Path | None = None,
+    popen: Callable[..., Any] = subprocess.Popen,
+    on_request: RestartHook | None = None,
+) -> str:
     """Start ``jarvis-instances restart <name>`` detached (it waits for running jobs, then restarts)."""
+    line = _spawn_restart(name, root, popen)
+    if on_request is not None:
+        try:
+            on_request(name, line)
+        except Exception:
+            log.exception("restart hook failed")
+    return line
+
+
+def _spawn_restart(name: str, root: Path | None, popen: Callable[..., Any]) -> str:
     names = {i.name for i in load(root)}
     if name not in names:
         return f"Unknown instance {name!r}."
@@ -205,9 +333,14 @@ def instances_command(own: str, local: Callable[[], dict[str, Any]] | None, root
     return handle
 
 
-def restart_command(own: str, root: Path | None = None, popen: Callable[..., Any] = subprocess.Popen):
+def restart_command(
+    own: str,
+    root: Path | None = None,
+    popen: Callable[..., Any] = subprocess.Popen,
+    on_request: RestartHook | None = None,
+):
     async def handle(_msg: Any, arg: str) -> str:
         name = arg.strip() or own
-        return spawn_restart(name, root, popen)
+        return spawn_restart(name, root, popen, on_request)
 
     return handle

@@ -84,7 +84,16 @@ def _admin_buttons(app: App, messages: Any) -> None:
 def wire_ops(app: App) -> None:
     """Counts-only summary on /ops/summary; on a managed admin instance also the Instances page and the
     /instances and /restart commands (admin-only: refused on a user instance)."""
-    from ..instances.ops import instances_command, make_summary, overview, restart_command, spawn_restart
+    from functools import partial
+
+    from ..instances.ops import (
+        feature_flags,
+        instances_command,
+        make_summary,
+        overview,
+        restart_command,
+        spawn_restart,
+    )
 
     settings, inst = app.settings, app.settings.instance
     dash = app.dash_server.ctx if app.dash_server is not None else None
@@ -104,6 +113,10 @@ def wire_ops(app: App) -> None:
         jobs=dash.job_store if dash is not None else None,
         devices=app.app_parts[1] if app.app_parts is not None else None,
         doctor=dash.doctor if dash is not None else None,
+        features=lambda: feature_flags(settings),
+        connections=_service(app, "connections"),
+        backup=_service(app, "backup"),
+        security=_service(app, "security"),
     )
     if dash is not None:
         dash.ops_summary = summary
@@ -111,11 +124,18 @@ def wire_ops(app: App) -> None:
         return
     own = settings.base_dir.name
     app.router.commands["instances"] = instances_command(own, summary)
-    app.router.commands["restart"] = restart_command(own)
+    console = _service(app, "admin_console")
+    on_restart = console.restart_requested if console is not None else None
+    app.router.commands["restart"] = restart_command(own, on_request=on_restart)
     if dash is not None and inst.role != "user":
 
         async def rows() -> list[dict]:
             return await overview(own, summary)
 
         dash.instances = rows
-        dash.restart_instance = spawn_restart
+        dash.restart_instance = partial(spawn_restart, on_request=on_restart)
+
+
+def _service(app: App, name: str) -> Any:
+    """The service of an active registered feature (None when that feature is off)."""
+    return next((a.service for a in app.features if a.feature.name == name), None)

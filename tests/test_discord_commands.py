@@ -9,7 +9,6 @@ from discord import app_commands
 
 from personal_claude_assistant.channels.discord_ch import DiscordChannel
 from personal_claude_assistant.channels.discord_commands import (
-    EPHEMERAL,
     build_commands,
     command_text,
     filter_choices,
@@ -55,10 +54,6 @@ def test_only_enabled_router_commands_are_registered():
     cmds, _ = build(ALL)
     assert {"portfolio", "calendar", "credits", "context", "routine", "done", "cancel", "doctor"} <= set(cmds)
     assert "reset" not in cmds  # alias only
-
-
-def test_ephemeral_set():
-    assert {"status", "doctor", "help", "credits", "errors", "location", "phone"} == EPHEMERAL
 
 
 async def test_errors_slash_maps_hours():

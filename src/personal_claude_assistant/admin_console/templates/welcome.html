@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Jarvis Admin{% endblock %}
+{% block body %}
+<div class="box">
+  <h1>Jarvis Admin</h1>
+  <p>This device is not paired with the admin console yet.</p>
+  <p class="note">On the admin's Jarvis, send <code>/console</code> in chat or open the dashboard page
+  <code>/admin/pairing</code> to get a one-time code, then open the pair link it shows, or run
+  <code>uv run jarvis-admin pair &lt;link&gt;</code> on the Mac.</p>
+</div>
+{% endblock %}

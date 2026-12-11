@@ -226,10 +226,3 @@ def test_old_db_gets_new_columns(tmp_path):
     con.close()
     st = ParkingStore(p)
     assert st.latest().by_instance == ""
-
-
-def test_car_is_a_share_point():
-    from personal_claude_assistant.core.features_registry import load_features, share_points
-    from personal_claude_assistant.instances.shared import FEATURES
-
-    assert "car" in share_points(load_features()) and "car" in FEATURES

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import pytest
-from test_brief import TUE, Agent, Cal, Chan, ev, service
+from test_brief import TUE, Cal, ev, service
 
 from personal_claude_assistant.calendar_g.client import Event
 from personal_claude_assistant.config import BriefingConfig, RoutinesConfig
@@ -398,7 +398,3 @@ def test_alarm_time_and_choices():
 
 
 # --- shared fakes ---
-
-
-def test_service_helpers_exist():
-    assert Agent and Chan  # shared fakes from test_brief

@@ -42,6 +42,7 @@ assistant-debug = "personal_claude_assistant.diagnostics.bundle:main"
 owntracks-setup = "personal_claude_assistant.location.setup:main"
 app-pair = "personal_claude_assistant.app_api.pairing:main"
 jarvis-instances = "personal_claude_assistant.instances.cli:run"
+jarvis-admin = "personal_claude_assistant.admin_console.desktop:run"
 jarvis-claude = "personal_claude_assistant.util.claude_cli:main"
 lidl-login = "personal_claude_assistant.lidl.login:main"
 

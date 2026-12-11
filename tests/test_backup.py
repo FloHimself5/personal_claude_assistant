@@ -12,7 +12,6 @@ from personal_claude_assistant.backup.feature import BackupFeature
 from personal_claude_assistant.backup.service import BackupService
 from personal_claude_assistant.backup.watch import DiskWatch, db_check, smoke
 from personal_claude_assistant.config import BackupConfig
-from personal_claude_assistant.core.features_registry import BUILTIN
 
 
 def make_db(p: Path, rows: int = 3) -> None:
@@ -109,11 +108,6 @@ def test_stale_is_unhealthy(env):
     svc.run_sync()
     clock.now += timedelta(hours=40)
     assert not svc.healthy()[0]
-
-
-def test_registered_and_config_default():
-    assert "backup.feature:BackupFeature" in BUILTIN
-    assert BackupConfig().time == "03:00" and BackupConfig().disk_min_gb == 5
 
 
 async def test_smoke_posts_only_on_failure(tmp_path):

@@ -408,7 +408,7 @@ async def test_stock_and_cook_commands(svc):
 
 async def test_tools(svc):
     _, names = create_kitchen_server(svc)
-    assert len(names) == 15 and "mcp__kitchen__purchases_add" in names
+    assert len(names) == 17 and "mcp__kitchen__purchases_add" in names
     assert "confirm" in KITCHEN_PROMPT and "purchases_add" in KITCHEN_PROMPT
     desc = {x.name: x.description for x in kitchen_tools(svc)}
     assert "Pfand" in desc["purchases_add"] and "confirm" in desc["purchases_add"]

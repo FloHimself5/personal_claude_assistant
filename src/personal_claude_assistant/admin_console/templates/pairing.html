@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Console pairing · Jarvis Admin{% endblock %}
+{% block body %}
+<div class="box" style="max-width:560px;margin-top:6vh">
+  <h1>Admin console pairing</h1>
+  {% if code %}
+    <p>Code <code style="font-size:16px">{{ code }}</code> · valid 10 minutes, once.</p>
+    <img src="{{ qr }}" alt="QR code of the pair link" width="220" height="220" style="background:#fff;border-radius:8px;padding:6px">
+    <p class="note">Pair link: <code>{{ url }}</code></p>
+    <p class="note">On the Mac: <code>uv run jarvis-admin pair {{ url }}</code></p>
+  {% else %}
+    <form method="post" action="/admin/pairing"><button type="submit">Create a pairing code</button></form>
+  {% endif %}
+  <h2 style="font-size:15px;margin:10px 0 0">Paired console devices</h2>
+  <table>
+    {% for d in devices %}
+    <tr><td>{{ d.name }}</td><td class="note">{% if d.last_seen %}seen {{ d.last_seen|ago }}{% else %}never used{% endif %}</td>
+      <td><form method="post" action="/admin/pairing/revoke"><input type="hidden" name="name" value="{{ d.name }}"><button class="plain" type="submit">Revoke</button></form></td></tr>
+    {% else %}<tr><td class="note">None yet.</td></tr>{% endfor %}
+  </table>
+  <p class="note"><a href="/admin">Open the console</a> · <a href="/instances">Instances page</a></p>
+</div>
+{% endblock %}

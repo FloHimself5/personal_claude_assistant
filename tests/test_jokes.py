@@ -232,10 +232,3 @@ async def test_api(api):
         ]
         assert len((await c.get("/api/v1/jokes?q=llama", headers=auth)).json()["jokes"]) == 1
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["jokes"] is True
-
-
-def test_share_point_registered():
-    from personal_claude_assistant.core.features_registry import load_features, share_points
-    from personal_claude_assistant.instances.shared import FEATURES
-
-    assert "jokes" in share_points(load_features()) and "jokes" in FEATURES

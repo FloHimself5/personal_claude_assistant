@@ -180,6 +180,17 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert {"/ops/summary", "/instances", "/instances/{name}/{verb}"} <= paths
     assert {"instances", "restart"} <= set(app.router.commands) and app.router.role == "admin"
     assert app.dash_server.ctx.instances is not None and app.dash_server.ctx.ops_summary()["role"] == "admin"
+    # admin console (Mac admin app): routes, /console, summary v2
+    assert {
+        "/admin",
+        "/admin/users",
+        "/admin/api/v1/overview",
+        "/admin/api/v1/menubar",
+        "/admin/pairing",
+    } <= paths
+    assert "console" in app.router.commands
+    summary = app.dash_server.ctx.ops_summary()
+    assert summary["features"]["admin_console"] is True and len(summary["usage_7d"]) == 7
     await asyncio.sleep(0.05)
     app.stop.set()
     assert await asyncio.wait_for(task, 5) == 0
@@ -209,6 +220,8 @@ async def test_user_instance_boots_with_roles(home, monkeypatch):
         await asyncio.sleep(0.01)
     dash = app.dash_server.ctx
     assert dash.instances is None and dash.claude_scanner is None and dash.ops_summary()["role"] == "user"
+    assert not any(p.startswith("/admin") for p in route_paths(app.dash_server.config.app))  # admin only
+    assert "console" not in app.router.commands
     assert "errors" not in app.router.visible_commands()
     await asyncio.sleep(0.05)
     app.stop.set()

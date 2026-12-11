@@ -589,6 +589,61 @@ class KitchenStore:
             removed += take
         return removed
 
+    def stock_move(
+        self,
+        name: str,
+        to_location: str,
+        from_location: str | None = None,
+        qty: Any = None,
+        unit: str | None = None,
+    ) -> tuple[Product, float, str]:
+        """Move stock to `to_location` (all of it, or `qty`), keeping unit and best-before and merging
+        into what is already there. Without `from_location` everything stocked elsewhere moves."""
+        p = self._need_product(name)
+        to = norm_location(to_location)
+        if to is None:
+            raise ValueError("Say where to move it.")
+        src = norm_location(from_location)
+        rows = [r for r in self.stock_of(p.id, src) if r.location != to]
+        if not rows:
+            raise LookupError(f"No {p.name} to move" + (f" from {src}." if src else "."))
+        q = _qty(qty)
+        units = {r.unit for r in rows}
+        if q is None:
+            need, base = None, ""
+        else:
+            need, base = normalize(q, unit or (p.default_unit if p.default_unit in units else None))
+            if base not in units:
+                raise ValueError(f"{p.name} is stocked in {', '.join(sorted(units))}, not {base}.")
+        moved, left = 0.0, float(need or 0)
+        for r in rows:
+            if need is not None and (r.unit != base or left <= 1e-9):
+                continue
+            take = r.qty if need is None else min(r.qty, left)
+            left -= take
+            if take >= r.qty - 1e-9:
+                self._db.execute("DELETE FROM stock WHERE id=?", (r.id,))
+            else:
+                self._db.execute("UPDATE stock SET qty=qty-?, updated=? WHERE id=?", (take, _now(), r.id))
+            self._put(p, to, take, r.unit, r.best_before)
+            moved += take
+        self._db.commit()
+        return p, moved, base or (rows[0].unit if len(units) == 1 else "")
+
+    def _put(self, p: Product, loc: str, qty: float, unit: str, best_before: str | None) -> None:
+        row = self._db.execute(
+            "SELECT id FROM stock WHERE product_id=? AND location=? AND unit=? AND best_before IS ?",
+            (p.id, loc, unit, best_before),
+        ).fetchone()
+        if row:
+            self._db.execute("UPDATE stock SET qty=qty+?, updated=? WHERE id=?", (qty, _now(), row[0]))
+        else:
+            self._db.execute(
+                "INSERT INTO stock (product_id, location, qty, unit, best_before, updated, "
+                "added_by_instance) VALUES (?,?,?,?,?,?,?)",
+                (p.id, loc, qty, unit, best_before, _now(), self.instance),
+            )
+
     def stock_set(
         self,
         name: str,

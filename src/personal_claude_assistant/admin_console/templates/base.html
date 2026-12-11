@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+{% block head %}{% endblock %}
+<title>{% block title %}Jarvis Admin{% endblock %}</title>
+<style>
+:root{--bg:#fff;--side:#f1f2f6;--fg:#1b1f27;--muted:#677083;--line:#e0e3ea;--card:#f7f8fb;--acc:#2d5fcf;
+  --ok:#1d8048;--warn:#a86b12;--bad:#bf3a33;--ok-s:#e3f3ea;--warn-s:#fbf0dc;--bad-s:#fbe6e4;--acc-s:#e5ecfb}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1f26;--side:#23262e;--fg:#e8eaef;--muted:#9ba3b2;--line:#343844;
+  --card:#23262e;--acc:#7ea2ff;--ok:#4cc38a;--warn:#e2a84c;--bad:#f06b62;--ok-s:#14291f;--warn-s:#2e2412;
+  --bad-s:#331a18;--acc-s:#25304d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
+.shell{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+nav{background:var(--side);border-right:1px solid var(--line);padding:14px 8px;display:flex;flex-direction:column;gap:2px}
+nav .brand{font-weight:700;font-size:14px;padding:2px 8px 8px}
+nav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:10px 8px 4px;font-weight:600}
+nav a,nav span.soon{display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:6px;color:var(--fg);text-decoration:none}
+nav a:hover{background:var(--line)}
+nav a[aria-current=page]{background:var(--acc);color:#fff}
+nav span.soon{color:var(--muted)}
+nav span.soon small{font-size:10px;border:1px solid var(--line);border-radius:999px;padding:0 6px}
+nav .foot{margin-top:auto;padding:8px;color:var(--muted);font-size:11.5px}
+nav .foot a{display:inline;padding:0;color:var(--muted);text-decoration:underline}
+main{padding:20px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+h1{font-size:19px;margin:0}
+.sub{color:var(--muted)}
+.head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.kpi,.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.kpi .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:11px;color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card h2{font-size:14px;margin:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.up{background:var(--ok)}.down{background:var(--bad)}.disabled{background:var(--muted)}
+.pill{font-size:10.5px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--line);color:var(--muted)}
+.pill.admin{background:var(--acc-s);color:var(--acc)}
+.pill.ok{background:var(--ok-s);color:var(--ok)}.pill.warn{background:var(--warn-s);color:var(--warn)}.pill.bad{background:var(--bad-s);color:var(--bad)}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:4px 0}.bar i{display:block;height:100%;background:var(--acc)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.note{color:var(--muted);font-size:11.5px}
+.box{max-width:460px;margin:12vh auto;padding:0 16px;display:flex;flex-direction:column;gap:12px}
+input{font:14px ui-monospace,Menlo,monospace;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+button{font:500 13px -apple-system,system-ui,sans-serif;padding:6px 12px;border-radius:6px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer}
+button.plain{background:transparent;color:var(--fg);border-color:var(--line)}
+code{font:12px ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.err{color:var(--bad)}
+@media (max-width:700px){.shell{grid-template-columns:1fr}nav{flex-direction:row;flex-wrap:wrap}nav .grp,nav .foot,nav span.soon{display:none}}
+</style>
+</head>
+<body>
+{% block body %}
+<div class="shell">
+  <nav aria-label="Console">
+    <div class="brand">Jarvis Admin</div>
+    {% for group, items in screens %}
+      <div class="grp">{{ group }}</div>
+      {% for key, label, href in items %}
+        {% if href %}<a href="{{ href }}"{% if key == active %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% else %}<span class="soon">{{ label }} <small>soon</small></span>{% endif %}
+      {% endfor %}
+    {% endfor %}
+    <div class="foot">{{ device }} · <a href="/admin/logout">Sign out</a></div>
+  </nav>
+  <main>{% block main %}{% endblock %}</main>
+</div>
+{% endblock %}
+</body>
+</html>

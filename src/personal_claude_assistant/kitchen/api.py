@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from .off import LookupFailed
 from .service import KitchenService
-from .stocktake import MAX_IMAGES, for_service
+from .stocktake import MAX_IMAGES, duplicates, for_service, tidy_duplicate
 
 log = logging.getLogger(__name__)
 STOCKTAKE_MAX_BYTES = 15 * 1024 * 1024
@@ -102,6 +102,16 @@ def add_kitchen_routes(
                 st.set_min(name, data.get("min_qty"), unit)
 
         _errors(run)
+        return {"ok": True, **stock()}
+
+    @router.post("/kitchen/stock/move")
+    async def post_stock_move(request: Request, device: authed) -> dict[str, Any]:
+        """{"name", "to_location", from_location?, qty?, unit?}: moves stock (all of it, or qty) to another
+        place, keeping unit and best_before and merging into what is there."""
+        data = await read_json(request, cap)
+        name = str(data.get("name") or "")
+        to, frm, qty, unit = (data.get(k) for k in ("to_location", "from_location", "qty", "unit"))
+        _errors(lambda: st.stock_move(name, str(to or ""), frm, qty, unit))
         return {"ok": True, **stock()}
 
     @router.get("/kitchen/expiring")
@@ -211,10 +221,27 @@ def add_kitchen_routes(
 
     @router.post("/kitchen/stocktake/apply")
     async def post_stocktake_apply(request: Request, device: authed) -> dict[str, Any]:
-        """{"location", "rows": [{product_id|name, qty, unit, remove?, category?}]}: sets quantities."""
+        """{"location", "rows": [{product_id|name, qty, unit, remove?, category?, move?,
+        from_location?}]}: sets quantities. A row seen here but stocked elsewhere moves
+        (the old place is cleared) unless move=false."""
         data = await read_json(request, cap)
         summary = _errors(lambda: for_service(svc).apply(str(data.get("location") or ""), data.get("rows")))
         return {"ok": True, "summary": summary, **stock()}
+
+    @router.get("/kitchen/duplicates")
+    async def get_duplicates(device: authed) -> dict[str, Any]:
+        """In two places: {"items": [{product_id, name, places: [{location, qty, unit}]}]}."""
+        return {"items": duplicates(st)}
+
+    @router.post("/kitchen/duplicates")
+    async def post_duplicates(request: Request, device: authed) -> dict[str, Any]:
+        """{"product_id", "keep": "<location>"|"both"}: keep only that place (or both = dismiss)."""
+        data = await read_json(request, cap)
+        pid = data.get("product_id")
+        if isinstance(pid, bool) or not isinstance(pid, int):
+            raise HTTPException(400, "product_id must be an integer")
+        _errors(lambda: tidy_duplicate(st, pid, str(data.get("keep") or "")))
+        return {"ok": True, **stock(), "duplicates": duplicates(st)}
 
     @router.get("/kitchen/barcode/{code}")
     async def get_barcode(code: str, device: authed) -> dict[str, Any]:

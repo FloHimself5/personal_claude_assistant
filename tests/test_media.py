@@ -166,12 +166,19 @@ async def test_whisper_without_ffmpeg_gives_hint(tmp_path, monkeypatch):
 
 
 async def test_whisper_rejects_long_audio(tmp_path, monkeypatch):
-    pytest.importorskip("mlx_whisper")  # Apple Silicon only
-    import numpy as np
-    from mlx_whisper import audio
+    import sys
+    import types
 
+    import numpy as np
+
+    # stub mlx_whisper: the real import costs ~2 s and only works on Apple Silicon
+    pkg = types.ModuleType("mlx_whisper")
+    audio = types.ModuleType("mlx_whisper.audio")
+    audio.load_audio = lambda _: np.zeros(16000 * 61, dtype=np.float32)
+    pkg.audio = audio
+    monkeypatch.setitem(sys.modules, "mlx_whisper", pkg)
+    monkeypatch.setitem(sys.modules, "mlx_whisper.audio", audio)
     monkeypatch.setattr(transcribe_mod.shutil, "which", lambda _: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(audio, "load_audio", lambda _: np.zeros(16000 * 61, dtype=np.float32))
     with pytest.raises(TranscriptionError, match="longer than 1 minutes"):
         await WhisperTranscriber("m", 1).transcribe(tmp_path / "v.ogg")
 

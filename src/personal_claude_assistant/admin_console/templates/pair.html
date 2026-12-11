@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Pair · Jarvis Admin{% endblock %}
+{% block body %}
+<form class="box" method="post" action="/admin/pair">
+  <h1>Pair this browser</h1>
+  <p class="note">The code is valid for 10 minutes and works once.</p>
+  {% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
+  <label for="code">Pairing code</label><input id="code" name="code" value="{{ code }}" autocomplete="off" required>
+  <label for="name">Name for this device</label><input id="name" name="name" value="Browser" maxlength="40">
+  <button type="submit">Pair and open the console</button>
+</form>
+{% endblock %}

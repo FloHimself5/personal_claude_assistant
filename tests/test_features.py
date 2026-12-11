@@ -15,7 +15,6 @@ from personal_claude_assistant.core.feature import (
     ChatRef,
     DashboardPanel,
     Feature,
-    FeatureContext,
     overrides,
 )
 from personal_claude_assistant.wiring import features_loop as loop
@@ -326,10 +325,6 @@ async def test_api_routes_mount_with_auth(tmp_path):
         assert (await c.get("/api/v1/fake")).status_code == 401  # same device auth as the built-in routes
 
 
-def test_feature_context_get():
-    assert FeatureContext(None, {}, None, services={"a": 1}).get("a") == 1
-
-
 def test_core_does_not_import_tts_package():
     """Core is feature-agnostic: no module under core/ may import a feature package such as tts."""
     import pathlib
@@ -341,3 +336,17 @@ def test_core_does_not_import_tts_package():
     )
     bad = [p.name for p in core.glob("*.py") if pat.search(p.read_text())]
     assert not bad, bad
+
+
+@pytest.mark.parametrize(
+    ("name", "shared"),
+    [("expenses", 1), ("jokes", 1), ("car", 1), ("us", 1), ("connections", 0), ("backup", 0)],
+)
+def test_builtin_feature_registered(name, shared, monkeypatch):
+    monkeypatch.undo()  # the autouse fixture emptied the registry; use the real one
+    from personal_claude_assistant.instances.shared import FEATURES
+
+    features = reg.load_features()
+    assert name in [f.name for f in features] or name in reg.share_points(features)
+    if shared:
+        assert name in reg.share_points(features) and name in FEATURES

@@ -162,6 +162,14 @@ async def test_admin_command_refused_with_offer_to_tell():
     assert ch.sent[-1].text == "errors list"
 
 
+async def test_admin_arg_check_ignores_command_case():
+    router, ch, _ = _router()
+    for text in ("/App pair sam", "/APP PAIR sam"):
+        await router.handle(_msg(text))
+        assert ch.actions[-1][0].startswith("That one is for Alex")
+        assert not ch.sent or ch.sent[-1].text != "errors list"
+
+
 async def test_admin_runs_admin_commands_and_help_hides_them_for_users():
     router, ch, _ = _router("admin")
     await router.handle(_msg("/errors"))

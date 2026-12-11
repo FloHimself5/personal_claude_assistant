@@ -1342,6 +1342,19 @@ class MessagesConfig(BaseModel):
     """Set at load time: ``<root>/shared/messages/messages.db`` for a member, else None (feature off)."""
 
 
+class AdminConsoleConfig(BaseModel):
+    """Admin console (``docs/instances.md`` "Admin console"): ``/admin`` pages and ``/admin/api/v1`` on the
+    admin instance for the Mac admin app; built only when ``instance.role`` is admin."""
+
+    enabled: bool = True
+    networks: list[str] = Field(
+        default_factory=lambda: ["127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+    )
+    """Client networks allowed to reach ``/admin`` (loopback + Tailscale by default); others get 404."""
+    session_days: int = Field(30, ge=1, le=365)
+    """Lifetime of the console window's cookie (the device token itself never expires until revoked)."""
+
+
 class InstanceConfig(BaseModel):
     """This Jarvis among several on one machine (``docs/instances.md``); shown by the app."""
 
@@ -1435,6 +1448,7 @@ class Settings(BaseModel):
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
     messages: MessagesConfig = Field(default_factory=MessagesConfig)
     instance: InstanceConfig = Field(default_factory=InstanceConfig)
+    admin_console: AdminConsoleConfig = Field(default_factory=AdminConsoleConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

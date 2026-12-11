@@ -14,7 +14,7 @@ from personal_claude_assistant.app_api.devices import DeviceStore
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.kitchen.service import KitchenService
-from personal_claude_assistant.kitchen.stocktake import StockTake, parse_text
+from personal_claude_assistant.kitchen.stocktake import StockTake, duplicates, parse_text
 from personal_claude_assistant.kitchen.store import KitchenStore
 from personal_claude_assistant.kitchen.tools import kitchen_tools
 
@@ -112,7 +112,7 @@ def test_apply_sets_quantity_creates_and_removes_only_marked(store):
             {"product_id": butter.id, "qty": 0, "unit": "g", "remove": False},
         ],
     )
-    assert summary == {"updated": 2, "created": 1, "removed": 0, "skipped": 0}
+    assert summary == {"updated": 2, "created": 1, "removed": 0, "moved": 0, "skipped": 0}
     fridge = {s.name: s for s in store.stock(location="fridge")}
     assert fridge["Milk"].qty == 2000
     assert fridge["Yoghurt"].qty == 3 and store.find_product("Yoghurt").category == "dairy"
@@ -209,3 +209,94 @@ async def test_api_stock_carries_search_fields(api):
     r = await c.get("/api/v1/kitchen/stock", headers=auth)
     item = next(i for i in r.json()["items"] if i["name"] == "Oat Drink")
     assert item["aliases"] == ["oat milk"] and item["brand"] == "Acme" and item["category"] == "drinks"
+
+
+def storage_qty(store, name):
+    return sum(s.qty for s in store.stock(location="storage") if s.name == name)
+
+
+async def test_propose_move_and_elsewhere_hint(store):
+    store.stock_add("Butter", 100, "g", "storage")  # butter now in fridge AND pantry
+    stk = StockTake(store)
+    rows = by_name(await stk.analyze_text("fridge", "eggs, butter"))
+    assert rows["Eggs"]["action"] == "move"
+    assert rows["Eggs"]["from"] == [{"location": "storage", "qty": 6, "unit": "pcs"}]
+    assert rows["Butter"]["action"] == "update" and rows["Butter"]["elsewhere"][0]["location"] == "storage"
+    text = stk.proposal_text("fridge", list(rows.values()))
+    assert "Eggs: 1 pcs (move from pantry)" in text and "also in pantry" in text
+
+
+def test_apply_move_default_and_keep_both(store):
+    stk = StockTake(store)
+    eggs = store.find_product("Eggs")
+    s = stk.apply("fridge", [{"product_id": eggs.id, "qty": 4, "unit": "pcs"}])  # default: move
+    assert s["moved"] == 1 and storage_qty(store, "Eggs") == 0
+    assert {x.name: x.qty for x in store.stock(location="fridge")}["Eggs"] == 4
+    store.stock_add("Jam", 1, "pcs", "storage")
+    jam = store.find_product("Jam")
+    s = stk.apply("fridge", [{"product_id": jam.id, "qty": 1, "unit": "pcs", "move": False}])
+    assert s["moved"] == 0 and storage_qty(store, "Jam") == 1
+    # a row that already has stock here only moves when asked, and from_location limits what is cleared
+    s = stk.apply("fridge", [{"product_id": jam.id, "qty": 1, "unit": "pcs"}])
+    assert s["moved"] == 0 and storage_qty(store, "Jam") == 1
+    s = stk.apply("fridge", [{"product_id": jam.id, "qty": 1, "unit": "pcs", "from_location": "pantry"}])
+    assert s["moved"] == 1 and storage_qty(store, "Jam") == 0
+
+
+async def test_duplicates_api_and_tool(api):
+    c, auth, svc, _ = api
+    svc.store.stock_add("Milk", 1, "l", "storage")
+    r = await c.get("/api/v1/kitchen/duplicates", headers=auth)
+    items = r.json()["items"]
+    assert [i["name"] for i in items] == ["Milk"] and {p["location"] for p in items[0]["places"]} == {
+        "fridge",
+        "storage",
+    }
+    pid = items[0]["product_id"]
+    assert (
+        await c.post("/api/v1/kitchen/duplicates", headers=auth, json={"product_id": pid, "keep": "both"})
+    ).status_code == 200
+    assert len(duplicates(svc.store)) == 1
+    t = {x.name: x.handler for x in kitchen_tools(svc)}
+    out = (await t["stock_duplicates"]({}))["content"][0]["text"]
+    assert "Milk" in out
+    r = await c.post("/api/v1/kitchen/duplicates", headers=auth, json={"product_id": pid, "keep": "fridge"})
+    assert r.status_code == 200 and r.json()["duplicates"] == []
+    assert storage_qty(svc.store, "Milk") == 0
+    r = await c.post("/api/v1/kitchen/duplicates", headers=auth, json={"product_id": pid, "keep": "attic"})
+    assert r.status_code == 400
+
+
+async def test_stock_move_store_api_tool(api):
+    c, auth, svc, _ = api
+    st = svc.store
+    st.stock_add("Rice", 4, "pcs", "fridge", "2026-12-20")
+    st.stock_add("Rice", 2, "pcs", "storage", "2026-12-20")
+    st.stock_move("Rice", "pantry", "fridge", 1)  # partial, merges into the pantry row
+    by_loc = {s.location: s.qty for s in st.stock() if s.name == "Rice"}
+    assert by_loc == {"fridge": 3, "storage": 3}
+    st.stock_move("Rice", "fridge")  # all of it from elsewhere; keeps best_before
+    rows = [s for s in st.stock() if s.name == "Rice"]
+    assert [(s.location, s.qty, s.best_before) for s in rows] == [("fridge", 6, "2026-12-20")]
+    with pytest.raises(LookupError):
+        st.stock_move("Rice", "fridge")
+    with pytest.raises(ValueError):
+        st.stock_move("Rice", "freezer", qty=1, unit="kg")
+    r = await c.post(
+        "/api/v1/kitchen/stock/move", headers=auth, json={"name": "Rice", "to_location": "pantry"}
+    )
+    assert r.status_code == 200 and {i["location"] for i in r.json()["items"] if i["name"] == "Rice"} == {
+        "storage"
+    }
+    r = await c.post(
+        "/api/v1/kitchen/stock/move", headers=auth, json={"name": "Nope", "to_location": "pantry"}
+    )
+    assert r.status_code == 404
+    r = await c.post("/api/v1/kitchen/stock/move", headers=auth, json={"name": "Rice"})
+    assert r.status_code == 400
+    t = {x.name: x.handler for x in kitchen_tools(svc)}
+    out = (await t["stock_move"]({"name": "Rice", "to_location": "fridge", "qty": 2}))["content"][0]["text"]
+    assert out.startswith("Moved 2") and {s.location: s.qty for s in st.stock() if s.name == "Rice"} == {
+        "fridge": 2,
+        "storage": 4,
+    }

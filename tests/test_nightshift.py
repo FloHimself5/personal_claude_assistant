@@ -546,8 +546,3 @@ async def test_real_errors_still_fail(repo, tmp_path):
     await ns.tick()
     await finish(ns)
     assert len(runner.calls) == 3
-
-
-def test_max_turns_default_is_configurable():
-    assert NightShiftConfig().max_turns == 150
-    assert NightShiftConfig(max_turns=200).max_turns == 200

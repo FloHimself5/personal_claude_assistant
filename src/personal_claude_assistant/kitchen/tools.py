@@ -10,7 +10,7 @@ from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_serv
 
 from .off import LookupFailed
 from .service import KitchenService, shop_line, stock_line
-from .stocktake import for_service
+from .stocktake import duplicates, for_service, tidy_duplicate
 from .units import fmt_qty
 
 TOOLS = (
@@ -29,6 +29,8 @@ TOOLS = (
     "import_recipe",
     "confirm_recipe",
     "stock_take",
+    "stock_duplicates",
+    "stock_move",
 )
 NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
 
@@ -119,6 +121,16 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         left = fmt_qty(st.total(p.id, unit), unit) if unit else "?"
         return f"Removed {fmt_qty(took, unit)} {p.name}; {left} left."
 
+    async def _stock_move(args: dict[str, Any]) -> str:
+        p, moved, unit = st.stock_move(
+            str(args.get("name") or ""),
+            str(args.get("to_location") or ""),
+            _str(args, "from_location"),
+            args.get("qty"),
+            _str(args, "unit"),
+        )
+        return f"Moved {fmt_qty(moved, unit)} {p.name} to {args.get('to_location')}.".replace("  ", " ")
+
     async def _stock_query(args: dict[str, Any]) -> str:
         if args.get("expiring_days") is not None:
             items = st.expiring(int(args["expiring_days"]))
@@ -201,6 +213,29 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             f"{stk.proposal_text(loc, rows)}\nShow this to the user. When they confirm, call stock_take "
             f"again with location and rows={json.dumps(keep, ensure_ascii=False)} (drop or edit rows as "
             "they say; add remove=true to a row only if they ask to remove it)."
+        )
+
+    async def _stock_duplicates(args: dict[str, Any]) -> str:
+        if args.get("product") and args.get("keep"):
+            p = st.find_product(str(args["product"]))
+            if p is None:
+                raise LookupError(f"no product {args['product']}")
+            tidy_duplicate(st, p.id, str(args["keep"]))
+            return f"{p.name}: kept " + (
+                "both places." if args["keep"] == "both" else f"only {args['keep']}."
+            )
+        rows = duplicates(st)
+        if not rows:
+            return "Nothing is stocked in two places."
+        lines = [
+            f"• {r['name']}: "
+            + ", ".join(f"{p['qty']:g} {p['unit']} {p['location']}".replace("  ", " ") for p in r["places"])
+            for r in rows
+        ]
+        return (
+            "In two places:\n"
+            + "\n".join(lines)
+            + "\nAsk which place to keep, then call again with product and keep."
         )
 
     async def _recipe_find(args: dict[str, Any]) -> str:
@@ -452,6 +487,33 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 "required": ["location"],
             },
             _stock_take,
+        ),
+        (
+            "stock_move",
+            "Move stock between places (e.g. pantry to fridge). All of it unless qty is given; keeps unit "
+            "and best-before and merges with what is already there.",
+            {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "to_location": {"type": "string", "description": "storage | fridge | freezer | custom"},
+                    "from_location": {"type": "string", "description": "omit to move from wherever it is"},
+                    "qty": {"type": "number"},
+                    "unit": {"type": "string"},
+                },
+                "required": ["name", "to_location"],
+            },
+            _stock_move,
+        ),
+        (
+            "stock_duplicates",
+            "Products in stock at more than one place. No args: list them. With product + keep "
+            "(a location, or 'both') it tidies one: only that place keeps the stock.",
+            {
+                "type": "object",
+                "properties": {"product": {"type": "string"}, "keep": {"type": "string"}},
+            },
+            _stock_duplicates,
         ),
         (
             "barcode_lookup",

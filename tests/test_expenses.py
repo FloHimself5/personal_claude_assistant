@@ -316,13 +316,6 @@ def test_feature_identity_member_and_alone(tmp_path, monkeypatch):
     assert (root / "instances" / "carol" / "data" / "expenses.db").exists()
 
 
-def test_share_point_registered():
-    from personal_claude_assistant.core.features_registry import load_features, share_points
-    from personal_claude_assistant.instances.shared import FEATURES
-
-    assert "expenses" in share_points(load_features()) and "expenses" in FEATURES
-
-
 # -- API --------------------------------------------------------------------------------------
 @pytest.fixture
 def api(tmp_path):

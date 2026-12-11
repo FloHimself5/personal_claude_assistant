@@ -259,7 +259,11 @@ class Router:
             return
         if text.startswith("/"):
             handler = self.commands.get(name.lower())
-            if handler and self.is_user and (self.admin_command(name.lower()) or admin_arg_only(name, arg)):
+            if (
+                handler
+                and self.is_user
+                and (self.admin_command(name.lower()) or admin_arg_only(name.lower(), arg))
+            ):
                 await self._refuse(msg, text)
                 return
             if handler:

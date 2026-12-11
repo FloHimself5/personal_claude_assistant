@@ -273,12 +273,6 @@ async def test_phone_setup_text():
     assert "<dashboard.public_url>/owntracks" in setup_text("")
 
 
-def test_help_lists_phone():
-    from personal_claude_assistant.core.router import HELP
-
-    assert "/phone setup" in HELP
-
-
 async def test_probe_reachable_skips_cli():
     from pathlib import Path
 

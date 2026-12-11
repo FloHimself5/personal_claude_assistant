@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Users & roles · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Users &amp; roles</h1><span class="sub">from the instance registry · read-only in this version</span></div>
+<section class="card" style="overflow-x:auto">
+<table>
+  <thead><tr><th>Instance</th><th>Person</th><th>Role</th><th>Port</th><th>Status</th><th>Version</th><th>Phones</th><th>Share points</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr><td><span class="dot {{ u.status }}"></span> {{ u.name }}</td><td>{{ u.person }}</td>
+      <td><span class="pill {{ 'admin' if u.role == 'admin' }}">{{ u.role }}</span></td><td>{{ u.port or "" }}</td>
+      <td>{{ u.status }}{% if u.uptime %} · {{ u.uptime }}{% endif %}</td><td>{{ u.version }}</td>
+      <td>{{ u.devices_count }}{% if u.app_versions %} · app {{ u.app_versions|join(", ") }}{% endif %}</td>
+      <td class="note">{{ u.share_points|join(", ") or "–" }}</td></tr>
+  {% else %}<tr><td colspan="8" class="note">No instances found.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</section>
+<p class="note">Role changes, pairing phones for others and restarts from here come in the next phase; today use
+<code>jarvis-instances role</code> and the dashboard's Instances page.</p>
+{% endblock %}

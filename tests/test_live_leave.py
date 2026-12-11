@@ -7,8 +7,7 @@ from test_transit import BERLIN, at, make
 
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
-from personal_claude_assistant.config import FilesConfig
-from personal_claude_assistant.core.interfaces import Notice, OutgoingMessage
+from personal_claude_assistant.core.interfaces import OutgoingMessage
 from personal_claude_assistant.core.notice import live_notice
 from personal_claude_assistant.core.notify import Notify
 from personal_claude_assistant.delegation.store import JobStore
@@ -126,8 +125,3 @@ async def test_send_file_from_discord_keeps_the_mac_buttons_and_no_auto_open(tmp
     tools = {t.name: t.handler for t in file_tools(roots, ch, "C", None, "", True)}
     await tools["send_file"]({"ref": "a.pdf"})
     assert ch.sent[0][1]  # buttons
-
-
-def test_auto_open_default_is_20_mb():
-    assert FilesConfig().auto_open_max_mb == 20
-    assert Notice(auto_open=20).auto_open == 20

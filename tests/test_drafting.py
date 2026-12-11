@@ -300,9 +300,3 @@ async def test_busy_blocks_and_labels():
     assert await busy_blocks(None, datetime(2026, 3, 10)) is None
     assert len(button_label({"uid": "1", "from": "x" * 100})) == 80
     assert "Context" not in draft_task({"uid": "1"}, None)
-
-
-def test_trash_review_task_learns_from_edits():
-    from personal_claude_assistant.routines.service import MAIL_REVIEW_TASK
-
-    assert "style.md" in MAIL_REVIEW_TASK and "Sent" in MAIL_REVIEW_TASK

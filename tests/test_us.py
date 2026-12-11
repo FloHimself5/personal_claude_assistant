@@ -382,13 +382,6 @@ async def test_commands(pair):
     assert (await pair.a.command(None, "remove 1")) == "Removed."
 
 
-def test_registered_and_share_point():
-    from personal_claude_assistant.core.features_registry import BUILTIN
-    from personal_claude_assistant.instances.shared import FEATURES
-
-    assert "us.feature:UsFeature" in BUILTIN and "us" in FEATURES
-
-
 def test_feature_off_for_non_members(tmp_path):
     from personal_claude_assistant.us.feature import UsFeature
 

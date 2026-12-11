@@ -37,6 +37,7 @@ BUILTIN: list[str] = [
     "connections.feature:ConnectionsFeature",
     "lidl.feature:LidlFeature",  # after connections: registers itself as a connection
     "regression.feature:RegressionFeature",
+    "admin_console.feature:AdminConsoleFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

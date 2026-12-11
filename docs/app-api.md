@@ -560,6 +560,14 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   "best_before"?, "category"?, "min_qty"?}` → `{"ok": true, "items", "locations"}`. `remove` without `qty`
   removes the product (at that location); `set` replaces the amount at the location. Falling below `min_qty`
   puts an `auto` entry on the shopping list (never twice).
+- `POST /kitchen/stock/move` with `{"name", "to_location", "from_location"?, "qty"?, "unit"?}` → `{"ok": true,
+  "items", "locations"}`. Moves all of the product's stock (or `qty`) from `from_location` (default: wherever it is
+  outside `to_location`) to `to_location`, keeping unit and `best_before` and merging into what is already
+  there. `404` when nothing is there to move, `400` for a missing place or a unit it is not stocked in.
+- `GET /kitchen/duplicates` → `{"items": [{"product_id", "name", "places": [{"location", "qty", "unit"}]}]}`:
+  products stocked at more than one place (left by earlier stock takes). `POST /kitchen/duplicates` with
+  `{"product_id", "keep": "<location>"|"both"}` clears the other places (`both` changes nothing) →
+  `{"ok": true, "items", "locations", "duplicates"}` (`items` is the stock list).
 - `GET /kitchen/expiring?days=3` → `{"items": [stock row]}` sorted by best-before.
 - `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
 - `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
@@ -576,6 +584,16 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   "stock"}], "checked_off": [names], "unknown": [barcodes], "text"}`. A bare count of a product with a known
   pack size means packs. Unknown barcodes without a name land in `unknown`: ask for the name and resend with
   `name` + `barcode` (remembered for next time).
+- `POST /kitchen/stocktake/analyze` (multipart: `location` fridge|freezer|pantry|household + 1-3 `file` photos or
+  `text`) → `{"location", "rows": [row]}`; nothing is written. A row has `product_id`, `name`, `category`,
+  `in_stock_qty`, `seen_qty`, `unit`, `confidence` and an `action`: `update` (stocked here), `new`, `not_seen`, or
+  `move` (nothing here yet but stocked elsewhere; `"from": [{"location", "qty", "unit"}]`). An `update` row that
+  is also stocked elsewhere carries `"elsewhere": [...]` as a hint.
+- `POST /kitchen/stocktake/apply` with `{"location", "rows": [{"product_id"|"name", "qty", "unit", "remove"?,
+  "category"?, "move"?, "from_location"?}]}` → `{"ok": true, "summary": {"updated", "created", "removed", "moved",
+  "skipped"}, "items", "locations"}`. Quantities are set. A row for an item with no stock here but stock elsewhere
+  moves by default (the old place is cleared); `move: false` keeps both, `move: true` also moves a row that already
+  has stock here, `from_location` limits which old places are cleared.
 - `GET /kitchen/barcode/<ean>` → `{"found", "source": "local|openfoodfacts|null", "product": {…}|null,
   "quantity"?}`; Open Food Facts hits are saved as products.
 

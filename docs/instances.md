@@ -128,6 +128,36 @@ phones, plus **Restart** (and **Update** when the instance runs an older version
 in chat. The data comes from each instance's `GET /ops/summary` (counts only, dashboard token as Bearer; the
 admin reads the other instances' `data/dashboard_token` on this machine; `instances/ops.py`).
 
+## Admin console (Mac admin app)
+
+The admin instance serves a console for the admin: `/admin` pages and a JSON API under `/admin/api/v1`
+(`admin_console/`, a `Feature`; config `admin_console:`, on by default, never built on a user instance).
+It shows every instance from the same counts-only `GET /ops/summary` as the Instances page, so the privacy
+rule above holds: states, counts, versions, feature names and costs, never content.
+
+- **Network**: `/admin` answers only to loopback and the tailnet (`admin_console.networks`, default
+  `127.0.0.0/8`, `::1/128`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`); a forwarded client must be inside too,
+  Tailscale Funnel requests are refused. Everything else gets 404.
+- **Pairing**: send `/console` in chat (admin only) or open `/admin/pairing` on the admin dashboard
+  (dashboard login; shows a QR code and the paired console devices with **Revoke**). The one-time code
+  (10 minutes) is redeemed in a browser at `/admin/pair?code=…` or on the Mac with
+  `uv run jarvis-admin pair <link>`. Console tokens are separate from the dashboard token and the phones'
+  tokens and are stored hashed in `data/admin_console.db`.
+- **Mac app**: `uv run jarvis-admin` opens the console in a window (desktop extra: pywebview) and adds a menu
+  bar item with each instance's status and spend and what needs the admin. It never starts a Jarvis, so it
+  works the same against a Jarvis on another machine on the tailnet. The token lives in
+  `~/Library/Application Support/Jarvis Admin/console.json` (mode 600); the window signs in with a one-time
+  nonce, never with the token in a URL. `jarvis-admin status` prints the menu text; `jarvis-admin forget`
+  removes the token.
+- **Audit log**: `<root>/shared/admin/audit.db` (classic mode: `data/admin_audit.db`), append-only with a
+  hash chain (`GET /admin/api/v1/audit` returns the entries and whether the chain verifies). It records
+  console pairings and revocations and every restart (dashboard, app, `/restart`, console).
+- **Summary v2**: `/ops/summary` also carries `features` (config section -> on), `connections` (service ->
+  state and last sync time only), `backup` (ok, last success), `security` (last scan: time, files, new
+  findings), `devices_count` and `usage_7d` (spend per day).
+- Screens today: Overview and Users & roles (read-only). Permissions, Features, Connections, Insights,
+  Agents & jobs, Security & backups and Audit come next.
+
 ## Share points
 
 Some features can be shared by several instances; everything else (memory, library, chats, usage) never is.
