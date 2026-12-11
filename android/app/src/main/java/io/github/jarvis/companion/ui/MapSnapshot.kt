@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -25,7 +27,7 @@ import java.util.concurrent.TimeUnit
  * Static route previews for the chat list: the map tiles of the chosen style are fetched off the main thread, stitched
  * into one bitmap with the route on top, and cached. The list then only draws a bitmap; a live MapView per list item
  * froze scrolling (ANR in osmdroid's tile bookkeeping while drawing mid-scroll). Tiles are cached on disk in the app's
- * cache dir; the user agent is the app id (OSM tile policy).
+ * cache dir; the user agent names app and version (OSM tile policy); dark mode filters the bitmaps in-app.
  */
 object MapSnapshot {
     /** Route and dot colours (ARGB). */
@@ -45,7 +47,7 @@ object MapSnapshot {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    fun key(pts: List<LatLon>, spec: TileSpec, w: Int, h: Int, style: Style) = "${spec.name}|$w|$h|${style.hashCode()}|${pts.hashCode()}"
+    fun key(pts: List<LatLon>, spec: TileSpec, w: Int, h: Int, style: Style) = "${spec.name}|${spec.darken}|$w|$h|${style.hashCode()}|${pts.hashCode()}"
 
     fun cached(key: String): Bitmap? = cache.get(key)
 
@@ -72,6 +74,7 @@ object MapSnapshot {
                 val c = Canvas(out)
                 c.scale(s, s)
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                MapTiles.darkMatrix(spec)?.let { paint.colorFilter = ColorMatrixColorFilter(ColorMatrix(it)) }
                 for ((t, b) in tiles) {
                     b ?: continue
                     val l = t.left.toFloat()
@@ -123,7 +126,7 @@ object MapSnapshot {
         if (spec.bases.isEmpty()) return null
         val base = spec.bases[Math.floorMod(t.x + t.y, spec.bases.size)]
         return try {
-            val req = Request.Builder().url(MapTiles.tileUrl(base, t.z, t.x, t.y)).header("User-Agent", ctx.packageName).build()
+            val req = Request.Builder().url(MapTiles.tileUrl(base, t.z, t.x, t.y)).header("User-Agent", MapTiles.userAgent(versionName(ctx))).build()
             http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return null
                 val bytes = r.body.bytes()
@@ -139,5 +142,8 @@ object MapSnapshot {
         }
     }
 
-    private const val TILE_TTL_MS = 7L * 24 * 3600 * 1000
+    private const val TILE_TTL_MS = MapTiles.CACHE_TTL_MS
+
+    private fun versionName(ctx: Context): String? =
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()
 }

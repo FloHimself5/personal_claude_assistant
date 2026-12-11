@@ -51,6 +51,7 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.assist.AssistSettings
 import io.github.jarvis.companion.connections.Media
 import io.github.jarvis.companion.connections.PhoneCalendar
+import io.github.jarvis.companion.data.HelpRequest
 import io.github.jarvis.companion.data.Roles
 import io.github.jarvis.companion.notify.Notifier
 
@@ -257,6 +258,40 @@ private fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDismi
 }
 
 /** X20: search over the settings pages and the Connections cards, in a sheet opened from the Settings header. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var topic by remember { mutableStateOf("Other") }
+    val labels = mapOf(
+        "App" to R.string.help_topic_app, "Kitchen" to R.string.help_topic_kitchen, "Money" to R.string.help_topic_money,
+        "Learning" to R.string.help_topic_learning, "Lidl" to R.string.help_topic_lidl, "Calendar" to R.string.help_topic_calendar,
+        "Other" to R.string.help_topic_other,
+    )
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = Jarvis.Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                text, { if (it.length <= HelpRequest.MAX_TEXT) text = it }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.help_whats_wrong)) }, minLines = 3, maxLines = 6,
+            )
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HelpRequest.TOPICS.forEach { t ->
+                    androidx.compose.material3.FilterChip(
+                        selected = topic == t, onClick = { topic = t },
+                        label = { Text(stringResource(labels.getValue(t))) },
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) }
+                androidx.compose.material3.Button(onClick = { onSend(topic, text) }, enabled = HelpRequest.canSend(text, topic)) {
+                    Text(stringResource(R.string.ui_send))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSearchSheet(entries: List<SettingsEntry>, onPick: (String) -> Unit, onClose: () -> Unit) {
@@ -416,8 +451,16 @@ fun MoreScreen(
             if (st != null && Roles.canAskAdmin(role, st.adminName)) {
                 val sent = stringResource(R.string.help_sent, st.adminName)
                 val failed = stringResource(R.string.help_failed)
-                MoreRow(stringResource(R.string.help_admin, st.adminName), stringResource(R.string.help_admin_sub), null) {
-                    vm.askAdmin(installed) { ok -> android.widget.Toast.makeText(ctx, if (ok) sent else failed, android.widget.Toast.LENGTH_LONG).show() }
+                var helpOpen by remember { mutableStateOf(false) }
+                MoreRow(stringResource(R.string.help_admin, st.adminName), stringResource(R.string.help_admin_sub), null) { helpOpen = true }
+                if (helpOpen) {
+                    HelpSheet(
+                        onSend = { topic, text ->
+                            helpOpen = false
+                            vm.askAdmin(topic, text) { ok -> android.widget.Toast.makeText(ctx, if (ok) sent else failed, android.widget.Toast.LENGTH_LONG).show() }
+                        },
+                        onClose = { helpOpen = false },
+                    )
                 }
                 Divide()
             }

@@ -66,6 +66,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import io.github.jarvis.companion.data.QuietPrefs
+import io.github.jarvis.companion.data.HelpRequest
 import io.github.jarvis.companion.data.Roles
 
 data class UiState(
@@ -407,18 +408,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * User instances: "Get help from <admin>". Sends a status-only `/tell` (versions and connection state, no
-     * chat content) straight to the server's command router; nothing goes through the assistant or the chat log.
+     * User instances: "Get help from <admin>". Sends the person's description and topic to `POST /help-request`;
+     * the server attaches the status note (versions, connection) and routes it to the admin. No chat content.
      */
-    fun askAdmin(appVersion: String, done: (Boolean) -> Unit) {
+    fun askAdmin(topic: String, text: String, done: (Boolean) -> Unit) {
         val a = api ?: return done(false)
-        val st = _state.value.status ?: return done(false)
-        viewModelScope.launch {
-            val ok = runCatching {
-                a.chat(Roles.helpTell(st.adminName, "", appVersion, st.version, _state.value.statusError == null), UUID.randomUUID().toString())
-            }.isSuccess
-            done(ok)
-        }
+        if (!HelpRequest.canSend(text, topic)) return done(false)
+        viewModelScope.launch { done(runCatching { a.helpRequest(topic, text) }.isSuccess) }
     }
 
     /** Quiet hours / digest times from the server (`GET /app/notifications`); null when it cannot be reached. */

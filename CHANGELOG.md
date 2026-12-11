@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4 (2026-12-11)
+- **Maps on OpenStreetMap**: CARTO basemaps now require an API key, so map previews and the fullscreen map use standard OSM tiles (no key); dark theme darkens them in the app. Specific User-Agent, 7-day tile cache, attribution shown.
+- **Get help**: the help button opens a sheet — "What's wrong?" plus a topic (App, Kitchen, Money, Learning, Lidl, Calendar, Other); the admin gets one message with the text and a short status note (`POST /api/v1/help-request`).
+- **Admin console (phase 2)**: editable Users & roles, Permissions, Features and Connections screens, typed confirmations, full audit; `jarvis-admin install-app` builds a Mac app; connections can be paused.
+- **Tests**: 31 new safety tests, shared fakes, an expenses insert fix.
+
 ## 0.5.3 (2026-12-11)
 - **Fix: chat froze while scrolling** past route cards. Chat route previews are now a cached map image (tiles fetched off the main thread, route drawn on top) instead of a live map view; coordinates, sizes and zoom are validated; the fullscreen map has repetition off and clamped zoom/scroll.
 - **Orb**: collapses only after a real upward drag and grows back at the newest message once scrolling stops, so it no longer flickers.

@@ -66,6 +66,8 @@ import io.github.jarvis.companion.data.LatLon
 import io.github.jarvis.companion.data.RouteData
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.MapTileProviderBasic
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -244,6 +246,7 @@ private fun RouteMap(route: RouteData, modifier: Modifier) {
         configureOsmdroid(ctx)
         val source = XYTileSource(spec.name, 0, spec.maxZoom, 256, ".png", spec.bases.toTypedArray(), spec.attribution)
         MapView(ctx, MapTileProviderBasic(ctx, source)).apply {
+            MapTiles.darkMatrix(spec)?.let { overlayManager.tilesOverlay.setColorFilter(ColorMatrixColorFilter(ColorMatrix(it))) }
             setMultiTouchControls(true)
             setBuiltInZoomControls(false)
             isHorizontalMapRepetitionEnabled = false
@@ -327,10 +330,13 @@ private fun MapView.zoomToRoute(pts: List<LatLon>, maxZoom: Int) {
     controller.setCenter(GeoPoint(lat.coerceIn(-MapGeo.MAX_LAT, MapGeo.MAX_LAT), lon))
 }
 
-/** Tiles are cached in the app's cache dir (no storage permission); the user agent is the app id (OSM tile policy). */
+/** Tiles are cached in the app's cache dir (no storage permission); the user agent names app and version (OSM tile policy). */
 private fun configureOsmdroid(ctx: Context) {
     val c = Configuration.getInstance()
-    c.userAgentValue = ctx.packageName
+    c.userAgentValue = MapTiles.userAgent(
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull(),
+    )
+    c.expirationOverrideDuration = MapTiles.CACHE_TTL_MS
     val base = File(ctx.cacheDir, "osmdroid")
     c.osmdroidBasePath = base
     c.osmdroidTileCache = File(base, "tiles")

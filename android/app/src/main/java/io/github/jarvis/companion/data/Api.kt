@@ -205,6 +205,11 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun restartInstance(name: String): String =
         call(post("/admin/instances/" + java.net.URLEncoder.encode(name, "UTF-8") + "/restart", JSONObject())).optString("status")
 
+    /** User role: asks the admin for help (`POST /help-request`); the server adds the status note. */
+    suspend fun helpRequest(topic: String, text: String) {
+        call(post("/help-request", HelpRequest.body(topic, text)))
+    }
+
     suspend fun briefingTomorrow(text: String) {
         call(post("/briefing/tomorrow", JSONObject().put("text", text)))
     }

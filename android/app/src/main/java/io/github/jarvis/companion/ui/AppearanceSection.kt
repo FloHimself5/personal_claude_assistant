@@ -85,6 +85,7 @@ fun MapStyleSection() {
             listOf(
                 MapStyle.AUTO to R.string.map_style_auto,
                 MapStyle.OSM to R.string.map_style_osm,
+                MapStyle.DARK to R.string.map_style_dark,
                 MapStyle.HOT to R.string.map_style_hot,
                 MapStyle.TOPO to R.string.map_style_topo,
             ).forEach { (s, label) -> ChoiceRow(Appearance.mapStyle == s, stringResource(label)) { Appearance.chooseMapStyle(s) } }

@@ -32,6 +32,23 @@ object Roles {
             "App $app, server ${server.ifBlank { "?" }}, " + if (online) "connected." else "not connected."
 }
 
+/** The "Get help" sheet: topics (sent as these English keys, the server validates the same list) and checks. */
+object HelpRequest {
+    val TOPICS = listOf("App", "Kitchen", "Money", "Learning", "Lidl", "Calendar", "Other")
+    const val MAX_TEXT = 1000
+
+    /** Text as it will be sent (whitespace folded), or null when empty or too long. */
+    fun cleanText(text: String): String? {
+        val t = text.trim().replace(Regex("\\s+"), " ")
+        return if (t.isEmpty() || t.length > MAX_TEXT) null else t
+    }
+
+    fun canSend(text: String, topic: String) = topic in TOPICS && cleanText(text) != null
+
+    fun body(topic: String, text: String): JSONObject =
+        JSONObject().put("topic", topic).put("text", cleanText(text) ?: "")
+}
+
 /** Quiet hours and digest times (`/app/notifications`). [quiet] is "HH:MM-HH:MM" or "" (off). */
 data class QuietPrefs(val quiet: String = "", val digests: List<String> = emptyList())
 
