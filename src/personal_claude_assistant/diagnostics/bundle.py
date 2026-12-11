@@ -36,7 +36,7 @@ def tail(path: Path, n: int = 80) -> list[str]:
 
 PERSONAL_KEY = re.compile(
     r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars"
-    r"|default_device)$"
+    r"|default_device|person|admin_name|host_address|public_url)$"
 )
 """Where the owner lives, goes and who they are: not secret, but nothing a bug report needs."""
 PERSONAL_BLOCK = re.compile(

@@ -526,9 +526,17 @@ def test_bundle_masks_everything(tmp_path):
             "mail_listener": {"replies": {"company_aliases": {"SampleCorp": ["ats.example"]}}},
             "lidl": {"item_map": {"sample milk": "Milch"}, "country": "DE"},
             "expenses": {"category_rules": {"pets": ["rexdog"]}},
-            "spotify": {"default_device": "Firstname's laptop"},
+            "spotify": {
+                "default_device": "Firstname's laptop",
+                "speakers": [{"name": "box", "address": "AA:BB:CC:00:11", "host_address": "AA:BB:CC:33:44"}],
+            },
+            "instance": {"name": "main", "person": "Firstname", "admin_name": "Othername", "role": "user"},
+            "dashboard_links": {"public_url": "https://box.tail-sample.ts.net"},
         }
     )
+    assert cfg["instance"] == {"name": "main", "person": "<set>", "admin_name": "<set>", "role": "user"}
+    assert cfg["spotify"]["speakers"] == [{"name": "box", "address": "<set>", "host_address": "<set>"}]
+    assert cfg["dashboard_links"]["public_url"] == "<set>"
     assert cfg["security"] == {"extra_patterns": "<2 entries>", "enabled": True}
     assert set(cfg["routines"].values()) == {"<1 entries>"} and len(cfg["routines"]) == 3
     assert cfg["mail_listener"]["replies"]["company_aliases"] == "<1 entries>"
@@ -551,6 +559,8 @@ def test_bundle_masks_everything(tmp_path):
     )
     leaks = ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678")
     for leak in (*leaks, "52.1234", "13.9876", "13.1000", "someone", "Sample Street", "Testville", "family"):
+        assert leak not in text, leak
+    for leak in ("Othername", "AA:BB", "tail-sample"):
         assert leak not in text, leak
     for leak in ("Firstname", "192", "Sample FC", "SMPL", "private list", "SampleCorp", "sample milk", "rex"):
         assert leak not in text, leak
