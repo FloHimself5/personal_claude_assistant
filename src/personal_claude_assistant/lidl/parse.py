@@ -132,6 +132,8 @@ class _Articles(HTMLParser):
         super().__init__()
         self.items: list[Item] = []
         self._span: dict[str, str | None] | None = None
+        self._lines: set[str] = set()  # one printed line = several article spans (name, gaps, price, tax)
+        self._last: tuple[str | None, str | None] | None = None  # (art id, quantity) of the last article
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "span":
@@ -147,9 +149,19 @@ class _Articles(HTMLParser):
         if a is None or not text or not a.get("data-art-description"):
             return
         self._span = None
+        line = a.get("id") or ""
+        if line and line in self._lines:  # later span of a line already counted
+            return
+        if line:
+            self._lines.add(line)
         if _WEIGHT_LINE.match(text):  # the "0,692 kg x 1,19 EUR/kg" repeat of a weighed article
             return
         qty_raw = a.get("data-art-quantity")
+        key = (a.get("data-art-id"), qty_raw)
+        weighed_qty = qty_raw is not None and not float(_num(qty_raw)).is_integer()
+        if weighed_qty and self._last == key:  # the weight line printed under a weighed article
+            return
+        self._last = key
         qty = _num(qty_raw)
         weighed = qty_raw is not None and not float(qty).is_integer()
         price = cents(a.get("data-unit-price") or "0") * qty

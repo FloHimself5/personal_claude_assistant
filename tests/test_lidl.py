@@ -448,3 +448,30 @@ def test_lidl_is_built_after_connections():
 
     order = [entry.split(":")[0] for entry in BUILTIN]
     assert order.index("lidl.feature") > order.index("connections.feature")
+
+
+def test_html_receipt_counts_each_article_once():
+    """A printed line is several spans (name, gaps, price, tax); a weighed article adds a weight line."""
+    from personal_claude_assistant.lidl.parse import _html_items
+
+    def line(n, art, qty, unit, parts, name):
+        return "".join(
+            f'<span id="purchase_list_line_{n}" class="article" data-art-id="{art}" data-art-quantity="{qty}"'
+            f' data-unit-price="{unit}" data-art-description="{name}">{p}</span>'
+            for p in parts
+        )
+
+    html = (
+        line(1, "001", "0,394", "2,49", ["Fennel", "   ", "0,98", "A"], "Fennel")
+        + line(2, "001", "0,394", "2,49", ["  ", "0,394", " kg x ", "2,49"], "Fennel")
+        + line(3, "002", "1", "2,99", ["Eggs 10", "  ", "2,99", "A"], "Eggs 10")
+        + line(
+            4, "002", "1", "2,99", ["Eggs 10", "  ", "2,99", "A"], "Eggs 10"
+        )  # bought twice: two real lines
+    )
+    items = _html_items(html)
+    assert [(i.name, i.price_cents) for i in items] == [
+        ("Fennel", 98),
+        ("Eggs 10", 299),
+        ("Eggs 10", 299),
+    ]
