@@ -16,16 +16,23 @@ from typing import Any
 from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage
 from .hue import HueError
 from .model import Home
-from .service import HomeService, parse_color, status_text
+from .service import HomeService, alias_lights, parse_color, status_text
 
 USAGE = "Usage: /light [on|off [target]] · /light 50% [target] · /light <color|scene> [target]"
 ON_WORDS = {"on": True, "an": True, "ein": True, "off": False, "aus": False}
 MAX_ROOM_BUTTONS = 10
 
 
-def status_card(home: Home) -> Card:
+def status_card(home: Home, aliases: dict[str, list[str]] | None = None) -> Card:
     sections = []
     buttons: list[CardButton] = []
+    for name, members in (aliases or {}).items():
+        lts = alias_lights(home, members)
+        if lts:
+            state = "on" if any(x.on for x in lts) else "off"
+            sections.append(
+                CardSection(f"{name} · group · {state}", [f"{'●' if x.on else '○'} {x.name}" for x in lts])
+            )
     for g in home.groups:
         lines = []
         for lid in g.lights:
@@ -99,9 +106,9 @@ def light_command(svc: HomeService, channels: Mapping[str, Channel]) -> Callable
             home = await svc.home(force=True)
         except HueError as e:
             return str(e)
-        text = status_text(home)
+        text = status_text(home, svc.aliases)
         await channels[msg.channel].send(
-            OutgoingMessage(msg.chat_id, text, reply_to=msg.message_id, card=status_card(home))
+            OutgoingMessage(msg.chat_id, text, reply_to=msg.message_id, card=status_card(home, svc.aliases))
         )
         return ""
 

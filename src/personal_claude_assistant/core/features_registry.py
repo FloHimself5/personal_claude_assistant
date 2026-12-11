@@ -52,6 +52,7 @@ BUILTIN: list[str] = [
     "mealplan.feature:MealPlanFeature",  # weekly dinner plan (kitchen on)
     "mail_triage.feature:MailTriageFeature",  # Post tab: local mail sorting, redacted summaries/drafts
     "smarthome.feature:SmarthomeAutoFeature",  # lights follow you: on after dark at home, off when all left
+    "smarthome.feature:SmarthomeGroupsFeature",  # light group aliases from chat (admin, Undo)
     "mail_auto.feature:MailAutoFeature",  # mail automations: parcels, appointments, invoices, rules, drafts
     "travel_auto.feature:TravelAutoFeature",  # travel blocks, commute check, trip prep, gift prep
     "usersettings.feature:UserSettingsFeature",  # settings from chat (allow-list, Undo, deep links)

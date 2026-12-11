@@ -151,7 +151,7 @@ def _apply_grouped(g: Group, gl: dict[str, Any] | None, home: Home) -> None:
         g.brightness = round(sum(lit) / len(lit)) if lit else None
 
 
-def home_json(home: Home) -> dict[str, Any]:
+def home_json(home: Home, aliases: dict[str, list[str]] | None = None) -> dict[str, Any]:
     """Shape of ``GET /api/v1/home`` (see docs/app-api.md)."""
 
     def light(lt: Light) -> dict[str, Any]:
@@ -177,8 +177,30 @@ def home_json(home: Home) -> dict[str, Any]:
             "scenes": [{"id": s.id, "name": s.name, "active": s.active} for s in home.scenes_of(g.id)],
         }
 
+    def alias(name: str, members: list[str]) -> dict[str, Any]:
+        """One entry (kind "alias"), member lights folded in; POST /home takes its ``grouped_light``."""
+        from .service import alias_id, alias_lights, alias_rooms
+
+        lts = alias_lights(home, members)
+        lit = [lt.brightness for lt in lts if lt.on and lt.brightness is not None]
+        return {
+            "id": alias_id(name),
+            "kind": "alias",
+            "name": name,
+            "grouped_light": alias_id(name),
+            "on": any(lt.on for lt in lts),
+            "brightness": round(sum(lit) / len(lit)) if lit else None,
+            "lights": [light(lt) for lt in lts],
+            "scenes": [
+                {"id": s.id, "name": s.name, "active": s.active}
+                for r in alias_rooms(home, members)
+                for s in home.scenes_of(r.id)
+            ],
+        }
+
+    folded = [a for a in (alias(n, m) for n, m in (aliases or {}).items()) if a["lights"]]
     return {
-        "groups": [group(g) for g in home.groups],
+        "groups": [group(g) for g in home.groups] + folded,
         "other_lights": [light(lt) for lt in home.loose_lights()],
         "all": {"grouped_light": home.all.grouped_light, "on": home.all.on} if home.all else None,
         "any_on": any(lt.on for lt in home.lights.values()),

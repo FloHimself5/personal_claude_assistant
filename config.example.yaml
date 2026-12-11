@@ -464,6 +464,9 @@ smarthome:
     host: null                # bridge IP/hostname; null = discover (mDNS _hue._tcp, then discovery.meethue.com)
     credentials: hue/credentials.json   # relative to data_dir
     cache_seconds: 30
+  aliases: {}                 # light groups by your own name, switched together (EN/DE phrasing, case-insensitive), e.g.
+  #                           # {"TV lights": ["Lamp A", "Lamp B"]}: "turn on TV lights", "TV-Licht aus", "dim the TV lights to 30%";
+  #                           # members stay addressable; auto.arrive_rooms/leave_rooms accept aliases; Jarvis creates them from chat (admin)
   auto:                       # lights follow you (autonomy kinds smarthome.arrive_lights_on / leave_lights_off, level tell)
     enabled: false            # needs location.enabled with a saved home; undo restores on/brightness
     arrive_on: true           # home between sunset and dark_until_hour: lights on (sunset computed locally)

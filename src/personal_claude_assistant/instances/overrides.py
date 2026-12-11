@@ -84,6 +84,8 @@ def check(key: str, value: Any) -> Any:
         return value
     if key == "autonomy.levels":
         return _levels(value)
+    if key == "smarthome.aliases":
+        return _aliases(value)
     from ..usersettings.catalog import check_overlay  # user settings changed from chat (usersettings/)
 
     return check_overlay(key, value)
@@ -104,6 +106,22 @@ def _levels(value: Any) -> dict[str, str]:
         if v not in LEVELS:
             raise ValueError(f"level of {k} must be one of {', '.join(LEVELS)}")
         out[k] = v
+    return out
+
+
+def _aliases(value: Any) -> dict[str, list[str]]:
+    """``smarthome.aliases``: {group name: [light or room names]}."""
+    if not isinstance(value, dict) or len(value) > MAX_LIST:
+        raise ValueError("smarthome.aliases must be a map of name -> light names")
+    out: dict[str, list[str]] = {}
+    for k, v in value.items():
+        name = str(k).strip()
+        if not name or len(name) > 60:
+            raise ValueError("an alias needs a name (up to 60 characters)")
+        members = _str_list(v, f"smarthome.aliases.{name}")
+        if not members or any(len(m) > 80 for m in members):
+            raise ValueError(f"alias {name!r} needs at least one light or room name")
+        out[name] = members
     return out
 
 

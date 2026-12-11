@@ -6,7 +6,7 @@ import difflib
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .hue import HueClient, HueError
@@ -132,14 +132,79 @@ class Target:
     rid: str
     light: Light | None = None
     group: Group | None = None
+    members: list[Target] = field(default_factory=list)
+    """alias: the lights/rooms it controls together"""
 
 
-def resolve(home: Home, query: str) -> Target | None:
-    """Best light/room/zone (or "all") for a free-text name; rooms win ties over lights."""
+_FILLER = {
+    "the", "das", "die", "der", "den",
+    "light", "lights", "lamp", "lamps", "licht", "lichter", "lampe", "lampen",
+}  # fmt: skip
+
+
+def _core(name: str) -> str:
+    """Normalised name without article and "light(s)" words ("TV-Licht" and "the TV lights" -> "tv")."""
+    n = norm(name)
+    return " ".join(w for w in n.split() if w not in _FILLER) or n
+
+
+def alias_id(name: str) -> str:
+    return "alias:" + norm(name).replace(" ", "-")
+
+
+def alias_members(home: Home, members: list[str]) -> list[Target]:
+    """The lights/rooms behind an alias (names that match nothing are skipped), each once."""
+    out: list[Target] = []
+    for m in members:
+        t = resolve(home, m)
+        if t is not None and all((t.rtype, t.rid) != (o.rtype, o.rid) for o in out):
+            out.append(t)
+    return out
+
+
+def alias_lights(home: Home, members: list[str]) -> list[Light]:
+    found: dict[str, Light] = {}
+    for t in alias_members(home, members):
+        if t.light is not None:
+            found[t.light.id] = t.light
+        elif t.group is not None:
+            found.update({i: home.lights[i] for i in t.group.lights if i in home.lights})
+    return list(found.values())
+
+
+def alias_rooms(home: Home, members: list[str]) -> list[Group]:
+    """Rooms/zones whose scenes belong to an alias: the rooms its lights are in (or the named groups)."""
+    out: list[Group] = []
+    for t in alias_members(home, members):
+        gs: list[Group] = []
+        if t.light is not None and t.light.room:
+            gs = [g for g in [home.group(t.light.room)] if g]
+        elif t.group is not None and t.group.kind != "all":
+            gs = [t.group]
+        out += [g for g in gs if g not in out]
+    return out
+
+
+def find_alias(aliases: dict[str, list[str]] | None, query: str) -> tuple[float, str] | None:
+    best: tuple[float, str] | None = None
+    q = _core(query)
+    for name in aliases or {}:
+        sc = _score(q, _core(name))
+        if sc and (best is None or sc > best[0]):
+            best = (sc, name)
+    return best
+
+
+def resolve(home: Home, query: str, aliases: dict[str, list[str]] | None = None) -> Target | None:
+    """Best light/room/zone/alias (or "all") for a free-text name; ties: alias, then room, then light."""
     if norm(query) in ALL_WORDS or not norm(query):
         g = home.all
         return Target("group", "all lights", "grouped_light", g.grouped_light, group=g) if g else None
     best: tuple[float, int, Target] | None = None
+    if (a := find_alias(aliases, query)) is not None:
+        ms = alias_members(home, (aliases or {})[a[1]])
+        if ms:
+            best = (a[0], 2, Target("alias", a[1], "alias", alias_id(a[1]), members=ms))
     for g in home.groups:
         s = _score(query, g.name)
         if s and g.grouped_light and (best is None or (s, 1) > best[:2]):
@@ -183,10 +248,18 @@ def _light_line(lt: Light) -> str:
     return f"{lt.name}: {state}"
 
 
-def status_text(home: Home) -> str:
+def alias_line(home: Home, name: str, members: list[str]) -> str:
+    lts = alias_lights(home, members)
+    on = [lt for lt in lts if lt.on]
+    lit = [lt.brightness for lt in on if lt.brightness is not None]
+    state = ("on" + (f" {round(sum(lit) / len(lit))}%" if lit else "")) if on else "off"
+    return f"{name} (group): {state}" + (" — " + ", ".join(_light_line(lt) for lt in lts) if lts else "")
+
+
+def status_text(home: Home, aliases: dict[str, list[str]] | None = None) -> str:
     if not home.lights:
         return "No Hue lights found."
-    lines = []
+    lines = [alias_line(home, n, m) for n, m in (aliases or {}).items()]
     for g in home.groups:
         state = "off"
         if g.on:
@@ -201,20 +274,30 @@ def status_text(home: Home) -> str:
 
 
 class HomeService:
-    def __init__(self, client: HueClient) -> None:
+    def __init__(self, client: HueClient, aliases: dict[str, list[str]] | None = None) -> None:
         self.client = client
+        self.aliases: dict[str, list[str]] = dict(aliases or {})
+        """Group aliases (smarthome.aliases): name -> light/room names, always switched together."""
+
+    def set_alias(self, name: str, members: list[str]) -> None:
+        self.remove_alias(name)
+        self.aliases[name] = members
+
+    def remove_alias(self, name: str) -> None:
+        for old in [k for k in self.aliases if norm(k) == norm(name)]:
+            del self.aliases[old]
 
     async def home(self, force: bool = False) -> Home:
         return build_home(await self.client.resources(force))
 
     async def status_text(self) -> str:
         try:
-            return status_text(await self.home())
+            return status_text(await self.home(), self.aliases)
         except HueError as e:
             return str(e)
 
     async def status_json(self, force: bool = False) -> dict[str, Any]:
-        return home_json(await self.home(force))
+        return home_json(await self.home(force), self.aliases)
 
     def names(self) -> list[tuple[str, str]]:
         """(value, label) from the last snapshot, for autocomplete (no network)."""
@@ -222,7 +305,8 @@ class HomeService:
         if not res:
             return []
         home = build_home(res)
-        out = [(g.name, f"{g.name} ({g.kind})") for g in home.groups]
+        out = [(a, f"{a} (group)") for a in self.aliases]
+        out += [(g.name, f"{g.name} ({g.kind})") for g in home.groups]
         out += [(lt.name, f"{lt.name} (light)") for lt in home.lights.values()]
         out += [(s.name, f"{s.name} (scene)") for s in home.scenes]
         return out
@@ -238,7 +322,7 @@ class HomeService:
         """Free-text target; returns a short confirmation or an error sentence."""
         try:
             home = await self.home()
-            t = resolve(home, target or "all")
+            t = resolve(home, target or "all", self.aliases)
             if t is None:
                 return f"No light, room or zone matches '{target}'."
             return await self._apply(t, on, brightness, color, ct)
@@ -261,6 +345,11 @@ class HomeService:
             if lt is None:
                 raise LookupError("no such light")
             t = Target("light", lt.name, "light", lt.id, light=lt)
+        elif rtype == "alias" or (rtype == "grouped_light" and rid.startswith("alias:")):
+            name = next((a for a in self.aliases if alias_id(a) == rid or norm(a) == norm(rid)), None)
+            t = resolve(home, name, self.aliases) if name else None
+            if t is None or t.kind != "alias":
+                raise LookupError("no such group")
         elif rtype == "grouped_light":
             groups = [*home.groups, *([home.all] if home.all else [])]
             g = next((g for g in groups if g.grouped_light == rid), None)
@@ -277,6 +366,8 @@ class HomeService:
         xy, mirek = parse_color(color) if color else (None, None)
         if ct is not None and ct != "":
             mirek = parse_ct(ct)
+        if t.members:
+            return await self._apply_alias(t, on, brightness, xy, mirek, color)
         lt = t.light
         if lt is not None:
             if xy is not None and not lt.color:
@@ -290,8 +381,35 @@ class HomeService:
         await self.client.put(t.rtype, t.rid, body)
         return self._confirm(t, body, color, mirek)
 
+    async def _apply_alias(
+        self,
+        t: Target,
+        on: bool | None,
+        brightness: float | None,
+        xy: tuple[float, float] | None,
+        mirek: int | None,
+        color: str | None,
+    ) -> str:
+        """One command, same state for every member (a light that can't do the colour/white just skips it)."""
+        if on is None and brightness is None and xy is None and mirek is None:
+            on = not self._is_on(t)  # nothing given: toggle the whole group
+        for m in t.members:
+            lt = m.light
+            plain = lt is not None and (
+                (xy is not None and not lt.color) or (mirek is not None and lt.mirek_range is None)
+            )
+            rng = lt.mirek_range if lt else None
+            if plain:
+                body = action_body(True if on is None and brightness is None else on, brightness)
+            else:
+                body = action_body(on, brightness, xy, mirek, rng)
+            await self.client.put(m.rtype, m.rid, body)
+        return self._confirm(t, action_body(on, brightness, xy, mirek), color, mirek)
+
     @staticmethod
     def _is_on(t: Target) -> bool:
+        if t.members:
+            return any(HomeService._is_on(m) for m in t.members)
         return bool(t.light.on if t.light else t.group.on if t.group else False)
 
     @staticmethod
@@ -310,10 +428,13 @@ class HomeService:
     def find_scenes(self, home: Home, name: str, room: str | None = None) -> list[Scene]:
         scenes = home.scenes
         if room:
-            g = resolve(home, room)
-            if g is None or g.group is None:
+            g = resolve(home, room, self.aliases)
+            if g is not None and g.kind == "alias":
+                scenes = [sc for r in alias_rooms(home, self.aliases[g.name]) for sc in home.scenes_of(r.id)]
+            elif g is None or g.group is None:
                 return []
-            scenes = home.scenes_of(g.group.id) if g.group.kind != "all" else scenes
+            else:
+                scenes = home.scenes_of(g.group.id) if g.group.kind != "all" else scenes
         scored = [(_score(name, s.name), s) for s in scenes]
         top = max((sc for sc, _ in scored), default=0.0)
         return [s for sc, s in scored if sc and sc == top]
@@ -346,13 +467,14 @@ class HomeService:
         home = await self.home(force=True)
         ids: set[str] = set()
         for q in rooms or []:
-            t = resolve(home, q)
+            t = resolve(home, q, self.aliases)
             if t is None:
                 continue
-            if t.light is not None:
-                ids.add(t.light.id)
-            elif t.group is not None:
-                ids.update(t.group.lights)
+            for u in t.members or [t]:
+                if u.light is not None:
+                    ids.add(u.light.id)
+                elif u.group is not None:
+                    ids.update(u.group.lights)
         if not rooms:
             ids = set(home.lights)
         return {i: {"on": home.lights[i].on, "brightness": home.lights[i].brightness} for i in sorted(ids)}

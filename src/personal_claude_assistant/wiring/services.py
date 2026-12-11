@@ -225,7 +225,7 @@ def _make_smarthome(settings):
         log.warning("smarthome: no Hue credentials at %s; lights disabled", path.name)
         return None
     log.info("smarthome on (Hue%s)", "" if sc.hue.host else ", bridge discovery")
-    return HomeService(HueClient(creds, sc.hue.host, ttl=sc.hue.cache_seconds))
+    return HomeService(HueClient(creds, sc.hue.host, ttl=sc.hue.cache_seconds), sc.aliases)
 
 
 def _make_kitchen(settings):

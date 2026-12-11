@@ -13,7 +13,7 @@ one ran since the start.
 
 | Intent | Examples | Needs |
 |---|---|---|
-| `lights` | "turn off the kitchen light", "Licht im Arbeitszimmer aus", "dim the bedroom to 40%", "alle Lichter aus" | `smarthome` (Hue) |
+| `lights` | "turn off the kitchen light", "Licht im Arbeitszimmer aus", "dim the bedroom to 40%", "alle Lichter aus" | `smarthome` (Hue; light group aliases from `smarthome.aliases` too) |
 | `shopping` | "milk and eggs on the shopping list", "Milch auf die Einkaufsliste", "add milk" | `kitchen` |
 | `timers` | "timer 10 minutes", "Stell einen Timer für 5 Minuten" | app chat + `device_actions` (phone timer); elsewhere a reminder |
 | `reminders` | "remind me in 20 minutes to call back", "Erinnere mich in 20 Minuten an den Ofen" | `reminders` (todos) |
@@ -77,3 +77,19 @@ before the agent (see docs/plugins.md).
 
 "note: ..." / "notiere: ..." (plain prefix, needs `notes.enabled`) saves the rest as a local note (`#tags` allowed); see `/notes`. Switch: `fastpath.intents.notes`.
 "add socks to the packing list" / "Socken auf die Packliste" / "tick X on <list>" / "show <list>": only when that list exists (`/list`); the shopping list stays with the kitchen. Switch: `fastpath.intents.lists`.
+
+## Light groups (`smarthome.aliases`)
+
+```yaml
+smarthome:
+  aliases:
+    TV lights: [Lamp A, Lamp B]   # light or room names
+```
+
+"turn on TV lights", "TV-Licht aus", "dim the TV lights to 30%" switch every member together (same state; a
+member that cannot show a colour is skipped for colours). Matching ignores case, accents, articles and
+"light/Licht". Members stay addressable by their own names, `smarthome.auto.arrive_rooms` / `leave_rooms`
+accept aliases, scenes use the room the lights are in, and the app's home status shows one "alias" entry with
+the member lights folded in (`docs/app-api.md`). On the admin instance, "call Lamp A and Lamp B together TV
+lights" (tool `light_group`, or `/lightgroup TV lights = Lamp A, Lamp B`) saves the alias to the instance
+overrides file with an Undo card; a restart reloads it from there.

@@ -1465,6 +1465,11 @@ class SmarthomeConfig(BaseModel):
 
     enabled: bool = False
     hue: HueConfig = Field(default_factory=HueConfig)
+    aliases: dict[str, list[str]] = Field(default_factory=dict)
+    """Light groups by your own name -> light/room names, e.g. ``{"TV lights": ["Lamp A", "Lamp B"]}``.
+    "turn on TV lights" / "TV-Licht aus" switches all of them together (same state; colours, dimming,
+    scenes of their room); members stay addressable by their own names. ``auto.arrive_rooms`` and
+    ``leave_rooms`` accept them too. Jarvis can create one from chat (admin only)."""
     auto: SmarthomeAutoConfig = Field(default_factory=SmarthomeAutoConfig)
 
 

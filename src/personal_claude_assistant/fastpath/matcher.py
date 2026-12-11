@@ -104,9 +104,13 @@ _PREFIX = re.compile(
 _SUFFIX = re.compile(r"[\s,]*(?:\b(?:please|bitte|thanks|danke)\b)?[\s.!?,]*$", re.I)
 
 
+_HYPHEN_LIGHT = re.compile(r"(?<=\w)-(?=(?:licht|lichter|lampe|lampen|light|lights|lamp|lamps)\b)", re.I)
+
+
 def clean(text: str) -> str:
-    """One line, no greeting/"please" around it, no closing punctuation; case kept (slot values)."""
-    t = " ".join(text.split())
+    """One line, no greeting/"please" around it, no closing punctuation; case kept (slot values).
+    "TV-Licht" reads as "TV Licht" (a light group name)."""
+    t = _HYPHEN_LIGHT.sub(" ", " ".join(text.split()))
     t = _PREFIX.sub("", t, count=1)
     return _SUFFIX.sub("", t, count=1).strip()
 

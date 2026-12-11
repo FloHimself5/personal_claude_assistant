@@ -7,7 +7,8 @@ import logging
 from typing import Any
 
 from ..config import SmarthomeConfig
-from ..core.feature import Feature, FeatureContext
+from ..core.feature import ChatRef, Feature, FeatureContext, McpServer
+from ..core.interfaces import CommandHandler, IncomingMessage
 
 log = logging.getLogger(__name__)
 
@@ -47,3 +48,63 @@ class SmarthomeAutoFeature(Feature):
         self.svc.register()
         self._unsub = core_events.bus().subscribe(ZoneEvent, self.svc.on_zone)
         return self.svc
+
+
+class SmarthomeGroupsFeature(Feature):
+    """Light group aliases from chat: tool ``light_group`` and ``/lightgroup`` (smarthome/groups.py)."""
+
+    name = "smarthome_groups"
+    config_model = SmarthomeConfig
+    config_section = "smarthome"
+    after = ("smarthome_auto",)
+
+    def __init__(self) -> None:
+        self.mgr: Any = None
+        self.settings: Any = None
+        self.channels: dict[str, Any] = {}
+
+    def enabled(self, cfg: Any) -> bool:
+        return bool(cfg.enabled)
+
+    def build(self, ctx: FeatureContext, cfg: SmarthomeConfig) -> Any | None:
+        home = ctx.get("smarthome")
+        if home is None:
+            return None
+        from .groups import AliasManager
+
+        self.settings, self.channels = ctx.settings, ctx.channels
+        self.mgr = AliasManager(home, ctx.settings.base_dir, ctx.settings.instance.role, ctx.channels)
+        self.mgr.register()
+        return self.mgr
+
+    def prompt(self) -> str | None:
+        from .groups import GROUPS_PROMPT
+
+        return GROUPS_PROMPT
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        from ..usersettings.feature import reply_language
+        from .groups import create_group_server
+
+        server = create_group_server(
+            self.mgr, self.channels.get(chat.channel), chat.chat_id, reply_language(self.settings)
+        )
+        return {"homegroups": server}
+
+    def commands(self) -> dict[str, CommandHandler]:
+        from ..usersettings.feature import reply_language
+        from .groups import parse_group_arg
+
+        async def lightgroup(msg: IncomingMessage, arg: str) -> str:
+            lang = reply_language(self.settings)
+            name, members = parse_group_arg(arg)
+            channel = self.channels.get(msg.channel)
+            if not name:
+                lines = [f"{n}: {', '.join(m)}" for n, m in self.mgr.svc.aliases.items()]
+                usage = "/lightgroup <name> = <light>, <light> · /lightgroup remove <name>"
+                return "\n".join([*lines, usage])
+            if not members and name.lower().startswith(("remove ", "delete ", "loesche ")):
+                return await self.mgr.change("remove", name.split(None, 1)[1], [], channel, msg.chat_id, lang)
+            return await self.mgr.change("set", name, members, channel, msg.chat_id, lang)
+
+        return {"lightgroup": lightgroup, "lichtgruppe": lightgroup}

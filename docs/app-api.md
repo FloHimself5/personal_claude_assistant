@@ -401,6 +401,10 @@ light can be in a room and a zone. `brightness` is 0–100 (`null` when unknown)
  "any_on": true}
 ```
 
+Light group aliases (`smarthome.aliases`) appear at the end of `groups` as one entry each with `"kind": "alias"`,
+`grouped_light` `alias:<name>` (send it as `type: grouped_light`, or `type: alias`), the member `lights` folded in
+and the `scenes` of the room the lights are in. Switching the entry switches every member together.
+
 `404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
 
 ### `POST /home`

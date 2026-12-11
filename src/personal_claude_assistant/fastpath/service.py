@@ -236,7 +236,7 @@ class FastPath:
 
     # ---- lights -------------------------------------------------------------------------------
     async def _lights(self, c: Candidate, channel: str, chat_id: str) -> Plan | None:
-        from ..smarthome.service import ALL_WORDS, norm
+        from ..smarthome.service import ALL_WORDS, alias_id, find_alias, norm
 
         on = ON_WORDS.get(c.slots.get("onoff", "").lower()) if "onoff" in c.slots else None
         pct: float | None = None
@@ -255,6 +255,8 @@ class FastPath:
             if home.all is None:
                 return None
             rtype, rid, name = "grouped_light", home.all.grouped_light, ""
+        elif (al := find_alias(getattr(self.home, "aliases", None), room or "")) is not None and al[0] >= 2.9:
+            rtype, rid, name = "alias", alias_id(al[1]), al[1]  # a light group: resolved locally, no model
         else:
             hits = [
                 ("grouped_light", g.grouped_light, g.name)
