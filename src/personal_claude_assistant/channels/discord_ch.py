@@ -616,7 +616,8 @@ class DiscordChannel:
             if self._on_message is not None:
                 await self._on_message(incoming)
         except Exception:
-            log.exception("error while handling slash command %s", text)
+            # only the command word: the arguments are the user's words (a note, a message to someone)
+            log.exception("error while handling slash command %s", (text.split() or [""])[0])
             await self._send_followup(token, "Something went wrong.")
         finally:
             if token not in self._answered:

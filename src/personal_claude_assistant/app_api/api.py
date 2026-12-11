@@ -585,7 +585,7 @@ def app_api_router(
         text = await svc.set_zone(name, _confirmed, 150.0 if radius is None else radius, lat, lon)
         if not text.startswith("Saved place"):
             raise HTTPException(400, text)
-        log.info("app: saved place %r from device %r", name.strip(), device.name)
+        log.info("app: saved a place from device %r", device.name)  # the place's name stays out of the log
         return {"ok": True, "text": text}
 
     @router.post("/location/pause")

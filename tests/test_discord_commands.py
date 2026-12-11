@@ -183,6 +183,21 @@ async def test_slash_rejects_strangers_and_acks_silent_handlers():
     assert it.followup.sent == [("Done.", False)]
 
 
+async def test_slash_failure_logs_only_the_command_word(caplog):
+    ch, _ = make_channel()
+
+    async def boom(msg):
+        raise RuntimeError("down")
+
+    ch._on_message = boom
+    it = fake_interaction()
+    with caplog.at_level("ERROR"):
+        await ch._run_slash(it, "/tell anna the surprise is on friday", False)
+    assert it.followup.sent == [("Something went wrong.", False)]
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "/tell" in logged and "surprise" not in logged and "anna" not in logged
+
+
 def test_slash_setup_respects_flag():
     ch = DiscordChannel("token", DiscordConfig(allowed_users=[1], slash_commands=False))
     ch.setup_slash_commands(["help", "portfolio"])

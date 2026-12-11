@@ -521,7 +521,7 @@ def _real_location(tmp_path, clock):
     return LocationService(cfg, LocationStore(db), KvStore(db), now_fn=clock)
 
 
-async def test_zones_list_and_save(parts, clock, tmp_path):
+async def test_zones_list_and_save(parts, clock, tmp_path, caplog):
     ch, devices = parts
     auth = pair(devices)
     svc = _real_location(tmp_path, clock)
@@ -535,6 +535,10 @@ async def test_zones_list_and_save(parts, clock, tmp_path):
         assert r.status_code == 200 and r.json()["ok"]
         home = svc.saved_home()
         assert home is not None and home.lat == 52.5 and home.radius_m == 150
+        with caplog.at_level("INFO"):
+            r = await c.post("/api/v1/zones", headers=auth, json={"name": "grandma", "lat": 52.6, "lon": 13})
+        logged = " ".join(m.getMessage() for m in caplog.records)
+        assert r.status_code == 200 and "saved a place" in logged and "grandma" not in logged
         tiny = {"name": "x", "lat": 52.5, "lon": 13.4, "radius_m": 1}
         bad = await c.post("/api/v1/zones", headers=auth, json=tiny)
         assert bad.status_code == 400 and "radius" in bad.json()["detail"]
