@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 (2026-12-11)
+- **Fix: chat froze while scrolling** past route cards. Chat route previews are now a cached map image (tiles fetched off the main thread, route drawn on top) instead of a live map view; coordinates, sizes and zoom are validated; the fullscreen map has repetition off and clamped zoom/scroll.
+- **Orb**: collapses only after a real upward drag and grows back at the newest message once scrolling stops, so it no longer flickers.
+
 ## 0.5.2 (2026-12-11)
 - **Jarvis tab, decluttered**: greeting line, the orb (shrinks while you scroll back), a "Now" strip with at most three chips that appear only when relevant (a job that needs you, leave-by, a new message from the other instance, the morning briefing, open todos), the agents strip only while a job runs, then the chat. Shortcuts and pinned tools moved to a Shortcuts section on Today. Chips and placeholder are localized (EN/DE).
 - **Kitchen moves**: the stock take offers Move / Keep both for items stored at another place; an "In two places" list tidies duplicates; the stock item dialog has "Move to" chips. Chat tool `stock_move`; API `/kitchen/stock/move`, `/kitchen/duplicates`.

@@ -49,4 +49,13 @@ class RouteCardTest {
         assertNull(parseMessage(msg("""{"minutes": 5}""")).card!!.route)
         assertNotNull(parseMessage(msg("""{"start": [1, 2], "end": [3, 4]}""")).card!!.route)
     }
+
+    @Test
+    fun outOfRangeCoordinatesAreDropped() {
+        val r = parseMessage(
+            msg("""{"start": [52.52, 13.4], "end": [52.4, 13.1], "points": [[52.52, 13.4], [1e300, 13.2], [95.0, 0.0], [52.4, 13.1]]}"""),
+        ).card!!.route!!
+        assertEquals(2, r.points.size)
+        assertNull(parseMessage(msg("""{"start": [52.52, 13.4], "end": [52.4, 500.0]}""")).card!!.route)
+    }
 }

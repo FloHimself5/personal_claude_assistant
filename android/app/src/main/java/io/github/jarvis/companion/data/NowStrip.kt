@@ -84,6 +84,16 @@ object NowStrip {
     /** Orb diameter in dp: full at the newest message, small while reading older ones. */
     fun orbSize(readingOlder: Boolean): Int = if (readingOlder) ORB_SMALL else ORB_FULL
 
+    /**
+     * Orb hysteresis, so its size can't oscillate (resizing the orb resizes the chat list, which flips "at newest"):
+     * it collapses only after a real upward user drag of at least [thresholdPx] while older messages exist...
+     */
+    fun collapseOrb(readingOlder: Boolean, upwardDragPx: Float, thresholdPx: Float, canScrollBackward: Boolean): Boolean =
+        readingOlder || (canScrollBackward && upwardDragPx >= thresholdPx)
+
+    /** ...and expands again only at the newest message once no drag or fling is in progress. */
+    fun expandOrb(readingOlder: Boolean, atNewest: Boolean, scrolling: Boolean): Boolean = readingOlder && atNewest && !scrolling
+
     const val ORB_FULL = 150
     const val ORB_SMALL = 56
 }

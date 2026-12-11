@@ -9,6 +9,7 @@ import android.graphics.Color as AColor
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +50,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -59,10 +66,7 @@ import io.github.jarvis.companion.data.LatLon
 import io.github.jarvis.companion.data.RouteData
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.MapTileProviderBasic
-import org.osmdroid.tileprovider.MapTileRequestState
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
@@ -78,7 +82,6 @@ fun RouteCardView(card: Card, route: RouteData) {
     GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-            var unavailable by remember(route) { mutableStateOf(false) }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -86,17 +89,7 @@ fun RouteCardView(card: Card, route: RouteData) {
                     .clip(RoundedCornerShape(12.dp))
                     .semantics { contentDescription = "Route map, tap to enlarge" },
             ) {
-                if (unavailable) {
-                    RoutePreview(route, Modifier.fillMaxSize())
-                    Text(
-                        stringResource(R.string.ui_map_unavailable),
-                        Modifier.align(Alignment.Center).background(Jarvis.Panel.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Jarvis.TextMuted,
-                    )
-                } else {
-                    RouteMap(route, Modifier.fillMaxSize(), interactive = false) { unavailable = it }
-                }
+                RouteSnapshot(route, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().clickable { full = true })
             }
             if (!route.destinationOnly) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -140,8 +133,8 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
 }
 
 /**
- * Chat-list preview: no MapView (a live map per list item hung scrolling); the route is drawn on a Canvas over a
- * plain styled background. The interactive OpenStreetMap only opens in the fullscreen dialog.
+ * Plain sketch (no tiles): the route on a Canvas over a styled grid. Shown while the [RouteSnapshot] loads or when
+ * no tile arrives. The interactive OpenStreetMap only opens in the fullscreen dialog.
  */
 @Composable
 private fun RoutePreview(route: RouteData, modifier: Modifier) {
@@ -149,8 +142,9 @@ private fun RoutePreview(route: RouteData, modifier: Modifier) {
     val ok = Jarvis.Ok
     val err = Jarvis.Error
     val grid = Jarvis.BorderSoft
-    val pts = remember(route) { route.line }
+    val pts = remember(route) { MapGeo.points(route.line) }
     Canvas(modifier.background(Jarvis.Panel)) {
+        if (pts.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
         val step = 28.dp.toPx()
         var x = step / 2
         while (x < size.width) {
@@ -178,56 +172,95 @@ private fun RoutePreview(route: RouteData, modifier: Modifier) {
         val path = Path()
         pts.forEachIndexed { i, p -> at(p).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
         drawPath(path, accent, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        for ((p, c) in listOf(route.start to ok, route.end to err)) {
+        for ((p, c) in listOf(pts.first() to ok, pts.last() to err)) {
             drawCircle(Color.White, 8.dp.toPx(), at(p))
             drawCircle(c, 6.dp.toPx(), at(p))
         }
     }
 }
 
-/** Tile provider that reports whether tiles arrive (osmdroid fails silently otherwise). */
-private class WatchedProvider(ctx: Context, src: OnlineTileSourceBase, val onTile: () -> Unit, val onFail: () -> Unit) :
-    MapTileProviderBasic(ctx, src) {
-    override fun mapTileRequestCompleted(state: MapTileRequestState, drawable: android.graphics.drawable.Drawable?) {
-        super.mapTileRequestCompleted(state, drawable)
-        if (drawable != null) onTile()
+/**
+ * Chat-list map: a static bitmap of the chosen map style (see [MapSnapshot]), rendered off the main thread once the box
+ * has a real size. Until it is ready, or when no tile arrives, the plain [RoutePreview] sketch is shown. No live
+ * MapView in the list: drawing one mid-scroll froze the app.
+ */
+@Composable
+private fun RouteSnapshot(route: RouteData, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current.density
+    val spec = MapTiles.resolve(Appearance.mapStyle, Appearance.dark)
+    val style = MapSnapshot.Style(Jarvis.Accent.toArgb(), Jarvis.Ok.toArgb(), Jarvis.Error.toArgb())
+    val pts = remember(route) { MapGeo.points(route.line) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val key = MapSnapshot.key(pts, spec, size.width, size.height, style)
+    var result by remember(key) { mutableStateOf<MapSnapshot.Result?>(MapSnapshot.cached(key)?.let { MapSnapshot.Result.Ready(it) }) }
+    LaunchedEffect(key) {
+        if (result == null && size.width > 0 && size.height > 0 && pts.isNotEmpty()) {
+            result = MapSnapshot.render(ctx, pts, spec, size.width, size.height, density / 1.5f, style) ?: MapSnapshot.Result.Unavailable
+        }
     }
-
-    override fun mapTileRequestFailed(state: MapTileRequestState) {
-        super.mapTileRequestFailed(state)
-        onFail()
+    Box(modifier.onSizeChanged { size = it }) {
+        when (val r = result) {
+            is MapSnapshot.Result.Ready -> {
+                Image(r.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                Text(
+                    spec.attribution,
+                    Modifier.align(Alignment.BottomEnd).background(Jarvis.Panel.copy(alpha = 0.7f)).padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Jarvis.TextMuted,
+                    maxLines = 1,
+                )
+            }
+            else -> {
+                if (pts.isNotEmpty()) RoutePreview(route, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(Jarvis.Panel))
+                if (r == MapSnapshot.Result.Unavailable) Text(
+                    stringResource(R.string.ui_map_unavailable),
+                    Modifier.align(Alignment.Center).background(Jarvis.Panel.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Jarvis.TextMuted,
+                )
+            }
+        }
     }
 }
 
-/** Seconds without any tile (after a failure) before the preview says "Map unavailable". */
-private const val TILE_WAIT_MS = 8_000L
-
 /**
- * OpenStreetMap-based view in the style from Settings → Map style: created once per route and style, paused/resumed with the
- * lifecycle, detached on release. [interactive] false = a still preview (the caller puts a tap target on top);
- * [onUnavailable] reports that no tile arrived.
+ * Interactive OpenStreetMap (fullscreen dialog only, never inside the chat list) in the style from Settings → Map style:
+ * created once per route and style, paused/resumed with the lifecycle, detached on release. Guarded against degenerate
+ * projections: only valid coordinates, no map repetition, scroll limited to the world, zoom clamped, and the camera is
+ * set only once the view has a real size.
  */
 @Composable
-private fun RouteMap(route: RouteData, modifier: Modifier, interactive: Boolean = true, onUnavailable: (Boolean) -> Unit = {}) {
+private fun RouteMap(route: RouteData, modifier: Modifier) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val spec = MapTiles.resolve(Appearance.mapStyle, Appearance.dark)
+    val pts = remember(route) { MapGeo.points(route.line) }
+    if (pts.isEmpty()) {
+        Box(modifier.background(Jarvis.Panel))
+        return
+    }
     val map = remember(route, spec) {
         configureOsmdroid(ctx)
         val source = XYTileSource(spec.name, 0, spec.maxZoom, 256, ".png", spec.bases.toTypedArray(), spec.attribution)
-        var gotTile = false
-        var failed = false
-        val provider = WatchedProvider(ctx, source, { gotTile = true; onUnavailable(false) }, { failed = true })
-        MapView(ctx, provider).apply {
-            setMultiTouchControls(interactive)
+        MapView(ctx, MapTileProviderBasic(ctx, source)).apply {
+            setMultiTouchControls(true)
             setBuiltInZoomControls(false)
             isHorizontalMapRepetitionEnabled = false
             isVerticalMapRepetitionEnabled = false
-            minZoomLevel = 3.0
-            drawRoute(route)
-            // zoom needs the view's size
-            addOnFirstLayoutListener { _, _, _, _, _ -> zoomToRoute(route) }
-            postDelayed({ if (!gotTile && failed) onUnavailable(true) }, TILE_WAIT_MS)
+            setScrollableAreaLimitLatitude(MapGeo.MAX_LAT, -MapGeo.MAX_LAT, 0)
+            setScrollableAreaLimitLongitude(-180.0, 180.0, 0)
+            minZoomLevel = MapGeo.MIN_ZOOM.toDouble()
+            maxZoomLevel = maxOf(MapGeo.MIN_ZOOM, spec.maxZoom).toDouble()
+            drawRoute(route, pts)
+            // the camera needs the view's size; a zero-size layout retries on the next one
+            addOnLayoutChangeListener(object : android.view.View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: android.view.View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    if (r - l <= 0 || b - t <= 0) return
+                    removeOnLayoutChangeListener(this)
+                    zoomToRoute(pts, spec.maxZoom)
+                }
+            })
         }
     }
     DisposableEffect(map, owner) {
@@ -258,9 +291,9 @@ private fun RouteMap(route: RouteData, modifier: Modifier, interactive: Boolean 
     }
 }
 
-private fun MapView.drawRoute(route: RouteData) {
-    val line = route.line.map { GeoPoint(it.lat, it.lon) }
-    overlays.add(
+private fun MapView.drawRoute(route: RouteData, pts: List<LatLon>) {
+    val line = pts.map { GeoPoint(it.lat.coerceIn(-MapGeo.MAX_LAT, MapGeo.MAX_LAT), it.lon) }
+    if (line.size >= 2) overlays.add(
         Polyline(this).apply {
             setPoints(line)
             outlinePaint.color = Jarvis.Accent.toArgb()
@@ -268,12 +301,12 @@ private fun MapView.drawRoute(route: RouteData) {
             outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
         },
     )
-    overlays.add(dot(this, route.start, Jarvis.Ok.toArgb(), route.origin))
-    overlays.add(dot(this, route.end, Jarvis.Error.toArgb(), route.destination))
+    overlays.add(dot(this, pts.first(), Jarvis.Ok.toArgb(), route.origin))
+    overlays.add(dot(this, pts.last(), Jarvis.Error.toArgb(), route.destination))
 }
 
 private fun dot(map: MapView, at: LatLon, color: Int, label: String) = Marker(map).apply {
-    position = GeoPoint(at.lat, at.lon)
+    position = GeoPoint(at.lat.coerceIn(-MapGeo.MAX_LAT, MapGeo.MAX_LAT), at.lon)
     icon = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)
@@ -285,15 +318,13 @@ private fun dot(map: MapView, at: LatLon, color: Int, label: String) = Marker(ma
     setOnMarkerClickListener { _, _ -> true } // no info bubble
 }
 
-private fun MapView.zoomToRoute(route: RouteData) {
-    val pts = route.line.map { GeoPoint(it.lat, it.lon) }
-    val box = BoundingBox.fromGeoPoints(pts)
-    if (box.latitudeSpan < 1e-4 && box.longitudeSpan < 1e-4) {
-        controller.setZoom(15.0)
-        controller.setCenter(box.centerWithDateLine)
-    } else {
-        zoomToBoundingBox(box, false, 48)
-    }
+/** Camera on the route with the same fit as the chat preview ([MapGeo.fitZoom]); only called with a real view size. */
+private fun MapView.zoomToRoute(pts: List<LatLon>, maxZoom: Int) {
+    val z = MapGeo.fitZoom(pts, width, height, pad = 48, maxZoom = maxZoom) ?: return
+    val lat = (pts.minOf { it.lat } + pts.maxOf { it.lat }) / 2
+    val lon = (pts.minOf { it.lon } + pts.maxOf { it.lon }) / 2
+    controller.setZoom(MapGeo.clampZoom(z.toDouble(), maxZoom))
+    controller.setCenter(GeoPoint(lat.coerceIn(-MapGeo.MAX_LAT, MapGeo.MAX_LAT), lon))
 }
 
 /** Tiles are cached in the app's cache dir (no storage permission); the user agent is the app id (OSM tile policy). */

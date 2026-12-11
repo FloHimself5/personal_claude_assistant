@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -242,12 +243,18 @@ fun ChatScreen(
 
     // Orb collapses when the user drags back into older messages; it grows again once the newest is reached.
     var readingOlder by remember { mutableStateOf(false) }
-    val atNewest by remember { derivedStateOf { !list.canScrollForward } }
-    LaunchedEffect(atNewest) { if (atNewest) readingOlder = false }
-    val olderDrag = remember {
+    // expand only when settled at the newest message: a drag/fling in progress can't flip it back (no size feedback loop)
+    val expand by remember { derivedStateOf { NowStrip.expandOrb(readingOlder, !list.canScrollForward, list.isScrollInProgress) } }
+    LaunchedEffect(expand) { if (expand) readingOlder = false }
+    val dragThreshold = with(LocalDensity.current) { 48.dp.toPx() }
+    val olderDrag = remember(dragThreshold) {
         object : NestedScrollConnection {
+            var upward = 0f
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f && list.canScrollBackward) readingOlder = true
+                if (source == NestedScrollSource.UserInput) {
+                    upward = if (available.y > 0f) upward + available.y else 0f
+                    readingOlder = NowStrip.collapseOrb(readingOlder, upward, dragThreshold, list.canScrollBackward)
+                }
                 return Offset.Zero
             }
         }

@@ -36,7 +36,7 @@ private fun JSONObject.str(key: String) = if (isNull(key)) "" else optString(key
 
 private fun JSONArray?.latLon(): LatLon? =
     if (this == null || length() < 2) null else LatLon(optDouble(0, Double.NaN), optDouble(1, Double.NaN))
-        .takeIf { !it.lat.isNaN() && !it.lon.isNaN() }
+        .takeIf { it.lat.isFinite() && it.lon.isFinite() && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
 
 /** Parses a route card's `data`; null when start/end are missing (the card then shows as a plain card). */
 fun parseRoute(d: JSONObject?): RouteData? {
