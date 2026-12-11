@@ -3,20 +3,22 @@
 
 from __future__ import annotations
 
+# The six "spaces" shared with the Android Apps tab (ui/Spaces.kt), plus System for infrastructure.
 FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Daily life", ("routines", "reminders", "kitchen", "mealplan", "lists", "notes", "ideas", "birthdays",
-                    "memo", "capture", "learned", "learning", "workouts", "care", "jokes")),
-    ("Money and papers", ("expenses", "contracts", "paperwork", "lidl")),
-    ("Home and travel", ("smarthome", "transit", "driving", "commute", "location", "parking", "warnings",
-                         "spotify")),
-    ("Services", ("calendar", "connections", "mail_listener", "mail_triage", "messages", "media", "tts",
-                  "library", "files", "notify", "notifications", "app", "discord_board", "desktop",
-                  "device_actions", "us")),
-    ("Health", ("health", "health_weekly")),
-    ("Assistant", ("delegation", "context", "credits", "fastpath", "usersettings", "nightshift", "feedback",
-                   "regression", "claude_login")),
-    ("System", ("dashboard", "admin_console", "instance", "security", "backup", "logging", "debugger",
-                "doctor", "connectivity", "update_canary")),
+    ("Household", ("kitchen", "mealplan", "lists", "expenses", "lidl", "smarthome", "smarthome_auto",
+                   "smarthome_groups", "recipe_drafts", "reminders", "care", "routines_care", "routines")),
+    ("Papers", ("library", "files", "vault", "mail_listener", "mail_triage", "mail_auto", "paperwork",
+                "contracts")),
+    ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes")),
+    ("Me", ("health", "health_weekly", "checkups", "workouts", "learning", "learned", "interests", "notes",
+            "ideas", "memo", "capture", "spotify", "media", "tts")),
+    ("On the go", ("driving", "commute", "location", "transit", "parking", "travel_auto", "warnings")),
+    ("Jarvis", ("delegation", "inbox", "autonomy", "overview", "context", "credits", "fastpath",
+                "usersettings", "nightshift", "feedback", "regression", "claude_login", "dashboard",
+                "admin_console", "connections", "device_actions", "app", "notify", "notifications",
+                "discord_board", "desktop", "instance")),
+    ("System", ("security", "backup", "logging", "debugger", "doctor", "connectivity", "diagnostics",
+                "usage", "update_canary")),
 )  # fmt: skip
 FEATURE_LABELS = {
     "routines": "Morning briefing", "kitchen": "Kitchen and shopping", "mealplan": "Meal plan",
@@ -38,9 +40,9 @@ def feature_group(name: str) -> str:
 
 
 GROUP_DE = {
-    "Daily life": "Alltag", "Money and papers": "Geld und Papiere", "Home and travel": "Zuhause und Reisen",
-    "Services": "Dienste", "Health": "Gesundheit", "Assistant": "Assistent", "System": "System",
-    "Plugins": "Plugins", "Other": "Sonstiges",
+    "Household": "Haushalt", "Papers": "Papiere", "Us & people": "Wir & Leute", "Me": "Ich",
+    "On the go": "Unterwegs", "Jarvis": "Jarvis", "System": "System", "Plugins": "Plugins",
+    "Other": "Sonstiges",
 }  # fmt: skip
 LABELS_DE = {
     "routines": "Morgenbriefing", "kitchen": "Küche und Einkauf", "mealplan": "Essensplan",

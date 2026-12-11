@@ -76,7 +76,7 @@ def test_shared_labels_and_groups():
     assert feature_label("smarthome") == "Smart home"
     assert feature_label("smarthome", "de") == "Smart Home"
     assert feature_label("plugins.my_thing") == "Plugin: my thing"
-    assert feature_group("kitchen") == "Daily life" and feature_group("backup") == "System"
+    assert feature_group("kitchen") == "Household" and feature_group("backup") == "System"
     from personal_claude_assistant.admin_console import views
 
     assert views.feature_label("kitchen") == "Kitchen and shopping"  # the admin console uses the shared map
@@ -88,10 +88,12 @@ def test_shared_labels_and_groups():
 def test_features_grouped_with_counts():
     g = service.features_group(sources(), "en")
     assert g.summary == "2 on, 3 off"
-    assert g.data["areas"]["Daily life"] == {"on": ["Kitchen and shopping"], "off": ["Morning briefing"]}
-    assert g.data["areas"]["Home and travel"]["off"] == ["Smart home"]
+    assert g.data["areas"]["Household"] == {
+        "on": ["Kitchen and shopping"],
+        "off": ["Morning briefing", "Smart home"],
+    }
     text = service.render_group(service.features_group(sources(), "de"), "de")
-    assert "Alltag (1/2)" in text and "aus: Morgenbriefing" in text and "Funktionen: 2 an, 3 aus" in text
+    assert "Haushalt (1/3)" in text and "aus: Morgenbriefing" in text and "Funktionen: 2 an, 3 aus" in text
 
 
 def test_short_overview_and_details():

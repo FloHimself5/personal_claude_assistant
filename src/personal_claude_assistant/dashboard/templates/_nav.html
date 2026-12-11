@@ -1,9 +1,9 @@
 <nav class="nav" aria-label="Sections">
   <a href="/"{% if current == 'home' %} aria-current="page"{% endif %}>Overview</a>
-  {% if ctx.health_archive %}<a href="/health-data"{% if current == 'health' %} aria-current="page"{% endif %}>Health</a>{% endif %}
-  {% if ctx.expenses %}<a href="/expenses"{% if current == 'expenses' %} aria-current="page"{% endif %}>Expenses</a>{% endif %}
-  <a href="/files"{% if current == 'files' %} aria-current="page"{% endif %}>Files</a>
+  {% if ctx.expenses %}<span class="nav-space">Household</span><a href="/expenses"{% if current == 'expenses' %} aria-current="page"{% endif %}>Expenses</a>{% endif %}
+  <span class="nav-space">Papers</span><a href="/files"{% if current == 'files' %} aria-current="page"{% endif %}>Files</a>
   {% if ctx.library and ctx.library.vault %}<a href="/vault"{% if current == 'vault' %} aria-current="page"{% endif %}>Vault</a>{% endif %}
-  {% set base = '' if current == 'home' else '/' %}<a href="{{ base }}#h-jobs">Jobs</a>{% if ctx.is_admin %} <a href="{{ base }}#h-errors">Errors</a>{% endif %}
+  {% if ctx.health_archive %}<span class="nav-space">Me</span><a href="/health-data"{% if current == 'health' %} aria-current="page"{% endif %}>Health</a>{% endif %}
+  <span class="nav-space">Jarvis</span>{% set base = '' if current == 'home' else '/' %}<a href="{{ base }}#h-jobs">Jobs</a>{% if ctx.is_admin %} <a href="{{ base }}#h-errors">Errors</a>{% endif %}
   {% if ctx.is_admin and ctx.instances %}<a href="/instances"{% if current == 'instances' %} aria-current="page"{% endif %}>Instances</a>{% endif %}
 </nav>
