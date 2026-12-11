@@ -51,7 +51,7 @@ import io.github.jarvis.companion.data.Rating
 import io.github.jarvis.companion.data.SessionPhase
 import java.util.Locale
 
-private val TABS = listOf("Today", "Progress", "Settings")
+private val TABS = listOf("Today", "Vokabeln", "Progress", "Settings")
 
 /** Speaks French locally with Android's TextToSpeech (the API provides no audio URLs). */
 @Composable
@@ -77,7 +77,10 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val speak = rememberFrenchSpeaker()
     LaunchedEffect(Unit) { learn.refresh() }
-    LaunchedEffect(tab) { if (tab == 1) learn.loadProgress() }
+    LaunchedEffect(tab) {
+        if (tab == 1) learn.loadVocab()
+        if (tab == 2) learn.loadProgress()
+    }
     val session = ui.session
     BackHandler(enabled = session != null) { learn.endSession() }
     Column(modifier.fillMaxSize()) {
@@ -89,14 +92,18 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
                     TABS.forEachIndexed { i, t -> Pill(t, strong = tab == i) { tab = i } }
                 }
                 ui.error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    when (tab) {
-                        0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel("Loading…")
-                        1 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel("Loading…")
-                        else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel("Loading…")
+                if (tab == 1) {
+                    VocabPane(ui, learn, speak, Modifier.weight(1f).fillMaxWidth())
+                } else {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when (tab) {
+                            0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel("Loading…")
+                            2 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel("Loading…")
+                            else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel("Loading…")
+                        }
                     }
                 }
             }

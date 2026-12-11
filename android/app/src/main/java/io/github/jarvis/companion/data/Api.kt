@@ -15,6 +15,7 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import io.github.jarvis.companion.location.Zone
 import io.github.jarvis.companion.share.StagedFile
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -298,6 +299,14 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnReview(cardId: Int, rating: Int, seconds: Int): ReviewResult =
         LearnParse.review(call(post("/learn/review", JSONObject().put("card_id", cardId).put("rating", rating).put("seconds", seconds))))
+
+    suspend fun learnVocab(q: String, status: String?, source: String?, offset: Int): VocabPage =
+        LearnParse.vocab(call(request("/learn/vocab?" + VocabLogic.query(q, status, source, offset)).build()))
+
+    /** Makes the cards due now so the next session starts with them (`POST /learn/practice`). */
+    suspend fun learnPractice(ids: Collection<Int>) {
+        call(post("/learn/practice", JSONObject().put("card_ids", JSONArray(ids.toList()))))
+    }
 
     suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
 

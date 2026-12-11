@@ -102,7 +102,7 @@ def build_tools(svc: LearningService) -> list[Any]:
         "learn_story",
         "Without text: the brief for a story at the user's level (about 95% known words). "
         "With text (+ new_words "
-        "[{front, back}]): save the story you wrote and add the new words as cards.",
+        "[{front, back, en}]): save the story you wrote and add the new words as cards.",
         {
             "type": "object",
             "properties": {
@@ -112,7 +112,11 @@ def build_tools(svc: LearningService) -> list[Any]:
                     "type": "array",
                     "items": {
                         "type": "object",
-                        "properties": {"front": {"type": "string"}, "back": {"type": "string"}},
+                        "properties": {
+                            "front": {"type": "string"},
+                            "back": {"type": "string"},
+                            "en": {"type": "string"},
+                        },
                     },
                 },
             },
@@ -157,12 +161,13 @@ def build_tools(svc: LearningService) -> list[Any]:
 
     @tool(
         "learn_add",
-        "Save a word or phrase as a card (front = French, back = German meaning).",
+        "Save a word or phrase as a card (front = French, back = German meaning, en = English meaning).",
         {
             "type": "object",
             "properties": {
                 "front": {"type": "string"},
                 "back": {"type": "string"},
+                "en": {"type": "string"},
                 "example": {"type": "string"},
                 "tags": {"type": "array", "items": {"type": "string"}},
             },
@@ -170,7 +175,11 @@ def build_tools(svc: LearningService) -> list[Any]:
         },
     )
     async def learn_add(args: dict[str, Any]) -> dict[str, Any]:
-        return _text(svc.add(args["front"], args["back"], args.get("example", ""), args.get("tags")))
+        return _text(
+            svc.add(
+                args["front"], args["back"], args.get("example", ""), args.get("tags"), args.get("en", "")
+            )
+        )
 
     @tool("learn_progress", "Streak, due cards, today's goal, week report and levels.", {})
     async def learn_progress(args: dict[str, Any]) -> dict[str, Any]:

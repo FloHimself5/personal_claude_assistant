@@ -25,6 +25,8 @@ data class LearnSettings(
     val fullSwitch: Boolean = false,
     val rescueSwitch: Boolean = false,
     val rescueActive: Boolean = false,
+    /** Translation shown first in the vocabulary list: "en" or "de". */
+    val baseLanguage: String = "de",
 )
 
 data class LearnToday(
@@ -55,7 +57,44 @@ data class LearnProgress(
 
 data class ReviewResult(val xp: Int, val streak: Int, val goalProgress: Double, val dueLeft: Int)
 
+/** One word of the vocabulary list (`GET /learn/vocab`); [status] is new, learning, known or due. */
+data class VocabCard(
+    val id: Int,
+    val front: String,
+    val en: String,
+    val de: String,
+    val example: String,
+    val source: String,
+    val tags: List<String>,
+    val status: String,
+    val reviews: Int,
+)
+
+data class VocabPage(
+    val cards: List<VocabCard>,
+    val total: Int,
+    val statusCounts: Map<String, Int>,
+    val sourceCounts: Map<String, Int>,
+)
+
 object LearnParse {
+    private fun counts(o: JSONObject?): Map<String, Int> = o?.keys()?.asSequence()?.associateWith { o.optInt(it) }.orEmpty()
+
+    fun vocab(o: JSONObject): VocabPage {
+        val a = o.optJSONArray("cards")
+        val c = o.optJSONObject("counts")
+        return VocabPage(
+            cards = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+                a!!.optJSONObject(i)?.let {
+                    VocabCard(it.optInt("id"), it.s("front"), it.s("en"), it.s("de").ifEmpty { it.s("back") }, it.s("example"), it.s("source"), it.strings("tags"), it.s("status"), it.optInt("reviews"))
+                }
+            },
+            total = o.optInt("total"),
+            statusCounts = counts(c?.optJSONObject("status")),
+            sourceCounts = counts(c?.optJSONObject("source")),
+        )
+    }
+
     fun streak(o: JSONObject?) = LearnStreak(o?.optInt("current") ?: 0, o?.optInt("best") ?: 0, o?.optInt("freezes") ?: 0)
 
     fun settings(o: JSONObject) = LearnSettings(
@@ -66,6 +105,7 @@ object LearnParse {
         fullSwitch = o.optBoolean("full_switch"),
         rescueSwitch = o.optBoolean("rescue_switch"),
         rescueActive = o.optBoolean("rescue_active"),
+        baseLanguage = o.s("base_language").ifEmpty { "de" },
     )
 
     fun today(o: JSONObject): LearnToday {
@@ -176,6 +216,44 @@ data class LearnSession(
     }
 }
 
+/** Vocabulary list filters and labels (German UI). */
+object VocabLogic {
+    val STATUSES = listOf("new" to "Neu", "learning" to "Lernen", "known" to "Gelernt", "due" to "Fällig")
+    val SOURCES = listOf("lesson" to "Lektion", "life" to "Alltag", "mistake" to "Fehler")
+    const val PAGE = 100
+
+    fun statusLabel(s: String) = STATUSES.firstOrNull { it.first == s }?.second ?: s
+
+    /** "Alle" chip count: every card under the current search and source filter. */
+    fun allCount(p: VocabPage?) = p?.statusCounts?.values?.sum() ?: 0
+
+    /** `GET /learn/vocab` query string (empty values are left out). */
+    fun query(q: String, status: String?, source: String?, offset: Int): String = buildList {
+        if (q.isNotBlank()) add("q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8"))
+        if (status != null) add("status=$status")
+        if (source != null) add("source=$source")
+        add("limit=$PAGE")
+        add("offset=$offset")
+    }.joinToString("&")
+
+    fun toggle(sel: Set<Int>, id: Int): Set<Int> = if (id in sel) sel - id else sel + id
+
+    val LANGS = listOf("en" to "EN", "de" to "DE")
+
+    /** Translation under the French word: the base language first (a missing English gloss falls back to German). */
+    fun primary(c: VocabCard, base: String) = (if (base == "en") c.en else c.de).ifEmpty { c.de.ifEmpty { c.en } }
+
+    /** The other language, small and grey; empty when there is none or it equals the primary. */
+    fun secondary(c: VocabCard, base: String): String {
+        val other = if (base == "en") c.de else c.en
+        return if (other == primary(c, base)) "" else other
+    }
+
+    fun sourceLabel(s: String) = SOURCES.firstOrNull { it.first == s }?.second ?: s
+
+    fun practiceLabel(n: Int) = "Diese üben ($n)"
+}
+
 object LearnLogic {
     /** A day counts for the streak from this many minutes (server rule). */
     const val STREAK_MINUTES = 5.0
@@ -242,6 +320,7 @@ object LearnLogic {
         if (new.frenchDays != old.frenchDays) o.put("french_days", JSONArray(DAYS.filter { it in new.frenchDays }))
         if (new.fullSwitch != old.fullSwitch) o.put("full_switch", new.fullSwitch)
         if (new.rescueSwitch != old.rescueSwitch) o.put("rescue_switch", new.rescueSwitch)
+        if (new.baseLanguage != old.baseLanguage) o.put("base_language", new.baseLanguage)
         if (new.dailyGoalMin != old.dailyGoalMin) o.put("daily_goal_min", new.dailyGoalMin)
         return o
     }

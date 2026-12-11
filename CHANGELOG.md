@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 (2026-12-11)
+- **Learn**: new Vokabeln tab: search (French, English, German; accent-insensitive), status chips (Alle/Neu/Lernen/Gelernt/Faellig with counts), source chips (Lektion/Alltag/Fehler), word sheet with all three languages and a speaker, and select mode with "Diese ueben" (picked words come first in the next session). EN/DE switch for the language shown under the French word.
+- **Server**: `GET /learn/vocab`, `POST /learn/practice`, cards carry an English meaning (old cards are filled by one batched, bare-words-only model call), `base_language` learn setting.
+
 ## 0.4.0 (2026-12-11)
 Server and Android app now share one version.
 

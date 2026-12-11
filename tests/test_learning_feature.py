@@ -454,3 +454,133 @@ async def test_widgets_and_unlisted_surfaces_stay_german_and_line_lists_exclusio
     assert svc.immersion_line("widgets") is None and svc.immersion_line("notifications") is None
     line = svc.immersion_line("chat")
     assert line and "tool arguments" in line and "sub-agent" in line and "learn_pause_today" in line
+
+
+async def test_api_vocab_filters_counts_and_practice(client):
+    c, svc = client
+    st = svc.store
+    t = MON
+    st.add_card("été", "Sommer", now=t, source="lesson")
+    st.add_card("Zèbre", "Zebra", now=t, source="life")
+    st.add_card("le pain", "das Brot", example="Un pain.", now=t, source="correction")
+    ids = {x.front: x.id for x in st.all_cards()}
+    from personal_claude_assistant.learning.fsrs import REVIEW, MemState
+
+    def review(cid, stab, due):
+        st.save_review(cid, MemState(REVIEW, stab, 5.0, due, t, 3, 0), 3, t.date(), t)
+
+    review(ids["été"], 30.0, t + timedelta(days=20))  # known
+    review(ids["le pain"], 2.0, t - timedelta(days=1))  # due
+    r = (await c.get("/api/v1/learn/vocab")).json()
+    assert [x["front"] for x in r["cards"]] == ["le pain", "été", "Zèbre"]  # due first, then A-Z
+    assert r["counts"]["status"] == {"new": 1, "learning": 0, "known": 1, "due": 1}
+    assert r["counts"]["source"] == {"lesson": 1, "life": 1, "mistake": 1} and r["total"] == 3
+    assert r["cards"][0]["source"] == "mistake" and r["cards"][0]["reviews"] == 3
+    assert [x["front"] for x in (await c.get("/api/v1/learn/vocab?q=ETE")).json()["cards"]] == ["été"]
+    assert [x["front"] for x in (await c.get("/api/v1/learn/vocab?q=brot")).json()["cards"]] == ["le pain"]
+    r = (await c.get("/api/v1/learn/vocab?status=new&limit=1")).json()
+    assert [x["front"] for x in r["cards"]] == ["Zèbre"] and r["counts"]["source"]["life"] == 1
+    assert (await c.get("/api/v1/learn/vocab?source=life")).json()["total"] == 1
+    assert (await c.get("/api/v1/learn/vocab?status=bogus")).status_code == 400
+    p = await c.post("/api/v1/learn/practice", json={"card_ids": [ids["été"], ids["Zèbre"], 999]})
+    assert p.json() == {"updated": 2}
+    due = [x.front for x in st.due_cards(svc.now())]
+    assert due[:2] == ["été", "Zèbre"] or set(due[:2]) == {"été", "Zèbre"}
+    assert set(due) == {"été", "Zèbre", "le pain"}
+    assert (await c.post("/api/v1/learn/practice", json={"card_ids": []})).status_code == 422
+
+
+def test_migration_adds_en_column_to_old_database(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.executescript(
+        "CREATE TABLE decks (id INTEGER PRIMARY KEY, language TEXT UNIQUE NOT NULL);"
+        "CREATE TABLE cards (id INTEGER PRIMARY KEY, deck_id INTEGER NOT NULL, front TEXT NOT NULL,"
+        " back TEXT NOT NULL, example TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual',"
+        " tags TEXT NOT NULL DEFAULT '', state INTEGER NOT NULL DEFAULT 0, stability REAL NOT NULL DEFAULT 0,"
+        " difficulty REAL NOT NULL DEFAULT 0, due TEXT NOT NULL, last_review TEXT, reps INTEGER NOT NULL"
+        " DEFAULT 0, lapses INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, UNIQUE (deck_id, front));"
+        "INSERT INTO decks VALUES (1, 'fr');"
+        "INSERT INTO cards (deck_id, front, back, due, created) VALUES"
+        " (1, 'le lait', 'die Milch', '2026-12-01T00:00:00', '2026-12-01T00:00:00');"
+    )
+    con.commit()
+    con.close()
+    store = LearningStore(path)
+    card = store.all_cards()[0]
+    assert card.front == "le lait" and card.back == "die Milch" and card.en == ""
+    store.close()
+    store = LearningStore(path)  # second open: migration is idempotent
+    assert store.cards_missing_en() == [(card.id, "le lait")]
+    store.close()
+
+
+async def test_backfill_en_batches_bare_fronts_once(client):
+    c, svc = client
+    svc.store.add_card("le lait", "die Milch", example="Je bois du lait.", now=MON)
+    svc.store.add_card("le pain", "das Brot", en="bread", now=MON)
+    svc.store.add_card("la rue", "die Straße", now=MON)
+    prompts: list[str] = []
+
+    async def oneshot(prompt, **k):
+        prompts.append(prompt)
+        return json.dumps({"le lait": "milk", "la rue": "street"})
+
+    svc.oneshot = oneshot
+    r = (await c.get("/api/v1/learn/vocab")).json()
+    assert len(prompts) == 1 and "le lait" in prompts[0] and "la rue" in prompts[0]
+    assert "le pain" not in prompts[0] and "Je bois" not in prompts[0]  # bare missing fronts only
+    by = {x["front"]: x for x in r["cards"]}
+    assert by["le lait"]["en"] == "milk" and by["le lait"]["de"] == "die Milch"
+    assert by["le pain"]["en"] == "bread"
+    assert svc.store.cards_missing_en() == []
+    assert await svc.backfill_en() == 0 and len(prompts) == 1  # nothing left: no second call
+    assert [x["front"] for x in (await c.get("/api/v1/learn/vocab?q=STREET")).json()["cards"]] == ["la rue"]
+    assert [x["front"] for x in (await c.get("/api/v1/learn/vocab?q=strasse")).json()["cards"]] == ["la rue"]
+
+
+async def test_backfill_en_failure_is_swallowed_and_throttled(client):
+    c, svc = client
+    svc.store.add_card("le lait", "die Milch", now=MON)
+    calls = []
+
+    async def oneshot(prompt, **k):
+        calls.append(1)
+        raise RuntimeError("down")
+
+    svc.oneshot = oneshot
+    assert (await c.get("/api/v1/learn/vocab")).status_code == 200
+    assert (await c.get("/api/v1/learn/vocab")).status_code == 200
+    assert len(calls) == 1
+
+
+async def test_base_language_setting(client):
+    c, svc = client
+    assert (await c.get("/api/v1/learn/settings")).json()["base_language"] == "de"
+    s = (await c.post("/api/v1/learn/settings", json={"base_language": "en"})).json()
+    assert s["base_language"] == "en"
+    assert (await c.get("/api/v1/learn/settings")).json()["base_language"] == "en"
+    assert (await c.post("/api/v1/learn/settings", json={"base_language": "fr"})).status_code == 400
+
+
+async def test_new_cards_carry_english_from_unit_and_add():
+    svc, _, _ = make()
+    unit = json.dumps(
+        {
+            "title": "T",
+            "items": [{"front": "le lait", "back": "die Milch", "en": "milk", "example": "x", "tags": []}],
+        }
+    )
+
+    async def oneshot(prompt, **k):
+        return unit
+
+    svc.oneshot = oneshot
+    svc.kv  # noqa: B018
+    await svc.ensure_unit()
+    await svc.start()
+    assert svc.store.all_cards()[0].en == "milk"
+    svc.add("le pain", "das Brot", en="bread")
+    assert {c.front: c.en for c in svc.store.all_cards()}["le pain"] == "bread"

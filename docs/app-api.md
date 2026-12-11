@@ -358,11 +358,20 @@ action in the app); unanswered after `care.followup_minutes` (30) it gets exactl
 - `GET /learn/progress`: `{"streak", "activity": [{"day", "minutes", "intensity": 0-4}] (84 days, oldest first),
   "levels": {"read", "listen", "speak", "write"} (CEFR), "due_forecast": [{"day", "due"}] (7 days, today = overdue
   included), "week": {"minutes", "sessions", "xp", "new_words", "reviews", "recall_pct", "weak_tags", "levels"}}`.
-- `GET /learn/settings` / `POST /learn/settings`: `{"language", "daily_goal_min", "surfaces": [chat, briefing,
+- `GET /learn/vocab?q=&status=&source=&limit=50&offset=0`: browsable word list, `{"cards": [{"id", "front" (FR), "en", "de" (`back` repeats
+  the German), "example", "source": "lesson"|"life"|"mistake" (stored `correction` shows as `mistake`; `story`/`manual` as `lesson`),
+  "tags", "status": "new"|"learning"|"known"|"due", "due": ISO | null, "reviews": n}], "total": n (after filters),
+  "counts": {"status": {new, learning, known, due}, "source": {lesson, life, mistake}}}`. `known` = review state with
+  stability >= 21 days, `due` = due now or earlier (wins over learning/known). `q` matches front, English and German, case- and
+  accent-insensitive. Cards without `en` (older ones) are filled lazily by one batched model call (bare words only). Sorted due first, then alphabetical. Counts for one filter respect the other filter and `q`.
+  `400` for an unknown status or source.
+- `POST /learn/practice` `{"card_ids": [1, 2]}`: makes those cards due now, ahead of the rest (new cards become
+  learning), so the next session starts with them. Local schedule only. Answer: `{"updated": n}`.
+- `GET /learn/settings` / `POST /learn/settings`: `{"language", "base_language": "en"|"de" (translation shown first, default de), "daily_goal_min", "surfaces": [chat, briefing,
   notifications, widgets, voice], "french_days": ["sat", ...], "french_days_random_per_week": 0-7, "paused_until": ISO | null, "full_switch",
   "rescue_switch", "rescue_active"}`; POST takes any subset of `surfaces`, `french_days`,
   `french_days_random_per_week`, `pause_today` (bool: true = German until local midnight, false = resume),
-  `full_switch`, `rescue_switch`, `daily_goal_min` and returns the
+  `full_switch`, `rescue_switch`, `daily_goal_min`, `base_language` and returns the
   new settings (`400` for an unknown surface or weekday).
 
 ### Widget feeds: `GET /commute`, `GET /messages/latest`, `GET /briefing/today`, `GET /car/parking`

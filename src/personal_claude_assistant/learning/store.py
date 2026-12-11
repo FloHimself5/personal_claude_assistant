@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from ..util.db import LockedConnection, connect
-from .fsrs import NEW, MemState
+from .fsrs import LEARNING, NEW, MemState
 from .immersion import SURFACES, ImmersionState
 from .streak import StreakState
 
 SOURCES = ("life", "lesson", "story", "correction", "manual")
 SKILLS = ("read", "listen", "speak", "write")
+BASE_LANGUAGES = ("en", "de")
 CEFR = ("A1", "A2", "B1", "B2", "C1", "C2")
 
 _SCHEMA = """
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS cards (
   example TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual', tags TEXT NOT NULL DEFAULT '',
   state INTEGER NOT NULL DEFAULT 0, stability REAL NOT NULL DEFAULT 0, difficulty REAL NOT NULL DEFAULT 0,
   due TEXT NOT NULL, last_review TEXT, reps INTEGER NOT NULL DEFAULT 0, lapses INTEGER NOT NULL DEFAULT 0,
-  created TEXT NOT NULL, UNIQUE (deck_id, front));
+  created TEXT NOT NULL, en TEXT NOT NULL DEFAULT '', UNIQUE (deck_id, front));
 CREATE INDEX IF NOT EXISTS cards_due ON cards (state, due);
 CREATE TABLE IF NOT EXISTS review_log (
   id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL, ts TEXT NOT NULL, day TEXT NOT NULL,
@@ -58,6 +59,7 @@ class Card:
     tags: list[str]
     mem: MemState
     created: datetime
+    en: str = ""  # English meaning (`back` is German)
 
 
 @dataclass
@@ -72,6 +74,7 @@ class Settings:
     french_days_random_per_week: int = 0
     paused_until: datetime | None = None
     enabled_on: str | None = None  # ISO date learning was first enabled
+    base_language: str = "de"  # which translation the app shows first: "en" or "de"
 
     def immersion(self, recent_session: bool = True) -> ImmersionState:
         return ImmersionState(
@@ -92,6 +95,14 @@ class LearningStore:
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.db: LockedConnection = connect(path)
         self.db.executescript(_SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Older databases: add the English column (cards keep `back` as German)."""
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(cards)")}
+        if "en" not in cols:
+            with self.db:
+                self.db.execute("ALTER TABLE cards ADD COLUMN en TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         self.db.close()
@@ -120,6 +131,8 @@ class LearningStore:
                 raise ValueError("french_days must be 0-6")
             if key == "french_days_random_per_week" and not 0 <= int(val) <= 7:  # type: ignore[call-overload]
                 raise ValueError("french_days_random_per_week must be 0-7")
+            if key == "base_language" and val not in BASE_LANGUAGES:
+                raise ValueError("base_language must be en or de")
             store_val = val.isoformat() if isinstance(val, datetime) else val
             with self.db:
                 self.db.execute(
@@ -143,6 +156,7 @@ class LearningStore:
         example: str = "",
         source: str = "manual",
         tags: list[str] | None = None,
+        en: str = "",
         now: datetime,
         language: str | None = None,
     ) -> int | None:
@@ -151,21 +165,23 @@ class LearningStore:
             raise ValueError(f"bad source {source}")
         with self.db:
             cur = self.db.execute(
-                "INSERT OR IGNORE INTO cards (deck_id, front, back, example, source, tags, due, created)"
-                " VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO cards (deck_id, front, back, example, source, tags, due, created, en)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
                 (self.deck_id(language), front.strip(), back.strip(), example, source,
-                 ",".join(tags or []), _ts(now), _ts(now)),
+                 ",".join(tags or []), _ts(now), _ts(now), en.strip()),
             )  # fmt: skip
         return cur.lastrowid if cur.rowcount else None
 
     @staticmethod
     def _card(r) -> Card:  # noqa: ANN001
         mem = MemState(r[7], r[8], r[9], _dt(r[10]), _dt(r[11]), r[12], r[13])
-        return Card(r[0], r[1], r[2], r[3], r[4], r[5], [t for t in r[6].split(",") if t], mem, _dt(r[14]))  # type: ignore[arg-type]
+        return Card(
+            r[0], r[1], r[2], r[3], r[4], r[5], [t for t in r[6].split(",") if t], mem, _dt(r[14]), r[15]
+        )  # type: ignore[arg-type]
 
     _COLS = (
         "id, deck_id, front, back, example, source, tags, state, stability, difficulty, due,"
-        " last_review, reps, lapses, created"
+        " last_review, reps, lapses, created, en"
     )
 
     def get_card(self, card_id: int) -> Card | None:
@@ -174,6 +190,28 @@ class LearningStore:
 
     def all_cards(self) -> list[Card]:
         return [self._card(r) for r in self.db.execute(f"SELECT {self._COLS} FROM cards ORDER BY id")]
+
+    def cards_missing_en(self, limit: int = 150) -> list[tuple[int, str]]:
+        rows = self.db.execute("SELECT id, front FROM cards WHERE en='' ORDER BY id LIMIT ?", (limit,))
+        return [(r[0], r[1]) for r in rows]
+
+    def set_en(self, card_id: int, en: str) -> None:
+        with self.db:
+            self.db.execute("UPDATE cards SET en=? WHERE id=? AND en=''", (en.strip(), card_id))
+
+    def practice_now(self, ids: list[int], now: datetime) -> int:
+        """Make cards due right away, ahead of the rest (new ones become learning); returns the count."""
+        first = self.db.execute("SELECT MIN(due) FROM cards WHERE state != ?", (NEW,)).fetchone()[0]
+        due = _ts(min(now, _dt(first) or now) - timedelta(seconds=1))
+        n = 0
+        with self.db:
+            for cid in dict.fromkeys(ids):
+                cur = self.db.execute(
+                    "UPDATE cards SET due=?, state=CASE WHEN state=? THEN ? ELSE state END WHERE id=?",
+                    (due, NEW, LEARNING, cid),
+                )
+                n += cur.rowcount
+        return n
 
     def due_cards(self, now: datetime, limit: int = 50) -> list[Card]:
         rows = self.db.execute(

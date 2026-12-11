@@ -9,7 +9,12 @@ import io.github.jarvis.companion.data.LearnSettings
 import io.github.jarvis.companion.data.LearnToday
 import io.github.jarvis.companion.data.ReviewResult
 import io.github.jarvis.companion.data.SessionPhase
+import io.github.jarvis.companion.data.VocabCard
+import io.github.jarvis.companion.data.VocabLogic
+import io.github.jarvis.companion.data.VocabPage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -26,6 +31,14 @@ data class LearnUi(
     val error: String? = null,
     /** A widget asked to start right away; consumed once today's data is there. */
     val autoStart: Boolean = false,
+    /** Vocabulary list (Vokabeln tab): loaded words, filters and the multi-select. */
+    val vocab: VocabPage? = null,
+    val words: List<VocabCard> = emptyList(),
+    val query: String = "",
+    val status: String? = null,
+    val source: String? = null,
+    val selected: Set<Int> = emptySet(),
+    val vocabLoading: Boolean = false,
 )
 
 /** Learn screen state: today, session flow, progress, settings (`/learn/...`). */
@@ -130,6 +143,68 @@ class LearnController(
                 _state.update { it.copy(settings = saved) }
             } catch (e: Exception) {
                 _state.update { it.copy(settings = old) }
+                fail(e)
+            }
+        }
+    }
+
+    private var vocabJob: Job? = null
+
+    /** Loads the first page ([append] false) or the next one of the vocabulary list for the current filters. */
+    fun loadVocab(append: Boolean = false, debounceMs: Long = 0) {
+        val a = api() ?: return
+        val st = _state.value
+        if (append && (st.vocabLoading || st.words.size >= (st.vocab?.total ?: 0))) return
+        vocabJob?.cancel()
+        _state.update { it.copy(vocabLoading = true) }
+        vocabJob = scope.launch {
+            try {
+                if (debounceMs > 0) delay(debounceMs)
+                val cur = _state.value
+                val page = a.learnVocab(cur.query, cur.status, cur.source, if (append) cur.words.size else 0)
+                _state.update { it.copy(vocab = page, words = if (append) it.words + page.cards else page.cards, vocabLoading = false, off = false, error = null) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(vocabLoading = false) }
+                fail(e)
+            }
+        }
+    }
+
+    fun setQuery(q: String) {
+        _state.update { it.copy(query = q) }
+        loadVocab(debounceMs = 250)
+    }
+
+    fun setStatus(s: String?) {
+        _state.update { it.copy(status = s) }
+        loadVocab()
+    }
+
+    fun setSource(s: String?) {
+        _state.update { it.copy(source = if (it.source == s) null else s) }
+        loadVocab()
+    }
+
+    fun toggleSelect(id: Int) = _state.update { it.copy(selected = VocabLogic.toggle(it.selected, id)) }
+
+    fun clearSelection() = _state.update { it.copy(selected = emptySet()) }
+
+    /** "Diese üben": the chosen words become due now (server), then a session starts with them first. */
+    fun practiceSelected() = practice(_state.value.selected)
+
+    fun practice(ids: Set<Int>) {
+        val a = api() ?: return
+        if (ids.isEmpty()) return
+        scope.launch {
+            try {
+                a.learnPractice(ids)
+                val t = a.learnToday()
+                _state.update { it.copy(today = t, selected = emptySet(), error = null) }
+                startSession()
+                loadVocab()
+            } catch (e: Exception) {
                 fail(e)
             }
         }

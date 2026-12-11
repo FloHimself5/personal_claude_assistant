@@ -15,7 +15,7 @@ from ..core.feature import ApiDeps, Collector, Feature, FeatureContext, Incoming
 from ..core.interfaces import CommandHandler, IncomingMessage
 from .detect import is_french
 from .nudges import briefing_lines, loop
-from .service import LearningService
+from .service import VOCAB_SOURCES, VOCAB_STATUSES, LearningService
 from .store import LearningStore
 from .tools import LEARNING_PROMPT, create_learning_server
 
@@ -28,6 +28,10 @@ class ReviewBody(BaseModel):
     seconds: float = Field(default=20.0, ge=0, le=600)
 
 
+class PracticeBody(BaseModel):
+    card_ids: list[int] = Field(min_length=1, max_length=200)
+
+
 class SettingsBody(BaseModel):
     surfaces: list[str] | None = None
     french_days: list[str] | None = None
@@ -36,6 +40,7 @@ class SettingsBody(BaseModel):
     full_switch: bool | None = None
     rescue_switch: bool | None = None
     daily_goal_min: int | None = Field(default=None, ge=1, le=240)
+    base_language: str | None = None
 
 
 class LearningFeature(Feature):
@@ -174,6 +179,25 @@ class LearningFeature(Feature):
         @router.get("/learn/progress")
         async def progress(device=Depends(deps.auth)):  # noqa: B008
             return service().progress_dict()
+
+        @router.get("/learn/vocab")
+        async def vocab(
+            q: str = "",
+            status: str = "",
+            source: str = "",
+            limit: int = 50,
+            offset: int = 0,
+            device=Depends(deps.auth),  # noqa: B008
+        ):
+            if status and status not in VOCAB_STATUSES or source and source not in VOCAB_SOURCES:
+                raise HTTPException(400, "unknown status or source")
+            svc = service()
+            await svc.backfill_en()
+            return svc.vocab(q, status, source, limit, offset)
+
+        @router.post("/learn/practice")
+        async def practice(body: PracticeBody, device=Depends(deps.auth)):  # noqa: B008
+            return {"updated": service().practice_cards(body.card_ids)}
 
         @router.get("/learn/settings")
         async def get_settings(device=Depends(deps.auth)):  # noqa: B008

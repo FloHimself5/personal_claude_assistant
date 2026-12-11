@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
@@ -55,6 +56,29 @@ MAX_SESSION_MIN = 60.0
 PRACTICE_XP = 1
 PRACTICE_PER_DAY = 5
 PRACTICE_MIN = 0.2
+
+
+VOCAB_STATUSES = ("new", "learning", "known", "due")
+VOCAB_SOURCES = ("lesson", "life", "mistake")
+VOCAB_SOURCE = {"life": "life", "correction": "mistake"}  # lesson, story and manual cards count as lesson
+KNOWN_STABILITY_DAYS = 21.0
+
+
+def fold(text: str) -> str:
+    """Case- and accent-insensitive form for searching and sorting."""
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch)
+    )
+
+
+def card_status(mem: fsrs.MemState, now: datetime) -> str:
+    if mem.state == fsrs.NEW:
+        return "new"
+    if mem.due is not None and mem.due <= now:
+        return "due"
+    if mem.state == fsrs.REVIEW and mem.stability >= KNOWN_STABILITY_DAYS:
+        return "known"
+    return "learning"
 
 
 def parse_days(items: Any) -> list[int]:
@@ -116,6 +140,7 @@ class LearningService:
         self.alert, self.calendar, self.transit, self.kitchen = alert, calendar, transit, kitchen
         self.oneshot: OneShot | None = None
         self.rescue_hour = int(getattr(cfg.immersion, "rescue_hour", 19))
+        self._en_tried: datetime | None = None
         self.live: Live | None = None
         self.voice_sessions: set[str] = set()
         self._seed()
@@ -272,7 +297,7 @@ class LearningService:
             "teaching these everyday "
             f"German words (bare words only): {', '.join(words)}. Pick up to 5 and answer with JSON only: "
             '{"title": "...", "items": [{"front": "French word or phrase", "back": "German meaning", '
-            '"example": "short French sentence", "tags": ["topic"]}]}'
+            '"en": "English meaning", "example": "short French sentence", "tags": ["topic"]}]}'
         )
         try:
             data = parse_json(await self.oneshot(prompt, source="learning", ref="unit"))
@@ -283,7 +308,7 @@ class LearningService:
         if not items:
             return False
         steps = [
-            json.dumps({**{k: str(it.get(k, "")) for k in ("front", "back", "example")},
+            json.dumps({**{k: str(it.get(k, "")) for k in ("front", "back", "en", "example")},
                         "tags": [str(t) for t in it.get("tags", [])][:3], "unit": str(data.get("title", ""))})
             for it in items
             if isinstance(it, dict) and it.get("front") and it.get("back")
@@ -322,6 +347,7 @@ class LearningService:
             cid = self.store.add_card(
                 step["front"],
                 step["back"],
+                en=step.get("en", ""),
                 example=step["example"],
                 source="lesson",
                 tags=step["tags"],
@@ -421,8 +447,12 @@ class LearningService:
         return "\n".join(lines)
 
     # -- cards, placement, stories, settings -----------------------------------------------
-    def add(self, front: str, back: str, example: str = "", tags: list[str] | None = None) -> str:
-        cid = self.store.add_card(front, back, example=example, source="manual", tags=tags, now=self.now())
+    def add(
+        self, front: str, back: str, example: str = "", tags: list[str] | None = None, en: str = ""
+    ) -> str:
+        cid = self.store.add_card(
+            front, back, en=en, example=example, source="manual", tags=tags, now=self.now()
+        )
         return f"Card #{cid} saved: {front} = {back}" if cid else f"Already a card: {front}"
 
     def placement(self, levels: dict[str, str]) -> str:
@@ -456,7 +486,9 @@ class LearningService:
             1
             for w in new_words
             if w.get("front") and w.get("back")
-            and self.store.add_card(w["front"], w["back"], source="story", tags=["story"], now=self.now())
+            and self.store.add_card(
+                w["front"], w["back"], en=str(w.get("en", "")), source="story", tags=["story"], now=self.now()
+            )
         )  # fmt: skip
         return f"Story saved, {added} new word card(s)."
 
@@ -468,7 +500,7 @@ class LearningService:
             changes["french_days"] = parse_days(ch["french_days"])
         if ch.get("french_days_random_per_week") is not None:
             changes["french_days_random_per_week"] = int(ch["french_days_random_per_week"])
-        for k in ("full_switch", "rescue_switch", "daily_goal_min", "language"):
+        for k in ("full_switch", "rescue_switch", "daily_goal_min", "language", "base_language"):
             if ch.get(k) is not None:
                 changes[k] = ch[k]
         if changes.get("rescue_switch") and not self.rescue_allowed:
@@ -483,6 +515,7 @@ class LearningService:
         s = self.store.get_settings()
         return {
             "language": s.language,
+            "base_language": s.base_language,
             "daily_goal_min": s.daily_goal_min,
             "surfaces": s.surfaces,
             "french_days": [DAY_NAMES[d] for d in s.french_days],
@@ -616,6 +649,87 @@ class LearningService:
             "goal_progress": res.goal_progress,
             "due_left": self.store.count_due(now),
         }
+
+    # -- vocabulary list -------------------------------------------------------------------
+    def vocab(
+        self, q: str = "", status: str = "", source: str = "", limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """Browsable card list: filters, due-first/alphabetical order and chip counts (local only)."""
+        now = self.now()
+        needle = fold(q)
+        rows = []
+        for c in self.store.all_cards():
+            if needle and not any(needle in fold(t) for t in (c.front, c.en, c.back)):
+                continue
+            rows.append((c, card_status(c.mem, now), VOCAB_SOURCE.get(c.source, "lesson")))
+        by_status = {k: 0 for k in VOCAB_STATUSES}
+        by_source = {k: 0 for k in VOCAB_SOURCES}
+        for _, st, src in rows:
+            if not source or src == source:
+                by_status[st] += 1
+            if not status or st == status:
+                by_source[src] += 1
+        picked = [r for r in rows if (not status or r[1] == status) and (not source or r[2] == source)]
+        picked.sort(key=lambda r: (r[1] != "due", fold(r[0].front), r[0].id))
+        limit = max(1, min(limit, 200))
+        return {
+            "cards": [
+                {
+                    "id": c.id,
+                    "front": c.front,
+                    "en": c.en,
+                    "de": c.back,
+                    "back": c.back,
+                    "example": c.example,
+                    "source": src,
+                    "tags": c.tags,
+                    "status": st,
+                    "due": c.mem.due.isoformat() if c.mem.due else None,
+                    "reviews": c.mem.reps,
+                }  # fmt: skip
+                for c, st, src in picked[max(0, offset) : max(0, offset) + limit]
+            ],
+            "total": len(picked),
+            "counts": {"status": by_status, "source": by_source},
+        }
+
+    async def backfill_en(self, now: datetime | None = None) -> int:
+        """Fill the English meaning of old cards with one batched model call (bare fronts only).
+
+        Idempotent: only cards without `en` are sent; a failed try is not repeated for 10 minutes.
+        Returns the number of cards filled.
+        """
+        now = now or self.now()
+        if self.oneshot is None or (self._en_tried and now - self._en_tried < timedelta(minutes=10)):
+            return 0
+        missing = self.store.cards_missing_en()
+        if not missing:
+            return 0
+        self._en_tried = now
+        words = [front for _, front in missing]
+        prompt = (
+            "Translate these French words or phrases into English (bare words only, no context). "
+            'Answer with JSON only: {"<french>": "<english>", ...}. Words: '
+            + json.dumps(words, ensure_ascii=False)
+        )
+        try:
+            data = parse_json(await self.oneshot(prompt, source="learning", ref="en"))
+        except Exception:
+            log.exception("learning: english backfill failed")
+            return 0
+        if not isinstance(data, dict):
+            return 0
+        n = 0
+        for cid, front in missing:
+            en = data.get(front)
+            if isinstance(en, str) and en.strip():
+                self.store.set_en(cid, en)
+                n += 1
+        return n
+
+    def practice_cards(self, card_ids: list[int]) -> int:
+        """Make the chosen cards due now so they come first in the next session (local schedule only)."""
+        return self.store.practice_now(card_ids, self.now())
 
     # -- French practice from chat ---------------------------------------------------------
     def practice(self, now: datetime | None = None) -> bool:
