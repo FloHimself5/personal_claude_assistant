@@ -1,0 +1,212 @@
+package io.github.jarvis.companion.ui
+
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.MailDraft
+import io.github.jarvis.companion.data.MailItem
+import io.github.jarvis.companion.data.MailLogic
+import io.github.jarvis.companion.data.MailSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class PostUi(
+    val mails: List<MailItem> = emptyList(),
+    val counts: Map<String, Int> = emptyMap(),
+    val settings: MailSettings = MailSettings(),
+    val tab: String = MailLogic.REPLY,
+    val loaded: Boolean = false,
+    val syncing: Boolean = false,
+    val error: String? = null,
+    /** The open mail (detail), its text (fetched on open, not stored) and the summary state. */
+    val open: MailItem? = null,
+    val body: String = "",
+    val summarizing: Boolean = false,
+    val redacted: String = "",
+    /** Draft editor: Jarvis drafts, the user edits; Send needs [reviewed]. */
+    val draft: MailDraft? = null,
+    val drafting: Boolean = false,
+    val reviewed: Boolean = false,
+    /** Bulk mails the user unticked (kept when "archive all" runs). */
+    val kept: Set<Int> = emptySet(),
+    val markRead: Boolean = true,
+    /** One-click unsubscribe waiting for the confirm dialog. */
+    val confirmUnsub: MailItem? = null,
+    /** A URL for the screen to open once (mailto: draft, unsubscribe link). */
+    val openUrl: String? = null,
+    val toast: String? = null,
+)
+
+/** Post tab (`/mail*`): three sections with counts, detail with summary, draft editor, bulk archive, unsubscribe helper. */
+class PostController(
+    private val scope: CoroutineScope,
+    private val api: () -> Api?,
+    private val onChanged: () -> Unit = {},
+) {
+    private val _state = MutableStateFlow(PostUi())
+    val state: StateFlow<PostUi> = _state
+
+    private fun fail(e: Exception) = _state.update {
+        it.copy(loaded = true, syncing = false, summarizing = false, drafting = false, error = (e as? ApiException)?.message ?: e.message ?: "$e")
+    }
+
+    private fun run(block: suspend (Api) -> Unit) {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                block(a)
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun refresh() = run { a ->
+        val o = a.mail()
+        _state.update {
+            it.copy(
+                mails = o.mails, counts = o.counts, settings = o.settings, loaded = true, error = null,
+                markRead = if (it.loaded) it.markRead else o.settings.markReadOnArchive,
+            )
+        }
+    }
+
+    fun sync() {
+        _state.update { it.copy(syncing = true) }
+        run { a ->
+            a.mailSync()
+            _state.update { it.copy(syncing = false) }
+            refresh()
+            onChanged()
+        }
+    }
+
+    fun selectTab(tab: String) = _state.update { it.copy(tab = tab) }
+
+    fun open(m: MailItem) {
+        _state.update { it.copy(open = m, body = "", redacted = "", draft = null, reviewed = false, error = null) }
+        run { a ->
+            val (mail, body) = a.mailDetail(m.id)
+            _state.update { it.copy(open = mail, body = body) }
+            if (_state.value.settings.summaries && mail.summary.isBlank()) summarize()
+        }
+    }
+
+    fun close() = _state.update { it.copy(open = null, body = "", draft = null, reviewed = false, redacted = "") }
+
+    /** Summary on demand: one redacted Claude call for this mail. */
+    fun summarize() {
+        val m = _state.value.open ?: return
+        _state.update { it.copy(summarizing = true) }
+        run { a ->
+            val (summary, redacted) = a.mailSummary(m.id)
+            _state.update {
+                it.copy(
+                    summarizing = false, redacted = redacted,
+                    open = it.open?.copy(summary = summary), mails = MailLogic.withSummary(it.mails, m.id, summary),
+                )
+            }
+        }
+    }
+
+    /** Asks Jarvis for a draft ([hint]: "", shorter, formal, rewrite); editing resets the review tick. */
+    fun draft(hint: String = "") {
+        val m = _state.value.open ?: return
+        val current = _state.value.draft?.body.orEmpty()
+        _state.update { it.copy(drafting = true, reviewed = false) }
+        run { a ->
+            val (d, redacted) = a.mailDraft(m.id, hint, current)
+            _state.update { it.copy(drafting = false, draft = d, redacted = redacted, reviewed = false) }
+        }
+    }
+
+    fun editDraft(body: String) = _state.update { st -> st.draft?.let { st.copy(draft = it.copy(body = body), reviewed = false) } ?: st }
+
+    fun editSubject(subject: String) = _state.update { st -> st.draft?.let { st.copy(draft = it.copy(subject = subject), reviewed = false) } ?: st }
+
+    fun setReviewed(on: Boolean) = _state.update { it.copy(reviewed = on) }
+
+    fun discardDraft() = _state.update { it.copy(draft = null, reviewed = false) }
+
+    /** Never automatic: only with the review tick; the phone's mail app does the actual sending. */
+    fun send() {
+        val st = _state.value
+        val m = st.open ?: return
+        val d = st.draft ?: return
+        if (!MailLogic.canSend(st.reviewed, d)) return
+        run { a ->
+            val url = a.mailSend(m.id, d, reviewed = true)
+            _state.update {
+                val mails = MailLogic.without(it.mails, setOf(m.id))
+                it.copy(openUrl = url, open = null, draft = null, reviewed = false, mails = mails, counts = MailLogic.counts(mails))
+            }
+            onChanged()
+        }
+    }
+
+    fun toggleKeep(id: Int) = _state.update { it.copy(kept = MailLogic.toggle(it.kept, id)) }
+
+    fun setMarkRead(on: Boolean) = _state.update { it.copy(markRead = on) }
+
+    fun archiveBulk() {
+        val st = _state.value
+        val ids = MailLogic.bulkToArchive(st.mails, st.kept)
+        if (ids.isEmpty()) return
+        archive(ids)
+    }
+
+    fun archive(ids: List<Int>) {
+        val markRead = _state.value.markRead
+        run { a ->
+            val n = a.mailArchive(ids, markRead)
+            _state.update {
+                val mails = MailLogic.without(it.mails, ids.toSet())
+                it.copy(mails = mails, counts = MailLogic.counts(mails), kept = it.kept - ids.toSet(), open = if (it.open?.id in ids) null else it.open, toast = n.toString())
+            }
+            onChanged()
+        }
+    }
+
+    fun done(m: MailItem) = run { a ->
+        a.mailPatch(m.id, JSONObject().put("done", true))
+        _state.update {
+            val mails = MailLogic.without(it.mails, setOf(m.id))
+            it.copy(mails = mails, counts = MailLogic.counts(mails), open = null)
+        }
+        onChanged()
+    }
+
+    fun move(m: MailItem, category: String) = run { a ->
+        val updated = a.mailPatch(m.id, JSONObject().put("category", category))
+        _state.update {
+            val mails = MailLogic.recategorized(it.mails, m.id, updated.category)
+            it.copy(mails = mails, counts = MailLogic.counts(mails), open = it.open?.let { o -> if (o.id == m.id) updated else o })
+        }
+        onChanged()
+    }
+
+    /** mailto / link: open on the phone; one-click: ask first ([confirmUnsubscribe]). */
+    fun unsubscribe(m: MailItem) {
+        val u = m.unsubscribe ?: return
+        if (MailLogic.needsConfirm(u)) _state.update { it.copy(confirmUnsub = m) } else _state.update { it.copy(openUrl = u.url) }
+    }
+
+    fun confirmUnsubscribe(yes: Boolean) {
+        val m = _state.value.confirmUnsub ?: return
+        _state.update { it.copy(confirmUnsub = null) }
+        if (!yes) return
+        run { a ->
+            val o = a.mailUnsubscribe(m.id, confirm = true)
+            _state.update { it.copy(toast = if (o.optBoolean("done")) "unsubscribed" else (o.optString("error").ifBlank { "failed" })) }
+        }
+    }
+
+    fun urlOpened() = _state.update { it.copy(openUrl = null) }
+
+    fun toastShown() = _state.update { it.copy(toast = null) }
+
+    fun clear() = _state.update { PostUi() }
+}

@@ -7,6 +7,7 @@ Protocol: one JSON object per line on stdin -> one JSON object per line on stdou
   {"op": "uids_above", "uid": 41} / {"op": "max_uid"}
   {"op": "idle_start"} / {"op": "idle_check", "timeout": 5} / {"op": "idle_done"}
   {"op": "envelopes", "uids": [..]}                             -> result: {"uid": [sender, subject]}
+  {"op": "headers", "uids": [..]}                               -> result: {"uid": [base64 header, seen]}
   {"op": "raw", "uid": n} -> base64 message / {"op": "mark_seen", "uids": [..]}
   {"op": "folders"} / {"op": "move", "uids": [..], "folder": ...} / {"op": "logout"}
 Replies: {"ok": true, "result": ...} or {"ok": false, "error": "...", "auth": bool}.
@@ -285,6 +286,21 @@ class Bridge:
             if isinstance(item, tuple):
                 return base64.b64encode(item[1]).decode("ascii")
         return ""
+
+    def op_headers(self, cmd):
+        uids = cmd.get("uids") or []
+        if not uids:
+            return {}
+        data = _check(*self.conn.uid("FETCH", uid_set(uids), "(UID FLAGS BODY.PEEK[HEADER])"), "FETCH")
+        out = {}
+        for item in data:
+            if not isinstance(item, tuple):
+                continue
+            m = _UID_RE.search(item[0])
+            if m:
+                seen = b"\\SEEN" in item[0].upper()
+                out[m.group(1).decode()] = [base64.b64encode(item[1]).decode("ascii"), seen]
+        return out
 
     def op_mark_seen(self, cmd):
         _check(*self.conn.uid("STORE", uid_set(cmd["uids"]), "+FLAGS.SILENT", "(\\Seen)"), "STORE")

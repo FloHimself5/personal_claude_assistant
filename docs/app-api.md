@@ -1093,3 +1093,32 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
 - `GET /workouts/templates` -> `{templates: [{id, name, items: [{exercise_id, sets}], created, uses, exercises,
   exercises_de}]}`; `POST /workouts/templates` `{workout_id, name?}` saves a session as one; `PATCH
   /workouts/templates/{id}` `{name}`; `DELETE /workouts/templates/{id}`.
+## Mail triage: `/mail*` (`features.mail`, the Post tab)
+
+Active when a mail account exists (`mail_listener` host/user or the app's Connections -> Mail). New mail of **all folders** (minus
+trash, spam, drafts, sent, archive; or `mail_triage.folders`) is sorted **locally from headers**, no model: `bulk`
+(List-Unsubscribe, Precedence bulk/junk, newsletter-platform headers, ad words), `info` (Auto-Submitted, no-reply senders, mailing
+lists, receipts/notices), `reply` (known senders: phone contacts and people you wrote to, stored as hashes; replies to your mail;
+personal mail addressed to you). Jarvis stores headers only; the text is fetched from the mail server when a mail is opened.
+Mail: `{id, category, reason, sender, name, subject, date (ISO UTC), unread, summary, folder, state, unsubscribe: {kind, url} | null}`.
+
+- `GET /mail?category=reply|info|bulk` -> `{counts: {reply, info, bulk}, mails: [], settings: {summaries, unsubscribe,
+  mark_read_on_archive, send_mode: "mail_app"}}` · `POST /mail/sync` -> `{ok, added}` (502 when the server is unreachable).
+- `GET /mail/{id}` -> `{mail, body}` (404 unknown; 400 when the mail left its folder).
+- `POST /mail/{id}/summary` -> `{summary, redacted: {NAME: 2, TEL: 1, ...}}`: **one Claude call with only this mail**, names,
+  addresses, phone numbers, IBANs, postcodes, mail addresses and links replaced by placeholders (`[NAME_1]`) that are filled back in on
+  the server. Nothing goes to Claude until a mail is opened or asked about. The summary is kept for the list.
+- `POST /mail/{id}/draft {hint?: shorter|formal|rewrite|<text>, current?}` -> `{draft: {to, subject, body}, redacted, sent: false}`.
+- `POST /mail/{id}/send {to, subject, body, reviewed: true}` -> `{ok, mode: "mail_app", mailto, sent: false}`. **Never auto-send**:
+  400 unless `reviewed` is exactly `true` (the app's "I checked the draft" tick) or while the text still has a placeholder. Jarvis has
+  no SMTP path: the phone opens `mailto` in its mail app, and the user presses send there. The mail leaves the reply section.
+- `POST /mail/archive {ids: []}` or `{category: "bulk", keep: [id, ...]}`, optional `mark_read` (default
+  `mail_triage.mark_read_on_archive`) -> `{ok, archived}`; moves to the first existing `archive_folders` entry.
+- `POST /mail/{id}/unsubscribe {confirm}`: `one_click` (https + `List-Unsubscribe-Post`, RFC 8058) is POSTed by the server **only
+  with `confirm: true`** (else `{needs_confirm: true}`) -> `{done}`; `mailto` and `link` return `{open: <url>}` for the phone to open.
+- `PATCH /mail/{id} {category?, done?}` re-sorts (moving to `reply` remembers the sender) or hides a mail.
+- `POST /mail/known {emails: []}` adds phone contacts as known senders (stored only as hashes).
+
+Needs-reply mail also appears in `GET /inbox` (`kind: "mail"`, `open: "post"`). Logs carry counts only. Config: `mail_triage.*`
+(`summaries`, `unsubscribe`, `mark_read_on_archive`, `folders`, `archive_folders`, `sent_folders`, `addresses`, `known_senders`,
+`redact_names`, `poll_minutes`, `keep_days`).

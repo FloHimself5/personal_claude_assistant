@@ -52,6 +52,7 @@ object Sections {
     const val MONEY = "money"
     const val MORE = "more"
     const val INBOX = "inbox"
+    const val POST = "post"
     const val CUSTOMIZE = "customize"
     const val MAX_PINNED = 5
 
@@ -61,6 +62,7 @@ object Sections {
         Section(HOME, "Home", "Lights", Icons.Default.Home),
         Section(MONEY, "Money", "Shared expenses, balance, analysis", WalletIcon),
         Section(INBOX, "Inbox", "Decisions waiting for you", Icons.Default.Notifications),
+        Section(POST, "Post", "Mail sorted: reply, info, bulk", Icons.Default.Email),
         Section(MorePage.KITCHEN, "Kitchen", "Shopping list, stock, recipes, scan", Icons.Default.ShoppingCart),
         Section(MorePage.LEARN, "Learn", "Practice sessions", Icons.Default.Star),
         Section(MorePage.NOTES, "Notes", "Quick notes and journal", Icons.Default.Edit),
@@ -76,6 +78,10 @@ object Sections {
     )
     val DEFAULT_PINNED = listOf(JARVIS, TODAY, HOME, MONEY)
 
+    /** Default bar before the user customises it: with mail triage on, Post takes Money's slot (Money moves to More). */
+    fun defaultPinned(avail: (String) -> Boolean): List<String> =
+        if (avail(POST)) listOf(JARVIS, TODAY, POST, HOME) else DEFAULT_PINNED
+
     fun byId(id: String) = ALL.firstOrNull { it.id == id }
 
     /** Localized title / detail of a section (string resources; null for ids that are not sections). */
@@ -85,6 +91,7 @@ object Sections {
         HOME -> R.string.sec_home_title
         MONEY -> R.string.sec_money_title
         INBOX -> R.string.sec_inbox_title
+        POST -> R.string.sec_post_title
         MorePage.KITCHEN -> R.string.sec_kitchen_title
         MorePage.LEARN -> R.string.sec_learn_title
         MorePage.NOTES -> R.string.sec_notes_title
@@ -105,6 +112,7 @@ object Sections {
         HOME -> R.string.sec_home_detail
         MONEY -> R.string.sec_money_detail
         INBOX -> R.string.sec_inbox_detail
+        POST -> R.string.sec_post_detail
         MorePage.KITCHEN -> R.string.sec_kitchen_detail
         MorePage.LEARN -> R.string.sec_learn_detail
         MorePage.NOTES -> R.string.sec_notes_detail
@@ -124,6 +132,7 @@ object Sections {
         HOME -> features == null || features["home"] == true
         MONEY -> features == null || features["expenses"] == true
         INBOX -> features == null || features["inbox"] == true
+        POST -> features?.get("mail") == true
         MorePage.KITCHEN -> features == null || features["kitchen"] == true
         MorePage.LEARN -> features == null || features["learning"] == true
         MorePage.NOTES -> features == null || features["notes"] == true
@@ -148,7 +157,7 @@ class SectionStore(context: Context) {
         private set
 
     /** Pinned ids that are available, in order, capped at [Sections.MAX_PINNED]. */
-    fun pinned(avail: (String) -> Boolean) = (stored ?: Sections.DEFAULT_PINNED).filter(avail).distinct().take(Sections.MAX_PINNED)
+    fun pinned(avail: (String) -> Boolean) = (stored ?: Sections.defaultPinned(avail)).filter(avail).distinct().take(Sections.MAX_PINNED)
 
     private fun save(ids: List<String>) {
         stored = ids

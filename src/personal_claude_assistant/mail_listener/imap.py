@@ -33,6 +33,10 @@ class MailSession(Protocol):
         """Full RFC 822 message, without setting \\Seen."""
         ...
 
+    def headers(self, uids: list[int]) -> dict[int, tuple[bytes, bool]]:
+        """{uid: (raw header block, seen)} without setting \\Seen (mail triage; no bodies)."""
+        ...
+
     def mark_seen(self, uids: list[int]) -> None: ...
     def move(self, uids: list[int], folder: str) -> None: ...
     def logout(self) -> None: ...
@@ -153,6 +157,15 @@ class ImapSession:
     def fetch_raw(self, uid: int) -> bytes:
         data = self.client.fetch([uid], ["BODY.PEEK[]"]).get(uid, {})
         return bytes(data.get(b"BODY[]", b""))
+
+    def headers(self, uids: list[int]) -> dict[int, tuple[bytes, bool]]:
+        if not uids:
+            return {}
+        out: dict[int, tuple[bytes, bool]] = {}
+        for uid, data in self.client.fetch(uids, ["FLAGS", "BODY.PEEK[HEADER]"]).items():
+            flags = {(f if isinstance(f, bytes) else str(f).encode()).lower() for f in data.get(b"FLAGS", ())}
+            out[uid] = (bytes(data.get(b"BODY[HEADER]", b"")), b"\\seen" in flags)
+        return out
 
     def mark_seen(self, uids: list[int]) -> None:
         from imapclient import SEEN

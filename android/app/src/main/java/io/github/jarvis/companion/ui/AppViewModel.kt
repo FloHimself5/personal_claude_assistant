@@ -182,6 +182,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onFinished = { io.github.jarvis.companion.health.WorkoutWriter.write(app, it) },
     )
 
+    /** Post tab (`/mail*`), shown when the server reports `features.mail`. */
+    val post = PostController(safeScope, { api }) { inbox.refreshSoon() }
+
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
 
@@ -253,6 +256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         notes.clear()
         lists.clear()
         training.clear()
+        post.clear()
         connections.clear()
         server.clear()
         _state.value = UiState()

@@ -46,6 +46,7 @@ object InboxLogic {
         "digest" -> R.string.inbox_kind_digest
         "recipe" -> R.string.inbox_kind_recipe
         "paperwork" -> R.string.inbox_kind_paperwork
+        "mail" -> R.string.inbox_kind_mail
         else -> R.string.inbox_kind_other
     }
 
@@ -64,6 +65,7 @@ object InboxLogic {
         open == "money" -> "money"
         open == "recipes" -> "recipes"
         open == "paperwork" -> "paperwork"
+        open == "post" -> "post"
         open == "chat" || open.startsWith("task:") -> "jarvis"
         else -> null
     }

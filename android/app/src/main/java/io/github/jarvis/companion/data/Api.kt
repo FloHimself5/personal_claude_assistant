@@ -563,6 +563,41 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
 
+    // --- Mail triage (`/mail*`, `features.mail`, the Post tab) ---
+    suspend fun mail(): MailOverview = MailLogic.parseOverview(call(request("/mail").build()))
+
+    suspend fun mailSync(): Int = call(post("/mail/sync", JSONObject())).optInt("added")
+
+    /** `{mail, body}`: the text is fetched from the mail server on open. */
+    suspend fun mailDetail(id: Int): Pair<MailItem, String> {
+        val o = call(request("/mail/$id").build())
+        return MailLogic.parseItem(o.getJSONObject("mail")) to o.optString("body")
+    }
+
+    /** One redacted Claude call: (summary, what was replaced). */
+    suspend fun mailSummary(id: Int): Pair<String, String> {
+        val o = call(post("/mail/$id/summary", JSONObject()))
+        return o.optString("summary") to MailLogic.redactedLine(o.optJSONObject("redacted"))
+    }
+
+    suspend fun mailDraft(id: Int, hint: String, current: String): Pair<MailDraft, String> {
+        val o = call(post("/mail/$id/draft", JSONObject().put("hint", hint).put("current", current)))
+        return MailLogic.parseDraft(o.getJSONObject("draft")) to MailLogic.redactedLine(o.optJSONObject("redacted"))
+    }
+
+    /** Only after the review tick; returns the `mailto:` link the phone opens (the server never sends). */
+    suspend fun mailSend(id: Int, d: MailDraft, reviewed: Boolean): String =
+        call(post("/mail/$id/send", JSONObject().put("to", d.to).put("subject", d.subject).put("body", d.body).put("reviewed", reviewed))).optString("mailto")
+
+    suspend fun mailArchive(ids: List<Int>, markRead: Boolean): Int =
+        call(post("/mail/archive", JSONObject().put("ids", JSONArray(ids)).put("mark_read", markRead))).optInt("archived")
+
+    suspend fun mailUnsubscribe(id: Int, confirm: Boolean): JSONObject =
+        call(post("/mail/$id/unsubscribe", JSONObject().put("confirm", confirm)))
+
+    suspend fun mailPatch(id: Int, patch: JSONObject): MailItem =
+        MailLogic.parseItem(call(request("/mail/$id").patch(patch.toString().toRequestBody(JSON)).build()).getJSONObject("mail"))
+
     // --- Lists (`/lists*`, `features.lists`) ---
     suspend fun lists(archived: Boolean = false): ListsOverview {
         val o = call(request("/lists" + if (archived) "?archived=true" else "").build())

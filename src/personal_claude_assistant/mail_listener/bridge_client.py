@@ -116,6 +116,10 @@ class BridgeSession:
     def fetch_raw(self, uid: int) -> bytes:
         return base64.b64decode(self._call("raw", uid=uid) or "")
 
+    def headers(self, uids: list[int]) -> dict[int, tuple[bytes, bool]]:
+        raw = self._call("headers", uids=list(uids)) or {}
+        return {int(k): (base64.b64decode(v[0] or ""), bool(v[1])) for k, v in raw.items()}
+
     def mark_seen(self, uids: list[int]) -> None:
         self._call("mark_seen", uids=list(uids))
 

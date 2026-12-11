@@ -1486,6 +1486,8 @@ class NotesConfig(BaseModel):
     journal_time: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     answer_window_hours: float = Field(4.0, ge=0.5, le=24)
     """How long the next plain message counts as the answer."""
+
+
 class PaperworkConfig(BaseModel):
     """Paperwork scanner (paperwork/): a scanned letter is read (PDF text layer locally, otherwise one model
     call), confirmed, filed into the library under paperwork/<type>/<year>/ and its deadlines are reminded
@@ -1562,6 +1564,46 @@ class MealPlanConfig(BaseModel):
     """A recipe at least this long counts as "needs prep" for the nudge."""
     min_recipes: int = Field(3, ge=1, le=50)
     """Fewer fitting recipes than this: no plan, a hint to add recipes instead."""
+class MailTriageConfig(BaseModel):
+    """Mail triage for the app's Post tab (mail_triage/): new mail sorted locally from headers into needs
+    reply / info / bulk (no model). Uses the mail_listener account (config.yaml or the app link). Bodies stay
+    on the mail server; Claude sees one mail, redacted, only when it is opened for a summary or a draft."""
+
+    enabled: bool = True
+    """Active only when a mail account exists."""
+    folders: list[str] = Field(default_factory=list)
+    """Folders to sort; empty = all folders except trash, spam, drafts, sent and archive."""
+    poll_minutes: float = 5
+    initial_per_folder: int = 30
+    """First run: at most this many of the newest mails per folder."""
+    keep_days: int = 30
+    """Sorted entries older than this are dropped from the tab (the mail itself stays)."""
+    summaries: bool = True
+    """Summarise a mail when it is opened (one redacted Claude call)."""
+    unsubscribe: bool = True
+    """Offer the unsubscribe helper for bulk mail with a List-Unsubscribe header."""
+    mark_read_on_archive: bool = True
+    archive_folders: list[str] = Field(
+        default_factory=lambda: ["Archive", "Archiv", "[Gmail]/All Mail", "INBOX.Archive", "INBOX/Archive"]
+    )
+    """First existing folder is the archive target."""
+    sent_folders: list[str] = Field(
+        default_factory=lambda: [
+            "Sent",
+            "Gesendet",
+            "Sent Items",
+            "Sent Messages",
+            "[Gmail]/Sent Mail",
+            "INBOX.Sent",
+        ]  # fmt: skip
+    )
+    """Recipients of your sent mail count as known senders (stored hashed)."""
+    addresses: list[str] = Field(default_factory=list)
+    """Your own addresses (besides the login name), for the "addressed to me" rule."""
+    known_senders: list[str] = Field(default_factory=list)
+    """Extra addresses or domains (`@example.org`) always sorted as needs reply."""
+    redact_names: list[str] = Field(default_factory=list)
+    """Names always replaced before a mail goes to Claude (your own, family)."""
 
 
 class Settings(BaseModel):
@@ -1627,6 +1669,7 @@ class Settings(BaseModel):
     lists: ListsConfig = Field(default_factory=ListsConfig)
     workouts: WorkoutsConfig = Field(default_factory=WorkoutsConfig)
     mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
+    mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

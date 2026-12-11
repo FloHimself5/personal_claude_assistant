@@ -10,7 +10,7 @@ from .imap import resolve_password
 from .rules import SenderRule, match, parse_rules
 from .service import MailListener, make_connect
 
-__all__ = ["MailListener", "SenderRule", "make_listener", "match", "parse_rules"]
+__all__ = ["MailListener", "SenderRule", "account", "make_listener", "match", "parse_rules"]
 
 log = logging.getLogger(__name__)
 
@@ -27,9 +27,9 @@ def _saved_account(settings: Any):
         return None
 
 
-def make_listener(
-    settings: Any, kv: Any, manager: Any, channel: str, chat_id: str, notify: Any = None
-) -> MailListener | None:
+def account(settings: Any) -> tuple[Any, str, Any] | None:
+    """(mail_listener cfg with host/port, user, password getter) from config.yaml or the app link; None
+    without an account. Shared by the listener and mail triage."""
     cfg = settings.mail_listener
     user = os.environ.get(cfg.user_env, "")
     password = lambda: resolve_password(cfg)  # noqa: E731
@@ -38,8 +38,18 @@ def make_listener(
         cfg = cfg.model_copy(update={"host": acct.host, "port": acct.port})
         user, password = acct.user, lambda: pw
     if not cfg.host or not user:
-        log.warning("mail_listener enabled but host or $%s is missing", cfg.user_env)
         return None
+    return cfg, user, password
+
+
+def make_listener(
+    settings: Any, kv: Any, manager: Any, channel: str, chat_id: str, notify: Any = None
+) -> MailListener | None:
+    acc = account(settings)
+    if acc is None:
+        log.warning("mail_listener enabled but host or $%s is missing", settings.mail_listener.user_env)
+        return None
+    cfg, user, password = acc
     return MailListener(
         cfg,
         make_connect(cfg, user, password),

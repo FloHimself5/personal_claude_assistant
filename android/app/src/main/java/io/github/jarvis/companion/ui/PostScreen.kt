@@ -1,0 +1,253 @@
+package io.github.jarvis.companion.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.MailItem
+import io.github.jarvis.companion.data.MailLogic
+import java.time.Instant
+import java.time.ZoneId
+
+/** Post tab: Antworten / Info / Werbung with counts, mail detail with summary, draft editor, bulk archive, unsubscribe. */
+@Composable
+fun PostScreen(post: PostController) {
+    val ui by post.state.collectAsState()
+    LaunchedEffect(Unit) { post.refresh() }
+    val uri = LocalUriHandler.current
+    LaunchedEffect(ui.openUrl) {
+        ui.openUrl?.let { runCatching { uri.openUri(it) }; post.urlOpened() }
+    }
+    BackHandler(enabled = ui.open != null) { if (ui.draft != null) post.discardDraft() else post.close() }
+    when {
+        ui.open != null && ui.draft != null -> DraftEditor(ui, post)
+        ui.open != null -> MailDetail(ui, post)
+        else -> Overview(ui, post)
+    }
+    ui.confirmUnsub?.let { m ->
+        AlertDialog(
+            onDismissRequest = { post.confirmUnsubscribe(false) },
+            title = { Text(stringResource(R.string.post_unsub_title, m.name)) },
+            text = { Text(stringResource(R.string.post_unsub_body)) },
+            confirmButton = { TextButton(onClick = { post.confirmUnsubscribe(true) }) { Text(stringResource(R.string.post_unsub)) } },
+            dismissButton = { TextButton(onClick = { post.confirmUnsubscribe(false) }) { Text(stringResource(R.string.post_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun catLabel(c: String) = stringResource(
+    when (c) {
+        MailLogic.REPLY -> R.string.post_reply
+        MailLogic.BULK -> R.string.post_bulk
+        else -> R.string.post_info
+    },
+)
+
+@Composable
+private fun Overview(ui: PostUi, post: PostController) {
+    val list = MailLogic.section(ui.mails, ui.tab)
+    val yesterday = stringResource(R.string.post_yesterday)
+    val now = Instant.now()
+    val zone = ZoneId.systemDefault()
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MailLogic.CATEGORIES.forEach { c ->
+                    FilterChip(ui.tab == c, { post.selectTab(c) }, { Text("${catLabel(c)} ${ui.counts[c] ?: 0}") })
+                }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = { post.sync() }, enabled = !ui.syncing) {
+                        Icon(Icons.Default.Refresh, stringResource(R.string.post_sync), tint = Jarvis.Accent)
+                    }
+                }
+            }
+        }
+        ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
+        ui.toast?.let { t ->
+            item {
+                val text = when (t) {
+                    "unsubscribed" -> stringResource(R.string.post_unsub_done)
+                    else -> t.toIntOrNull()?.let { stringResource(R.string.post_archived, it) } ?: t
+                }
+                Text(text, color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { post.toastShown() })
+            }
+        }
+        if (ui.tab == MailLogic.BULK && list.isNotEmpty()) {
+            item {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val n = MailLogic.bulkToArchive(ui.mails, ui.kept).size
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.post_bulk_count, list.size), Modifier.weight(1f), color = Jarvis.Text)
+                            Pill(stringResource(R.string.post_archive_all, n), strong = true, enabled = n > 0) { post.archiveBulk() }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.post_mark_read), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                            Switch(ui.markRead, { post.setMarkRead(it) })
+                        }
+                    }
+                }
+            }
+        }
+        if (list.isEmpty()) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
+        items(list, key = { it.id }) { m ->
+            MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post)
+        }
+    }
+}
+
+@Composable
+private fun MailRow(m: MailItem, time: String, ui: PostUi, post: PostController) {
+    GlassCard(Modifier.fillMaxWidth().clickable { post.open(m) }, padding = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (m.category == MailLogic.BULK) Checkbox(m.id !in ui.kept, { post.toggleKeep(m.id) })
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        m.name, Modifier.weight(1f), color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Normal,
+                    )
+                    Text(time, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(m.subject, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                if (m.summary.isNotBlank()) {
+                    Text(m.summary, color = Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (m.category == MailLogic.BULK && m.unsubscribe != null && ui.settings.unsubscribe) {
+                TextButton(onClick = { post.unsubscribe(m) }) { Text(stringResource(R.string.post_unsub)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MailDetail(ui: PostUi, post: PostController) {
+    val m = ui.open ?: return
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { post.close() }) { Text(stringResource(R.string.post_back)) }
+                MonoLabel(catLabel(m.category), Modifier.weight(1f))
+            }
+        }
+        item {
+            Text(m.subject, color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
+            Text("${m.name} · ${m.sender}", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
+        item {
+            GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MonoLabel(stringResource(R.string.post_summary))
+                    when {
+                        ui.summarizing -> Text(stringResource(R.string.post_summarizing), color = Jarvis.TextMuted)
+                        m.summary.isNotBlank() -> Text(m.summary, color = Jarvis.Text)
+                        else -> TextButton(onClick = { post.summarize() }) { Text(stringResource(R.string.post_summarize)) }
+                    }
+                    if (ui.redacted.isNotBlank()) {
+                        Text(stringResource(R.string.post_redacted, ui.redacted), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill(stringResource(if (ui.drafting) R.string.post_drafting else R.string.post_write_draft), strong = true, enabled = !ui.drafting) { post.draft() }
+                Pill(stringResource(R.string.post_archive)) { post.archive(listOf(m.id)) }
+                Pill(stringResource(R.string.post_done)) { post.done(m) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MailLogic.CATEGORIES.filter { it != m.category }.forEach { c ->
+                    TextButton(onClick = { post.move(m, c) }) { Text(stringResource(R.string.post_move_to, catLabel(c))) }
+                }
+                if (m.unsubscribe != null && ui.settings.unsubscribe) {
+                    TextButton(onClick = { post.unsubscribe(m) }) { Text(stringResource(R.string.post_unsub)) }
+                }
+            }
+        }
+        item {
+            MonoLabel(stringResource(R.string.post_original))
+            Text(ui.body.ifBlank { stringResource(R.string.post_loading) }, color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun DraftEditor(ui: PostUi, post: PostController) {
+    val d = ui.draft ?: return
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { post.discardDraft() }) { Text(stringResource(R.string.post_back)) }
+                MonoLabel(stringResource(R.string.post_draft_not_sent), Modifier.weight(1f), color = Jarvis.Warn)
+            }
+        }
+        item { Text(stringResource(R.string.post_to, d.to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
+        item {
+            OutlinedTextField(d.subject, { post.editSubject(it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.post_subject)) })
+        }
+        item {
+            OutlinedTextField(d.body, { post.editDraft(it) }, Modifier.fillMaxWidth().heightIn(min = 200.dp))
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(stringResource(R.string.post_shorter), enabled = !ui.drafting) { post.draft("shorter") }
+                Pill(stringResource(R.string.post_formal), enabled = !ui.drafting) { post.draft("formal") }
+                Pill(stringResource(R.string.post_rewrite), enabled = !ui.drafting) { post.draft("rewrite") }
+            }
+        }
+        if (ui.redacted.isNotBlank()) {
+            item { Text(stringResource(R.string.post_sent_to_claude, ui.redacted), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
+        }
+        if (MailLogic.hasPlaceholder(d.body)) {
+            item { Text(stringResource(R.string.post_placeholder_left), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { post.setReviewed(!ui.reviewed) }) {
+                Checkbox(ui.reviewed, { post.setReviewed(it) })
+                Text(stringResource(R.string.post_reviewed), color = Jarvis.Text)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill(stringResource(R.string.post_send), strong = true, enabled = MailLogic.canSend(ui.reviewed, d)) { post.send() }
+                Text(stringResource(R.string.post_send_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}

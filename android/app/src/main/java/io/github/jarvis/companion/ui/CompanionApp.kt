@@ -141,6 +141,7 @@ fun CompanionApp(vm: AppViewModel) {
             "recipes" -> { kitchenTab = 2; open(MorePage.KITCHEN) }
             "paperwork" -> open(MorePage.PAPERWORK)
             "mealplan" -> { kitchenTab = 3; vm.kitchen.week.refresh(); open(MorePage.KITCHEN) }
+            "post" -> open(Sections.POST)
             "learn", "learn_session" -> {
                 if (state.goTo == "learn_session") vm.learn.requestStart()
                 open(MorePage.LEARN)
@@ -181,7 +182,8 @@ fun CompanionApp(vm: AppViewModel) {
             )
             Sections.HOME -> HomeScreen(vm.home)
             Sections.MONEY -> MoneyScreen(vm.money, onScanReceipt = vm::scanReceipt)
-            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(if (it == "money") Sections.MONEY else Sections.JARVIS) })
+            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
+            Sections.POST -> PostScreen(vm.post)
             MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> {
@@ -200,7 +202,7 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.PAPERWORK -> PaperworkScreen(vm.paperwork)
         }
     }
-    val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX)
+    val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
     val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS) + native
 

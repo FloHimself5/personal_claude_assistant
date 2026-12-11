@@ -1,0 +1,458 @@
+# ruff: noqa: E501
+"""Mail triage (R36): header sorting, redaction round-trip, the never-auto-send guard, unsubscribe, the API.
+Synthetic headers and messages only; the mail server is a fake session."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from personal_claude_assistant.app_api.api import app_api_router
+from personal_claude_assistant.app_api.devices import DeviceStore
+from personal_claude_assistant.channels.app_ch import AppChannel
+from personal_claude_assistant.channels.app_log import AppLog
+from personal_claude_assistant.config import MailTriageConfig
+from personal_claude_assistant.mail_triage import unsubscribe as unsub
+from personal_claude_assistant.mail_triage.feature import MailTriageFeature
+from personal_claude_assistant.mail_triage.redact import redact, redact_many, restore
+from personal_claude_assistant.mail_triage.service import MailTriage, TriageError, body_text
+from personal_claude_assistant.mail_triage.store import TriageStore
+from personal_claude_assistant.mail_triage.triage import (
+    BULK,
+    INFO,
+    REPLY,
+    Known,
+    addr_hash,
+    classify,
+    parse_headers,
+)
+
+ME = "me@example.org"
+NOW = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+
+
+def raw(
+    sender: str = "Pat Example <pat@example.net>",
+    subject: str = "Hello",
+    to: str = ME,
+    extra: str = "",
+    body: str = "Hi,\nshort text.\n",
+    mid: str = "<m1@example.net>",
+    date: str = "Thu, 10 Dec 2026 08:41:00 +0100",
+) -> bytes:
+    head = f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\nDate: {date}\r\nMessage-ID: {mid}\r\n{extra}"
+    return (head + "Content-Type: text/plain; charset=utf-8\r\n\r\n" + body).encode()
+
+
+def headers(**kw: Any):
+    return parse_headers(raw(**kw).split(b"\r\n\r\n")[0] + b"\r\n\r\n")
+
+
+def sort(known: Known | None = None, my_ids=None, **kw: Any) -> str:
+    return classify(headers(**kw), {ME}, known or Known(), my_ids).category
+
+
+# -- sorting rules -------------------------------------------------------------------------------
+
+
+def test_bulk_from_list_headers_and_platforms():
+    assert sort(extra="List-Unsubscribe: <https://shop.example/u?x=1>\r\n") == BULK
+    assert sort(extra="Precedence: bulk\r\n") == BULK
+    assert sort(extra="Feedback-ID: 1:campaign:esp\r\n") == BULK
+    assert sort(subject="20 % auf alles bis Sonntag", sender="shop@shop.example") == BULK
+
+
+def test_info_for_automatic_and_noreply_mail():
+    assert sort(sender="no-reply@bank.example", subject="Kontoauszug bereit?") == INFO
+    assert sort(sender="Paket <notifications@parcel.example>") == INFO
+    assert sort(extra="Auto-Submitted: auto-generated\r\n") == INFO
+    assert sort(extra="List-Id: <club.lists.example>\r\n") == INFO
+    assert sort(subject="Ihre Rechnung", sender="billing@isp.example") == INFO
+    assert sort(to="someone@else.example", sender="x@corp.example", subject="Status") == INFO
+
+
+def test_reply_for_known_and_personal_mail():
+    known = Known({addr_hash("pat@example.net")})
+    assert sort(known=known, subject="Ihre Rechnung") == REPLY  # a known sender beats the notice words
+    assert sort(sender="jonas@gmail.com", subject="Helfer für das Turnier?") == REPLY
+    assert sort(sender="info@hv-beispiel.example", subject="Rauchmelder-Wartung: Terminvorschlag") == REPLY
+    assert sort(
+        extra="In-Reply-To: <mine@example.org>\r\n", sender="a@b.example", to="x@y.example",
+        my_ids=lambda m: m == "<mine@example.org>",
+    ) == REPLY  # fmt: skip
+    assert (
+        sort(known=Known(extra=["@family.example"]), sender="mum@family.example", to="x@y.example") == REPLY
+    )
+    # list headers win even for known senders
+    assert sort(known=known, extra="List-Unsubscribe: <mailto:u@example.net>\r\n") == BULK
+
+
+def test_known_stores_hashes_only():
+    h = addr_hash("Pat@Example.net ")
+    assert h == addr_hash("pat@example.net") and "@" not in h
+
+
+# -- redaction -----------------------------------------------------------------------------------
+
+LETTER = """Sehr geehrte Frau Muster,
+
+Hallo Alex, bitte rufen Sie 0151 2345678 oder +49 211 123456 an, Mail an hv@hv-beispiel.example.
+Wohnung Musterstraße 12, 40210 Beispielstadt, IBAN DE89 3704 0044 0532 0130 00.
+Details: https://hv-beispiel.example/termin?id=7
+Termin am 18.12. von 10 bis 12 Uhr.
+
+Viele Grüße
+Jonas Beispiel
+"""
+
+
+def test_redaction_round_trip():
+    r = redact(LETTER, ["Alex Example"])
+    for secret in (
+        "Muster",
+        "Alex",
+        "0151",
+        "+49 211",
+        "hv@",
+        "Musterstraße",
+        "40210",
+        "DE89",
+        "https://",
+        "Jonas",
+    ):
+        assert secret not in r.text, secret
+    assert "18.12." in r.text and "10 bis 12 Uhr" in r.text  # dates and times stay
+    assert r.restore(r.text) == LETTER
+    assert r.kinds()["TEL"] == 2 and r.kinds()["NAME"] >= 3
+    # Claude's reply with placeholders is filled back in locally
+    reply_ph = next(ph for ph, v in r.mapping.items() if v == "Jonas Beispiel")
+    assert restore(f"Hallo {reply_ph}, passt.", r.mapping) == "Hallo Jonas Beispiel, passt."
+    assert restore("[NAME_99] bleibt", r.mapping) == "[NAME_99] bleibt"
+
+
+def test_redact_many_shares_the_mapping():
+    (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
+    assert "Pat" not in a + b
+    assert restore(a, mapping) == "Re: Frage von Pat Example"
+
+
+# -- unsubscribe ---------------------------------------------------------------------------------
+
+
+def test_unsubscribe_parse():
+    u = unsub.parse("<mailto:u@shop.example>, <https://shop.example/u/1>", "List-Unsubscribe=One-Click")
+    assert (u.kind, u.url) == (unsub.ONE_CLICK, "https://shop.example/u/1")
+    u = unsub.parse("<mailto:u@shop.example>, <https://shop.example/u/1>")
+    assert u.kind == unsub.MAILTO and u.url == "mailto:u@shop.example?subject=unsubscribe"
+    assert unsub.parse("<mailto:u@shop.example?subject=stop>").url.endswith("subject=stop")
+    assert unsub.parse("<http://shop.example/u>").kind == unsub.LINK
+    assert (
+        unsub.parse("<http://shop.example/u>", "List-Unsubscribe=One-Click").kind == unsub.LINK
+    )  # not https
+    assert unsub.parse("") is None
+
+
+async def test_one_click_needs_confirm():
+    posted: list[str] = []
+
+    async def post(url: str) -> int:
+        posted.append(url)
+        return 200
+
+    u = unsub.Unsubscribe(unsub.ONE_CLICK, "https://shop.example/u/1")
+    out = await unsub.run(u, False, post)
+    assert out["needs_confirm"] and not out["done"] and posted == []
+    out = await unsub.run(u, True, post)
+    assert out["done"] and posted == ["https://shop.example/u/1"]
+    out = await unsub.run(unsub.Unsubscribe(unsub.LINK, "https://x.example"), True, post)
+    assert out["open"] == "https://x.example" and len(posted) == 1  # links are only opened by the phone
+
+
+# -- service with a fake mail server -------------------------------------------------------------
+
+
+class FakeServer:
+    def __init__(self) -> None:
+        self.folders_ = {"INBOX": {}, "Newsletter": {}, "Sent": {}, "Archive": {}, "Trash": {}}
+        self.validity = {f: 1 for f in self.folders_}
+        self.seen: set[tuple[str, int]] = set()
+        self.moves: list[tuple[str, list[int], str]] = []
+        self.fetched: list[tuple[str, int]] = []
+
+    def put(self, folder: str, uid: int, data: bytes) -> None:
+        self.folders_[folder][uid] = data
+
+
+class FakeSession:
+    def __init__(self, server: FakeServer) -> None:
+        self.s = server
+        self.cur = ""
+
+    def folders(self) -> set[str]:
+        return set(self.s.folders_)
+
+    def select(self, folder: str, readonly: bool = False) -> int:
+        self.cur = folder
+        return self.s.validity[folder]
+
+    def uids_above(self, uid: int) -> list[int]:
+        return sorted(u for u in self.s.folders_[self.cur] if u > uid)
+
+    def max_uid(self) -> int:
+        return max(self.s.folders_[self.cur], default=0)
+
+    def headers(self, uids: list[int]) -> dict[int, tuple[bytes, bool]]:
+        box = self.s.folders_[self.cur]
+        return {
+            u: (box[u].split(b"\r\n\r\n")[0] + b"\r\n\r\n", (self.cur, u) in self.s.seen)
+            for u in uids
+            if u in box
+        }
+
+    def fetch_raw(self, uid: int) -> bytes:
+        self.s.fetched.append((self.cur, uid))
+        return self.s.folders_[self.cur].get(uid, b"")
+
+    def mark_seen(self, uids: list[int]) -> None:
+        self.s.seen.update((self.cur, u) for u in uids)
+
+    def move(self, uids: list[int], folder: str) -> None:
+        self.s.moves.append((self.cur, list(uids), folder))
+        for u in uids:
+            data = self.s.folders_[self.cur].pop(u)
+            self.s.folders_[folder][max(self.s.folders_[folder], default=0) + 1] = data
+
+    def logout(self) -> None:
+        pass
+
+
+class FakeClaude:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.prompts: list[str] = []
+
+    async def __call__(self, prompt: str, ref: str) -> str:
+        self.prompts.append(prompt)
+        return self.answer
+
+
+def make(tmp_path, server: FakeServer, claude: FakeClaude | None = None, **cfg: Any) -> MailTriage:
+    posted: list[str] = []
+
+    async def post(url: str) -> int:
+        posted.append(url)
+        return 200
+
+    svc = MailTriage(
+        TriageStore(tmp_path / "mt.db"),
+        lambda: FakeSession(server),
+        MailTriageConfig(**{"redact_names": ["Alex Example"], **cfg}),
+        {ME},
+        oneshot=claude,
+        poster=post,
+        now=lambda: NOW,
+    )
+    svc.posted = posted  # type: ignore[attr-defined]
+    return svc
+
+
+def seeded(tmp_path, claude: FakeClaude | None = None, **cfg: Any) -> tuple[MailTriage, FakeServer]:
+    server = FakeServer()
+    server.put("Sent", 1, raw(sender=ME, to="friend@gmail.com", mid="<s1@example.org>"))
+    server.put(
+        "INBOX", 1, raw(sender="HV <info@hv-beispiel.example>", subject="Rauchmelder-Wartung", body=LETTER)
+    )
+    server.put("INBOX", 2, raw(sender="Shop <news@shop.example>", subject="Deals", mid="<m2@x>",
+                               extra="List-Unsubscribe: <https://shop.example/u>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"))  # fmt: skip
+    server.put("INBOX", 3, raw(sender="no-reply@bank.example", subject="Kontoauszug", mid="<m3@x>"))
+    server.put("Newsletter", 1, raw(sender="club@club.example", subject="Programm", mid="<m4@x>",
+                                    extra="List-Unsubscribe: <mailto:off@club.example>\r\n"))  # fmt: skip
+    server.put("Trash", 1, raw(subject="old", mid="<m5@x>"))
+    return make(tmp_path, server, claude, **cfg), server
+
+
+def test_sync_sorts_all_folders_and_learns_sent(tmp_path, caplog):
+    svc, server = seeded(tmp_path)
+    caplog.set_level("INFO")
+    assert svc.sync() == 4  # INBOX + Newsletter; Trash, Sent and Archive are skipped
+    ov = svc.overview()
+    assert ov["counts"] == {REPLY: 1, INFO: 1, BULK: 2}
+    assert ov["settings"]["send_mode"] == "mail_app"
+    assert svc.known("friend@gmail.com")  # learned from Sent, stored hashed
+    assert server.fetched == []  # sorting never reads a body
+    text = caplog.text
+    assert "hv-beispiel" not in text and "Rauchmelder" not in text and "sorted 4 new" in text
+    # new mail later: only the new uid; a known sender is sorted as needs reply
+    server.put("INBOX", 4, raw(sender="friend@gmail.com", to="x@y.example", subject="Status", mid="<m6@x>"))
+    assert svc.sync() == 1
+    assert svc.overview()["counts"][REPLY] == 2
+    # a mail that left the folder leaves the tab
+    del server.folders_["INBOX"][3]
+    svc.sync()
+    assert svc.overview()["counts"][INFO] == 0
+    assert [i["open"] for i in svc.inbox_items()] == ["post", "post"]
+
+
+async def test_summary_is_redacted_and_restored(tmp_path):
+    claude = FakeClaude("[NAME_1] fragt nach einem Termin, Rückruf an [TEL_1].")
+    svc, server = seeded(tmp_path, claude)
+    svc.sync()
+    mid = svc.overview(REPLY)["mails"][0]["id"]
+    assert claude.prompts == []  # nothing goes to Claude until the mail is opened
+    d = await svc.detail(mid)
+    assert "Musterstraße 12" in d["body"] and claude.prompts == []
+    out = await svc.summarize(mid)
+    sent = claude.prompts[0]
+    assert (
+        "0151" not in sent
+        and "Musterstraße" not in sent
+        and "hv@hv-beispiel" not in sent
+        and "Jonas" not in sent
+    )
+    assert "0151 2345678" in out["summary"] and "[" not in out["summary"]
+    assert out["redacted"]["TEL"] == 2
+    assert svc.overview(REPLY)["mails"][0]["summary"] == out["summary"]
+    assert len(claude.prompts) == 1  # exactly one call
+
+
+async def test_draft_never_sends_and_send_needs_review(tmp_path):
+    claude = FakeClaude("Guten Tag [NAME_1],\nder Termin passt.\nViele Grüße\nAlex Example")
+    svc, _ = seeded(tmp_path, claude)
+    svc.sync()
+    mid = svc.overview(REPLY)["mails"][0]["id"]
+    d = await svc.draft(mid, "formal")
+    assert d["sent"] is False and d["draft"]["to"] == "info@hv-beispiel.example"
+    assert d["draft"]["subject"] == "Re: Rauchmelder-Wartung" and "[NAME_1]" not in d["draft"]["body"]
+    assert "more formal" in claude.prompts[-1]
+    body = d["draft"]["body"]
+    for bad in (None, False, "true", 1):
+        with pytest.raises(TriageError):
+            svc.send(mid, d["draft"]["to"], d["draft"]["subject"], body, bad)
+    assert svc.overview(REPLY)["counts"][REPLY] == 1  # still open: nothing happened
+    with pytest.raises(TriageError):
+        svc.send(mid, d["draft"]["to"], "Re", "Hallo [NAME_2]", True)  # unfilled placeholder
+    out = svc.send(mid, d["draft"]["to"], d["draft"]["subject"], body, True)
+    assert out["mode"] == "mail_app" and out["sent"] is False
+    assert out["mailto"].startswith("mailto:info@hv-beispiel.example?subject=Re%3A%20Rauchmelder")
+    assert svc.overview()["counts"][REPLY] == 0
+
+
+async def test_archive_bulk_marks_read_and_moves(tmp_path):
+    svc, server = seeded(tmp_path)
+    svc.sync()
+    bulk = svc.overview(BULK)["mails"]
+    keep = [m["id"] for m in bulk if m["sender"] == "club@club.example"]
+    n = await svc.archive(svc.bulk_ids(keep))
+    assert n == 1 and server.moves == [("INBOX", [2], "Archive")] and ("INBOX", 2) in server.seen
+    assert svc.overview()["counts"][BULK] == 1
+    server2 = FakeServer()
+    server2.put("INBOX", 1, raw(extra="Precedence: bulk\r\n"))
+    svc2 = make(tmp_path / "b", server2, mark_read_on_archive=False)
+    svc2.sync()
+    await svc2.archive([m["id"] for m in svc2.overview(BULK)["mails"]])
+    assert server2.seen == set()
+
+
+async def test_unsubscribe_through_service(tmp_path):
+    svc, _ = seeded(tmp_path)
+    svc.sync()
+    by_sender = {m["sender"]: m for m in svc.overview(BULK)["mails"]}
+    shop, club = by_sender["news@shop.example"], by_sender["club@club.example"]
+    assert shop["unsubscribe"]["kind"] == "one_click" and club["unsubscribe"]["kind"] == "mailto"
+    out = await svc.unsubscribe(shop["id"], confirm=False)
+    assert out["needs_confirm"] and svc.posted == []  # type: ignore[attr-defined]
+    assert (await svc.unsubscribe(shop["id"], confirm=True))["done"]
+    out = await svc.unsubscribe(club["id"], confirm=True)
+    assert out["open"].startswith("mailto:off@club.example") and len(svc.posted) == 1  # type: ignore[attr-defined]
+
+
+def test_body_text_html():
+    msg = (
+        b"From: a@b.example\r\nSubject: x\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<html><style>p{}</style><p>Hallo &amp; willkommen</p><br>Zeile 2</html>"
+    )
+    assert body_text(msg) == "Hallo & willkommen\n\nZeile 2"
+
+
+# -- API -------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def parts(tmp_path):
+    log = AppLog(tmp_path / "app.db", keep_events=20)
+    ch = AppChannel(log, "42")
+    devices = DeviceStore(tmp_path / "app.db")
+    yield ch, devices
+    log.close()
+    devices.close()
+
+
+async def test_api(parts, tmp_path):
+    ch, devices = parts
+    claude = FakeClaude("Hallo [NAME_1], passt.")
+    svc, server = seeded(tmp_path, claude)
+    feat = MailTriageFeature()
+    feat.svc = svc
+    app = FastAPI()
+    app.include_router(app_api_router(ch, devices, features={"mail": True}, extra_routes=[feat.api_routes]))
+    code, _ = devices.new_code("42")
+    token, _ = devices.redeem(code, "Pixel")
+    auth = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/api/v1/mail")).status_code == 401
+        assert (await c.post("/api/v1/mail/sync", headers=auth)).json()["added"] == 4
+        ov = (await c.get("/api/v1/mail", headers=auth, params={"category": "reply"})).json()
+        assert ov["counts"]["bulk"] == 2 and len(ov["mails"]) == 1
+        assert (await c.get("/api/v1/mail", headers=auth, params={"category": "x"})).status_code == 400
+        mid = ov["mails"][0]["id"]
+        assert "Musterstraße" in (await c.get(f"/api/v1/mail/{mid}", headers=auth)).json()["body"]
+        assert (await c.get("/api/v1/mail/999", headers=auth)).status_code == 404
+        d = (await c.post(f"/api/v1/mail/{mid}/draft", headers=auth, json={"hint": "shorter"})).json()
+        assert d["sent"] is False
+        payload = {**d["draft"]}
+        r = await c.post(f"/api/v1/mail/{mid}/send", headers=auth, json=payload)
+        assert r.status_code == 400 and "checked" in r.json()["detail"]
+        r = await c.post(f"/api/v1/mail/{mid}/send", headers=auth, json={**payload, "reviewed": True})
+        assert r.json()["mode"] == "mail_app" and r.json()["mailto"].startswith("mailto:")
+        bulk = (await c.get("/api/v1/mail", headers=auth, params={"category": "bulk"})).json()["mails"]
+        shop = next(m for m in bulk if m["sender"] == "news@shop.example")
+        r = await c.post(f"/api/v1/mail/{shop['id']}/unsubscribe", headers=auth, json={})
+        assert r.json()["needs_confirm"] is True and svc.posted == []  # type: ignore[attr-defined]
+        r = await c.post(
+            "/api/v1/mail/archive", headers=auth, json={"category": "bulk", "keep": [shop["id"]]}
+        )
+        assert r.json()["archived"] == 1
+        r = await c.patch(f"/api/v1/mail/{shop['id']}", headers=auth, json={"category": "reply"})
+        assert r.json()["mail"]["category"] == "reply"
+        r = await c.patch(f"/api/v1/mail/{shop['id']}", headers=auth, json={"done": True})
+        assert r.json()["mail"]["state"] == "done"
+        r = await c.post("/api/v1/mail/known", headers=auth, json={"emails": ["new@contact.example"]})
+        assert r.json()["added"] == 1 and svc.known("new@contact.example")
+        status = (await c.get("/api/v1/status", headers=auth)).json()
+        assert status["features"]["mail"] is True
+
+
+def test_bridge_headers_op():
+    import base64
+
+    from personal_claude_assistant.mail_listener import imap_bridge as b
+
+    class Conn:
+        def uid(self, cmd: str, *args: str):
+            assert args[1] == "(UID FLAGS BODY.PEEK[HEADER])"
+            return "OK", [
+                (b"1 (UID 4 FLAGS (\\Seen) BODY[HEADER] {20}", b"Subject: a\r\n\r\n"),
+                b")",
+                (b"2 (UID 7 FLAGS () BODY[HEADER] {20}", b"Subject: b\r\n\r\n"),
+                b")",
+            ]
+
+    br = b.Bridge()
+    br.conn = Conn()
+    out = br.handle({"op": "headers", "uids": [4, 7]})["result"]
+    assert out["4"][1] is True and out["7"][1] is False
+    assert base64.b64decode(out["7"][0]) == b"Subject: b\r\n\r\n"
