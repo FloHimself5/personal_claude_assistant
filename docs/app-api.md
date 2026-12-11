@@ -106,6 +106,37 @@ server item). A newer version replaces the queued one in place (the order holds)
 the wire goes again, and these entries never wait for the "send old items?" question. Pages read the last good
 answers from a local cache while offline (lists, notes and journal, training: pack, list, weeks, history).
 
+### Offline
+
+How the Android app works without a connection (shared core: `data/OfflineCache.kt`, `data/Outbox.kt`,
+`data/OfflineQueue.kt`, `data/UploadQueue.kt`). Server contract in short: **every write the app may queue is
+idempotent by a client-made id.**
+
+- **Reads.** `OfflineCache.cached(key, ttl) { api call }` returns the fresh answer, or the last good copy with
+  `stale = true` and its `asOf` time when the connection fails (the page shows "as of 14:32 · offline"). The cache
+  lives in app-private storage, is size-capped (about 3 MB, oldest entries go first) and is wiped on unpair. **Mail
+  content, the vault and credentials are never cached**; money and health data are.
+- **Writes** go through the outbox: `OfflineController` (chat, shopping, notes, workouts, lists), `MoneyOutbox` and
+  the upload queue are three sources behind one interface (`OutboxSource`) and one header chip ("3 waiting · synced 4
+  min ago"); its sheet lists every queued item with Retry / Discard. Items the server refuses (4xx) are kept as
+  "refused" for Retry / Discard instead of being dropped silently.
+- **Idempotency (`client_id`).** Each queued write carries its queue id: `client_msg_id` (`/chat`, `/upload`),
+  `client_id` (shopping add, notes, list items, workouts and their sets and exercises, `POST /paperwork/scan` as a
+  form field) or the entry uuid (`/money/entries`). The server remembers a repeated id for 24 h and answers like the
+  first time (`duplicate: true` where there is no object to return again; `/paperwork/scan` then returns the draft
+  if it still exists and does not read the scan a second time).
+- **Conflicts.** State toggles and edits (tick a list item, a workout, a note edit) are **last write wins**: the
+  newest queued version replaces the older one in place. **Deletes: the server wins**; a delete of something that is
+  already gone counts as sent, and an edit of a deleted object is refused (404) and shows as "refused". Adds never
+  conflict (new id each). Approvals, calendar confirms and other live-only actions are never queued.
+- **Uploads** (photo, document, paperwork scan, voice memo): the files are copied into app-private storage and sent
+  by WorkManager (needs a network, exponential backoff from 15 s, survives app kill and reboot). A voice memo
+  with an on-device transcript queues only the text as a chat message; without one the audio goes up and the server
+  transcribes it.
+- **Chat** keeps the last page of history for offline reading; queued messages show "will send when back online".
+- **Widgets** keep the last good data on screen with its age ("updated 12 min ago · offline") and refresh again once
+  the connection returns (WorkManager retry with a network constraint).
+
 ### `POST /chat`
 
 Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100

@@ -50,6 +50,7 @@ class WidgetFormatTest {
         assertEquals("updated just now", WidgetFormat.updated(now - 20_000, now))
         assertEquals("updated 5 min ago", WidgetFormat.updated(now - 300_000, now))
         assertEquals("updated 2 h ago", WidgetFormat.updated(now - 7_200_000, now))
-        assertEquals("offline · timeout", WidgetFormat.updated(now, now, "timeout"))
+        assertEquals("updated just now · offline", WidgetFormat.updated(now, now, "timeout"))
+        assertEquals("offline · timeout", WidgetFormat.updated(0, now, "timeout"))
     }
 }

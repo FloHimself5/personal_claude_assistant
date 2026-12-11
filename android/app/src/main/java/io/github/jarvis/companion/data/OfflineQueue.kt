@@ -7,7 +7,7 @@ import java.io.IOException
 import java.util.UUID
 
 /** One thing the user said or added while the server was unreachable. [id] is also sent as the server's `client_id`. */
-data class QueuedOp(val id: String, val kind: String, val text: String, val ts: Long) {
+data class QueuedOp(val id: String, val kind: String, val text: String, val ts: Long, val failed: Boolean = false) {
     companion object {
         const val CHAT = "chat"
         const val SHOPPING = "shopping"
@@ -45,13 +45,13 @@ object OfflineLogic {
     /** Oldest first; ties keep their insertion order (stable sort). */
     fun ordered(ops: List<QueuedOp>): List<QueuedOp> = ops.sortedBy { it.ts }
 
-    fun isOld(op: QueuedOp, now: Long): Boolean = op.kind !in QueuedOp.STATE_KINDS && now - op.ts > OLD_MS
+    fun isOld(op: QueuedOp, now: Long): Boolean = !op.failed && op.kind !in QueuedOp.STATE_KINDS && now - op.ts > OLD_MS
 
     fun old(ops: List<QueuedOp>, now: Long): List<QueuedOp> = ops.filter { isOld(it, now) }
 
     /** The items a flush may send now: everything fresh, plus the old ones once the user said yes. */
     fun sendable(ops: List<QueuedOp>, now: Long, oldApproved: Boolean): List<QueuedOp> =
-        ordered(ops).filter { oldApproved || !isOld(it, now) }
+        ordered(ops).filter { !it.failed && (oldApproved || !isOld(it, now)) }
 
     /** 1 s, 2 s, 4 s ... capped at a minute; [failures] is the number of failed rounds so far (0 = first retry). */
     fun backoffMs(failures: Int): Long = (1_000L shl failures.coerceIn(0, 6)).coerceAtMost(MAX_BACKOFF_MS)
@@ -66,7 +66,7 @@ object OfflineLogic {
      */
     fun upserted(ops: List<QueuedOp>, op: QueuedOp): List<QueuedOp> {
         val i = ops.indexOfFirst { it.id == op.id }
-        return if (i < 0) (ops + op).takeLast(MAX_QUEUE) else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind) }
+        return if (i < 0) (ops + op).takeLast(MAX_QUEUE) else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind, failed = false) }
     }
 
     /** [ops] without [sent] when it is unchanged; an op edited while it was on the wire stays to go again. */
@@ -109,6 +109,14 @@ class OfflineQueue(private val file: File) {
     @Synchronized
     fun get(id: String): QueuedOp? = load().firstOrNull { it.id == id }
 
+    /** Mark an op the server refused (kept for Retry / Discard instead of being dropped) or clear that mark. */
+    @Synchronized
+    fun setFailed(id: String, failed: Boolean) {
+        val l = load()
+        val i = l.indexOfFirst { it.id == id }
+        if (i >= 0 && l[i].failed != failed) { l[i] = l[i].copy(failed = failed); save() }
+    }
+
     private fun replace(n: List<QueuedOp>) {
         val l = load()
         l.clear()
@@ -123,7 +131,7 @@ class OfflineQueue(private val file: File) {
                 val a = JSONArray(file.readText())
                 for (i in 0 until a.length()) {
                     val o = a.getJSONObject(i)
-                    l += QueuedOp(o.getString("id"), o.getString("kind"), o.getString("text"), o.optLong("ts"))
+                    l += QueuedOp(o.getString("id"), o.getString("kind"), o.getString("text"), o.optLong("ts"), o.optBoolean("failed"))
                 }
             }
         }
@@ -133,7 +141,7 @@ class OfflineQueue(private val file: File) {
 
     private fun save() {
         val a = JSONArray()
-        load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text).put("ts", it.ts)) }
+        load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text).put("ts", it.ts).put("failed", it.failed)) }
         writeAtomic(file, a.toString())
     }
 }
@@ -148,45 +156,3 @@ internal fun writeAtomic(file: File, text: String) {
     }
 }
 
-/**
- * Last good server answers (JSON text by key, e.g. `lists`, `notes`, `workouts/pack`), so pages stay readable
- * without a connection. Written whenever a fetch succeeds; read when one fails for lack of signal.
- */
-class OfflineCache(private val file: File) {
-    private var data: JSONObject? = null
-
-    @Synchronized
-    fun get(key: String): String? = load().optJSONObject(key)?.optString("v")?.takeIf { it.isNotEmpty() }
-
-    @Synchronized
-    fun getJson(key: String): JSONObject? = get(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
-
-    /** When [key] was stored (ms), or null. */
-    @Synchronized
-    fun savedAt(key: String): Long? = load().optJSONObject(key)?.optLong("t")
-
-    @Synchronized
-    fun put(key: String, value: String, now: Long = System.currentTimeMillis()) {
-        val d = load()
-        d.put(key, JSONObject().put("v", value).put("t", now))
-        if (d.length() > MAX_KEYS) { // drop the oldest entries
-            val keys = d.keys().asSequence().toList().sortedBy { d.optJSONObject(it)?.optLong("t") ?: 0L }
-            keys.take(d.length() - MAX_KEYS).forEach { d.remove(it) }
-        }
-        writeAtomic(file, d.toString())
-    }
-
-    fun put(key: String, value: JSONObject) = put(key, value.toString())
-
-    @Synchronized
-    fun clear() {
-        data = JSONObject()
-        file.delete()
-    }
-
-    private fun load(): JSONObject = data ?: (runCatching { if (file.exists()) JSONObject(file.readText()) else null }.getOrNull() ?: JSONObject()).also { data = it }
-
-    companion object {
-        const val MAX_KEYS = 120
-    }
-}

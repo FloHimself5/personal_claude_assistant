@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -300,6 +302,11 @@ fun CompanionApp(vm: AppViewModel) {
                 }
             }
             if (state.paired && state.onboarding) OnboardingScreen(vm) { open(MorePage.CONNECTIONS) }
+            if (state.paired) {
+                androidx.compose.foundation.layout.Box(Modifier.padding(padding).fillMaxSize().statusBarsPadding()) {
+                    SyncChip(vm, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 8.dp))
+                }
+            }
             state.viewer?.let { FileViewer(it, vm) }
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }

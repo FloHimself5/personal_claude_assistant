@@ -148,10 +148,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What was said or added while the server was unreachable; sent in order when it is back (`OfflineController`). */
-    val offline = OfflineController(
+    val offline: OfflineController = OfflineController(
         safeScope, { api }, io.github.jarvis.companion.data.OfflineQueue(java.io.File(app.filesDir, "offline_queue.json")),
         onChatSent = { upsert(it) },
+        onSent = { outbox.markSynced() },
     )
+
+    /** Durable uploads (photo, document, paperwork scan, voice memo) sent by WorkManager once there is a connection. */
+    val uploads = io.github.jarvis.companion.data.UploadQueue.get(app)
 
     /** Last good server answers, so Lists, Notes and Training stay readable without a connection. */
     private val offlineCache = io.github.jarvis.companion.data.OfflineCache(java.io.File(app.filesDir, "offline_cache.json"))
@@ -163,13 +167,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
-    val money = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
+    val money: MoneyController = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app); it.onSynced = { outbox.markSynced() } }
 
     /** Action inbox (`/inbox`), shown when the server reports `features.inbox`. */
     val inbox = InboxController(safeScope, { api }, { _state.value.status?.features?.get("inbox") == true }, { handleError(actionError(it)) })
 
     /** Paperwork page (`/paperwork/...`, `features.paperwork`): scan, review, file letters; deadlines. */
-    val paperwork = PaperworkController(safeScope, { api }) { inbox.refreshSoon() }
+    val paperwork: PaperworkController = PaperworkController(safeScope, { api }) { inbox.refreshSoon() }.also { pw ->
+        pw.queueScan = { files ->
+            runCatching { uploads.enqueueFiles(io.github.jarvis.companion.data.UploadJob.PAPERWORK, files) { f -> if (f.name.endsWith(".pdf", true)) "application/pdf" else "image/jpeg" } }.isSuccess
+        }
+    }
+
+    /** Everything queued for later (chat, shopping, notes, money, uploads) in one list: the sync chip and its sheet. */
+    val outbox: io.github.jarvis.companion.data.OutboxHub = io.github.jarvis.companion.data.OutboxHub(
+        listOf(offline, money.outboxSource, uploads), java.io.File(app.filesDir, "sync_stamp.txt"),
+    )
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(safeScope, { api })
@@ -353,6 +366,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (api == null) return
         money.flush()
         offline.flush()
+        uploads.resume()
         refreshStatus()
         refreshJobs()
         if (lastEventId == null) loadLatest() else connectEvents()
@@ -361,7 +375,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadLatest() = viewModelScope.launch {
         val a = api ?: return@launch
         try {
-            val (msgs, last) = a.messages()
+            val raw = a.messagesRaw()
+            offlineCache.put(CHAT_CACHE, raw)
+            val (msgs, last) = a.parseMessagesPage(raw)
             lastEventId = last
             _state.update { s ->
                 val local = ChatRows.localKept(s.messages)
@@ -371,8 +387,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             synced()
             connectEvents()
         } catch (e: Exception) {
+            showCachedHistory(a)
             handleError(e)
             scheduleReconnect()
+        }
+    }
+
+    /** Offline at start: the last cached page of the conversation (plus what is queued to send) instead of an empty chat. */
+    private fun showCachedHistory(a: Api) {
+        if (_state.value.messages.any { !it.pending }) return
+        val raw = offlineCache.get(CHAT_CACHE) ?: return
+        val msgs = runCatching { a.parseMessagesPage(raw).first }.getOrNull() ?: return
+        _state.update { s ->
+            val queued = offline.chatMessages().filter { q -> msgs.none { it.clientMsgId == q.clientMsgId } }
+            s.copy(messages = (msgs + queued).sortedBy { it.order })
         }
     }
 
@@ -592,6 +620,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 upsert(m)
                 openMessage(m.id)
             } catch (e: Exception) {
+                if (io.github.jarvis.companion.data.OfflineLogic.isOffline(e) && staged.isNotEmpty() && queueUpload(staged, text)) {
+                    _state.update { it.copy(share = null) }
+                    return@launch
+                }
                 _state.update { s -> s.copy(share = s.share?.copy(busy = false)) }
                 handleError(e)
             } finally {
@@ -645,6 +677,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** No connection: copy the files into the durable upload queue (the caller deletes its temp files). */
+    private fun queueUpload(files: List<StagedFile>, text: String, kind: String? = null): Boolean = runCatching {
+        val k = kind ?: if (files.all { it.mime.startsWith("image/") }) io.github.jarvis.companion.data.UploadJob.PHOTO else io.github.jarvis.companion.data.UploadJob.DOCUMENT
+        uploads.enqueue(k, files, text)
+    }.isSuccess
 
     /** The server's upload cap (asks `/status` when not loaded yet); throws when uploads are off. */
     private suspend fun uploadCap(): Long {
@@ -715,7 +753,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 upsert(uploadWithRetry(staged, ""))
             } catch (e: Exception) {
-                handleError(e)
+                if (!(io.github.jarvis.companion.data.OfflineLogic.isOffline(e) && queueUpload(staged, "", io.github.jarvis.companion.data.UploadJob.VOICE))) handleError(e)
             } finally {
                 Staging.discard(staged)
                 _state.update { it.copy(sending = (it.sending - 1).coerceAtLeast(0)) }
@@ -1068,5 +1106,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val DEFAULT_UPLOAD_CAP = 20L * 1024 * 1024
         const val STATUS_CACHE = "status"
+        const val CHAT_CACHE = "chat/history"
     }
 }

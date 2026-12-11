@@ -84,11 +84,13 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         val ctx = applicationContext
         val api = Uploader.api(ctx) ?: return Result.success()
         val store = WidgetStore.get(ctx)
+        var offline = false
         try {
             store.saved(api.widgets(refresh = inputData.getBoolean(FORCE, false)))
         } catch (e: Exception) {
             Log.i("JarvisWidgets", "refresh failed: $e")
             store.failed(e.message ?: e.javaClass.simpleName)
+            offline = io.github.jarvis.companion.data.OfflineLogic.isOffline(e)
         }
         val force = inputData.getBoolean(FORCE, false)
         val placed = WidgetWork.placed(ctx)
@@ -107,7 +109,8 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (BriefingWidget::class.java in placed) feed(store, WidgetStore.FEED_BRIEFING) { api.rawFeed("/briefing/today") }
         if (LearnWidget::class.java in placed) feed(store, WidgetStore.FEED_LEARN) { api.rawFeed("/learn/today") }
         WidgetWork.redraw(ctx)
-        return Result.success()
+        // offline: keep the last good data on the widgets (with its age) and try again when the connection is back
+        return if (offline && runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
     }
 
     /** Fetches one extra feed; a 404 means the server feature is off, other errors keep the old copy. */
@@ -123,6 +126,7 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
 
     companion object {
         const val FORCE = "force"
+        const val MAX_RETRIES = 6
     }
 }
 

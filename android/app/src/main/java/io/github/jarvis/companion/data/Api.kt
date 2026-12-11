@@ -144,9 +144,16 @@ class Api(private val baseUrl: String, private val token: String?) {
     }
 
     /** Returns history (oldest first) and the event id to resume `/events` from. */
-    suspend fun messages(before: String? = null, limit: Int = 50): Pair<List<Message>, Long> {
+    suspend fun messages(before: String? = null, limit: Int = 50): Pair<List<Message>, Long> = parseMessagesPage(messagesRaw(before, limit))
+
+    /** The same page as raw JSON text (the app keeps the latest page for offline reading). */
+    suspend fun messagesRaw(before: String? = null, limit: Int = 50): String {
         val q = "?limit=$limit" + (before?.let { "&before=$it" } ?: "")
-        val o = call(request("/messages$q").build())
+        return callText(request("/messages$q").build())
+    }
+
+    fun parseMessagesPage(raw: String): Pair<List<Message>, Long> {
+        val o = JSONObject(raw)
         val arr = o.getJSONArray("messages")
         return (0 until arr.length()).map { parseMessage(arr.getJSONObject(it)) } to o.optLong("last_event_id", 0)
     }
@@ -629,15 +636,20 @@ class Api(private val baseUrl: String, private val token: String?) {
     }
 
     /** `POST /paperwork/scan`: a scanned letter (one PDF and/or page JPEGs) -> a draft to review (one model call). */
-    suspend fun paperworkScan(files: List<java.io.File>): PaperScanResult {
+    suspend fun paperworkScan(files: List<java.io.File>, clientId: String? = null): PaperScanResult =
+        PaperworkLogic.scanResult(paperworkScanRaw(files, clientId))
+
+    /** The raw answer; a replayed [clientId] gives `{"duplicate": true}` (maybe without a draft). */
+    suspend fun paperworkScanRaw(files: List<java.io.File>, clientId: String? = null): JSONObject {
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            clientId?.let { addFormDataPart("client_id", it) }
             files.forEach { f ->
                 val mime = if (f.name.lowercase().endsWith(".pdf")) "application/pdf" else if (f.name.lowercase().endsWith(".png")) "image/png" else "image/jpeg"
                 addFormDataPart("file", f.name, f.asRequestBody(mime.toMediaTypeOrNull()))
             }
         }.build()
         val req = request("/paperwork/scan").post(form).build()
-        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> PaperworkLogic.scanResult(JSONObject(checked(r))) } }
+        return withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> JSONObject(checked(r)) } }
     }
 
     suspend fun paperworkDrafts(): List<PaperDraft> = PaperworkLogic.drafts(call(request("/paperwork/drafts").build()))

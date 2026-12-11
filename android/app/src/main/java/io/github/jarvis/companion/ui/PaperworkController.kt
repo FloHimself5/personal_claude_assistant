@@ -65,6 +65,9 @@ class PaperworkController(
         }
     }
 
+    /** Set by the app: queues a scan for the WorkManager upload queue; true when it was queued. */
+    var queueScan: ((List<File>) -> Boolean)? = null
+
     /** Upload a scan (PDF and/or page JPEGs; temp files, deleted when the server answered) and open its review. */
     fun scan(files: List<File>) {
         val a = api() ?: return files.forEach { it.delete() }
@@ -83,7 +86,9 @@ class PaperworkController(
                     onChanged()
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(reading = false, error = e.message ?: "$e") }
+                // no connection: the scan goes to the durable upload queue (copied before the temp files are deleted)
+                val queued = io.github.jarvis.companion.data.OfflineLogic.isOffline(e) && queueScan?.invoke(files) == true
+                _state.update { it.copy(reading = false, error = if (queued) null else e.message ?: "$e") }
             } finally {
                 files.forEach { it.delete() }
             }

@@ -4,6 +4,7 @@ fields, file it into the library and get reminded of its deadlines (a week ahead
 No `from __future__ import annotations`: FastAPI reads the (runtime) ``Authed`` annotation."""
 
 import logging
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
@@ -335,15 +336,26 @@ class PaperworkFeature(Feature):
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
 
+        scan_ids: dict[str, tuple[float, str]] = {}  # client_id -> (time, draft id)
+
+        def seen_scan(cid: str) -> tuple[float, str] | None:
+            now = time.time()
+            for k in [k for k, (t, _) in scan_ids.items() if now - t > 24 * 3600]:
+                del scan_ids[k]
+            return scan_ids.get(cid)
+
         @router.post("/paperwork/scan")
         async def post_scan(request: Request, device: Authed) -> dict[str, Any]:
-            """Multipart: `file` parts (one PDF and/or up to 12 JPEG/PNG pages) -> {"draft"}."""
+            """Multipart: `file` parts (a PDF or up to 12 images), optional `client_id` -> {"draft"}.
+
+            A repeated `client_id` (24 h) is not read again: `{"duplicate": true, "draft"?}`."""
             declared = request.headers.get("content-length")
             if declared is None or not declared.isdigit():
                 raise HTTPException(411, "Content-Length required")
             if int(declared) > MAX_UPLOAD + 64 * 1024:
                 raise HTTPException(413, "scan too large")
             form = await request.form(max_files=MAX_FILES, max_fields=2)
+            cid = str(form.get("client_id") or "").strip()[:100]
             try:
                 files = [
                     (str(f.filename or "page.jpg"), await f.read(MAX_UPLOAD + 1))
@@ -354,6 +366,9 @@ class PaperworkFeature(Feature):
                 await form.close()
             if sum(len(b) for _, b in files) > MAX_UPLOAD:
                 raise HTTPException(413, "scan too large")
+            if cid and (prev := seen_scan(cid)) is not None:
+                old = svc.store.draft(prev[1])
+                return {"duplicate": True, "auto": "duplicate", **({"draft": old.json()} if old else {})}
             try:
                 d = await svc.scan_bytes(files, "app")
             except (ValueError, LookupError) as e:
@@ -361,6 +376,8 @@ class PaperworkFeature(Feature):
             except Exception as e:  # model failure: report, don't crash
                 log.warning("paperwork scan failed: %s", type(e).__name__)
                 raise HTTPException(502, "could not read the letter, try again") from None
+            if cid:
+                scan_ids[cid] = (time.time(), d.id)
             state = await propose_file(svc, d)
             out: dict[str, Any] = {"draft": d.json(), "auto": state}  # "done": filed already (draft is gone)
             if state == "done" and (lid := svc.last_filed.pop(d.id, None)) is not None:

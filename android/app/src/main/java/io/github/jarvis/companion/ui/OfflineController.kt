@@ -5,6 +5,9 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.OfflineQueue
+import io.github.jarvis.companion.data.OutboxItem
+import io.github.jarvis.companion.data.OutboxLogic
+import io.github.jarvis.companion.data.OutboxSource
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,7 +41,7 @@ class OfflineController(
     private val onChatSent: (Message) -> Unit,
     private val onSent: () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
-) {
+) : OutboxSource {
     private val _state = MutableStateFlow(OfflineUi(pending = queue.all()))
     val state: StateFlow<OfflineUi> = _state
     private val lock = Mutex()
@@ -52,6 +55,18 @@ class OfflineController(
         val old = if (oldApproved) 0 else OfflineLogic.old(all, now()).size
         _state.update { it.copy(pending = OfflineLogic.ordered(all), oldAsk = old) }
     }
+
+    override val name = "offline"
+
+    override fun items(): List<OutboxItem> = OfflineLogic.ordered(queue.all()).map { OutboxLogic.fromOp(it, name) }
+
+    override fun retry(id: String) {
+        queue.setFailed(id, false)
+        refreshState()
+        flush()
+    }
+
+    override fun discard(id: String) = drop(id)
 
     /** Queued chat texts as local bubbles (shown with a clock until sent). */
     fun chatMessages(): List<Message> = queue.all().filter { it.kind == QueuedOp.CHAT }.map {
@@ -132,7 +147,10 @@ class OfflineController(
                     scheduleRetry()
                     return@withLock
                 }
-                // refused on purpose (4xx): resending cannot help, drop it
+                // refused on purpose (4xx): resending cannot help; keep it marked failed so the user can Retry or Discard
+                queue.setFailed(op.id, true)
+                refreshState()
+                continue
             }
             queue.removeSent(op) // an op changed while on the wire stays and goes again below
             refreshState()

@@ -371,3 +371,24 @@ async def test_api(tmp_path, svc):
         assert (await c.post("/api/v1/paperwork/scan", headers=auth, files=bad)).status_code == 400
     log.close()
     devices.close()
+
+
+async def test_scan_client_id_replay_is_not_read_twice(tmp_path, svc):
+    log = AppLog(tmp_path / "app.db", keep_events=20)
+    devices = DeviceStore(tmp_path / "app.db")
+    code, _ = devices.new_code("42")
+    token, _ = devices.redeem(code, "Pixel")
+    auth = {"Authorization": f"Bearer {token}"}
+    feat = PaperworkFeature()
+    feat.svc = svc
+    app = FastAPI()
+    app.include_router(app_api_router(AppChannel(log, "42"), devices, extra_routes=[feat.api_routes]))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        files = [("file", ("p1.jpg", jpeg(), "image/jpeg"))]
+        data = {"client_id": "u-1"}
+        first = (await c.post("/api/v1/paperwork/scan", headers=auth, files=files, data=data)).json()
+        again = (await c.post("/api/v1/paperwork/scan", headers=auth, files=files, data=data)).json()
+        assert "duplicate" not in first and again["duplicate"] is True
+        assert len((await c.get("/api/v1/paperwork/drafts", headers=auth)).json()["drafts"]) <= 1
+    log.close()
+    devices.close()

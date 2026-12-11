@@ -92,6 +92,17 @@ class MoneyController(
     private var cm: ConnectivityManager? = null
     val state: StateFlow<MoneyUi> = _state
 
+    /** Called after the outbox sent something (feeds the "last synced" time of the sync chip). */
+    var onSynced: () -> Unit = {}
+
+    /** The money outbox as a source of the shared sync chip (Retry sends now, Discard forgets the op). */
+    val outboxSource: io.github.jarvis.companion.data.OutboxSource = object : io.github.jarvis.companion.data.OutboxSource {
+        override val name = "money"
+        override fun items() = outbox.all().map(io.github.jarvis.companion.data.OutboxLogic::fromMoney)
+        override fun retry(id: String) = flush()
+        override fun discard(id: String) { outbox.remove(id); publish() }
+    }
+
     /** Friendly, localized text for a failed call; never the raw exception message. */
     private fun friendly(e: Exception): String = str.get(
         when {
@@ -324,7 +335,7 @@ class MoneyController(
     fun flush() {
         val a = api() ?: return
         scope.launch {
-            if (flushOps(a) > 0) refresh() else publish()
+            if (flushOps(a) > 0) { onSynced(); refresh() } else publish()
         }
     }
 

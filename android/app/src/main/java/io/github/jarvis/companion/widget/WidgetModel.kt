@@ -107,13 +107,15 @@ object WidgetFormat {
 
     /** "updated 5 min ago" (or the error when the last refresh failed). */
     fun updated(fetchedAt: Long, now: Long, error: String? = null): String {
-        if (error != null) return "offline · $error".take(60)
+        if (error != null && fetchedAt <= 0) return "offline · $error".take(60)
         if (fetchedAt <= 0) return "tap to refresh"
         val min = ((now - fetchedAt).coerceAtLeast(0) / 60_000).toInt()
-        return when {
+        val age = when {
             min < 1 -> "updated just now"
             min < 60 -> "updated $min min ago"
             else -> "updated ${min / 60} h ago"
         }
+        // the last good data stays on screen with its age; the failed refresh only adds "offline"
+        return if (error != null) "$age · offline" else age
     }
 }
