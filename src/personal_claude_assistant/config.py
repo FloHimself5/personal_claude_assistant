@@ -1731,6 +1731,40 @@ class MailTriageConfig(BaseModel):
     """Sort right when the IMAP IDLE listener (mail_listener) sees new mail, not only every `poll_minutes`."""
 
 
+class TravelAutoConfig(BaseModel):
+    """Calendar and travel automations (travel_auto/): travel blocks before located events, a morning commute
+    check, trip prep (packing list + todos) and birthday gift prep. Each is an autonomy kind
+    (``travel.block``, ``travel.commute_check``, ``travel.trip_prep``, ``birthdays.gift_prep``); its level is
+    set in ``autonomy.levels`` ("off" = does nothing)."""
+
+    enabled: bool = True
+    check_minutes: int = Field(10, ge=1, le=240)
+    travel_lookahead_hours: int = Field(48, ge=1, le=168)
+    """Own events starting within this many hours get a "Travel" block."""
+    travel_buffer_min: int = Field(5, ge=0, le=60)
+    travel_min_minutes: int = Field(10, ge=1, le=120)
+    """No block for trips shorter than this."""
+    commute_leave: str = "07:30"
+    """Your usual leave time on workdays (HH:MM); the check runs `commute_lead_min` before it."""
+    commute_lead_min: int = Field(60, ge=10, le=240)
+    commute_delay_min: int = Field(10, ge=3, le=120)
+    """Traffic or train delay (minutes) that counts as "something is off"."""
+    trip_lead_days: int = Field(3, ge=1, le=14)
+    packing_template: list[str] = Field(
+        default_factory=lambda: [
+            "ID / passport", "Tickets and bookings", "Phone charger", "Toiletries", "Medication",
+            "Underwear and socks", "Clothes for each day", "Wallet and cards",
+        ]
+    )  # fmt: skip
+    birthday_lead_days: int = Field(10, ge=2, le=60)
+    gift_ideas: int = Field(3, ge=1, le=6)
+
+    @field_validator("commute_leave")
+    @classmethod
+    def _leave(cls, v: str) -> str:
+        return _hhmm(v)
+
+
 class MailAutoConfig(BaseModel):
     """Mail automations (mail_auto/, needs mail_triage): deliveries on My day, appointment -> calendar draft,
     invoice -> paperwork + pay-by todo, folder rules learned from your moves, unsubscribe from ignored
@@ -1896,6 +1930,7 @@ class Settings(BaseModel):
     mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
     mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
     mail_auto: MailAutoConfig = Field(default_factory=MailAutoConfig)
+    travel_auto: TravelAutoConfig = Field(default_factory=TravelAutoConfig)
     usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
     claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)

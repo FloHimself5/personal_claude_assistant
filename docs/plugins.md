@@ -136,6 +136,7 @@ occurrences, undo = dismiss), `contracts.cancel_letter` (ask; notice deadline wi
 note says cancel/unused: a text draft in the library's paperwork folder, never sent, undo = trash) and
 `paperwork.file_scan` (tell; a scan with confidence >= `paperwork.auto_file_confidence` files itself, undo = back
 to the confirm queue).
+Calendar and travel kinds (`travel_auto/`, default "tell"): `travel.block` (Travel block before own events away; moves with the event), `travel.commute_check` (one line only when the commute is off), `travel.trip_prep` (packing list + todos ~3 days before a multi-day trip), `birthdays.gift_prep` (gift-idea todo ~10 days before; local ideas first, one generic model call only within budget). Config: `travel_auto:`.
 
 Built-in kinds for ops: `backup.disk_tidy` (tell; rotated logs, voice cache, partial downloads, backups beyond
 retention move to `<data>/.tidy_trash` for 24 h = the undo, then purge; triggered by the disk watch or weekly) and
