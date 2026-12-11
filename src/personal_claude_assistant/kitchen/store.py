@@ -291,6 +291,8 @@ class KitchenStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.today = today
         self.instance = instance
+        self.on_low: Callable[[Product, float, str], bool] | None = None
+        """Low-stock hook (kitchen/automations.py): True = taken over, no direct shopping entry."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -671,7 +673,10 @@ class KitchenStore:
         have = self.total(p.id, p.default_unit)
         if have >= p.min_qty - 1e-9 or self.open_entry(p.id) is not None:
             return None
-        return self.shopping_add(p.name, p.min_qty - have, p.default_unit, added_by="auto")
+        need = p.min_qty - have
+        if self.on_low is not None and self.on_low(p, need, p.default_unit):
+            return None
+        return self.shopping_add(p.name, need, p.default_unit, added_by="auto")
 
     def expiring(self, days: int) -> list[StockItem]:
         limit = (self.today() + timedelta(days=days)).isoformat()
@@ -783,6 +788,29 @@ class KitchenStore:
         self._db.execute("DELETE FROM shopping WHERE id=?", (item.id,))
         self._db.commit()
         return item
+
+    def shopping_uncheck(self, ids: Iterable[int]) -> int:
+        """Put ticked entries back on the list (undo of a receipt tick-off)."""
+        n = 0
+        for i in ids:
+            n += self._db.execute("UPDATE shopping SET checked=0, checked_at=NULL WHERE id=?", (i,)).rowcount
+        self._db.commit()
+        return n
+
+    def stock_snapshot(self) -> dict[int, float]:
+        """Stock row id -> qty (to diff what an operation added)."""
+        return {s.id: s.qty for s in self.stock()}
+
+    def stock_take_back(self, sid: int, qty: float) -> None:
+        """Take `qty` back out of one stock row (deleted when nothing is left); undo of an addition."""
+        row = self._db.execute("SELECT qty FROM stock WHERE id=?", (sid,)).fetchone()
+        if row is None:
+            return
+        if row[0] - qty <= 1e-9:
+            self._db.execute("DELETE FROM stock WHERE id=?", (sid,))
+        else:
+            self._db.execute("UPDATE stock SET qty=qty-?, updated=? WHERE id=?", (qty, _now(), sid))
+        self._db.commit()
 
     def shopping_clear_checked(self) -> int:
         cur = self._db.execute("DELETE FROM shopping WHERE checked=1")

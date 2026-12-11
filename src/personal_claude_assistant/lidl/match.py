@@ -117,12 +117,18 @@ def decide(name: str, store: LidlStore, kitchen_store: Any, cfg: Any, norm: Norm
     return Decision("review")  # (e)
 
 
-async def put_in_stock(kitchen: Any, d: Decision, it: Item) -> None:
-    """Add one receipt line per decision ("product" or "new"); weighed items keep their unit (kg)."""
+def stock_row(d: Decision, it: Item) -> dict[str, Any]:
+    """The `purchases_add` row of one receipt line; weighed items keep their unit (kg)."""
     qty: Any = it.qty if it.unit else (int(it.qty) if float(it.qty).is_integer() else it.qty)
     row: dict[str, Any] = {"name": d.name, "qty": qty, "unit": it.unit}
     if d.kind == "new" and d.category:
         row["category"] = d.category
+    return row
+
+
+async def put_in_stock(kitchen: Any, d: Decision, it: Item) -> None:
+    """Add one receipt line per decision ("product" or "new")."""
+    row = stock_row(d, it)
     try:
         await kitchen.purchases_add([row])
     except ValueError:  # unit clash (kg vs pieces): count it once instead of dropping it

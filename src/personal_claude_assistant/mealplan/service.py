@@ -709,7 +709,17 @@ class MealPlanService:
             if nxt is not None and not nxt.posted and nxt.status == "proposed":
                 await self.post_plan(nxt, kind="report", tier="for_you")
         await self.poll_replies()
+        await self.use_it_up(now)
         await self.nudge(now)
+
+    async def use_it_up(self, now: datetime) -> bool:
+        from .automations import use_it_up_check
+
+        try:
+            return await use_it_up_check(self, now)
+        except Exception:
+            log.exception("mealplan: use-it-up check failed")
+            return False
 
     async def run(self, stop: asyncio.Event, every: float = 60.0) -> None:
         while not stop.is_set():

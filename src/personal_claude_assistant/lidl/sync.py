@@ -17,7 +17,7 @@ from typing import Any
 from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card
 from ..core.notice import make_notice
-from .match import Decision, decide, put_in_stock, reprocess_review
+from .match import Decision, decide, put_in_stock, reprocess_review, stock_row
 from .normalize import CATEGORIES_ALL, Norm, normalize
 from .parse import Item, LidlError, Receipt, parse_list, parse_ticket
 from .prices import PriceBook
@@ -217,6 +217,10 @@ class LidlSync:
                     clean, cat = guesses[it.name]
                     n = Norm(clean, cat)
                     rows[i] = (r, it, decide(it.name, self.store, kstore, self.cfg, norm=n))
+        stockable = [(it, d) for _, it, d in rows if d.kind not in ("review", "ignore")]
+        if stockable and await self._auto_stock([stock_row(d, it) for it, d in stockable]):
+            stocked = len(stockable)  # autonomy stocked them (or asked); review lines still go below
+            rows = [x for x in rows if x[2].kind == "review"]
         for r, it, d in rows:
             try:
                 if d.kind == "review":
@@ -230,6 +234,16 @@ class LidlSync:
                 self.store.review_add(r.id, it)
                 reviewed += 1
         return stocked, reviewed
+
+    async def _auto_stock(self, rows: list[dict[str, Any]]) -> bool:
+        """One autonomy action for the sync's stock lines (kitchen/automations.py); False: stock directly."""
+        from ..kitchen.automations import propose_receipt
+
+        try:
+            return bool(await propose_receipt(self.kitchen, rows, source="lidl"))
+        except Exception:
+            log.exception("lidl: autonomy hand-off failed; stocking directly")
+            return False
 
     async def reprocess_review(self) -> dict[str, int]:
         return await reprocess_review(self.store, self.kitchen, self.cfg)

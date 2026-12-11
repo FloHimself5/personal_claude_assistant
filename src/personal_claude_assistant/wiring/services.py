@@ -241,7 +241,11 @@ def _make_kitchen(settings):
     off = OpenFoodFacts() if kc.open_food_facts else None
     by = settings.instance.name if settings.instance.managed else None
     db = kc.db if kc.db.is_absolute() else settings.data_dir / kc.db  # load_settings makes it absolute
-    return KitchenService(KitchenStore(db, instance=by), off, kc.expiring_days)
+    from ..kitchen.automations import register as register_automations
+
+    svc = KitchenService(KitchenStore(db, instance=by), off, kc.expiring_days)
+    register_automations(svc)
+    return svc
 
 
 def _kitchen_servers(kitchen) -> dict:
