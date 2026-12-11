@@ -1,6 +1,13 @@
 # secrets
 .env
+.env.*
+!.env.example
 *.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
 credentials*.json
 client_secret*.json
 token*.json
@@ -28,6 +35,18 @@ private/
 workspace/
 config.yaml
 agents.yaml
+instances.yaml
+# copies and backups of the above, stray databases, the night shift's report
+config.yaml.*
+agents.yaml.*
+*.bak
+*.orig
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+NIGHT_REPORT.md
 
 # android
 android/.gradle/
