@@ -24,6 +24,10 @@ agents:
       - {tool: "Write", action: allow, inside_folder: true}
     max_turns: 30
     max_budget_usd: 0.5
+    # A restart while a job of this agent runs: rerun (safe to repeat: continue its session, else start
+    # over) | ask (default: a card with Retry / Drop) | drop. Queued jobs always start again; jobs waiting
+    # for an approval continue and ask again. At most 2 runs per task.
+    on_restart: rerun
     card:                                # optional: what Jarvis knows about this agent
       does: Sorts and labels mail by rules.md; can summarize the inbox.
       typical_tasks: ["sort new INBOX mail", "summarize mail since yesterday"]

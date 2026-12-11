@@ -75,7 +75,7 @@ fun rememberTicker(running: Boolean): Long {
 }
 
 fun jobColor(job: LiveJob): Color = when {
-    job.needsYou -> Jarvis.Warn
+    job.needsYou || job.interrupted -> Jarvis.Warn
     job.done -> Jarvis.Ok
     !job.active -> Jarvis.Error
     else -> Jarvis.Accent
@@ -132,6 +132,7 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
             Text(
                 when {
                     job.done -> "✓"
+                    job.interrupted -> "⏸"
                     !job.active -> "✗"
                     else -> Jobs.clock(job.elapsedAt(now))
                 },
@@ -143,7 +144,9 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
         val line = when {
             job.needsYou -> stringResource(R.string.jt_job_needs_you)
             job.done -> stringResource(R.string.jt_job_done)
+            job.interrupted -> stringResource(R.string.ui_job_interrupted)
             !job.active -> job.status
+            job.resumed && job.activity.isBlank() && job.note.isBlank() -> stringResource(R.string.ui_job_resumed)
             else -> job.activity.ifBlank { job.note.ifBlank { stringResource(R.string.jt_job_starting) } }
         }
         Text(

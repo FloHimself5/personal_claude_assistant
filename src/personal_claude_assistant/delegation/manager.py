@@ -32,7 +32,7 @@ from ..core.limits import DailyBudget, Hold, RunSlots, run_slot
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
-from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, input_summary, short
+from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, describe_tool, input_summary, short
 from .preapprove import TrashDraft
 from .registry import (
     Action,
@@ -44,7 +44,7 @@ from .registry import (
     user_denied_message,
 )
 from .report import MODE_NOTES, REPORT_SPEC, parse_report, summary_text
-from .store import ACTIVE, INTERRUPTED_ERROR, Job, JobStore
+from .store import ACTIVE, Job, JobStore
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +67,14 @@ RESUME_PROMPT = (
     "The run was interrupted by a restart. Check what was already done and continue the task; "
     "don't repeat finished moves."
 )
-MAX_RESUMES = 1
+MAX_ATTEMPTS = 2
+"""Runs of one request (the first run plus automatic recoveries); then a restart asks the user."""
 RESUME_MAX_AGE = timedelta(hours=6)
+SHUTDOWN_GRACE = 10.0
+"""Seconds a stop waits for running jobs to finish before they are interrupted."""
+CHECKPOINT_EVERY = 5.0
+"""Seconds between persisted tool-step checkpoints of one job (progress notes are always saved)."""
+DROPPED_ERROR = "dropped after a restart"
 
 
 @dataclass
@@ -99,8 +105,11 @@ class JobEvents(Protocol):
 
     async def on_finished(self, job: Job) -> None: ...
     async def on_resumed(self, job: Job) -> None:
-        """A job interrupted by a restart is being resumed."""
+        """A job interrupted by a restart is being resumed (or run again: ``job.recovery``)."""
         ...
+
+    # Optional: ``async def on_interrupted(self, job) -> None`` offers Retry / Drop for a job a restart
+    # stopped and that cannot safely continue on its own (without it: ``on_finished``).
 
 
 @dataclass
@@ -209,6 +218,8 @@ class JobManager:
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._clients: dict[str, ClaudeSDKClient] = {}
         self._stopping = False
+        self.shutdown_grace = SHUTDOWN_GRACE
+        self._checkpointed: dict[str, float] = {}
         self.progress: dict[str, Progress] = {}
         self.live = LiveJobs()
         """Live activity per job for the app (in memory; see delegation.live)."""
@@ -235,16 +246,22 @@ class JobManager:
         if mode and mode not in models:
             known = ", ".join(models) or "none"
             raise DelegationError(f"Agent '{agent_name}' has no mode '{mode}'. Modes: {known}.")
+        self._check_stopping()
         self._check_budget()
         job = self.store.create(
             agent_name, task, origin_channel, origin_chat_id, quiet=quiet, mode=mode or None, workdir=workdir
         )
-        note = MODE_NOTES.get(mode or "")
-        brief = task + (f"\n{note}" if note else "")
-        if extra := self.registry[agent_name].instructions.strip():
-            brief += f"\n\nStanding instructions for this agent:\n{extra}"
-        self._spawn(job.id, TASK_PROMPT.format(task=brief))
+        self._spawn(job.id, self._task_prompt(job))
         return job
+
+    def _task_prompt(self, job: Job) -> str:
+        """The first prompt of a job (also a fresh re-run after a restart)."""
+        note = MODE_NOTES.get(job.mode or "")
+        brief = job.task + (f"\n{note}" if note else "")
+        spec = self.registry.get(job.agent)
+        if spec is not None and (extra := spec.instructions.strip()):
+            brief += f"\n\nStanding instructions for this agent:\n{extra}"
+        return TASK_PROMPT.format(task=brief)
 
     async def send(self, job_id: str, message: str, preapprove: TrashDraft | None = None) -> str:
         """Follow-up to a finished job. `preapprove`: one scoped tool call the user already approved."""
@@ -255,8 +272,11 @@ class JobManager:
             return "Job is busy; wait until it finishes or answers a question."
         if not job.sdk_session_id:
             return "Job has no session to resume."
+        self._check_stopping()
         self._check_budget()
-        self.store.update(job_id, status="queued", error=None)
+        self.store.update(
+            job_id, status="queued", error=None, attempts=0, recovery=None, interrupted_from=None
+        )
         if preapprove is not None:
             self._preapproved.setdefault(job_id, []).append(preapprove)
         self._spawn(job_id, message)
@@ -312,10 +332,24 @@ class JobManager:
             workdir=job.workdir,
         )
 
-    async def shutdown(self) -> None:
-        """Process stop: active jobs become `interrupted` (silently) so the next start can resume them."""
+    async def shutdown(self, grace: float | None = None) -> None:
+        """Process stop: no new run starts; running jobs get `grace` seconds (default ``shutdown_grace``)
+        to finish, then every active job becomes `interrupted` (silently) with the status it had, so the
+        next start can recover it (``resume_interrupted``)."""
         self._stopping = True
-        for job in self.store.list_status("queued", "running", "waiting"):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + (self.shutdown_grace if grace is None else grace)
+        while (left := deadline - loop.time()) > 0:
+            running = [
+                t
+                for jid, t in self._tasks.items()
+                if not t.done() and (j := self.store.get(jid)) is not None and j.status == "running"
+            ]
+            if not running:
+                break
+            await asyncio.wait(running, timeout=min(left, 0.5))
+        for job in self.store.list_status(*ACTIVE):
+            prev = job.status
             client = self._clients.get(job.id)
             if client is not None:
                 with contextlib.suppress(Exception):
@@ -325,47 +359,145 @@ class JobManager:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
-            self.store.update(job.id, status="interrupted")
+            self.store.update(job.id, status="interrupted", interrupted_from=prev)
 
     def mark_stale_interrupted(self) -> int:
         """At startup (before any new job): jobs left active by a crashed process count as interrupted."""
-        stale = self.store.list_status("queued", "running", "waiting")
+        stale = self.store.list_status(*ACTIVE)
         for job in stale:
-            self.store.update(job.id, status="interrupted")
+            self.store.update(job.id, status="interrupted", interrupted_from=job.status)
         return len(stale)
 
+    def _recovery_plan(self, job: Job, now: datetime, max_age: timedelta) -> str:
+        """requeue | resume | rerun | ask | drop for a job a restart interrupted."""
+        spec = self.registry.get(job.agent)
+        if spec is None:
+            return "ask"
+        try:
+            age = now - datetime.fromisoformat(job.updated_at)
+        except ValueError:
+            age = max_age
+        if age >= max_age:
+            return "ask"
+        try:
+            self._check_budget()
+        except DelegationError:
+            return "ask"
+        prev = job.interrupted_from or "running"
+        if prev == "queued":
+            return "requeue"  # never ran this attempt: safe to start
+        if job.attempts >= MAX_ATTEMPTS:
+            return "ask"
+        if prev == "waiting" and job.sdk_session_id:
+            return "resume"  # it waited for the user, the tool did not run: continue, it asks again
+        if spec.on_restart == "rerun":
+            return "resume" if job.sdk_session_id else "rerun"
+        return spec.on_restart
+
     async def resume_interrupted(self, max_age: timedelta = RESUME_MAX_AGE) -> list[str]:
-        """Resume interrupted jobs via their SDK session (once each); fail the rest. Returns resumed ids."""
-        resumed: list[str] = []
+        """After a restart: run interrupted jobs again where that is safe (queued: start; waiting: continue
+        the session; running: the agent's ``on_restart``), drop or offer Retry / Drop for the rest. A job
+        already offered to the user is left alone. Returns the ids that run again."""
+        started: list[str] = []
         now = datetime.now(UTC)
         for job in self.store.list_status("interrupted"):
-            try:
-                age = now - datetime.fromisoformat(job.updated_at)
-            except ValueError:
-                age = max_age
-            ok = (
-                job.agent in self.registry
-                and bool(job.sdk_session_id)
-                and job.resumes < MAX_RESUMES
-                and age < max_age
-            )
-            if ok:
-                try:
-                    self._check_budget()
-                except DelegationError:
-                    ok = False
-            if not ok:
-                failed = self.store.update(job.id, status="failed", error=INTERRUPTED_ERROR)
-                if failed is not None:
-                    await self._notify(self.events.on_finished, failed)
+            if job.recovery == "interrupted" or self._busy(job.id):
                 continue
-            job = self.store.update(job.id, status="queued", error=None, resumes=job.resumes + 1)
-            assert job is not None
-            if not job.quiet:
-                await self._notify(self.events.on_resumed, job)
-            self._spawn(job.id, RESUME_PROMPT)
-            resumed.append(job.id)
-        return resumed
+            plan = self._recovery_plan(job, now, max_age)
+            if plan in ("requeue", "resume", "rerun"):
+                if await self._relaunch(job.id, plan) is not None:
+                    started.append(job.id)
+            elif plan == "drop":
+                dropped = self.store.update(
+                    job.id, status="cancelled", recovery="dropped", error=DROPPED_ERROR, interrupted_from=None
+                )
+                if dropped is not None:
+                    self.live.finished(dropped)
+                    await self._notify(self.events.on_finished, dropped)
+            else:
+                await self._offer(job)
+        return started
+
+    def _busy(self, job_id: str) -> bool:
+        task = self._tasks.get(job_id)
+        return task is not None and not task.done()
+
+    async def _relaunch(self, job_id: str, plan: str) -> Job | None:
+        """Run an interrupted job again: requeue (its stored prompt), resume (its session) or rerun (from
+        scratch). Checks the status first, so a job never runs twice."""
+        job = self.store.get(job_id)
+        if job is None or job.status != "interrupted" or self._busy(job_id):
+            return None
+        common: dict[str, Any] = {"status": "queued", "error": None, "interrupted_from": None}
+        if plan == "requeue":
+            prompt = job.prompt or self._task_prompt(job)
+            if job.recovery in (None, "interrupted"):
+                common["recovery"] = "requeued"  # a queued resume stays "resumed"
+            updated = self.store.update(job_id, **common)
+        elif plan == "resume":
+            prompt = RESUME_PROMPT
+            if job.checkpoint:
+                prompt += f"\nLast progress before the restart: {job.checkpoint}"
+            updated = self.store.update(job_id, **common, recovery="resumed", resumes=job.resumes + 1)
+        else:
+            prompt = self._task_prompt(job)
+            updated = self.store.update(
+                job_id,
+                **common,
+                recovery="rerun",
+                sdk_session_id=None,
+                checkpoint=None,
+                checkpoint_at=None,
+                resumes=job.resumes + 1,
+            )
+        assert updated is not None
+        self._spawn(job_id, prompt)
+        if plan != "requeue" and not updated.quiet:
+            await self._notify(self.events.on_resumed, updated)
+        return updated
+
+    async def _offer(self, job: Job) -> None:
+        """Leave the job interrupted and offer Retry / Drop (once: ``recovery`` = interrupted)."""
+        updated = self.store.update(job.id, recovery="interrupted")
+        assert updated is not None
+        self.live.finished(updated)
+        call = getattr(self.events, "on_interrupted", None) or self.events.on_finished
+        await self._notify(call, updated)
+
+    async def retry_interrupted(self, job_id: str) -> str:
+        """The user's Retry on an interrupted job: continue its session, else run it again."""
+        job = self.store.get(job_id)
+        if job is None:
+            return "Unknown task."
+        if job.status != "interrupted" or self._busy(job_id):
+            return "Already handled."
+        if job.agent not in self.registry:
+            return f"Agent '{job.agent}' no longer exists."
+        try:
+            self._check_stopping()
+            self._check_budget()
+        except DelegationError as e:
+            return str(e)
+        if job.interrupted_from == "queued":
+            plan = "requeue"
+        else:
+            plan = "resume" if job.sdk_session_id else "rerun"
+        self.store.update(job_id, attempts=0)  # a deliberate retry starts a new request
+        return "Started again." if await self._relaunch(job_id, plan) is not None else "Already handled."
+
+    async def drop_interrupted(self, job_id: str) -> str:
+        """The user's Drop on an interrupted job."""
+        job = self.store.get(job_id)
+        if job is None:
+            return "Unknown task."
+        if job.status != "interrupted" or self._busy(job_id):
+            return "Already handled."
+        dropped = self.store.update(
+            job_id, status="cancelled", recovery="dropped", error=DROPPED_ERROR, interrupted_from=None
+        )
+        if dropped is not None:
+            self.live.finished(dropped)
+        return "Dropped."
 
     async def _notify(self, call: Callable[[Job], Awaitable[None]], job: Job) -> None:
         try:
@@ -381,6 +513,10 @@ class JobManager:
 
     # ---- internals ----------------------------------------------------------
 
+    def _check_stopping(self) -> None:
+        if self._stopping:
+            raise DelegationError("Jarvis is restarting; ask again in a moment.")
+
     def _check_budget(self) -> None:
         if self.budget is not None and self.budget.reached():
             raise DelegationError(self.budget.notice())
@@ -391,7 +527,7 @@ class JobManager:
             )
 
     def _spawn(self, job_id: str, prompt: str) -> None:
-        if (job := self.store.get(job_id)) is not None:
+        if (job := self.store.update(job_id, prompt=prompt)) is not None:
             self.live.queued(job)
         self._tasks[job_id] = asyncio.create_task(self._run_job(job_id, prompt))
 
@@ -427,6 +563,11 @@ class JobManager:
             async with self._sem, run_slot(self.run_slots, label=f"job {job_id}") as hold:
                 if hold is not None:
                     self._holds[job_id] = hold
+                if self._stopping:  # the stop began while queued: never start a run now
+                    raise asyncio.CancelledError
+                started = self.store.get(job_id)
+                assert started is not None
+                self.store.update(job_id, attempts=started.attempts + 1)
                 job = self._set_status(job_id, "running")
                 self.progress[job_id] = Progress()
                 out = await self._runner(job, spec, prompt, hooks)
@@ -455,7 +596,12 @@ class JobManager:
             )
         except asyncio.CancelledError:
             # A restart is not the user's /cancel: keep the job resumable.
-            self.store.update(job_id, status="interrupted" if self._stopping else "cancelled")
+            if self._stopping:
+                now = self.store.get(job_id)
+                prev = now.status if now is not None and now.status in ACTIVE else "running"
+                self.store.update(job_id, status="interrupted", interrupted_from=prev)
+            else:
+                self.store.update(job_id, status="cancelled")
             return  # cancel() reports; the caller is not notified twice
         except Exception as e:
             log.exception("job %s failed", job_id)
@@ -466,6 +612,7 @@ class JobManager:
             self._allow_rest.pop(job_id, None)
             self._preapproved.pop(job_id, None)
             self.progress.pop(job_id, None)
+            self._checkpointed.pop(job_id, None)
         assert job is not None
         self.live.finished(job)
         try:
@@ -497,6 +644,9 @@ class JobManager:
         if note is not None:
             p.note = " ".join(note.split())[:80]
             self.live.note(job_id, note)
+            self._checkpoint(job_id, p.note, force=True)
+        elif step is not None:
+            self._checkpoint(job_id, describe_tool(step, tool_input))
         call = getattr(self.events, "on_progress", None)
         job = self.store.get(job_id)
         if call is not None and job is not None:
@@ -504,6 +654,19 @@ class JobManager:
                 await call(job, p)
             except Exception:
                 log.exception("on_progress failed for job %s", job_id)
+
+    def _checkpoint(self, job_id: str, text: str, force: bool = False) -> None:
+        """Persist the job's last progress (throttled), so a restart knows where it stood."""
+        now = time.monotonic()
+        if not text or (not force and now - self._checkpointed.get(job_id, -1e9) < CHECKPOINT_EVERY):
+            return
+        self._checkpointed[job_id] = now
+        try:
+            self.store.update(
+                job_id, checkpoint=short(text, 120), checkpoint_at=datetime.now(UTC).isoformat()
+            )
+        except Exception:
+            log.exception("could not save the checkpoint of job %s", job_id)
 
     def _remember_session(self, job_id: str, sid: str) -> None:
         job = self.store.get(job_id)

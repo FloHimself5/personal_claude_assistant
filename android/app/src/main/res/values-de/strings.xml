@@ -704,6 +704,8 @@
     <string name="ui_job_done">fertig</string>
     <string name="ui_job_searching">sucht</string>
     <string name="ui_job_working">arbeitet</string>
+    <string name="ui_job_interrupted">unterbrochen</string>
+    <string name="ui_job_resumed">fortgesetzt</string>
     <string name="ui_vs_new">Neu</string>
     <string name="ui_vs_learning">Lernen</string>
     <string name="ui_vs_known">Gelernt</string>

@@ -330,11 +330,14 @@ finished in the last 2 h (newest first); `active=1` lists active jobs only. Relo
 {"jobs": [{"id": "a1b2c3", "agent": "jobhunt", "mode": "search", "title": "find new leads",
   "status": "running", "active": true, "needs_you": false, "started_at": 1765400000.0, "elapsed": 130,
   "turns": 6, "tool_calls": 9, "activity": "fetching example.com", "text": "Found 3 new postings…",
-  "note": "2/5 sites", "finished_at": null, "log": [{"at": 1765400100.0, "text": "reading search.md"}]}]}
+  "note": "2/5 sites", "finished_at": null, "recovery": "", "log": [{"at": 1765400100.0, "text": "reading search.md"}]}]}
 ```
 
 - `status`: `queued`, `running`, `waiting` (`needs_you`: a question or approval waits in chat; `activity` is
-  then `waiting for your approval` / `waiting for your answer`), or a final `done`/`failed`/`cancelled`.
+  then `waiting for your approval` / `waiting for your answer`), or a final `done`/`failed`/`cancelled`, or
+  `interrupted` (a restart stopped it; a Retry / Drop card is in the chat).
+- `recovery`: what the last restart did with the job: `resumed` (continued its session), `rerun` (started
+  over), `requeued`, `interrupted` (waits for Retry / Drop), `dropped`; `""` for an undisturbed job.
 - `activity`: the last tool use, human-readable; `log`: the last 15 activities; `text`: last assistant text
   (≤ 120 chars); `note`: the agent's own progress note. Tokens/emails are masked, home paths shown as `~`.
 - Times are epoch seconds; `elapsed` in seconds (frozen when finished).

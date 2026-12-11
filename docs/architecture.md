@@ -147,13 +147,31 @@ stateDiagram-v2
     queued --> cancelled
     running --> cancelled
     waiting --> cancelled: user / watchdog
-    running --> interrupted: process stops
-    interrupted --> queued: next start resumes the SDK session
+    queued --> interrupted: process stops
+    running --> interrupted: process stops (after a short grace)
+    waiting --> interrupted: process stops
+    interrupted --> queued: next start (queued, waiting, or on_restart rerun)
+    interrupted --> cancelled: on_restart drop / user drops
 ```
 
 - `JobManager` starts each task as a separate `ClaudeSDKClient` with `cwd` set to the agent folder and a
-  `can_use_tool` callback. The SDK session id is stored as soon as it is known, so an interrupted job resumes
-  after a restart.
+  `can_use_tool` callback. The SDK session id is stored as soon as it is known, so an interrupted job can
+  continue after a restart.
+- **Restarts.** Jobs live in the `jobs` table of `data/state.db` (status, attempts, last checkpoint = the last
+  progress note or tool step, the status a restart interrupted, the run's prompt). On SIGTERM the manager
+  starts no new run, waits up to 10 s for running jobs to finish, then marks every active job `interrupted`
+  with its previous status (a crash: the next start does the same). Once the channels are up, recovery runs:
+  - **queued**: started again with its stored prompt (it never ran: safe);
+  - **waiting** (approval or question): its session continues; the tool did not run, so the agent asks again
+    and the new prompt is posted (an old button still answers it once the job waits again);
+  - **running**: the agent's `on_restart` in `agents.yaml`: `rerun` (safe to repeat: continue the session,
+    else start from scratch), `ask` (default: a card with **Retry** / **Drop**, durable buttons that also
+    work after another restart) or `drop`.
+  - At most 2 runs per request (`attempts`): an interrupted job past that, one older than 6 h, one over
+    budget or of a removed agent gets the Retry / Drop card instead. Each job gets the card once, and a
+    status check before every start means no job runs twice.
+  - `recovery` (`requeued`, `resumed`, `rerun`, `interrupted`, `dropped`) shows in the live status
+    (`GET /jobs`), the app's agents strip, the dashboard's tasks list and the admin console's jobs list.
 - **Permission bridge.** Every tool call is matched against the agent's rules (first match wins):
   `allow`, `confirm` (buttons in the chat) or `deny`; no match falls back to `delegation.default_action`.
   Rules can require paths inside the agent folder, and Bash rules match command globs but never a command

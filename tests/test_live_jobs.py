@@ -122,6 +122,7 @@ async def test_manager_feeds_live(tmp_path):
     assert seen[0]["status"] == "waiting" and seen[0]["activity"] == WAIT_APPROVAL
     assert seen[0]["tool_calls"] == 2 and seen[0]["text"] == "Starting"
     assert finished[0]["status"] == "done" and finished[0]["log"][0]["text"] == "fetching example.com"
+    assert finished[0]["recovery"] == ""
 
 
 # ---- app API -----------------------------------------------------------------------------------

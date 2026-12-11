@@ -16,7 +16,7 @@
     <tr><th>Job</th><th>Agent</th><th>Status</th><th>Mode</th><th>Started</th><th>Updated</th><th>Turns</th><th>Cost</th></tr>
     {% for j in a.recent %}
     <tr><td class="mono">{{ j.id }}</td><td>{{ j.agent }}</td>
-      <td><span class="pill {{ {'running':'ok','waiting':'warn','failed':'bad'}.get(j.status, '') }}">{{ j.status }}</span></td>
+      <td><span class="pill {{ {'running':'ok','waiting':'warn','failed':'bad','interrupted':'warn'}.get(j.status, '') }}">{{ j.status }}</span>{% if j.recovery %} <span class="pill {{ 'warn' if j.recovery == 'interrupted' }}" title="after a restart">{{ j.recovery }}</span>{% endif %}</td>
       <td>{{ j.mode or "–" }}</td><td class="note">{{ (j.created_at or "")[:16]|replace("T", " ") }}</td>
       <td class="note">{{ (j.updated_at or "")[:16]|replace("T", " ") }}</td><td>{{ j.turns }}</td><td>${{ "%.2f"|format(j.cost_usd or 0) }}</td></tr>
     {% endfor %}

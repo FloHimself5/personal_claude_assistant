@@ -213,6 +213,8 @@ class ChatBridge:
         self._item_choices: dict[tuple[str, int], str] = {}
         """(job_id, item index) -> chosen label (guards double clicks; in memory like the buttons)."""
         register_action("delegation.answer", self._answer_stored, alive=self._answer_alive)
+        register_action("delegation.interrupted_retry", self._retry_stored)
+        register_action("delegation.interrupted_drop", self._drop_stored)
 
     # ---- durable prompt buttons (core/actions.py) ----------------------------------------------
 
@@ -543,9 +545,52 @@ class ChatBridge:
         )
 
     async def on_resumed(self, job: Job) -> None:
-        ids = await self.post(job, "resumed after restart")
+        text = "started again after restart" if job.recovery == "rerun" else "resumed after restart"
+        ids = await self.post(job, text)
         if ids:
             self._lines[job.id] = _Line(ids[-1], time.monotonic())
+
+    # ---- interrupted by a restart: Retry / Drop (durable, so they work after another restart) ----
+
+    async def on_interrupted(self, job: Job) -> None:
+        """A restart stopped the job and it can't safely continue on its own: offer Retry / Drop."""
+        await self._close_line(job)
+        where = f" (last step: {short(job.checkpoint, 80)})" if job.checkpoint else ""
+        title = f"{agent_label(job.agent)}: stopped by a restart"
+        body = f"{short(job.task, 120)}{where}. Run it again or drop it?"
+        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
+
+        def live(fn: Callable[[str], Awaitable[str]]) -> Callable[[], Awaitable[None]]:
+            return lambda: self._interrupted_choice(job.id, fn)
+
+        assert self.manager is not None
+        actions = durable_choices(
+            {
+                "Retry": (
+                    "delegation.interrupted_retry",
+                    {"job": job.id},
+                    live(self.manager.retry_interrupted),
+                ),
+                "Drop": ("delegation.interrupted_drop", {"job": job.id}, live(self.manager.drop_interrupted)),
+            }
+        )
+        await self.post(job, f"{title}\n{body}", "info", actions=actions, notice=notice, plain=True)
+
+    async def _interrupted_choice(self, job_id: str, fn: Callable[[str], Awaitable[str]]) -> None:
+        if self.manager is None:
+            return
+        reply = await fn(job_id)
+        job = self.manager.store.get(job_id)
+        if job is not None and reply != "Started again.":  # a started run reports itself
+            await self.post(job, reply)
+
+    async def _retry_stored(self, p: dict[str, Any]) -> None:
+        if self.manager is not None:
+            await self._interrupted_choice(str(p.get("job", "")), self.manager.retry_interrupted)
+
+    async def _drop_stored(self, p: dict[str, Any]) -> None:
+        if self.manager is not None:
+            await self._interrupted_choice(str(p.get("job", "")), self.manager.drop_interrupted)
 
     @staticmethod
     def report_of(job: Job) -> Report:
@@ -608,6 +653,9 @@ class ChatBridge:
             return
         if job.status == "failed" and job.error == INTERRUPTED_ERROR:
             await self.post(job, "stopped by a restart and could not be resumed; please ask again.")
+            return
+        if job.recovery == "dropped":
+            await self.post(job, "stopped by a restart and dropped (this agent's on_restart: drop).")
             return
         if job.status == "failed":
             await self._report_failure(job)

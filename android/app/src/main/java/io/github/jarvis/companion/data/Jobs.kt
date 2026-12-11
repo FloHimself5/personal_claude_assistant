@@ -24,10 +24,15 @@ data class LiveJob(
     val note: String,
     val log: List<JobActivity>,
     val receivedAt: Long = 0L,
+    /** After a restart: "resumed", "rerun", "requeued", "interrupted" (Retry / Drop card), "dropped"; else "". */
+    val recovery: String = "",
 ) {
     val active get() = status in ACTIVE
     val needsYou get() = status == "waiting"
     val done get() = status == "done"
+    val interrupted get() = status == "interrupted"
+    /** Running again after a restart (continued or started over). */
+    val resumed get() = active && recovery in RESUMED
     val label get() = if (mode.isBlank()) agent else "$agent · $mode"
 
     /** Seconds since the run started, ticking locally while active. */
@@ -35,6 +40,7 @@ data class LiveJob(
 
     companion object {
         val ACTIVE = setOf("queued", "running", "waiting")
+        val RESUMED = setOf("resumed", "rerun")
     }
 }
 
@@ -59,6 +65,7 @@ fun parseJob(o: JSONObject, receivedAt: Long = 0L): LiveJob {
         note = o.s("note"),
         log = log,
         receivedAt = receivedAt,
+        recovery = o.s("recovery"),
     )
 }
 
@@ -78,7 +85,7 @@ object Jobs {
     /** Strip after a `job.updated` / `job.finished` event: replace by id, keep order (new ones last). */
     fun apply(current: List<LiveJob>, job: LiveJob): List<LiveJob> {
         val i = current.indexOfFirst { it.id == job.id }
-        if (i < 0) return if (job.active || job.done) current + job else current
+        if (i < 0) return if (job.active || job.done || job.interrupted) current + job else current
         return current.toMutableList().also { it[i] = job }
     }
 
@@ -95,7 +102,9 @@ object Jobs {
         job.needsYou -> s.get(R.string.ui_job_needs_you)
         job.status == "queued" -> s.get(R.string.ui_job_queued)
         job.done -> s.get(R.string.ui_job_done)
+        job.interrupted -> s.get(R.string.ui_job_interrupted)
         !job.active -> job.status
+        job.resumed && job.activity.isBlank() -> s.get(R.string.ui_job_resumed)
         SEARCH.any { job.activity.startsWith(it) } -> s.get(R.string.ui_job_searching)
         else -> job.activity.substringBefore(' ').trimEnd(':').ifBlank { s.get(R.string.ui_job_working) }
     }

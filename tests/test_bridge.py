@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fakes import FakeAgent
 
-from personal_claude_assistant.core.interfaces import IncomingMessage
+from personal_claude_assistant.core.interfaces import IncomingMessage, OutgoingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.delegation.bridge import NO_ANSWER, ChatBridge
 from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
@@ -208,16 +208,53 @@ async def test_commands_and_no_bridge(tmp_path):
 
 async def test_bridge_restart_messages(tmp_path):
     ch, bridge, mgr, _ = build(tmp_path)
+
+    async def send_actions(chat_id, text, labels, on_action, reply_to=None, **kw):
+        ch.buttons.append((chat_id, text, labels, on_action))
+        return await ch.send(OutgoingMessage(chat_id, text))
+
+    ch.send_actions = send_actions
     job = mgr.store.create("a", "mail", "fake", "D1")
-    mgr.store.update(job.id, status="interrupted", sdk_session_id="s")
+    mgr.store.update(job.id, status="interrupted", interrupted_from="waiting", sdk_session_id="s")
     lost = mgr.store.create("a", "other", "fake", "D1")
-    mgr.store.update(lost.id, status="interrupted")
+    mgr.store.update(lost.id, status="interrupted", interrupted_from="running", checkpoint="reading a.md")
     await mgr.resume_interrupted()
     await mgr.wait(job.id)
     texts = ch.texts("D1")
     assert "A: resumed after restart" in texts
-    assert any("ask again" in t for t in texts)
     assert any("all done" in t for t in texts)
+    # the running job (on_restart: ask) gets a Retry / Drop card
+    chat, text, options, on_choice = next(b for b in ch.buttons if "restart" in b[1])
+    assert "stopped by a restart" in text and "reading a.md" in text and options == ["Retry", "Drop"]
+    await on_choice("Retry")
+    await mgr.wait(lost.id)
+    assert mgr.store.get(lost.id).status == "done"
+    await on_choice("Drop")  # same group: the first click closed both
+    assert mgr.store.get(lost.id).status == "done"
+
+
+async def test_interrupted_card_buttons_survive_a_restart(tmp_path):
+    from personal_claude_assistant.core import actions as acts
+
+    acts.set_registry(acts.ActionRegistry(tmp_path / "actions.db"))
+    try:
+        ch, bridge, mgr, _ = build(tmp_path)
+        job = mgr.store.create("a", "mail", "fake", "D1")
+        mgr.store.update(job.id, status="interrupted", interrupted_from="running")
+        await mgr.resume_interrupted()
+        assert mgr.store.get(job.id).recovery == "interrupted"
+        # a new process: fresh bridge + manager, the stored Drop button still works
+        ch2, bridge2, mgr2, _ = build(tmp_path)
+        assert await mgr2.resume_interrupted() == []  # no second card
+        rows = acts.registry()._db.execute("SELECT id, kind FROM actions").fetchall()
+        drop = next(i for i, k in rows if k == "delegation.interrupted_drop")
+        assert await acts.registry().run(drop) == "ok"
+        assert mgr2.store.get(job.id).status == "cancelled"
+        assert any("Dropped" in t for t in ch2.texts("D1"))
+        retry = next(i for i, k in rows if k == "delegation.interrupted_retry")
+        assert await acts.registry().run(retry) == "used"
+    finally:
+        acts.set_registry(None)
 
 
 async def test_stored_prompt_buttons_only_resolve_a_live_unanswered_prompt(tmp_path):

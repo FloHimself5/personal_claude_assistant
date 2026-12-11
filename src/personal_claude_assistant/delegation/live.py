@@ -159,6 +159,8 @@ class LiveJob:
     """Clock of the last SDK activity (status change, tool call, message, note)."""
     status_since: float = 0.0
     pending: Pending | None = None
+    recovery: str = ""
+    """After a restart: "resumed", "rerun", "requeued", "interrupted" (Retry / Drop offered), "dropped"."""
     log: deque[tuple[float, str]] = field(default_factory=lambda: deque(maxlen=LOG_MAX))
 
     def to_json(self, now: float) -> dict[str, Any]:
@@ -181,6 +183,7 @@ class LiveJob:
             "finished_at": self.finished_at,
             "idle": int(max(0.0, now - (self.last_activity or self.started))),
             "pending": self.pending.to_json(now) if self.pending else None,
+            "recovery": self.recovery,
             "log": [{"at": t, "text": a} for t, a in self.log],
         }
 
@@ -207,6 +210,7 @@ class LiveJobs:
             now,
             last_activity=now,
             status_since=now,
+            recovery=job.recovery or "",
         )
         self._emit(job.id)
 
@@ -260,6 +264,7 @@ class LiveJobs:
                 job.id, job.agent, job.mode, short(scrub(job.task), TITLE_MAX), job.status, self.clock()
             )
         j.status = job.status
+        j.recovery = job.recovery or ""
         j.finished_at = self.clock()
         j.pending = None
         if j.activity in (WAIT_APPROVAL, WAIT_ANSWER):

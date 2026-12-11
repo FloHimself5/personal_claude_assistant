@@ -82,7 +82,9 @@ def test_summary_insights_jobs_backup(tmp_path):
     j1 = jobs.create("coder", SECRET, "app", "chat-1")
     jobs.update(j1.id, status="running", summary=SECRET, error=SECRET)
     j2 = jobs.create("research", SECRET, "app", "chat-1")
-    jobs.update(j2.id, status="done", cost_usd=0.123, turns=4, report=SECRET)
+    jobs.update(j2.id, status="done", cost_usd=0.123, turns=4, report=SECRET, recovery="resumed")
+    j3 = jobs.create("research", SECRET, "app", "chat-1")
+    jobs.update(j3.id, status="interrupted", recovery=SECRET)  # unknown label: never passed on
     counter = NoticeCounter(tmp_path / "notices.db")
     counter.add("report", "whenever")
     backup = BackupService(BackupConfig(), [], tmp_path / "b", tmp_path / "backup_state.json", tmp_path)
@@ -101,6 +103,7 @@ def test_summary_insights_jobs_backup(tmp_path):
     assert s["jobs"]["running"] == 1 and s["jobs"]["queued"] == 0
     assert {r["agent"] for r in s["jobs"]["recent"]} == {"coder", "research"}
     assert set(s["jobs"]["recent"][0]) == set(ops.JOB_FIELDS)
+    assert {r["recovery"] for r in s["jobs"]["recent"]} == {None, "resumed"}
     assert s["backup"]["restore"]["ok"] is False and "detail" not in s["backup"]["restore"]
     assert s["backup"]["disk"] == {"free_gb": 3.2, "min_gb": 5.0, "low": True}
 

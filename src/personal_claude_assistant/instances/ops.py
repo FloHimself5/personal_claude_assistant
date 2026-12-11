@@ -53,8 +53,10 @@ SUMMARY_KEYS = frozenset(
     }
 )
 JOB_STATUSES = frozenset({"queued", "running", "waiting", "done", "failed", "cancelled", "interrupted"})
-JOB_FIELDS = ("id", "agent", "status", "mode", "created_at", "updated_at", "cost_usd", "turns")
+JOB_FIELDS = ("id", "agent", "status", "mode", "created_at", "updated_at", "cost_usd", "turns", "recovery")
 """What the console sees of a job: never its task, summary, report, error or chat ids."""
+JOB_RECOVERIES = frozenset({"requeued", "resumed", "rerun", "interrupted", "dropped"})
+"""What a restart did with a job (delegation.store.RECOVERY_LABELS)."""
 RECENT_JOBS = 12
 INSIGHT_DAYS = 30
 CONNECTION_STATES = frozenset({"on", "basic", "off", "needs_action", "paused", "error"})
@@ -260,6 +262,7 @@ def _jobs(store: Any) -> dict[str, Any] | None:
     for j in store.list(limit=RECENT_JOBS):
         row = {k: getattr(j, k, None) for k in JOB_FIELDS}
         row["status"] = row["status"] if row["status"] in JOB_STATUSES else "other"
+        row["recovery"] = row["recovery"] if row["recovery"] in JOB_RECOVERIES else None
         row["cost_usd"] = round(float(row["cost_usd"] or 0), 2)
         row["turns"] = int(row["turns"] or 0)
         recent.append(row)

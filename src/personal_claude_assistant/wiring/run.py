@@ -276,7 +276,7 @@ async def _shutdown(app: App) -> None:
             await asyncio.wait(dash_tasks, timeout=5)
     if app.manager is not None:
         try:
-            await app.manager.shutdown()  # running jobs -> interrupted, resumed on next start
+            await app.manager.shutdown()  # short grace, then active jobs -> interrupted
         except Exception:
             log.exception("could not interrupt delegated jobs")
     await asyncio.gather(*(_stop(ch) for ch in app.ctx.channels.values()))

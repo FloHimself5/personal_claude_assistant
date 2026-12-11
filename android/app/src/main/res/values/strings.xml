@@ -750,6 +750,8 @@
     <string name="ui_job_done">done</string>
     <string name="ui_job_searching">searching</string>
     <string name="ui_job_working">working</string>
+    <string name="ui_job_interrupted">interrupted</string>
+    <string name="ui_job_resumed">resumed</string>
     <string name="ui_vs_new">New</string>
     <string name="ui_vs_learning">Learning</string>
     <string name="ui_vs_known">Known</string>

@@ -43,4 +43,17 @@ class JobsTest {
         assertEquals("[jobhunt · a1]", Jobs.prefix(job()))
         assertEquals("jobhunt · search", job().label)
     }
+
+    @Test
+    fun restartRecoveryStates() {
+        val interrupted = job(status = "interrupted").copy(recovery = "interrupted")
+        assertEquals("interrupted", Jobs.state(interrupted, S))
+        assertTrue(interrupted.interrupted && !interrupted.active)
+        assertEquals(listOf("a1"), Jobs.apply(emptyList(), interrupted).map { it.id }) // shown briefly
+        val resumed = job(activity = "").copy(recovery = "resumed")
+        assertTrue(resumed.resumed)
+        assertEquals("resumed", Jobs.state(resumed, S))
+        assertEquals("reading", Jobs.state(job().copy(recovery = "rerun"), S)) // live activity wins
+        assertFalse(job(status = "done").copy(recovery = "resumed").resumed)
+    }
 }

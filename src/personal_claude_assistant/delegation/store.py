@@ -12,6 +12,9 @@ from personal_claude_assistant.util.db import connect as locked_connect
 
 ACTIVE = ("queued", "running", "waiting")
 INTERRUPTED_ERROR = "interrupted by restart"
+RECOVERY_LABELS = ("requeued", "resumed", "rerun", "interrupted", "dropped")
+"""`Job.recovery` after a restart: started again from the queue, continued via its session, run again
+from scratch, waiting for the user (Retry / Drop card), dropped by the agent's ``on_restart``."""
 
 
 @dataclass
@@ -44,6 +47,17 @@ class Job:
     """Task mode (key of the agent's `models`): picks the model for this job and its follow-ups."""
     workdir: str | None = None
     """Folder the job runs in instead of the agent's path (e.g. a git worktree); rules apply to it."""
+    attempts: int = 0
+    """Runs of the current request (start or follow-up); recovery after a restart stops at the cap."""
+    checkpoint: str | None = None
+    """Last progress the job reported (note or tool step), persisted while it runs."""
+    checkpoint_at: str | None = None
+    interrupted_from: str | None = None
+    """The status (queued / running / waiting) the job had when a restart interrupted it."""
+    recovery: str | None = None
+    """What the restart recovery did (see RECOVERY_LABELS); None for an undisturbed job."""
+    prompt: str | None = None
+    """The prompt of the current run (a queued job starts again with it after a restart)."""
 
 
 _COLS = [f.name for f in fields(Job)]
@@ -81,6 +95,11 @@ class JobStore:
         if "resumes" not in cols:
             self._db.execute("ALTER TABLE jobs ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0")
         for col in ("report", "report_json", "mode", "workdir"):
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
+        if "attempts" not in cols:
+            self._db.execute("ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+        for col in ("checkpoint", "checkpoint_at", "interrupted_from", "recovery", "prompt"):
             if col not in cols:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
         self._db.execute(

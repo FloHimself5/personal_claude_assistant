@@ -181,6 +181,9 @@ class AgentSpec(BaseModel):
     card: AgentCard | None = None
     instructions: str = ""
     """Standing instructions added to every task brief (used by agents Jarvis creates)."""
+    on_restart: Literal["rerun", "ask", "drop"] = "ask"
+    """What a restart does with a job of this agent that was running: ``rerun`` (safe to repeat: continue
+    its session, else start it again), ``ask`` (a card with Retry / Drop) or ``drop``."""
 
     @field_validator("path")
     @classmethod
