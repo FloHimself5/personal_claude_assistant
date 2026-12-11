@@ -426,6 +426,8 @@ def test_hide_personal_keeps_ordinary_numbers():
         assert hide_personal(s, home="/nonexistent") == s
     for s in ("lat=<coord>", "latency: 12.345 ms", "lon=7 lat: 52.1", "plat=52.12345"):
         assert hide_personal(s, home="/nonexistent") == s
+    for s in ("at 2026-12-10T08:00:00+0100 ok", "delta +1234 lines, 1e+12345678", "sum 5+12345678901"):
+        assert hide_personal(s, home="/nonexistent") == s
 
 
 @pytest.mark.parametrize(
@@ -434,9 +436,12 @@ def test_hide_personal_keeps_ordinary_numbers():
         ("fix lat=52.123456 lon=-13.987654 acc=12", "fix lat=<coord> lon=<coord> acc=12"),
         ('{"latitude": 52.1234, "longitude": 13.9876}', '{"latitude": <coord>, "longitude": <coord>}'),
         ("point lng: 13.987 ok", "point lng: <coord> ok"),
+        ("login for +49 151 2345678 failed", "login for <phone> failed"),
+        ("sms to +4915123456789, retry", "sms to <phone>, retry"),
+        ("call (+1 555-010-9999)", "call (<phone>)"),
     ],
 )
-def test_hide_personal_masks_named_coordinates(raw, masked):
+def test_hide_personal_masks_named_coordinates_and_phone_numbers(raw, masked):
     from personal_claude_assistant.diagnostics.redact import hide_personal
 
     out = hide_personal(raw, home="/nonexistent")

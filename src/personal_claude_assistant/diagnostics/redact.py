@@ -103,6 +103,8 @@ _HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
 _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
+_PHONE = re.compile(r"(?<![\w.+])\+\d{1,3}(?:[ /-]?\d){7,13}\b")
+"""A phone number in international form (`+49 151 2345678`); national forms look like any other number."""
 
 
 def hide_home(text: str, home: str | None = None) -> str:
@@ -115,9 +117,10 @@ def hide_home(text: str, home: str | None = None) -> str:
 
 def hide_personal(text: str, home: str | None = None) -> str:
     """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
-    folders become `~` and precise coordinate pairs `<coords>`. Log files keep both: they stay local."""
+    folders become `~`, precise coordinates `<coords>` / `<coord>` and international phone numbers
+    `<phone>`. Log files keep these: they stay local."""
     text = _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
-    return _LATLON.sub(lambda m: m[1] + "<coord>", text)
+    return _PHONE.sub("<phone>", _LATLON.sub(lambda m: m[1] + "<coord>", text))
 
 
 class RedactFilter(logging.Filter):
