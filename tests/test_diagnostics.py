@@ -386,6 +386,9 @@ def test_format_errors(tmp_path):
     assert lines[0] == "**Errors (last 24 h)** — 2 kinds, 4 events"
     assert lines[1].startswith("`#1` calendar_g ×3 · ") and "HTTPStatusError" in lines[1]
     assert format_errors([], 6) == "No errors in the last 6 h. ✓"
+    s.record("driving", "c", "no route from 52.123456,13.987654 in /home/someone/app/x.py", now=now)
+    text = format_errors(s.since(now - timedelta(hours=24)), 24, now)
+    assert "no route from <coords> in ~/app/x.py" in text and "someone" not in text
 
 
 def test_parse_hours():
