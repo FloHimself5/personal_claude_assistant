@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import discord
 
 from ..config import DiscordConfig
@@ -38,6 +39,9 @@ MAX_LEN = 2000
 MAX_FILES = 10
 CARD_CLICKS_MAX = 200
 """Card messages with decision rows whose click handler is kept for row edits."""
+RETRY_MIN = 5.0
+RETRY_MAX = 300.0
+"""Backoff bounds (seconds) for login/gateway retries after network failures."""
 
 
 _SILENT: contextvars.ContextVar[bool] = contextvars.ContextVar("discord_silent", default=False)
@@ -72,7 +76,31 @@ class DiscordChannel:
 
     async def start(self, on_message: MessageHandler) -> None:
         self._on_message = on_message
-        await self.client.start(self.token)
+        async with self.client:
+            await self._retry("login", lambda: self.client.login(self.token))
+            while not self.client.is_closed():
+                await self._retry("connect", lambda: self.client.connect(reconnect=True))
+
+    async def _retry(self, what: str, call: Callable[[], Awaitable[None]]) -> None:
+        """Run `call`, retrying network failures with backoff (5 s doubling up to 300 s).
+
+        discord.py's own reconnect loop crashes with `AttributeError` on `self.ws.sequence` when
+        the gateway never opened (e.g. DNS down after wake); that and plain network errors are
+        retried here instead of taking the whole app down. Auth errors still propagate."""
+        delay = RETRY_MIN
+        while not self.client.is_closed():
+            try:
+                await call()
+                return
+            except (OSError, aiohttp.ClientError, discord.GatewayNotFound) as e:
+                err: BaseException = e
+            except AttributeError as e:
+                if getattr(self.client, "ws", None) is not None:
+                    raise
+                err = e
+            log.warning("discord %s failed (%s: %s); retrying in %.0fs", what, type(err).__name__, err, delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RETRY_MAX)
 
     async def stop(self) -> None:
         await self.client.close()
