@@ -613,6 +613,15 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun usProposals(): List<DateProposal> = UsParse.proposals(call(request("/us/date/proposals").build()))
 
+    /** Coarse presence (`/us/presence`): my sharing state and the partner's home / away / on the way. */
+    suspend fun usPresence(): PresenceInfo = UsParse.presence(call(request("/us/presence").build()))
+
+    /** Pause sharing my presence; [hours] null = until resumed. */
+    suspend fun usPresencePause(hours: Double?): PresenceInfo =
+        UsParse.presence(call(post("/us/presence/pause", JSONObject().apply { if (hours != null) put("hours", hours) })))
+
+    suspend fun usPresenceResume(): PresenceInfo = UsParse.presence(call(post("/us/presence/resume", JSONObject())))
+
     suspend fun usAsk(n: Int, surprise: Boolean): String =
         call(post("/us/date/ask", JSONObject().put("n", n).put("surprise", surprise))).optString("text")
 

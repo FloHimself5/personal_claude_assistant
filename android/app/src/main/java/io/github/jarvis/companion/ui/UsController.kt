@@ -4,6 +4,7 @@ import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.BucketState
 import io.github.jarvis.companion.data.DateProposal
+import io.github.jarvis.companion.data.PresenceInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 data class UsUi(
     val bucket: BucketState? = null,
     val proposals: List<DateProposal> = emptyList(),
+    val presence: PresenceInfo? = null,
     val message: String? = null,
     val error: String? = null,
 )
@@ -36,7 +38,19 @@ class UsController(private val scope: CoroutineScope, private val api: () -> Api
     fun refresh() = run { a ->
         val b = a.usBucket()
         val p = runCatching { a.usProposals() }.getOrDefault(emptyList())
-        _state.update { it.copy(bucket = b, proposals = p, error = null) }
+        val pres = runCatching { a.usPresence() }.getOrNull()
+        _state.update { it.copy(bucket = b, proposals = p, presence = pres ?: it.presence, error = null) }
+    }
+
+    /** Pause sharing my presence ([hours] null = until resumed) or resume it. */
+    fun pausePresence(hours: Double?) = run { a ->
+        val pres = a.usPresencePause(hours)
+        _state.update { it.copy(presence = pres) }
+    }
+
+    fun resumePresence() = run { a ->
+        val pres = a.usPresenceResume()
+        _state.update { it.copy(presence = pres) }
     }
 
     fun add(title: String, kind: String) = run { a ->

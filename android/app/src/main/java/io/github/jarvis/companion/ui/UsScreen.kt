@@ -14,6 +14,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,9 +28,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.PresenceInfo
 import io.github.jarvis.companion.data.UsParse
 
 /** Us: private swipe deck (drag right = yes, left = no, or tap), matches, done items and date-night proposals. */
@@ -46,6 +49,7 @@ fun UsScreen(us: UsController) {
                 Text(if (m == "match") stringResource(R.string.us_match) else m, style = MaterialTheme.typography.titleSmall)
             }
         }
+        ui.presence?.let { pres -> item(key = "presence") { PresenceCard(pres, us) } }
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })
@@ -103,6 +107,37 @@ fun UsScreen(us: UsController) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** The partner's coarse state and my own sharing toggle (on = shared, off = paused until resumed). */
+@Composable
+private fun PresenceCard(p: PresenceInfo, us: UsController) {
+    val ctx = LocalContext.current
+    val strings = remember(ctx) { ctx.appStrings() }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.us_presence), style = MaterialTheme.typography.titleSmall)
+            UsParse.partnerLine(p, strings)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            if (!p.share) {
+                Text(stringResource(R.string.us_pres_opt_in), style = MaterialTheme.typography.bodySmall)
+                return@Column
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.us_pres_share))
+                    val mine = if (p.paused) {
+                        p.pausedUntil?.let { stringResource(R.string.us_pres_paused_until, UsParse.time(it)) } ?: stringResource(R.string.us_pres_paused)
+                    } else {
+                        UsParse.presenceLabel(p.me, strings)
+                    }
+                    Text(mine, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(!p.paused, { on -> if (on) us.resumePresence() else us.pausePresence(null) })
+            }
+            if (!p.paused) TextButton({ us.pausePresence(2.0) }) { Text(stringResource(R.string.us_pres_pause_2h)) }
+            Text(stringResource(R.string.us_pres_share_hint), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

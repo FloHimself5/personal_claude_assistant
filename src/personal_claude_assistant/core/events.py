@@ -89,6 +89,20 @@ class EventBus:
         self._subs.clear()
 
 
+TOPICS: dict[str, str] = {
+    "us.presence_changed": (
+        "us/presence.PresenceChanged: a member's coarse presence changed (person, state home|away|on_the_way|"
+        "paused|unknown, eta_min, mine). No coordinates or place names."
+    ),
+}
+"""Known publishable topics (name -> what the event carries), for automations to pick from."""
+
+
+def register_topic(name: str, doc: str) -> None:
+    """Add a publishable topic to `TOPICS` (features call this for their own events)."""
+    TOPICS.setdefault(name, doc)
+
+
 _bus: EventBus | None = None
 
 

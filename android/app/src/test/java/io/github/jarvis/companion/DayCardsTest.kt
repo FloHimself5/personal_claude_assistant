@@ -196,4 +196,20 @@ class DayCardsTest {
         assertEquals(setOf("weather", "dinner"), DayCardStore.decode("weather, dinner,"))
         assertTrue(DayCardStore.decode(null).isEmpty())
     }
+
+    @Test
+    fun usCardShowsPartnerPresence() {
+        val pres = io.github.jarvis.companion.data.PresenceInfo(
+            true, io.github.jarvis.companion.data.PresenceState("home"), false, null, "Sam",
+            io.github.jarvis.companion.data.PresenceState("on_the_way", 15),
+        )
+        val alone = DayCards.build(DayInput(at(17), emptyList(), presence = pres), S).getValue(CardKind.US)
+        assertEquals("~15 min" to "Sam: on the way · ~15 min", alone.value to alone.line)
+        val withDate = DayCards.build(
+            DayInput(at(17), listOf(item(null, "us", "💛 Anniversary (6.) today", "2026-12-10")), presence = pres), S,
+        ).getValue(CardKind.US)
+        assertEquals("Today", withDate.value)
+        assertEquals("Sam: on the way · ~15 min", withDate.sub)
+        assertNull(DayCards.build(DayInput(at(17), emptyList()), S)[CardKind.US])
+    }
 }

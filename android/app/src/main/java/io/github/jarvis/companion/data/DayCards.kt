@@ -33,8 +33,8 @@ enum class CardKind(val key: String, val hideable: Boolean, val label: Int) {
     SHUTDOWN("shutdown", false, R.string.md_card_shutdown),
 }
 
-/** One card: a big [value] (a number or a word) and one [line] below; [alert] tints it (something waits on you). */
-data class DayCard(val kind: CardKind, val value: String, val line: String, val alert: Boolean = false)
+/** One card: a big [value] (a number or a word) and one [line] below; [alert] tints it (something waits on you); [sub] = an optional small extra line. */
+data class DayCard(val kind: CardKind, val value: String, val line: String, val alert: Boolean = false, val sub: String? = null)
 
 /** Everything the cards are made from; all optional, a missing source just means fewer cards. */
 data class DayInput(
@@ -51,6 +51,8 @@ data class DayInput(
     /** The streak when it is at risk today, else null. */
     val learnStreakAtRisk: Int? = null,
     val money: MoneySummary? = null,
+    /** Coarse presence of the partner (Us card line); null when the us feature is off. */
+    val presence: PresenceInfo? = null,
 )
 
 object DayCards {
@@ -137,7 +139,16 @@ object DayCards {
             i.learnStreakAtRisk != null -> put(DayCard(CardKind.LEARN, "${i.learnStreakAtRisk}", s.get(R.string.md_learn_streak), alert = true))
         }
 
-        put(dated(CardKind.US, "us", i, today, s))
+        val presence = UsParse.partnerLine(i.presence, s)
+        val us = dated(CardKind.US, "us", i, today, s)
+        val partner = i.presence?.partner
+        when {
+            us != null -> put(us.copy(sub = presence))
+            partner != null && presence != null -> {
+                val value = if (partner.state == "on_the_way" && partner.etaMin != null) s.get(R.string.us_pres_eta_short, partner.etaMin) else UsParse.presenceLabel(partner, s)
+                put(DayCard(CardKind.US, value, presence))
+            }
+        }
         put(dated(CardKind.BIRTHDAYS, "birthday", i, today, s))
         put(dated(CardKind.PAPERWORK, "paperwork", i, today, s))
 

@@ -1016,6 +1016,25 @@ class SpotifyAfterBriefing(BaseModel):
     volume: int = Field(30, ge=0, le=100)
 
 
+class UsPresenceConfig(BaseModel):
+    """Coarse presence for the partner (C63): only "home", "away", "on the way" (+ a rounded ETA when
+    clearly heading home or to `partner_zone`). Never coordinates, places or history. Opt-in (`share`)."""
+
+    share: bool = False
+    """Opt-in: write your coarse state to the shared us store. False: nothing is written (the partner sees
+    "unknown"); you still see the partner's state if they share."""
+    stale_hours: float = Field(2.0, gt=0, le=48)
+    """A state older than this is shown to the partner as "unknown"."""
+    partner_zone: str = ""
+    """Name of one of YOUR saved places that is the partner's place (ETA when heading there). Stays local."""
+    moving_kmh: float = Field(7.0, gt=0)
+    """Faster than this (phone speed or recent movement) counts as "on the way"."""
+    eta_driving: bool = True
+    """ETA from the driving feature (TomTom, at most one route per 10 min); else a local estimate."""
+    eta_max_minutes: int = Field(120, ge=5, le=600)
+    """No ETA beyond this (then it is just "on the way")."""
+
+
 class UsConfig(BaseModel):
     """Two Jarvis, one couple (``us`` share point, ``docs/instances.md``): wall, surprises, questions, dates,
     appreciation notes. Active only for a member of ``shared.us`` in ``instances.yaml``."""
@@ -1049,6 +1068,8 @@ class UsConfig(BaseModel):
     """Date-night planner: a free-text budget hint shown with each proposal (e.g. "about 60 EUR")."""
     date_days: int = Field(10, ge=1, le=30)
     """Date-night planner: how many days ahead it looks."""
+    presence: UsPresenceConfig = Field(default_factory=UsPresenceConfig)
+    """Coarse presence sharing with the partner (opt-in, `share: false` by default)."""
 
 
 class JokesFrequency(BaseModel):

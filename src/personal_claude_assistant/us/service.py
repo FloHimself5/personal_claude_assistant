@@ -106,6 +106,8 @@ class UsService:
         """The messages service (set by the feature; None: no "ask partner")."""
         self.weather: Callable[[], Awaitable[str | None]] | None = None
         """A weather/warning line for today, or None (set by the feature)."""
+        self.presence: Any = None
+        """us/presence.Presence (set by the feature; None: no presence sharing)."""
         self.bucket = Bucket(store, list(self.members), getattr(cfg, "bucket_match", "yes"))
         self.planner = DatePlanner(self)
 
@@ -524,6 +526,8 @@ class UsService:
             f"Dates: {len(self.countdowns())} upcoming, surprises: {len(self.private.open())} (only you can see them)",
             f"Notes waiting for you: {len(self.store.inbox())}",
         ]
+        if self.presence is not None and p:
+            lines.append("Presence: " + self.presence.partner_line() + " (/presence)")
         return "\n".join(lines)
 
     def log_text(self, limit: int = 15) -> str:
@@ -602,6 +606,11 @@ class UsService:
 
     # -- background ----------------------------------------------------------------------------
     async def tick(self) -> None:
+        if self.presence is not None:  # its own opt-in and pause, independent of /us pause
+            try:
+                await self.presence.tick()
+            except Exception:
+                log.exception("us: presence step failed")
         if self.paused:
             return
         now = self.now()

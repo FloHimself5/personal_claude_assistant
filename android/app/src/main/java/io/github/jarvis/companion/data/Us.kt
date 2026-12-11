@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.data
 
+import io.github.jarvis.companion.R
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,7 +19,51 @@ data class BucketState(val deck: List<BucketItem>, val matches: List<BucketItem>
 /** A date-night proposal (`/us/date/proposals`): an evening that is free in the user's own calendar. */
 data class DateProposal(val day: String, val start: String, val title: String, val hints: List<String>, val link: String)
 
+/** One person's coarse presence (`/us/presence`): home, away, on_the_way (+ [etaMin]), paused, unknown, off. */
+data class PresenceState(val state: String, val etaMin: Int? = null)
+
+/** `/us/presence`: what I share ([me], [paused]) and the partner's state; never places or coordinates. */
+data class PresenceInfo(
+    val share: Boolean,
+    val me: PresenceState,
+    val paused: Boolean,
+    val pausedUntil: String?,
+    val partnerName: String?,
+    val partner: PresenceState?,
+)
+
 object UsParse {
+    private fun eta(o: JSONObject): Int? = if (o.isNull("eta_min")) null else o.optInt("eta_min").takeIf { it > 0 }
+
+    fun presence(o: JSONObject): PresenceInfo {
+        val me = o.optJSONObject("me") ?: JSONObject()
+        val p = o.optJSONObject("partner")
+        return PresenceInfo(
+            share = o.optBoolean("share"),
+            me = PresenceState(me.optString("state", "off"), eta(me)),
+            paused = me.optBoolean("paused"),
+            pausedUntil = me.optString("paused_until").takeIf { it.isNotEmpty() && it != "null" },
+            partnerName = p?.optString("name")?.takeIf { it.isNotEmpty() },
+            partner = p?.let { PresenceState(it.optString("state", "unknown"), eta(it)) },
+        )
+    }
+
+    /** "on the way · ~20 min", "home", ... in the app language. */
+    fun presenceLabel(p: PresenceState, s: Strings): String = when (p.state) {
+        "home" -> s.get(R.string.us_pres_home)
+        "away" -> s.get(R.string.us_pres_away)
+        "on_the_way" -> if (p.etaMin != null) s.get(R.string.us_pres_on_way_eta, p.etaMin) else s.get(R.string.us_pres_on_way)
+        "paused" -> s.get(R.string.us_pres_paused)
+        "off" -> s.get(R.string.us_pres_off)
+        else -> s.get(R.string.us_pres_unknown)
+    }
+
+    /** "Sam: home" for the My day card, null when there is no partner. */
+    fun partnerLine(info: PresenceInfo?, s: Strings): String? {
+        val p = info?.partner ?: return null
+        return "${info.partnerName ?: s.get(R.string.us_pres_partner)}: ${presenceLabel(p, s)}"
+    }
+
     private fun items(a: JSONArray?): List<BucketItem> = (0 until (a?.length() ?: 0)).map {
         val o = a!!.getJSONObject(it)
         BucketItem(

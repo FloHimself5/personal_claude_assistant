@@ -1382,6 +1382,21 @@
     <string name="us_no_evening">No free evening in your calendar soon.</string>
     <string name="us_ask_partner">Ask partner</string>
     <string name="us_surprise">Surprise</string>
+    <string name="us_presence">Where we are</string>
+    <string name="us_pres_home">home</string>
+    <string name="us_pres_away">away</string>
+    <string name="us_pres_on_way">on the way</string>
+    <string name="us_pres_on_way_eta">on the way · ~%1$d min</string>
+    <string name="us_pres_eta_short">~%1$d min</string>
+    <string name="us_pres_paused">paused</string>
+    <string name="us_pres_unknown">unknown</string>
+    <string name="us_pres_off">not shared</string>
+    <string name="us_pres_partner">Partner</string>
+    <string name="us_pres_share">Share my presence</string>
+    <string name="us_pres_share_hint">Only home, away or on the way (with a rough ETA). Never places.</string>
+    <string name="us_pres_pause_2h">Pause 2 h</string>
+    <string name="us_pres_paused_until">Paused until %1$s</string>
+    <string name="us_pres_opt_in">Sharing is off. Switch it on with us.presence.share in the config.</string>
     <!-- My day: smart cards -->
     <string name="md_card_weather">Weather</string>
     <string name="md_card_leave">Leave by</string>

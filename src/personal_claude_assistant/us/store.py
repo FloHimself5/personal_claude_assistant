@@ -63,6 +63,8 @@ _SCHEMA = (
     "vote TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (owner, item_id))",
     "CREATE TABLE IF NOT EXISTS matches (item_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, "
     "visible_to TEXT NOT NULL, created TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS presence (owner TEXT PRIMARY KEY, visible_to TEXT NOT NULL, state TEXT NOT NULL, "
+    "eta_min INTEGER, updated_at TEXT NOT NULL, paused_until TEXT)",
 )
 TABLES = (
     "dates",
@@ -76,7 +78,10 @@ TABLES = (
     "bucket",
     "swipes",
     "matches",
+    "presence",
 )
+PRESENCE_STATES = ("home", "away", "on_the_way", "paused")
+"""The only values the presence row can hold (C63): no coordinates, places or zones ever cross."""
 
 
 def _iso(dt: datetime) -> str:
@@ -252,6 +257,32 @@ class UsStore:
             (_iso(now), note_id, self.me),
         )
         self._db.commit()
+
+    # -- presence (C63): one row per person, overwritten, no history --------------------------
+    def put_presence(
+        self, state: str, eta_min: int | None, now: datetime, paused_until: str | None = None
+    ) -> None:
+        if state not in PRESENCE_STATES:
+            raise ValueError(f"bad presence state {state!r}")
+        if eta_min is not None and (state != "on_the_way" or not isinstance(eta_min, int) or eta_min < 0):
+            raise ValueError("eta only for on_the_way, whole minutes")
+        if paused_until is not None:
+            datetime.fromisoformat(paused_until)  # a timestamp, nothing else
+        self._db.execute(
+            "INSERT OR REPLACE INTO presence (owner, visible_to, state, eta_min, updated_at, paused_until) "
+            "VALUES (?,?,?,?,?,?)",
+            (self.me, BOTH, state, eta_min, _iso(now), paused_until),
+        )
+        self._db.commit()
+
+    def presence(self, owner: str) -> dict[str, Any] | None:
+        rows = self._select("presence", "owner=?", (owner,))
+        return rows[0] if rows else None
+
+    def clear_presence(self) -> bool:
+        cur = self._db.execute("DELETE FROM presence WHERE owner=?", (self.me,))
+        self._db.commit()
+        return cur.rowcount > 0
 
     # -- what crossed --------------------------------------------------------------------------
     def log_cross(self, now: datetime, kind: str, summary: str, to: str = "", owner: str = "") -> None:

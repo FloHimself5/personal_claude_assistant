@@ -209,7 +209,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** My day tab (`/today`: timeline, week, weather; last copy kept for offline; money balance when on). */
-    val today = TodayController(safeScope, { api }, offlineCache) { _state.value.status?.features?.get("expenses") == true }
+    val today = TodayController(
+        safeScope, { api }, offlineCache,
+        moneyOn = { _state.value.status?.features?.get("expenses") == true },
+        usOn = { _state.value.status?.features?.get("us") == true },
+    )
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
     val brief = BriefController(safeScope) { api }

@@ -1336,6 +1336,21 @@
     <string name="us_no_evening">Bald kein freier Abend in deinem Kalender.</string>
     <string name="us_ask_partner">Partner fragen</string>
     <string name="us_surprise">Überraschung</string>
+    <string name="us_presence">Wo wir sind</string>
+    <string name="us_pres_home">zu Hause</string>
+    <string name="us_pres_away">unterwegs</string>
+    <string name="us_pres_on_way">auf dem Weg</string>
+    <string name="us_pres_on_way_eta">auf dem Weg · ~%1$d Min.</string>
+    <string name="us_pres_eta_short">~%1$d Min.</string>
+    <string name="us_pres_paused">pausiert</string>
+    <string name="us_pres_unknown">unbekannt</string>
+    <string name="us_pres_off">nicht geteilt</string>
+    <string name="us_pres_partner">Partner</string>
+    <string name="us_pres_share">Meinen Status teilen</string>
+    <string name="us_pres_share_hint">Nur zu Hause, unterwegs oder auf dem Weg (mit grober Ankunftszeit). Nie Orte.</string>
+    <string name="us_pres_pause_2h">2 Std. pausieren</string>
+    <string name="us_pres_paused_until">Pausiert bis %1$s</string>
+    <string name="us_pres_opt_in">Teilen ist aus. Einschalten mit us.presence.share in der Konfiguration.</string>
     <!-- My day: smart cards -->
     <string name="md_card_weather">Wetter</string>
     <string name="md_card_leave">Los um</string>

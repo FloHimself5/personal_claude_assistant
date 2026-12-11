@@ -1288,3 +1288,16 @@ is computed on write and is the only thing the partner's instance ever sees.
 - `POST /us/date/ask` `{n, surprise?}` (n = 1-based proposal) -> `{text}`. Sends the partner "Date Friday? ..." with
   Yes / Other day / No; on Yes you get an "Add to calendar" confirm. `surprise: true`: the partner only gets
   "Keep Friday evening free", and your calendar entry is private (busy only).
+
+### Presence (`/us/presence`)
+
+Coarse presence only (C63): a state is one of `home`, `away`, `on_the_way`, `paused`, `unknown` (the own side can also be
+`off` = not shared). `eta_min` is set only for `on_the_way` when the person is clearly heading home or to the partner's
+place, in whole 5-minute steps. Never coordinates, place or zone names, or history: the shared row is overwritten.
+A state older than `us.presence.stale_hours` (default 2) shows as `unknown`; a paused person shows as `paused`.
+Opt-in per person: `us.presence.share: true`.
+
+- `GET /us/presence` -> `{share, me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at} | null}`.
+- `POST /us/presence/pause` `{hours?}` -> same shape. No `hours`: paused until resumed. Chat: `/presence pause [2h|30m|1d]`.
+- `POST /us/presence/resume` -> same shape. Chat: `/presence resume`, `/presence status`.
+- Every change (own or the partner's) is published on the event bus as `us.presence_changed` (`core/events.TOPICS`).
