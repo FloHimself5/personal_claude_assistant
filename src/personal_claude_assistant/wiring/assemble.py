@@ -190,6 +190,11 @@ def _routines(app: App) -> None:
         if app.kitchen is not None:
             svc.base_ctx.extra["kitchen"] = app.kitchen  # best-before line (collectors "kitchen")
         collector_extras(app, svc)
+        bridge = getattr(app, "bridge", None)
+        if bridge is not None and getattr(bridge, "report_base_url", ""):
+            from ..delegation.reports import report_url
+
+            svc.report_url = lambda jid: report_url(bridge.report_base_url, jid) or None
         _job_watch(app, svc)
 
 

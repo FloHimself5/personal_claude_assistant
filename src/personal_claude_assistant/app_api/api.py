@@ -159,6 +159,7 @@ def app_api_router(
     commute: Any | None = None,
     messages: Any | None = None,
     briefing: Callable[[], dict[str, Any]] | None = None,
+    brief_prefs: Any | None = None,
     extra_routes: Sequence[Callable[[APIRouter, Any], None]] = (),
     clock: Callable[[], float] = time.monotonic,
     wall: Callable[[], float] = time.time,
@@ -476,6 +477,42 @@ def app_api_router(
         if briefing is None:
             raise HTTPException(404, "routines are disabled (routines.enabled)")
         return briefing()
+
+    def need_brief() -> Any:
+        if brief_prefs is None or not hasattr(brief_prefs, "set_brief_prefs"):
+            raise HTTPException(404, "routines are disabled (routines.enabled)")
+        return brief_prefs
+
+    @router.get("/briefing/prefs")
+    async def get_brief_prefs(device: Authed, person: str = "default") -> dict[str, Any]:
+        """{sections, modes, prefs: {section: less|notable|off}} of the brief2 style."""
+        return need_brief().brief_prefs(person[:40])
+
+    @router.put("/briefing/prefs")
+    async def put_brief_prefs(request: Request, device: Authed, person: str = "default") -> dict[str, Any]:
+        """Body ``{"prefs": {section: mode}}`` replaces the person's prefs (``normal`` clears one)."""
+        svc = need_brief()
+        data = await read_json(request, CHAT_BODY)
+        prefs = data.get("prefs")
+        if not isinstance(prefs, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in prefs.items()
+        ):
+            raise HTTPException(400, "prefs must be an object of section -> mode")
+        try:
+            return svc.set_brief_prefs(prefs, person[:40])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @router.post("/briefing/opened")
+    async def brief_opened(request: Request, device: Authed) -> dict[str, bool]:
+        """Body ``{"section": key}``: a briefing section was expanded (monthly drop question)."""
+        svc = need_brief()
+        data = await read_json(request, CHAT_BODY)
+        try:
+            svc.prefs.opened(str(data.get("section", "")))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"ok": True}
 
     def need_home() -> HomeControl:
         if home is None:

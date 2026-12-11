@@ -21,7 +21,9 @@ from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
-from .collectors import CHIEF_ONLY, CollectCtx, collect
+from .brief import Action, build_brief
+from .brief_prefs import MODES, SECTIONS, BriefPrefs
+from .collectors import BRIEF2_EXTRA, BRIEF2_SKIP, CHIEF_ONLY, CollectCtx, collect
 from .compose import (
     OneShot,
     build_card,
@@ -43,6 +45,15 @@ log = logging.getLogger(__name__)
 TOP_KEY = "briefing:top"
 MAX_LATE = timedelta(hours=2)
 TICK_SECONDS = 30
+
+
+def store_top(kv: Any, items: list[str], now: datetime) -> None:
+    if not items:
+        return
+    try:
+        kv.set(TOP_KEY, json.dumps({"date": now.date().isoformat(), "at": now.isoformat(), "items": items}))
+    except Exception:  # a widget extra must never break the briefing
+        log.exception("briefing: could not store the top items")
 
 
 def _esc(text: str) -> str:
@@ -142,6 +153,9 @@ class RoutineService:
         self._missing: set[str] = set()
         self.budget: Any = None
         """core.limits.DailyBudget (set by the wiring): once reached, model runs are skipped."""
+        self._prefs: BriefPrefs | None = None
+        self.report_url: Callable[[str], str | None] | None = None
+        """Job id -> link of its report (set by the wiring when the dashboard is on)."""
 
     # --- definitions --------------------------------------------------------------------------
 
@@ -312,6 +326,8 @@ class RoutineService:
         return True
 
     async def _report(self, kind: str, manual: bool = False) -> None:
+        if kind == "briefing" and self.cfg.briefing.style == "brief2":
+            return await self._brief2(manual)
         now = self._now()
         if kind == "briefing" and (
             release := getattr(getattr(self.manager, "events", None), "release_held", None)
@@ -352,17 +368,154 @@ class RoutineService:
             importance="normal",  # a routine report, not an alert, even with an attention accent
         )
 
+    @property
+    def prefs(self) -> BriefPrefs:
+        if self._prefs is None:
+            self._prefs = BriefPrefs(self.base_ctx.kv)
+        return self._prefs
+
+    # --- brief2 (routines/brief.py) -------------------------------------------------------------
+
+    async def _absorb_held(self) -> list[dict[str, str]]:
+        """Held overnight results: finished ones without a decision go into the "while you slept" block,
+        the rest (failed, needs an answer) are released as their own cards."""
+        bridge = getattr(self.manager, "events", None)
+        hold = getattr(bridge, "hold", None)
+        if hold is None or not hold.held:
+            return []
+        out: list[dict[str, str]] = []
+        for job_id in hold.take_all():
+            job = self.manager.store.get(job_id) if self.manager is not None else None
+            if job is None:
+                continue
+            report = Report.from_json(job.report_json) or parse_report(job.report or job.summary or "")
+            if job.status == "done" and not report.needs_user and not report.draft:
+                bridge.released.add(job.id)
+                text = (report.headline or job.summary or "done")[:90]
+                out.append({"job": job.id, "agent": job.agent, "text": text})
+            else:
+                bridge.released.add(job.id)
+                await bridge.on_finished(job, held=False)
+        return out
+
+    async def _brief2(self, manual: bool = False) -> None:
+        now = self._now()
+        absorbed = await self._absorb_held()
+        agent = None if await self._over_budget("briefing") else self.agent
+        ctx = replace(self.base_ctx, now=now, mail=lambda: self._mail_facts(manual))
+        facts = await collect("briefing", ctx, extra=BRIEF2_EXTRA, skip=BRIEF2_SKIP)
+        report = self._mail_report()
+        needs = len(report.needs_reply) if report else 0
+        brief = await build_brief(
+            facts,
+            now,
+            self.prefs,
+            self.cfg.briefing,
+            agent,
+            self.compose_model,
+            absorbed=absorbed,
+            report_url=self.report_url,
+            can_block=self.base_ctx.calendar is not None,
+            mail_needs_reply=needs,
+        )
+        self._remember_leads(brief.card.subtitle.splitlines(), now)
+        actions = {**self._draft_actions(), **self._brief_actions(brief.actions, brief.one)}
+        brief.card.buttons = [CardButton(label) for label in actions] + brief.card.buttons
+        await send_with_actions(
+            self.channel,  # type: ignore[arg-type]
+            await self.target(),
+            brief.text,
+            actions,
+            card=brief.card,
+            importance="normal",
+        )
+
+    def _brief_actions(self, specs: list[Action], one: dict[str, Any] | None) -> dict[str, ActionCallback]:
+        out: dict[str, ActionCallback] = {}
+        for a in specs:
+            if a.kind == "block":
+                out[a.label] = lambda a=a: self._block(a.data)
+            elif a.kind == "add_todo":
+                out[a.label] = lambda a=a: self._add_todo(a.data["text"])
+            elif a.kind == "drop":
+                out[a.label] = lambda a=a: self._drop(a.data["section"], a.data.get("person", "default"))
+        return out
+
+    async def _block(self, d: dict[str, str]) -> None:
+        """ "Block it": a calendar block for the one thing in the best free slot."""
+        cal = self.base_ctx.calendar
+        if cal is None:
+            return
+        day = self._now().date()
+
+        def at(hhmm: str) -> str:
+            h, m = map(int, hhmm.split(":"))
+            return datetime(day.year, day.month, day.day, h, m, tzinfo=cal.tz).isoformat()
+
+        try:
+            c = await cal.resolve(None)
+            await cal.create(
+                c.id,
+                {
+                    "summary": d["title"],
+                    "start": {"dateTime": at(d["from"])},
+                    "end": {"dateTime": at(d["to"])},
+                },
+            )
+        except Exception as e:
+            await self._post(f"Could not block the time: {type(e).__name__}")
+            return
+        self._opened("today")
+        await self._post(f"Blocked {d['from']}–{d['to']}: {d['title']}")
+
+    async def _add_todo(self, text: str) -> None:
+        self.base_ctx.todos.add(text)
+        self._opened("todos")
+        await self._post(f"Added to your list: {text}")
+
+    async def _drop(self, section: str, person: str) -> None:
+        self.prefs.set(section, "off", person)
+        await self._post(f"Dropped {section} from your briefing (/brief on {section} brings it back).")
+
+    def _opened(self, section: str) -> None:
+        try:
+            self.prefs.opened(section)
+        except Exception:
+            log.exception("briefing: could not count an open")
+
+    def _remember_leads(self, leads: list[str], now: datetime) -> None:
+        """The lead lines are the app widget's "what matters" items."""
+        store_top(self.base_ctx.kv, leads[:3], now)
+
+    def brief_prefs(self, person: str = "default") -> dict[str, Any]:
+        return {"sections": list(SECTIONS), "modes": list(MODES), "prefs": self.prefs.get(person)}
+
+    def set_brief_prefs(self, prefs: dict[str, str], person: str = "default") -> dict[str, Any]:
+        self.prefs.put(prefs, person)
+        return self.brief_prefs(person)
+
+    def brief_command(self, arg: str, person: str = "default") -> str:
+        """``/brief tomorrow <text>`` | ``/brief less|notable|off|on <section>`` | ``/brief prefs``."""
+        verb, _, rest = arg.strip().partition(" ")
+        verb, rest = verb.lower(), rest.strip()
+        if verb == "tomorrow" and rest:
+            day = self.prefs.set_tomorrow(rest, self._now())
+            return f"Noted for the briefing on {day}."
+        modes = {"less": "less", "notable": "notable", "off": "off", "on": "normal"}
+        if verb in modes and rest.lower() in SECTIONS:
+            self.prefs.set(rest.lower(), modes[verb], person)
+            return f"{rest.lower()}: {modes[verb]}."
+        if verb in ("", "prefs"):
+            cur = self.prefs.get(person)
+            return "Sections: " + ", ".join(f"{k}{'=' + cur[k] if k in cur else ''}" for k in SECTIONS)
+        return (
+            "Usage: /brief tomorrow <text> · /brief less|notable|off|on <section> · /brief prefs "
+            f"(sections: {', '.join(SECTIONS)})"
+        )
+
     def _remember_top(self, text: str, now: datetime) -> None:
         """Keeps the "What matters today" items for the app's briefing widget."""
-        items = top_items(text)
-        if not items:
-            return
-        try:
-            self.base_ctx.kv.set(
-                TOP_KEY, json.dumps({"date": now.date().isoformat(), "at": now.isoformat(), "items": items})
-            )
-        except Exception:  # a widget extra must never break the briefing
-            log.exception("briefing: could not store the top items")
+        store_top(self.base_ctx.kv, top_items(text), now)
 
     def briefing_today(self) -> dict[str, Any]:
         """{items, at, next_at}: today's stored top items (empty before the briefing) and the planned time."""

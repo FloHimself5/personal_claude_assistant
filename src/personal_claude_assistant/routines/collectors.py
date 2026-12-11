@@ -143,8 +143,15 @@ def collector(name: str) -> Callable[[Collector], Collector]:
     return deco
 
 
-async def collect(kind: str, ctx: CollectCtx) -> dict[str, Any]:
-    names = KINDS[kind]
+BRIEF2_EXTRA = ("events", "hourly", "leave", "slept", "closing")
+"""Extra collectors of the brief2 style (typed facts); it also skips the text-only `calendar`."""
+BRIEF2_SKIP = ("calendar",)
+
+
+async def collect(
+    kind: str, ctx: CollectCtx, extra: tuple[str, ...] = (), skip: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    names = [n for n in KINDS[kind] if n not in skip] + [n for n in extra if n not in KINDS[kind]]
 
     async def one(name: str) -> Any:
         fn = REGISTRY.get(name)
@@ -639,3 +646,165 @@ async def messages(ctx: CollectCtx, kind: str) -> Any:
     """Unread messages from other Jarvis instances (``extra["messages"]``: () -> list[str])."""
     fn = ctx.extra.get("messages")
     return list(fn())[:8] if fn is not None else None
+
+
+# --- brief2: typed facts (events, hourly forecast, leave-by, overnight results, closing line) ------
+
+
+@collector("events")
+async def events(ctx: CollectCtx, kind: str) -> Any:
+    """Today's appointments as typed dicts (see routines/brief_rules.py); titles stay local."""
+    from ..calendar_g.format import on_day
+    from .brief_rules import classify
+
+    client = ctx.calendar
+    if client is None or not getattr(client.tokens, "available", lambda: True)():
+        return None
+    day = ctx.now.date()
+    try:
+        found = [e for e in await client.day(day) if on_day(e, day)]
+    except Exception as e:
+        log.warning("calendar unavailable: %s", e)
+        return None
+    out = []
+    for e in found:
+        if e.all_day:
+            start = end = None
+        else:
+            start = e.start.strftime("%H:%M") if e.start.date() == day else "00:00"
+            end = e.end.strftime("%H:%M") if e.end.date() == day else "23:59"
+        out.append(
+            {
+                "id": e.id, "cal_id": e.calendar_id, "title": e.title, "start": start, "end": end,
+                "all_day": e.all_day, "location": e.location, "kind": classify(e.title),
+            }
+        )  # fmt: skip
+    return sorted(out, key=lambda x: (not x["all_day"], x["start"] or ""))
+
+
+@collector("hourly")
+async def hourly(ctx: CollectCtx, kind: str) -> Any:
+    """Hourly forecast today: [{h, temp, rain, wind}] (Open-Meteo)."""
+    try:
+        loc = await _locate(ctx)
+        if loc is None:
+            return None
+        lat, lon, _ = loc
+        async with ctx.client() as c:
+            r = await c.get(
+                FORECAST_URL,
+                params={
+                    "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 1,
+                    "hourly": "temperature_2m,precipitation_probability,wind_speed_10m",
+                },
+            )  # fmt: skip
+            r.raise_for_status()
+        h = r.json()["hourly"]
+        return [
+            {"h": i, "temp": t, "rain": p or 0, "wind": w or 0}
+            for i, (t, p, w) in enumerate(
+                zip(h["temperature_2m"], h["precipitation_probability"], h["wind_speed_10m"], strict=False)
+            )
+            if t is not None
+        ] or None
+    except Exception as e:
+        log.warning("hourly forecast unavailable: %s", type(e).__name__)
+        return None
+
+
+@collector("leave")
+async def leave(ctx: CollectCtx, kind: str) -> Any:
+    """First leave-by of the day, merged from the transit line (appointment) and the commute: {time, via}."""
+    from .brief_rules import first_time
+
+    svc = ctx.extra.get("transit")
+    if svc is not None:
+        line = await svc.briefing()
+        if line and (t := first_time(str(line).split("leave by", 1)[-1])):
+            return {"time": t, "via": "train"}
+    com = ctx.extra.get("commute")
+    if com is not None and hasattr(com, "snapshot"):
+        try:
+            snap = await com.snapshot()
+        except Exception as e:
+            log.warning("commute unavailable: %s", type(e).__name__)
+            return None
+        if (car := snap.get("car")) and car.get("leave_by"):
+            return {"time": str(car["leave_by"])[-5:], "via": "car"}
+        if snap.get("trains"):
+            return {"time": snap["trains"][0]["dep"], "via": "train"}
+    return None
+
+
+def _night_info(svc: Any, now: datetime) -> dict[str, Any] | None:
+    """{commits, tests_ok}: the night shift's latest branch (``morning_info()`` when the service has one)."""
+    if svc is None:
+        return None
+    if (fn := getattr(svc, "morning_info", None)) is not None:
+        return fn()
+    from ..nightshift import gitops
+
+    branch = svc.latest()
+    if branch != gitops.branch_for(svc.night_key(now)):  # only last night's branch
+        return None
+    commits = gitops.commits(svc.repo, svc.cfg.base_branch, branch) if branch else []
+    return {"commits": len(commits), "tests_ok": None} if commits else None
+
+
+@collector("slept")
+async def slept(ctx: CollectCtx, kind: str) -> Any:
+    """Overnight results: {nightshift, delegation: [{job, agent, text}], jobs: [lead text, max 3]}."""
+    from ..delegation.report import Report, parse_report
+    from . import jobwatch
+
+    out: dict[str, Any] = {}
+    try:
+        if info := _night_info(ctx.extra.get("nightshift"), ctx.now):
+            out["nightshift"] = info
+    except Exception:
+        log.exception("night shift report failed")
+    if ctx.jobs is None:
+        return out or None
+    since = ctx.now.replace(hour=18, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    skip = {a for a in (ctx.cfg.mail_summary.agent, ctx.cfg.jobs.agent) if a}
+    rows = []
+    for j in ctx.jobs.list(limit=100):
+        when = ctx.local(j.updated_at)
+        if j.status != "done" or when is None or when < since or j.agent in skip:
+            continue
+        rep = Report.from_json(j.report_json) or parse_report(j.report or j.summary or "")
+        if rep.needs_user:  # a decision: it keeps its own card
+            continue
+        rows.append({"job": j.id, "agent": j.agent, "text": (rep.headline or j.summary or "done")[:90]})
+    if rows:
+        out["delegation"] = rows[:5]
+    if ctx.cfg.jobs.agent:
+        report = jobwatch.latest_report(ctx.jobs, ctx.cfg.jobs.agent, ctx.now, ctx.tz)
+        items = sorted(report.items if report else [], key=lambda i: -(jobwatch.fit_of(i) or 0))[:3]
+        if items:
+            out["jobs"] = [
+                " — ".join(x for x in (i.get("company"), i.get("role")) if x) or "new lead" for i in items
+            ]
+    return out or None
+
+
+@collector("closing")
+async def closing(ctx: CollectCtx, kind: str) -> Any:
+    """Candidates for the closing line: the nearest `us` countdown, plus the optional providers
+    ``on_this_day`` / ``jokes`` in ``ctx.extra`` (each () -> finished line or None)."""
+    out: dict[str, str] = {}
+    us = ctx.extra.get("us")
+    if us is not None:
+        try:
+            if near := us.countdowns(ctx.now.date(), 60)[:1]:
+                out["countdown"] = us.countdown_line(near[0])
+        except Exception:
+            log.exception("countdown for the closing line failed")
+    for key, name in (("on_this_day", "on_this_day"), ("joke", "jokes")):
+        fn = ctx.extra.get(name)
+        try:
+            if fn is not None and (text := fn()):
+                out[key] = str(text)
+        except Exception:
+            log.exception("closing provider %s failed", name)
+    return out or None

@@ -41,6 +41,7 @@ HELP = (
     "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
+    "`/brief tomorrow <text>` · `/brief less|notable|off|on <section>` briefing prefs\n"
     "`/credits [add <amt> [note]|set <remaining> [note]|undo]` extra-usage credits\n"
     "`/portfolio [set|buy|sell <sym|ISIN> <qty> <price> | remove <sym>]` holdings, P/L\n"
     "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
@@ -119,6 +120,7 @@ class Router:
         if routines is not None:
             self.commands["routines"] = self._cmd_routines
             self.commands["routine"] = self._cmd_routine
+            self.commands["brief"] = self._cmd_brief
         if credits is not None:
             self.commands["credits"] = self._cmd_credits
         if portfolio is not None:
@@ -365,6 +367,10 @@ class Router:
         if verb.lower() != "run" or not name.strip():
             return "Usage: /routine run <id|briefing|evening|weekly|memory_upkeep|mailreview>"
         return await self.routines.run_now(name)
+
+    async def _cmd_brief(self, msg: IncomingMessage, arg: str) -> str:
+        assert self.routines
+        return self.routines.brief_command(arg)
 
     async def _cmd_credits(self, msg: IncomingMessage, arg: str) -> str:
         from ..usage.credits import format_summary, money, parse_amount

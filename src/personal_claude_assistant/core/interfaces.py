@@ -63,6 +63,12 @@ SAY_PREFIX = "say:"
 class CardSection:
     heading: str
     lines: list[str] = field(default_factory=list)
+    collapsed: bool = False
+    """Shown as just the header until opened (the app) / as one compact line (Discord)."""
+    key: str = ""
+    """Stable section id (briefing prefs and open tracking)."""
+    why: str = ""
+    """"Why this?": where the section's facts come from (shown in the expanded view)."""
 
 
 @dataclass

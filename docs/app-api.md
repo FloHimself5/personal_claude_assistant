@@ -379,6 +379,18 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
   chars), "at": ISO, "unread": true} | null}`: the last message received from another Jarvis.
 - `GET /briefing/today` (`routines.enabled`): `{"items": ["…"], "at": ISO|null, "next_at": "08:00"|null}`: the
   numbered "What matters today" items (max 3) of today's briefing, stored when it is composed; empty before it.
+  With `routines.briefing.style: brief2` the items are the three lead lines (day shape + leave-by, the one thing,
+  clothing hint).
+- Briefing sections (`style: brief2`, `routines.enabled`): the briefing card's `sections[]` carry `key`, `collapsed`
+  (show only the header until tapped) and `why` ("why this?": where the section's facts come from, shown when
+  expanded); the three lead lines are the card `subtitle`.
+  - `GET /briefing/prefs?person=default`: `{"sections": [key…], "modes": ["normal","less","notable","off"],
+    "prefs": {section: mode}}` (sections not listed are `normal`).
+  - `PUT /briefing/prefs?person=default` with `{"prefs": {section: mode}}`: replaces the person's prefs (`normal`
+    clears one); `400` for an unknown section or mode. Answers like the GET.
+  - `POST /briefing/opened` with `{"section": key}`: report that the user expanded a section. The server counts
+    opens (and button presses) and once a month asks "drop sections you never open?" (a `Drop <section>` button).
+  - "For tomorrow": send `/brief tomorrow <text>` through the chat; `/brief less|notable|off|on <section>` sets prefs.
 - `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
   "maps_url": "<Google Maps walking link>", "by": "<person>"?} | null}`; `walk_min` is an estimate from the phone's
   last position; `by` is present only when someone else parked it (shared `car` share point, see instances.md).

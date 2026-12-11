@@ -111,7 +111,7 @@ routines:
   enabled: true
   channel_name: briefing      # create this channel (placeholder name)
   timezone: null              # e.g. Europe/Berlin; null = this machine's local time
-  briefing: {enabled: true, weekdays: "08:00", weekends: "10:00", style: chief}   # chief: leads with <=3 prioritised "what matters" items (also evening); classic: plain sections
+  briefing: {enabled: true, weekdays: "08:00", weekends: "10:00", style: brief2}   # brief2: 3 lead lines + collapsed sections, facts stay local (template_only: true = no model); chief: leads with <=3 prioritised "what matters" items; classic: plain sections
   evening: {enabled: true, time: "21:00"}
   weekly_review: {enabled: true, day: sun, time: "18:00"}
   memory_upkeep: {enabled: true, time: "03:30", keep_days: 14}   # nightly: merge daily notes into MEMORY.md, follow-ups -> memory/open.md, old notes -> memory/archive/ (MEMORY backups kept 7); silent unless it fails; /routine run memory_upkeep

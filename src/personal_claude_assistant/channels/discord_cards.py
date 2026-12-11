@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable
 import discord
 from discord import ui
 
-from ..core.interfaces import SAY_PREFIX, Card, CardButton, CardRow
+from ..core.interfaces import SAY_PREFIX, Card, CardButton, CardRow, CardSection
 
 ACCENTS = {"default": 0x5865F2, "attention": 0xF0B232, "ok": 0x23A55A, "error": 0xF23F43}
 MAX_COMPONENTS = 40
@@ -47,11 +47,18 @@ def _row_text(row: CardRow) -> str:
     return f"**{row.text}**" + (f"\n-# {row.meta}" if row.meta else "")
 
 
+def _section_text(s: CardSection) -> str:
+    if not s.collapsed:
+        return f"-# {s.heading.upper()}\n" + "\n".join(s.lines)
+    more = f" -# (+{len(s.lines) - 1})" if len(s.lines) > 1 else ""
+    return f"-# {s.heading.upper()}\n{s.lines[0]}{more}"  # compact: header + first line
+
+
 def _texts(card: Card) -> list[str]:
     out = [_head(card)]
     if card.stats:
         out.append("  ·  ".join(f"**{s.value}** {s.label}" for s in card.stats))
-    out += [f"-# {s.heading.upper()}\n" + "\n".join(s.lines) for s in card.sections if s.lines]
+    out += [_section_text(s) for s in card.sections if s.lines]
     out += [_row_text(r) for r in card.rows]
     if card.footer:
         out.append(f"-# {card.footer}")

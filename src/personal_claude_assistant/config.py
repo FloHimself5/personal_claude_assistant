@@ -252,11 +252,19 @@ class BriefingConfig(BaseModel):
     enabled: bool = True
     weekdays: str = "08:00"
     weekends: str = "10:00"
-    style: Literal["chief", "classic"] = "chief"
+    style: Literal["chief", "classic", "brief2"] = "chief"
     """chief: the model leads with at most 3 prioritised "what matters" items (also the evening review);
-    classic: the plain sections only."""
+    classic: the plain sections only; brief2: 3 lead lines + collapsed sections, facts stay local
+    (routines/brief.py; config.example.yaml selects it for new configs)."""
+    template_only: bool = False
+    """brief2: never call the model (template phrasing only)."""
+    block_minutes: int = Field(60, ge=15, le=240)
+    """brief2: length of the calendar block the "Block it" button creates."""
+    work_start: str = "09:00"
+    work_end: str = "18:00"
+    """brief2: the window the best free slot is searched in."""
 
-    @field_validator("weekdays", "weekends")
+    @field_validator("weekdays", "weekends", "work_start", "work_end")
     @classmethod
     def _t(cls, v: str) -> str:
         return _hhmm(v)

@@ -529,3 +529,38 @@ async def test_location_pause_and_resume(parts, clock, tmp_path):
         r = await c.post("/api/v1/location/resume", headers=auth)
         assert r.status_code == 200 and r.json()["paused"] is False and not svc.is_paused()
     svc.store.close()
+
+
+async def test_briefing_prefs_endpoints(parts, clock, tmp_path):
+    from personal_claude_assistant.board.store import KvStore
+    from personal_claude_assistant.routines.brief_prefs import BriefPrefs
+
+    class Svc:
+        prefs = BriefPrefs(KvStore(tmp_path / "kv.db"))
+
+        def brief_prefs(self, person="default"):
+            return {"prefs": self.prefs.get(person)}
+
+        def set_brief_prefs(self, prefs, person="default"):
+            self.prefs.put(prefs, person)
+            return self.brief_prefs(person)
+
+    ch, devices = parts
+    auth = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        assert (await c.get("/api/v1/briefing/prefs", headers=auth)).status_code == 404
+    async with make_client(ch, devices, clock, tmp_path, brief_prefs=Svc()) as c:
+        assert (await c.get("/api/v1/briefing/prefs", headers=auth)).json() == {"prefs": {}}
+        r = await c.put("/api/v1/briefing/prefs", headers=auth, json={"prefs": {"markets": "off"}})
+        assert r.json() == {"prefs": {"markets": "off"}}
+        assert (
+            await c.put("/api/v1/briefing/prefs", headers=auth, json={"prefs": {"x": "off"}})
+        ).status_code == 400
+        assert (await c.put("/api/v1/briefing/prefs", headers=auth, json={"prefs": 3})).status_code == 400
+        assert (await c.post("/api/v1/briefing/opened", headers=auth, json={"section": "mail"})).json() == {
+            "ok": True
+        }
+        assert (
+            await c.post("/api/v1/briefing/opened", headers=auth, json={"section": "zzz"})
+        ).status_code == 400
+        assert (await c.get("/api/v1/briefing/prefs")).status_code == 401
