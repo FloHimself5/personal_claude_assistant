@@ -42,6 +42,18 @@ object FileCache {
         return f
     }
 
+    /** Cached copy of an expense receipt (`/money/entries/{id}/receipts/{name}`, needs the device token). */
+    suspend fun getMoneyReceipt(ctx: Context, api: Api, entryId: String, name: String): File {
+        val f = File(dir(ctx), FileKinds.cacheName("/money/$entryId/receipts", name))
+        if (f.isFile && f.length() > 0) {
+            f.setLastModified(System.currentTimeMillis())
+            return f
+        }
+        api.moneyReceiptDownload(entryId, name, f)
+        trim(ctx)
+        return f
+    }
+
     suspend fun trim(ctx: Context) = withContext(Dispatchers.IO) {
         val files = dir(ctx).listFiles()?.filter { it.isFile } ?: return@withContext
         val drop = FileKinds.evict(files.map { Triple(it.name, it.length(), it.lastModified()) }, CAP).toSet()

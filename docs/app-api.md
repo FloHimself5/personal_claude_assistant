@@ -979,7 +979,13 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
   you_cents (> 0 you are owed), members: [{key, name, cents}], transfers: [{from, to, cents}] (those involving
   you)}], since_settle: {date|null, count} (latest settle-up and expenses booked since), groups: [...], recent:
   [last 10 entries]}`.
-- `GET /money/entries?group=&limit=50&before=YYYY-MM-DD` -> `{group, entries: [...]}` (newest first).
+- `GET /money/entries?group=&limit=50&before=YYYY-MM-DD` -> `{group, entries: [...]}` (newest first). Each entry carries `receipts: [{name, mime, size}]` (files that exist) and
+  `receipts_missing` (listed but not found).
+- Receipts are shared like the ledger: files live in `<shared expenses dir>/receipts/<entry id>/`, whichever partner
+  attached them. `GET /money/entries/{id}/receipts/{name}` serves one (inline, auth required; 404 "missing from the
+  shared storage" when the file is gone); `POST /money/entries/{id}/receipts?name=` (raw body, max 25 MB) attaches one
+  -> `{ok, entry}`. Synced shop receipts (Lidl) are attached as a text receipt. On start, attachments that still point
+  at a path on one instance's disk are copied into the shared folder (idempotent).
 - `POST /money/entries` body `{uuid (client-generated, required), description, amount | amount_cents, date?,
   category?, type?, payer?, currency?, group?, split?, source?}` or `{uuid, text}` (a chat sentence, parsed on
   the server) -> `{ok, duplicate, entry}`. Idempotent by `uuid`: a retry from the offline queue returns the

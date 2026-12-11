@@ -35,6 +35,7 @@ BUCKETS = {
 class ExpenseStore:
     def __init__(self, path: str | Path) -> None:
         path = Path(path)
+        self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.row_factory = sqlite3.Row
@@ -154,6 +155,10 @@ class ExpenseStore:
         d = dict(r)
         d["allocations"] = self.allocations(eid)
         return d
+
+    def all_entries(self) -> list[dict[str, Any]]:
+        rows = self._db.execute(f"SELECT {ENTRY_FIELDS} FROM entries e").fetchall()
+        return [dict(r) for r in rows]
 
     def find_entry_prefix(self, prefix: str) -> list[str]:
         rows = self._db.execute(

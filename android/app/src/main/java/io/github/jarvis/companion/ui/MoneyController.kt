@@ -15,6 +15,7 @@ import io.github.jarvis.companion.data.MoneyBucket
 import io.github.jarvis.companion.data.MoneyParse
 import io.github.jarvis.companion.data.MoneyPerson
 import io.github.jarvis.companion.data.MoneyRecurring
+import io.github.jarvis.companion.data.MoneyReceipts
 import io.github.jarvis.companion.data.MoneyRow
 import io.github.jarvis.companion.data.MoneySummary
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +73,7 @@ data class MoneyUi(
     val sending: Boolean = false,
     val detail: MoneyRow? = null,
     val detailSplit: Map<String, Long>? = null,
+    val detailReceipts: MoneyReceipts = MoneyReceipts(),
 )
 
 /** Money tab state (`/money/...`, `features.expenses`): header balance, entry list with filters, analysis. */
@@ -211,14 +213,16 @@ class MoneyController(
     fun snackShown() = _state.update { it.copy(snack = null) }
 
     fun showDetail(r: MoneyRow?) {
-        _state.update { it.copy(detail = r, detailSplit = null) }
+        _state.update { it.copy(detail = r, detailSplit = null, detailReceipts = MoneyReceipts()) }
         val a = api() ?: return
         if (r == null) return
         scope.launch {
             try {
                 val next = LocalDate.parse(r.date).plusDays(1).toString()
-                val alloc = MoneyParse.entryAllocations(a.moneyEntries(next), r.id)
-                _state.update { if (it.detail?.id == r.id) it.copy(detailSplit = alloc) else it }
+                val page = a.moneyEntries(next)
+                val alloc = MoneyParse.entryAllocations(page, r.id)
+                val rec = MoneyParse.entryReceipts(page, r.id)
+                _state.update { if (it.detail?.id == r.id) it.copy(detailSplit = alloc, detailReceipts = rec) else it }
             } catch (_: Exception) {
             }
         }

@@ -42,6 +42,11 @@ data class MoneyRow(
     val pending: Boolean = false,
 )
 
+/** A receipt file of an expense (kept in the storage shared by both partners). */
+data class MoneyReceipt(val name: String, val mime: String)
+
+data class MoneyReceipts(val files: List<MoneyReceipt> = emptyList(), val missing: Int = 0)
+
 data class MoneyPage(val rows: List<MoneyRow>, val total: Long, val count: Int, val more: Boolean)
 
 /** One `/money/breakdown` bucket. */
@@ -89,6 +94,13 @@ object MoneyParse {
     fun recurring(o: JSONObject): List<MoneyRecurring> =
         o.optJSONArray("recurring")?.objs().orEmpty()
             .map { MoneyRecurring(it.optString("key"), it.optInt("count"), it.optLong("avg_cents"), it.optString("cadence")) }
+
+    /** Receipt files of entry [id] in a `/money/entries` response, plus how many are missing from the shared storage. */
+    fun entryReceipts(o: JSONObject, id: String): MoneyReceipts {
+        val e = o.optJSONArray("entries")?.objs()?.firstOrNull { it.optString("id") == id } ?: return MoneyReceipts()
+        val files = e.optJSONArray("receipts")?.objs().orEmpty().map { MoneyReceipt(it.optString("name"), it.optString("mime")) }
+        return MoneyReceipts(files, e.optInt("receipts_missing"))
+    }
 
     /** Allocations (member → cents) of entry [id] in a `/money/entries` response, or null. */
     fun entryAllocations(o: JSONObject, id: String): Map<String, Long>? {

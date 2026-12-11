@@ -73,6 +73,8 @@ import io.github.jarvis.companion.data.MONEY_CATEGORIES
 import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.data.MoneyLook
 import io.github.jarvis.companion.data.MoneyOverlay
+import io.github.jarvis.companion.data.MoneyReceipt
+import io.github.jarvis.companion.data.MoneyReceipts
 import io.github.jarvis.companion.data.MoneyRow
 import io.github.jarvis.companion.data.MoneySummary
 import kotlinx.coroutines.delay
@@ -86,7 +88,7 @@ private val OnAccent get() = Jarvis.OnAccent
 /** Money tab (`features.expenses`): balance, then Entries / Analysis with one compact filter row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts: ContractsController? = null, onScanReceipt: (String) -> Unit = {}) {
+fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts: ContractsController? = null, onScanReceipt: (String) -> Unit = {}, onOpenReceipt: (String, MoneyReceipt) -> Unit = { _, _ -> }) {
     val ui by money.state.collectAsStateWithLifecycle()
     val cUi by (contracts?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(ContractsUi()) }).collectAsStateWithLifecycle()
     var addingContract by rememberSaveable { mutableStateOf(false) }
@@ -155,7 +157,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
         else if (cd != null) ContractDetailSheet(cd, contracts) { editingContract = true }
     }
     if (filtering) FilterSheet(ui, money) { filtering = false }
-    ui.detail?.let { d -> if (!editing) DetailSheet(d, ui.detailSplit, ui.summary, currency, onEdit = { editing = true }, onDelete = { money.delete(d) }) { money.showDetail(null) } }
+    ui.detail?.let { d -> if (!editing) DetailSheet(d, ui.detailSplit, ui.detailReceipts, onOpenReceipt, ui.summary, currency, onEdit = { editing = true }, onDelete = { money.delete(d) }) { money.showDetail(null) } }
 }
 
 // ---- header -------------------------------------------------------------------------------------
@@ -471,7 +473,7 @@ private fun FilterSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, s: MoneySummary?, currency: String, onEdit: () -> Unit, onDelete: () -> Unit, close: () -> Unit) {
+private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyReceipts, onOpenReceipt: (String, MoneyReceipt) -> Unit, s: MoneySummary?, currency: String, onEdit: () -> Unit, onDelete: () -> Unit, close: () -> Unit) {
     val names = s?.members.orEmpty().associate { it.key to it.name }
     var confirm by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
@@ -492,6 +494,10 @@ private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, s: MoneySummary?
                     }
                 }
             }
+            receipts.files.forEach { f ->
+                ActionButton(stringResource(R.string.ui_money_receipt_open, f.name), Modifier.fillMaxWidth().padding(top = 8.dp), filled = false) { onOpenReceipt(r.id, f) }
+            }
+            if (receipts.missing > 0) Text(stringResource(R.string.ui_money_receipt_missing), Modifier.padding(top = 8.dp), color = Jarvis.Error, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.ui_delete), Modifier.weight(1f), filled = false, danger = true) { confirm = true }
                 if (r.type == "expense") ActionButton(stringResource(R.string.ui_edit), Modifier.weight(1f), filled = true, onClick = onEdit)

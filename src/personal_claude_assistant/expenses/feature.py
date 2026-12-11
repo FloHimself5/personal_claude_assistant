@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from ..config import ExpensesConfig
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
@@ -103,6 +104,7 @@ class ExpensesFeature(Feature):
         from .tools import register_receipt_actions
 
         register_automations(self.svc)
+        self._migrate_receipts()
         stock = self._stock()
         register_receipt_actions(self.svc, self.channels, stock)
         log.info(
@@ -110,6 +112,18 @@ class ExpensesFeature(Feature):
             "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",
         )
         return self.svc
+
+    def _migrate_receipts(self) -> None:
+        """One-time (idempotent): attachments on one instance's disk -> the shared receipts folder."""
+        from .receipts import migrate_legacy
+
+        try:
+            n = migrate_legacy(self.svc.store)
+        except Exception:  # noqa: BLE001 - never stop the instance over old attachments
+            log.exception("expenses: receipt migration failed")
+            return
+        if n:
+            log.info("expenses: %d receipt file(s) copied into the shared folder", n)
 
     def _stock(self) -> Any:
         """Receipt lines -> kitchen (A04 receipt action first, direct stock as the fallback)."""
@@ -166,6 +180,7 @@ class ExpensesFeature(Feature):
             breakdown_payload,
             delete_entry,
             entries_payload,
+            entry_json,
             patch_entry,
             post_entry,
             post_settle,
@@ -226,6 +241,29 @@ class ExpensesFeature(Feature):
         @router.post("/money/entries/{entry_id}/undo")
         async def money_undo(entry_id: str, device: Authed) -> dict[str, Any]:
             return guarded(lambda: undo_entry(svc, entry_id))
+
+        @router.get("/money/entries/{entry_id}/receipts/{name}")
+        async def money_receipt(entry_id: str, name: str, device: Authed) -> FileResponse:
+            """A receipt/attachment of an expense, from the shared folder (any member's scan)."""
+            from . import receipts
+
+            e = guarded(lambda: svc.get(entry_id))
+            p = receipts.receipt_path(svc.store, e, name)
+            if p is None:
+                raise HTTPException(404, "This receipt file is missing from the shared storage.")
+            return FileResponse(p, media_type=receipts.mime_of(p.name), filename=p.name, content_disposition_type="inline")
+
+        @router.post("/money/entries/{entry_id}/receipts")
+        async def money_receipt_add(entry_id: str, request: Request, device: Authed, name: str = "receipt") -> dict[str, Any]:
+            from ..app_api.api import read_capped
+            from . import receipts
+
+            e = guarded(lambda: svc.get(entry_id))
+            data = await read_capped(request, receipts.MAX_BYTES)
+            if not data:
+                raise HTTPException(400, "empty file")
+            receipts.attach(svc.store, e["id"], name, data)
+            return {"ok": True, "entry": entry_json(svc, svc.get(e["id"]))}
 
         @router.get("/money/suggest")
         async def money_suggest(device: Authed, category: str = "groceries") -> dict[str, Any]:

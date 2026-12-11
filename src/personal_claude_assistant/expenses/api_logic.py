@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import analysis, insights
+from . import analysis, insights, receipts
 from .service import ExpenseService, parse_cents
 from .split import SplitError
 
@@ -18,7 +18,16 @@ def entry_json(svc: ExpenseService, e: dict[str, Any]) -> dict[str, Any]:
         "currency": e["currency"], "created_by": e["created_by"], "source": e["source"],
         "allocations": e["allocations"], "my_share_cents": e["allocations"].get(svc.me),
         "deleted": e["deleted_at"] is not None,
+        "receipts": receipts.list_receipts(svc.store, e) if e.get("attachment") else [],
+        "receipts_missing": _missing(svc, e),
     }  # fmt: skip
+
+
+def _missing(svc: ExpenseService, e: dict[str, Any]) -> int:
+    """Attachments the entry lists but the shared folder does not hold (so the app can say so)."""
+    if not e.get("attachment"):
+        return 0
+    return max(0, len(receipts.names_of(e)) - len(receipts.list_receipts(svc.store, e)))
 
 
 def since_settle(svc: ExpenseService, gid: str) -> dict[str, Any]:

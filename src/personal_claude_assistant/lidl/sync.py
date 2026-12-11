@@ -94,6 +94,7 @@ class LidlSync:
             }
             log.warning("lidl: %s", reason)
             return reason
+        self.attach_receipts()
         try:
             client = self.make_client()
         except LidlError as e:
@@ -120,6 +121,7 @@ class LidlSync:
                 self.save_expense(r.id)
             elif status == "pending":
                 await self._auto_expense(r)
+        self.attach_receipts()
         await self._price_history(new)
         stocked, reviewed = await self._kitchen(new)
         self.store.set_meta("last_ok", self.clock().isoformat(timespec="seconds"))
@@ -320,7 +322,29 @@ class LidlSync:
             import_ref=f"lidl:{r.id}",
         )
         self.store.set_expense(receipt_id, "saved")
+        self.attach_receipts()
         return e
+
+    def attach_receipts(self) -> int:
+        """Put each booked receipt into the shared ledger folder as a text receipt, so the partner sees it
+        too (the receipt record itself lives only in this instance's lidl.db). Idempotent."""
+        if self.expenses is None:
+            return 0
+        from ..expenses import receipts
+
+        n = 0
+        try:
+            for rid in self.store.receipt_ids():
+                r = self.store.receipt(rid)
+                e = self.expenses.store.entry(ledger_uuid(rid)) if r is not None else None
+                if r is None or e is None or receipts.names_of(e):
+                    continue
+                text = receipts.receipt_text(r.store, r.date, r.total_cents, r.items, e["currency"])
+                if receipts.attach(self.expenses.store, e["id"], f"receipt-{r.date}.txt", text.encode()):
+                    n += 1
+        except Exception:  # noqa: BLE001 - a missing receipt copy must never stop a sync
+            log.exception("lidl: could not copy receipts to the shared ledger")
+        return n
 
     async def _auto_expense(self, r: Receipt) -> None:
         """A06: the receipt becomes a shared expense through autonomy (expenses/automations.py). When it

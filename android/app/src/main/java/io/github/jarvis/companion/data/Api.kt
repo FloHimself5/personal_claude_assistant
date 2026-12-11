@@ -415,8 +415,14 @@ class Api(private val baseUrl: String, private val token: String?) {
     }
 
     /** Streams the library file (inline download, marks it seen) into [dest]. */
-    suspend fun libraryDownload(id: String, dest: java.io.File) = withContext(Dispatchers.IO) {
-        uploadHttp.newCall(request("/library/$id/download").build()).execute().use { r ->
+    suspend fun libraryDownload(id: String, dest: java.io.File) = authedDownload("/library/$id/download", dest)
+
+    /** A receipt of an expense: served from the storage shared by both partners, whoever scanned it. */
+    suspend fun moneyReceiptDownload(entryId: String, name: String, dest: java.io.File) =
+        authedDownload("/money/entries/${enc(entryId)}/receipts/${enc(name).replace("+", "%20")}", dest)
+
+    private suspend fun authedDownload(path: String, dest: java.io.File) = withContext(Dispatchers.IO) {
+        uploadHttp.newCall(request(path).build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(r.body.string()).optString("detail") }.getOrNull()?.ifEmpty { null } ?: "HTTP ${r.code}")
             val tmp = java.io.File(dest.path + ".part")
             r.body.byteStream().use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
