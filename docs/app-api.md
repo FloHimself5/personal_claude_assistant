@@ -1033,6 +1033,7 @@ while it was offline, expire after `connections.command_ttl_hours`).
 |---|---|---|---|
 | `calendar.write` | `{op: "create", calendar_id, event: {title, start, end, all_day, location}}` / `{op: "update", calendar_id, event_id, patch: {title?, start?, end?, location?}}` / `{op: "delete", calendar_id, event_id}` | `{ok}` | Queued (persisted) when not acked within `command_timeout_seconds`; Jarvis asks the user to confirm first (P07). Re-sync the calendar after. |
 | `contacts.lookup` | `{name}` | `{ok, contacts: [{name, phones[], emails[], address?, birthday?, organization?}]}` | Only the matches; never stored on the server; not queued. |
+| `contacts.emails` | `{}` | `{ok, emails: [..]}` | E-mail addresses only (max 5000), for mail triage's known senders (`mail_triage.contacts_known`); kept on the server only as hashes. Needs the Contacts connection; not queued. |
 | `contacts.birthdays` | `{}` | `{ok, contacts: [{name, birthday}]}` | Name and birthday only, for contacts that have one; the server keeps them locally (`birthdays.db`) for reminders. Needs the Contacts connection; not queued. |
 | `media.control` | `{action: play\|pause\|next\|previous\|volume_up\|volume_down}` | `{ok}` | Not queued; no answer within `media_timeout_seconds` -> "Phone not reachable." |
 | `media.now_playing` | `{}` | `{ok, title?, artist?, playing?, app?}` | Same. |
@@ -1159,7 +1160,7 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
   line with this week's session count to the other members of the `messages` share point after each finished
   workout (counts only; off by default).
 - `GET /workouts/exercises` -> `{exercises: [{id, key, name_en, name_de, kind (weight|bodyweight|time|distance),
-  aliases, custom}]}`; `POST /workouts/exercises` `{name, kind?, aliases?, name_de?}` adds a custom one.
+  aliases, custom}]}`; `POST /workouts/exercises` `{name, kind?, aliases?, name_de?, client_id?}` adds a custom one (idempotent by name; a replayed `client_id` answers with `duplicate: true`). A set row of `POST /workouts/sync` may carry `exercise: {name, kind?}` instead of a known `exercise_id`: the server creates or finds it by name (custom exercise made offline).
 - `GET /workouts/exercises/{id}/last?exclude=<workout id>` -> `{date, sets}`: ghost values from the last
   other workout with this exercise.
 - `GET /workouts/exercises/{id}/history?range=4w|3m|1y|all` -> `{exercise, range, points: [{workout_id, date,

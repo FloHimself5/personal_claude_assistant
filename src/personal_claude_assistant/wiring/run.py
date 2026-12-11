@@ -219,6 +219,9 @@ def _start_mail_doctor(app: App) -> None:
             notify=app.notify,
         )
         if app.mail_listener is not None:
+            triage = next((a.service for a in app.features if a.feature.name == "mail_triage"), None)
+            if triage is not None:  # new mail -> sorted for the Post tab right away
+                app.mail_listener.on_new = triage.poke
             _bg(app, app.mail_listener.run(stop), "mail-listener")
             log.info(
                 "mail listener on (%s, batch %s min)",

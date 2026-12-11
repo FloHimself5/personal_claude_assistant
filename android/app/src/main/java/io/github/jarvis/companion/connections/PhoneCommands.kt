@@ -76,6 +76,7 @@ object CommandRunner {
         },
         "contacts.lookup" to { p -> Contacts.lookup(ctx, p.optString("name")) },
         "contacts.birthdays" to { _ -> Contacts.birthdays(ctx) },
+        "contacts.emails" to { _ -> Contacts.emails(ctx) },
         "media.control" to { p -> Media.control(ctx, p.optString("action")) },
         "media.now_playing" to { _ -> Media.nowPlaying(ctx) },
         "media.open" to { p -> Media.open(ctx, p.optString("uri")) },
@@ -110,6 +111,18 @@ object Contacts {
             }
         }
         return JSONObject().put("ok", true).put("contacts", out)
+    }
+
+    /** Only the e-mail addresses (max 5000), so mail triage can treat these senders as known; stored hashed. */
+    fun emails(ctx: Context): JSONObject {
+        if (!canRead(ctx)) return JSONObject().put("ok", false).put("error", "Kontaktzugriff fehlt")
+        val out = JSONArray()
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI, arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS), null, null, null,
+        )?.use { c ->
+            while (c.moveToNext() && out.length() < 5000) c.getString(0)?.trim()?.takeIf { "@" in it }?.let { out.put(it) }
+        }
+        return JSONObject().put("ok", true).put("emails", out)
     }
 
     /** Name and birthday only, for contacts that have one (max 1000); the server keeps them locally. */

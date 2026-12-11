@@ -204,7 +204,7 @@ object WorkoutOffline {
     }
 
     /** Body of `POST /workouts/sync`: the whole workout, idempotent by its and its sets' client ids. */
-    fun syncBody(w: LocalWorkout): JSONObject = JSONObject().apply {
+    fun syncBody(w: LocalWorkout, custom: (Int) -> WoExercise? = { null }): JSONObject = JSONObject().apply {
         put("client_id", w.cid)
         put("started_at", w.startedAt)
         w.finishedAt?.let { put("finished_at", it) }
@@ -214,6 +214,8 @@ object WorkoutOffline {
             JSONObject().apply {
                 put("client_id", s.cid)
                 put("exercise_id", s.exerciseId)
+                // a custom exercise made offline has no server id yet: the server creates it by name
+                if (s.exerciseId < 0) custom(s.exerciseId)?.let { put("exercise", JSONObject().put("name", it.nameEn).put("kind", it.kind)) }
                 s.weightKg?.let { put("weight_kg", it) }
                 s.reps?.let { put("reps", it) }
                 s.seconds?.let { put("seconds", it) }
@@ -225,6 +227,14 @@ object WorkoutOffline {
         if (w.deleted.isNotEmpty()) put("deleted", JSONArray(w.deleted))
         if (w.saveTemplate.isNotBlank()) put("save_template", w.saveTemplate)
     }
+
+    /** [w] with exercise [from] (a local, negative id) replaced by the server's [to]. */
+    fun remapExercise(w: LocalWorkout, from: Int, to: Int): LocalWorkout = w.copy(
+        sets = w.sets.map { if (it.exerciseId == from) it.copy(exerciseId = to) else it },
+        order = w.order.map { if (it == from) to else it }.distinct(),
+        planned = w.planned.mapKeys { (k, _) -> if (k == from) to else k },
+        last = w.last.mapKeys { (k, _) -> if (k == from) to else k },
+    )
 
     fun discardBody(cid: String): JSONObject = JSONObject().put("client_id", cid).put("discard", true)
 

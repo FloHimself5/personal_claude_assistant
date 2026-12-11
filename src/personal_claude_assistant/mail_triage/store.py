@@ -62,6 +62,13 @@ class TriageStore:
             self.db.executemany("INSERT OR IGNORE INTO known VALUES (?, ?)", [(h, source) for h in hashes])
             return self.db.total_changes - before
 
+    def replace_known(self, hashes: list[str], source: str) -> int:
+        """Makes `source` exactly `hashes` (a contact removed on the phone stops being known)."""
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM known WHERE source = ?", (source,))
+            self.db.executemany("INSERT OR IGNORE INTO known VALUES (?, ?)", [(h, source) for h in hashes])
+        return len(hashes)
+
     def is_known(self, h: str) -> bool:
         with self.lock:
             return self.db.execute("SELECT 1 FROM known WHERE hash = ?", (h,)).fetchone() is not None

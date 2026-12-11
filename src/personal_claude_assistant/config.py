@@ -1626,6 +1626,13 @@ class MailTriageConfig(BaseModel):
     """Extra addresses or domains (`@example.org`) always sorted as needs reply."""
     redact_names: list[str] = Field(default_factory=list)
     """Names always replaced before a mail goes to Claude (your own, family)."""
+    contacts_known: bool = True
+    """Senders found in the phone's contacts (Contacts connection) count as known: sorted as needs reply,
+    never as ad words. Asked from the phone, kept locally as hashes."""
+    contacts_refresh_hours: float = 24
+    """How often the contacts are asked for again (retried every poll while the phone is unreachable)."""
+    on_new_mail: bool = True
+    """Sort right when the IMAP IDLE listener (mail_listener) sees new mail, not only every `poll_minutes`."""
 
 
 class UserSettingsConfig(BaseModel):

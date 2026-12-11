@@ -456,3 +456,79 @@ def test_bridge_headers_op():
     out = br.handle({"op": "headers", "uids": [4, 7]})["result"]
     assert out["4"][1] is True and out["7"][1] is False
     assert base64.b64decode(out["7"][0]) == b"Subject: b\r\n\r\n"
+
+
+# -- known senders from the phone's contacts, and the IDLE hook ------------------------------------
+
+
+async def test_contacts_become_known_senders_and_refresh_is_throttled(tmp_path):
+    server = FakeServer()
+    calls: list[int] = []
+
+    async def contacts() -> list[str] | None:
+        calls.append(1)
+        return ["Sam@Friends.example", "not-an-address"]
+
+    svc = make(tmp_path, server, contacts_refresh_hours=24)
+    svc.contacts = contacts
+    assert await svc.refresh_contacts() == 1
+    assert svc.known("sam@friends.example") and not svc.known("other@friends.example")
+    assert await svc.refresh_contacts() is None and len(calls) == 1  # throttled
+    # a contact removed on the phone stops being known at the next refresh
+    svc._contacts_at = None
+
+    async def fewer() -> list[str] | None:
+        return ["pat@friends.example"]
+
+    svc.contacts = fewer
+    await svc.refresh_contacts()
+    assert svc.known("pat@friends.example") and not svc.known("sam@friends.example")
+
+
+async def test_contacts_phone_unreachable_keeps_list_and_flag_off_skips(tmp_path):
+    svc = make(tmp_path, FakeServer())
+    svc.store.add_known([addr_hash("old@friends.example")], "contacts_sync")
+
+    async def away() -> list[str] | None:
+        return None
+
+    svc.contacts = away
+    assert await svc.refresh_contacts() is None and svc.known("old@friends.example")
+    off = make(tmp_path / "off", FakeServer(), contacts_known=False)  # type: ignore[arg-type]
+    off.contacts = away
+    assert await off.refresh_contacts() is None
+
+
+async def test_poke_wakes_the_sync_loop(tmp_path):
+    import asyncio
+
+    server = FakeServer()
+    svc = make(tmp_path, server, poll_minutes=60)
+    syncs: list[int] = []
+    real = svc.sync
+    svc.sync = lambda: syncs.append(1) or real()  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    task = asyncio.create_task(svc.run(stop))
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if syncs:
+            break
+    assert len(syncs) == 1
+    svc.poke()
+    for _ in range(300):
+        await asyncio.sleep(0.02)
+        if len(syncs) == 2:
+            break
+    assert len(syncs) == 2  # woken long before the 60 min poll
+    stop.set()
+    svc.poke()
+    await asyncio.wait_for(task, 5)
+
+
+async def test_poke_ignored_when_flag_off(tmp_path):
+    svc = make(tmp_path, FakeServer(), on_new_mail=False)
+    import asyncio
+
+    svc._poke = asyncio.Event()
+    svc.poke()
+    assert not svc._poke.is_set()

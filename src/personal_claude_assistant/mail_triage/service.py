@@ -38,6 +38,11 @@ HINTS = {
     "rewrite": "Write a different version of the reply.",
 }
 
+ContactEmails = Callable[[], Awaitable[list[str] | None]]
+"""() -> the e-mail addresses of the phone's contacts, None when the phone cannot answer."""
+
+CONTACTS_SOURCE = "contacts_sync"
+
 Oneshot = Callable[[str, str], Awaitable[str]]
 """(prompt, ref) -> model text: one stateless, tool-less Claude call."""
 
@@ -97,8 +102,13 @@ class MailTriage:
         oneshot: Oneshot | None = None,
         poster: unsub.Poster = unsub.httpx_post,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        contacts: ContactEmails | None = None,
     ) -> None:
         self.store = store
+        self.contacts = contacts
+        self._contacts_at: float | None = None
+        self._poke: asyncio.Event | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self.connect = connect
         self.cfg = cfg
         self.me = {a.strip().lower() for a in me if "@" in a}
@@ -211,16 +221,47 @@ class MailTriage:
             self.store.add_my_ids(ids)
         self.store.set_cursor(folder, validity, max(uids) if uids else s.max_uid())
 
+    async def refresh_contacts(self) -> int | None:
+        """Asks the phone for its contacts' addresses (at most every `contacts_refresh_hours`) and keeps them as
+        hashes. Returns how many, or None when skipped or the phone did not answer (kept list stays)."""
+        if self.contacts is None or not self.cfg.contacts_known:
+            return None
+        t = time.monotonic()
+        if self._contacts_at is not None and t - self._contacts_at < self.cfg.contacts_refresh_hours * 3600:
+            return None
+        emails = await self.contacts()
+        if emails is None:
+            return None
+        self._contacts_at = t
+        return self.store.replace_known([addr_hash(e) for e in emails if "@" in e][:5000], CONTACTS_SOURCE)
+
+    def poke(self) -> None:
+        """New mail arrived (called by the IDLE listener, on the event loop): sort now, not at the next poll."""
+        if self._poke is not None and self.cfg.on_new_mail:
+            self._poke.set()
+
     async def run(self, stop: asyncio.Event) -> None:
+        self._poke = asyncio.Event()
         while not stop.is_set():
+            try:
+                await self.refresh_contacts()
+            except Exception as e:  # noqa: BLE001 - the phone may be away; retried next round
+                log.warning("mail triage: contacts refresh failed (%s)", type(e).__name__)
             try:
                 await asyncio.to_thread(self.sync)
             except Exception as e:  # noqa: BLE001 - retried next round
                 log.warning("mail triage: sync failed (%s)", type(e).__name__)
+            self._poke.clear()
+            waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self._poke.wait())]
             try:
-                await asyncio.wait_for(stop.wait(), self.cfg.poll_minutes * 60)
-            except TimeoutError:
-                pass
+                await asyncio.wait(
+                    waiters, timeout=self.cfg.poll_minutes * 60, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                for w in waiters:
+                    w.cancel()
+            if self._poke.is_set():
+                await asyncio.sleep(2)  # the mail server needs a moment before it lists the new mail
 
     # -- views ---------------------------------------------------------------------------------
     def _row(self, mail_id: int) -> dict[str, Any]:

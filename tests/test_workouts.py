@@ -644,3 +644,32 @@ def test_store_migrates_workout_client_id(tmp_path):
     w = st.start("2026-12-07T18:00:00", client_id="x")
     assert st.workout_by_client("x").id == w.id
     st.close()
+
+
+async def test_offline_custom_exercise_dedupes_by_client_id(api, svc):
+    app, auth = api
+    n = len(svc.store.exercises())
+    body = {"name": "Zercher hold", "kind": "distance", "client_id": "ex-1"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r1 = (await c.post("/api/v1/workouts/exercises", headers=auth, json=body)).json()
+        r2 = (await c.post("/api/v1/workouts/exercises", headers=auth, json=body)).json()  # queue replay
+        assert r1["id"] == r2["id"] and "duplicate" not in r1 and r2["duplicate"] is True
+        assert len(svc.store.exercises()) == n + 1
+        bad = {**body, "client_id": ""}
+        assert (await c.post("/api/v1/workouts/exercises", headers=auth, json=bad)).status_code == 400
+
+
+async def test_sync_creates_offline_exercise_for_unknown_id(api, svc):
+    app, auth = api
+    row = {
+        "client_id": "s-1", "exercise_id": -3, "reps": 8, "weight_kg": 80, "done_at": "2026-12-07T18:05:00",
+        "exercise": {"name": "Cable fly", "kind": "weight", "client_id": "ex-9"},
+    }  # fmt: skip
+    body = {"client_id": "w-9", "started_at": "2026-12-07T18:00:00", "sets": [row]}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r1 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        r2 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+    assert r1["skipped"] == [] and r1["set_ids"] == r2["set_ids"]
+    ex = svc.find_exercise("cable fly")
+    assert ex is not None and [s.exercise_id for s in svc.store.sets_of(r1["workout"]["id"])] == [ex.id]
+    assert sum(1 for e in svc.store.exercises() if e.name_en == "Cable fly") == 1

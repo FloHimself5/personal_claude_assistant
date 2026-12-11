@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from ..app_api.dedupe import ClientIds
 from ..core.feature import ApiDeps
 from .library import KINDS
 from .parse import SetIn
@@ -84,6 +85,9 @@ def sync_call(svc: WorkoutService, d: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             eid = int(r.get("exercise_id", 0))
+            if eid not in known and isinstance(r.get("exercise"), dict):
+                eid = _offline_exercise(svc, r["exercise"])  # custom exercise made offline: created by name
+                known.add(eid)
             if eid not in known:
                 raise ValueError("unknown exercise")
             sets.append(
@@ -112,6 +116,12 @@ def sync_call(svc: WorkoutService, d: dict[str, Any]) -> dict[str, Any]:
     return {**out, "skipped": skipped}
 
 
+def _offline_exercise(svc: WorkoutService, d: dict[str, Any]) -> int:
+    """`{name, kind?}` of an exercise made offline -> its id (the existing one when the name matches)."""
+    kind = str(d.get("kind") or "weight")
+    return svc.add_exercise(str(d.get("name", "")), kind if kind in KINDS else "weight").id
+
+
 def logged_payload(svc: WorkoutService, logged: Any) -> dict[str, Any]:
     return {
         "workout_id": logged.workout.id,
@@ -125,6 +135,7 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
     from ..app_api.api import SMALL_BODY, read_json
 
     Authed = Annotated[Any, Depends(deps.auth)]
+    seen = ClientIds(getattr(svc.store, "_db", None))
 
     def guarded(fn: Any) -> Any:
         try:
@@ -165,17 +176,21 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
     @router.post("/workouts/exercises")
     async def wo_exercise_add(request: Request, device: Authed) -> dict[str, Any]:
         d = await read_json(request, SMALL_BODY)
+        cid = _cid(d.get("client_id"))
         kind = str(d.get("kind") or "weight")
         if kind not in KINDS:
             raise HTTPException(400, f"kind must be one of {', '.join(KINDS)}")
         aliases = d.get("aliases") or []
         if not isinstance(aliases, list):
             raise HTTPException(400, "aliases must be a list")
-        return guarded(
+        # a replay from the offline queue (same client_id) answers with the exercise made the first time
+        replay = cid is not None and not seen.first_time("exercise", cid)
+        out = guarded(
             lambda: svc.add_exercise(
                 str(d.get("name", "")), kind, [str(a) for a in aliases], str(d.get("name_de", ""))
             ).as_dict()
         )
+        return {**out, "duplicate": True} if replay else out
 
     @router.get("/workouts/exercises/{eid:int}/last")
     async def wo_last(eid: int, device: Authed, exclude: int | None = None) -> dict[str, Any]:

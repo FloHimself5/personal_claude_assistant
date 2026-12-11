@@ -275,6 +275,15 @@ files:
   open_buttons: true          # "Open on Mac" / "Show in Finder" buttons (default: on when running on macOS)
   auto_open_max_mb: 20        # files asked for in the phone app open there by themselves up to this size (larger: asks first)
 
+# Mail triage (the app's Post tab): new mail sorted locally from headers into reply / info / bulk. Uses the
+# mail_listener account (or the one linked from the app).
+mail_triage:
+  enabled: true
+  poll_minutes: 5             # fallback sync interval
+  contacts_known: true        # senders in the phone's contacts (Contacts connection) count as known; kept as hashes
+  contacts_refresh_hours: 24  # how often the contacts are asked for again
+  on_new_mail: true           # sort right when the IMAP IDLE listener sees new mail (needs mail_listener.enabled)
+
 # IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
 # agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
 mail_listener:

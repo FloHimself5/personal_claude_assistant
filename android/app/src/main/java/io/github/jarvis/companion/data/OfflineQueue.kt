@@ -16,11 +16,14 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** One whole workout (its latest snapshot; id `wo:<workout client id>`), sent to `/workouts/sync`. */
         const val WORKOUT = "workout"
 
+        /** A custom exercise made offline (id `ex:<exercise client id>`), sent to `POST /workouts/exercises`. */
+        const val EXERCISE = "exercise"
+
         /** A list item add/tick (id `list:<item client id>` or `list:<ref>:<item id>`). */
         const val LIST = "list"
 
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(WORKOUT, LIST)
+        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE)
     }
 }
 

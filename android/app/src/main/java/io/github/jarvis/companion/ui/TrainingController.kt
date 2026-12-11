@@ -22,6 +22,7 @@ import io.github.jarvis.companion.data.WoWeek
 import io.github.jarvis.companion.data.WorkoutLogic
 import io.github.jarvis.companion.data.WorkoutOffline
 import io.github.jarvis.companion.data.WorkoutParse
+import io.github.jarvis.companion.data.WorkoutVoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,8 +30,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneId
+
+/** A custom exercise made without a connection: negative [id], replaced by the server's once it exists. */
+private data class LocalEx(val cid: String, val id: Int, val name: String, val kind: String)
 
 data class TrainingSnack(val message: String, val undoSetIds: List<Int> = emptyList(), val nonce: Long = System.nanoTime())
 
@@ -85,12 +90,14 @@ class TrainingController(
     private var restJob: Job? = null
     private var pack: WoPack = WoPack()
     private var serverList: List<WoListItem> = emptyList()
+    private var localEx: List<LocalEx> = emptyList()
 
     /** The shared outbox; set by the view model (registers the workout sender). */
     var offline: OfflineController? = null
         set(v) {
             field = v
             v?.register(QueuedOp.WORKOUT) { a, op -> sendSync(a, op) }
+            v?.register(QueuedOp.EXERCISE) { a, op -> sendExercise(a, op) }
             v?.let { o -> scope.launch { o.state.collect { st -> _state.update { it.copy(pending = st.pending.count { op -> op.kind == QueuedOp.WORKOUT }) } } } }
         }
 
@@ -118,15 +125,51 @@ class TrainingController(
     // -- cache ---------------------------------------------------------------------------------------
     private fun loadCached() {
         cache.getJson(PACK)?.let { pack = WorkoutOffline.pack(it) }
+        localEx = cache.getJson(LOCAL_EX)?.optJSONArray("items")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { LocalEx(it.optString("cid"), it.optInt("id"), it.optString("name"), it.optString("kind", "weight")) }
+        }.orEmpty()
         val st = cache.getJson(STATE)?.let(WorkoutParse::state)
         serverList = cache.getJson(LIST)?.let(WorkoutParse::list).orEmpty()
         val weeks = cache.getJson("$WEEKS${_state.value.weeksRange}")?.let(WorkoutParse::weeks)
         _state.update {
             it.copy(
                 state = (st ?: it.state ?: WoState(pack.unit, pack.sharePartner, pack.restSeconds, null, WoWeek("", 0, 0, 0.0), pack.templates)).copy(active = null),
-                exercises = pack.exercises.ifEmpty { it.exercises }, restTotal = st?.restSeconds ?: pack.restSeconds, weeks = weeks ?: it.weeks,
+                exercises = (pack.exercises + localExercises()).ifEmpty { it.exercises }, restTotal = st?.restSeconds ?: pack.restSeconds, weeks = weeks ?: it.weeks,
             )
         }
+    }
+
+    private fun localExercises() = localEx.map { WoExercise(it.id, "custom_local", it.name, it.name, it.kind, true) }
+
+    private fun saveLocalEx() = cache.put(
+        LOCAL_EX,
+        JSONObject().put("items", JSONArray(localEx.map { JSONObject().put("cid", it.cid).put("id", it.id).put("name", it.name).put("kind", it.kind) })),
+    )
+
+    /** The sync body of [w]; sets of an exercise made offline carry its name so the server can create it. */
+    private fun body(w: LocalWorkout): JSONObject = WorkoutOffline.syncBody(w) { id -> localExercises().firstOrNull { it.id == id } }
+
+    private fun sameName(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+
+    /** The server now has [e] for the offline exercise [lx]: use its id everywhere and forget the local one. */
+    private fun adopt(lx: LocalEx, e: WoExercise) {
+        localEx = localEx.filter { it.cid != lx.cid }
+        saveLocalEx()
+        pack = pack.copy(exercises = pack.exercises.filter { it.id != e.id } + e)
+        _state.update { u -> u.copy(exercises = (pack.exercises + localExercises()), drafts = u.drafts.mapKeys { (k, _) -> if (k == lx.id) e.id else k }) }
+        for (w in localWorkouts()) local.update(WorkoutOffline.remapExercise(w, lx.id, e.id))
+        local.active()?.let { commit(it) } ?: showLocal()
+    }
+
+    /** After a refresh: offline exercises the server knows by name by now are swapped for its ones. */
+    private fun reconcileLocalEx() {
+        for (lx in localEx) pack.exercises.firstOrNull { sameName(it.nameEn, lx.name) || sameName(it.nameDe, lx.name) }?.let { adopt(lx, it) }
+    }
+
+    private suspend fun sendExercise(a: Api, op: QueuedOp) {
+        val body = JSONObject(op.text)
+        val e = WorkoutParse.exercise(a.workoutsPost("/exercises", body))
+        localEx.firstOrNull { it.cid == body.optString("client_id") }?.let { adopt(it, e) }
     }
 
     /** All local workouts, oldest first (the finished ones waiting for the server, then the active one). */
@@ -161,7 +204,7 @@ class TrainingController(
     }
 
     private fun submit(w: LocalWorkout) {
-        offline?.submit(QueuedOp.WORKOUT, opId(w.cid), WorkoutOffline.syncBody(w).toString())
+        offline?.submit(QueuedOp.WORKOUT, opId(w.cid), body(w).toString())
     }
 
     // -- server refresh ------------------------------------------------------------------------------
@@ -181,6 +224,7 @@ class TrainingController(
                 cache.put(LIST, list)
                 cache.put("$WEEKS${_state.value.weeksRange}", weeks)
                 loadCached()
+                reconcileLocalEx()
                 _state.update { it.copy(loading = false, error = null) }
                 local.active()?.let { commit(it, upload = false) } ?: showLocal()
             } catch (e: Exception) {
@@ -267,16 +311,19 @@ class TrainingController(
 
     fun deleteSet(setId: Int) = undo(listOf(setId))
 
-    /** A phrase from the exercise's mic ("3x8 mit 60") through the server's parser; needs a connection. */
+    /**
+     * A phrase from the exercise's mic ("3x8 mit 60") through the server's parser; without a connection the
+     * phone reads it itself ([WorkoutVoice]) and the sets go out with the workout snapshot once online.
+     */
     fun voice(exerciseId: Int, text: String) {
         val w0 = local.active() ?: return
         if (text.isBlank()) return
-        val a = api() ?: return snack(R.string.ui_wo_needs_connection)
+        val a = api() ?: return voiceLocal(exerciseId, text)
         scope.launch {
             try {
                 var w = local.active() ?: w0
                 if (w.serverId == null) { // the server needs the workout before it can add to it
-                    w = WorkoutOffline.applySync(w, a.workoutsPost("/sync", WorkoutOffline.syncBody(w)))
+                    w = WorkoutOffline.applySync(w, a.workoutsPost("/sync", body(w)))
                     local.update(w)
                 }
                 val cid = OfflineLogic.newId()
@@ -296,9 +343,24 @@ class TrainingController(
                 _state.update { it.copy(snack = TrainingSnack(str.get(R.string.ui_wo_voice_saved, what), added.map { s -> s.localId })) }
                 startRest()
             } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) snack(R.string.ui_wo_needs_connection) else snack(R.string.ui_wo_voice_failed, text)
+                if (OfflineLogic.isOffline(e)) voiceLocal(exerciseId, text) else snack(R.string.ui_wo_voice_failed, text)
             }
         }
+    }
+
+    /** Offline voice log: the phrase is read on the phone and saved as ordinary local sets (client ids, queued). */
+    private fun voiceLocal(exerciseId: Int, text: String) {
+        val w = local.active() ?: return
+        val v = WorkoutVoice.parse(text, _state.value.exercises, _state.value.unit, exerciseId)
+        if (v == null) return snack(R.string.ui_wo_voice_failed, text)
+        val eid = v.exerciseId ?: exerciseId
+        val at = WorkoutOffline.localTime(now(), zone)
+        val added = (1..v.sets).map { LocalSet(OfflineLogic.newId(), local.newLocalId(), eid, v.weightKg, v.reps, null, null, false, at) }
+        _state.update { it.copy(drafts = it.drafts - eid) }
+        commit(w.copy(sets = w.sets + added, order = (w.order + eid).distinct()))
+        val what = "${added.size}× " + WorkoutLogic.rowText(Draft(v.weightKg, v.reps, null, null), _state.value.unit)
+        _state.update { it.copy(snack = TrainingSnack(str.get(R.string.ui_wo_voice_saved, what), added.map { s -> s.localId })) }
+        startRest()
     }
 
     fun startRest(seconds: Int = _state.value.restTotal) {
@@ -374,7 +436,7 @@ class TrainingController(
         val synced = WorkoutOffline.applySync(w, r)
         local.update(synced)
         val finished = w.finishedAt != null && local.active()?.cid != cid
-        if (finished && WorkoutOffline.syncBody(synced).toString() == op.text) {
+        if (finished && body(synced).toString() == op.text) {
             local.removePending(cid)
             r.optJSONObject("workout")?.let(WorkoutParse::summary)?.let { s ->
                 if (runCatching { onFinished(s) }.getOrDefault(false)) snack(R.string.ui_wo_hc_written)
@@ -523,18 +585,36 @@ class TrainingController(
         _state.update { u -> u.copy(state = u.state?.copy(unit = r.optString("unit", "kg"), sharePartner = r.optBoolean("share_partner"))) }
     }
 
+    /** A custom exercise; without a connection it is made on the phone and queued (`client_id`, deduped by the server). */
     fun addCustomExercise(name: String, kind: String) {
-        if (name.isBlank()) return
-        online { a ->
-            val e = WorkoutParse.exercise(a.workoutsPost("/exercises", JSONObject().put("name", name.trim()).put("kind", kind)))
-            _state.update { it.copy(exercises = (it.exercises.filter { x -> x.id != e.id } + e)) }
-            pack = pack.copy(exercises = pack.exercises.filter { x -> x.id != e.id } + e)
-            addExercise(e.id)
+        val n = name.trim()
+        if (n.isEmpty()) return
+        val a = api() ?: return addCustomLocal(n, kind)
+        scope.launch {
+            try {
+                val e = WorkoutParse.exercise(a.workoutsPost("/exercises", JSONObject().put("name", n).put("kind", kind).put("client_id", OfflineLogic.newId())))
+                _state.update { it.copy(exercises = (it.exercises.filter { x -> x.id != e.id } + e)) }
+                pack = pack.copy(exercises = pack.exercises.filter { x -> x.id != e.id } + e)
+                addExercise(e.id)
+            } catch (e: Exception) {
+                if (OfflineLogic.isOffline(e)) addCustomLocal(n, kind) else fail(e)
+            }
         }
+    }
+
+    private fun addCustomLocal(name: String, kind: String) {
+        _state.value.exercises.firstOrNull { sameName(it.nameEn, name) || sameName(it.nameDe, name) }?.let { return addExercise(it.id) }
+        val lx = LocalEx(OfflineLogic.newId(), local.newLocalId(), name, kind)
+        localEx = localEx + lx
+        saveLocalEx()
+        _state.update { it.copy(exercises = it.exercises + localExercises().filter { x -> x.id == lx.id }) }
+        offline?.submit(QueuedOp.EXERCISE, "ex:${lx.cid}", JSONObject().put("name", name).put("kind", kind).put("client_id", lx.cid).toString())
+        addExercise(lx.id)
     }
 
     companion object {
         const val PACK = "workouts/pack"
+        const val LOCAL_EX = "workouts/local-exercises"
         const val STATE = "workouts/state"
         const val LIST = "workouts/list"
         const val WEEKS = "workouts/weeks:"

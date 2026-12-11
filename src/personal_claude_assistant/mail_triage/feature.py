@@ -18,11 +18,29 @@ from ..core.feature import ApiDeps, BackgroundTask, DoctorCheck, Feature, Featur
 log = logging.getLogger(__name__)
 
 
+def contact_emails(connections: Any) -> Any:
+    """() -> addresses of the phone's contacts (`contacts.emails`), None while the phone is unreachable."""
+    if connections is None:
+        return None
+
+    async def fetch() -> list[str] | None:
+        if not connections.enabled("contacts"):
+            return None
+        timeout = connections.settings.connections.media_timeout_seconds
+        out = await connections.commands.send("contacts.emails", {}, timeout=timeout)
+        if out.state != "done":
+            return None
+        return [str(e) for e in (out.result or {}).get("emails") or [] if isinstance(e, str)]
+
+    return fetch
+
+
 class MailTriageFeature(Feature):
     name = "mail_triage"
     config_model = MailTriageConfig
     config_section = "mail_triage"
     app_capability = "mail"
+    after = ("connections",)
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -39,7 +57,11 @@ class MailTriageFeature(Feature):
         ml_cfg, user, password = acc
         me = {user, *cfg.addresses}
         self.svc = MailTriage(
-            TriageStore(ctx.data_dir / "mail_triage.db"), make_connect(ml_cfg, user, password), cfg, me
+            TriageStore(ctx.data_dir / "mail_triage.db"),
+            make_connect(ml_cfg, user, password),
+            cfg,
+            me,
+            contacts=contact_emails(ctx.get("connections")),
         )
         return self.svc
 

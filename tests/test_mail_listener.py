@@ -680,3 +680,17 @@ async def test_job_features_disabled_is_noop(tmp_path: Path) -> None:
     ml = MailListener(_cfg(tmp_path), lambda: sess, FakeKv(), now=lambda: datetime(2026, 3, 4))
     assert await asyncio.to_thread(ml._sort, [1, 2]) == [1, 2]  # FakeSession has no fetch_raw: never called
     assert not (tmp_path / "alerts").exists()
+
+
+async def test_listener_calls_on_new_hook(tmp_path: Path) -> None:
+    hits: list[int] = []
+    ml = MailListener(_cfg(tmp_path), lambda: None, FakeKv(), on_new=lambda: hits.append(1))  # type: ignore[arg-type,return-value]
+    ml.add([])
+    assert hits == []
+    ml.add([5])
+    assert hits == [1]
+    ml.timer.cancel()  # type: ignore[union-attr]
+    ml.on_new = lambda: 1 / 0  # a failing hook never stops the listener
+    ml.add([6])
+    assert 6 in ml.pending
+    ml.timer.cancel()  # type: ignore[union-attr]

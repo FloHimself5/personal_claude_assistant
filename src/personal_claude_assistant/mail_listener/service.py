@@ -201,8 +201,10 @@ class MailListener:
         chat_id: str = "",
         now: Callable[[], datetime] = datetime.now,
         notify: Any = None,
+        on_new: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = cfg
+        self.on_new = on_new  # e.g. mail triage: sort now instead of at its next poll
         self.connect = connect
         self.manager = manager
         self.channel = channel
@@ -242,6 +244,11 @@ class MailListener:
             self.loop.call_soon_threadsafe(self.add, uids)
 
     def add(self, uids: list[int]) -> None:
+        if self.on_new is not None and uids:
+            try:
+                self.on_new()
+            except Exception:  # noqa: BLE001 - a hook must never stop the listener
+                log.exception("mail listener: on_new hook failed")
         self.pending.update(uids)
         if self.timer is None or self.timer.done():
             self.timer = asyncio.create_task(self._after_delay())
