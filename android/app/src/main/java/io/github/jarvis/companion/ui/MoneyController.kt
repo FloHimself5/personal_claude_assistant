@@ -16,6 +16,7 @@ import io.github.jarvis.companion.data.MoneyParse
 import io.github.jarvis.companion.data.MoneyPerson
 import io.github.jarvis.companion.data.MoneyRecurring
 import io.github.jarvis.companion.data.MoneyReceipts
+import io.github.jarvis.companion.data.ReceiptUpload
 import io.github.jarvis.companion.data.MoneyRow
 import io.github.jarvis.companion.data.MoneySummary
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,8 @@ data class MoneyUi(
     val detail: MoneyRow? = null,
     val detailSplit: Map<String, Long>? = null,
     val detailReceipts: MoneyReceipts = MoneyReceipts(),
+    /** A receipt file is being uploaded for the open expense. */
+    val receiptBusy: Boolean = false,
 )
 
 /** Money tab state (`/money/...`, `features.expenses`): header balance, entry list with filters, analysis. */
@@ -235,6 +238,23 @@ class MoneyController(
                 val rec = MoneyParse.entryReceipts(page, r.id)
                 _state.update { if (it.detail?.id == r.id) it.copy(detailSplit = alloc, detailReceipts = rec) else it }
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Uploads [bytes] as a receipt of the open expense; the sheet then shows the shared list (both partners see it). */
+    fun addReceipt(entryId: String, name: String, bytes: ByteArray, mime: String?) {
+        val a = api() ?: return
+        if (ReceiptUpload.tooBig(bytes.size.toLong())) return _state.update { it.copy(error = str.get(R.string.ui_money_receipt_too_big)) }
+        _state.update { it.copy(receiptBusy = true) }
+        scope.launch {
+            try {
+                val rec = ReceiptUpload.result(a.moneyReceiptUpload(entryId, name, bytes, mime))
+                _state.update { s ->
+                    s.copy(receiptBusy = false, snack = MoneySnack(str.get(R.string.ui_money_receipt_added)), detailReceipts = if (s.detail?.id == entryId) rec else s.detailReceipts)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(receiptBusy = false, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
             }
         }
     }

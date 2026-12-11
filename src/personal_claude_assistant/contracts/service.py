@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from ..paperwork.schema import iso_day, parse_period
@@ -200,9 +202,23 @@ class ContractService:
             "ended": o.ended,
         }
 
+    def doc_file(self, c: Contract) -> Path | None:
+        """The shared document file of a contract (``doc`` = ``shared:<name>``), if it is there."""
+        from .merge import doc_path
+
+        path = getattr(self.store, "path", None)
+        return doc_path(Path(path), c.doc) if path else None
+
     def view(self, c: Contract) -> dict[str, Any]:
+        f = self.doc_file(c)
         return {
             **c.json(),
+            "doc_file": {
+                "name": f.name,
+                "mime": mimetypes.guess_type(f.name)[0] or "application/octet-stream",
+            }
+            if f
+            else None,
             "monthly_cents": monthly_cents(c.amount_cents, c.interval),
             "yearly_cents": yearly_cents(c.amount_cents, c.interval),
             **self.look(c),

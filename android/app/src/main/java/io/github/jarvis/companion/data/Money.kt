@@ -47,6 +47,34 @@ data class MoneyReceipt(val name: String, val mime: String)
 
 data class MoneyReceipts(val files: List<MoneyReceipt> = emptyList(), val missing: Int = 0)
 
+/** Adding a receipt file to an expense (`POST /money/entries/{id}/receipts?name=`, raw body). */
+object ReceiptUpload {
+    const val MAX_BYTES = 25 * 1024 * 1024
+
+    private val EXT = mapOf("image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp", "image/heic" to "heic", "application/pdf" to "pdf", "text/plain" to "txt")
+
+    /** A file name for the picked/captured file: its own name when it has one, else `receipt-<time>.<ext by mime>`. */
+    fun fileName(display: String?, mime: String?, now: Long): String {
+        val clean = display?.substringAfterLast('/')?.trim().orEmpty()
+        if (clean.isNotEmpty()) return clean
+        return "receipt-$now." + (EXT[mime?.lowercase()] ?: "jpg")
+    }
+
+    /** Request path (the server keeps only a safe form of the name). */
+    fun path(entryId: String, name: String): String =
+        "/money/entries/" + java.net.URLEncoder.encode(entryId, "UTF-8") + "/receipts?name=" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+
+    fun tooBig(size: Long) = size > MAX_BYTES
+
+    /** The `{ok, entry}` answer -> the entry's receipts (what the detail sheet shows after the upload). */
+    fun result(o: JSONObject): MoneyReceipts {
+        val e = o.optJSONObject("entry") ?: return MoneyReceipts()
+        val files = e.optJSONArray("receipts")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .map { MoneyReceipt(it.optString("name"), it.optString("mime")) }
+        return MoneyReceipts(files, e.optInt("receipts_missing"))
+    }
+}
+
 data class MoneyPage(val rows: List<MoneyRow>, val total: Long, val count: Int, val more: Boolean)
 
 /** One `/money/breakdown` bucket. */

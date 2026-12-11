@@ -6,10 +6,12 @@ notice reminders (30 and 7 days ahead; quiet hours and tiers via notify), action
 `/api/v1/contracts*`. No `from __future__ import annotations`: FastAPI reads the runtime ``Authed`` annotation."""
 
 import logging
+import mimetypes
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from ..config import ContractsConfig
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
@@ -169,12 +171,25 @@ def create_contracts_server(svc: Any) -> McpServer:
     return server, list(NAMES)
 
 
+def contracts_db(ctx: Any) -> Any:
+    """``contracts.db`` of the share point when this instance is a member, else its own."""
+    own = ctx.data_dir / "contracts.db"
+    settings = getattr(ctx, "settings", None)
+    if settings is None or not settings.instance.managed:
+        return own
+    from ..instances.shared import shared_dir
+
+    shared = shared_dir("contracts", settings.base_dir.name)
+    return shared / "contracts.db" if shared else own
+
+
 class ContractsFeature(Feature):
     name = "contracts"
     config_model = ContractsConfig
     config_section = "contracts"
     app_capability = "contracts"
     after = ("expenses", "paperwork")
+    share_point = "contracts"
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -209,7 +224,7 @@ class ContractsFeature(Feature):
 
         self.channels = ctx.channels
         self.svc = ContractService(
-            ContractStore(ctx.data_dir / "contracts.db"), post, lambda: datetime.now(ctx.tz),
+            ContractStore(contracts_db(ctx)), post, lambda: datetime.now(ctx.tz),
             cfg.hour, tuple(cfg.lead_days), recurring, letters, cfg.min_expense_count,
         )  # fmt: skip
         for kind in (ADD, DISMISS):
@@ -308,6 +323,15 @@ class ContractsFeature(Feature):
         @router.get("/contracts")
         async def contracts_list(device: Authed) -> dict[str, Any]:
             return {"contracts": svc.views(), **svc.totals(), "suggestions": svc.suggestions()}
+
+        @router.get("/contracts/{cid}/doc")
+        async def contracts_doc(cid: int, device: Authed) -> FileResponse:
+            """The contract's shared document (inline)."""
+            f = svc.doc_file(errors(lambda: svc.get(cid)))
+            if f is None:
+                raise HTTPException(404, "No document in the shared storage.")
+            mime = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            return FileResponse(f, media_type=mime, filename=f.name, content_disposition_type="inline")
 
         @router.post("/contracts")
         async def contracts_add(request: Request, device: Authed) -> dict[str, Any]:

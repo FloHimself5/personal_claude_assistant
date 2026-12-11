@@ -29,7 +29,11 @@ data class ContractItem(
     val ended: Boolean,
     /** keep | cancel | unused: cancel / unused make Jarvis offer a cancellation letter before the notice deadline. */
     val intent: String = "keep",
+    /** The shared document of the contract (`GET /contracts/{id}/doc`), or null. */
+    val docFile: ContractDoc? = null,
 )
+
+data class ContractDoc(val name: String, val mime: String)
 
 /** A candidate from recurring expenses or a contract letter; added only when the user confirms. */
 data class ContractSuggestion(
@@ -66,6 +70,7 @@ object ContractsLogic {
         o.optString("cancelled_for"), o.optLong("monthly_cents"), o.optLong("yearly_cents"),
         o.str("end"), o.str("notice_by"), if (o.isNull("days_left")) null else o.optInt("days_left"), o.optBoolean("ended"),
         o.optString("intent").takeIf { it in INTENTS } ?: "keep",
+        o.optJSONObject("doc_file")?.let { ContractDoc(it.optString("name"), it.optString("mime")) },
     )
 
     fun suggestion(o: JSONObject) = ContractSuggestion(

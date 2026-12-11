@@ -78,6 +78,9 @@ import io.github.jarvis.companion.data.MoneyReceipts
 import io.github.jarvis.companion.data.MoneyRow
 import io.github.jarvis.companion.data.MoneySummary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import io.github.jarvis.companion.data.ReceiptUpload
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -88,7 +91,7 @@ private val OnAccent get() = Jarvis.OnAccent
 /** Money tab (`features.expenses`): balance, then Entries / Analysis with one compact filter row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts: ContractsController? = null, onScanReceipt: (String) -> Unit = {}, onOpenReceipt: (String, MoneyReceipt) -> Unit = { _, _ -> }) {
+fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts: ContractsController? = null, onScanReceipt: (String) -> Unit = {}, onOpenReceipt: (String, MoneyReceipt) -> Unit = { _, _ -> }, onOpenContractDoc: (Int, io.github.jarvis.companion.data.ContractDoc) -> Unit = { _, _ -> }) {
     val ui by money.state.collectAsStateWithLifecycle()
     val cUi by (contracts?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(ContractsUi()) }).collectAsStateWithLifecycle()
     var addingContract by rememberSaveable { mutableStateOf(false) }
@@ -155,10 +158,10 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
         if (addingContract) ContractFormSheet(null, contracts) { addingContract = false }
         val cd = cUi.detail
         if (editingContract) { if (cd != null) ContractFormSheet(cd, contracts) { editingContract = false } else editingContract = false }
-        else if (cd != null) ContractDetailSheet(cd, contracts) { editingContract = true }
+        else if (cd != null) ContractDetailSheet(cd, contracts, onOpenDoc = { onOpenContractDoc(cd.id, it) }) { editingContract = true }
     }
     if (filtering) FilterSheet(ui, money) { filtering = false }
-    ui.detail?.let { d -> if (!editing) DetailSheet(d, ui.detailSplit, ui.detailReceipts, onOpenReceipt, ui.summary, currency, onEdit = { editing = true }, onDelete = { money.delete(d) }) { money.showDetail(null) } }
+    ui.detail?.let { d -> if (!editing) DetailSheet(d, ui.detailSplit, ui.detailReceipts, ui.receiptBusy, onOpenReceipt, { name, bytes, mime -> money.addReceipt(d.id, name, bytes, mime) }, ui.summary, currency, onEdit = { editing = true }, onDelete = { money.delete(d) }) { money.showDetail(null) } }
 }
 
 // ---- header -------------------------------------------------------------------------------------
@@ -471,7 +474,7 @@ private fun FilterSheet(ui: MoneyUi, money: MoneyController, close: () -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyReceipts, onOpenReceipt: (String, MoneyReceipt) -> Unit, s: MoneySummary?, currency: String, onEdit: () -> Unit, onDelete: () -> Unit, close: () -> Unit) {
+private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyReceipts, receiptBusy: Boolean, onOpenReceipt: (String, MoneyReceipt) -> Unit, onAddReceipt: (String, ByteArray, String?) -> Unit, s: MoneySummary?, currency: String, onEdit: () -> Unit, onDelete: () -> Unit, close: () -> Unit) {
     val names = s?.members.orEmpty().associate { it.key to it.name }
     var confirm by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel) {
@@ -495,6 +498,7 @@ private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyR
             receipts.files.forEach { f ->
                 ActionButton(stringResource(R.string.ui_money_receipt_open, f.name), Modifier.fillMaxWidth().padding(top = 8.dp), filled = false) { onOpenReceipt(r.id, f) }
             }
+            AddReceiptRow(receiptBusy, onAddReceipt)
             if (receipts.missing > 0) Text(stringResource(R.string.ui_money_receipt_missing), Modifier.padding(top = 8.dp), color = Jarvis.Error, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.ui_delete), Modifier.weight(1f), filled = false, danger = true) { confirm = true }
@@ -630,4 +634,38 @@ private fun MoneySort.labelRes() = when (this) {
     MoneySort.DATE -> R.string.ui_sort_date
     MoneySort.AMOUNT -> R.string.ui_sort_amount
     MoneySort.CATEGORY -> R.string.ui_category
+}
+
+/** "Add receipt": camera, photo picker or any file; the bytes go to the shared receipts folder. */
+@Composable
+private fun AddReceiptRow(busy: Boolean, onAdd: (String, ByteArray, String?) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun read(uri: android.net.Uri) {
+        scope.launch {
+            val picked = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val mime = ctx.contentResolver.getType(uri)
+                    val display = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null) null else Triple(ReceiptUpload.fileName(display, mime, System.currentTimeMillis()), bytes, mime)
+                }.getOrNull()
+            }
+            picked?.let { onAdd(it.first, it.second, it.third) }
+        }
+    }
+    val photo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { it?.let(::read) }
+    val file = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let(::read) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) scope.launch {
+            val bytes = withContext(kotlinx.coroutines.Dispatchers.Default) { java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray() }
+            onAdd(ReceiptUpload.fileName(null, "image/jpeg", System.currentTimeMillis()), bytes, "image/jpeg")
+        }
+    }
+    Text(stringResource(R.string.ui_money_receipt_add), Modifier.padding(top = 10.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton(stringResource(R.string.ui_money_receipt_camera), Modifier.weight(1f), filled = false, enabled = !busy) { camera.launch(null) }
+        ActionButton(stringResource(R.string.ui_money_receipt_photo), Modifier.weight(1f), filled = false, enabled = !busy) { photo.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        ActionButton(stringResource(R.string.ui_money_receipt_file), Modifier.weight(1f), filled = false, enabled = !busy) { file.launch("*/*") }
+    }
 }

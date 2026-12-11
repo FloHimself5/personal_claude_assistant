@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
@@ -97,6 +98,7 @@ async def propose_receipt(
     chat_id: str,
     a: dict[str, Any],
     stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+    inbox: Path | None = None,
 ) -> str:
     """The receipt flow: a confirm card (Save / Discard); the entry exists only after Save."""
     shop = " ".join(str(a.get("shop") or "").split())[:80]
@@ -109,12 +111,13 @@ async def propose_receipt(
     cat = " ".join(str(a.get("category") or "other").split()).casefold()
     cur = str(a["currency"]).upper() if a.get("currency") else svc.currency
     text = f"Receipt: {shop} {money(cents, cur)}"
+    photo = Path(str(a["photo"])).name if a.get("photo") and inbox is not None else ""
     items = _stock_items(a.get("items")) if stock is not None else []
     if cat == "groceries":  # A06: a grocery receipt books itself when autonomy allows it
         from .automations import propose_receipt_expense
 
         state = await propose_receipt_expense(
-            shop, cents, day=day, category=cat, currency=cur, source="receipt"
+            shop, cents, day=day, category=cat, currency=cur, source="receipt", photo=photo
         )
         if state:
             if items and stock is not None:
@@ -127,11 +130,11 @@ async def propose_receipt(
             return "A card asks whether to add it as an expense."
     payload = {
         "shop": shop, "cents": cents, "day": day, "category": cat, "currency": cur, "items": items,
-        "channel": getattr(channel, "name", ""), "chat_id": chat_id,
+        "channel": getattr(channel, "name", ""), "chat_id": chat_id, "photo": photo,
     }  # fmt: skip
 
     async def save() -> None:
-        await save_receipt(svc, channel, chat_id, payload, stock)
+        await save_receipt(svc, channel, chat_id, payload, stock, inbox)
 
     card = Card(
         title=text,
@@ -157,12 +160,18 @@ async def save_receipt(
     chat_id: str,
     p: dict[str, Any],
     stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+    inbox: Path | None = None,
 ) -> None:
     """The receipt card's Save (also rebuilt from the stored payload after a restart)."""
     e = svc.add(
         p["shop"], int(p["cents"]), day=p.get("day"), category=p.get("category") or "other",
         currency=p.get("currency") or svc.currency, source="receipt",
     )  # fmt: skip
+    if p.get("photo") and not e.get("duplicate"):
+        from .receipts import attach_photo
+
+        attach_photo(svc.store, e["id"], str(p["photo"]), inbox)
+        e = svc.get(e["id"])
     await post_entry_card(channel, chat_id, svc, e)
     items = p.get("items") or []
     if items and stock is not None:  # a confirmed receipt with items also feeds the kitchen stock
@@ -176,11 +185,14 @@ def register_receipt_actions(
     svc: ExpenseService,
     channels: dict[str, Channel],
     stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+    inbox: Path | None = None,
 ) -> None:
     """Durable Save / Discard of the receipt card (core/actions.py)."""
 
     async def save(p: dict[str, Any]) -> None:
-        await save_receipt(svc, channels.get(str(p.get("channel", ""))), str(p.get("chat_id", "")), p, stock)
+        await save_receipt(
+            svc, channels.get(str(p.get("channel", ""))), str(p.get("chat_id", "")), p, stock, inbox
+        )
 
     async def discard(p: dict[str, Any]) -> None:
         return None
@@ -209,6 +221,7 @@ def create_expenses_server(
     channel: Channel | None = None,
     chat_id: str = "",
     stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+    inbox: Path | None = None,
 ) -> tuple[McpSdkServerConfig, list[str]]:
     S = {"type": "string"}
     N = {"type": "number"}
@@ -279,6 +292,10 @@ def create_expenses_server(
                 "date": S,
                 "category": S,
                 "currency": S,
+                "photo": {
+                    "type": "string",
+                    "description": "the receipt photo's inbox file name (from the 'Inbox file: data/inbox/<name>' hint): attached to the expense so both partners see it",
+                },
                 "items": {
                     "type": "array",
                     "items": {"type": "object"},
@@ -290,7 +307,7 @@ def create_expenses_server(
     )
     @guard
     async def expense_propose(a: dict[str, Any]) -> dict[str, Any]:
-        return _text(await propose_receipt(svc, channel, chat_id, a, stock))
+        return _text(await propose_receipt(svc, channel, chat_id, a, stock, inbox))
 
     @tool(
         "expense_list",

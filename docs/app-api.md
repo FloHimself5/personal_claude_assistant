@@ -782,7 +782,7 @@ prefill a contract suggestion (below).
 
 ### Contracts and subscriptions (`/contracts...`, `features.contracts`)
 
-What the user pays regularly, with notice deadlines (`contracts.db`, per instance; shown as "Verträge & Abos" in
+What the user pays regularly, with notice deadlines (`contracts.db`; shared between the partners when `contracts` is a share point, see below; shown as "Verträge & Abos" in
 Money). A contract: `{"id", "name", "provider", "category" (streaming, phone, internet, insurance, gym, energy,
 software, news, music, transport, storage, other), "amount_cents", "currency", "interval": "weekly|monthly|quarterly|yearly",
 "start": "YYYY-MM-DD", "min_term": "12 months"|"", "notice": "3 months"|"", "end_of_month": bool,
@@ -806,6 +806,13 @@ apply); open deadlines and suggestions are also action-inbox items (`kind: "mone
 - `DELETE /contracts/<id>` → `{"ok": true}`; `404`.
 - `POST /contracts/suggestions/accept` `{"key", "edits"?: {fields}}` → `{"ok": true, "contract"}`; `404` when gone.
 - `POST /contracts/suggestions/dismiss` `{"key"}` → `{"ok": true}` (not suggested again).
+- `GET /contracts/<id>/doc` → the contract's document (inline; `404` when there is none in the shared storage).
+- **Shared contracts:** `jarvis-instances share contracts <a> <b> [--apply]` makes both partners use one
+  `<root>/shared/contracts/contracts.db` and document folder `docs/`. A shared document has `"doc": "shared:<file>"`
+  and the contract carries `"doc_file": {"name", "mime"}|null` (open it with `GET /contracts/<id>/doc`). The share
+  command first backs up each `contracts.db` (`*.bak-<time>` next to it), merges both (same provider + name + start =
+  one contract, the newer edit wins), copies the linked documents and keeps the originals; it is safe to rerun. Without
+  `--apply` it prints only counts.
 
 Chat tools: `contracts_overview` ("what do I pay for?"), `contracts_upcoming`, `contracts_add`, `contracts_update`,
 `contracts_remove`, `contracts_suggest` (posts the confirm cards).
@@ -984,7 +991,8 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
 - Receipts are shared like the ledger: files live in `<shared expenses dir>/receipts/<entry id>/`, whichever partner
   attached them. `GET /money/entries/{id}/receipts/{name}` serves one (inline, auth required; 404 "missing from the
   shared storage" when the file is gone); `POST /money/entries/{id}/receipts?name=` (raw body, max 25 MB) attaches one
-  -> `{ok, entry}`. Synced shop receipts (Lidl) are attached as a text receipt. On start, attachments that still point
+  -> `{ok, entry}`. A receipt photo sent in chat is attached when `expense_propose` books it (`photo` = the inbox
+  file name). Synced shop receipts (Lidl) are attached as a text receipt. On start, attachments that still point
   at a path on one instance's disk are copied into the shared folder (idempotent).
 - `POST /money/entries` body `{uuid (client-generated, required), description, amount | amount_cents, date?,
   category?, type?, payer?, currency?, group?, split?, source?}` or `{uuid, text}` (a chat sentence, parsed on

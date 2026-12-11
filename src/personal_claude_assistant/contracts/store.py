@@ -51,6 +51,7 @@ class Contract:
 
 class ContractStore:
     def __init__(self, path: Path) -> None:
+        self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = locked_connect(path)
         self._db.execute("PRAGMA journal_mode=WAL")

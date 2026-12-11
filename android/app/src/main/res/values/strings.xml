@@ -1826,4 +1826,11 @@
     <string name="lists_undo">Undo</string>
     <string name="lists_item_removed">Item removed</string>
     <string name="notes_delete_title">Delete this note?</string>
+    <string name="ui_money_receipt_add">Add receipt</string>
+    <string name="ui_money_receipt_camera">Camera</string>
+    <string name="ui_money_receipt_photo">Photo</string>
+    <string name="ui_money_receipt_file">File</string>
+    <string name="ui_money_receipt_added">Receipt added</string>
+    <string name="ui_money_receipt_too_big">That file is too big (max 25 MB).</string>
+    <string name="ctr_doc_open">Open document: %1$s</string>
 </resources>

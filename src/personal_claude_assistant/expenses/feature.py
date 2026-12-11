@@ -76,6 +76,7 @@ class ExpensesFeature(Feature):
         self._cfg: ExpensesConfig | None = None
         self.kitchen: Any = None
         self._state: Path | None = None
+        self._inbox: Path | None = None
 
     def build(self, ctx: FeatureContext, cfg: ExpensesConfig) -> Any:
         notify = ctx.notify
@@ -103,10 +104,11 @@ class ExpensesFeature(Feature):
         from .automations import register as register_automations
         from .tools import register_receipt_actions
 
-        register_automations(self.svc)
+        self._inbox = ctx.settings.data_dir / "inbox"
+        register_automations(self.svc, self._inbox)
         self._migrate_receipts()
         stock = self._stock()
-        register_receipt_actions(self.svc, self.channels, stock)
+        register_receipt_actions(self.svc, self.channels, stock, self._inbox)
         log.info(
             "expenses on (%s)",
             "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",
@@ -163,7 +165,9 @@ class ExpensesFeature(Feature):
 
         stock = self._stock()
         return {
-            "expenses": create_expenses_server(self.svc, self.channels.get(chat.channel), chat.chat_id, stock)
+            "expenses": create_expenses_server(
+                self.svc, self.channels.get(chat.channel), chat.chat_id, stock, self._inbox
+            )
         }
 
     def commands(self) -> dict[str, CommandHandler]:
@@ -251,10 +255,14 @@ class ExpensesFeature(Feature):
             p = receipts.receipt_path(svc.store, e, name)
             if p is None:
                 raise HTTPException(404, "This receipt file is missing from the shared storage.")
-            return FileResponse(p, media_type=receipts.mime_of(p.name), filename=p.name, content_disposition_type="inline")
+            return FileResponse(
+                p, media_type=receipts.mime_of(p.name), filename=p.name, content_disposition_type="inline"
+            )
 
         @router.post("/money/entries/{entry_id}/receipts")
-        async def money_receipt_add(entry_id: str, request: Request, device: Authed, name: str = "receipt") -> dict[str, Any]:
+        async def money_receipt_add(
+            entry_id: str, request: Request, device: Authed, name: str = "receipt"
+        ) -> dict[str, Any]:
             from ..app_api.api import read_capped
             from . import receipts
 

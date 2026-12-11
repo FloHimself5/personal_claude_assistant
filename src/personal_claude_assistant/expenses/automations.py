@@ -32,8 +32,10 @@ def _amount(cents: int) -> str:
     return f"{cents // 100}.{cents % 100:02d}"
 
 
-def register(svc: Any) -> None:
+def register(svc: Any, inbox_dir: Any = None) -> None:
     """Register the kinds against this expense service and hook the price-change trigger."""
+
+    inbox = [inbox_dir]
 
     def add_expense(p: dict[str, Any]) -> dict[str, Any]:
         e = svc.add(
@@ -41,6 +43,10 @@ def register(svc: Any) -> None:
             currency=p.get("currency") or svc.currency, source=p.get("source") or "receipt",
             uuid_=p.get("uuid") or None, import_ref=p.get("import_ref") or "",
         )  # fmt: skip
+        if p.get("photo") and not e.get("duplicate"):
+            from .receipts import attach_photo
+
+            attach_photo(svc.store, e["id"], str(p["photo"]), inbox[0])
         return {"undo": {} if e.get("duplicate") else {"id": e["id"]}}  # a double: nothing to take back
 
     def remove_expense(p: dict[str, Any]) -> None:
@@ -82,6 +88,7 @@ async def propose_receipt_expense(
     source: str = "receipt",
     uuid: str = "",
     import_ref: str = "",
+    photo: str = "",
 ) -> str:
     """Offer a receipt total to autonomy. Returns "done" / "pending" when autonomy took it over, "" when the
     caller should keep its own flow (no autonomy, level off, failed)."""
@@ -96,7 +103,7 @@ async def propose_receipt_expense(
     )
     payload = {
         "shop": shop, "cents": cents, "day": day, "category": category, "currency": currency,
-        "source": source, "uuid": uuid, "import_ref": import_ref,
+        "source": source, "uuid": uuid, "import_ref": import_ref, "photo": photo,
     }  # fmt: skip
     out = await auto.propose(RECEIPT_KIND, payload, title=title, source=source)
     return out.state if out.state in ("done", "pending") else ""

@@ -1825,4 +1825,11 @@
     <string name="lists_undo">Rückgängig</string>
     <string name="lists_item_removed">Eintrag entfernt</string>
     <string name="notes_delete_title">Diese Notiz löschen?</string>
+    <string name="ui_money_receipt_add">Beleg hinzufügen</string>
+    <string name="ui_money_receipt_camera">Kamera</string>
+    <string name="ui_money_receipt_photo">Foto</string>
+    <string name="ui_money_receipt_file">Datei</string>
+    <string name="ui_money_receipt_added">Beleg hinzugefügt</string>
+    <string name="ui_money_receipt_too_big">Die Datei ist zu groß (max. 25 MB).</string>
+    <string name="ctr_doc_open">Dokument öffnen: %1$s</string>
 </resources>

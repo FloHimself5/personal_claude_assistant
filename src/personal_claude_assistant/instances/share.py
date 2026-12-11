@@ -42,11 +42,12 @@ PARKING_DB = "parking.db"
 JOKES_DB = "jokes.db"
 EXPENSES_DB = "expenses.db"
 US_DB = "us.db"
+CONTRACTS_DB = "contracts.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
-NO_DATA = ("messages", "car", "jokes", "expenses", "us")
+NO_DATA = ("messages", "car", "jokes", "expenses", "us", "contracts")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
-NO_STOP = ("messages", "ideas", "car", "jokes", "expenses", "us")
+NO_STOP = ("messages", "ideas", "car", "jokes", "expenses", "us", "contracts")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
 
 
@@ -63,6 +64,8 @@ class SharePlan:
     """Members' own files renamed to ``*.pre-share`` (ideas: after appending their lines)."""
     links: list[Path] = field(default_factory=list)
     """ideas: members' ``plans/ideas.md`` paths that become symlinks to the shared file."""
+    root: Path | None = None
+    """contracts: the instances root (to find every member's ``contracts.db``, library and paperwork)."""
 
     @property
     def touched(self) -> list[Path]:
@@ -86,6 +89,11 @@ class SharePlan:
         merge = "append new lines to the shared file, then " if self.feature == "ideas" else ""
         lines += [f"  {merge}rename {f} -> {f.name}{PRE}" for f in self.retire]
         lines += [f"  link {f} -> {self.target}" for f in self.links]
+        if self.feature == "contracts" and self.root is not None:
+            lines.append(
+                "  merge the members' contracts.db into the shared one (backups first, originals kept):"
+            )
+            lines += [f"  {x}" for x in run_contracts_merge(self, dry_run=True).lines()]
         return lines
 
 
@@ -110,10 +118,14 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
         if find(n, root) is None or not instance_dir(n, root).is_dir():
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
     if feature in NO_DATA:
-        db = {"car": PARKING_DB, "jokes": JOKES_DB, "expenses": EXPENSES_DB, "us": US_DB}.get(
-            feature, MESSAGES_DB
-        )
-        return SharePlan(feature, names, feature_dir(feature, root) / db, move=False)
+        db = {
+            "car": PARKING_DB,
+            "jokes": JOKES_DB,
+            "expenses": EXPENSES_DB,
+            "us": US_DB,
+            "contracts": CONTRACTS_DB,
+        }.get(feature, MESSAGES_DB)
+        return SharePlan(feature, names, feature_dir(feature, root) / db, move=False, root=root)
     rel = {"kitchen": KITCHEN_DB, "ideas": IDEAS}.get(feature, HUE_CREDS)
     target = feature_dir(feature, root) / rel
     p = SharePlan(feature, names, target, move=feature in ("kitchen", "ideas"))
@@ -129,6 +141,56 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
         if f.exists() and f != p.source:
             p.retire.append(f)
     return p
+
+
+def _library_dir(name: str, root: Path) -> Path:
+    base = instance_dir(name, root)
+    try:
+        import yaml
+
+        cfg = yaml.safe_load((base / "config.yaml").read_text(encoding="utf-8")) or {}
+        d = (cfg.get("library") or {}).get("dir") or ""
+    except Exception:  # noqa: BLE001 - no/odd config: the default library
+        d = ""
+    p = Path(str(d)).expanduser() if d else Path("data") / "library"
+    return p if p.is_absolute() else base / p
+
+
+def contract_sources(names: list[str], root: Path) -> list:
+    """Each member's ``contracts.db`` with a resolver for its ``doc`` (paperwork id or library path)."""
+    from ..contracts.merge import Source
+
+    out = []
+    for n in names:
+        base, lib = instance_dir(n, root), _library_dir(n, root)
+
+        def resolve(doc: str, base: Path = base, lib: Path = lib) -> Path | None:
+            rel = doc
+            if doc.startswith("paperwork:"):
+                try:
+                    con = sqlite3.connect(f"file:{base / 'data' / 'paperwork.db'}?mode=ro", uri=True)
+                    try:
+                        r = con.execute("SELECT path FROM letters WHERE id=?", (int(doc[10:]),)).fetchone()
+                    finally:
+                        con.close()
+                except (sqlite3.Error, ValueError):
+                    return None
+                if not r:
+                    return None
+                rel = r[0]
+            p = Path(rel).expanduser()
+            p = p if p.is_absolute() else lib / p
+            return p if p.is_file() else None
+
+        out.append(Source(base / "data" / CONTRACTS_DB, resolve))
+    return out
+
+
+def run_contracts_merge(p: SharePlan, *, dry_run: bool):  # noqa: ANN201
+    from ..contracts.merge import merge
+
+    assert p.root is not None
+    return merge(contract_sources(p.names, p.root), p.target, dry_run=dry_run)
 
 
 def _links_to(link: Path, target: Path) -> bool:
@@ -182,6 +244,8 @@ def apply(p: SharePlan, root: Path) -> Path | None:
     """Backup, move/copy, rename, then write the registry; returns the backup path."""
     bak = backup(p, root)
     p.target.parent.mkdir(parents=True, exist_ok=True)
+    if p.feature == "contracts":
+        run_contracts_merge(p, dry_run=False)  # timestamped *.bak-<time> copies next to each db
     if p.source is not None:
         if p.move:
             if p.feature == "kitchen":

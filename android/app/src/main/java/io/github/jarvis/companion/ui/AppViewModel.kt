@@ -795,14 +795,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- file viewer ----
 
     /** Opens a server file in the viewer (images, PDFs, text) or hands it to another app. */
-    fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null, libraryId: String? = null, moneyEntry: String? = null) {
+    fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null, libraryId: String? = null, moneyEntry: String? = null, contractDoc: Int? = null) {
         val a = api ?: return setError(str(R.string.vm_not_paired))
         val ctx = getApplication<Application>()
         val kind = FileKinds.kind(name, mime)
         _state.update { it.copy(viewer = ViewerState(name, kind, mime)) }
         viewModelScope.launch {
             try {
-                val f = if (moneyEntry != null) FileCache.getMoneyReceipt(ctx, a, moneyEntry, name) else if (libraryId != null) FileCache.getLibrary(ctx, a, libraryId, FileKinds.safe(name)) else FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(name), cookie)
+                val f = if (contractDoc != null) FileCache.getContractDoc(ctx, a, contractDoc, name) else if (moneyEntry != null) FileCache.getMoneyReceipt(ctx, a, moneyEntry, name) else if (libraryId != null) FileCache.getLibrary(ctx, a, libraryId, FileKinds.safe(name)) else FileCache.get(ctx, a, fileUrl(url), FileKinds.safe(name), cookie)
                 if (kind == FileKind.OTHER) {
                     _state.update { it.copy(viewer = null) }
                     FileCache.openExternally(ctx, f, name, mime)
@@ -817,6 +817,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a receipt of an expense in the file viewer. */
     fun openMoneyReceipt(entryId: String, r: MoneyReceipt) = openFile("", r.name, r.mime, moneyEntry = entryId)
+
+    /** Opens a contract's shared document in the file viewer. */
+    fun openContractDoc(id: Int, d: io.github.jarvis.companion.data.ContractDoc) = openFile("", d.name, d.mime, contractDoc = id)
 
     fun closeViewer() = _state.update { it.copy(viewer = null) }
 

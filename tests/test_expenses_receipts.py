@@ -94,3 +94,37 @@ def test_lidl_receipt_text_lands_in_shared_ledger(tmp_path):
     e = ledger.store.entry(ledger_uuid("T1"))
     text = receipts.receipt_path(ledger.store, e, "receipt-2026-12-10.txt").read_text()
     assert "Milk x2  2.50" in text and "Total  3.50 EUR" in text
+
+
+async def test_receipt_photo_from_chat_is_attached_on_save(tmp_path):
+    from fakes import FakeChannel
+
+    from personal_claude_assistant.expenses.tools import propose_receipt
+
+    s = _svc(tmp_path / "shared" / "expenses.db", "alex")
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "20261211_ab12_photo.jpg").write_bytes(b"jpegdata")
+    ch = FakeChannel()
+    a = {"shop": "Edeka", "amount": 12.5, "category": "home", "photo": "data/inbox/20261211_ab12_photo.jpg"}
+    await propose_receipt(s, ch, "c", a, None, inbox)
+    assert not [e for e in s.store.all_entries() if e["description"] == "Edeka"]  # nothing before Save
+    await ch.on_action("Save")
+    e = next(e for e in s.store.all_entries() if e["description"] == "Edeka")
+    assert receipts.names_of(e) == ["20261211_ab12_photo.jpg"]
+    assert receipts.receipt_path(s.store, e, "20261211_ab12_photo.jpg").read_bytes() == b"jpegdata"
+    # a partner's service on the same shared db sees it
+    other = _svc(tmp_path / "shared" / "expenses.db", "sam")
+    e2 = other.store.entry(e["id"])
+    assert receipts.list_receipts(other.store, e2)[0]["size"] == 8
+
+
+def test_attach_photo_ignores_files_outside_the_inbox(tmp_path):
+    s = _svc(tmp_path / "shared" / "expenses.db", "alex")
+    e = s.add("Shop", 100)
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (tmp_path / "secret.txt").write_text("x")
+    assert receipts.attach_photo(s.store, e["id"], "../secret.txt", inbox) is None
+    assert receipts.attach_photo(s.store, e["id"], "missing.jpg", inbox) is None
+    assert receipts.attach_photo(s.store, e["id"], "x.jpg", None) is None

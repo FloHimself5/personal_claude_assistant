@@ -54,6 +54,18 @@ object FileCache {
         return f
     }
 
+    /** Cached copy of a contract's shared document (`/contracts/{id}/doc`). */
+    suspend fun getContractDoc(ctx: Context, api: Api, id: Int, name: String): File {
+        val f = File(dir(ctx), FileKinds.cacheName("/contracts/$id/doc", name))
+        if (f.isFile && f.length() > 0) {
+            f.setLastModified(System.currentTimeMillis())
+            return f
+        }
+        api.contractDocDownload(id, f)
+        trim(ctx)
+        return f
+    }
+
     suspend fun trim(ctx: Context) = withContext(Dispatchers.IO) {
         val files = dir(ctx).listFiles()?.filter { it.isFile } ?: return@withContext
         val drop = FileKinds.evict(files.map { Triple(it.name, it.length(), it.lastModified()) }, CAP).toSet()

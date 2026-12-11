@@ -10,12 +10,13 @@ from pathlib import Path
 from .home import jarvis_root
 from .registry import load_shared
 
-FEATURES = ("kitchen", "home", "messages", "ideas", "car", "jokes", "expenses", "us")
+FEATURES = ("kitchen", "home", "messages", "ideas", "car", "jokes", "expenses", "us", "contracts")
 """kitchen: ``kitchen.db``; home: smart home (Hue credentials under ``hue/``); messages: ``messages.db``
 (messages between the members' Jarvis instances); ideas: one ``ideas.md`` that each member's
 ``workspace/plans/ideas.md`` links to; car: one ``parking.db`` (the car all members drive: the spot
 whoever disconnected last, who parked it); jokes: one ``jokes.db`` (inside jokes);
-expenses: one ``expenses.db`` (shared ledger); us: one ``us.db`` (a couple: questions, dates, notes)."""
+expenses: one ``expenses.db`` (shared ledger); us: one ``us.db`` (a couple: questions, dates, notes);
+contracts: one ``contracts.db`` + ``docs/`` (merged from the members' own ``contracts.db`` on share)."""
 
 
 def feature_dir(feature: str, root: Path | None = None) -> Path:

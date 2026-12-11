@@ -134,7 +134,7 @@ private fun noticeLine(x: ContractItem): String = when {
 /** Detail: next notice date, terms, I-gave-notice toggle, edit, delete. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContractDetailSheet(x: ContractItem, c: ContractsController, onEdit: () -> Unit) {
+fun ContractDetailSheet(x: ContractItem, c: ContractsController, onOpenDoc: (io.github.jarvis.companion.data.ContractDoc) -> Unit = {}, onEdit: () -> Unit) {
     ModalBottomSheet(onDismissRequest = { c.show(null) }, containerColor = Jarvis.Panel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(x.name, style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
@@ -151,6 +151,7 @@ fun ContractDetailSheet(x: ContractItem, c: ContractsController, onEdit: () -> U
                 x.note.takeIf { it.isNotBlank() },
             )
             facts.forEach { Text(it, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
+            x.docFile?.let { d -> ActionButton(stringResource(R.string.ctr_doc_open, d.name), Modifier.fillMaxWidth().padding(top = 8.dp), filled = false) { onOpenDoc(d) } }
             if (x.noticeBy != null || x.cancelledFor.isNotBlank()) {
                 val cancelled = x.cancelledFor.isNotBlank()
                 ActionButton(stringResource(if (cancelled) R.string.ctr_undo_cancelled else R.string.ctr_mark_cancelled), Modifier.fillMaxWidth().padding(top = 8.dp), filled = !cancelled) { c.setCancelled(x.id, !cancelled) }

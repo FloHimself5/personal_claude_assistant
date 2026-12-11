@@ -81,6 +81,21 @@ def attach(store: Any, entry_id: str, name: str, data: bytes | Path) -> str | No
     return n
 
 
+def attach_photo(store: Any, entry_id: str, photo: str, inbox: Path | None) -> str | None:
+    """Attach a receipt photo from the inbox (``photo`` = file name or path inside ``inbox``) to an entry.
+    Best effort: anything outside the inbox, missing or too big is ignored (None)."""
+    if not photo or inbox is None:
+        return None
+    try:
+        src = (inbox / Path(photo).name).resolve()
+        if src.parent != inbox.resolve() or not src.is_file() or src.stat().st_size > MAX_BYTES:
+            return None
+        return attach(store, entry_id, src.name, src)
+    except OSError:
+        log.exception("expenses: could not attach the receipt photo")
+        return None
+
+
 def receipt_text(shop: str, day: str, total_cents: int, items: list[Any], currency: str = "EUR") -> str:
     """A plain-text receipt (for receipts that exist only as a record, e.g. a synced shop receipt)."""
     lines = [f"{shop}  {day}", ""]

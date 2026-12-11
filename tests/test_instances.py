@@ -548,3 +548,29 @@ def test_share_ideas_moves_merges_and_links(tmp_path, fake_lc, capsys):
     # running again changes nothing
     assert cli.main(["share", "ideas", "alice", "bob", "carol", "--apply"]) == 0
     assert target.read_text().count("(Bob, y)") == 1
+
+
+def test_share_contracts_dry_run_then_apply(tmp_path, fake_lc, capsys):
+    from datetime import datetime
+
+    from personal_claude_assistant.contracts.store import Contract, ContractStore
+
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    for n, name in (("alice", "Gym"), ("bob", "Power")):
+        st = ContractStore(root / "instances" / n / "data" / "contracts.db")
+        st.insert(Contract(0, name, "X", start="2025-01-01"), datetime(2026, 1, 1))
+        st.close()
+    capsys.readouterr()
+    assert cli.main(["share", "contracts", "alice", "bob"]) == 0
+    out = capsys.readouterr().out
+    assert "new in shared: 2" in out and "dry run" in out and "Gym" not in out
+    target = root / "shared/contracts/contracts.db"
+    assert not target.exists() and registry.load_shared(root) == {}
+    assert cli.main(["share", "contracts", "alice", "bob", "--apply"]) == 0
+    assert registry.load_shared(root) == {"contracts": ["alice", "bob"]}
+    st = ContractStore(target)
+    assert sorted(c.name for c in st.all()) == ["Gym", "Power"]
+    st.close()
+    assert (root / "instances/alice/data/contracts.db").exists()  # originals stay
