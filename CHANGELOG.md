@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.0 (2026-12-11)
+**Jarvis runs itself, anywhere — and does a lot more of daily life.** Summary of 0.5.1–0.5.10:
+
+**Runs itself**
+- **Admin console + Mac app** (`/admin`, Jarvis Admin.app, menu-bar popover): Overview, Users & roles, Permissions, Features, Connections, Insights (spend, runs, notifications), Agents & jobs, Security & backups (Scan now, Backup now), secrets status (set/missing only), Ideas, audit log with hash chain; restart buttons, per-instance overrides, typed confirmations; loopback/tailnet only.
+- **Sub-agent jobs survive restarts** (checkpoints; resume, re-run or Retry/Drop card, never twice).
+- **Claude login from the app** (status, "login needed" notice, URL + code or setup token; subscription only).
+- **App update channels**: admin gets every build, user instances major releases or what the admin releases.
+- **Self-check catches soft failures** ("I can't", repeated requests) for the weekly review; **update canary** tests dependency updates overnight (off by default).
+- **Offline-first app**: messages, shopping, notes, lists and whole workouts work without a connection and sync once.
+
+**Faster and smarter**
+- **Fast path**: lights, shopping, timers, reminders, calendar entries, lists, notes, ideas, workout sets and settings handled locally without a model (⚡).
+- **Settings from chat** with Undo and "open settings" deep links; **saved places** as directions targets; **week agenda** and events by phrase; **voice memo → todos/shopping/dates**; **"what Jarvis learned"** weekly review; **ideas inbox** per person.
+
+**Kitchen and money**
+- **Recipes in from anywhere**: link (schema.org, local), photo, PDF, files, text/dictation, manual — one review with product matching.
+- **Weekly meal plan** with Week tab, who cooks, partner ask, missing items to the list; **use-it-up** suggestions; **price history** from receipts; **Lidl review** (map all, remembered mappings); **stock moves** between places and duplicate tidy; Pantry/Vorrat labels.
+- **Contracts & subscriptions** with notice reminders; **paperwork scanner** (on-device scanner, filed by type/year, deadline reminders).
+
+**Life**
+- **Workout tracking** (private per person, offline): logger with last values, steppers, rest timer, PRs, charts, templates, Health Connect write; **Health as a full page**; **weekly health card**.
+- **Lists** (shared with the partner per list), **notes and journal**, **birthdays and gift ideas**, **bucket list with private swipes** and **date-night planner**.
+- **Post tab**: mail sorted locally into needs reply / info / bulk, summaries and drafts only for opened mail (redacted), never auto-send.
+
+**App**
+- Decluttered Jarvis tab (orb, "Now" strip), swipe everywhere incl. More pages, predictive back, inbox snooze/dismiss on every item, help requests with a description, OpenStreetMap tiles (soft light / brighter dark), chat freeze on route cards fixed.
+
 ## 0.5.10 (2026-12-11) — 0.6 wave 5–6
 - **Inbox**: every item can be snoozed (later today / tomorrow / next week / date) or dismissed; swipes, long-press menu, Undo, "Snoozed" section; settle-up gets Settle now / Remind me later / Dismiss.
 - **Contracts & subscriptions**: Money → Verträge with totals, suggestions from recurring expenses and contract letters, notice-deadline reminders 30 and 7 days ahead.

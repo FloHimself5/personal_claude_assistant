@@ -90,9 +90,9 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 ## Architecture
 
-<!-- readme-for: 0.5 -->
+<!-- readme-for: 0.6 -->
 <!-- auto:stats -->
-Version **0.5.2** (Android app 0.5.2) · 19 pluggable built-in features · about 128 MCP tools · about 1566 tests
+Version **0.6.0** (Android app 0.6.0) · 37 pluggable built-in features · about 167 MCP tools · about 1974 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -101,6 +101,7 @@ flowchart LR
         DC[Discord<br/>text + slash commands]
         APP[Android app<br/>chat, widgets, tile]
         WEB[Dashboard / PWA]
+        ADM[Mac admin app<br/>console · menu-bar popover]
     end
 
     subgraph Instance["One instance (own process, folder, data)"]
@@ -108,6 +109,7 @@ flowchart LR
         CH[Channel adapters<br/>discord · app]
         API[App API /api/v1<br/>FastAPI · SSE]
         R[Router<br/>allowlist · /commands · per-chat lock]
+        FP[Fast path<br/>local EN/DE intents, no model]
         MA[Master agent<br/>Claude Agent SDK, subscription login, no API key]
         FR[Feature registry<br/>one Feature per package: tools, commands, routes, tasks]
         G[Workspace guard<br/>PreToolUse hook]
@@ -126,13 +128,17 @@ flowchart LR
 
     subgraph Shared["Shared across instances"]
         SL[Run slots<br/>flock files]
-        SP[(Share points<br/>kitchen · home · messages · ideas)]
+        SP[(Share points<br/>kitchen · home · messages · us · shared lists)]
+        AU[(Admin audit log<br/>hash chain)]
     end
 
     DC --> CH
     APP --> API --> CH
     WEB --> API
     CH --> R --> MA
+    R -- unambiguous command --> FP --> T
+    ADM --> API
+    API -. admin actions .-> AU
     MA --> G --> WS
     FR -. contributes .-> T & BG & API
     MA --> T
@@ -193,6 +199,16 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 - **Thread-safe SQLite.** Stores use a locked connection wrapper that serialises access and materialises rows,
   because FastAPI's thread pool and the asyncio loop share connections. Shared databases use WAL mode with a
   busy timeout so two processes can write.
+- **Fast path before the model.** Unambiguous commands (lights, shopping adds, timers, lists, notes, workout sets,
+  settings) are matched by local German/English templates and run without a Claude call; anything unsure goes to
+  the agent unchanged.
+- **Admin console with an audit trail.** The admin instance serves `/admin` (loopback/tailnet only, own hashed
+  tokens) and the Mac app wraps it; every change (roles, features, permissions, restarts, releases) is written to an
+  append-only, hash-chained audit log. It shows settings and metadata, never chats or secrets.
+- **Offline-first phone.** The app keeps an outbox with client ids; the server de-duplicates, so workouts, list
+  ticks, notes and messages made without a connection sync exactly once.
+- **Durable work.** Card buttons, sub-agent jobs and approvals survive restarts (`data/actions.db`, job
+  checkpoints); per-instance app update channels decide which build each phone is offered.
 - **Workspace guard.** A `PreToolUse` hook locks the master agent's file tools to its workspace, with symlinks
   resolved; individual extra files can be allow-listed. The master has no shell.
 
@@ -220,6 +236,24 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `lidl` | The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`) |
 | `regression` | Weekly tool-choice regression (Sunday night, admin instance only); `/regression` runs it now |
 | `admin_console` | AdminConsoleFeature: the Mac admin app's server side, built only on the admin instance |
+| `fastpath` | The fastpath feature: an intercept in front of the agent for lights, shopping list, timers, reminders |
+| `memo` | The memo feature: a long voice message (or one starting with "memo"/"Notiz", or `/memo <text>`) is split |
+| `learned` | The learned feature: weekly "What Jarvis learned" card, `/learned`, the `learned_review` chat tool |
+| `birthdays` | The birthdays feature: contacts birthdays, gift ideas, reminders (7 days ahead and on the day) |
+| `health_weekly` | One calm weekly health card: steps, sleep and activity of the last 7 days next to the 7 before |
+| `recipe_drafts` | Recipe drafts in chat: a compact confirm card (Save / Discard, or Update / Keep both for a duplicate) for |
+| `notes` | The notes feature: quick notes (#tags, pin), an optional daily journal line, full-text search |
+| `paperwork` | The paperwork feature: scan a letter (app scanner, share sheet or a chat attachment), confirm the extracted |
+| `lists` | The lists feature: named checklists (packing list, films to watch, gift ideas, gym plan) |
+| `workouts` | The workouts feature: gym logging in this instance's own ``<data_dir>/workouts.db`` (never a share point), |
+| `mealplan` | The meal plan feature: Sunday proposal card, Kitchen → Week in the app (``/api/v1/kitchen/mealplan``), |
+| `mail_triage` | The mail triage feature (R36): the app's Post tab |
+| `usersettings` | The usersettings feature: Jarvis reads and changes the user's settings from chat (tools settings_get / |
+| `inbox` | Chat side of the action inbox: `/inbox` and the `inbox` tool list what waits for a decision and can snooze, |
+| `contracts` | The contracts feature: subscriptions and contracts with notice deadlines |
+| `claude_login` | ClaudeLoginFeature (R09): notice when Claude's subscription login is gone, and log in again from the app |
+| `ideas` | The ideas feature: an ideas inbox per instance (`<workspace>/ideas.md`) the developer session reads later |
+| `update_canary` | Update canary feature: weekly background check, `/updates`. Admin instance only; off by default |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use
