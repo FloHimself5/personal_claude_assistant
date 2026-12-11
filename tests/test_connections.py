@@ -589,6 +589,21 @@ def test_mail_password_file_fallback(tmp_path, monkeypatch):
 # --- keyless driving -----------------------------------------------------------------------------------
 
 
+async def test_keyless_route_sends_only_a_coarse_start_and_end():
+    """The public route server gets the block (3 decimals, about 100 m), not the front door."""
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        return httpx.Response(200, json={"routes": [{"duration": 600, "distance": 5000}]})
+
+    c = KeylessDrivingClient(transport=httpx.MockTransport(handler))
+    await c.route((51.123456, 7.654321), (51.987654, 7.012345))
+    assert seen == ["/route/v1/driving/7.654,51.123;7.012,51.988"]
+    await c.route((51.1231, 7.6541), (51.9879, 7.0119))  # a few metres away: same request, from the cache
+    assert len(seen) == 1
+
+
 async def test_keyless_driving_estimate_marks_no_traffic():
     seen = []
 

@@ -17,6 +17,9 @@ from .client import DrivingError, Route, Spot
 
 USER_AGENT = "personal-claude-assistant/keyless-estimate"
 RUSH_HOURS = ((7, 9), (16, 19))
+PRECISION = 3
+"""Decimals of the route's start and end sent to the route service (about 100 m, like the reverse address
+lookup): enough for a free-flow estimate, and the public server does not learn the front door."""
 
 
 def rush_factor(at: datetime, margin_percent: float) -> float:
@@ -86,7 +89,7 @@ class KeylessDrivingClient:
     async def route(
         self, start: tuple[float, float], end: tuple[float, float], arrive_at: datetime | None = None
     ) -> Route:
-        coords = f"{start[1]:.5f},{start[0]:.5f};{end[1]:.5f},{end[0]:.5f}"
+        coords = ";".join(f"{lon:.{PRECISION}f},{lat:.{PRECISION}f}" for lat, lon in (start, end))
         data = await self._get(
             f"{self.osrm}/route/v1/driving/{quote(coords, safe=',;')}", {"overview": "false"}, self.ttl
         )
