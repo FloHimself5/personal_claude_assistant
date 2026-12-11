@@ -1,0 +1,127 @@
+package io.github.jarvis.companion
+
+import io.github.jarvis.companion.data.ChartMetric
+import io.github.jarvis.companion.data.Draft
+import io.github.jarvis.companion.data.WoPoint
+import io.github.jarvis.companion.data.WoSet
+import io.github.jarvis.companion.data.WoWeek
+import io.github.jarvis.companion.data.WorkoutLogic
+import io.github.jarvis.companion.data.WorkoutParse
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WorkoutsTest {
+    private fun set(id: Int, kg: Double?, reps: Int?, warmup: Boolean = false, pr: List<String> = emptyList()) =
+        WoSet(id, 1, 7, kg, reps, null, null, warmup, "2026-12-07T18:00:00", pr)
+
+    private fun point(date: String, top: Double?, e1: Double?, vol: Double, reps: Int?, pr: Boolean = false) =
+        WoPoint(1, date, top, e1, vol, reps, null, 3, pr)
+
+    @Test
+    fun ghostRowsComeFromLastTimeAndSkipWarmups() {
+        val last = listOf(set(1, 40.0, 5, warmup = true), set(2, 60.0, 8), set(3, 60.0, 8), set(4, 60.0, 7))
+        val lines = WorkoutLogic.lines(listOf(set(9, 62.5, 8)), last)
+        assertEquals(3, lines.size)
+        assertEquals(62.5, lines[0].done!!.weightKg!!, 0.0)
+        assertNull(lines[0].ghost)
+        assertEquals(Draft(60.0, 8), lines[1].ghost)
+        assertEquals(Draft(60.0, 7), lines[2].ghost)
+        assertEquals(Draft(60.0, 8), WorkoutLogic.nextDraft(listOf(set(9, 62.5, 8)), last))
+    }
+
+    @Test
+    fun templatePlanWinsAndAfterThePlanTheLastDoneSetRepeats() {
+        val plan = listOf(Draft(80.0, 5), Draft(80.0, 5))
+        assertEquals(Draft(80.0, 5), WorkoutLogic.nextDraft(emptyList(), emptyList(), plan))
+        val done = listOf(set(1, 80.0, 5), set(2, 82.5, 5))
+        assertEquals(Draft(82.5, 5), WorkoutLogic.nextDraft(done, emptyList(), plan))
+        assertEquals(Draft(), WorkoutLogic.nextDraft(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun steppersSnapToTheUnitGrid() {
+        assertEquals(62.5, WorkoutLogic.stepWeight(60.0, "kg", 1), 1e-9)
+        assertEquals(57.5, WorkoutLogic.stepWeight(60.0, "kg", -1), 1e-9)
+        assertEquals(62.5, WorkoutLogic.stepWeight(61.0, "kg", 1), 1e-9)
+        assertEquals(60.0, WorkoutLogic.stepWeight(61.0, "kg", -1), 1e-9)
+        assertEquals(0.0, WorkoutLogic.stepWeight(1.0, "kg", -1), 1e-9)
+        assertEquals(2.5, WorkoutLogic.stepWeight(null, "kg", 1), 1e-9)
+        val lb135 = 135 * WorkoutLogic.LB
+        assertEquals("140 lb", WorkoutLogic.fmtWeight(WorkoutLogic.stepWeight(lb135, "lb", 1), "lb"))
+        assertEquals(9, WorkoutLogic.stepReps(8, 1))
+        assertEquals(0, WorkoutLogic.stepReps(0, -1))
+        assertEquals(75, WorkoutLogic.stepSeconds(60, 1))
+    }
+
+    @Test
+    fun formatting() {
+        assertEquals("62.5 kg", WorkoutLogic.fmtWeight(62.5, "kg"))
+        assertEquals("135 lb", WorkoutLogic.fmtWeight(61.23, "lb"))
+        assertEquals("60 × 8", WorkoutLogic.rowText(Draft(60.0, 8), "kg"))
+        assertEquals("× 10", WorkoutLogic.rowText(Draft(reps = 10), "kg"))
+        assertEquals("1:00", WorkoutLogic.rowText(Draft(seconds = 60), "kg"))
+        assertEquals("9.8 t", WorkoutLogic.fmtVolume(9800.0, "kg"))
+        assertEquals("640 kg", WorkoutLogic.fmtVolume(640.0, "kg"))
+        assertEquals("1:45", WorkoutLogic.clock(105))
+        assertEquals(2, WorkoutLogic.restLeft(10_000, 8_500))
+        assertEquals(0, WorkoutLogic.restLeft(null, 0))
+        assertTrue(WorkoutLogic.canTick(Draft(60.0, 8)))
+        assertFalse(WorkoutLogic.canTick(Draft(60.0, 0)))
+    }
+
+    @Test
+    fun chartDataByDateWithPrFlags() {
+        val pts = listOf(
+            point("2026-11-02", 80.0, 93.3, 2000.0, 5),
+            point("2026-11-09", null, null, 0.0, 10), // bodyweight-only day: no weight point
+            point("2026-11-30", 85.0, 99.2, 2125.0, 5, pr = true),
+        )
+        val d = WorkoutLogic.chart(pts, ChartMetric.WEIGHT, "kg")
+        assertEquals(2, d.xs.size)
+        assertEquals(listOf(0f, 1f), d.xs)
+        assertEquals(listOf(false, true), d.pr)
+        assertTrue(d.ys[0] < d.ys[1] && d.ys.all { it in 0f..1f })
+        assertTrue(d.min < 80 && d.max > 85)
+        assertEquals("2026-11-02", d.first)
+        assertEquals(3, WorkoutLogic.chart(pts, ChartMetric.REPS, "kg").xs.size)
+        assertTrue(WorkoutLogic.chart(emptyList(), ChartMetric.E1RM, "kg").empty)
+        assertEquals(listOf(0.5f), WorkoutLogic.chart(pts.take(1), ChartMetric.E1RM, "kg").xs)
+    }
+
+    @Test
+    fun weekBarsScalePerSeries() {
+        val (bars, line) = WorkoutLogic.weekBars(listOf(WoWeek("a", 1, 10, 500.0), WoWeek("b", 3, 30, 2000.0), WoWeek("c", 0, 0, 0.0)))
+        assertEquals(listOf(1f / 3, 1f, 0f), bars)
+        assertEquals(listOf(0.25f, 1f, 0f), line)
+    }
+
+    @Test
+    fun setBodyAndParsing() {
+        val b = WorkoutLogic.setBody(7, Draft(60.0, 8), "c1")
+        assertEquals(7, b.getInt("exercise_id"))
+        assertEquals("c1", b.getString("client_id"))
+        assertFalse(b.has("seconds"))
+        val st = WorkoutParse.state(
+            JSONObject(
+                """{"unit":"lb","share_partner":true,"rest_seconds":90,"active":{"id":3,"started_at":"2026-12-07T18:00:00","finished_at":null,
+                "title":"Push","minutes":20,"sets":2,"volume":960,"prs":1,"exercises":[{"exercise_id":7,"name":"Bench press","name_de":"Bankdrücken",
+                "kind":"weight","sets":[{"id":1,"workout_id":3,"exercise_id":7,"weight_kg":60,"reps":8,"seconds":null,"metres":null,"warmup":false,
+                "done_at":"2026-12-07T18:05:00","pr":["weight"]}]}]},"week":{"week":"2026-12-07","sessions":1,"sets":2,"volume":960,"prs":["Bench press 60 kg × 8"]},
+                "templates":[{"id":1,"name":"Push A","items":[{"exercise_id":7,"sets":[{"weight_kg":60,"reps":8}]}],"exercises":["Bench press"],"exercises_de":["Bankdrücken"]}]}""",
+            ),
+        )
+        assertEquals("lb", st.unit)
+        assertEquals(90, st.restSeconds)
+        val a = st.active!!
+        assertNull(a.finishedAt)
+        assertEquals("Bankdrücken", a.blocks[0].name(true))
+        assertEquals(listOf("weight"), a.blocks[0].sets[0].pr)
+        assertNull(a.blocks[0].sets[0].seconds)
+        assertEquals(listOf(7 to listOf(Draft(60.0, 8))), st.templates[0].items)
+        assertEquals(1, st.week.sessions)
+    }
+}

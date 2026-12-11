@@ -288,6 +288,19 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(post("/location/resume", JSONObject()))
     }
 
+    // --- Workouts (`/workouts/...`, `features.workouts`) ---
+    suspend fun workoutsGet(path: String): JSONObject = call(request("/workouts$path").build())
+
+    suspend fun workoutsPost(path: String, body: JSONObject = JSONObject()): JSONObject = call(post("/workouts$path", body))
+
+    suspend fun workoutsPut(path: String, body: JSONObject): JSONObject =
+        call(request("/workouts$path").put(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun workoutsPatch(path: String, body: JSONObject): JSONObject =
+        call(request("/workouts$path").patch(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun workoutsDelete(path: String): JSONObject = call(request("/workouts$path").delete().build())
+
     // --- Money (`/money/...`, `features.expenses`) ---
     suspend fun moneySummary(): MoneySummary = MoneyParse.summary(call(request("/money/summary").build()))
 

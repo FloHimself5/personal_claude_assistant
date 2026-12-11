@@ -182,7 +182,10 @@ fun CompanionApp(vm: AppViewModel) {
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(if (it == "money") Sections.MONEY else Sections.JARVIS) })
             MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
-            MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
+            MorePage.HEALTH -> {
+                HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
+                if (state.status?.features?.get("workouts") == true) TrainingSection(vm.training)
+            }
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.NOTES -> NotesScreen(vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null)

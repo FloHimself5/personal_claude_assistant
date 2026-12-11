@@ -174,6 +174,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Lists page (`/lists*`), shown when the server reports `features.lists`. */
     val lists = ListsController(safeScope, { api })
+    /** Training in the Health page (`/workouts/...`), shown when the server reports `features.workouts`. */
+    val training = TrainingController(
+        safeScope, { api }, app.appStrings(),
+        onRest = { end, secs -> io.github.jarvis.companion.notify.RestTimer.start(app, end, secs) },
+        onRestCancel = { io.github.jarvis.companion.notify.RestTimer.cancel(app) },
+        onFinished = { io.github.jarvis.companion.health.WorkoutWriter.write(app, it) },
+    )
 
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
@@ -245,6 +252,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         learn.clear()
         notes.clear()
         lists.clear()
+        training.clear()
         connections.clear()
         server.clear()
         _state.value = UiState()
