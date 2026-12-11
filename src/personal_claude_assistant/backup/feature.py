@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,8 @@ from ..core.feature import BackgroundTask, DoctorCheck, Feature, FeatureContext
 from ..core.interfaces import CommandHandler, IncomingMessage, admin_only
 from ..doctor.checks import Check
 from .service import BackupService
+from .tidy import KIND as TIDY_KIND
+from .tidy import DiskTidy
 from .watch import DiskWatch, db_check, http_check, httpx_status, smoke
 
 log = logging.getLogger("assistant")
@@ -32,6 +36,7 @@ class BackupFeature(Feature):
         self.svc: BackupService | None = None
         self.cfg: BackupConfig | None = None
         self.ctx: FeatureContext | None = None
+        self.tidy: DiskTidy | None = None
 
     def build(self, ctx: FeatureContext, cfg: BackupConfig) -> Any:
         from ..instances.home import active_home, jarvis_root
@@ -44,8 +49,78 @@ class BackupFeature(Feature):
         if shared.is_dir():
             sources.append(("shared", shared))
         self.svc = BackupService(cfg, sources, dest, ctx.data_dir / "backup_state.json", ctx.data_dir)
+        self._build_tidy(cfg, dest, instance)
         log.info("backup on (%s, to %s)", cfg.time, dest)
         return self.svc
+
+    def _build_tidy(self, cfg: BackupConfig, dest: Path, instance: str) -> None:
+        from ..core.autonomy import ActionKind, register_kind
+        from ..instances.home import log_file
+        from ..tts.service import CACHE_DAYS
+
+        assert self.svc is not None and self.ctx is not None
+        svc = self.svc
+
+        def logs() -> list[Path]:
+            f = log_file(None if instance == "default" else instance)
+            return [p for p in f.parent.glob(f.name + ".*")] if f.parent.is_dir() else []
+
+        self.tidy = DiskTidy(
+            self.ctx.data_dir,
+            log_files=logs,
+            tts_cache=self.ctx.data_dir / "tts" / "cache",
+            cache_days=CACHE_DAYS,
+            log_days=cfg.tidy_log_days,
+            old_backups=lambda: [dest / d.isoformat() for d in svc.expired_days()],
+        )
+        register_kind(
+            ActionKind(
+                TIDY_KIND,
+                reversible=True,
+                max_level="tell",
+                default_level="tell",
+                title="Tidy the disk (old logs, caches, partial downloads)",
+            ),
+            do=self.tidy.do,
+            undo=self.tidy.undo,
+        )
+
+    async def _propose_tidy(self) -> None:
+        from ..core.autonomy_service import autonomy
+
+        auto = autonomy()
+        if auto is None or self.tidy is None:
+            return
+        plan = await asyncio.to_thread(self.tidy.plan)
+        if plan is not None:
+            payload, title = plan
+            await auto.propose(TIDY_KIND, payload, title=title, source="backup")
+
+    async def _tidy_loop(self, stop: asyncio.Event) -> None:
+        """Purges expired trash and tidies once a week (the low-space trigger is the disk watch)."""
+        assert self.cfg is not None and self.ctx is not None and self.tidy is not None
+        state = self.ctx.data_dir / "tidy_state.json"
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(self.tidy.purge)
+                if self.cfg.tidy_weekly and self._tidy_due(state):
+                    state.write_text(json.dumps({"last": time.time()}), encoding="utf-8")
+                    await self._propose_tidy()
+            except Exception:
+                log.exception("disk tidy failed")
+            try:
+                await asyncio.wait_for(stop.wait(), self.cfg.disk_check_minutes * 60)
+                return
+            except TimeoutError:
+                pass
+
+    @staticmethod
+    def _tidy_due(state: Path) -> bool:
+        try:
+            last = float(json.loads(state.read_text(encoding="utf-8")).get("last", 0))
+        except (OSError, ValueError, AttributeError):
+            last = 0.0
+        return time.time() - last >= 7 * 86400
 
     async def _say(self, text: str, kind: str) -> None:
         notify = self.ctx.notify if self.ctx else None
@@ -116,7 +191,7 @@ class BackupFeature(Feature):
         assert self.cfg is not None and self.ctx is not None
         if self.cfg.disk_min_gb <= 0:
             return
-        watch = DiskWatch(self.ctx.data_dir, self.cfg.disk_min_gb, self._say)
+        watch = DiskWatch(self.ctx.data_dir, self.cfg.disk_min_gb, self._say, on_low=self._propose_tidy)
         while not stop.is_set():
             try:
                 await watch.check()
@@ -129,7 +204,7 @@ class BackupFeature(Feature):
                 pass
 
     def background(self) -> list[BackgroundTask]:
-        return [self._nightly, self._startup, self._disk] if self.svc else []
+        return [self._nightly, self._startup, self._disk, self._tidy_loop] if self.svc else []
 
     def doctor_checks(self) -> dict[str, DoctorCheck]:
         async def last_success() -> Check:

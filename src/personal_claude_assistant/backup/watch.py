@@ -79,6 +79,7 @@ class DiskWatch:
         every_s: float = 12 * 3600,
         usage: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free,
         clock: Callable[[], float] = time.time,
+        on_low: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.path, self.min_gb, self.say, self.every_s, self.usage, self.clock = (
             path,
@@ -88,6 +89,8 @@ class DiskWatch:
             usage,
             clock,
         )
+        self.on_low = on_low
+        """Called when the alert is posted (the disk tidy hooks in here)."""
         self.last_alert: float | None = None
 
     async def check(self) -> bool:
@@ -99,4 +102,9 @@ class DiskWatch:
             return False
         self.last_alert = self.clock()
         await self.say(f"Low disk space: {free / GB:.1f} GB free (limit {self.min_gb:g} GB)", "safety")
+        if self.on_low is not None:
+            try:
+                await self.on_low()
+            except Exception:  # noqa: BLE001
+                log.exception("disk watch: low-space hook failed")
         return True

@@ -122,6 +122,12 @@ Background work that may wait calls `await usage_gate().wait("label")` (core/usa
 Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
 times an hour, then a notice goes to the admin.
 
+Built-in kinds for ops: `backup.disk_tidy` (tell; rotated logs, voice cache, partial downloads, backups beyond
+retention move to `<data>/.tidy_trash` for 24 h = the undo, then purge; triggered by the disk watch or weekly) and
+`update_canary.security_update` (ask; a locked dependency with a known fix (OSV lookup, names + versions only,
+`update_canary.security_hours`) runs the canary at once, the card shows package, severity and the test result,
+Do it = Apply, Skip keeps the tested branch).
+
 ## First migrated feature: parking
 
 `parking/feature.py` (`ParkingFeature`, registered in `BUILTIN`) is the reference for a built-in with a service,

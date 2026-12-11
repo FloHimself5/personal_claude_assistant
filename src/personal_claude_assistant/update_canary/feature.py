@@ -6,10 +6,12 @@ import logging
 from typing import Any
 
 from ..config import UpdateCanaryConfig
+from ..core.autonomy import ActionKind, register_kind
 from ..core.feature import BackgroundTask, Feature, FeatureContext
 from ..core.interfaces import Card, CommandHandler, admin_only
 from ..core.notice import make_notice
 from ..debugger.nightly import FileLock
+from .service import KIND
 
 log = logging.getLogger("assistant")
 
@@ -56,6 +58,21 @@ class UpdateCanaryFeature(Feature):
 
             own = settings.base_dir.name
             self.svc.restart = lambda: spawn_restart(own)
+        svc = self.svc
+
+        async def apply_update(payload: dict[str, Any]) -> None:
+            await svc.apply(str(payload.get("branch") or ""))
+
+        register_kind(
+            ActionKind(
+                KIND,
+                reversible=False,
+                max_level="ask",
+                default_level="ask",
+                title="Apply a tested security update",
+            ),
+            do=apply_update,
+        )
         log.info("update canary on (%s %s)", cfg.day, cfg.time)
         return self.svc
 

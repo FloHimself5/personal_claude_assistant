@@ -848,6 +848,10 @@ class BackupConfig(BaseModel):
     disk_min_gb: float = Field(5, ge=0)
     """Alert (at most every 12 h) below this much free space; 0 = off."""
     disk_check_minutes: float = Field(30, gt=0)
+    tidy_log_days: int = Field(14, ge=1)
+    """Disk tidy (autonomy kind backup.disk_tidy): rotated logs older than this go to a 24 h trash."""
+    tidy_weekly: bool = True
+    """Also tidy once a week, not only when the disk watch finds low space."""
 
 
 class NightShiftConfig(BaseModel):
@@ -1694,6 +1698,10 @@ class UpdateCanaryConfig(BaseModel):
     lint_command: list[str] = Field(default_factory=lambda: ["uv", "run", "ruff", "check", "."])
     gradle_command: list[str] = Field(default_factory=list)
     """Optional report-only check of outdated Android dependencies (run in `android/`; empty = off)."""
+    security_hours: float = Field(24.0, ge=0)
+    """Out-of-schedule check (autonomy kind update_canary.security_update): every this many hours the locked
+    dependencies are looked up in the OSV database (names + versions only); a vulnerability with a fix runs
+    the canary at once and the result comes as an ask card. 0 = off."""
     poll_seconds: float = Field(60.0, ge=0.05)
 
 

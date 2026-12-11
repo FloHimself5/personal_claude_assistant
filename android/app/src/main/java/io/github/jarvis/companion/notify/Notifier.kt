@@ -190,7 +190,7 @@ object Notifier {
                     .addMessage(body.take(4000), (m.created * 1000).toLong(), agent)
             }
             layout == Layout.BRIEFING -> NotificationCompat.BigTextStyle().bigText(NotifyRules.briefingLines(m))
-            else -> NotificationCompat.BigTextStyle().bigText(body.take(4000))
+            else -> NotificationCompat.BigTextStyle().bigText(body.take(4000)).setBigContentTitle(NotifyRules.titleOf(m))
         }
 
     private fun post(ctx: Context, m: Message, silent: Boolean) {

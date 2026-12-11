@@ -13,12 +13,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.actions import durable_choices, register_action
+from ..core.autonomy_service import autonomy
 from ..core.interfaces import Card, CardButton, CardSection, CardStat
 from ..core.quiet import parse_hhmm
 from ..debugger import git as g
 from ..debugger.git import GitError
 from ..diagnostics.redact import redact
-from . import gitops, lockdiff
+from . import advisory, gitops, lockdiff
 
 if TYPE_CHECKING:
     from ..config import UpdateCanaryConfig
@@ -29,6 +30,7 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 Post = Callable[[str, dict[str, Callable[[], Awaitable[None]]] | None, Card], Awaitable[None]]
 Exec = Callable[[list[str], Path, float], g.Run]
 MAX_LIST = 25
+KIND = "update_canary.security_update"
 
 
 class UpdateCanary:
@@ -43,7 +45,9 @@ class UpdateCanary:
         execf: Exec = g.run,
         now_fn: Callable[[], datetime] | None = None,
         busy: Callable[[], bool] | None = None,
+        osv: advisory.Fetch | None = None,
     ) -> None:
+        self.osv = osv or advisory.osv_fetch
         self.cfg, self.repo, self.post, self.lock, self.execf = cfg, repo, post, lock, execf
         self._now = now_fn or (lambda: datetime.now().astimezone())
         self.busy = busy
@@ -88,7 +92,12 @@ class UpdateCanary:
         if self._task is not None and not self._task.done():
             return
         now = self._now()
-        if not self.due(now) or (self.busy is not None and self.busy()):
+        if self.busy is not None and self.busy():
+            return
+        if not self.due(now):
+            if self.advisory_due(now):
+                self._save(advised_at=now.timestamp())
+                self._task = asyncio.create_task(self.advisory_check())
             return
         self._save(ran=now.date().isoformat())
         self._task = asyncio.create_task(self.check())
@@ -111,7 +120,44 @@ class UpdateCanary:
             return g.Run(124, "", "runtime cap reached")
         return await asyncio.to_thread(self.execf, cmd, cwd, left)
 
-    async def check(self) -> str:
+    # -- out-of-schedule security update ---------------------------------------------------------
+    def advisory_due(self, now: datetime) -> bool:
+        h = self.cfg.security_hours
+        return h > 0 and now.timestamp() - float(self._state.get("advised_at", 0)) >= h * 3600
+
+    async def advisory_check(self) -> str:
+        """Look the locked packages up; for a NEW fixable vulnerability run the canary now (`security`
+        puts the test result on an ask card). Returns the canary result, or none | error."""
+        try:
+            text = (self.repo / gitops.LOCK_FILE).read_text(encoding="utf-8")
+            found = await advisory.find(text, self.osv)
+        except Exception:  # noqa: BLE001
+            log.exception("update canary: advisory lookup failed")
+            return "error"
+        seen = set(self._state.get("advised") or [])
+        new = [v for v in found if f"{v.package}|{v.id}" not in seen]
+        if not new:
+            return "none"
+        self._save(advised=sorted(seen | {f"{v.package}|{v.id}" for v in new}))
+        return await self.check(security=advisory.to_payload(new))
+
+    async def _security_ask(self, branch: str, security: list[dict[str, str]]) -> bool:
+        """Tests are green: one ask card via the autonomy policy (Do it = the canary's Apply). False when
+        the policy does not take it (autonomy off / kind off): the normal canary card is posted instead."""
+        auto = autonomy()
+        if auto is None:
+            return False
+        names = ", ".join(f"{v['package']} ({v['severity']})" for v in security[:3])
+        more = f" +{len(security) - 3} more" if len(security) > 3 else ""
+        out = await auto.propose(
+            KIND,
+            {"branch": branch, "security": security},
+            title=f"Security update: {names}{more}. Tested in a worktree: tests green. Apply?",
+            source="update_canary",
+        )
+        return out.state in ("pending", "done")
+
+    async def check(self, security: list[dict[str, str]] | None = None) -> str:
         """One full run. Returns the result: green | red | none | error."""
         if not self.lock.acquire():
             return "error"
@@ -160,7 +206,8 @@ class UpdateCanary:
                 :30000
             ]
             self._save(pending={"branch": branch, "details": details, "green": ok})
-            await self._post_card(branch, cs, ok, failed)
+            if not (security and ok and await self._security_ask(branch, security)):
+                await self._post_card(branch, cs, ok, failed)
             return result
         except (GitError, OSError) as e:
             log.exception("update canary failed")

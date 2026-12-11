@@ -42,8 +42,13 @@ object NotifyRules {
         m.notice.title.ifBlank { m.card?.title.orEmpty() }.ifBlank { bodyText(m).lineSequence().firstOrNull().orEmpty() }
             .ifBlank { "Neue Nachricht" }
 
+    /** Notice body; a partner message ("conversation") carries its full text in the card subtitle, so the
+     *  expanded notification shows all of it instead of the "From X:" prefixed line. */
     fun bodyOf(m: Message): String =
-        m.notice.body.ifBlank { bodyText(m) }
+        m.notice.body.ifBlank {
+            val sub = m.card?.subtitle.orEmpty().trim()
+            if (m.notice.kind == "conversation" && sub.isNotEmpty()) sub else bodyText(m)
+        }
 
     /** Where a tap goes. */
     sealed interface Route {

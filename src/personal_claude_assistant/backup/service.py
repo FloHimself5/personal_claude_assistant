@@ -127,19 +127,23 @@ class BackupService:
                 pass
         return sorted(out, reverse=True)
 
-    def rotate(self) -> list[str]:
-        """Keep the newest `keep_daily` days and the newest backup of each of the last `keep_weekly` weeks."""
+    def expired_days(self) -> list[date]:
+        """Backup days beyond the retention: not among the newest `keep_daily` days nor the newest backup
+        of each of the last `keep_weekly` weeks."""
         days = self._days()
         keep = set(days[: self.cfg.keep_daily])
         weeks: dict[tuple[int, int], date] = {}
         for d in days:  # newest first: first seen per week is its newest
             weeks.setdefault(d.isocalendar()[:2], d)
         keep |= set(sorted(weeks.values(), reverse=True)[: self.cfg.keep_weekly])
+        return [d for d in days if d not in keep]
+
+    def rotate(self) -> list[str]:
+        """Remove the backups beyond the retention (see `expired_days`)."""
         gone = []
-        for d in days:
-            if d not in keep:
-                shutil.rmtree(self.dest / d.isoformat(), ignore_errors=True)
-                gone.append(d.isoformat())
+        for d in self.expired_days():
+            shutil.rmtree(self.dest / d.isoformat(), ignore_errors=True)
+            gone.append(d.isoformat())
         return gone
 
     # ---- restore test ----

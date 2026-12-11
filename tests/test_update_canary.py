@@ -71,7 +71,9 @@ def make(repo: Path, tmp_path: Path, execf: Exec, now: datetime | None = None, *
     async def post(text, actions, card):
         posts.append((text, actions, card))
 
-    cfg = UpdateCanaryConfig(enabled=True, worktrees_dir=tmp_path / "wts")
+    cfg = UpdateCanaryConfig(
+        enabled=True, worktrees_dir=tmp_path / "wts", security_hours=kw.pop("security_hours", 0)
+    )
     when = now or datetime(2026, 12, 13, 6, 5, tzinfo=LOCAL)
     svc = UpdateCanary(
         cfg, repo, tmp_path / "data", post, lock=FakeLock(), execf=execf, now_fn=lambda: when, **kw
