@@ -608,6 +608,30 @@ def test_write_bundle_file_has_no_secrets(tmp_path, monkeypatch):
     assert "<set>" in text
 
 
+def test_write_bundle_is_private_and_drops_old_bundles(tmp_path):
+    import os
+    import sys
+    from datetime import datetime, timedelta
+
+    from personal_claude_assistant.diagnostics.bundle import KEEP_DAYS, write_bundle
+
+    data = tmp_path / "data"
+    debug = data / "debug"
+    debug.mkdir(parents=True)
+    now = datetime.now().astimezone()
+    old, recent, other = debug / "bundle-old.md", debug / "bundle-recent.md", debug / "applied.json"
+    for p, age in ((old, KEEP_DAYS + 1), (recent, KEEP_DAYS - 1), (other, KEEP_DAYS + 1)):
+        p.write_text("x")
+        ts = (now - timedelta(days=age)).timestamp()
+        os.utime(p, (ts, ts))
+    settings = Settings(base_dir=tmp_path, data_dir=data, logging=LoggingConfig(dir=tmp_path / "logs"))
+    out = write_bundle(settings, now=now)
+    assert out.is_file() and not old.exists()
+    assert recent.exists() and other.exists()  # young bundles and other files stay
+    if sys.platform != "win32":
+        assert out.stat().st_mode & 0o077 == 0
+
+
 def test_redact_filter_masks_stack_info_and_survives_bad_message():
     f = RedactFilter()
     rec = logging.LogRecord("x", logging.ERROR, __file__, 1, "msg", None, None)

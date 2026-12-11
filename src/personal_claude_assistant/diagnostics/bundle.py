@@ -1,4 +1,6 @@
-"""`uv run assistant-debug`: writes a masked debug bundle to data/debug/bundle-<ts>.md (for bug reports)."""
+"""`uv run assistant-debug`: writes a masked debug bundle to data/debug/bundle-<ts>.md (for bug reports).
+
+The file is readable by the owner only; bundles older than `KEEP_DAYS` are deleted with the next write."""
 
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ from .tracker import ErrorGroup
 SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|api_?key|credential|cookie|auth")
 _SNOWFLAKE = re.compile(r"\b\d{15,20}\b")
 """Discord ids: not secret, but personal; masked in the bundle."""
+KEEP_DAYS = 30
+"""Bundles older than this are deleted when the next one is written."""
 
 
 def tail(path: Path, n: int = 80) -> list[str]:
@@ -215,8 +219,27 @@ def write_bundle(
         store.close()
     out = settings.data_dir / "debug" / f"bundle-{now.strftime('%Y%m%d-%H%M%S-%f')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
+    prune_bundles(out.parent, now)
     out.write_text(text, encoding="utf-8")
+    try:
+        out.chmod(0o600)  # masked, but still this instance's errors and settings
+    except OSError:
+        pass
     return out
+
+
+def prune_bundles(folder: Path, now: datetime, keep_days: int = KEEP_DAYS) -> int:
+    """Delete `bundle-*.md` files older than `keep_days` (by modification time); returns how many."""
+    cutoff = now.timestamp() - keep_days * 86400
+    gone = 0
+    for p in folder.glob("bundle-*.md"):
+        try:
+            if p.is_file() and p.stat().st_mtime < cutoff:
+                p.unlink()
+                gone += 1
+        except OSError:
+            continue
+    return gone
 
 
 def main() -> None:
