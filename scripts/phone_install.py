@@ -24,6 +24,7 @@ import argparse
 import datetime as dt
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -32,7 +33,30 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PACKAGE = "io.github.jarvis.companion"
-DEFAULT_ADB = os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
+
+
+def default_adb(
+    env: dict[str, str] | None = None,
+    platform: str = sys.platform,
+    which: Callable[[str], str | None] | None = None,
+) -> str:
+    """Where adb is: ``$ANDROID_SDK_ROOT``/``$ANDROID_HOME``, else ``adb`` on the PATH, else Android
+    Studio's standard SDK folder for this OS."""
+    env = dict(os.environ) if env is None else env
+    exe = "adb.exe" if platform == "win32" else "adb"
+    for var in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
+        if env.get(var):
+            return str(Path(env[var]) / "platform-tools" / exe)
+    if found := (which or shutil.which)("adb"):
+        return found
+    if platform == "darwin":
+        sdk = Path("~/Library/Android/sdk")
+    elif platform == "win32":
+        sdk = Path(env.get("LOCALAPPDATA") or "~/AppData/Local") / "Android" / "Sdk"
+    else:
+        sdk = Path("~/Android/Sdk")
+    return str(sdk.expanduser() / "platform-tools" / exe)
+
 
 Runner = Callable[[list[str]], str]
 
@@ -173,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="skip the in-use check")
     p.add_argument("--no-notify", action="store_true", help="no 'Jarvis updated' notification on the phone")
     p.add_argument("--log", default="", help="append a line per attempt to this file")
-    p.add_argument("--adb", default=os.environ.get("ADB", DEFAULT_ADB))
+    p.add_argument("--adb", default=os.environ.get("ADB") or default_adb())
     a = p.parse_args(argv)
     if not Path(a.apk).is_file():
         print(f"apk not found: {a.apk}", file=sys.stderr)

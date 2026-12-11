@@ -112,3 +112,21 @@ def test_unreachable():
 def test_install_failure_and_version_mismatch():
     assert run(FakePhone([(False, False, False)], install_ok=False))[0] == 4
     assert run(FakePhone([(False, False, False)]), expect="9.9.9")[0] == 4
+
+
+def test_default_adb_env_then_path_then_sdk_folder_per_os():
+    none = lambda t: None  # noqa: E731
+    sdk = pi.default_adb({"ANDROID_SDK_ROOT": "/sdk"}, "linux", lambda t: "/usr/bin/adb")
+    assert Path(sdk) == Path("/sdk/platform-tools/adb")  # the env var wins over the PATH
+    assert Path(pi.default_adb({"ANDROID_HOME": "/home-sdk"}, "win32", none)).name == "adb.exe"
+    assert pi.default_adb({}, "linux", lambda t: "/usr/bin/adb") == "/usr/bin/adb"
+    assert Path(pi.default_adb({}, "darwin", none)).parts[-5:] == (
+        "Library",
+        "Android",
+        "sdk",
+        "platform-tools",
+        "adb",
+    )
+    assert Path(pi.default_adb({}, "linux", none)).parts[-4:] == ("Android", "Sdk", "platform-tools", "adb")
+    win = Path(pi.default_adb({"LOCALAPPDATA": "/local"}, "win32", none))
+    assert win.parts[-4:] == ("Android", "Sdk", "platform-tools", "adb.exe") and "local" in win.parts
