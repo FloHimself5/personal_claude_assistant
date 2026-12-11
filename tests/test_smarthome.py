@@ -239,6 +239,43 @@ async def test_nupnp_parses_first_bridge():
     assert await discover_nupnp(transport=bad) is None
 
 
+AVAHI_OUT = (
+    "+;eth0;IPv6;Hue Bridge - A1B2C3;_hue._tcp;local\n"
+    "+;eth0;IPv4;Hue Bridge - A1B2C3;_hue._tcp;local\n"
+    '=;eth0;IPv6;Hue Bridge - A1B2C3;_hue._tcp;local;bridge.local;fe80::1;443;"modelid=BSB002"\n'
+    '=;eth0;IPv4;Hue Bridge - A1B2C3;_hue._tcp;local;bridge.local;10.0.0.9;443;"modelid=BSB002"\n'
+)
+
+
+async def test_avahi_discovery_on_linux():
+    from personal_claude_assistant.smarthome.hue import AVAHI_BROWSE, discover_avahi, parse_avahi
+
+    assert parse_avahi(AVAHI_OUT) == "10.0.0.9"  # the IPv4 row, not the link-local IPv6 one
+    assert parse_avahi("") is None and parse_avahi("+;eth0;IPv4;x;_hue._tcp;local\n") is None
+    ran = []
+
+    async def run(cmd, timeout):
+        ran.append(cmd)
+        return AVAHI_OUT
+
+    assert await discover_avahi(which=lambda t: "/usr/bin/" + t, run=run) == "10.0.0.9"
+    assert ran == [AVAHI_BROWSE] and "--terminate" in AVAHI_BROWSE
+    assert await discover_avahi(which=lambda t: None, run=run) is None and len(ran) == 1  # tool missing
+
+
+async def test_mdns_discovery_picks_the_tool_per_os(monkeypatch):
+    from personal_claude_assistant.smarthome import hue
+
+    async def avahi(timeout=3.0):
+        return "10.0.0.9"
+
+    monkeypatch.setattr(hue, "discover_avahi", avahi)
+    monkeypatch.setattr(hue.shutil, "which", lambda t: None)
+    assert await hue.discover_mdns(platform="linux") == "10.0.0.9"
+    assert await hue.discover_mdns(platform="darwin") is None  # no dns-sd
+    assert await hue.discover_mdns(platform="win32") is None
+
+
 # --- model / helpers ------------------------------------------------------------------------------
 
 

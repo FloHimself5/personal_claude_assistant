@@ -25,7 +25,7 @@ fails only when an enabled feature is missing a tool or package.
 | Master agent + sub-agents (Claude Agent SDK) | yes | yes | yes¹ | yes (agent folders must be mounted) |
 | Routines, reminders, todos, board, doctor, usage | yes | yes | yes¹ | yes |
 | Kitchen, transit, driving, weather warnings, football, portfolio, health (Zepp), calendar, location | yes | yes | yes¹ | yes |
-| Philips Hue | yes (mDNS discovery via `dns-sd`) | yes (set `smarthome.hue.host`, or Philips' cloud discovery) | yes¹ (same) | yes (same) |
+| Philips Hue | yes (mDNS discovery via `dns-sd`) | yes (mDNS discovery via `avahi-browse` when installed; else set `smarthome.hue.host`, or Philips' cloud discovery) | yes¹ (set `smarthome.hue.host`, or cloud discovery) | yes (set `smarthome.hue.host`, or cloud discovery) |
 | Voice memos (speech-to-text) | mlx-whisper on Apple Silicon; faster-whisper on Intel | faster-whisper (`--extra voice`) | faster-whisper (`--extra voice`)¹ | faster-whisper (in the image) |
 | Spoken replies (Piper TTS) | yes | yes | yes¹ | yes |
 | Spoken replies in the designed Qwen3 voice (`tts.engine: qwen3`) | Apple Silicon (`--extra voice-mlx`); Piper on Intel | Piper instead | Piper instead | Piper instead |
@@ -72,7 +72,7 @@ without it; everything else only matters for the named feature.
 | 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler/NSSM on Windows | optional |
 | 15 | Tailscale + its CLI | private HTTPS URL for the phone app/dashboard; connectivity watchdog | all (watchdog: macOS, Linux) | apt/winget; any reverse proxy with HTTPS also works | optional (needed for the phone app away from home) |
 | 16 | Node.js (`node`, `npx`) | MCP servers of sub-agents that start with npx/node | all | apt / winget `OpenJS.NodeJS.LTS` | optional |
-| 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
+| 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | Linux: `avahi-browse` (`apt install avahi-utils`); or set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
 | 18 | `blueutil` | connect Bluetooth speakers (`spotify.speakers`) | macOS | Linux: `bluetoothctl` (BlueZ, `apt install bluez`) | optional |
 | 19 | `switchaudio-osx` | route the Mac's audio output to the speaker | macOS | Linux: `pactl` (PulseAudio or PipeWire's pulse server); without it the system's own choice is used | optional |
 | 20 | `system_profiler` | read the Mac's Bluetooth address and audio devices | macOS | Linux: `bluetoothctl show` | optional |
@@ -329,5 +329,6 @@ at most every 12 h). Failures go to the admin as system notices.
   paths in the service code are POSIX-only.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
-- Hue mDNS discovery off macOS (`zeroconf`), currently `smarthome.hue.host` or cloud discovery.
+- Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses
+  `avahi-browse` (tested with fakes; not yet run against a real bridge).
 - CI job that builds the image and runs the suite on Linux.

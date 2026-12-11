@@ -84,9 +84,56 @@ async def _first_match(cmd: list[str], pattern: re.Pattern[str], timeout: float)
         await proc.wait()
 
 
-async def discover_mdns(timeout: float = 3.0) -> str | None:
-    """macOS: browse ``_hue._tcp`` with ``dns-sd`` and resolve the first bridge to its ``.local`` host."""
-    if sys.platform != "darwin" or shutil.which("dns-sd") is None:
+AVAHI_BROWSE = ["avahi-browse", "--resolve", "--terminate", "--parsable", "--no-db-lookup", "_hue._tcp"]
+CmdRunner = Callable[[list[str], float], Awaitable[str]]
+
+
+def parse_avahi(out: str) -> str | None:
+    """The first resolved bridge in ``avahi-browse --resolve --parsable`` output, as its IPv4 address
+    (``=;iface;IPv4;name;_hue._tcp;local;host;address;port;txt``). IPv6 rows are skipped: a link-local
+    address needs a scope id and brackets in the URL."""
+    for line in out.splitlines():
+        cols = line.split(";")
+        if len(cols) >= 8 and cols[0] == "=" and cols[2] == "IPv4" and cols[4] == "_hue._tcp" and cols[7]:
+            return cols[7]
+    return None
+
+
+async def _run_out(cmd: list[str], timeout: float) -> str:
+    """stdout of a short command; "" on a timeout (the process is killed) or when it cannot start."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+    except OSError:
+        return ""
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return ""
+    return out.decode(errors="replace")
+
+
+async def discover_avahi(
+    timeout: float = 3.0,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    run: CmdRunner = _run_out,
+) -> str | None:
+    """Linux: browse ``_hue._tcp`` with ``avahi-browse`` (package ``avahi-utils``); None without it."""
+    if which(AVAHI_BROWSE[0]) is None:
+        return None
+    return parse_avahi(await run(AVAHI_BROWSE, timeout))
+
+
+async def discover_mdns(timeout: float = 3.0, platform: str = sys.platform) -> str | None:
+    """Find the bridge on the LAN: ``dns-sd`` on macOS (browse ``_hue._tcp``, resolve the first bridge to
+    its ``.local`` host), ``avahi-browse`` on Linux. None elsewhere or when the tool is missing."""
+    if platform.startswith("linux"):
+        return await discover_avahi(timeout)
+    if platform != "darwin" or shutil.which("dns-sd") is None:
         return None
     try:
         found = await _first_match(["dns-sd", "-B", "_hue._tcp", "local."], _ADD, timeout)
