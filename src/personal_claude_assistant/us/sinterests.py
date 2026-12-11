@@ -9,7 +9,7 @@ interest that I proposed cross; nothing else of my private interests is ever wri
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from ..interests.model import KINDS
@@ -17,6 +17,8 @@ from .store import BOTH, UsStore, _iso
 
 MAX_NAME = 80
 DECLINED = "sinterest_no"
+EXPIRE_DAYS = 30
+"""An unanswered or declined proposal of mine is dropped after this many days."""
 
 
 def key_of(name: str) -> str:
@@ -63,9 +65,36 @@ class SharedInterests:
                 out.setdefault(r["key"], {"key": r["key"], "name": r["name"], "kind": r["kind"]})
         return list(out.values())
 
+    def _declined_keys(self) -> set[str]:
+        """Keys the partner declined (their notice row; only the key crosses, no reason)."""
+        return {r["key"] for r in self.store._select("sdeclines", "owner<>?", (self.me,))}
+
     def waiting(self) -> list[dict[str, Any]]:
-        """Interests I proposed that the partner has not confirmed yet."""
-        return [r for r in self._rows("owner=?", (self.me,)) if not self.is_shared(r["key"])]
+        """Interests I proposed that the partner has neither confirmed nor declined yet."""
+        gone = self._declined_keys()
+        return [
+            r
+            for r in self._rows("owner=?", (self.me,))
+            if not self.is_shared(r["key"]) and r["key"] not in gone
+        ]
+
+    def declined(self) -> list[dict[str, Any]]:
+        """Interests I proposed that the partner declined."""
+        gone = self._declined_keys()
+        return [
+            r for r in self._rows("owner=?", (self.me,)) if not self.is_shared(r["key"]) and r["key"] in gone
+        ]
+
+    def dismiss(self, k: str) -> bool:
+        """Drop my own waiting/declined proposal (cleans up a "declined" row)."""
+        cur = self.store._db.execute("DELETE FROM sinterests WHERE owner=? AND key=?", (self.me, key_of(k)))
+        self.store._db.commit()
+        return cur.rowcount > 0
+
+    def expire(self, now: datetime, days: int = EXPIRE_DAYS) -> int:
+        """Delete my proposals that stayed unanswered or declined for `days` days. Shared ones stay."""
+        cutoff = _iso(now - timedelta(days=days))
+        return sum(self.dismiss(r["key"]) for r in self.waiting() + self.declined() if r["created"] < cutoff)
 
     def pending(self) -> list[dict[str, Any]]:
         """The partner's proposals I have neither confirmed nor declined (what I get asked)."""
@@ -89,8 +118,15 @@ class SharedInterests:
         self.propose(theirs["name"], theirs["kind"], now)
         return theirs
 
-    def decline(self, k: str) -> None:
-        self.store.mark_seen(DECLINED, key_of(k))
+    def decline(self, k: str, now: datetime | None = None) -> None:
+        """No to the partner's proposal: never ask again, and tell them "declined" (the key only)."""
+        k = key_of(k)
+        self.store.mark_seen(DECLINED, k)
+        self.store._db.execute(
+            "INSERT OR IGNORE INTO sdeclines (owner, visible_to, key, created) VALUES (?,?,?,?)",
+            (self.me, BOTH, k, _iso(now or datetime.now())),
+        )
+        self.store._db.commit()
 
     def unshare(self, ref: str) -> dict[str, Any] | None:
         """Withdraw my yes (shared -> no longer shared; also drops my open proposal). By name or part of it."""
@@ -104,10 +140,11 @@ class SharedInterests:
             return None
         self.store._db.execute("DELETE FROM sinterests WHERE owner=? AND key=?", (self.me, hit["key"]))
         self.store._db.commit()
-        self.decline(hit["key"])  # do not ask me again about the partner's still-open row
+        self.store.mark_seen(DECLINED, hit["key"])  # do not ask me again about the partner's still-open row
         return hit
 
     def text(self) -> str:
         lines = [f"- {r['name']} ({KINDS.get(r['kind'], r['kind'])})" for r in self.shared()]
         lines += [f"- {r['name']}: waiting for the other one" for r in self.waiting()]
+        lines += [f"- {r['name']}: declined" for r in self.declined()]
         return "\n".join(lines) or "No shared interests yet. /us interest <name> proposes one."

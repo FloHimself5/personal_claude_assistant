@@ -80,6 +80,15 @@ fun InterestsScreen(c: InterestsController, modifier: Modifier = Modifier) {
             if (ui.interests.isEmpty()) {
                 item { Text(stringResource(R.string.int_none), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
             }
+            if (ui.shared.enabled) {
+                item { SectionLabel(stringResource(R.string.int_shared_title, ui.shared.partner)) }
+                if (ui.shared.shared.isEmpty() && ui.shared.waiting.isEmpty() && ui.shared.declined.isEmpty()) {
+                    item { Text(stringResource(R.string.int_shared_none), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
+                }
+                items(ui.shared.shared, key = { "sh-" + it.key }) { SharedRow(it.name, stringResource(R.string.int_shared_state), stringResource(R.string.int_unshare)) { c.unshare(it.key) } }
+                items(ui.shared.waiting, key = { "sw-" + it.key }) { SharedRow(it.name, stringResource(R.string.int_shared_waiting, ui.shared.partner), stringResource(R.string.int_unshare_cancel)) { c.unshare(it.key) } }
+                items(ui.shared.declined, key = { "sd-" + it.key }) { SharedRow(it.name, stringResource(R.string.int_shared_declined, ui.shared.partner), stringResource(R.string.int_shared_dismiss)) { c.dismissShared(it.key) } }
+            }
             groups.forEach { (kind, list) ->
                 val label = ui.kinds.firstOrNull { it.key == kind }?.label ?: kind
                 item(key = "kind-$kind") { SectionLabel(label) }
@@ -89,7 +98,7 @@ fun InterestsScreen(c: InterestsController, modifier: Modifier = Modifier) {
         }
     }
     ui.detail?.let { d ->
-        InterestSheet(d, c, onEdit = { form = d.id }, ui.why)
+        InterestSheet(d, c, onEdit = { form = d.id }, ui.why, canShare = InterestsLogic.canShare(d, ui.shared))
     }
     form?.let { f ->
         val edit = ui.interests.firstOrNull { it.id == f }
@@ -124,6 +133,20 @@ private fun InterestRow(i: Interest, onClick: () -> Unit) {
     }
 }
 
+/** One shared / waiting / declined line with its single action (Unshare, Withdraw, Dismiss). */
+@Composable
+private fun SharedRow(name: String, status: String, action: String, onAction: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 14.dp) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(name, color = Jarvis.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(status, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
 @Composable
 private fun WatchChip(text: String) {
     androidx.compose.foundation.layout.Box(
@@ -147,7 +170,7 @@ private fun ForYouRow(item: ForYouItem, revealed: Boolean, onReveal: () -> Unit)
 /** Actions for one interest: edit, mute (1 week / 1 month / until), unmute, "why", forget (confirm). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun InterestSheet(i: Interest, c: InterestsController, onEdit: () -> Unit, why: io.github.jarvis.companion.data.InterestWhy?) {
+private fun InterestSheet(i: Interest, c: InterestsController, onEdit: () -> Unit, why: io.github.jarvis.companion.data.InterestWhy?, canShare: Boolean) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     var pick by rememberSaveable { mutableStateOf(false) }
     var showWhy by rememberSaveable { mutableStateOf(false) }
@@ -167,6 +190,7 @@ private fun InterestSheet(i: Interest, c: InterestsController, onEdit: () -> Uni
                     Chip(stringResource(R.string.int_mute_until), false) { pick = true }
                 }
             }
+            if (canShare) ActionButton(stringResource(R.string.int_share), Modifier.fillMaxWidth(), filled = false) { c.share(i.id) }
             ActionButton(stringResource(R.string.int_why), Modifier.fillMaxWidth(), filled = false) {
                 showWhy = !showWhy
                 if (showWhy) c.loadWhy(i.id)

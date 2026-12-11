@@ -213,6 +213,10 @@ _SETTINGS: list[Setting] = [
             "Lerneinheit bei Zugfahrten anbieten", "", path_en=("Chat", "/settings"),
             path_de=("Chat", "/settings"), store="overlay", target="learning.train_offer", restart=True,
             feature="learning", words=("train", "zug")),
+    Setting("interests.small_talk", "server", "change", "Mention my interests in small talk",
+            "Interessen im Smalltalk erwähnen", "", path_en=("Chat", "/settings"), path_de=("Chat", "/settings"),
+            store="overlay", target="interests.small_talk", feature="interests",
+            words=("small talk", "smalltalk", "interests", "interessen")),
     *[
         Setting(f"fastpath.{i}", "server", "change", f"Fast path: {i}", f"Schnellbefehle: {i}", "",
                 path_en=("Chat", "/fast"), path_de=("Chat", "/fast"), store="overlay",

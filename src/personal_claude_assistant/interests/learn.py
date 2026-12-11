@@ -153,6 +153,62 @@ def guess(c: Candidate, known_teams: list[str] | None = None) -> str:
     return c.kind if c.kind in KINDS else guess_kind(c.name, known_teams)
 
 
+# -- catalog matching: a cheap look-up in the existing sources before a card is shown -----------------
+MAX_LOOKUPS = 4
+"""Network look-ups per nightly pass (the stock check is local and free)."""
+
+
+@dataclass(frozen=True)
+class CatalogMatch:
+    kind: str
+    source_ids: dict[str, Any]
+
+
+Lookup = Callable[[str], Awaitable[CatalogMatch | None]]
+
+
+class Catalog:
+    """Optional look-ups (team, show, stock); each returns a match with the source id, or None. They are the
+    sources' cached search; only the public name goes out. A failing one is skipped."""
+
+    def __init__(
+        self,
+        team: Lookup | None = None,
+        show: Lookup | None = None,
+        stock: Lookup | None = None,
+        max_lookups: int = MAX_LOOKUPS,
+    ) -> None:
+        self.team, self.show, self.stock = team, show, stock
+        self.max_lookups = max_lookups
+        self.used = 0
+
+    def begin(self) -> None:
+        self.used = 0
+
+    async def _try(self, fn: Lookup | None, name: str, network: bool = True) -> CatalogMatch | None:
+        if fn is None or (network and self.used >= self.max_lookups):
+            return None
+        if network:
+            self.used += 1
+        try:
+            return await fn(name)
+        except Exception:
+            return None
+
+    async def match(self, c: Candidate, known_teams: list[str] | None = None) -> CatalogMatch | None:
+        """Kind and source id for a candidate without a kind hint; None keeps the local guess."""
+        if c.kind in KINDS:
+            return None
+        g = guess_kind(c.name, known_teams)
+        if g == "stock":
+            return await self._try(self.stock, c.name, network=False)
+        if g == "team" and (m := await self._try(self.team, c.name)):
+            return m
+        if g in ("hobby", "tech", "league"):
+            return None
+        return await self._try(self.show, c.name)
+
+
 # -- I18: small talk ------------------------------------------------------------------------------------
 _KIND_WORDS: dict[str, tuple[str, ...]] = {
     "team": (

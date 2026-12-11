@@ -16,6 +16,8 @@ data class Interest(
     val status: String,
     val mutedUntil: String?,
     val spoiler: Boolean,
+    /** "me" or "us" (shared with the partner). */
+    val scope: String = "me",
 )
 
 /** One "For you" candidate. With the spoiler guard on, [title] is already masked by the server and [fullTitle] holds the real text. */
@@ -34,6 +36,18 @@ data class InterestKind(val key: String, val label: String)
 
 data class InterestsData(val interests: List<Interest>, val kinds: List<InterestKind>)
 
+/** One shared-interest row (`/interests/shared`): only name and kind ever cross. */
+data class SharedItem(val key: String, val name: String, val kind: String)
+
+/** [enabled] is false without a partner / the us feature; [partner] is the partner's display name. */
+data class SharedData(
+    val enabled: Boolean = false,
+    val partner: String = "",
+    val shared: List<SharedItem> = emptyList(),
+    val waiting: List<SharedItem> = emptyList(),
+    val declined: List<SharedItem> = emptyList(),
+)
+
 /** A line of "Why did I get this?" (`/interests/{id}/why`). */
 data class WhyEvent(val type: String, val title: String, val source: String, val score: Double, val passes: Boolean, val spoiler: Boolean, val fullTitle: String?)
 
@@ -50,13 +64,24 @@ object InterestsLogic {
     fun interest(o: JSONObject) = Interest(
         o.optInt("id"), o.optString("name"), o.optString("kind"), o.optString("kind_label"),
         o.optInt("strength", 2).coerceIn(1, MAX_STRENGTH), o.optJSONArray("watch_for")?.strs().orEmpty(),
-        o.optString("status", "active"), o.str("muted_until"), o.optBoolean("spoiler"),
+        o.optString("status", "active"), o.str("muted_until"), o.optBoolean("spoiler"), o.optString("scope", "me"),
     )
 
     fun parse(o: JSONObject) = InterestsData(
         o.optJSONArray("interests")?.objs().orEmpty().map(::interest),
         o.optJSONArray("kinds")?.objs().orEmpty().map { InterestKind(it.optString("key"), it.optString("label")) },
     )
+
+    private fun sharedItems(a: JSONArray?) = a?.objs().orEmpty().map { SharedItem(it.optString("key"), it.optString("name"), it.optString("kind")) }
+
+    fun shared(o: JSONObject) = SharedData(
+        o.optBoolean("enabled", true), o.optString("partner"),
+        sharedItems(o.optJSONArray("shared")), sharedItems(o.optJSONArray("waiting")), sharedItems(o.optJSONArray("declined")),
+    )
+
+    /** The Share action fits an interest that is neither shared nor already waiting for the partner. */
+    fun canShare(i: Interest, shared: SharedData): Boolean =
+        shared.enabled && i.scope != "us" && shared.waiting.none { it.name.equals(i.name, ignoreCase = true) }
 
     fun forYou(o: JSONObject): List<ForYouItem> = o.optJSONArray("items")?.objs().orEmpty().map {
         ForYouItem(

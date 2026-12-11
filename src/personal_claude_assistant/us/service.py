@@ -149,6 +149,7 @@ class UsService:
             mine = self.interests.store.find(name)
             kind = mine.kind if mine else ""
         row, shared = self.sint.propose(name, kind, self.now())
+        self.sync_interest_scopes()
         if shared:
             return f"{row['name']} is a shared interest now."
         if self.partner:
@@ -158,8 +159,28 @@ class UsService:
             return f"Ich frage {who}, ob {row['name']} ein gemeinsames Interesse sein soll."
         return f"I'll ask {who} whether {row['name']} should be a shared interest."
 
+    def sync_interest_scopes(self) -> None:
+        """Mirror "shared" into my local interests store (scope us / me); nothing is sent anywhere."""
+        if self.interests is not None:
+            self.interests.sync_shared({r["key"] for r in self.sint.shared()})
+
+    def shared_overview(self) -> dict[str, Any]:
+        """For the app: shared, waiting and declined (name + kind + status only)."""
+        self.sync_interest_scopes()
+
+        def rows(src: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [{"key": r["key"], "name": r["name"], "kind": r["kind"]} for r in src]
+
+        return {
+            "shared": rows(self.sint.shared()),
+            "waiting": rows(self.sint.waiting()),
+            "declined": rows(self.sint.declined()),
+        }
+
     async def ask_interest_proposals(self) -> int:
         """Ask me (Yes/No card) about the partner's new proposals; each only once."""
+        self.sint.expire(self.now())
+        self.sync_interest_scopes()
         n = 0
         for r in self.sint.pending():
             if self.sint.asked(r["key"]):
@@ -182,11 +203,13 @@ class UsService:
 
         async def accept() -> None:
             self.sint.confirm(r["key"], self.now())
+            self.sync_interest_scopes()
             self.store.log_cross(self.now(), "interest", f"shared interest: {r['name']}", to=r["owner"])
             await self._post("Geteilt." if de else "Shared.")
 
         async def decline() -> None:
-            self.sint.decline(r["key"])
+            self.sint.decline(r["key"], self.now())
+            self.store.log_cross(self.now(), "interest", f"declined sharing: {r['name']}", to=r["owner"])
             await self._post("Okay, nicht geteilt." if de else "Okay, not shared.")
 
         card = Card(title=title, subtitle=text, buttons=[CardButton(yes), CardButton(no)])
@@ -194,6 +217,7 @@ class UsService:
 
     def unshare_interest(self, name: str) -> str:
         hit = self.sint.unshare(name)
+        self.sync_interest_scopes()
         de = self.lang() == "de"
         if hit is None:
             return "Dazu habe ich nichts Geteiltes." if de else "No shared interest of yours matches that."

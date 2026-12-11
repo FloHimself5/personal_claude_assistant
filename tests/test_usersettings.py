@@ -96,7 +96,7 @@ def test_catalog_tiers_and_schema():
         if s.tier == "refer":
             assert s.kind == "none" or s.reason or s.admin_only
         if s.store == "overlay":
-            assert s.target and s.restart
+            assert s.target and (s.restart or s.key == "interests.small_talk")  # that one applies live
     # security / privacy settings are never changeable
     for key in ("pairing", "location.sharing", "health.connect", "connections.mail", "agent.budget",
                 "us.partner_location", "notifications.permission"):  # fmt: skip

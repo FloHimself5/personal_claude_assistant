@@ -134,4 +134,5 @@ async def test_turn_context_and_off_switch():
     assert "Radiohead" in (await f.turn_context("app:c", NOW))
     assert await f.turn_context("app:c", NOW) is None  # consumed
     f.cfg = InterestsConfig(small_talk=False)
-    assert f.incoming_hooks() == []
+    await hook(IncomingMessage("app", "c", "u", "play some Radiohead"))
+    assert await f.turn_context("app:c", NOW) is None

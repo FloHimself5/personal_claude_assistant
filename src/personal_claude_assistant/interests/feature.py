@@ -4,7 +4,7 @@ a local score, the brief's "For you" block (max 3), a My day item, chat capture 
 clubs are seeded once as team interests and their brief lines move into "For you". No push notifications."""
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -36,6 +36,8 @@ class InterestsFeature(Feature):
         self.svc: Any = None
         self.cfg = InterestsConfig()
         self.alias_football = False
+        self.base_dir: Any = None
+        self.ctx: Any = None
         self._said: dict[str, str] = {}  # chat key -> the last user message (for the small-talk line)
 
     def build(self, ctx: FeatureContext, cfg: InterestsConfig) -> Any:
@@ -44,11 +46,14 @@ class InterestsFeature(Feature):
         from .sources.tvmaze import TvmazeSource
         from .store import InterestsStore
 
-        self.cfg = cfg
+        self.cfg, self.ctx = cfg, ctx
+        self.base_dir = getattr(ctx.settings, "base_dir", None)
         store = InterestsStore(ctx.data_dir / "interests.db")
         teams = list(getattr(getattr(ctx.settings, "routines", None), "football", None) or [])
         football = FootballSource(store, tz=ctx.tz)
         sources: list[Any] = [football, TvmazeSource(store, tz=ctx.tz, country=cfg.tv_country.upper())]
+        tvmaze = TvmazeSource(store, tz=ctx.tz)
+        sources: list[Any] = [football, tvmaze]
         if cfg.markets_enabled:
             from .sources.markets import MarketSource
 
@@ -70,6 +75,8 @@ class InterestsFeature(Feature):
                 on_finish=lambda: svc.poll(force=True),
             )  # fmt: skip
         self._wire_learning(ctx, cfg, store)
+        if self.svc.learner is not None:
+            self.svc.catalog = self._catalog(football, tvmaze)
         try:
             if seeded := self.svc.seed_football(teams):
                 log.info("interests: seeded %d club(s) from the football config", len(seeded))
@@ -97,11 +104,60 @@ class InterestsFeature(Feature):
             providers.append(lambda: _calendar_signals(cal))
         self.svc.learner = Learner(store, providers, cfg.learn_max_per_week)
 
+    def _catalog(self, football: Any, tvmaze: Any) -> Any:
+        """Look-ups for the learned suggestions: the sources' cached search (team, show) and a local stock
+        check; each gives the kind plus the source id so the added interest needs no later resolve."""
+        from ..football.client import season_of
+        from .learn import Catalog, CatalogMatch
+        from .model import norm
+        from .sources import markets
+        from .sources import tvmaze as tv
+        from .sources.football import NAME as FB
+
+        async def team(name: str) -> CatalogMatch | None:
+            for league in ("bl1", "bl2"):
+                if hit := await football.client.team(league, season_of(date.today()), name):
+                    ids = {"team_id": hit[0], "team": hit[1], "leagues": [league, "dfb"]}
+                    return CatalogMatch("team", {FB: ids})
+            return None
+
+        async def show(name: str) -> CatalogMatch | None:
+            found = tv.best_match(name, await tvmaze._get("/search/shows", q=name) or [])
+            if found is None or found[1]:
+                return None  # no hit, or not a clear one: keep the local guess
+            s = found[0]
+            return CatalogMatch(
+                "show", {tv.NAME: {"id": s["id"], "name": s.get("name", ""), "ambiguous": False}}
+            )
+
+        async def stock(name: str) -> CatalogMatch | None:
+            sym = markets.CRYPTO.get(norm(name)) or (
+                name.strip().lstrip("$") if name.strip().isupper() else None
+            )
+            return CatalogMatch("stock", {markets.NAME: {"symbol": sym}}) if sym else None
+
+        return Catalog(team=team, show=show, stock=stock)
+
+    def small_talk_on(self) -> bool:
+        """The user's own setting (overlay, live) first, then the config."""
+        if self.base_dir is not None:
+            try:
+                from ..instances import overrides
+
+                v = overrides.load(self.base_dir).get("interests.small_talk")
+                if isinstance(v, bool):
+                    return v
+            except Exception:  # noqa: BLE001 - a broken overlay falls back to the config
+                pass
+        return bool(self.cfg.small_talk)
+
     def incoming_hooks(self) -> list[Any]:
-        if not self.svc or not self.cfg.small_talk:
+        if not self.svc:
             return []
 
         async def remember(msg: IncomingMessage) -> None:
+            if not self.small_talk_on():
+                return
             self._said[f"{msg.channel}:{msg.chat_id}"] = msg.text or ""
             if len(self._said) > 50:
                 self._said.pop(next(iter(self._said)))
@@ -111,7 +167,7 @@ class InterestsFeature(Feature):
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:
         """I18: up to 3 followed names that fit the message, as one short line (local match, no model)."""
         text = self._said.pop(chat_key, "")
-        if not self.svc or not self.cfg.small_talk or not text:
+        if not self.svc or not self.small_talk_on() or not text:
             return None
         from ..core.autonomy_service import autonomy
         from .learn import context_line, relevant
@@ -254,6 +310,51 @@ class InterestsFeature(Feature):
                     d["spoiler"] = True
                 out.append(d)
             return {"matches": out}
+
+        def us_svc() -> Any:
+            us = self.ctx.get("us") if self.ctx is not None else None
+            if us is None:
+                raise HTTPException(409, "shared interests need the us feature")
+            return us
+
+        @router.get("/interests/shared")
+        async def interests_shared(device: Authed) -> dict[str, Any]:
+            """Shared / waiting / declined (name, kind, status only; nothing else crosses)."""
+            us = self.ctx.get("us") if self.ctx is not None else None
+            if us is None or us.partner is None:
+                return {"enabled": False, "partner": "", "shared": [], "waiting": [], "declined": []}
+            return {"enabled": True, "partner": us.person_of(us.partner), **us.shared_overview()}
+
+        @router.post("/interests/{iid}/share")
+        async def interests_share(iid: int, device: Authed) -> dict[str, Any]:
+            """Offer one of my interests as shared; it is shared once the partner says yes too."""
+            it = one(iid)
+            us = us_svc()
+            msg = us.propose_interest(it.name, it.kind)
+            return {"ok": True, "message": msg, **us.shared_overview()}
+
+        @router.post("/interests/shared/unshare")
+        async def interests_unshare(request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            key = data.get("key")
+            if not isinstance(key, str) or not key.strip():
+                raise HTTPException(400, "key required")
+            us = us_svc()
+            if us.sint.unshare(key) is None:
+                raise HTTPException(404, "no such shared interest")
+            return {"ok": True, **us.shared_overview()}
+
+        @router.post("/interests/shared/dismiss")
+        async def interests_shared_dismiss(request: Request, device: Authed) -> dict[str, Any]:
+            """Clean up a declined (or waiting) proposal of mine."""
+            data = await read_json(request, SMALL_BODY)
+            key = data.get("key")
+            if not isinstance(key, str) or not key.strip():
+                raise HTTPException(400, "key required")
+            us = us_svc()
+            if not us.sint.dismiss(key):
+                raise HTTPException(404, "no such proposal")
+            return {"ok": True, **us.shared_overview()}
 
         @router.get("/interests/{iid}/live")
         async def interests_live_one(iid: int, device: Authed) -> dict[str, Any]:

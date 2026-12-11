@@ -1578,6 +1578,15 @@
     <string name="int_f_watch_hint">Kommagetrennt, z. B. Spiele, Ergebnisse</string>
     <string name="int_f_spoiler">Spoiler-Schutz</string>
     <string name="int_f_spoiler_hint">Ergebnisse und Spielstände verbergen, bis du tippst</string>
+    <string name="int_shared_title">Geteilt mit %1$s</string>
+    <string name="int_shared_none">Noch nichts geteilt. Öffne ein Interesse und tippe auf Teilen; es wird nur geteilt, wenn ihr beide Ja sagt.</string>
+    <string name="int_shared_state">Von euch beiden geteilt</string>
+    <string name="int_shared_waiting">Warte auf %1$s</string>
+    <string name="int_shared_declined">%1$s hat Nein gesagt</string>
+    <string name="int_share">Mit Partner teilen</string>
+    <string name="int_unshare">Nicht mehr teilen</string>
+    <string name="int_unshare_cancel">Zurückziehen</string>
+    <string name="int_shared_dismiss">Ausblenden</string>
     <string name="int_open">Interessen</string>
     <string name="vault_setup_title">Tresor einrichten</string>
     <string name="vault_unlock_title">Tresor gesperrt</string>

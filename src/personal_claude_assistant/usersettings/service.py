@@ -217,7 +217,7 @@ class SettingsService:
             except (OSError, ValueError) as e:
                 return Change(s, FAILED, message=str(e))
             try:
-                needs = restart_needed(self.settings)
+                needs = restart_needed(self.settings) if s.restart else False  # live settings never wait
             except Exception:  # noqa: BLE001 - a broken registry only loses the hint
                 needs = True
             new = self.server_value(s, chat_key)

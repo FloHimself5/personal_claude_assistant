@@ -73,4 +73,19 @@ class InterestsTest {
         assertFalse(day.items[1].spoiler)
         assertNull(day.items[1].fullTitle)
     }
+
+    @Test
+    fun sharedInterestsParseAndShareRules() {
+        val s = InterestsLogic.shared(JSONObject("""{"enabled":true,"partner":"Sam","shared":[{"key":"example fc","name":"Example FC","kind":"team"}],"waiting":[{"key":"sample show","name":"Sample Show","kind":"show"}],"declined":[{"key":"jazz","name":"Jazz","kind":"hobby"}]}"""))
+        assertEquals("Sam", s.partner)
+        assertEquals(listOf("Example FC"), s.shared.map { it.name })
+        assertEquals(1, s.declined.size)
+        val d = InterestsLogic.parse(JSONObject("""{"kinds":[],"interests":[{"id":1,"name":"Example FC","kind":"team","scope":"us"},{"id":2,"name":"sample show","kind":"show"},{"id":3,"name":"Other","kind":"hobby"}]}"""))
+        assertEquals("us", d.interests[0].scope)
+        assertEquals("me", d.interests[2].scope)
+        assertFalse(InterestsLogic.canShare(d.interests[0], s)) // already shared
+        assertFalse(InterestsLogic.canShare(d.interests[1], s)) // already waiting
+        assertTrue(InterestsLogic.canShare(d.interests[2], s))
+        assertFalse(InterestsLogic.canShare(d.interests[2], s.copy(enabled = false)))
+    }
 }

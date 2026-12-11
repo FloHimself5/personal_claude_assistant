@@ -1624,6 +1624,15 @@
     <string name="int_f_watch_hint">Comma separated, e.g. matches, results</string>
     <string name="int_f_spoiler">Spoiler guard</string>
     <string name="int_f_spoiler_hint">Hide results and scores until you tap to reveal</string>
+    <string name="int_shared_title">Shared with %1$s</string>
+    <string name="int_shared_none">Nothing shared yet. Open an interest and tap Share; it is only shared when you both say yes.</string>
+    <string name="int_shared_state">Shared by both of you</string>
+    <string name="int_shared_waiting">Waiting for %1$s</string>
+    <string name="int_shared_declined">%1$s said no</string>
+    <string name="int_share">Share with partner</string>
+    <string name="int_unshare">Unshare</string>
+    <string name="int_unshare_cancel">Withdraw</string>
+    <string name="int_shared_dismiss">Dismiss</string>
     <string name="int_open">Interests</string>
     <string name="vault_setup_title">Set up your vault</string>
     <string name="vault_unlock_title">Vault locked</string>

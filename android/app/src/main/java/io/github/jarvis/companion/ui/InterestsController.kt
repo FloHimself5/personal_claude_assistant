@@ -7,6 +7,7 @@ import io.github.jarvis.companion.data.Interest
 import io.github.jarvis.companion.data.InterestKind
 import io.github.jarvis.companion.data.InterestWhy
 import io.github.jarvis.companion.data.InterestsLogic
+import io.github.jarvis.companion.data.SharedData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ data class InterestsUi(
     val interests: List<Interest> = emptyList(),
     val kinds: List<InterestKind> = emptyList(),
     val forYou: List<ForYouItem> = emptyList(),
+    val shared: SharedData = SharedData(),
     val loaded: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
@@ -44,7 +46,9 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
                 val d = a.interests()
                 // For you is a bonus: a failure there must not hide the list
                 val fy = runCatching { a.interestsForYou() }.getOrDefault(_state.value.forYou)
-                _state.update { it.copy(interests = d.interests, kinds = d.kinds, forYou = fy, loaded = true, loading = false, error = null) }
+                // shared interests are optional too (no partner / us feature off)
+                val sh = runCatching { a.interestsShared() }.getOrDefault(SharedData())
+                _state.update { it.copy(interests = d.interests, kinds = d.kinds, forYou = fy, shared = sh, loaded = true, loading = false, error = null) }
             } catch (e: Exception) {
                 fail(e)
             }
@@ -84,6 +88,17 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
         _state.update { it.copy(detailId = null) }
         change { it.interestForget(id) }
     }
+
+    /** Offer an interest as shared; it is shared once the partner says yes too. */
+    fun share(id: Int) {
+        _state.update { it.copy(detailId = null) }
+        change { it.interestShare(id) }
+    }
+
+    fun unshare(key: String) = change { it.interestUnshare(key) }
+
+    /** Clean up a declined proposal. */
+    fun dismissShared(key: String) = change { it.interestSharedDismiss(key) }
 
     fun loadWhy(id: Int) {
         val a = api() ?: return

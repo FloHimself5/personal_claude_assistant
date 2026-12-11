@@ -393,6 +393,14 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun interestMute(id: Int, days: Int): JSONObject = call(post("/interests/$id/mute", JSONObject().put("days", days)))
 
+    suspend fun interestsShared(): SharedData = InterestsLogic.shared(call(request("/interests/shared").build()))
+
+    suspend fun interestShare(id: Int): JSONObject = call(post("/interests/$id/share", JSONObject()))
+
+    suspend fun interestUnshare(key: String): JSONObject = call(post("/interests/shared/unshare", JSONObject().put("key", key)))
+
+    suspend fun interestSharedDismiss(key: String): JSONObject = call(post("/interests/shared/dismiss", JSONObject().put("key", key)))
+
     suspend fun interestForget(id: Int): JSONObject = call(request("/interests/$id").delete().build())
 
     // --- Jarvis did (`/autonomy/...`, `features.autonomy`) ---

@@ -20,7 +20,7 @@ from ..core.autonomy_service import autonomy
 from ..core.interfaces import Card, CardButton, CardSection, Channel, send_with_actions
 from .learn import TEXTS as LEARN_TEXTS
 from .learn import guess as learn_guess
-from .model import DEFAULT_WATCH, KINDS, STRENGTH, Event, Interest, clean_name, guess_kind
+from .model import DEFAULT_WATCH, KINDS, STRENGTH, Event, Interest, clean_name, guess_kind, norm
 from .score import RULES, Score, score
 from .sources.base import Poller, Source
 from .store import InterestsStore
@@ -90,6 +90,9 @@ class InterestsService:
         self._lock = asyncio.Lock()
         self.live: Any = None  # LiveTracker, set by the feature (needs the football client)
         self.learner: Any = None  # learn.Learner, set by the feature when interests.learn_enabled
+        self.catalog: Any = (
+            None  # learn.Catalog (cheap source look-ups for the suggestions), set by the feature
+        )
         self.notify: Any = None  # core/notify.Notify for the suggestion cards
         self.lang: Callable[[], str] = lambda: "en"
         register_action("interests.add", self._add_stored)
@@ -126,6 +129,25 @@ class InterestsService:
 
     def forget(self, iid: int) -> Interest | None:
         return self.store.forget(iid)
+
+    def set_shared(self, ref: str | int, shared: bool) -> Interest | None:
+        """Flag a local interest as shared with the partner (scope "us") or back to mine ("me")."""
+        it = self.resolve(ref)
+        if it is None:
+            return None
+        scope = "us" if shared else "me"
+        return it if it.scope == scope else self.store.update(it.id, scope=scope)
+
+    def sync_shared(self, keys: set[str]) -> int:
+        """Scope follows the us module: names in `keys` become "us", all others revert to "me"."""
+        wanted = {" ".join(k.lower().split()) for k in keys}
+        n = 0
+        for it in self.store.all():
+            want = "us" if norm(it.name) in wanted else "me"
+            if it.scope != want:
+                self.store.update(it.id, scope=want)
+                n += 1
+        return n
 
     def active(self) -> list[Interest]:
         today = self.today()
@@ -374,10 +396,16 @@ class InterestsService:
         if auto is not None and not auto.policy.decide(SUGGEST_KIND).allowed:
             return 0
         sent = 0
+        if self.catalog is not None:
+            self.catalog.begin()
         for c in await self.learner.candidates(now):
             kind = learn_guess(c, self.known_teams)
+            found = await self.catalog.match(c, self.known_teams) if self.catalog is not None else None
             t = self._t()
-            p = {"name": c.name, "kind": kind, "strength": 2}
+            p: dict[str, Any] = {"name": c.name, "kind": kind, "strength": 2}
+            if found is not None:
+                p["kind"] = kind = found.kind
+                p["source_ids"] = found.source_ids
             actions = durable_choices(
                 {
                     t["yes"]: ("interests.learn_yes", p),
@@ -410,7 +438,9 @@ class InterestsService:
         return sent
 
     async def _learn_yes(self, p: dict[str, Any]) -> None:
-        it = self.add(str(p["name"]), str(p["kind"]), int(p.get("strength", 2)), origin="learned")
+        ids = p.get("source_ids")
+        extra = {"source_ids": ids} if isinstance(ids, dict) and ids else {}
+        it = self.add(str(p["name"]), str(p["kind"]), int(p.get("strength", 2)), origin="learned", **extra)
         if self.notify is not None:
             await self.notify.send(self._t()["added"].format(name=it.name), kind="report", tier="for_you")
 

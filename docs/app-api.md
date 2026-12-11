@@ -1404,6 +1404,14 @@ An interest is `{id, name, kind, kind_label, strength: 1|2|3, strength_label, wa
 - `POST /interests/{id}/mute {days: 1..365}` -> `{ok, interest}` (quiet through `muted_until`, then active again).
 - `DELETE /interests/{id}` -> `{ok}`: forget: the row and its saved events are deleted at once (the name is kept only so it is
   never suggested again).
+- `GET /interests/shared` -> `{enabled, partner, shared: [{key, name, kind}], waiting: [...], declined: [...]}`: interests shared
+  with the partner (needs the `us` feature and a partner; otherwise `enabled: false` and empty lists). Shared = both said yes;
+  waiting = I proposed, the partner has not answered; declined = the partner said no (only "declined" crosses, no reason).
+  Only name and kind of an interest I proposed ever cross; the partner's other interests never do. A shared interest has
+  `scope: "us"` in `GET /interests`. Unanswered and declined proposals expire after 30 days.
+- `POST /interests/{id}/share` -> `{ok, message, shared, waiting, declined}`: offer an interest as shared (409 without `us`).
+- `POST /interests/shared/unshare {key}` -> `{ok, shared, waiting, declined}`: withdraw my yes (400 no key, 404 unknown).
+- `POST /interests/shared/dismiss {key}` -> same shape: clean up my declined or waiting proposal.
 - `GET /interests/{id}/why` -> `{interest, rule, sources[], events: [{type, title, ts, source, url, score, strength, weight,
   freshness, nearness, passes, shown}]}`: "Why did I get this?".
 - `GET /interests/live` -> `{matches: [{interest_id, interest, opponent, kickoff, started, finished, score, minute, last_goal, title}]}`:
