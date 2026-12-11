@@ -35,6 +35,8 @@ class Service:
     repo: Path = REPO
     launchctl: Runner = _run
     agents_dir: Path = Path.home() / "Library/LaunchAgents"
+    kind = "launchd"
+    note = ""
 
     @property
     def label(self) -> str:
@@ -93,6 +95,13 @@ class Service:
             "StandardOutPath": log,
             "StandardErrorPath": log,
         }
+
+    @property
+    def restart_hint(self) -> str:
+        return f"launchctl kickstart -k {self.target}"
+
+    def installed(self) -> bool:
+        return self.plist_path.exists()
 
     def python_binary(self) -> str:
         return str((self.repo / ".venv/bin/python").resolve())

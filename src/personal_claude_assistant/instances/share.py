@@ -40,11 +40,13 @@ HUE_CREDS = Path("hue/credentials.json")
 MESSAGES_DB = "messages.db"
 PARKING_DB = "parking.db"
 JOKES_DB = "jokes.db"
+EXPENSES_DB = "expenses.db"
+US_DB = "us.db"
 IDEAS = "ideas.md"
 IDEAS_HEADER = "# Ideas\n\n"
-NO_DATA = ("messages", "car", "jokes")
+NO_DATA = ("messages", "car", "jokes", "expenses", "us")
 """Share points without per-instance data to bring along (registry entry + folder only)."""
-NO_STOP = ("messages", "ideas", "car", "jokes")
+NO_STOP = ("messages", "ideas", "car", "jokes", "expenses", "us")
 """Share points whose members may keep running during the migration (restart to turn them on)."""
 
 
@@ -108,7 +110,9 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
         if find(n, root) is None or not instance_dir(n, root).is_dir():
             raise ValueError(f"unknown instance {n!r} (see: jarvis-instances list)")
     if feature in NO_DATA:
-        db = {"car": PARKING_DB, "jokes": JOKES_DB}.get(feature, MESSAGES_DB)
+        db = {"car": PARKING_DB, "jokes": JOKES_DB, "expenses": EXPENSES_DB, "us": US_DB}.get(
+            feature, MESSAGES_DB
+        )
         return SharePlan(feature, names, feature_dir(feature, root) / db, move=False)
     rel = {"kitchen": KITCHEN_DB, "ideas": IDEAS}.get(feature, HUE_CREDS)
     target = feature_dir(feature, root) / rel

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color as AColor
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +63,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
+import kotlin.math.cos
 
 /** Route card: ~200dp map (tap = fullscreen), summary row and a Navigate button (Google Maps). */
 @Composable
@@ -68,8 +80,7 @@ fun RouteCardView(card: Card, route: RouteData) {
                     .clip(RoundedCornerShape(12.dp))
                     .semantics { contentDescription = "Route map, tap to enlarge" },
             ) {
-                RouteMap(route, interactive = false, Modifier.fillMaxSize())
-                // the map ignores touches in the list; this layer catches the tap
+                RoutePreview(route, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().clickable { full = true })
             }
             if (!route.destinationOnly) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +100,7 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
     val ctx = LocalContext.current
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
-            RouteMap(route, interactive = true, Modifier.fillMaxSize())
+            RouteMap(route, Modifier.fillMaxSize())
             IconButton(onClick = onClose, Modifier.statusBarsPadding().align(Alignment.TopEnd).padding(8.dp)) {
                 Icon(Icons.Default.Close, "Close map", tint = Jarvis.Text)
             }
@@ -112,31 +123,90 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
     }
 }
 
-/** OpenStreetMap view with the route line and start/end dots, zoomed to the route. */
+/**
+ * Chat-list preview: no MapView (a live map per list item hung scrolling); the route is drawn on a Canvas over a
+ * plain styled background. The interactive OpenStreetMap only opens in the fullscreen dialog.
+ */
 @Composable
-private fun RouteMap(route: RouteData, interactive: Boolean, modifier: Modifier) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            configureOsmdroid(ctx)
-            MapView(ctx).apply {
-                setTileSource(TileSourceFactory.MAPNIK)
-                // the app is dark: invert the light tiles
-                overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
-                setMultiTouchControls(interactive)
-                setBuiltInZoomControls(false)
-                isClickable = interactive
-                if (!interactive) setOnTouchListener { _, _ -> true }
-                isHorizontalMapRepetitionEnabled = false
-                isVerticalMapRepetitionEnabled = false
-                minZoomLevel = 3.0
-                drawRoute(route)
-                // zoom needs the view's size
-                addOnFirstLayoutListener { _, _, _, _, _ -> zoomToRoute(route) }
+private fun RoutePreview(route: RouteData, modifier: Modifier) {
+    val accent = Jarvis.Accent
+    val ok = Jarvis.Ok
+    val err = Jarvis.Error
+    val grid = Jarvis.BorderSoft
+    val pts = remember(route) { route.line }
+    Canvas(modifier.background(Jarvis.Panel)) {
+        val step = 28.dp.toPx()
+        var x = step / 2
+        while (x < size.width) {
+            drawLine(grid, Offset(x, 0f), Offset(x, size.height), 1f)
+            x += step
+        }
+        var y = step / 2
+        while (y < size.height) {
+            drawLine(grid, Offset(0f, y), Offset(size.width, y), 1f)
+            y += step
+        }
+        val pad = 28.dp.toPx()
+        val minLat = pts.minOf { it.lat }
+        val maxLat = pts.maxOf { it.lat }
+        val minLon = pts.minOf { it.lon }
+        val maxLon = pts.maxOf { it.lon }
+        val midLat = (minLat + maxLat) / 2
+        val kx = cos(Math.toRadians(midLat)).toFloat() // metres per degree of longitude shrink with latitude
+        val spanX = ((maxLon - minLon).toFloat() * kx).coerceAtLeast(1e-6f)
+        val spanY = (maxLat - minLat).toFloat().coerceAtLeast(1e-6f)
+        val scale = minOf((size.width - 2 * pad) / spanX, (size.height - 2 * pad) / spanY)
+        val ox = (size.width - spanX * scale) / 2
+        val oy = (size.height - spanY * scale) / 2
+        fun at(p: LatLon) = Offset(ox + (p.lon - minLon).toFloat() * kx * scale, oy + (maxLat - p.lat).toFloat() * scale)
+        val path = Path()
+        pts.forEachIndexed { i, p -> at(p).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
+        drawPath(path, accent, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        for ((p, c) in listOf(route.start to ok, route.end to err)) {
+            drawCircle(Color.White, 8.dp.toPx(), at(p))
+            drawCircle(c, 6.dp.toPx(), at(p))
+        }
+    }
+}
+
+/** OpenStreetMap view (fullscreen dialog only): created once, paused/resumed with the lifecycle, detached on release. */
+@Composable
+private fun RouteMap(route: RouteData, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val map = remember(route) {
+        configureOsmdroid(ctx)
+        MapView(ctx).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            // the app is dark: invert the light tiles
+            overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
+            setMultiTouchControls(true)
+            setBuiltInZoomControls(false)
+            isHorizontalMapRepetitionEnabled = false
+            isVerticalMapRepetitionEnabled = false
+            minZoomLevel = 3.0
+            drawRoute(route)
+            // zoom needs the view's size
+            addOnFirstLayoutListener { _, _, _, _, _ -> zoomToRoute(route) }
+        }
+    }
+    DisposableEffect(map, owner) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> map.onResume()
+                Lifecycle.Event.ON_PAUSE -> map.onPause()
+                else -> {}
             }
-        },
-        onRelease = { it.onDetach() },
-    )
+        }
+        owner.lifecycle.addObserver(obs)
+        map.onResume()
+        onDispose {
+            owner.lifecycle.removeObserver(obs)
+            map.onPause()
+            map.onDetach()
+        }
+    }
+    AndroidView(factory = { map }, modifier = modifier)
 }
 
 private fun MapView.drawRoute(route: RouteData) {

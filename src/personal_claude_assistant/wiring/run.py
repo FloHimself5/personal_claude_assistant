@@ -22,11 +22,20 @@ from .web import _start_dashboard
 log = logging.getLogger("assistant")
 
 
+def install_stop_signals(loop, stop: asyncio.Event, signal_fn=signal.signal) -> None:
+    """SIGINT/SIGTERM set ``stop``. Windows event loops have no ``add_signal_handler``: fall back to
+    ``signal.signal`` there (Ctrl-C and service stop still shut down cleanly)."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:
+            signal_fn(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
+
+
 async def run_app(app: App) -> int:
     app.stop = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, app.stop.set)
+    install_stop_signals(loop, app.stop)
 
     handle = app.router.handle
     app.tasks = [asyncio.create_task(ch.start(handle), name=ch.name) for ch in app.ctx.channels.values()]

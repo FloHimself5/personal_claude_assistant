@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from email.header import decode_header, make_header
 from typing import Any, Protocol
@@ -45,8 +46,36 @@ class AuthError(ConnectionError):
     """The server rejected the credentials (retrying soon would only risk a lockout)."""
 
 
-def resolve_password(cfg: Any, run: Callable[..., Any] = subprocess.run) -> str:
-    """Password from the macOS Keychain item (``password_keychain``) or the ``password_env`` variable."""
+def keyring_password(service: str, account: str) -> str:
+    """Password from the OS secret store through ``keyring`` (extra ``secrets``): Secret Service/KWallet
+    on Linux, Credential Manager on Windows."""
+    try:
+        import keyring
+    except ImportError:
+        raise PasswordError(
+            "password_keychain needs the keyring package on this OS (`uv sync --extra secrets`), "
+            "or use password_env"
+        ) from None
+    try:
+        pw = keyring.get_password(service, account)
+    except Exception as e:  # noqa: BLE001 - backend errors (no secret service, locked store, …)
+        raise PasswordError(f"keyring lookup failed ({type(e).__name__})") from None
+    if not pw:
+        raise PasswordError(f"keyring item '{service}' not found")
+    return pw
+
+
+def resolve_password(
+    cfg: Any,
+    run: Callable[..., Any] = subprocess.run,
+    *,
+    platform: str = sys.platform,
+    keyring_get: Callable[[str, str], str] = keyring_password,
+) -> str:
+    """Password from the OS secret store (``password_keychain``: the macOS Keychain via ``security``,
+    elsewhere ``keyring``) or the ``password_env`` variable."""
+    if cfg.password_keychain is not None and platform != "darwin":
+        return keyring_get(cfg.password_keychain.service, cfg.password_keychain.account)
     if cfg.password_keychain is not None:
         kc = cfg.password_keychain
         try:

@@ -567,3 +567,23 @@ channel is batched into that turn and answered there.
 `LauncherRose` for pink accents) via `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`, only when it
 changes. The launcher may take a few seconds to refresh (or briefly show no icon); the app is not restarted.
 Icons are rendered from `assets/icons/*.svg` with `uv run --with resvg-py --with pillow python scripts/make_icons.py`.
+
+
+## Money (shared expenses): `GET /money/summary`, `GET /money/entries`, `POST /money/entries`, `POST /money/settle`
+
+Active when `expenses.enabled`; `features.expenses` in `/status`. Amounts are integer cents (`*_cents`), dates
+`YYYY-MM-DD`; the viewer is this instance ("me"). An entry JSON: `{id, group, date, description, category,
+type (expense|income|transfer), payer, payer_name, amount_cents, currency, created_by, source, allocations:
+{member: cents}, my_share_cents, deleted}`.
+
+- `GET /money/summary?group=` (default `household`): `{group: {id, name, kind, currency}, me, balances: [{currency,
+  you_cents (> 0 you are owed), members: [{key, name, cents}], transfers: [{from, to, cents}] (those involving
+  you)}], groups: [...], recent: [last 10 entries]}`.
+- `GET /money/entries?group=&limit=50&before=YYYY-MM-DD` -> `{group, entries: [...]}` (newest first).
+- `POST /money/entries` body `{uuid (client-generated, required), description, amount | amount_cents, date?,
+  category?, type?, payer?, currency?, group?, split?, source?}` or `{uuid, text}` (a chat sentence, parsed on
+  the server) -> `{ok, duplicate, entry}`. Idempotent by `uuid`: a retry from the offline queue returns the
+  stored entry with `duplicate: true`. `split` is `{"mode": "equal"|"shares"|"percent"|"amounts"|"mixed", ...}`
+  (default: the group's). 400 on a bad body, 404 for an unknown member/group.
+- `POST /money/settle` body `{to, amount? | amount_cents?, from? (default me), group?}` records that `from` paid
+  `to` (amount defaults to the planned transfer) -> `{ok, entry, summary}`.

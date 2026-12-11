@@ -265,7 +265,7 @@ async def test_save_playlist_create_stats(tmp_path):
 async def test_tool_server_names_and_guard(tmp_path):
     svc, _, _ = make(tmp_path)
     server, names = create_music_server(svc)
-    assert server is not None and len(names) == 7 and "mcp__music__music_play" in names
+    assert server is not None and len(names) == 8 and "mcp__music__music_play" in names
     out = await guarded(lambda: svc.control("nope"))
     assert out["content"][0]["text"].startswith("action must be")
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Install the assistant (classic mode: the repo itself) as a macOS LaunchAgent: starts at login,
-restarts after a crash. Several instances: use ``jarvis-instances`` instead (docs/instances.md).
+"""Install the assistant (classic mode: the repo itself) as a service that starts at login and restarts
+after a crash: a macOS LaunchAgent, or a systemd user unit on Linux (Windows: docs/platforms.md).
+Several instances: use ``jarvis-instances`` instead (docs/instances.md).
 
   python3 scripts/install_service.py            # install (or update) and start
   python3 scripts/install_service.py uninstall  # stop and remove
   python3 scripts/install_service.py status
 
-Restart after a code change:  launchctl kickstart -k gui/$(id -u)/com.personal-claude-assistant.bot
-Logs go to ~/Library/Logs/personal-claude-assistant.log. Stdlib only.
+Restart after a code change (macOS):  launchctl kickstart -k gui/$(id -u)/com.personal-claude-assistant.bot
+                             (Linux):  systemctl --user restart personal-claude-assistant.service
+Logs: ~/Library/Logs/personal-claude-assistant.log (macOS), ~/.local/state/… (Linux). Stdlib only.
 """
 
 from __future__ import annotations
@@ -19,10 +21,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
 from personal_claude_assistant.instances.launchd import Service  # noqa: E402
+from personal_claude_assistant.instances.service import make_service, service_kind  # noqa: E402
 
-SERVICE = Service(repo=REPO)
+SERVICE = make_service(repo=REPO) if service_kind() else make_service()
 LABEL = SERVICE.label
-PLIST = SERVICE.plist_path
+PLIST = getattr(SERVICE, "plist_path", None) or getattr(SERVICE, "unit_path", None)
 LOG = SERVICE.log
 
 
@@ -37,8 +40,11 @@ def python_binary(repo: Path = REPO) -> str:
 def install() -> None:
     if err := SERVICE.install():
         sys.exit(err)
-    print(f"installed {PLIST}\nrestart: launchctl kickstart -k {SERVICE.target}")
-    print(f"if it exits with code 78, give Full Disk Access to: {python_binary()}")
+    print(f"installed {PLIST}\nrestart: {SERVICE.restart_hint}")
+    if SERVICE.kind == "launchd":
+        print(f"if it exits with code 78, give Full Disk Access to: {python_binary()}")
+    elif SERVICE.note:
+        print(SERVICE.note)
 
 
 def uninstall() -> None:

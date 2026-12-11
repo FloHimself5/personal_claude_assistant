@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -21,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from ..util.filelock import try_lock, unlock
 
 log = logging.getLogger(__name__)
 
@@ -61,8 +62,7 @@ class Slot:
         if self.fd is None:
             return
         fd, self.fd = self.fd, None
-        with contextlib.suppress(OSError):
-            fcntl.flock(fd, fcntl.LOCK_UN)
+        unlock(fd)
         os.close(fd)
 
 
@@ -116,12 +116,10 @@ class RunSlots:
         self.lock_dir.mkdir(parents=True, exist_ok=True)
         for i in range(self.limit()):
             fd = os.open(self.lock_dir / f"slot-{i}.lock", os.O_RDWR | os.O_CREAT, 0o644)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
+            if not try_lock(fd):
                 os.close(fd)
                 continue
-            with contextlib.suppress(OSError):  # who holds it, for a curious human
+            with contextlib.suppress(OSError, AttributeError):  # who holds it (no pwrite on Windows)
                 os.ftruncate(fd, 0)
                 os.pwrite(fd, f"{os.getpid()}\n".encode(), 0)
             return Slot(fd, i)

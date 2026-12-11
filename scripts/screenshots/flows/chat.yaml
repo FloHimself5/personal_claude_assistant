@@ -1,11 +1,19 @@
 appId: io.github.jarvis.companion
 ---
-# The route card (osmdroid map) is further up in the history; scrolling to it hangs the emulator build, so the
-# chat shot shows the bottom of the history (report card + replies).
+# Scroll up to the route card (static Canvas preview in the list) and capture it.
 - launchApp:
     stopApp: true
 - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "(?i).*connecting.*"
     timeout: 30000
+- scrollUntilVisible:
+    element: "Navigate"
+    direction: UP
+    timeout: 30000
+- swipe:
+    start: 50%, 72%
+    end: 50%, 64%
+    duration: 400
+- waitForAnimationToEnd
 - takeScreenshot: build/screens/raw/chat

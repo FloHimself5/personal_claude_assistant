@@ -41,3 +41,7 @@ android/local.properties
 
 # screenshot captures
 /build/
+
+# docker (docker-compose.yml): instance data and container env
+/jarvis-data/
+docker.env

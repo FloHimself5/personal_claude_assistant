@@ -14,19 +14,21 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .home import instance_dir, jarvis_root, valid_name
-from .launchd import REPO, Service
+from .launchd import REPO
 from .registry import Instance, find, load, next_free_port, save, upsert
+from .service import make_service
 from .shared import FEATURES
 
 ACTIVE = ("queued", "running", "waiting")  # delegation.store.ACTIVE (not imported: keeps this light)
 
 
 SERVICE_KW: dict = {}
-"""Extra ``Service`` arguments (tests: a fake ``launchctl`` and ``agents_dir``)."""
+"""Extra service arguments (tests: a fake ``launchctl`` and ``agents_dir``, or ``platform``)."""
 
 
-def service(inst: Instance, root: Path) -> Service:
-    return Service(name=inst.name, home=instance_dir(inst.name, root), **SERVICE_KW)
+def service(inst: Instance, root: Path):
+    """launchd job (macOS) or systemd user unit (Linux) of an instance; see ``service.make_service``."""
+    return make_service(name=inst.name, home=instance_dir(inst.name, root), **SERVICE_KW)
 
 
 def active_jobs(home: Path) -> int:
@@ -129,7 +131,9 @@ def cmd_new(args, root: Path) -> int:
         if err := svc.install():
             print(f"service not installed: {err}", file=sys.stderr)
         else:
-            print(f"launchd {svc.label} installed; log {svc.log}")
+            print(f"{svc.kind} {svc.label} installed; log {svc.log}")
+            if svc.note:
+                print(svc.note)
     print(f"Fill in {home / '.env'} and {home / 'config.yaml'}, then: jarvis-instances restart {name}")
     print(pairing_hint(home))
     return 0
@@ -172,7 +176,7 @@ def cmd_start_stop(args, root: Path) -> int:
                 print(f"{inst.name}: jobs still running after {args.timeout:.0f}s; not restarted (--force)")
                 rc = 1
                 continue
-        if not svc.plist_path.exists():
+        if not svc.installed():
             err = svc.install()
         elif args.cmd == "restart" and svc.loaded():
             err = svc.restart()
@@ -202,7 +206,7 @@ def cmd_remove(args, root: Path) -> int:
 def cmd_share(args, root: Path) -> int:
     from .share import run as share_run
 
-    def svc(name: str) -> Service:
+    def svc(name: str):
         inst = find(name, root) or Instance(name=name, port=0)
         return service(inst, root)
 
@@ -213,11 +217,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jarvis-instances", description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, help="default: $JARVIS_ROOT or ~/Jarvis")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("new", help="create an instance folder + launchd job")
+    p = sub.add_parser("new", help="create an instance folder + service (launchd/systemd)")
     p.add_argument("name")
     p.add_argument("--color", default="", help="#rrggbb accent for the app")
     p.add_argument("--port", type=int, default=0, help="default: next free from 8787")
-    p.add_argument("--no-service", action="store_true", help="don't install the launchd job")
+    p.add_argument("--no-service", action="store_true", help="don't install the service")
     sub.add_parser("list", help="instances with service state and health")
     for c in ("start", "stop", "restart"):
         p = sub.add_parser(c, help=f"{c} one instance or all enabled ones")
@@ -227,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--force", action="store_true", help="don't wait for running jobs")
     p = sub.add_parser("remove", help="stop, unload and archive an instance (never deletes)")
     p.add_argument("name")
-    p = sub.add_parser("share", help="share kitchen/home/messages/ideas/car/jokes (dry run by default)")
+    p = sub.add_parser("share", help="share a feature between instances (dry run by default)")
     p.add_argument("feature", choices=FEATURES)
     p.add_argument("names", nargs="+", help="member instances; the first one's data becomes the shared data")
     p.add_argument("--apply", action="store_true", help="do it (default: show the plan)")

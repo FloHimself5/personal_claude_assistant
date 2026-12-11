@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 from datetime import datetime
+from pathlib import Path
 
 log = logging.getLogger("assistant")
 
@@ -73,19 +75,17 @@ def _make_media(settings):
     m = settings.media
     if not m.enabled:
         return None
-    import shutil
-
     from ..media.inbox import purge_inbox
     from ..media.processor import MediaProcessor
-    from ..media.transcribe import WhisperTranscriber
+    from ..media.transcribe import make_transcriber, pick_backend
 
     inbox = settings.data_dir / "inbox"
     removed = purge_inbox(inbox, m.retention_days)
     if removed:
         log.info("purged %d old inbox file(s)", removed)
-    if shutil.which("ffmpeg") is None:
+    if pick_backend(m.stt_backend) == "mlx" and shutil.which("ffmpeg") is None:
         log.warning("ffmpeg not found: voice memos can't be transcribed (brew install ffmpeg)")
-    return MediaProcessor(inbox, WhisperTranscriber(m.whisper_model, m.max_audio_min), m.max_mb)
+    return MediaProcessor(inbox, make_transcriber(m), m.max_mb)
 
 
 def _make_location(settings, alert):
@@ -151,8 +151,11 @@ def _make_connectivity(settings, alert, location=None):
                 return (await client.get(health_url)).status_code == 200
 
     kv = KvStore(settings.data_dir / "state.db")
+    cli = cc.tailscale_cli
+    if not cli.exists() and (found := shutil.which("tailscale")):  # Linux: the CLI is on PATH
+        cli = Path(found)
     ts = Tailscale(
-        cc.tailscale_cli,
+        cli,
         settings.dashboard.port,
         manage_serve=cc.manage_serve,
         https_port=cc.serve_https_port,
@@ -162,7 +165,7 @@ def _make_connectivity(settings, alert, location=None):
         kv=kv,
     )
     if not ts.supported:
-        log.info("tailscale check skipped (not macOS or %s missing)", cc.tailscale_cli)
+        log.info("tailscale check skipped (unsupported OS or %s missing)", cli)
     log.info("connectivity watchdog on (every %s min)", cc.check_minutes)
     return ConnectivityService(
         cc,

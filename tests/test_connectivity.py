@@ -159,9 +159,19 @@ async def test_serve_repaired_only_when_managed():
 
 async def test_skipped_off_macos():
     r = FakeRunner()
-    t = Tailscale(CLI, 8787, runner=r, platform="linux", exists=lambda p: True)
+    t = Tailscale(CLI, 8787, runner=r, platform="win32", exists=lambda p: True)
     st = await t.ensure()
     assert not st.supported and st.ok and r.calls == []
+
+
+async def test_linux_checks_but_never_opens_an_app():
+    r = FakeRunner(state="Stopped")
+    t = Tailscale(CLI, 8787, runner=r, platform="linux", exists=lambda p: True, sleep=_nosleep)
+    st = await t.ensure()
+    assert st.supported and not st.ok and "tailscaled" in st.detail
+    assert not any("open" in str(c[0]) for c in r.calls)
+    ok = await Tailscale(CLI, 8787, runner=FakeRunner(), platform="linux", exists=lambda p: True).ensure()
+    assert ok.supported and ok.ok
 
 
 # --- transition notes ---------------------------------------------------------------------------

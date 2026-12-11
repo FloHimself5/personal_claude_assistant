@@ -1,0 +1,315 @@
+# Platforms: macOS, Linux, Windows, Docker
+
+The assistant is developed and run on macOS. The server itself (channels, app API, dashboard, routines and
+almost every feature) is plain Python and runs anywhere; a handful of features are tied to macOS tools and
+switch themselves off elsewhere. This page lists every dependency outside `uv sync`, what works where, how
+to install on each OS, and how to move an existing Mac setup to another machine.
+
+Status of each path, honestly:
+
+| Path | Status |
+|---|---|
+| macOS (Apple Silicon) | The reference setup; everything works. |
+| Docker (Linux container) | Image builds; a container with a throwaway config answers `/healthz` and stops cleanly. |
+| Linux (Debian/Ubuntu) | The whole test suite passes on Linux (in a container). The systemd unit generator is unit-tested, not yet run on a real box. |
+| Windows (native) | Code paths exist (file locks, signals, log folders) and are unit-tested with fakes, but nothing has run on Windows yet. Prefer Docker Desktop or WSL2 + the Linux path. |
+
+`/doctor` has a **Platform** check: it names the OS, lists configured features that are inactive there, and
+fails only when an enabled feature is missing a tool or package.
+
+## Support matrix
+
+| Feature | macOS | Linux | Windows | Docker |
+|---|---|---|---|---|
+| Discord channel, phone app API, dashboard/PWA, web push | yes | yes | yes¹ | yes |
+| Master agent + sub-agents (Claude Agent SDK) | yes | yes | yes¹ | yes (agent folders must be mounted) |
+| Routines, reminders, todos, board, doctor, usage | yes | yes | yes¹ | yes |
+| Kitchen, transit, driving, weather warnings, football, portfolio, health (Zepp), calendar, location | yes | yes | yes¹ | yes |
+| Philips Hue | yes (mDNS discovery via `dns-sd`) | yes (set `smarthome.hue.host`, or Philips' cloud discovery) | yes¹ (same) | yes (same) |
+| Voice memos (speech-to-text) | mlx-whisper on Apple Silicon; faster-whisper on Intel | faster-whisper (`--extra voice`) | faster-whisper (`--extra voice`)¹ | faster-whisper (in the image) |
+| Spoken replies (Piper TTS) | yes | yes | yes¹ | yes |
+| Mail listener (IMAP IDLE) | yes | yes | yes¹ | yes (`password_env`) |
+| Mail password from the OS secret store | Keychain (`security`) | Secret Service/KWallet via `keyring` (`--extra secrets`) | Credential Manager via `keyring`¹ | no (use `password_env`) |
+| `imap_via: system_python` (LibreSSL workaround) | yes | not needed (use `native`) | no | no |
+| Run as a service | launchd | systemd user unit | Task Scheduler / NSSM by hand | `restart: unless-stopped` |
+| `jarvis-instances` (several instances) | yes | yes | folders only, no service | one container per instance |
+| Tailscale watchdog (`connectivity`) | yes (starts the app, re-adds serve) | yes (checks, re-adds serve; cannot start `tailscaled`) | no | no (host or sidecar does it) |
+| Debugger self-fixes + boot rollback | yes | yes (git checkout + systemd) | no restart hook | no (no git checkout in the image) |
+| Spotify control (Web API) | yes | yes | yes¹ | yes |
+| Spotify speaker chain (Bluetooth speakers, Mac player) | yes | no | no | no |
+| Library "Open on Mac" / "Show in Finder" buttons, Finder link | yes | no | no | no |
+| Desktop window (`jarvis-desktop`, pywebview) | yes | untested (needs GTK or Qt WebKit) | untested (WebView2) | no |
+| Menu-bar item, Dock icon, `Jarvis.app` bundle | yes | no | no | no |
+| Android app build, screenshot tooling | yes | yes (paths differ) | yes (paths differ) | no |
+
+¹ native Windows is untested, see the status table above.
+
+## Dependency inventory
+
+Everything the project uses that `uv sync` does not install. "Required" means the server won't be useful
+without it; everything else only matters for the named feature.
+
+### Runtime
+
+| # | Dependency | Purpose / feature | Platforms | Elsewhere | Required |
+|---|---|---|---|---|---|
+| 1 | Python 3.12+ | runtime | all | uv downloads it | yes |
+| 2 | uv | venv, lock file, all `uv run …` commands | all | `brew` / install script / `winget astral-sh.uv` | yes |
+| 3 | git | clone/update, debugger worktrees, boot rollback, debug bundle revision | all | apt / winget `Git.Git` | yes (debugger: required; otherwise for updates) |
+| 4 | Claude Code CLI | the Agent SDK drives it | all | bundled in the `claude-agent-sdk` wheel (per-OS binary); a `claude` on PATH is the fallback | yes |
+| 5 | Claude login or API key | model access | all | see "Claude login" below | yes |
+| 6 | ffmpeg | mlx-whisper audio decoding; Opus encoding of spoken replies (WAV without it); demo GIF | all | apt `ffmpeg` / winget `Gyan.FFmpeg` | optional (required for voice memos on Apple Silicon) |
+| 7 | mlx-whisper | speech-to-text | Apple Silicon only | faster-whisper (`--extra voice`) | optional |
+| 8 | faster-whisper (CTranslate2, PyAV) | speech-to-text off Apple Silicon; decodes audio itself | all | — | optional |
+| 9 | Whisper model download | first voice memo downloads the model from Hugging Face (`~/.cache/huggingface`) | all | — | optional |
+| 10 | Piper TTS (`piper-tts`, onnxruntime) | spoken replies | all | pip wheels for all three OSes | optional (`tts.enabled`) |
+| 11 | Piper voice downloads | `.onnx` + `.onnx.json` per language into `data/tts/voices` on first use | all | copy the folder to skip the download | optional |
+| 12 | `security` (Keychain CLI) | mail password (`mail_listener.password_keychain`) | macOS | `keyring` library (`--extra secrets`) or `password_env` | optional |
+| 13 | `/usr/bin/python3` (system Python, LibreSSL) | IMAP bridge for servers that reject the venv's OpenSSL (`imap_via: system_python`) | macOS | not needed; use `imap_via: native` | optional |
+| 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler/NSSM on Windows | optional |
+| 15 | Tailscale + its CLI | private HTTPS URL for the phone app/dashboard; connectivity watchdog | all (watchdog: macOS, Linux) | apt/winget; any reverse proxy with HTTPS also works | optional (needed for the phone app away from home) |
+| 16 | Node.js (`node`, `npx`) | MCP servers of sub-agents that start with npx/node | all | apt / winget `OpenJS.NodeJS.LTS` | optional |
+| 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
+| 18 | `blueutil` | connect Bluetooth speakers (`spotify.speakers`) | macOS | none yet (follow-up: `bluetoothctl`) | optional |
+| 19 | `switchaudio-osx` | route the Mac's audio output to the speaker | macOS | none yet (follow-up: `pactl`/`wpctl`) | optional |
+| 20 | `system_profiler` | read the Mac's Bluetooth address and audio devices | macOS | none | optional |
+| 21 | Spotify desktop app | local player for the speaker chain (`spotify.mac_player`) | macOS | phone fallback (`spotify.fallback: phone`) | optional |
+| 22 | `bleak` (`--extra speakers`) | BLE power-on for Ultimate Ears speakers | cross-platform library, but only used by the macOS speaker chain | — | optional |
+| 23 | `open` | "Open on Mac"/"Show in Finder" buttons; starting the Tailscale app | macOS | none (buttons hidden elsewhere) | optional |
+| 24 | pywebview + pyobjc/AppKit (`--extra desktop`) | desktop window; menu-bar item and Dock icon (AppKit) | window: all (untested off macOS); menu bar: macOS | GTK/Qt (Linux), WebView2 (Windows) | optional |
+| 25 | `osascript`, `iconutil` | `scripts/install_desktop_app.py`: build `Jarvis.app`, Desktop alias | macOS | none; use the dashboard PWA | optional |
+| 26 | Fonts for the usage chart | Helvetica/SF/Arial, DejaVu Sans as fallback | all | apt `fonts-dejavu-core`; Pillow's built-in font otherwise | optional |
+| 27 | Sub-agent folders and their own tools | each `agents.yaml` entry is a Claude Code project with its own dependencies (for example a job-hunt agent's fastembed/onnxruntime scripts) | per agent | install per agent folder; not part of this repo | optional |
+
+### Development only
+
+| # | Dependency | Purpose | Platforms | Elsewhere |
+|---|---|---|---|---|
+| 28 | Android SDK (platform 37) + JDK 17 | build `android/` (`./gradlew assembleDebug`) | all | Android Studio, or cmdline-tools + any JDK 17 |
+| 29 | `adb`, Android emulator | install the app, screenshot runs | all | part of the Android SDK |
+| 30 | Maestro | UI flows in `scripts/screenshots/` | macOS, Linux (Windows via WSL) | install script from maestro.dev |
+| 31 | gifski, oxipng, pngquant, ImageMagick | demo GIF and PNG optimisation (skipped when missing) | all | apt / cargo / winget |
+| 32 | Playwright + Chromium | dashboard screenshots (`uv run --with playwright …`) | all | same command |
+| 33 | resvg-py, Pillow (via `uv run --with`) | `scripts/make_icons.py` (the `.icns` step needs `iconutil`, macOS) | all except `.icns` | same command |
+| 34 | pytest, pytest-asyncio, ruff | tests and lint (`dev` group, installed by `uv sync`) | all | — |
+| 35 | Docker | optional deployment path | all | Docker Desktop / Engine |
+
+### Python extras
+
+| Extra | Installs | When |
+|---|---|---|
+| *(none)* | the server; plus mlx-whisper automatically on Apple Silicon | always |
+| `voice` | faster-whisper | voice memos on Linux, Windows, Intel Macs, Docker |
+| `voice-mac` | mlx-whisper (already a default dependency on Apple Silicon) | explicit installs |
+| `secrets` | keyring | mail password from the OS secret store on Linux/Windows |
+| `speakers` | bleak | Ultimate Ears power-on (macOS speaker chain) |
+| `desktop` | pywebview, Pillow | `jarvis-desktop` window |
+| `dev` | pytest, pytest-asyncio, ruff | pip users; `uv sync` installs the equal `dev` group by default |
+
+`uv sync --extra voice --extra secrets` combines them.
+
+## Claude login
+
+The Agent SDK does not talk to the API itself: it starts the Claude Code CLI as a subprocess and the CLI
+authenticates. Which CLI: the binary bundled in the `claude-agent-sdk` wheel
+(`.venv/lib/python3.12/site-packages/claude_agent_sdk/_bundled/claude`), else `claude` on `PATH`. The
+subprocess inherits the assistant's environment and home folder, so the login must belong to **the same OS
+user (same `$HOME`) that runs the assistant**.
+
+The CLI looks for credentials in this order:
+
+1. `ANTHROPIC_API_KEY` in the environment (the instance's `.env`): billed per token by the API. An empty value
+   is removed by the assistant so it cannot shadow the login.
+2. `CLAUDE_CODE_OAUTH_TOKEN` in the environment: a long-lived subscription token created with
+   `claude setup-token` on any machine with a browser. The simplest option for headless boxes and containers.
+3. The stored subscription login from `claude auth login` (or `/login` inside `claude`):
+   - macOS: the login Keychain. It cannot be copied to another machine.
+   - Linux and Windows: `~/.claude/.credentials.json` (mode 600). The CLI also keeps `~/.claude.json` and
+     `~/.claude/` (settings, session transcripts under `projects/`) there.
+
+`uv run jarvis-claude …` runs exactly the CLI the SDK will use (bundled first, else `PATH`), so
+`uv run jarvis-claude auth login` signs in the right binary for the right user.
+
+Check with `uv run jarvis-claude auth status`: `"authMethod": "claude.ai"` means the subscription login is active,
+`"none"` means not signed in. Read Anthropic's current terms for using a subscription with Agent SDK apps.
+
+## Install paths
+
+### macOS
+
+```sh
+brew bundle                      # Brewfile: uv, git, ffmpeg + optional tools (edit it first if you want less)
+uv sync                          # add --extra desktop / --extra speakers as needed
+```
+
+Then follow [setup.md](setup.md). Service: `python3 scripts/install_service.py` or `uv run jarvis-instances`.
+
+### Linux (Debian/Ubuntu)
+
+```sh
+git clone https://github.com/<you>/personal_claude_assistant.git && cd personal_claude_assistant
+scripts/bootstrap/linux.sh       # apt: git ffmpeg fonts; uv; uv sync --extra voice --extra secrets; config templates
+                                 # options: --with-node --with-tailscale --no-voice
+uv run jarvis-claude auth login  # prints a URL to visit and asks for the code; or set CLAUDE_CODE_OAUTH_TOKEN
+uv run assistant -v
+```
+
+Service (systemd user unit, restarts on crashes, log in `~/.local/state/`):
+
+```sh
+python3 scripts/install_service.py          # classic single instance: personal-claude-assistant.service
+uv run jarvis-instances new alice           # or one unit per instance: personal-claude-assistant-alice.service
+loginctl enable-linger "$USER"              # keep user services running without an open session
+systemctl --user status personal-claude-assistant-alice.service
+```
+
+Tailscale: `sudo tailscale up`, then `sudo tailscale set --operator=$USER` so the service user may run
+`tailscale serve --bg 8787`; the connectivity watchdog finds `tailscale` on `PATH`.
+Mail password in the keyring: `uv run keyring set <service> <account>` (needs a running Secret Service such as
+GNOME Keyring; on a headless box use `password_env` instead).
+
+### Windows
+
+Recommended: Docker Desktop (next section) or WSL2 with the Linux steps. Native, untested:
+
+```powershell
+git clone https://github.com/<you>/personal_claude_assistant.git; cd personal_claude_assistant
+powershell -ExecutionPolicy Bypass -File scripts\bootstrap\windows.ps1    # winget: Git, FFmpeg, uv; uv sync; templates
+uv run jarvis-claude auth login
+uv run assistant -v
+```
+
+Windows service (no generator yet; both run as your user so the Claude login is found):
+
+- Task Scheduler: `schtasks /Create /TN Jarvis /SC ONLOGON /TR "cmd /c cd /d C:\path\to\repo && uv run assistant"`
+  and enable "restart on failure" in the task's settings.
+- NSSM: `nssm install Jarvis C:\path\to\repo\.venv\Scripts\assistant.exe`, set `AppDirectory` to the repo (or
+  an instance folder plus `AppEnvironmentExtra JARVIS_HOME=<folder>`), and set the service's log-on account to
+  your user (`nssm set Jarvis ObjectName .\<user> <password>`).
+
+`jarvis-instances new <name>` creates the folders and registry entry on Windows but installs no service.
+
+### Docker
+
+The image contains the server only: Python 3.12, uv, ffmpeg, git, the project with the `voice` extra, and the
+Claude Code CLI from the SDK wheel. It runs as the unprivileged user `jarvis` (uid 1000).
+
+```sh
+cp docker.env.example docker.env            # container-level settings (optional values)
+docker compose run --rm jarvis init         # creates ./jarvis-data/instances/main from the templates
+$EDITOR jarvis-data/instances/main/.env jarvis-data/instances/main/config.yaml
+docker compose run --rm jarvis login        # Claude subscription login, see below
+docker compose up -d --build
+docker compose ps                           # "healthy" once /healthz answers
+docker compose run --rm jarvis pair         # QR code for the phone app
+```
+
+| What | Where |
+|---|---|
+| `/data` (bind mount `./jarvis-data`) | `JARVIS_ROOT`: `instances/<name>/{config.yaml,.env,agents.yaml,workspace/,data/}`, `instances.yaml`, `shared/` |
+| `/home/jarvis` (named volume `jarvis-home`) | Claude login (`~/.claude/.credentials.json`, `~/.claude.json`), Whisper model cache, logs (`~/.local/state/`) |
+| Port | `127.0.0.1:8787` on the host by default; inside the container the server binds `0.0.0.0` (`JARVIS_BIND_HOST`) |
+| Health | `GET /healthz` (image `HEALTHCHECK` and compose `healthcheck`) |
+| Instance | `JARVIS_INSTANCE` (default `main`), port `JARVIS_PORT`; one container per instance |
+
+Commands of the entry point: `run` (default), `init`, `login`, `pair`, anything else is executed as is
+(`docker compose exec jarvis claude auth status`, `docker compose exec jarvis jarvis-instances list`).
+
+**Claude login in the container.** Three options, pick one:
+
+1. `docker compose run --rm jarvis login` runs `claude auth login` inside the container: it prints a URL, you
+   open it in any browser, sign in and paste the code back. The CLI writes `/home/jarvis/.claude/.credentials.json`;
+   because `/home/jarvis` is a volume, the login survives rebuilds and restarts. Verify with
+   `docker compose run --rm jarvis claude auth status`.
+2. Put `CLAUDE_CODE_OAUTH_TOKEN=<token from "claude setup-token">` into `docker.env`.
+3. Put `ANTHROPIC_API_KEY=…` into `docker.env` or the instance's `.env` (API billing).
+
+Copying a Mac's login into the container is not possible (it lives in the Keychain).
+
+**Does not work in Docker:** Bluetooth/BLE speakers and the Mac Spotify player, the desktop window and
+menu-bar item, the Apple Keychain (use `password_env`), mlx-whisper (faster-whisper is used instead, on the
+CPU), `imap_via: system_python`, launchd/systemd management, debugger self-fixes (no git checkout), the
+Tailscale watchdog, Hue mDNS discovery (set `smarthome.hue.host`). Sub-agents work when their project folders are
+mounted into the container at the paths named in `agents.yaml`; build with
+`--build-arg INSTALL_NODE=true` when their MCP servers need Node. `--build-arg EXTRAS=""` drops speech-to-text.
+
+**Phone access.** Easiest: run Tailscale on the Docker host and `tailscale serve --bg 8787`, then set
+`dashboard.public_url` to that HTTPS URL. Optional sidecar instead: uncomment the `tailscale` service in
+`docker-compose.yml`, add `network_mode: service:tailscale` to `jarvis` (and move `ports:` away), and create
+`docker/tailscale/serve.json`:
+
+```json
+{
+  "TCP": {"443": {"HTTPS": true}},
+  "Web": {"${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8787"}}}}
+}
+```
+
+## Moving an existing Mac setup to a Linux box
+
+1. **Stop the Mac instances** so the SQLite files are at rest: `uv run jarvis-instances stop all`
+   (classic mode: `python3 scripts/install_service.py uninstall`).
+2. **Copy the Jarvis root** (`~/Jarvis`: `instances/`, `instances.yaml`, `limits.yaml`, `shared/`) to the
+   new machine, for example `rsync -a ~/Jarvis/ newbox:Jarvis/`. For Docker, copy it to `./jarvis-data/`.
+   Classic mode: copy `config.yaml`, `.env`, `agents.yaml`, `workspace/` and `data/` from the repo instead.
+   This carries memory, sessions, todos, kitchen, calendar and Spotify tokens, the dashboard token, web-push
+   keys, downloaded Piper voices and the paired phones.
+3. **Copy the sub-agent folders** named in each `agents.yaml` and install their own tools there.
+4. **Install** on the new machine (Linux or Docker path above).
+5. **Log Claude in again** on the new machine (`uv run jarvis-claude auth login` or `CLAUDE_CODE_OAUTH_TOKEN`): the Mac's
+   login is in the Keychain and does not move. Optional: copy `~/.claude/projects/` and
+   `~/.claude/plan-usage.json` if you want the old Claude Code usage history on the dashboard.
+6. **Adjust each instance's `config.yaml`** (table below) and `agents.yaml` (folder paths:
+   `/Users/<you>/…` becomes `/home/<you>/…`).
+7. **Tailscale**: install it, `sudo tailscale up`, `sudo tailscale set --operator=$USER`,
+   `tailscale serve --bg <port>` per instance. The new machine gets a new MagicDNS name, so update
+   `dashboard.public_url`. To keep the old URL, remove the Mac from the tailnet and rename the new machine to
+   the Mac's name in the Tailscale admin console.
+8. **Start**: the launchd jobs stayed on the Mac. `uv run jarvis-instances start all` writes and starts the
+   systemd units here (then `loginctl enable-linger "$USER"`); with Docker it is `docker compose up -d`.
+9. **Phones**: pairing lives in `data/` and moves with it. If `dashboard.public_url` changed, pair again
+   (`JARVIS_HOME=<instance folder> uv run app-pair`, scan the QR code) and run `uv run owntracks-setup` again
+   for location sharing. If you kept the old URL, nothing to do.
+10. **Check**: `/doctor` in chat. The Platform line shows what is inactive on the new OS.
+
+What to change in `config.yaml`:
+
+| Setting | On the Mac | On Linux / Docker |
+|---|---|---|
+| `logging.dir`, `doctor.log_files` | `~/Library/Logs/…` | delete the lines (per-OS default: `~/.local/state/…`) |
+| `media.whisper_model` | an MLX model repo | ignored; set `media.faster_whisper_model` (`small`, `medium`, `large-v3-turbo`) and install `--extra voice` |
+| `mail_listener.password_keychain` | Keychain item | store the same service/account with `keyring set` (`--extra secrets`), or switch to `password_env` (always in Docker) |
+| `mail_listener.imap_via` | `system_python` | `native` |
+| `connectivity.tailscale_cli` | `/Applications/Tailscale.app/…` | delete the line (found on `PATH`); in Docker set `connectivity.enabled: false` |
+| `dashboard.public_url` | old tailnet URL | the new machine's URL |
+| `dashboard.host` | `127.0.0.1` | unchanged; Docker overrides it with `JARVIS_BIND_HOST=0.0.0.0` |
+| `spotify.speakers`, `spotify.mac_player` | Bluetooth speaker chain | remove; `spotify.fallback: phone` keeps the morning playlist |
+| `library.finder_link`, `library.open_buttons` | Finder integration | remove |
+| `smarthome.hue.host` | `null` (mDNS) | the bridge's IP |
+| `debugger.enabled` | optional | Linux: works with a git checkout; Docker: `false` |
+| `agents.yaml` paths | `/Users/…` | new paths; in Docker the container paths of the mounted folders |
+
+## What changed in the code for portability
+
+- `util/osinfo.py`: OS name, Apple Silicon, container detection, per-OS log folder.
+- `util/filelock.py`: `fcntl.flock` on macOS/Linux, `msvcrt.locking` on Windows (single-instance guard, run
+  slots, nightly debugger lock).
+- `instances/service.py`: `make_service()` returns launchd (`launchd.py`), systemd (`systemd.py`) or a
+  stand-in that explains what to do (Windows). `jarvis-instances` and `scripts/install_service.py` use it.
+- `media/transcribe.py`: `media.stt_backend` (`auto` | `mlx` | `faster-whisper`).
+- `mail_listener/imap.py`: `password_keychain` goes through `keyring` off macOS.
+- `connectivity/tailscale.py`: the watchdog also runs on Linux.
+- `debugger/service.py`: restart through `systemctl --user` on Linux.
+- `doctor/platform.py`: the Platform check.
+
+## Follow-ups (not done)
+
+- Bluetooth speaker chain on Linux (`bluetoothctl` + `pactl`/`wpctl`) behind the existing speaker interface.
+- Windows service generator (Task Scheduler XML or NSSM) and a real test run on Windows; `.venv/bin/python`
+  paths in the service code are POSIX-only.
+- Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
+- Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
+- Hue mDNS discovery off macOS (`zeroconf`), currently `smarthome.hue.host` or cloud discovery.
+- One test (`tests/test_warnings.py::test_briefing_degrades_and_uses_locate`) assumes a Central European
+  local time zone; set `TZ=Europe/Berlin` when running the suite elsewhere.
+- CI job that builds the image and runs the suite on Linux.

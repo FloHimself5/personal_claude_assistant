@@ -1,7 +1,9 @@
 # Setup
 
 ## 1. Install
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node + Claude Code CLI (the Agent SDK drives it).
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/); the Claude Code CLI the Agent SDK drives ships
+with it. Per-OS install (Homebrew, apt, winget, Docker) and everything else the project uses:
+[platforms.md](platforms.md).
 
 ```sh
 git clone git@github.com:<you>/personal_claude_assistant.git
@@ -29,7 +31,8 @@ cp -r workspace.example workspace
 
 ## 3. Claude access
 **Subscription (default):** leave `ANTHROPIC_API_KEY` empty. The Agent SDK runs the Claude Code CLI, which uses
-your claude.ai login. Check with `claude auth status` (`"authMethod": "claude.ai"`). Usage counts against your
+your claude.ai login. Sign in with `uv run jarvis-claude auth login` and check with
+`uv run jarvis-claude auth status` (`"authMethod": "claude.ai"`). Usage counts against your
 plan's limits; `/status` shows an API-equivalent cost estimate, not a bill. The login must belong to the same OS
 user that runs the bot (matters when running it as a service).
 Check Anthropic's current terms for using a subscription with Agent SDK apps.
@@ -48,7 +51,8 @@ uv run assistant          # -v for debug logs, --config path/to/config.yaml
 DM the bot. Commands: `/new`, `/status`, `/help` (lists all of them).
 
 ## 6. Next steps
-- Run it as a macOS service: `python3 scripts/install_service.py` (launchd; `uninstall`, `status`).
+- Run it as a service: `python3 scripts/install_service.py` (launchd on macOS, systemd user unit on Linux;
+  `uninstall`, `status`). Docker and Windows: [platforms.md](platforms.md).
 - One instance per household member: [instances.md](instances.md) (`uv run jarvis-instances`).
 - Phone app: [../android/README.md](../android/README.md) and [app-api.md](app-api.md).
 - How it fits together: [architecture.md](architecture.md).

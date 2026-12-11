@@ -370,7 +370,7 @@ def test_build_checks_minimal(tmp_path):
     s = Settings(data_dir=tmp_path)
     s.routines.weather.city = None
     checks = build_checks(s, {})
-    assert set(checks) == {"Claude", "Disk"}
+    assert set(checks) == {"Claude", "Disk", "Platform"}
 
 
 def test_build_checks_mcp_from_agent_folder(tmp_path):

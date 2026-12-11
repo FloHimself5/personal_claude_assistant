@@ -20,9 +20,13 @@ ADB = f"{SDK}/platform-tools/adb"
 SERIAL = sys.argv[1] if len(sys.argv) > 1 else "emulator-5580"
 LAUNCHER = "com.google.android.apps.nexuslauncher"
 # (picker label, drop point on the home screen)
-# The launcher's "At a glance" row plus Today (2 rows), Shopping (2 rows) and Learn fill the page; the Ask bar needs
-# the Learn row, so ``ASK=1`` tries to swap them (best effort: picker scrolling for "Ask Jarvis" is flaky).
-DROPS = [("Jarvis: Today", (540, 640)), ("Jarvis: Shopping list", (300, 1190)), ("Jarvis: Learn", (540, 1690))]
+# "At a glance" plus Today (2 rows), Shopping (2 rows) and Learn fill the page; the Ask bar needs
+# the Learn row, so main() swaps Learn for the Ask bar after the first screenshot.
+DROPS = [
+    ("Jarvis: Today", (540, 640)),
+    ("Jarvis: Shopping list", (300, 1190)),
+    ("Jarvis: Learn", (540, 1690)),
+]
 ICONS = ("Photos", "YouTube", "Play Store", "Gmail")  # default workspace icons next to the Shopping widget
 
 
@@ -55,25 +59,27 @@ def find(label: str):
 
 def wait_for(label: str, tries: int = 8):
     for _ in range(tries):
-        if (b := find(label)):
+        if b := find(label):
             return b
         time.sleep(1)
     raise SystemExit(f"not found on screen: {label}")
 
 
-def open_picker() -> None:
+def open_picker(term: str = "Jarvis") -> None:
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)
-    adb("shell", "input", "swipe", "540", "1480", "540", "1480", "900")  # long-press empty home area
+    adb("shell", "input", "swipe", "800", "1480", "800", "1480", "900")  # long-press empty home area
     b = wait_for("Widgets")
     tap((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
     time.sleep(2)
     tap(540, 410)  # search
     time.sleep(2)
-    adb("shell", "input", "text", "Jarvis")
+    adb("shell", "input", "text", term)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(1)
-    tap(980, 627)  # expand the Jarvis app row (it may remember being expanded: toggle back if the list is hidden)
+    tap(
+        980, 627
+    )  # expand the Jarvis app row (it may remember being expanded: toggle back if the list is hidden)
     time.sleep(2)
     if not any(t.startswith("Jarvis: ") or t == "Ask Jarvis" for t, _ in nodes()):
         tap(980, 627)
@@ -81,16 +87,18 @@ def open_picker() -> None:
 
 
 def add(label: str, drop: tuple[int, int]) -> None:
-    open_picker()
-    for _ in range(14):
+    open_picker(
+        "Ask" if label == "Ask Jarvis" else "Jarvis"
+    )  # (a list at its top would close on a down-swipe)
+    for _ in range(30):
         b = find(label)
-        if b and 900 < b[1] < 2380:
-            y = b[1] - 260  # the preview sits above its label
+        if b and 640 < b[1] < 2380:
+            y = b[1] - (150 if label == "Ask Jarvis" else 260)  # the preview sits above its label
             adb("shell", "input", "draganddrop", "540", str(y), str(drop[0]), str(drop[1]), "2500")
             time.sleep(3)
             print("placed", label)
             return
-        adb("shell", "input", "swipe", "540", "2000", "540", "900", "400")
+        adb("shell", "input", "swipe", "540", "1900", "540", "1300", "900")  # slow: no fling overshoot
         time.sleep(1)
     raise SystemExit(f"widget not in picker: {label}")
 
@@ -109,8 +117,30 @@ def remove(label: str, below: int = 900) -> None:
     time.sleep(2)
 
 
+def shot(name: str) -> None:
+    """Save a screenshot of the home screen into build/screens/raw/."""
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    out = subprocess.run(
+        [ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True, check=True
+    ).stdout
+    raw = os.path.join(os.path.dirname(__file__), "../../build/screens/raw")
+    os.makedirs(raw, exist_ok=True)
+    with open(os.path.join(raw, f"{name}.png"), "wb") as f:
+        f.write(out)
+
+
+def remove_widget_at(x: int, y: int) -> None:
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "1000")
+    r = wait_for("Remove")
+    tap((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)
+    time.sleep(2)
+
+
 def main() -> None:
-    only = os.environ.get("ONLY") or ("-" if os.environ.get("ASK") else None)  # e.g. ONLY="Jarvis: Learn" keeps the current home screen
+    """Today + Shopping + Learn -> widgets-home.png; then Learn is swapped for the Ask bar -> widgets-ask.png.
+    (The launcher dock is painted over by compose.py; the hotseat is predictive and cannot be emptied.)"""
+    only = os.environ.get("ONLY")  # e.g. ONLY="Jarvis: Learn" keeps the current home screen
     if not only:
         adb("shell", "pm", "clear", LAUNCHER)
         time.sleep(6)
@@ -121,9 +151,11 @@ def main() -> None:
     if not only:
         for icon in ICONS:
             remove(icon)
-    if os.environ.get("ASK"):
-        remove("Jarvis: Learn")
+    shot("widgets-home")
+    if not only:
+        remove_widget_at(540, 1700)  # the Learn widget
         add("Ask Jarvis", (540, 1690))
+        shot("widgets-ask")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
 
 

@@ -1,5 +1,7 @@
 # personal_claude_assistant
 
+![Jarvis on Android: chat with a live route card, the Today timeline and home screen widgets (demo data)](docs/images/hero.png)
+
 **A self-hosted, privacy-first personal AI assistant ("Jarvis") built on the Claude Agent SDK, with a native
 Android companion app.**
 
@@ -42,14 +44,27 @@ plain code. The model is called when language is actually needed, and every call
 - **Observable.** A FastAPI + HTMX dashboard (installable as a PWA) shows usage, plan limits, tasks, todos,
   health and errors; logs are redacted at write time.
 
-<!-- TODO(owner): add screenshots under docs/images/ and remove this comment. -->
+## See it in action
+
+![Demo: asking Jarvis when to leave and getting an answer plus a route card (demo data)](docs/images/demo.gif)
+
 ## Screenshots
 
-| Chat with report cards | Today | Home | Widgets | Dashboard |
-|---|---|---|---|---|
-| ![Chat](docs/images/app-chat.png) | ![Today](docs/images/app-today.png) | ![Home](docs/images/app-home.png) | ![Widgets](docs/images/app-widgets.png) | ![Dashboard](docs/images/dashboard.png) |
+All images show the fictional demo instance (made-up person, places and numbers), never real data.
 
-*Placeholders: the images above are not committed yet.*
+| Chat with a route card | Today timeline | Home controls |
+|:---:|:---:|:---:|
+| ![Chat with a route card and report cards (demo data)](docs/images/app-chat.png) | ![Today timeline with leave-by, todos and agent jobs (demo data)](docs/images/app-today.png) | ![Home screen light controls (demo data)](docs/images/app-home.png) |
+
+| Kitchen | Learn | Home screen widgets |
+|:---:|:---:|:---:|
+| ![Kitchen shopping list (demo data)](docs/images/app-kitchen.png) | ![Learn progress and levels (demo data)](docs/images/app-learn.png) | ![Today, Shopping and Learn widgets on the home screen (demo data)](docs/images/app-widgets.png) |
+
+![Web dashboard with plan usage, tasks and today's agenda (demo data)](docs/images/dashboard.png)
+
+*Regenerating screenshots:* `scripts/screenshots/make_screens.sh` seeds the demo instance, drives the
+`jarvis-shots` emulator and composes everything in `docs/images/` (see the header of that script for the
+tools it needs). Only the emulator is used, never a real phone or your real data.
 
 ---
 
@@ -244,11 +259,13 @@ See also [PRIVACY.md](PRIVACY.md).
 
 ### Requirements
 
-- macOS (Apple Silicon recommended). The project is developed and run on macOS; the service manager
-  (launchd), local speech-to-text (mlx-whisper), Keychain access and "Open on Mac" buttons are macOS-specific.
+- macOS (Apple Silicon recommended), Linux, or Docker; native Windows is untested. The project is developed
+  and run on macOS. [docs/platforms.md](docs/platforms.md) has the support matrix, every dependency outside
+  `uv sync`, install paths per OS (`Brewfile`, `scripts/bootstrap/linux.sh`, `scripts/bootstrap/windows.ps1`,
+  `Dockerfile` + `docker-compose.yml`) and a guide for moving a Mac setup to a Linux box.
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/).
-- Node.js and the Claude Code CLI, logged in with your Claude account (`claude auth status`), as the same OS
-  user that runs the service.
+- A Claude login for the OS user that runs the service (`uv run jarvis-claude auth status`; the Claude Code
+  CLI ships inside the Agent SDK), or an API key. Node.js only for sub-agents with npx/node MCP servers.
 - Optional: ffmpeg (voice), Tailscale (phone access), a Discord bot token, the Android SDK (app).
 
 ### Quick start
@@ -270,18 +287,20 @@ Discord bot creation and Claude access are described step by step in [docs/setup
 ### Run as a service
 
 ```sh
-python3 scripts/install_service.py          # single instance from the repo (launchd, restarts on crash)
+python3 scripts/install_service.py          # single instance from the repo (launchd on macOS, systemd user
+                                            # unit on Linux; restarts on crash)
 ```
 
 or, for one instance per household member:
 
 ```sh
-uv run jarvis-instances new alice           # folder, port and launchd job from the templates
+uv run jarvis-instances new alice           # folder, port and service (launchd/systemd) from the templates
 uv run jarvis-instances start alice
 uv run jarvis-instances share kitchen alice bob --apply
 ```
 
-See [docs/instances.md](docs/instances.md).
+See [docs/instances.md](docs/instances.md). Docker instead: `docker compose up -d`
+([docs/platforms.md](docs/platforms.md#docker)).
 
 ### Pair the phone
 
@@ -319,6 +338,7 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 | [docs/architecture.md](docs/architecture.md) | Components, message flow, delegation, concurrency, storage |
 | [docs/setup.md](docs/setup.md) | Installation, Discord bot, Claude access |
 | [docs/instances.md](docs/instances.md) | Several instances, run slots, share points, messages |
+| [docs/platforms.md](docs/platforms.md) | macOS/Linux/Windows/Docker: support matrix, dependencies, migration |
 | [docs/app-api.md](docs/app-api.md) | Companion app API (`/api/v1`) |
 | [docs/plugins.md](docs/plugins.md) | Writing a feature or plugin |
 | [docs/debugger.md](docs/debugger.md) | Instructions for the debugger agent |

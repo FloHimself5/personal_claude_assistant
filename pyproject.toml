@@ -42,11 +42,31 @@ assistant-debug = "personal_claude_assistant.diagnostics.bundle:main"
 owntracks-setup = "personal_claude_assistant.location.setup:main"
 app-pair = "personal_claude_assistant.app_api.pairing:main"
 jarvis-instances = "personal_claude_assistant.instances.cli:run"
+jarvis-claude = "personal_claude_assistant.util.claude_cli:main"
 
+# Optional capabilities; which OS each one works on: docs/platforms.md.
 [project.optional-dependencies]
+voice = [
+    "faster-whisper>=1.1",  # speech-to-text off Apple Silicon (Linux, Windows, Intel Macs, Docker)
+]
+voice-mac = [
+    # speech-to-text on Apple Silicon; already a default dependency there, listed for explicit installs
+    "mlx-whisper>=0.4 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+]
+secrets = [
+    "keyring>=25",  # mail password from the OS secret store on Linux/Windows (macOS uses `security`)
+]
+speakers = [
+    "bleak>=0.22",  # BLE power-on write for Ultimate Ears speakers (the speaker chain itself is macOS only)
+]
 desktop = [
     "pillow>=13.0.0",
-    "pywebview>=6.2.1",
+    "pywebview>=6.2.1",  # desktop window (macOS/Windows/Linux GTK or Qt); the menu bar item is macOS only
+]
+dev = [  # same as the `dev` dependency group (which `uv sync` installs by default); for pip users
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
 ]
 
 [build-system]

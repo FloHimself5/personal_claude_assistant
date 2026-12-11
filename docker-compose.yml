@@ -1,0 +1,57 @@
+# Jarvis in Docker: the server only (docs/platforms.md has the full walk-through).
+#
+#   cp docker.env.example docker.env
+#   docker compose run --rm jarvis init     # creates ./jarvis-data/instances/main from the templates
+#   $EDITOR jarvis-data/instances/main/.env jarvis-data/instances/main/config.yaml
+#   docker compose run --rm jarvis login    # Claude subscription login (or set ANTHROPIC_API_KEY in .env)
+#   docker compose up -d
+#   docker compose run --rm jarvis pair     # QR code for the phone app
+services:
+  jarvis:
+    build: .
+    image: personal-claude-assistant:latest
+    restart: unless-stopped
+    init: false                      # tini is already the image's entry point
+    environment:
+      JARVIS_INSTANCE: ${JARVIS_INSTANCE:-main}
+      JARVIS_PORT: ${JARVIS_PORT:-8787}
+      TZ: ${TZ:-Europe/Berlin}
+    # Container-level settings (cp docker.env.example docker.env). The instance's own .env inside the
+    # data volume (Discord token etc.) is read by the assistant itself.
+    env_file:
+      - docker.env
+    ports:
+      # Published on the host's loopback only. Reach it from the phone through Tailscale on the host
+      # (`tailscale serve --bg 8787`) or the sidecar below; use "8787:8787" to open it to the LAN.
+      - "127.0.0.1:${JARVIS_PORT:-8787}:${JARVIS_PORT:-8787}"
+    volumes:
+      - ./jarvis-data:/data          # JARVIS_ROOT: instances/<name>/{config.yaml,.env,workspace,data}
+      - jarvis-home:/home/jarvis     # Claude login (~/.claude, ~/.claude.json), model caches, logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:'+os.environ.get('JARVIS_PORT','8787')+'/healthz',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Optional Tailscale sidecar (not required when Tailscale runs on the host). To use it: uncomment,
+  # put TS_AUTHKEY in docker.env, add `network_mode: service:tailscale` to the jarvis service and move
+  # its `ports:` here. Then set dashboard.public_url to https://jarvis.<tailnet>.ts.net.
+  # tailscale:
+  #   image: tailscale/tailscale:stable
+  #   hostname: jarvis
+  #   restart: unless-stopped
+  #   environment:
+  #     TS_AUTHKEY: ${TS_AUTHKEY}
+  #     TS_STATE_DIR: /var/lib/tailscale
+  #     TS_SERVE_CONFIG: /config/serve.json     # see docs/platforms.md for the file
+  #   volumes:
+  #     - tailscale-state:/var/lib/tailscale
+  #     - ./docker/tailscale:/config:ro
+  #   devices:
+  #     - /dev/net/tun:/dev/net/tun
+  #   cap_add: [NET_ADMIN]
+
+volumes:
+  jarvis-home:
+  # tailscale-state:

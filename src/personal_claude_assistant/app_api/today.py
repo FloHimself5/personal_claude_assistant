@@ -284,12 +284,15 @@ class TodayFeed:
         driving: Any | None = None,
         jobs: Any | None = None,
         routines: Any | None = None,
+        extras: list[Callable[[datetime], list[dict[str, Any]]]] | None = None,
         now_fn: Callable[[], datetime] | None = None,
         clock: Callable[[], float] = _time.monotonic,
         ttl: float = TTL,
     ) -> None:
         self.todos, self.calendar, self.transit, self.driving = todos, calendar, transit, driving
         self.jobs, self.routines = jobs, routines
+        self.extras = list(extras or [])
+        """Feature hooks `(now) -> items` (``Feature.today_items``)."""
         self._now = now_fn or (lambda: datetime.now().astimezone())
         self._clock, self.ttl = clock, ttl
         self._cached: tuple[float, dict[str, Any]] | None = None
@@ -322,6 +325,11 @@ class TodayFeed:
                 sources[name] = True
             except Exception:
                 log.exception("today: %s unavailable", name)
+        for extra in self.extras:
+            try:
+                items += extra(now)
+            except Exception:
+                log.exception("today: feature items unavailable")
         return {
             "generated": now.isoformat(),
             "date": now.date().isoformat(),

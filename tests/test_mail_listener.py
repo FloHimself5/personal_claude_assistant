@@ -419,20 +419,20 @@ def test_keychain_lookup_uses_security_cli() -> None:
         return SimpleNamespace(returncode=0, stdout=SECRET + "\n")
 
     cfg = MailListenerConfig(password_keychain=KeychainItem(service="svc", account="acc"))
-    assert resolve_password(cfg, run) == SECRET
+    assert resolve_password(cfg, run, platform="darwin") == SECRET
     assert seen == [["security", "find-generic-password", "-s", "svc", "-a", "acc", "-w"]]
 
     def missing(cmd: list[str], **kw: Any) -> Any:
         return SimpleNamespace(returncode=44, stdout="")
 
     with pytest.raises(PasswordError):
-        resolve_password(cfg, missing)
+        resolve_password(cfg, missing, platform="darwin")
 
     def boom(cmd: list[str], **kw: Any) -> Any:
         raise subprocess.TimeoutExpired(cmd, 30, output=SECRET)
 
     with pytest.raises(PasswordError) as e:
-        resolve_password(cfg, boom)
+        resolve_password(cfg, boom, platform="darwin")
     assert SECRET not in str(e.value) and e.value.__cause__ is None
 
 

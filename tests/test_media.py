@@ -166,6 +166,7 @@ async def test_whisper_without_ffmpeg_gives_hint(tmp_path, monkeypatch):
 
 
 async def test_whisper_rejects_long_audio(tmp_path, monkeypatch):
+    pytest.importorskip("mlx_whisper")  # Apple Silicon only
     import numpy as np
     from mlx_whisper import audio
 

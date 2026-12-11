@@ -7,4 +7,6 @@ appId: io.github.jarvis.companion
 - waitForAnimationToEnd
 - tapOn: ".*cards due.*"
 - waitForAnimationToEnd
+- tapOn: "Progress"
+- waitForAnimationToEnd
 - takeScreenshot: build/screens/raw/learn

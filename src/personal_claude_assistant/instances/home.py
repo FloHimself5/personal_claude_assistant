@@ -9,6 +9,8 @@ import os
 import re
 from pathlib import Path
 
+from ..util.osinfo import log_root
+
 HOME_ENV = "JARVIS_HOME"
 ROOT_ENV = "JARVIS_ROOT"
 DEFAULT_ROOT = "~/Jarvis"
@@ -67,6 +69,20 @@ def label(name: str | None) -> str:
     return f"com.personal-claude-assistant.{name}" if name else "com.personal-claude-assistant.bot"
 
 
+def unit_name(name: str | None) -> str:
+    """systemd user unit (Linux) for an instance, or for the classic single service."""
+    return f"personal-claude-assistant-{name}.service" if name else "personal-claude-assistant.service"
+
+
+def unit_for_label(label: str) -> str:
+    """The systemd unit that corresponds to a launchd label (anything else is taken as a unit name)."""
+    prefix = "com.personal-claude-assistant."
+    if not label.startswith(prefix):
+        return label
+    name = label[len(prefix) :]
+    return unit_name(None if name == "bot" else name)
+
+
 def log_file(name: str | None) -> Path:
     suffix = f"-{name}" if name else ""
-    return Path.home() / "Library/Logs" / f"personal-claude-assistant{suffix}.log"
+    return log_root().expanduser() / f"personal-claude-assistant{suffix}.log"

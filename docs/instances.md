@@ -30,6 +30,7 @@ Per instance (defaults when running with `JARVIS_HOME`; explicit config values w
 |---|---|
 | Dashboard port | `port` from `instances.yaml` |
 | launchd label | `com.personal-claude-assistant.<name>` (`debugger.service_label`) |
+| systemd unit (Linux) | `personal-claude-assistant-<name>.service` (user unit; see [platforms.md](platforms.md)) |
 | Service log | `~/Library/Logs/personal-claude-assistant-<name>.log` |
 | App logs | `~/Library/Logs/personal-claude-assistant-<name>/` (`logging.dir`) |
 | Tailscale serve | HTTPS port 443 for dashboard port 8787, else the dashboard port (`connectivity.serve_https_port`) |
@@ -66,11 +67,11 @@ uv run jarvis-instances new alice [--color "#7c4dff"] [--port N] [--no-service]
 uv run jarvis-instances list
 uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
-uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes alice bob [--apply] [--restart]
+uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us alice bob [--apply] [--restart]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
-  launchd job installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
+  launchd job (macOS) or systemd user unit (Linux) installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
 
@@ -87,6 +88,8 @@ shared:
   ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md
   car: [alice, bob]       # one car: <root>/shared/car/parking.db
   jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
+  expenses: [alice, bob]  # shared ledger: <root>/shared/expenses/expenses.db
+  us: [alice, bob]        # a couple: <root>/shared/us/us.db (see "Us")
 ```
 
 For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resolve under
@@ -141,6 +144,62 @@ punchline), story, who added it, origin date, tags, people ("both", "with friend
 - `jokes.weekly_throwback: true` adds a "Remember when…" line to the weekly review.
 - App API: `GET /api/v1/jokes?q=&limit=` -> `{"jokes": [...]}`, `POST /api/v1/jokes` body `{title, story?,
   tags?: [..], date?, people?}` -> `{"ok", "joke"}`; status flag `features.jokes`.
+
+### Shared expenses
+
+Tricount-style ledger in integer cents (`expenses/`). Off by default: set `expenses.enabled: true` in the
+instance's `config.yaml`. Members of the `expenses` share point use one `<root>/shared/expenses/expenses.db`
+(WAL, 5 s busy timeout); everyone else (also a plain repo-root run) keeps a private `<data_dir>/expenses.db`.
+Enable: `uv run jarvis-instances share expenses alice bob --apply` (nothing to move; restart to turn on).
+
+- Groups: `household` (all members) and trips; entries have payer, split (equal / shares / percent / amounts /
+  mixed such as "12 for my wine, rest 50/50"), category (local keyword rules, `expenses.category_rules` first),
+  currency, source (chat, receipt, kitchen, tile, import, recurring, app); income/refunds are negative.
+  Rounding is largest-remainder, so allocations always add up exactly.
+- Chat: "I paid 42.50 for groceries, split 50/50, yesterday" / "ich hab 42,50 für Einkauf bezahlt" is parsed
+  locally (tool `expense_add` with `text`); the entry is saved at once and a card with Edit / Undo is shown.
+- Tools: `expense_add|list|balance|settle|mark_paid|edit|delete|undo|query|trip_start|trip_end|recurring_add|
+  recurring_list`. `expense_query` only returns fixed aggregates (by category, period, payer, group); Claude never
+  gets the raw ledger. Every change is kept as an event (who, when, old/new); `undo` reverts the last step.
+- Settle-up: balances per member and currency; the fewest transfers (exact search for up to 10 open members,
+  greedy beyond); `mark_paid` records a transfer entry. Trip mode (`expense_trip_start`) routes chat entries
+  into a trip group until it ends. Recurring costs (monthly on day N) are booked by a background task, once per
+  month (derived entry id).
+- `/money` (balance + last 10), `/money settle|list|add <sentence>|undo [id]|paid <name> [amount]|export|import`.
+  Export writes `entries.csv` + `allocations.csv` (neutral format, also read by the importers) to
+  `<library>/Finances/<group>/`. Import (Tricount snapshot, CSV): `/money import` shows the steps.
+- When an entry affects another member their Jarvis posts a quiet line (no push), e.g.
+  "💶 Alice added Groceries 42.50 € (you 21.25 €)".
+- App API: `docs/app-api.md` ("Money"); status flag `features.expenses`.
+
+### Us (a couple)
+
+Two members of `shared.us` get the `us` feature (non-members: nothing; status flag `features.us`). Enable:
+`uv run jarvis-instances share us alice bob --apply`, restart both. `config.yaml` section `us:`
+(`config.example.yaml`). Data: `<root>/shared/us/us.db`; surprises stay in the owner's own `data/us_private.db`.
+
+- **Hard wall.** Every row has `owner` + `visible_to` (`both` or named instances); the store filters every read by
+  the calling instance. No tool, prompt or notification reads the partner's workspace or memory
+  (`tests/test_us.py` checks this with a marker string). `/us log` lists everything that crossed to the partner
+  (notes, shared dates, revealed answers, surprises). Dates are private unless added as `shared`.
+- **Surprise mode.** `us_surprise_create(title, reveal_at, notes?, event_start?, event_end?)`: kept only in the
+  owner's private db until reveal; an optional calendar event is created with `visibility: private` (others see
+  busy). At `reveal_at` Jarvis asks "Reveal now?" (Reveal now / Later; asks again after 2 h or 24 h) and then tells the
+  partner. Planner hook: `UsService.busy_slots()`. TODO: the expenses feature has no "hidden until" field yet.
+- **Question with reveal.** `/us questions daily|3x|weekly|off [HH:MM]` (default off; the frequency is visible to the
+  partner so both compute the same schedule). Questions are asked on days that fit both persons' frequency, from a
+  local pool of ~160 (`us/questions.txt`, EN+DE, tags light/deep/fun/future; no repeat within a year). Card with
+  Answer / Skip; one gentle re-ask (`us.reask_hours`); skipping is silent. Answers are visible to the partner only
+  after both answered, then both get "You both answered: ...". `/us answer <text>`, `/us skip`, `/us lang en|de`.
+- **Dates.** `/us dates`, `/us date <YYYY-MM-DD|MM-DD> <title> [anniversary|birthday|trip|concert]`, `/us remove <id>`,
+  tools `us_date_add/list/remove`. Yearly for birthdays/anniversaries; reminders `us.lead_days` (21, 7) and on the
+  day, only to who added it (both when shared). Countdowns in the Today feed and `GET /api/v1/us/countdowns?days=`.
+- **Appreciation.** "Tell <partner> thanks for ..." (`us_thanks_send`, `/us thanks <text>`): delivered by the
+  partner's Jarvis as "💛 from <person>: ..." at a calm moment (not at night `us.night_*`, not in
+  `notify.quiet_hours`, not during a calendar event). Transport is `us.db` itself (the messages share point is not
+  needed). `us.appreciation_prompt: true` adds a private Sunday prompt.
+- **Pause.** `/us pause` (or `/us pause off`) stops questions, reminders, notes and surprise prompts for you. `/us`
+  shows the status.
 
 ### Ideas file and the workspace guard
 

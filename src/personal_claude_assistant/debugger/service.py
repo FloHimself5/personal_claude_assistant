@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -97,19 +98,26 @@ def commit_message(headline: str, fix_id: str) -> str:
     return f"fix: {head} (debugger {fix_id})"
 
 
-async def launchd_restart(label: str) -> None:
-    """Restart the launchd service (this process is killed when it is the service)."""
+def restart_command(label: str, platform: str = sys.platform) -> list[str]:
+    """Service-manager command that restarts us: launchd on macOS, the systemd user unit on Linux."""
+    if platform == "darwin":
+        return ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"]
+    if platform.startswith("linux"):
+        from ..instances.home import unit_for_label
+
+        return ["systemctl", "--user", "restart", unit_for_label(label)]
+    raise RuntimeError("no service manager on this OS: restart the assistant by hand")
+
+
+async def launchd_restart(label: str, platform: str = sys.platform) -> None:
+    """Restart our service (this process is killed when it is the service)."""
+    cmd = restart_command(label, platform)
     proc = await asyncio.create_subprocess_exec(
-        "launchctl",
-        "kickstart",
-        "-k",
-        f"gui/{os.getuid()}/{label}",
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
+        *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
     )
     _, err = await proc.communicate()
     if proc.returncode:
-        raise RuntimeError(f"launchctl kickstart failed: {err.decode(errors='replace').strip()[:200]}")
+        raise RuntimeError(f"{cmd[0]} restart failed: {err.decode(errors='replace').strip()[:200]}")
 
 
 # --- applied-fix guard (survives the restart) --------------------------------------------------

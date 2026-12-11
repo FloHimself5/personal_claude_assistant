@@ -12,6 +12,8 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator
 
+from .util.osinfo import log_root
+
 DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
 
 
@@ -463,9 +465,7 @@ class DoctorConfig(BaseModel):
     """Warn when the estimated extra-usage credits (credits.currency) fall below this."""
     timeout_seconds: float = 20
     """Per check."""
-    log_files: list[Path] = Field(
-        default_factory=lambda: [Path("~/Library/Logs/personal-claude-assistant.log")]
-    )
+    log_files: list[Path] = Field(default_factory=lambda: [log_root() / "personal-claude-assistant.log"])
     """Log files whose size is checked (plus data/logs/*.log and logging.dir/*.log)."""
     errors_fail_above: int = 20
     """The "Errors" check fails when more errors than this were logged in the last 24 h."""
@@ -485,11 +485,18 @@ class NotificationsConfig(BaseModel):
 
 
 class MediaConfig(BaseModel):
-    """Attachments: voice memos (local mlx-whisper), photos and PDFs passed to the master agent."""
+    """Attachments: voice memos (local Whisper), photos and PDFs passed to the master agent."""
 
     enabled: bool = True
+    stt_backend: Literal["auto", "mlx", "faster-whisper"] = "auto"
+    """Speech-to-text engine. ``auto``: mlx-whisper on Apple Silicon, faster-whisper (extra ``voice``,
+    CPU/CUDA) everywhere else."""
     whisper_model: str = "mlx-community/whisper-large-v3-turbo"
     """Hugging Face repo of an MLX Whisper model (multilingual; downloaded on first use)."""
+    faster_whisper_model: str = "small"
+    """faster-whisper model size or Hugging Face repo (tiny, base, small, medium, large-v3-turbo, …)."""
+    faster_whisper_compute: str = "int8"
+    """CTranslate2 compute type: int8 (CPU), float16 (CUDA GPU), … Device is picked automatically."""
     max_mb: float = 20
     """Attachments larger than this are not downloaded."""
     max_audio_min: float = 10
@@ -691,7 +698,8 @@ class MailListenerConfig(BaseModel):
 class LoggingConfig(BaseModel):
     """App-written logs: daily file + errors.log (all redacted); stdout only gets warnings and crashes."""
 
-    dir: Path = Path("~/Library/Logs/personal-claude-assistant")
+    dir: Path = Field(default_factory=lambda: log_root() / "personal-claude-assistant")
+    """Default: ~/Library/Logs/… on macOS, ~/.local/state/… on Linux, %LOCALAPPDATA%\\… on Windows."""
     keep_days: int = 14
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     """Level of the daily file (-v forces DEBUG)."""
@@ -836,6 +844,32 @@ class SpotifyAfterBriefing(BaseModel):
     volume: int = Field(30, ge=0, le=100)
 
 
+class UsConfig(BaseModel):
+    """Two Jarvis, one couple (``us`` share point, ``docs/instances.md``): wall, surprises, questions, dates,
+    appreciation notes. Active only for a member of ``shared.us`` in ``instances.yaml``."""
+
+    enabled: bool = True
+    """False: off even for a member."""
+    language: Literal["en", "de"] = "en"
+    """Default language of the question pool (each person can change it with `/us lang`)."""
+    poll_seconds: float = Field(30.0, ge=1, le=600)
+    lead_days: list[int] = Field(default_factory=lambda: [21, 7])
+    """Default gift-reminder leads (days before a date); the day itself always reminds."""
+    remind_hour: int = Field(8, ge=0, le=23)
+    """Date reminders are sent from this local hour on."""
+    question_time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """Default time to ask the question of the day (each person: `/us questions daily 20:00`)."""
+    reask_hours: float = Field(4.0, ge=1)
+    """One gentle re-ask of an unanswered question after this many hours; never more."""
+    night_start: str = Field("22:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    night_end: str = Field("08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """Appreciation notes are never delivered inside this window (nor in `notify.quiet_hours`)."""
+    appreciation_prompt: bool = False
+    """Sundays: a private "anything you appreciated this week?" prompt (nothing leaves unless you answer)."""
+    today_days: int = Field(30, ge=0, le=365)
+    """Countdown lines in the Today feed for dates within this many days (0: none)."""
+
+
 class JokesFrequency(BaseModel):
     per_replies: int = Field(10, ge=1)
     """At most one joke reference per this many assistant replies in a chat."""
@@ -860,6 +894,34 @@ class JokesConfig(BaseModel):
     """How often the shared db is checked for "saved a new joke" notices."""
 
 
+class ExpensesConfig(BaseModel):
+    """Shared expenses (``expenses`` share point, ``docs/instances.md``): ledger in integer cents, splits,
+    settle-up, chat entry, `/money`, `/api/v1/money/*`. Off by default (money data stays on this machine;
+    non-members get a private ``<data_dir>/expenses.db``)."""
+
+    enabled: bool = False
+    currency: str = "EUR"
+    """Default currency of the household group."""
+    category_rules: dict[str, list[str]] = Field(default_factory=dict)
+    """Own categories: {category: [word prefixes]}, checked before the built-in rules."""
+    notify_others: bool = True
+    """Tell the other members (quietly) when an entry that affects them is added/edited."""
+    poll_seconds: float = Field(10.0, ge=1, le=3600)
+    """How often notices and due recurring entries are processed."""
+
+
+class SpeakerConfig(BaseModel):
+    """One Bluetooth speaker for the morning playlist (docs/spotify.md, "Speakers")."""
+
+    name: str
+    kind: Literal["ue_ble_wake", "bt_connect"] = "bt_connect"
+    """ue_ble_wake: wake a UE speaker over BLE (best effort); bt_connect: connect only."""
+    address: str
+    """Bluetooth address (find it with `python -m personal_claude_assistant.spotify.speakers scan`)."""
+    host_address: str = "auto"
+    """ue_ble_wake: the Mac's own Bluetooth address; "auto" reads it from the system."""
+
+
 class SpotifyConfig(BaseModel):
     """Spotify (Web API, PKCE login, no client secret): music tools, /music, /api/v1/music/*.
     See docs/spotify.md. Listening data stays on this machine; only what a turn needs reaches the model."""
@@ -875,6 +937,14 @@ class SpotifyConfig(BaseModel):
     """Aliases: "focus" -> playlist name, URI or open.spotify.com link."""
     after_briefing: SpotifyAfterBriefing | None = None
     """Start this playlist quietly after the morning briefing posts."""
+    speakers: list[SpeakerConfig] = Field(default_factory=list)
+    """Tried in order for the morning playlist; the Mac's Spotify app plays via the first that comes up."""
+    fallback: Literal["phone", "none"] = "phone"
+    """When no speaker comes up: wake the phone's Spotify ("none": stay silent)."""
+    mac_player: bool = False
+    """Play on the Mac's Spotify desktop app routed to a speaker (needed for `speakers`)."""
+    speaker_timeout: float = Field(25.0, gt=0)
+    """Seconds each speaker gets to come up."""
     french_days_playlist: str | None = None
     """Used instead of after_briefing.playlist on French days (needs the learning feature)."""
 
@@ -1083,6 +1153,8 @@ class Settings(BaseModel):
     parking: ParkingConfig = Field(default_factory=ParkingConfig)
     spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
     jokes: JokesConfig = Field(default_factory=JokesConfig)
+    us: UsConfig = Field(default_factory=UsConfig)
+    expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
@@ -1122,6 +1194,8 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
 
     settings.base_dir = base_dir
     _apply_instance(settings, raw, managed=active_home() == base_dir)
+    if bind := os.environ.get("JARVIS_BIND_HOST"):  # the Docker image listens on all container interfaces
+        settings.dashboard.host = bind
     ws = settings.agent.workspace.expanduser()
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
@@ -1196,7 +1270,7 @@ def _apply_instance(settings: Settings, raw: dict[str, Any], *, managed: bool) -
         if "log_files" not in given["doctor"]:
             settings.doctor.log_files = [log_file(inst.name)]
         if "dir" not in given["logging"]:
-            settings.logging.dir = Path(f"~/Library/Logs/personal-claude-assistant-{inst.name}")
+            settings.logging.dir = log_root() / f"personal-claude-assistant-{inst.name}"
         if "worktrees_dir" not in given["debugger"]:
             settings.debugger.worktrees_dir = settings.debugger.worktrees_dir / inst.name
         code_repo = Path(__file__).resolve().parents[2]

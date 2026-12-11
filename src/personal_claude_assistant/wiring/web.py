@@ -182,7 +182,7 @@ def _widget_feed(settings, dctx, transit=None):
     )
 
 
-def _today_feed(settings, dctx, transit=None, routines=None):
+def _today_feed(settings, dctx, transit=None, routines=None, features=()):
     """TodayFeed for GET /api/v1/today: events (+ leave-by), due todos, decisions, routines today."""
     from zoneinfo import ZoneInfo
 
@@ -199,6 +199,7 @@ def _today_feed(settings, dctx, transit=None, routines=None):
         driving=getattr(transit, "driving", None),
         jobs=dctx.job_store,
         routines=routines,
+        extras=[a.feature.today_items for a in features if overrides(a.feature, "today_items")],
     )
 
 
@@ -247,7 +248,7 @@ def _mount_app_api(
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
-            today=_today_feed(settings, dctx, transit, routines),
+            today=_today_feed(settings, dctx, transit, routines, features),
             home=home,
             kitchen=kitchen,
             jobs=dctx.job_manager,

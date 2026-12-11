@@ -260,7 +260,9 @@ def test_migration_apply(tmp_path):
 @pytest.fixture
 def fake_lc(tmp_path, monkeypatch):
     lc = FakeLaunchctl()
-    monkeypatch.setattr(cli, "SERVICE_KW", {"launchctl": lc, "agents_dir": tmp_path / "LaunchAgents"})
+    monkeypatch.setattr(
+        cli, "SERVICE_KW", {"platform": "darwin", "launchctl": lc, "agents_dir": tmp_path / "LaunchAgents"}
+    )
     monkeypatch.setattr("shutil.which", lambda t: "/usr/bin/" + t if t == "uv" else None)
     return lc
 

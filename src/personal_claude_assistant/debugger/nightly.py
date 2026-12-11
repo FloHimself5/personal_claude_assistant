@@ -7,7 +7,6 @@ machine runs this at a time (file lock under ``<root>/shared/locks/``)."""
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import logging
 import os
 import re
@@ -22,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.interfaces import Card, CardSection
 from ..diagnostics.redact import redact
 from ..diagnostics.tracker import ErrorStore, fingerprint
+from ..util.filelock import try_lock
 
 if TYPE_CHECKING:
     from ..config import NightlyDebugConfig
@@ -108,9 +108,7 @@ class FileLock:
     def acquire(self) -> bool:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not try_lock(fd):
             os.close(fd)
             return False
         self._fd = fd

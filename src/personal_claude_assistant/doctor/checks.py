@@ -243,9 +243,10 @@ def find_claude_cli() -> str | None:
     try:
         import claude_agent_sdk
 
-        bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
-        if bundled.is_file():
-            return str(bundled)
+        for name in ("claude", "claude.exe"):  # .exe: the Windows wheel
+            bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / name
+            if bundled.is_file():
+                return str(bundled)
     except ImportError:
         pass
     return shutil.which("claude")

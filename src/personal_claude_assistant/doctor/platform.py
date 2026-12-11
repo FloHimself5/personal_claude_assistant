@@ -1,0 +1,95 @@
+"""Doctor check "Platform": which OS this runs on, which configured features are macOS-only and therefore
+inactive here, and which helper tools/packages are missing for the enabled ones (docs/platforms.md)."""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from collections.abc import Callable
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Any
+
+from ..util.osinfo import in_container, is_apple_silicon, os_name
+from .checks import Check
+
+DOCS_HINT = "see docs/platforms.md"
+
+
+def _has_module(name: str) -> bool:
+    try:
+        return find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def platform_report(
+    settings: Any,
+    *,
+    platform: str = sys.platform,
+    apple_silicon: bool | None = None,
+    container: bool | None = None,
+    which: Callable[[str], str | None] = shutil.which,
+    has_module: Callable[[str], bool] = _has_module,
+    exists: Callable[[Path], bool] = Path.exists,
+) -> tuple[str, list[str], list[str]]:
+    """``(where, inactive, problems)``: ``inactive`` are configured macOS-only features that switch
+    themselves off here; ``problems`` are enabled features that can't work until something is installed."""
+    name = os_name(platform)
+    container = in_container() if container is None else container
+    silicon = is_apple_silicon(platform) if apple_silicon is None else apple_silicon
+    where = f"{name} (container)" if container else name
+    inactive: list[str] = []
+    problems: list[str] = []
+    mac = name == "macos"
+
+    sp = getattr(settings, "spotify", None)
+    if not mac and sp is not None and getattr(sp, "enabled", False) and getattr(sp, "speakers", None):
+        inactive.append("Bluetooth speakers (macOS only)")
+    if not mac and getattr(getattr(settings, "library", None), "finder_link", None) is not None:
+        inactive.append("library Finder link/open buttons (macOS only)")
+    dbg = getattr(settings, "debugger", None)
+    if container and dbg is not None and getattr(dbg, "enabled", False):
+        inactive.append("debugger self-fixes (no git checkout or service manager in the container)")
+    cc = getattr(settings, "connectivity", None)
+    if cc is not None and getattr(cc, "enabled", False):
+        if name == "windows":
+            inactive.append("Tailscale watchdog (macOS/Linux only)")
+        elif not exists(Path(cc.tailscale_cli)) and which("tailscale") is None:
+            inactive.append("Tailscale watchdog (CLI not found)")
+
+    ml = getattr(settings, "mail_listener", None)
+    if ml is not None and getattr(ml, "enabled", False):
+        if not mac and ml.password_keychain is not None and not has_module("keyring"):
+            problems.append(
+                "mail password_keychain needs keyring (`uv sync --extra secrets`), or use password_env"
+            )
+        if ml.imap_via == "system_python" and which(ml.system_python) is None:
+            problems.append(f"mail imap_via system_python: {ml.system_python} not found")
+
+    media = getattr(settings, "media", None)
+    if media is not None and getattr(media, "enabled", False):
+        backend = media.stt_backend
+        if backend == "auto":
+            backend = "mlx" if silicon else "faster-whisper"
+        if backend == "mlx" and not silicon:
+            problems.append("voice memos: stt_backend mlx needs Apple Silicon (use auto or faster-whisper)")
+        elif backend == "mlx" and not has_module("mlx_whisper"):
+            problems.append("voice memos: mlx-whisper is not installed (`uv sync`)")
+        elif backend == "mlx" and which("ffmpeg") is None:
+            problems.append("voice memos: ffmpeg is not installed")
+        elif backend == "faster-whisper" and not has_module("faster_whisper"):
+            problems.append("voice memos: faster-whisper is not installed (`uv sync --extra voice`)")
+    tts = getattr(settings, "tts", None)
+    if tts is not None and getattr(tts, "enabled", False) and which("ffmpeg") is None:
+        inactive.append("Opus spoken replies (no ffmpeg: WAV instead)")
+    return where, inactive, problems
+
+
+async def check_platform(settings: Any, **kw: Any) -> Check:
+    """Fails only when an enabled feature can't work here; inactive macOS-only features are just listed."""
+    where, inactive, problems = platform_report(settings, **kw)
+    if problems:
+        return Check("Platform", False, f"{where}: " + "; ".join(problems), DOCS_HINT)
+    detail = where + (f"; inactive here: {', '.join(inactive)}" if inactive else "")
+    return Check("Platform", True, detail)

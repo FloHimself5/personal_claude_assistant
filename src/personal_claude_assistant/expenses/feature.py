@@ -1,0 +1,145 @@
+# ruff: noqa: E501
+"""The expenses feature: shared ledger (share point `expenses`), tools, `/money`, `/api/v1/money/*`.
+
+Members of ``instances.yaml shared.expenses`` use ``<root>/shared/expenses/expenses.db``; everyone else
+(including a plain repo-root run) keeps a private ``<data_dir>/expenses.db``, so it works alone too."""
+
+import logging
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from ..config import ExpensesConfig
+from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
+from ..core.interfaces import CommandHandler
+
+log = logging.getLogger("assistant")
+
+DB_NAME = "expenses.db"
+
+
+def expenses_identity(settings: Any) -> tuple[Path, str, dict[str, str]]:
+    """(db path, my member key, member key -> person name)."""
+    own = settings.data_dir / DB_NAME
+    if not settings.instance.managed:
+        return own, "me", {"me": "Me"}
+    from ..instances.registry import load
+    from ..instances.shared import members, shared_dir
+
+    me = settings.base_dir.name
+    try:
+        names = {i.name: i.display_name for i in load()}
+    except Exception:  # noqa: BLE001 - a broken registry must not stop the instance
+        names = {}
+    shared = shared_dir("expenses", me)
+    group = (members("expenses") or [me]) if shared else [me]
+    people = {n: names.get(n) or n.capitalize() for n in group}
+    return (shared / DB_NAME if shared else own), me, people
+
+
+def make_service(settings: Any, cfg: ExpensesConfig, post: Any = None, tz: Any = None) -> Any:
+    from .service import ExpenseService
+    from .store import ExpenseStore
+
+    db, me, people = expenses_identity(settings)
+    return ExpenseService(
+        ExpenseStore(db), me, people, post, currency=cfg.currency, category_rules=cfg.category_rules,
+        export_dir=settings.library.dir, tz=tz, poll_seconds=cfg.poll_seconds, notify_others=cfg.notify_others,
+    )  # fmt: skip
+
+
+def open_service() -> Any:
+    """For scripts (importers): this instance's service from its settings (JARVIS_HOME / cwd)."""
+    from ..config import load_settings
+
+    settings = load_settings()
+    return make_service(settings, settings.expenses)
+
+
+class ExpensesFeature(Feature):
+    name = "expenses"
+    config_model = ExpensesConfig
+    config_section = "expenses"
+    app_capability = "expenses"
+    share_point = "expenses"
+
+    def __init__(self) -> None:
+        self.svc: Any = None
+        self.channels: dict[str, Any] = {}
+
+    def build(self, ctx: FeatureContext, cfg: ExpensesConfig) -> Any:
+        notify = ctx.notify
+
+        async def post(text: str) -> None:
+            if notify is not None and notify.targets():
+                from ..core.interfaces import Card
+
+                await notify.send(text, None, card=Card(title=text, kind="quiet"), importance="low")
+            elif ctx.alert is not None:
+                await ctx.alert(text)
+
+        self.channels = ctx.channels
+        self.svc = make_service(ctx.settings, cfg, post, ctx.tz)
+        log.info(
+            "expenses on (%s)",
+            "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",
+        )
+        return self.svc
+
+    def prompt(self) -> str:
+        from .tools import EXPENSES_PROMPT
+
+        return EXPENSES_PROMPT
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        from .tools import create_expenses_server
+
+        return {"expenses": create_expenses_server(self.svc, self.channels.get(chat.channel), chat.chat_id)}
+
+    def commands(self) -> dict[str, CommandHandler]:
+        from .commands import money_command
+
+        return {"money": money_command(self.svc)}
+
+    def background(self) -> list[BackgroundTask]:
+        return [self.svc.run]
+
+    def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
+        from ..app_api.api import SMALL_BODY, read_json
+        from .api_logic import entries_payload, post_entry, post_settle, summary_payload
+
+        Authed = Annotated[Any, Depends(deps.auth)]
+        svc = self.svc
+
+        def guarded(fn):
+            try:
+                return fn()
+            except LookupError as e:
+                raise HTTPException(404, str(e)) from e
+            except ValueError as e:  # includes SplitError
+                raise HTTPException(400, str(e)) from e
+
+        @router.get("/money/summary")
+        async def money_summary(device: Authed, group: str = "") -> dict[str, Any]:
+            return guarded(lambda: summary_payload(svc, group or None))
+
+        @router.get("/money/entries")
+        async def money_entries(
+            device: Authed, group: str = "", limit: int = 50, before: str = ""
+        ) -> dict[str, Any]:
+            return guarded(lambda: entries_payload(svc, group or None, limit, before))
+
+        @router.post("/money/entries")
+        async def money_add(request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            return guarded(lambda: post_entry(svc, data))
+
+        @router.post("/money/settle")
+        async def money_settle(request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            return guarded(lambda: post_settle(svc, data))
+
+    async def close(self) -> None:
+        if self.svc is not None:
+            self.svc.store.close()

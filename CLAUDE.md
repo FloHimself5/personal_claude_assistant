@@ -9,7 +9,11 @@ Roadmap and design: `PLAN.md` (read only the section your task needs).
 (cross-instance run slots, daily budget), `prompt.py`, `guard.py`
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
 **Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
-launchd (stdlib), migrate (`scripts/migrate_to_instance.py`), cli (`jarvis-instances`) · `docs/instances.md`
+launchd/systemd/service (stdlib; `make_service` picks per OS), migrate (`scripts/migrate_to_instance.py`), cli
+(`jarvis-instances`) · `docs/instances.md`
+**Platforms:** `util/osinfo.py` (OS, log folder), `util/filelock.py`, `doctor/platform.py` (Platform check), `Brewfile`,
+`scripts/bootstrap/`, `Dockerfile` + `docker-compose.yml` + `docker/entrypoint.sh` · `docs/platforms.md` (support matrix,
+dependency inventory, extras, migration). macOS-only code must guard itself and show up in the Platform check.
 **Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text
 **Sub-agents:** `delegation/` registry (agents.yaml schema), manager (jobs), bridge (approvals/questions), live (live
 status), watchdog, report/reports/results/items (report cards), dynamic (on-demand agents) · Jarvis tools: `tools/tasks.py`

@@ -26,6 +26,7 @@ OWNER = "Alex Example"
 USER_ID = "alex"
 PUBLIC_URL = f"http://10.0.2.2:{PORT}"  # the Android emulator's alias for the Mac's localhost
 DEFAULT_ROOT = "~/Jarvis-demo"
+PLAN_FILE = "plan-usage.json"
 SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASS(WORD)?|CREDENTIAL", re.I)
 SAFE_VALUE = re.compile(r"^(demo[-_ ].*|demo|<.*>|xxx+|changeme)?$", re.I)
 
@@ -69,7 +70,14 @@ def demo_config(home: Path) -> dict:
         "agent": {"workspace": "./workspace", "web": {"enabled": False}},
         "delegation": {"enabled": False},
         "reminders": {"enabled": False},
-        "dashboard": {"enabled": True, "host": "127.0.0.1", "port": PORT, "public_url": PUBLIC_URL},
+        "dashboard": {
+            "enabled": True,
+            "host": "127.0.0.1",
+            "port": PORT,
+            "public_url": PUBLIC_URL,
+            # fictional plan usage, never the real ~/.claude/plan-usage.json
+            "plan_usage_file": str(home / "data" / PLAN_FILE),
+        },
         "discord_board": {"enabled": False},
         "routines": {"enabled": False},
         "credits": {"enabled": False},
@@ -139,7 +147,7 @@ def today_at(h: int, m: int = 0, days: int = 0) -> datetime:
 def seed_chat(data: Path) -> None:
     from personal_claude_assistant.channels.app_ch import card_json
     from personal_claude_assistant.channels.app_log import AppLog
-    from personal_claude_assistant.core.interfaces import Card, CardButton, CardStat
+    from personal_claude_assistant.core.interfaces import Card, CardStat
     from personal_claude_assistant.delegation.report import Report, needs_rows, report_card
 
     clock = [0.0]
@@ -157,28 +165,9 @@ def seed_chat(data: Path) -> None:
         "Morning, Alex. Today: design sync at 10:30 in Studio Lindenhof, lunch with Sam at 13:00 and "
         "the dentist at 15:30. Leave by 10:08 for the first one; the S7 is running 3 min late.",
     )
-    pts = [(51.2000, 7.1000), (51.2040, 7.1090), (51.2095, 7.1130), (51.2160, 7.1260), (51.2210, 7.1420),
-           (51.2250, 7.1590), (51.2310, 7.1700), (51.2380, 7.1780)]  # fmt: skip
-    route = {
-        "origin": "Home",
-        "destination": "Studio Lindenhof",
-        "minutes": 24,
-        "delay_min": 3,
-        "km": 11.8,
-        "leave_by": "10:00",
-        "arrive_by": "10:25",
-        "start": list(pts[0]),
-        "end": list(pts[-1]),
-        "points": [list(p) for p in pts],
-        "maps_url": "https://example.invalid/route",
-    }
-    route_card = Card(
-        title="🚗 Home → Studio Lindenhof",
-        subtitle="24 min, 11.8 km (+3 min traffic); leave by 10:00 to arrive by 10:25",
-        kind="route",
-        buttons=[CardButton("Open in Google Maps", url="https://example.invalid/route")],
-        data=route,
-    )
+    from personal_claude_assistant.demo import route_card
+
+    route_card = route_card()
     add("assistant", (7, 43), "🚗 Home → Studio Lindenhof: 24 min (+3 min traffic)", route_card)
     add("user", (8, 5), "Add oat milk and coffee beans to the shopping list")
     add("assistant", (8, 5), "Added oat milk and coffee beans. 7 items are open now; Sam added the lemons.")
@@ -225,6 +214,8 @@ def seed_chat(data: Path) -> None:
     )
     add("user", (9, 38), "Dim the living room lights")
     add("assistant", (9, 38), "Done. The living room is on the Relax scene at 40%.")
+    last = log._db.execute("SELECT MAX(id) FROM app_messages").fetchone()[0]
+    (data / "seed_last_msg").write_text(str(last))  # capture_demo.sh drops everything after this id
     log.close()
 
 
@@ -263,11 +254,52 @@ def seed_jobs_todos(data: Path) -> None:
             summary=report.headline if report else "Weekly review: 14 tasks closed",
             report_json=report.to_json() if report else None,
         )
-        at = today_at(8, 31 if report else 9, 0 if report else 2)  # finished this morning (fixed time)
+        at = today_at(8, 31) if report else today_at(9, 2)  # finished this morning (fixed time)
         jobs._db.execute(
             "UPDATE jobs SET created_at=?, updated_at=? WHERE id=?", (at.isoformat(),) * 2 + (j.id,)
         )
         jobs._db.commit()
+    # one job that needs the user, one still running
+    extra = (
+        ("trip_research", "Compare Lisbon hotels near the old town", "waiting", None, (9, 20)),
+        ("inbox_triage", "Sort this week's newsletters into folders", "running", None, (9, 35)),
+        (
+            "weekly_review",
+            "Prepare the Friday planning notes",
+            "done",
+            "Planning notes ready: 5 priorities",
+            (9, 10),
+        ),
+    )
+    for agent, task, status, summary, hm in extra:
+        j = jobs.create(agent, task, "app", USER_ID)
+        jobs.update(j.id, status=status, summary=summary, turns=6 if status != "done" else 9)
+        at = today_at(*hm)
+        jobs._db.execute(
+            "UPDATE jobs SET created_at=?, updated_at=? WHERE id=?", (at.isoformat(),) * 2 + (j.id,)
+        )
+        jobs._db.commit()
+
+
+def seed_plan_usage(data: Path) -> None:
+    """Fictional Claude plan usage for the dashboard card (the demo config points at this file)."""
+    now = datetime.now().astimezone()
+
+    def soon(**kw: int) -> int:
+        return int((now + timedelta(**kw)).timestamp())
+
+    (data / PLAN_FILE).write_text(
+        json.dumps(
+            {
+                "updated_at": int(now.timestamp()),
+                "five_hour": {
+                    "used_percentage": 27,
+                    "resets_at": int((now + timedelta(hours=3)).timestamp()),
+                },
+                "seven_day": {"used_percentage": 41, "resets_at": int((now + timedelta(days=3)).timestamp())},
+            }
+        )
+    )
 
 
 def seed_kitchen(data: Path) -> None:
@@ -349,13 +381,17 @@ def seed_learning(data: Path) -> None:
         cid = store.add_card(fr, en, example=f"Exemple: {fr}.", now=now - timedelta(days=30))
         if cid is None or i >= 14:  # the last 6 stay new
             continue
-        when = now - timedelta(days=9 - i % 6)
+        when = now - timedelta(days=1 if i % 3 == 0 else 9 - i % 6)  # a few are not due yet
         mem = fsrs.review(fsrs.MemState(), fsrs.GOOD, when)
         if i % 2:
             mem = fsrs.review(mem, fsrs.GOOD, when + timedelta(days=int(mem.stability)))
         store.save_review(cid, mem, fsrs.GOOD, when.date(), when)
+    for skill, level in (("read", "B1"), ("listen", "A2"), ("speak", "A2"), ("write", "A2")):
+        store.set_level(skill, level)
+    store.update_settings(daily_goal_min=10, enabled_on=(date.today() - timedelta(days=30)).isoformat())
     store.save_streak(StreakState(current=12, best=21, freezes=1, last_day=date.today() - timedelta(days=1)))
-    for back, mins, xp in ((1, 11, 60), (2, 9, 45), (3, 12, 70), (4, 10, 55), (5, 8, 40)):
+    for back in [*range(1, 13), *(d for d in range(14, 80) if d % 7 not in (3, 5) and d % 11 != 0)]:
+        mins, xp = 6 + (back * 7) % 8, 30 + (back * 13) % 50
         store.add_session(date.today() - timedelta(days=back), mins, xp, "read", reviews=14, correct=11)
     store.close()
 
@@ -384,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     data = home / "data"
     seed_chat(data)
     seed_jobs_todos(data)
+    seed_plan_usage(data)
     seed_kitchen(data)
     seed_learning(data)
     print(f"demo instance seeded: {home} (owner {OWNER}, port {PORT}, root {root})")

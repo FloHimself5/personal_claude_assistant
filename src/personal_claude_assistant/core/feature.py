@@ -53,6 +53,7 @@ class FeatureContext:
     alert: Callable[..., Awaitable[None]] | None = None  # proactive post to the user (notify.target)
     services: dict[str, Any] = field(default_factory=dict)  # name -> service of other active features
     agent: Any = None  # the MasterAgent; None until it exists (see Feature.started)
+    notify: Any = None  # core/notify.Notify: send(text, actions, card=, importance=)
 
     def get(self, name: str) -> Any | None:
         """Another feature's service (e.g. "location"), None when that feature is off."""
@@ -140,6 +141,10 @@ class Feature:
         return []
 
     def reply_hooks(self) -> list[ReplyHook]:
+        return []
+
+    def today_items(self, now: datetime) -> list[dict[str, Any]]:
+        """Items for the phone Today feed (``{time, kind, title, detail, done}``); [] = none."""
         return []
 
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:

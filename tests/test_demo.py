@@ -81,7 +81,7 @@ def test_seed_refuses_shared_demo(tmp_path):
     (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [flo, demo]\n")
     with pytest.raises(seed_demo.RefusedError):
         seed_demo.check_root(tmp_path)
-    (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [flo, athina]\n")
+    (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [alex, sam]\n")
     seed_demo.check_root(tmp_path)
 
 

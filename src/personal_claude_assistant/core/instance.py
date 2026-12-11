@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 from pathlib import Path
 from typing import IO
+
+from ..util.filelock import try_lock, unlock
 
 
 def acquire_single_instance(lock_path: Path) -> IO[str] | None:
@@ -16,9 +17,7 @@ def acquire_single_instance(lock_path: Path) -> IO[str] | None:
     lock_path = Path(lock_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(lock_path, "a+")  # noqa: SIM115 - handle must outlive this function
-    try:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    if not try_lock(fh.fileno()):
         fh.close()
         return None
     fh.seek(0)
@@ -35,11 +34,9 @@ def is_running(lock_path: Path) -> bool:
         return False
     try:
         with open(lock_path) as fh:
-            try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except OSError:
+            if not try_lock(fh.fileno(), shared=True):
                 return True
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            unlock(fh.fileno())
             return False
     except OSError:
         return False

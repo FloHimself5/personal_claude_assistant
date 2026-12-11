@@ -166,7 +166,8 @@ class Tailscale:
 
     @property
     def supported(self) -> bool:
-        return self.platform == "darwin" and self.exists(self.cli)
+        """macOS (the app's CLI) and Linux (``tailscale`` with operator rights for the service user)."""
+        return (self.platform == "darwin" or self.platform.startswith("linux")) and self.exists(self.cli)
 
     async def _status_text(self) -> str:
         try:
@@ -250,7 +251,7 @@ class Tailscale:
         if await self._reachable():
             return TsStatus(True, running=True, serving=True, detail="dashboard reachable via Tailscale")
         if not self.supported:
-            return TsStatus(False, detail="not macOS or Tailscale app missing")
+            return TsStatus(False, detail="unsupported OS or Tailscale CLI missing")
         state = await self._state()
         if state != "Running":
             return TsStatus(True, detail=f"backend {state or 'not reachable'}")
@@ -267,6 +268,8 @@ class Tailscale:
         repaired: list[str] = []
         state = await self._state()
         if state != "Running":
+            if self.platform != "darwin":  # Linux: tailscaled is a system service we can't start
+                return TsStatus(True, detail=f"backend {state or 'not reachable'} (start tailscaled)")
             log.info("tailscale backend %s: opening the app", state or "not reachable")
             try:
                 await self.run([OPEN, "-a", "Tailscale"], self.timeout)

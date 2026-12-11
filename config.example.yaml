@@ -199,13 +199,15 @@ doctor:
   time: "07:30"               # local; before the briefing
   credits_warn_below: 2.0     # in credits.currency
   timeout_seconds: 20         # per check
-  log_files: [~/Library/Logs/personal-claude-assistant.log]   # plus data/logs/*.log and logging.dir/*.log
+  # log_files: [~/Library/Logs/personal-claude-assistant.log]   # default: the service log for this OS and
+  #                             # instance (macOS ~/Library/Logs, Linux ~/.local/state); plus data/logs/*.log and logging.dir/*.log
   errors_fail_above: 20       # "Errors" check fails above this many errors in 24 h
 
 # App-written logs (secrets/emails redacted): <dir>/assistant-YYYY-MM-DD.log + errors.log (ERROR+).
-# stdout (the launchd log) only gets warnings and crash output. Debug bundle: `uv run assistant-debug`.
+# stdout (the launchd/systemd/docker log) only gets warnings and crash output. Debug bundle: `uv run assistant-debug`.
 logging:
-  dir: ~/Library/Logs/personal-claude-assistant
+  # dir: ~/Library/Logs/personal-claude-assistant   # default per OS: macOS ~/Library/Logs/…, Linux ~/.local/state/…,
+  #                             # Windows %LOCALAPPDATA%\…; managed instances get a -<name> suffix
   keep_days: 14
   level: INFO                 # daily file; -v forces DEBUG
   notify_errors: true         # new error kinds -> short note in the main channel (/errors lists them)
@@ -227,11 +229,14 @@ debugger:
   # service_label: com.personal-claude-assistant.bot   # default; .<instance name> for an instance
   ready_timeout_s: 180        # after Apply: channel must connect in time, else `git revert` + restart
 
-# Attachments: voice memos are transcribed locally (mlx-whisper, Apple Silicon; needs ffmpeg: `brew install ffmpeg`)
+# Attachments: voice memos are transcribed locally (Apple Silicon: mlx-whisper, needs ffmpeg; elsewhere:
+# faster-whisper, `uv sync --extra voice`; docs/platforms.md)
 # and handled like typed text; photos go to Jarvis as images, PDFs as extracted text. Files land in data/inbox.
 media:
   enabled: true
-  whisper_model: mlx-community/whisper-large-v3-turbo   # multilingual; downloaded on first use
+  stt_backend: auto           # auto | mlx (Apple Silicon) | faster-whisper (Linux, Windows, Intel Macs, Docker)
+  whisper_model: mlx-community/whisper-large-v3-turbo   # mlx model; multilingual; downloaded on first use
+  faster_whisper_model: small   # faster-whisper size or HF repo (tiny, base, small, medium, large-v3-turbo)
   max_mb: 20                  # larger attachments are skipped
   max_audio_min: 10           # longer voice memos are rejected
   retention_days: 7           # inbox files older than this are deleted on startup
@@ -264,7 +269,8 @@ mail_listener:
   host: imap.example.com
   port: 993
   user_env: MAIL_USER         # .env variable with the IMAP user
-  password_keychain: {service: my-imap, account: you@example.com}   # macOS Keychain item
+  password_keychain: {service: my-imap, account: you@example.com}   # macOS Keychain item; on Linux/Windows the
+  #                             # same item is read through `keyring` (uv sync --extra secrets)
   # password_env: MAIL_PASSWORD   # alternative to the Keychain
   folder: INBOX
   batch_minutes: 10           # wait after the first new mail, then process the batch once
@@ -348,13 +354,13 @@ location:
   fresh_minutes: 15           # a position counts as current this long ...
   fresh_accuracy_m: 200       # ... and only when at least this accurate
 
-# Connectivity watchdog (every check_minutes + at startup): Mac Tailscale running and `tailscale serve`
+# Connectivity watchdog (every check_minutes + at startup; macOS and Linux): Tailscale running and `tailscale serve`
 # exposing dashboard.port (starts the app / re-adds serve when needed; notes only on down/up transitions),
 # and a reminder when the phone's last location point is older than location_stale_hours (waking hours,
 # at most once per location_repeat_hours). Doctor checks "Tailscale" / "Location fresh"; `/phone setup`.
 connectivity:
   enabled: true
-  tailscale_cli: /Applications/Tailscale.app/Contents/MacOS/Tailscale
+  tailscale_cli: /Applications/Tailscale.app/Contents/MacOS/Tailscale   # missing: `tailscale` from PATH (Linux)
   manage_serve: true
   # serve_https_port: 443     # default 443; an instance on another dashboard port uses that port
   check_minutes: 10
@@ -415,6 +421,27 @@ jokes:
   frequency: {per_replies: 10, per_day: 2}   # max joke references (per chat / per day, per instance)
   min_score: 1                # words a joke must share with the message to be offered
   repeat_days: 7              # the same joke is not offered again within this many days
+
+# Shared expenses (Tricount-style): tools, /money, /api/v1/money/*. Off by default; members of the "expenses"
+# share point (docs/instances.md) use one ledger, everyone else a private <data_dir>/expenses.db
+expenses:
+  enabled: false
+  currency: EUR
+  category_rules: {}          # own categories, e.g. {pets: [fido, vet]}
+  notify_others: true         # quiet note to the other member when an entry affects them
+
+# Two Jarvis, one couple; only active for a member of the "us" share point (docs/instances.md): /us, us_* tools
+us:
+  enabled: true
+  language: en                # question pool language (/us lang en|de per person)
+  lead_days: [21, 7]          # gift reminders before a date (the day itself always reminds)
+  remind_hour: 8
+  question_time: "19:00"      # default time for the question of the day (/us questions daily 20:00)
+  reask_hours: 4              # one gentle re-ask, never more
+  night_start: "22:00"        # appreciation notes wait outside this window
+  night_end: "08:00"
+  appreciation_prompt: false  # Sunday "anything you appreciated this week?" (private)
+  today_days: 30              # countdown lines in the Today feed (0: none)
 
 # Language learning (French): tools, /learn, immersion, quiz notifications, app screens. Data: <data_dir>/learning.db
 learning:

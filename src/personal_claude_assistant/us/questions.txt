@@ -1,0 +1,160 @@
+# tag|English|Deutsch   (tags: light, deep, fun, future). Generic and tasteful; one line each.
+light|What small thing made you smile today?|Was hat dich heute zum Lächeln gebracht?
+light|What is your favourite way to spend a slow Sunday morning?|Wie verbringst du am liebsten einen ruhigen Sonntagmorgen?
+light|Which meal could you eat every week without getting tired of it?|Welches Essen könntest du jede Woche essen, ohne dass es dir langweilig wird?
+light|What song have you had in your head lately?|Welches Lied hast du in letzter Zeit im Ohr?
+light|What is one thing in our home you are fond of?|Was magst du an unserem Zuhause besonders?
+light|Which season do you like best, and why?|Welche Jahreszeit magst du am liebsten und warum?
+light|What was the best thing you ate this week?|Was war das Beste, was du diese Woche gegessen hast?
+light|What is a tiny ritual that makes your day better?|Welches kleine Ritual macht deinen Tag besser?
+light|Which smell brings back good memories for you?|Welcher Geruch weckt bei dir schöne Erinnerungen?
+light|What is your favourite drink at the end of a long day?|Was trinkst du am liebsten nach einem langen Tag?
+light|Which place nearby do you like to go to when you need a break?|Wohin gehst du in der Nähe am liebsten, wenn du eine Pause brauchst?
+light|What is something you are looking forward to this week?|Worauf freust du dich diese Woche?
+light|If you had a free afternoon, what would you do first?|Was würdest du mit einem freien Nachmittag als Erstes machen?
+light|What is your go-to comfort food?|Was ist dein Lieblings-Wohlfühlessen?
+light|Which colour do you feel best in?|In welcher Farbe fühlst du dich am wohlsten?
+light|What is the nicest compliment you received recently?|Welches schöne Kompliment hast du zuletzt bekommen?
+light|What is a small thing I do that you like?|Was ist etwas Kleines, das ich mache und das du magst?
+light|Which film could you watch again and again?|Welchen Film könntest du immer wieder sehen?
+light|What is your favourite time of day?|Was ist deine liebste Tageszeit?
+light|What do you enjoy about your morning routine?|Was gefällt dir an deiner Morgenroutine?
+light|Which book or series would you recommend to me right now?|Welches Buch oder welche Serie würdest du mir gerade empfehlen?
+light|What is the most relaxing place you know?|Was ist der entspannendste Ort, den du kennst?
+light|What is a smell, sound or taste that says "home" to you?|Welcher Geruch, Klang oder Geschmack bedeutet für dich "Zuhause"?
+light|What did you do today that you were a little proud of?|Was hast du heute gemacht, worauf du ein bisschen stolz bist?
+light|Which everyday thing do you secretly enjoy?|Welche Alltagssache magst du heimlich?
+light|What is your favourite local spot for a coffee or tea?|Was ist dein liebster Ort für einen Kaffee oder Tee?
+light|What would make tomorrow a little bit better?|Was würde den morgigen Tag ein bisschen besser machen?
+light|Which weather do you like most?|Welches Wetter magst du am liebsten?
+light|What is the best gift you ever received?|Was war das beste Geschenk, das du je bekommen hast?
+light|What is your favourite way to be greeted?|Wie wirst du am liebsten begrüßt?
+light|Which habit of yours would you like to keep forever?|Welche Gewohnheit von dir möchtest du für immer behalten?
+light|What is something simple you are grateful for today?|Wofür bist du heute auf einfache Weise dankbar?
+light|What is your favourite photo of the two of us, and what do you like about it?|Was ist dein Lieblingsfoto von uns beiden und was gefällt dir daran?
+light|What was the last thing that made you laugh out loud?|Was hat dich zuletzt laut zum Lachen gebracht?
+light|What is a snack you always have at home?|Welchen Snack hast du immer zu Hause?
+light|Which day of the week do you like best?|Welchen Wochentag magst du am liebsten?
+light|What is a small luxury you would never give up?|Auf welchen kleinen Luxus würdest du nie verzichten?
+light|What is the most comfortable thing you own?|Was ist das Bequemste, das du besitzt?
+light|What is a sound you find calming?|Welches Geräusch findest du beruhigend?
+deep|What is something you have learned about yourself this year?|Was hast du dieses Jahr über dich selbst gelernt?
+deep|When do you feel most understood by me?|Wann fühlst du dich von mir am besten verstanden?
+deep|What is a worry you carry that you rarely mention?|Welche Sorge trägst du mit dir, die du selten erwähnst?
+deep|What does a good day look like for you, from morning to night?|Wie sieht für dich ein guter Tag aus, von morgens bis abends?
+deep|What is something you would like more of in our life together?|Wovon hättest du gern mehr in unserem gemeinsamen Leben?
+deep|Which moment with me are you most grateful for?|Für welchen Moment mit mir bist du am dankbarsten?
+deep|What helps you most when you are having a hard time?|Was hilft dir am meisten, wenn es dir schwerfällt?
+deep|What is something you admire about the way I handle things?|Was bewunderst du daran, wie ich mit Dingen umgehe?
+deep|Which value matters most to you in a relationship?|Welcher Wert ist dir in einer Beziehung am wichtigsten?
+deep|What is a fear you have overcome?|Welche Angst hast du überwunden?
+deep|What did you need to hear this week that nobody said?|Was hättest du diese Woche gern gehört, und niemand hat es gesagt?
+deep|What is a memory from childhood that shaped you?|Welche Kindheitserinnerung hat dich geprägt?
+deep|When do you feel most like yourself?|Wann fühlst du dich am meisten wie du selbst?
+deep|What is something you forgave yourself for?|Was hast du dir selbst verziehen?
+deep|How can I support you better when you are stressed?|Wie kann ich dich besser unterstützen, wenn du gestresst bist?
+deep|What does home mean to you?|Was bedeutet Zuhause für dich?
+deep|What is something small that makes you feel loved?|Was Kleines gibt dir das Gefühl, geliebt zu werden?
+deep|What is a decision you are glad you made?|Welche Entscheidung bist du froh getroffen zu haben?
+deep|What are you proud of that few people know about?|Worauf bist du stolz, was nur wenige wissen?
+deep|What is something you wish you had more time for?|Wofür wünschst du dir mehr Zeit?
+deep|Which of our differences do you find most interesting?|Welchen unserer Unterschiede findest du am interessantesten?
+deep|What is a lesson a hard time taught you?|Was hat dich eine schwere Zeit gelehrt?
+deep|What do you need more of right now: rest, fun, or focus?|Wovon brauchst du gerade mehr: Ruhe, Spaß oder Fokus?
+deep|What is a belief of yours that changed over the years?|Welche Überzeugung von dir hat sich über die Jahre verändert?
+deep|When did you last feel truly relaxed?|Wann warst du zuletzt wirklich entspannt?
+deep|What would you tell your younger self?|Was würdest du deinem jüngeren Ich sagen?
+deep|Which of our traditions means the most to you?|Welche unserer Traditionen bedeutet dir am meisten?
+deep|What is something you would like to be better at?|Worin möchtest du besser werden?
+deep|What makes you feel secure?|Was gibt dir ein Gefühl von Sicherheit?
+deep|What is a kindness someone did for you that you still remember?|Welche Freundlichkeit eines anderen ist dir in Erinnerung geblieben?
+deep|What is one thing you would like us to talk about more often?|Worüber würdest du gern öfter mit mir sprechen?
+deep|What helped you grow the most in the last five years?|Was hat dich in den letzten fünf Jahren am meisten wachsen lassen?
+deep|How do you like to be comforted?|Wie möchtest du am liebsten getröstet werden?
+deep|What is something you are curious about in me?|Was an mir macht dich neugierig?
+deep|What does a balanced life look like for you?|Wie sieht für dich ein ausgeglichenes Leben aus?
+deep|What is something you are still figuring out?|Was ist etwas, das du noch für dich herausfindest?
+deep|What do you appreciate about how we solve problems together?|Was schätzt du daran, wie wir gemeinsam Probleme lösen?
+deep|What moment this year felt like a turning point?|Welcher Moment dieses Jahr fühlte sich wie ein Wendepunkt an?
+deep|What do you value most in a friend?|Was schätzt du an einem Freund oder einer Freundin am meisten?
+deep|What is something you would like to let go of?|Was möchtest du gern loslassen?
+deep|Which compliment would you most like to hear more often?|Welches Kompliment würdest du gern öfter hören?
+deep|What gives your days meaning?|Was gibt deinen Tagen Sinn?
+fun|If we had a superhero duo name, what would it be?|Wie würde unser Superhelden-Duo heißen?
+fun|Which animal do you think I am most like?|Welchem Tier ähnele ich deiner Meinung nach am meisten?
+fun|What would be the worst possible name for a pet?|Was wäre der schlimmste mögliche Name für ein Haustier?
+fun|If you could have dinner with anyone from history, who would it be?|Mit wem aus der Geschichte würdest du gern zu Abend essen?
+fun|Which fictional place would you most like to visit?|Welchen erfundenen Ort würdest du am liebsten besuchen?
+fun|What would you do with a surprise day off and a small budget?|Was würdest du mit einem überraschenden freien Tag und kleinem Budget tun?
+fun|If you could instantly master one skill, which would it be?|Welche Fähigkeit würdest du gern sofort perfekt beherrschen?
+fun|What is the funniest thing that happened to us?|Was war das Lustigste, das uns passiert ist?
+fun|Which two foods do you think should never be combined, and which surprisingly work?|Welche zwei Speisen sollte man nie kombinieren, und welche passen überraschend gut?
+fun|If our life were a film, which genre would it be?|Wenn unser Leben ein Film wäre, welches Genre wäre es?
+fun|What would your theme song be?|Was wäre dein Titelsong?
+fun|Which superpower would be most useful on a Monday morning?|Welche Superkraft wäre am Montagmorgen am nützlichsten?
+fun|If you opened a small shop, what would it sell?|Wenn du einen kleinen Laden eröffnen würdest, was würde er verkaufen?
+fun|What is the strangest food you have ever tried?|Was ist das seltsamste Essen, das du je probiert hast?
+fun|Which cartoon character do you relate to most?|Mit welcher Zeichentrickfigur kannst du dich am meisten identifizieren?
+fun|If you could live in any decade, which one and why?|In welchem Jahrzehnt würdest du gern leben und warum?
+fun|What would be your perfect pizza?|Wie wäre deine perfekte Pizza?
+fun|What is a harmless guilty pleasure of yours?|Was ist ein harmloses "guilty pleasure" von dir?
+fun|If you could swap jobs for a day, whose would you pick?|Wessen Job würdest du für einen Tag gern tauschen?
+fun|What is the best prank or joke you have seen?|Was ist der beste Streich oder Witz, den du je gesehen hast?
+fun|Which talent would you want for a talent show?|Mit welchem Talent würdest du bei einer Talentshow auftreten?
+fun|If we adopted a mascot for our home, what would it be?|Wenn wir ein Maskottchen für unser Zuhause hätten, was wäre es?
+fun|What would you name a boat?|Wie würdest du ein Boot nennen?
+fun|What is the silliest thing you were afraid of as a child?|Wovor hattest du als Kind die albernste Angst?
+fun|Which board or card game do you want to play again soon?|Welches Brett- oder Kartenspiel möchtest du bald wieder spielen?
+fun|If you could teleport anywhere for lunch, where would you go?|Wohin würdest du dich zum Mittagessen beamen?
+fun|What would a perfect rainy day look like?|Wie sähe ein perfekter Regentag aus?
+fun|Which emoji describes your week?|Welches Emoji beschreibt deine Woche?
+fun|What would you put in a time capsule from this year?|Was würdest du dieses Jahr in eine Zeitkapsel legen?
+fun|Which everyday object deserves an award?|Welcher Alltagsgegenstand verdient einen Preis?
+fun|If you could add one holiday to the calendar, what would it celebrate?|Wenn du einen Feiertag einführen könntest, was würde er feiern?
+fun|What is the best street food you have had?|Was ist das beste Streetfood, das du je hattest?
+fun|If animals could talk, which would be the rudest?|Wenn Tiere sprechen könnten, welches wäre das unhöflichste?
+fun|What would you cook for a famous guest?|Was würdest du für einen berühmten Gast kochen?
+fun|Which old trend would you bring back?|Welchen alten Trend würdest du zurückbringen?
+fun|What would be the title of your autobiography?|Wie würde der Titel deiner Autobiografie lauten?
+fun|If you were a flavour of ice cream, which one?|Wenn du eine Eissorte wärst, welche?
+fun|What is the best compliment you could give a stranger?|Was wäre das beste Kompliment für einen Fremden?
+fun|Which sport would you be surprisingly good at?|In welchem Sport wärst du überraschend gut?
+fun|What is a skill you would like us to learn together for fun?|Welche Fähigkeit würdest du gern mit mir zum Spaß lernen?
+future|Where would you like us to travel next?|Wohin würdest du gern als Nächstes mit mir reisen?
+future|What is one thing you would like us to try this year?|Was würdest du dieses Jahr gern mit mir ausprobieren?
+future|What does your ideal weekend a year from now look like?|Wie sieht dein ideales Wochenende in einem Jahr aus?
+future|What is a small goal you want to reach in the next three months?|Welches kleine Ziel möchtest du in den nächsten drei Monaten erreichen?
+future|What do you hope we still do together in ten years?|Was wünschst du dir, dass wir in zehn Jahren noch zusammen tun?
+future|Which place would you like to live in for a year?|An welchem Ort würdest du gern ein Jahr lang leben?
+future|What is something you want to learn in the next year?|Was möchtest du im nächsten Jahr lernen?
+future|What would you like our home to feel like in five years?|Wie soll sich unser Zuhause in fünf Jahren anfühlen?
+future|What is a tradition you would like us to start?|Welche Tradition würdest du gern mit mir beginnen?
+future|Which concert, event or trip is on your wish list?|Welches Konzert, Event oder welche Reise steht auf deiner Wunschliste?
+future|What is a project you would like to finish this year?|Welches Projekt möchtest du dieses Jahr abschließen?
+future|What would a perfect holiday look like for us?|Wie sähe für uns ein perfekter Urlaub aus?
+future|What is something you want to say yes to more often?|Wozu möchtest du öfter Ja sagen?
+future|What do you want to do differently next year?|Was möchtest du nächstes Jahr anders machen?
+future|Which skill would you like to be known for?|Für welche Fähigkeit möchtest du bekannt sein?
+future|What is a small adventure we could have next month?|Welches kleine Abenteuer könnten wir nächsten Monat erleben?
+future|What do you want more time for in the coming year?|Wofür möchtest du im kommenden Jahr mehr Zeit haben?
+future|Which restaurant or cuisine would you like us to try?|Welches Restaurant oder welche Küche möchtest du mit mir ausprobieren?
+future|What is a place near here we have not yet explored?|Welchen Ort in der Nähe haben wir noch nicht erkundet?
+future|What would you like to celebrate with me soon?|Was möchtest du bald mit mir feiern?
+future|What do you want to be true about your life in three years?|Was soll in drei Jahren über dein Leben wahr sein?
+future|What is something you would like us to do every season?|Was würdest du gern jede Jahreszeit mit mir tun?
+future|Which hobby would you like to start or restart?|Welches Hobby würdest du gern anfangen oder wieder aufnehmen?
+future|What kind of trip do you want to take once, no matter the cost?|Welche Reise möchtest du einmal machen, egal was sie kostet?
+future|What would make our everyday life easier next year?|Was würde unseren Alltag nächstes Jahr leichter machen?
+future|What is a book, course or class you want to take on?|Welches Buch, welchen Kurs möchtest du in Angriff nehmen?
+future|What is a surprise you would love to plan for someone?|Welche Überraschung würdest du gern für jemanden planen?
+future|What would you like to be doing on your next birthday?|Was möchtest du an deinem nächsten Geburtstag tun?
+future|Which part of the year do you want to make more special?|Welche Zeit im Jahr möchtest du besonderer machen?
+future|What is something we should stop postponing?|Was sollten wir nicht länger aufschieben?
+future|What is your dream for the next summer?|Was ist dein Traum für den nächsten Sommer?
+future|How would you like us to spend an anniversary?|Wie würdest du gern einen Jahrestag verbringen?
+future|What is a goal you would like me to cheer you on with?|Bei welchem Ziel soll ich dich anfeuern?
+future|Which new habit would you like us to build together?|Welche neue Gewohnheit möchtest du mit mir aufbauen?
+future|What is on your list of things to see before you are old?|Was steht auf deiner Liste von Dingen, die du sehen willst?
+future|What do you look forward to most about next year?|Worauf freust du dich nächstes Jahr am meisten?
+future|What would be a good name for our next shared plan?|Wie sollte unser nächster gemeinsamer Plan heißen?
+future|What is something you would like to teach me?|Was möchtest du mir gern beibringen?

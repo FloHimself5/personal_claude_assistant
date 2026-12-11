@@ -3,7 +3,7 @@
 
     uv run --with playwright python scripts/screenshots/capture_dashboard.py
 (first run: uv run --with playwright python -m playwright install chromium)
-Needs the demo running on :8799 (scripts/screenshots/run_demo.sh). Logs in with the demo's own dashboard token."""
+Needs the demo running on :8799 (scripts/screenshots/run_demo.sh). Logs in with the demo's own token."""
 
 from __future__ import annotations
 
@@ -22,17 +22,17 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2, color_scheme="dark")
+        ctx = browser.new_context(
+            viewport={"width": 1440, "height": 900}, device_scale_factor=2, color_scheme="dark"
+        )
         page = ctx.new_page()
         page.goto(f"{BASE}/login?token={TOKEN}", wait_until="networkidle")
         page.goto(BASE + "/", wait_until="networkidle")
         page.wait_for_timeout(1500)
         page.screenshot(path=str(OUT / "dashboard.png"))
-        link = page.locator("a[href^='/tasks/']").first
-        if link.count():
-            page.goto(BASE + link.get_attribute("href"), wait_until="networkidle")
-            page.wait_for_timeout(1000)
-            page.screenshot(path=str(OUT / "dashboard-tasks.png"))
+        sec = page.locator("#h-tasks").locator("xpath=..")
+        sec.scroll_into_view_if_needed()
+        sec.screenshot(path=str(OUT / "dashboard-tasks.png"))
         browser.close()
 
 

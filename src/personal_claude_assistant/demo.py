@@ -44,9 +44,14 @@ def install(app: Any) -> None:
     app.transit = DemoTransit()
     if app.home is not None:
         app.home.client = DemoHue()
+    router = getattr(app, "router", None)
+    if router is not None:
+        router.reply_hooks.append(_route_card_hook(router))
 
 
 # ---- agent --------------------------------------------------------------------------------------
+
+ROUTE_REPLY = "Leave by 10:08 for the design sync; the S7 at 10:14 is 3 min late. Here is the drive."
 
 CANNED = (
     (
@@ -54,13 +59,53 @@ CANNED = (
         "Added to the shopping list. You have 7 items open; Sam already added oat milk.",
     ),
     (("light", "lamp", "scene"), "Done. The living room is on the Relax scene."),
-    (("route", "drive", "leave"), "Leave by 10:08 for the design sync; the S7 at 10:14 is 3 min late."),
+    (("route", "drive", "leave"), ROUTE_REPLY),
     (
         ("french", "learn", "card"),
         "You have 8 cards due and a 12-day streak. A 5-minute session fits before lunch.",
     ),
 )
 DEFAULT_REPLY = "This is the demo assistant: I answer with canned text and never call a model."
+
+
+def route_card() -> Any:
+    """The fictional route card shown with the canned route answer (and seeded into the chat history)."""
+    from .core.interfaces import Card, CardButton
+
+    pts = [(51.2000, 7.1000), (51.2040, 7.1090), (51.2095, 7.1130), (51.2160, 7.1260), (51.2210, 7.1420),
+           (51.2250, 7.1590), (51.2310, 7.1700), (51.2380, 7.1780)]  # fmt: skip
+    data = {
+        "origin": "Home",
+        "destination": "Studio Lindenhof",
+        "minutes": 24,
+        "delay_min": 3,
+        "km": 11.8,
+        "leave_by": "10:00",
+        "arrive_by": "10:25",
+        "start": list(pts[0]),
+        "end": list(pts[-1]),
+        "points": [list(p) for p in pts],
+        "maps_url": "https://example.invalid/route",
+    }
+    return Card(
+        title="🚗 Home → Studio Lindenhof",
+        subtitle="24 min, 11.8 km (+3 min traffic); leave by 10:00 to arrive by 10:25",
+        kind="route",
+        buttons=[CardButton("Open in Google Maps", url="https://example.invalid/route")],
+        data=data,
+    )
+
+
+def _route_card_hook(router: Any):
+    from .core.interfaces import OutgoingMessage
+
+    async def hook(channel: str, chat_id: str, text: str, ids: list[str], user_turn: bool) -> None:
+        if user_turn and text == ROUTE_REPLY:
+            await router.channels[channel].send(
+                OutgoingMessage(chat_id=chat_id, text="🚗 Home → Studio Lindenhof: 24 min", card=route_card())
+            )
+
+    return hook
 
 
 def reply_for(prompt: str) -> str:

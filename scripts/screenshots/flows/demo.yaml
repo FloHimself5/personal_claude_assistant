@@ -1,26 +1,11 @@
 appId: io.github.jarvis.companion
 ---
-# Demo video: type a question, the canned answer appears. capture_demo.sh records the screen around this flow.
+# Demo video prep (not recorded): open the app on the chat and wait until it is connected.
+# capture_demo.sh then records the typing and the answer with adb.
 - launchApp:
     stopApp: true
 - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "(?i).*connecting.*"
     timeout: 30000
-- tapOn: "Message Jarvis"
-- inputText: "When should I leave for the design sync"
-- tapOn: "Send"
-- hideKeyboard
-- swipe:
-    start: 50%, 80%
-    end: 50%, 45%
-    duration: 400
-- extendedWaitUntil:
-    visible: ".*S7 at 10:14.*"
-    timeout: 20000
-- swipe:
-    start: 50%, 80%
-    end: 50%, 45%
-    duration: 400
 - waitForAnimationToEnd
-- takeScreenshot: build/screens/raw/demo-end

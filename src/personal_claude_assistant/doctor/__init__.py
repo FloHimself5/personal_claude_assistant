@@ -100,6 +100,9 @@ def build_checks(
     logs = [p.expanduser() for p in settings.doctor.log_files]
     logs += sorted((settings.data_dir / "logs").glob("*.log"))
     logs += sorted(settings.logging.dir.expanduser().glob("*.log"))
+    from .platform import check_platform
+
+    checks["Platform"] = partial(check_platform, settings)
     checks["Disk"] = partial(check_disk, settings.data_dir / "state.db", [p for p in logs if p.exists()])
     return checks
 

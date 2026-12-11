@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 SERIAL="${ANDROID_SERIAL:-emulator-5580}"; RAW=build/screens/raw; RUN=build/screens/.run
 mkdir -p "$RAW"; rm -rf "$RUN"
-flows=("$@"); [ ${#flows[@]} -eq 0 ] && flows=(chat today home kitchen learn tools widgets)
+flows=("$@"); [ ${#flows[@]} -eq 0 ] && flows=(chat today home kitchen learn tools)
 for f in "${flows[@]}"; do
   echo "== $f"
   maestro --device "$SERIAL" test --test-output-dir "$RUN/$f" "scripts/screenshots/flows/$f.yaml" 2>&1 | grep -E "FAILED|Error|error" || true

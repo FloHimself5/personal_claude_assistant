@@ -51,7 +51,7 @@ def build_features(app: App) -> None:
         if v is not None
     }
     fctx = app.feature_ctx = FeatureContext(
-        settings, app.ctx.channels, settings.data_dir, tz, app.alert, services
+        settings, app.ctx.channels, settings.data_dir, tz, app.alert, services, notify=app.notify
     )
     for f in load_features():
         try:
