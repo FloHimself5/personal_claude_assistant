@@ -18,6 +18,9 @@ Package = `src/personal_claude_assistant/<feature>/`; tests = `tests/test_<featu
 - Every change: tests for the new behavior, ruff clean, tests green.
 - Python 3.12+, type hints, small modules, no new dependencies without saying why.
 
+## Keep the main session small
+Broad searches (more than ~3 greps or more than 2 files to read) go to the `scout` agent (or `Explore`); the full suite / long test or ruff output goes to `test-runner`. Both return pointers or a verdict only.
+
 ## Working as a subagent
 Stay within the files your brief names; don't scan the repo. Finish with a ≤10-line report: what changed,
 test/lint result, anything open. Don't commit or push unless your brief says so (worktree helpers commit on
