@@ -1176,6 +1176,18 @@ class CaptureConfig(BaseModel):
     """How long a capture can still be undone."""
 
 
+class MemoConfig(BaseModel):
+    """Voice memo to tasks: a long or "memo ..." voice message is split into todos, shopping items,
+    appointments, reminders and notes, shown on one confirm card; nothing is saved before Save."""
+
+    enabled: bool = True
+    min_seconds: float = Field(20, gt=0)
+    """A voice message at least this long is a memo (channels without a duration: ~2.5 words per second)."""
+    max_items: int = Field(20, ge=1, le=24)
+    model: str = ""
+    """Alias from agent.models for the split call; empty = the agent's default model."""
+
+
 class CareConfig(BaseModel):
     """Medication and routine reminders (`/meds`): a "Taken" button, one follow-up, then stop. Local only."""
 
@@ -1461,6 +1473,7 @@ class Settings(BaseModel):
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     lidl: LidlConfig = Field(default_factory=LidlConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
+    memo: MemoConfig = Field(default_factory=MemoConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)

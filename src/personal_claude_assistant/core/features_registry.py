@@ -39,6 +39,7 @@ BUILTIN: list[str] = [
     "regression.feature:RegressionFeature",
     "admin_console.feature:AdminConsoleFeature",
     "fastpath.feature:FastPathFeature",
+    "memo.feature:MemoFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

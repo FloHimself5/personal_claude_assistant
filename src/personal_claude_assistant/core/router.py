@@ -347,7 +347,12 @@ class Router:
         text = "\n\n".join(t for t in (msg.text.strip(), *voice.transcripts) if t)
         if not text and not voice.rest:
             return None
-        return replace(msg, text=text, attachments=voice.rest, voice=bool(voice.transcripts))
+        from ..media.processor import kind
+
+        secs = sum(a.duration or 0.0 for a in msg.attachments if kind(a) == "audio")
+        return replace(
+            msg, text=text, attachments=voice.rest, voice=bool(voice.transcripts), voice_seconds=secs
+        )
 
     async def system_turn(
         self,

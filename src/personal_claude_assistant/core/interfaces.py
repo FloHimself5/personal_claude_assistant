@@ -45,6 +45,8 @@ class IncomingMessage:
     """Explicit conversation key (e.g. to share one session across channels); default channel + chat."""
     voice: bool = False
     """The text came from a transcribed voice memo (set by the router)."""
+    voice_seconds: float = 0.0
+    """Length of the transcribed audio when the channel reported it (0 = unknown; set by the router)."""
 
     @property
     def session_key(self) -> str:
