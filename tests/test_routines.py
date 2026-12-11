@@ -172,6 +172,23 @@ async def test_weather_sends_only_a_coarse_position(tmp_path):
     assert (seen[0].url.params["latitude"], seen[0].url.params["longitude"]) == ("52.12", "13.99")
 
 
+async def test_hourly_sends_only_a_coarse_position(tmp_path):
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        hours = {"temperature_2m": [5, 6], "precipitation_probability": [10, None], "wind_speed_10m": [3, 4]}
+        return httpx.Response(200, json={"hourly": hours})
+
+    cfg = RoutinesConfig(weather={"lat": 52.123456, "lon": 13.987654})
+    ctx = make_ctx(tmp_path, cfg, transport=httpx.MockTransport(handler))
+    assert await collectors.hourly(ctx, "briefing") == [
+        {"h": 0, "temp": 5.0, "rain": 10, "wind": 3},
+        {"h": 1, "temp": 6.0, "rain": 0, "wind": 4},
+    ]
+    assert (seen[0].url.params["latitude"], seen[0].url.params["longitude"]) == ("52.12", "13.99")
+
+
 async def test_weather_failure_and_no_city_return_none(tmp_path):
     def boom(req):
         raise httpx.ConnectError("offline")

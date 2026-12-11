@@ -713,7 +713,8 @@ async def hourly(ctx: CollectCtx, kind: str) -> Any:
             r = await c.get(
                 FORECAST_URL,
                 params={
-                    "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 1,
+                    "latitude": round(lat, COORD_DECIMALS), "longitude": round(lon, COORD_DECIMALS),
+                    "timezone": "auto", "forecast_days": 1,
                     "hourly": "temperature_2m,precipitation_probability,wind_speed_10m",
                 },
             )  # fmt: skip
