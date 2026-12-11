@@ -82,7 +82,7 @@ class SpotifyService:
         if self.store is None:
             return []
         try:
-            data = json.loads(self.store.read_text())
+            data = json.loads(self.store.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return []
         return [d for d in data if isinstance(d, dict) and d.get("name")] if isinstance(data, list) else []
@@ -98,7 +98,7 @@ class SpotifyService:
                 changed = True
         if changed:
             try:
-                self.store.write_text(json.dumps(list(seen.values())))
+                self.store.write_text(json.dumps(list(seen.values())), encoding="utf-8")
             except OSError:
                 pass
 

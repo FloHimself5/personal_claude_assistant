@@ -61,7 +61,7 @@ class SpotifyAuth:
     def _load(self) -> dict | None:
         if self._tok is None:
             try:
-                self._tok = json.loads(self.path.read_text())
+                self._tok = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return None
         return self._tok
@@ -70,7 +70,7 @@ class SpotifyAuth:
         self._tok = tok
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(tok))
         os.chmod(self.path, 0o600)
 

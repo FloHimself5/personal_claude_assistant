@@ -2048,7 +2048,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
         raise FileNotFoundError(
             f"{config_path} not found. Copy config.example.yaml to config.yaml and fill it in."
         )
-    raw = yaml.safe_load(config_path.read_text()) or {}
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     settings, applied = _with_overrides(raw, base_dir)
 
     settings.base_dir = base_dir

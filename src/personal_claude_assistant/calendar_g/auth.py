@@ -27,7 +27,7 @@ def save_token(path: Path, creds: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(creds.to_json())
     os.chmod(tmp, 0o600)
     tmp.replace(path)
@@ -48,7 +48,9 @@ class TokenProvider:
     def _load(self) -> Any:
         from google.oauth2.credentials import Credentials
 
-        return Credentials.from_authorized_user_info(json.loads(self.token_path.read_text()), SCOPES)
+        return Credentials.from_authorized_user_info(
+            json.loads(self.token_path.read_text(encoding="utf-8")), SCOPES
+        )
 
     def _refresh(self, creds: Any) -> None:
         from google.auth.transport.requests import Request

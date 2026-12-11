@@ -40,7 +40,7 @@ class HueCredentials:
 def load_credentials(path: Path) -> HueCredentials | None:
     """``{"username": ..., "clientkey": ...}`` written when pairing the bridge; None if missing/invalid."""
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     user = data.get("username") if isinstance(data, dict) else None

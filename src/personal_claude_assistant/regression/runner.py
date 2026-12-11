@@ -49,7 +49,7 @@ async def run_requests(requests: list[Request], probe: Probe) -> list[Outcome]:
 
 def load_previous(path: Path) -> dict[str, list[str]]:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         return {str(k): [str(t) for t in v] for k, v in data.items()}
     except (OSError, ValueError, AttributeError, TypeError):
         return {}
@@ -57,7 +57,9 @@ def load_previous(path: Path) -> dict[str, list[str]]:
 
 def save(path: Path, outcomes: list[Outcome]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({o.text: list(o.key) for o in outcomes if not o.error}, indent=1))
+    path.write_text(
+        json.dumps({o.text: list(o.key) for o in outcomes if not o.error}, indent=1), encoding="utf-8"
+    )
 
 
 def _fmt(tools: tuple[str, ...] | list[str]) -> str:

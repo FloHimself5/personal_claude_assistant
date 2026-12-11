@@ -38,7 +38,7 @@ def short(name: str) -> str:
 
 
 def load_requests(path: Path, role: str = "admin", limit: int = 20) -> list[Request]:
-    data: Any = yaml.safe_load(Path(path).read_text()) or {}
+    data: Any = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     out: list[Request] = []
     for item in data.get("requests", []):
         if not isinstance(item, dict) or not str(item.get("text", "")).strip():

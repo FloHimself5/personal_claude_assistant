@@ -52,10 +52,10 @@ def ensure_credentials(env_path: Path) -> tuple[str, str, bool]:
         password = secrets.token_urlsafe(24)
         add.append(f"{PASSWORD_KEY}={password}")
     if add:
-        text = env_path.read_text() if env_path.exists() else ""
+        text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
         if text and not text.endswith("\n"):
             text += "\n"
-        env_path.write_text(text + "\n".join(add) + "\n")
+        env_path.write_text(text + "\n".join(add) + "\n", encoding="utf-8")
         env_path.chmod(0o600)
     return user, password, bool(add)
 
@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> None:
     config = (base_dir() / Path(args.config).expanduser()).resolve()  # JARVIS_HOME, else cwd
     if not config.exists():
         sys.exit(f"{config} not found")
-    raw = yaml.safe_load(config.read_text()) or {}
+    raw = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
     public_url = str((raw.get("dashboard") or {}).get("public_url") or "").strip()
     enabled = bool((raw.get("location") or {}).get("enabled"))
     user, password, created = ensure_credentials(config.parent / ".env")

@@ -15,7 +15,7 @@ class ResultHold:
         """Job ids started by a schedule (the only ones that are held)."""
         self.held: list[str] = []
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8"))
             self.scheduled = [str(x) for x in data.get("scheduled", [])]
             self.held = [str(x) for x in data.get("held", [])]
         except (OSError, ValueError, AttributeError):
@@ -24,7 +24,7 @@ class ResultHold:
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {"scheduled": self.scheduled[-KEEP_SCHEDULED:], "held": self.held}
-        self.path.write_text(json.dumps(data))
+        self.path.write_text(json.dumps(data), encoding="utf-8")
 
     def mark_scheduled(self, job_id: str) -> None:
         self.scheduled.append(job_id)

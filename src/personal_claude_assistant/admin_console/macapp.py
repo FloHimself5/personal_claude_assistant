@@ -90,9 +90,9 @@ def install(
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     (contents / "Info.plist").write_bytes(info_plist(version))
-    (contents / "PkgInfo").write_text("APPL????")
+    (contents / "PkgInfo").write_text("APPL????", encoding="ascii")
     exe = contents / "MacOS" / EXECUTABLE
-    exe.write_text(launcher(repo, uv, log))
+    exe.write_text(launcher(repo, uv, log), encoding="utf-8")
     exe.chmod(0o755)
     icon = icon or repo / "assets" / "icons" / ICON_FILE
     if icon.exists():

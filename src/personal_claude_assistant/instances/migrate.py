@@ -191,12 +191,12 @@ def rewrite_stored_paths(repo: Path, dest: Path) -> int:
     pairs = [(f"{repo}/{d}/", f"{dest}/{d}/") for d in ("data", "workspace")]
     dyn = dest / "data" / "agents_dynamic.yaml"
     if dyn.is_file():
-        text = dyn.read_text()
+        text = dyn.read_text(encoding="utf-8")
         new = text
         for old, nw in pairs:
             new = new.replace(old, nw)
         if new != text:
-            dyn.write_text(new)
+            dyn.write_text(new, encoding="utf-8")
             changed += 1
     app_db = dest / "data" / "app.db"
     if app_db.is_file():

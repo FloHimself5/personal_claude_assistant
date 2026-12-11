@@ -27,7 +27,7 @@ class DrivingState:
     @property
     def on(self) -> bool:
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding="utf-8"))
             return bool(data.get("on")) and 0 <= self.clock() - float(data.get("ts", 0)) <= MAX_AGE
         except (OSError, ValueError, AttributeError, TypeError):
             return False
@@ -35,7 +35,7 @@ class DrivingState:
     def set(self, on: bool) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"on": bool(on), "ts": self.clock()}))
+        tmp.write_text(json.dumps({"on": bool(on), "ts": self.clock()}), encoding="utf-8")
         tmp.replace(self.path)
 
     def hint(self) -> str | None:

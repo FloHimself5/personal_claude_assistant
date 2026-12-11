@@ -97,7 +97,7 @@ def store_password(data_dir: Path, user: str, password: str) -> str:
     p = _file(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump({"user": user, "password": password}, f)
     os.chmod(p, 0o600)
     return "file"
@@ -112,7 +112,7 @@ def load_password(data_dir: Path, user: str) -> str | None:
     except Exception:  # noqa: BLE001, S110
         pass
     try:
-        v = json.loads(_file(data_dir).read_text())
+        v = json.loads(_file(data_dir).read_text(encoding="utf-8"))
         return str(v["password"]) if v.get("user") == user else None
     except (OSError, ValueError, KeyError, AttributeError):
         return None

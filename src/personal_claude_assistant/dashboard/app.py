@@ -101,14 +101,14 @@ def resolve_token(data_dir: Path) -> str:
         return env
     path = data_dir / "dashboard_token"
     try:
-        if path.exists() and (tok := path.read_text().strip()):
+        if path.exists() and (tok := path.read_text(encoding="utf-8").strip()):
             return tok
     except OSError:
         pass
     tok = secrets.token_urlsafe(24)
     data_dir.mkdir(parents=True, exist_ok=True)
     # created owner-only (not written first and narrowed afterwards)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         f.write(tok)
     path.chmod(0o600)  # an existing, wider file
     return tok
@@ -279,7 +279,7 @@ def create_app(ctx: DashboardContext) -> FastAPI:
     # ---- PWA shell (public: the browser fetches these without our cookie) ---------------------
 
     def sw_source() -> str:
-        src = (HERE / "static" / "sw.js").read_text()
+        src = (HERE / "static" / "sw.js").read_text(encoding="utf-8")
         h = hashlib.sha1(src.encode())
         for path in SHELL:
             f = HERE / path.lstrip("/")

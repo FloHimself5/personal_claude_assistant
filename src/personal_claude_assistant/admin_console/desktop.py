@@ -467,7 +467,9 @@ def local_admin(root: Path | None = None) -> tuple[str, str] | None:
         inst = admin_instance(root)
         if inst is None or not inst.enabled:
             return None
-        token = (instance_dir(inst.name, root) / "data" / "dashboard_token").read_text().strip()
+        token = (
+            (instance_dir(inst.name, root) / "data" / "dashboard_token").read_text(encoding="utf-8").strip()
+        )
     except (OSError, ValueError):
         return None
     return (f"http://127.0.0.1:{inst.port}", token) if token else None

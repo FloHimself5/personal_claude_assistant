@@ -63,7 +63,7 @@ def mask_config(value: Any, key: str = "") -> Any:
 def env_keys(path: Path) -> list[str]:
     """Keys defined in .env (values never read into the bundle)."""
     try:
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return []
     keys = []

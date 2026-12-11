@@ -41,7 +41,7 @@ def _num(v: Any) -> float | None:
 def read_plan_file(path: Path) -> PlanFile | None:
     """Parse the file written by scripts/statusline.py; None if missing, unreadable or empty."""
     try:
-        data = json.loads(Path(path).expanduser().read_text())
+        data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict):

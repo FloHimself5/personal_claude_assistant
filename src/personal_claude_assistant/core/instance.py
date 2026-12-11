@@ -16,7 +16,7 @@ def acquire_single_instance(lock_path: Path) -> IO[str] | None:
     """
     lock_path = Path(lock_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(lock_path, "a+")  # noqa: SIM115 - handle must outlive this function
+    fh = open(lock_path, "a+", encoding="ascii")  # noqa: SIM115 - handle must outlive this function
     if not try_lock(fh.fileno()):
         fh.close()
         return None
@@ -33,7 +33,7 @@ def is_running(lock_path: Path) -> bool:
     if not lock_path.exists():
         return False
     try:
-        with open(lock_path) as fh:
+        with open(lock_path, encoding="ascii") as fh:
             if not try_lock(fh.fileno(), shared=True):
                 return True
             unlock(fh.fileno())

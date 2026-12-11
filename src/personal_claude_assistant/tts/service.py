@@ -185,7 +185,7 @@ class TtsService:
 
     def _modes(self) -> dict[str, str]:
         try:
-            data = json.loads(self._modes_file.read_text())
+            data = json.loads(self._modes_file.read_text(encoding="utf-8"))
             return {k: v for k, v in data.items() if v in MODES}
         except (OSError, ValueError, AttributeError):
             return {}
@@ -197,7 +197,7 @@ class TtsService:
         modes = self._modes()
         modes[chat] = mode
         self.root.mkdir(parents=True, exist_ok=True)
-        self._modes_file.write_text(json.dumps(modes))
+        self._modes_file.write_text(json.dumps(modes), encoding="utf-8")
 
     def should_speak(self, chat: str, voice_message: bool) -> bool:
         m = self.mode(chat)

@@ -281,7 +281,7 @@ class ZeppClient:
     # token cache
     def _load(self) -> ZeppToken | None:
         try:
-            tok = ZeppToken(**json.loads(self.token_path.read_text()))
+            tok = ZeppToken(**json.loads(self.token_path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
             return None
         return tok if tok.account == _account(self._email) else None
@@ -290,7 +290,7 @@ class ZeppClient:
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.token_path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(asdict(tok), f)
         os.chmod(tmp, 0o600)
         tmp.replace(self.token_path)

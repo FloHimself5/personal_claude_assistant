@@ -33,7 +33,7 @@ def parse_home(data: dict[str, Any]) -> tuple[float, float, str]:
 
 def load_home(data_dir: Path) -> dict[str, Any] | None:
     try:
-        v = json.loads((data_dir / FILE).read_text())
+        v = json.loads((data_dir / FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return v if isinstance(v, dict) and "lat" in v and "lon" in v else None
@@ -70,7 +70,7 @@ async def set_home(data: dict[str, Any], settings: Any, nearest_stop: NearestSto
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(home, f)
     os.replace(tmp, path)
     apply_home_override(settings)

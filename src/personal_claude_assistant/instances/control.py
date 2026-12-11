@@ -180,7 +180,9 @@ def control_state(settings: Any) -> dict[str, Any]:
 
 def _token(inst: Instance, root: Path | None) -> str:
     try:
-        return (instance_dir(inst.name, root) / "data" / "dashboard_token").read_text().strip()
+        return (
+            (instance_dir(inst.name, root) / "data" / "dashboard_token").read_text(encoding="utf-8").strip()
+        )
     except OSError:
         return ""
 

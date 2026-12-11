@@ -37,7 +37,7 @@ def save_token(data_dir: Path, token: str) -> str:
     p = _file(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(token)
     os.chmod(p, 0o600)
     return "file"
@@ -52,7 +52,7 @@ def load_token(data_dir: Path) -> str | None:
     except Exception:  # noqa: BLE001, S110
         pass
     try:
-        return _file(data_dir).read_text().strip() or None
+        return _file(data_dir).read_text(encoding="utf-8").strip() or None
     except OSError:
         return None
 
