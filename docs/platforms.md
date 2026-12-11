@@ -314,6 +314,9 @@ What to change in `config.yaml`:
 - `mail_listener/imap.py`: `password_keychain` goes through `keyring` off macOS.
 - `connectivity/tailscale.py`: the watchdog also runs on Linux.
 - `debugger/service.py`: restart through `systemctl --user` on Linux.
+- `security/scan.py`: the nightly scan skips its file-mode checks (world-writable, secret file readable by
+  others, executable) on Windows, where access rules live in ACLs and every file reports mode 666; the
+  content and repo-leak scans run everywhere.
 - `doctor/platform.py`: the Platform check.
 
 ## Backup and smoke test

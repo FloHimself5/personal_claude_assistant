@@ -196,3 +196,23 @@ def test_schedule_and_registration(tmp_path: Path):
     assert mk(4, 0).seconds_until() == 1800
     assert mk(5, 30).seconds_until() == 23 * 3600
     assert "security.feature:SecurityFeature" in BUILTIN
+
+
+def test_mode_checks_are_skipped_on_windows(tmp_path: Path):
+    """Windows has no mode bits (Python reports 0o666 for every file): no permission findings, no "fixes";
+    the content scan still runs."""
+    data, ws = tmp_path / "data", tmp_path / "ws"
+    data.mkdir()
+    ws.mkdir()
+    env, note, sub = data / ".env", ws / "notes.txt", ws / "sub"
+    env.write_text("x")
+    env.chmod(0o666)
+    note.write_text(f"token = {GH}\n")
+    note.chmod(0o777)
+    sub.mkdir()
+    sub.chmod(0o777)
+    res = scanner(tmp_path, fix_permissions=True, platform="win32").run()
+    assert not res.fixed and env.stat().st_mode & 0o777 == 0o666
+    assert [(Path(f.path).name, f.kind.split(":")[0]) for f in res.findings] == [
+        ("notes.txt", "secret in file")
+    ]

@@ -630,3 +630,12 @@ def test_jarvis_claude_execs_the_sdk_cli(monkeypatch):
     monkeypatch.setattr(checks, "find_claude_cli", lambda: None)
     with pytest.raises(SystemExit, match="uv sync"):
         claude_cli.main([])
+
+
+def test_platform_security_permission_checks_are_listed_on_windows(tmp_path):
+    s = _settings(tmp_path)  # the security check is on by default
+    _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
+    assert any("file permission checks" in i for i in inactive) and problems == []
+    assert not any("permission" in i for i in _report(s, platform="linux", apple_silicon=False)[1])
+    off = _settings(tmp_path, security={"enabled": False})
+    assert not any("permission" in i for i in _report(off, platform="win32", apple_silicon=False)[1])

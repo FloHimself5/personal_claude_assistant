@@ -64,6 +64,8 @@ def platform_report(
             inactive.append("Tailscale watchdog (macOS/Linux only)")
         elif not exists(Path(cc.tailscale_cli)) and which("tailscale") is None:
             inactive.append("Tailscale watchdog (CLI not found)")
+    if name == "windows" and getattr(getattr(settings, "security", None), "enabled", False):
+        inactive.append("security check: file permission checks (Windows keeps access rules in ACLs)")
 
     ml = getattr(settings, "mail_listener", None)
     if ml is not None and getattr(ml, "enabled", False):

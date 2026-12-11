@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,6 +133,7 @@ class Scanner:
         fix_permissions: bool = False,
         max_bytes: int = 2 * 1024 * 1024,
         now: float | None = None,
+        platform: str = sys.platform,
     ) -> None:
         import time
 
@@ -143,6 +145,9 @@ class Scanner:
         self.ignore = list(ignore)
         self.patterns = [re.compile(p) for p in extra_patterns]
         self.fix = fix_permissions
+        # Windows keeps access rules in ACLs: Python reports every file there as 0o666 and chmod only
+        # toggles read-only, so the mode checks would flag (or "fix") every file, every night.
+        self.modes = platform != "win32"
         self.max_bytes = max_bytes
         self.findings: list[Finding] = []
         self.fixed: list[str] = []
@@ -198,6 +203,8 @@ class Scanner:
             self._add(Finding(str(p), "symlink points outside the allowed folders", MEDIUM, 0, "link"))
 
     def _mode_checks(self, p: Path, st: os.stat_result, *, is_dir: bool) -> None:
+        if not self.modes:
+            return
         mode = stat.S_IMODE(st.st_mode)
         tag = oct(mode)
         if mode & 0o002:
