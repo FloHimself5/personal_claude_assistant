@@ -121,6 +121,10 @@ stop at `ask` unless `harmless=True`. Events to trigger on come from `core/event
 Mail automations (`mail_auto/`) are the reference for event-driven kinds: `mail_triage` publishes `MailArrived` /
 `MailMoved` (ids only) and `mail_auto` turns them into `mail.*` proposals (parsing local, payloads without mail
 text; `mail.reply_draft` declares `risks=("send_external",)` and so never gets past `ask`).
+Home lights (`smarthome/automations.py`, `smarthome.auto` config): `smarthome.arrive_lights_on` (home zone entered
+between sunset and 01:00, sunset computed locally in `smarthome/sun.py`) and `smarthome.leave_lights_off` (you left
+and the partner's `us` presence state is not "home"); both undo to the saved on/brightness state, and a claim file
+next to the Hue credentials keeps a shared home from being switched twice.
 Background work that may wait calls `await usage_gate().wait("label")` (core/usage_gate.py) before a model run.
 Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
 times an hour, then a notice goes to the admin.

@@ -464,6 +464,16 @@ smarthome:
     host: null                # bridge IP/hostname; null = discover (mDNS _hue._tcp, then discovery.meethue.com)
     credentials: hue/credentials.json   # relative to data_dir
     cache_seconds: 30
+  auto:                       # lights follow you (autonomy kinds smarthome.arrive_lights_on / leave_lights_off, level tell)
+    enabled: false            # needs location.enabled with a saved home; undo restores on/brightness
+    arrive_on: true           # home between sunset and dark_until_hour: lights on (sunset computed locally)
+    arrive_scene: ""          # Hue scene name; empty = just switch arrive_rooms on
+    arrive_rooms: []          # e.g. ["Living room"]
+    dark_until_hour: 1
+    leave_off: true           # you left and the partner is not "home" (us presence): lights off
+    leave_rooms: []           # empty = all lights
+    unknown_is_away: false    # partner sharing off/paused/stale counts as away
+    only_admin: false         # true: only the admin instance acts (default: any, a claim file dedupes)
 
 kitchen:                      # shopping list, stock, recipes (data/kitchen.db); /shop /stock /cook
   # Recipes import: send Jarvis a recipe link, photo (cookbook page, handwritten card), PDF or text; he shows a

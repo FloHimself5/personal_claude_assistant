@@ -339,6 +339,31 @@ class HomeService:
             raise LookupError("no such scene")
         return await self._recall(home, s)
 
+    # -- for automations: remember and restore light state ---------------------------------------
+    async def light_state(self, rooms: list[str] | None = None) -> dict[str, dict[str, Any]]:
+        """{light id: {"on", "brightness"}} of the named rooms/zones/lights (every light when none given),
+        from a fresh read. Colour is not kept: an undo restores on/off and brightness."""
+        home = await self.home(force=True)
+        ids: set[str] = set()
+        for q in rooms or []:
+            t = resolve(home, q)
+            if t is None:
+                continue
+            if t.light is not None:
+                ids.add(t.light.id)
+            elif t.group is not None:
+                ids.update(t.group.lights)
+        if not rooms:
+            ids = set(home.lights)
+        return {i: {"on": home.lights[i].on, "brightness": home.lights[i].brightness} for i in sorted(ids)}
+
+    async def restore_lights(self, state: dict[str, dict[str, Any]]) -> None:
+        for lid, s in state.items():
+            body: dict[str, Any] = {"on": {"on": bool(s.get("on"))}}
+            if s.get("on") and s.get("brightness"):
+                body["dimming"] = {"brightness": float(s["brightness"])}
+            await self.client.put("light", lid, body)
+
     async def _recall(self, home: Home, s: Scene) -> str:
         await self.client.put("scene", s.id, {"recall": {"action": "active"}})
         g = home.group(s.group)

@@ -1412,12 +1412,38 @@ class HueConfig(BaseModel):
     cache_seconds: float = Field(30, ge=0)
 
 
+class SmarthomeAutoConfig(BaseModel):
+    """Lights that follow you home (autonomy kinds ``smarthome.arrive_lights_on`` and
+    ``smarthome.leave_lights_off``, default level "tell"; change it with ``autonomy.levels``).
+    Needs ``location`` with a saved home."""
+
+    enabled: bool = False
+    arrive_on: bool = True
+    """Arriving home between sunset and `dark_until_hour`: lights on (sunset computed locally)."""
+    arrive_scene: str = ""
+    """Hue scene to recall (empty: just switch `arrive_rooms` on)."""
+    arrive_rooms: list[str] = Field(default_factory=list)
+    """Rooms/zones/lights for the scene's room or for plain switching on; empty and no scene: nothing."""
+    dark_until_hour: int = Field(1, ge=0, le=6)
+    """Local hour (after midnight) when "after dark" ends."""
+    leave_off: bool = True
+    """You left and the partner's shared presence is not "home": lights off."""
+    leave_rooms: list[str] = Field(default_factory=list)
+    """What to switch off; empty: every light."""
+    unknown_is_away: bool = False
+    """Partner sharing off / paused / stale ("unknown"): treat as away (default: maybe home, do nothing)."""
+    only_admin: bool = False
+    """Only the admin instance acts (default: any instance for its own person; a claim file next to the Hue
+    credentials makes sure a shared home is switched once)."""
+
+
 class SmarthomeConfig(BaseModel):
     """Philips Hue lights: Jarvis tools (home_status, light_set, scene_activate), `/light` and
     ``/api/v1/home`` for the app."""
 
     enabled: bool = False
     hue: HueConfig = Field(default_factory=HueConfig)
+    auto: SmarthomeAutoConfig = Field(default_factory=SmarthomeAutoConfig)
 
 
 class KitchenConfig(BaseModel):
