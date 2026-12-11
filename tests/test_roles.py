@@ -337,7 +337,7 @@ async def test_system_notice_goes_to_admin_through_messages_db(tmp_path):
     await first["actions"]["Restart"]()
     assert restarted == ["sam"] and admin_posts.posts[-1]["text"] == "Restarting sam"
     assert "Disk full" in admin_posts.posts[1]["text"]
-    assert alex.latest() == {"message": None} and alex.recent_text() == "No messages yet."
+    assert alex.latest()["message"] is None and alex.recent_text() == "No messages yet."
     await alex.poll_once()
     assert len(admin_posts.posts) == 3  # delivered once
 

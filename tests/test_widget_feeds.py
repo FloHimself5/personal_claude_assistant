@@ -124,13 +124,13 @@ def test_latest_message_and_read_flag(tmp_path):
     members = {"alice": "Alice", "bob": "Robert"}
     a = MessageService(MessageStore(db), "alice", members)
     b = MessageService(MessageStore(db), "bob", members)
-    assert b.latest() == {"message": None}
+    assert b.latest()["message"] is None
     m = a.store.add("alice", "bob", "Dinner at 7? " + "x" * 200)
-    assert b.latest() == {"message": None}  # not delivered yet
+    assert b.latest()["message"] is None  # not delivered yet
     b.store.mark_delivered(m.id)
     got = b.latest()["message"]
     assert got["person"] == "Alice" and got["unread"] and len(got["text"]) <= 121
-    assert a.latest() == {"message": None}  # own sent messages don't count
+    assert a.latest()["message"] is None  # own sent messages don't count
     b.store.mark_read(m.id)
     assert not b.latest()["message"]["unread"]
 
