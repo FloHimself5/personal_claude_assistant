@@ -326,6 +326,33 @@ def security(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+SECRET_FIELDS = ("name", "group", "kind", "set", "changed")
+
+
+def secrets(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per instance: which keys / credential files are set, with their last-changed time. Only the known
+    fields are copied (and ``set`` is forced to a bool), so a value can never travel through this view."""
+    out = []
+    for e in entries:
+        reply = e.get("reply") if isinstance(e.get("reply"), dict) else None
+        items = []
+        for it in (reply or {}).get("items") or []:
+            if not isinstance(it, dict):
+                continue
+            row = {k: it.get(k) for k in SECRET_FIELDS}
+            row["set"] = bool(row["set"])
+            row["changed"] = str(row["changed"])[:25] if row["changed"] else None
+            for k in ("name", "group", "kind"):
+                row[k] = str(row[k] or "")[:60]
+            items.append(row)
+        out.append({
+            "name": str(e.get("name", "")), "role": str(e.get("role", "")), "error": str(e.get("error", "")),
+            "known": reply is not None, "entries": items,
+            "missing": [str(m)[:120] for m in (reply or {}).get("missing") or []],
+        })  # fmt: skip
+    return out
+
+
 def audit(entries: list[Any], q: str = "", actor: str = "", action: str = "") -> dict[str, Any]:
     """Audit rows filtered by free text (target/result), actor prefix and action prefix."""
     q, actor, action = q.strip().lower(), actor.strip().lower(), action.strip().lower()

@@ -123,7 +123,9 @@ def wire_ops(app: App) -> None:
     )
     if dash is not None:
         dash.ops_summary = summary
-        dash.ops_control = make_handler(settings, _service(app, "connections"))
+        dash.ops_control = make_handler(
+            settings, _service(app, "connections"), _service(app, "security"), _service(app, "backup")
+        )
     if not inst.managed:
         return
     own = settings.base_dir.name

@@ -9,6 +9,7 @@ instance's folder as Bearer), so the same console later drives instances on anot
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import urllib.error
@@ -66,20 +67,49 @@ def set_role(name: str, role: str, root: Path | None = None) -> list[str]:
 # ---- on every instance: POST /ops/control/<action> -----------------------------------------------------
 
 
-def make_handler(settings: Any, connections: Any = None) -> Callable[[str, dict[str, Any]], Any]:
+def make_handler(
+    settings: Any, connections: Any = None, security: Any = None, backup: Any = None
+) -> Callable[[str, dict[str, Any]], Any]:
     """async handle(action, body) -> JSON-able dict for this instance. Actions:
 
     - ``overrides``: ``{"set": {key: value}, "remove": [key]}`` (allow-listed keys only)
-    - ``connection``: ``{"service": name, "op": "pause"|"resume"|"disconnect"}``"""
+    - ``connection``: ``{"service": name, "op": "pause"|"resume"|"disconnect"}``
+    - ``secrets``: which allow-listed keys / credential files are set (names and times, never values)
+    - ``scan`` / ``backup``: run the security scan / a backup now (counts and ok flags only)"""
 
     async def handle(action: str, body: dict[str, Any]) -> dict[str, Any]:
         if action == "overrides":
             return apply_overrides(settings.base_dir, body, settings)
         if action == "connection":
             return await connection_op(connections, body)
+        if action == "secrets":
+            from .secrets_state import collect
+
+            return await asyncio.to_thread(collect, settings)
+        if action == "scan":
+            return await scan_now(security)
+        if action == "backup":
+            return await backup_now(backup)
         raise ControlError(f"unknown action {action!r}")
 
     return handle
+
+
+async def scan_now(security: Any) -> dict[str, Any]:
+    if security is None:
+        raise ControlError("the security scan is off on this instance")
+    await asyncio.to_thread(security.check)  # updates its state: the summary (and the console) follow
+    last = security.last or {}
+    return {"ok": True, "files": int(last.get("files") or 0), "new": int(last.get("new") or 0),
+            "findings": int(last.get("findings") or 0)}  # fmt: skip
+
+
+async def backup_now(backup: Any) -> dict[str, Any]:
+    if backup is None:
+        raise ControlError("backups are off on this instance")
+    await asyncio.to_thread(backup.run_sync)  # failures are recorded in its state, never raised
+    healthy, _detail = backup.healthy()  # the detail may name paths: not passed on
+    return {"ok": True, "healthy": bool(healthy)}
 
 
 def apply_overrides(base_dir: Path, body: dict[str, Any], settings: Any = None) -> dict[str, Any]:

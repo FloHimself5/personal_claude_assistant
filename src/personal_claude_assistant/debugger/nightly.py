@@ -210,6 +210,7 @@ class NightlyDebug:
         lock: FileLock,
         clock: Callable[[], datetime] | None = None,
         poll: float = 2.0,
+        soft: Callable[[], int] | None = None,
     ) -> None:
         self.cfg = cfg
         self.debugger = debugger
@@ -221,6 +222,7 @@ class NightlyDebug:
         self.lock = lock
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.poll = poll
+        self.soft = soft  # collects soft failures (R05) from the chat log into the local store
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -244,6 +246,12 @@ class NightlyDebug:
 
     async def run_once(self) -> str:
         """One pass. Returns 'locked' | 'nothing' | 'posted'."""
+        if self.soft is not None:
+            try:
+                n = await asyncio.to_thread(self.soft)
+                log.info("nightly self-check: %d new soft failure(s) kept for the weekly review", n)
+            except Exception:
+                log.exception("nightly: soft-failure scan failed")
         if not self.lock.acquire():
             log.info("nightly self-check: another instance holds the lock; skipping")
             return "locked"
@@ -323,7 +331,7 @@ class NightlyDebug:
 
 
 def make_nightly(
-    settings: Any, debugger: Any, error_store: Any, notify: Any, proactive: Any
+    settings: Any, debugger: Any, error_store: Any, notify: Any, proactive: Any, applog: Any = None
 ) -> NightlyDebug | None:
     """Wire the nightly check; None unless enabled and a proactive chat exists."""
     cfg = settings.debugger.nightly
@@ -336,6 +344,15 @@ def make_nightly(
         )
 
     log.info("nightly self-check on (%s, max %d issues)", cfg.time, cfg.max_issues)
+    soft = None
+    if applog is not None:
+        from .soft_failures import SoftFailureStore, collect
+
+        store = SoftFailureStore(settings.data_dir / "soft_failures.json")
+
+        def soft() -> int:
+            return collect(applog(), store)
+
     return NightlyDebug(
         cfg,
         debugger,
@@ -345,4 +362,5 @@ def make_nightly(
         post,
         (proactive[0], proactive[1]),
         FileLock(lock_path(settings.data_dir)),
+        soft=soft,
     )

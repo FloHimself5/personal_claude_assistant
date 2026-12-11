@@ -74,7 +74,14 @@ def _start_jobs(app: App) -> None:
     if app.debugger is not None and app.settings.debugger.nightly.enabled:
         from ..debugger.nightly import make_nightly
 
-        nightly = make_nightly(app.settings, app.debugger, app.error_store, app.notify, app.proactive)
+        nightly = make_nightly(
+            app.settings,
+            app.debugger,
+            app.error_store,
+            app.notify,
+            app.proactive,
+            applog=lambda: getattr(app.ctx.channels.get("app"), "log", None),
+        )
         if nightly is not None:
             _bg(app, nightly.run(stop), "nightly-debug")
     if app.apply_guard is not None and app.apply_guard.load() is not None:

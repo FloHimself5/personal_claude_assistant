@@ -28,7 +28,10 @@ from . import views
 SELF_RESTART_DELAY = 1.5
 RESTART_WAIT = 900  # seconds: a restart waits for running jobs first
 DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect"})
-INSTANCE_ACTIONS = frozenset({"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect"})
+INSTANCE_ACTIONS = frozenset(
+    {"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect", "scan", "backup"}
+)
+SLOW_OP_TIMEOUT = 600.0  # seconds: a scan or a backup runs on the instance before it answers
 ACTIONS = INSTANCE_ACTIONS | {"revoke"}
 CONFIRM_TTL = 300.0
 PERM_LABELS = {
@@ -196,6 +199,19 @@ class Controller:
                 return line, {"self": True}, ""
             line = await asyncio.to_thread(self.restart, target, self.root)
             return line, {}, "Your admin is restarting your Jarvis (it waits for running jobs first)."
+        if action in ("scan", "backup"):
+            inst = find(target, self.root)
+            res = await asyncio.to_thread(self.send, inst, action, {}, self.root, timeout=SLOW_OP_TIMEOUT)
+            if action == "scan":
+                new, files = int(res.get("new") or 0), int(res.get("files") or 0)
+                detail = {"files": files, "new": new, "findings": int(res.get("findings") or 0)}
+                return f"{target}: security scan done, {new} new finding(s) in {files} files", detail, ""
+            healthy = bool(res.get("healthy"))
+            return (
+                f"{target}: backup {'ok' if healthy else 'FAILED (see Security & backups)'}",
+                {"ok": healthy},
+                "",
+            )
         if action in ("pause", "resume", "disconnect"):
             service = str(args.get("service", ""))
             inst = find(target, self.root)
@@ -221,6 +237,26 @@ class Controller:
 
         loop.call_later(self.self_delay, fire)
         return f"Restarting {target} (this console reconnects by itself)…"
+
+    async def secrets(self) -> list[dict[str, Any]]:
+        """Per instance: which allow-listed keys and credential files are set (asked of each instance on
+        ``/ops/control/secrets``; names and times only, filtered again in ``views.secrets``)."""
+        out = []
+        for row in await self.rows():
+            name = str(row.get("name", ""))
+            entry: dict[str, Any] = {"name": name, "role": row.get("role") or "", "reply": None, "error": ""}
+            inst = find(name, self.root)
+            if inst is None or not row.get("enabled", True):
+                entry["error"] = "not running"
+            elif not row.get("up"):
+                entry["error"] = "not responding"
+            else:
+                try:
+                    entry["reply"] = await asyncio.to_thread(self.send, inst, "secrets", {}, self.root)
+                except ictl.ControlError as e:
+                    entry["error"] = str(e)[:120]
+            out.append(entry)
+        return views.secrets(out)
 
     async def restart_status(self, name: str, since: float | None = None) -> dict[str, Any]:
         """``restarting`` until the instance is up again with a start newer than the request (and nothing

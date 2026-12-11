@@ -15,6 +15,7 @@ from typing import Any
 from ..config import FeedbackConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext
 from ..core.interfaces import Card, CardSection
+from ..debugger.soft_failures import SoftFailureStore
 from ..diagnostics.redact import hide_personal
 
 log = logging.getLogger("assistant")
@@ -63,7 +64,10 @@ class WeeklyReview:
         post: Post,
         state_path: Path,
         clock: Callable[[], datetime] | None = None,
+        soft: Callable[[float], list[Any]] | None = None,
     ) -> None:
+        self.soft = soft
+        """since (epoch) -> soft failures kept by the nightly self-check (redacted; R05)."""
         self.cfg = cfg
         self.log_ = log_
         self.agent = agent
@@ -89,28 +93,45 @@ class WeeklyReview:
         applog = self.log_()
         agent = self.agent()
         self.state_path.write_text(json.dumps({"last": now.date().isoformat()}), encoding="utf-8")
-        if applog is None or agent is None:
-            return False
         since = now.timestamp() - 7 * 86400
-        rows = applog.feedback_since(since, -1)
-        if not rows:
+        rows = applog.feedback_since(since, -1) if applog is not None else []
+        soft = self.soft_lines(since)
+        fixes: list[str] = []
+        if rows and agent is not None:
+            answer = await agent.oneshot(
+                build_prompt(rows), source="routine", ref="feedback_review", minimal=True
+            )
+            fixes = parse_fixes(answer or "")
+        if not fixes and not soft:
             return False
-        answer = await agent.oneshot(
-            build_prompt(rows), source="routine", ref="feedback_review", minimal=True
-        )
-        fixes = parse_fixes(answer or "")
-        if not fixes:
-            return False
+        sections, text = [], ["Weekly feedback review"]
+        if fixes:
+            numbered = [f"{i}. {f}" for i, f in enumerate(fixes, 1)]
+            sections.append(CardSection("Suggested fixes", numbered))
+            text += numbered
+        if soft:
+            head = "Soft failures (proposals only, nothing applied)"
+            sections.append(CardSection(head, soft))
+            text += [head, *soft]
         n = len(rows)
         card = Card(
             title="Weekly feedback review",
-            subtitle=f"{n} thumbs-down turn{'s' if n != 1 else ''} this week",
-            sections=[CardSection("Suggested fixes", [f"{i}. {f}" for i, f in enumerate(fixes, 1)])],
+            subtitle=f"{n} thumbs-down turn{'s' if n != 1 else ''}, {len(soft)} soft failure(s) this week",
+            sections=sections,
         )
-        await self.post(
-            "Weekly feedback review\n" + "\n".join(f"{i}. {f}" for i, f in enumerate(fixes, 1)), card
-        )
+        await self.post("\n".join(text), card)
         return True
+
+    def soft_lines(self, since: float) -> list[str]:
+        """The week's soft failures (could not do it / tool error / asked twice), redacted again on output."""
+        if self.soft is None:
+            return []
+        try:
+            items = self.soft(since)
+        except Exception:
+            log.exception("feedback review: soft failures unavailable")
+            return []
+        return [f"{i}. {_clip(f.line(), 700)}" for i, f in enumerate(items[:MAX_TURNS], 1)]
 
     async def run(self, stop: asyncio.Event, every: float = 300.0) -> None:
         while not stop.is_set():
@@ -151,6 +172,7 @@ class FeedbackFeature(Feature):
             lambda: self.agent,
             post,
             ctx.data_dir / "feedback_review.json",
+            soft=SoftFailureStore(ctx.data_dir / "soft_failures.json").since,
         )
         log.info("feedback review on (%s %s)", cfg.day, cfg.time)
         return self.svc

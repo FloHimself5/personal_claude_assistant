@@ -38,7 +38,8 @@ HEADERS = {
 SCREENS = [
     ("Monitor", [("overview", "Overview", "/admin"), ("insights", "Insights", "/admin/insights"),
                  ("agents", "Agents & jobs", "/admin/agents"),
-                 ("security", "Security & backups", "/admin/security")]),
+                 ("security", "Security & backups", "/admin/security"),
+                ("secrets", "Secrets", "/admin/secrets")]),
     ("Manage", [("users", "Users & roles", "/admin/users"),
                 ("permissions", "Permissions", "/admin/permissions"),
                 ("features", "Features", "/admin/features"),
@@ -87,7 +88,8 @@ def live_marks(rows: list[dict[str, Any]]) -> str:
     other always-moving numbers are left out so an unchanged console sends no event."""
     mb = views.menubar(rows, limit=50)
     jobs = [(a["name"], a["queued"], a["running"], a["waiting"]) for a in views.agents(rows)]
-    body = json.dumps([mb, jobs], sort_keys=True, default=str)
+    sec = [(x["name"], x["scan"], x["backup"]) for x in views.security(rows)]  # "Scan now" / "Backup now"
+    body = json.dumps([mb, jobs, sec], sort_keys=True, default=str)
     return hashlib.sha256(body.encode()).hexdigest()[:16]
 
 
@@ -248,12 +250,20 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return page("agents.html", active="agents", device=dev.name, ag=ag, live=True)
 
     @app.get("/admin/security", response_class=HTMLResponse)
-    async def console_security(request: Request) -> Response:
+    async def console_security(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
         sx = views.security(await instance_rows(ctx()))
-        return page("security.html", active="security", device=dev.name, sx=sx, live=True)
+        return page("security.html", active="security", device=dev.name, sx=sx, live=True,
+                    msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.get("/admin/secrets", response_class=HTMLResponse)
+    async def console_secrets(request: Request) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        return page("secrets.html", active="secrets", device=dev.name, sx=await ctl.secrets())
 
     @app.get("/admin/audit", response_class=HTMLResponse)
     async def console_audit(
@@ -508,6 +518,12 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
     async def api_security(request: Request) -> JSONResponse:
         require_device(request)
         return JSONResponse({"instances": views.security(await instance_rows(ctx()))}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/secrets")
+    async def api_secrets(request: Request) -> JSONResponse:
+        """Which keys and credentials each instance has: names, set / missing, last changed. No values."""
+        require_device(request)
+        return JSONResponse({"instances": await ctl.secrets()}, headers=HEADERS)
 
     @app.get("/admin/api/v1/features")
     async def api_features(request: Request) -> JSONResponse:

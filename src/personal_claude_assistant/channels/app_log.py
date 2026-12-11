@@ -123,6 +123,15 @@ class AppLog:
         ).fetchall()
         return [_row(r) for r in reversed(rows)]
 
+    def turns_since(self, since: float) -> list[dict[str, Any]]:
+        """User and assistant messages created since `since`, oldest first (for the nightly self-check)."""
+        rows = self._db.execute(
+            "SELECT id, chat_id, role, text, created FROM app_messages "
+            "WHERE created >= ? AND deleted = 0 AND role IN ('user', 'assistant') ORDER BY id",
+            (since,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     # ---- feedback (thumbs on replies) -------------------------------------------------------
 
     def set_feedback(self, chat_id: str, message_id: int | str, rating: int, note: str = "") -> bool:
