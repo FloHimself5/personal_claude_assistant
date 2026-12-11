@@ -435,3 +435,20 @@ async def test_overview_and_restart(tmp_path):
     assert "Restarting sam" in ops.spawn_restart("sam", root, popen=lambda a, **kw: calls.append(a))
     assert calls[0][-2:] == ["restart", "sam"] and str(root) in calls[0]
     assert ops.spawn_restart("nobody", root, popen=lambda a, **kw: None).startswith("Unknown")
+
+
+def test_restart_helper_is_detached_per_os(tmp_path):
+    assert ops.detach_kwargs("darwin") == {"start_new_session": True} == ops.detach_kwargs("linux")
+    win = ops.detach_kwargs("win32")
+    # no console, own process group, outside the service's job (Task Scheduler ends the whole job)
+    assert win == {"creationflags": 0x00000008 | 0x00000200 | 0x01000000}
+    root = tmp_path / "root"
+    registry.save([Instance("alex", 8787)], root, admin="alex")
+    seen: list[dict] = []
+    assert "Restarting alex" in ops.spawn_restart("alex", root, popen=lambda a, **kw: seen.append(kw))
+    assert seen[0].items() >= ops.detach_kwargs().items()
+
+    def refused(args, **kw):  # e.g. Windows: the job does not allow a process to leave it
+        raise PermissionError("access denied")
+
+    assert "restart failed to start" in ops.spawn_restart("alex", root, popen=refused)

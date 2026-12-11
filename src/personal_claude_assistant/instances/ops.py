@@ -400,6 +400,19 @@ def spawn_restart(
     return line
 
 
+def detach_kwargs(platform: str = sys.platform) -> dict[str, Any]:
+    """``Popen`` arguments that let the helper outlive this process: an own session on POSIX; on Windows
+    no console, an own process group and out of the service's job (Task Scheduler ends a task's whole job,
+    which would stop the helper before it starts the task again). Where the job forbids leaving it, the
+    start fails and the caller reports that instead of stopping without a restart."""
+    if platform != "win32":
+        return {"start_new_session": True}
+    detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    return {"creationflags": detached | group | breakaway}
+
+
 def _spawn_restart(name: str, root: Path | None, popen: Callable[..., Any]) -> str:
     names = {i.name for i in load(root)}
     if name not in names:
@@ -409,7 +422,7 @@ def _spawn_restart(name: str, root: Path | None, popen: Callable[..., Any]) -> s
         args += ["--root", str(root)]
     args += ["restart", name]
     try:
-        popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach_kwargs())
     except OSError as e:
         return f"{name}: restart failed to start ({e})."
     log.info("restart of instance %s requested", name)
