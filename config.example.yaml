@@ -563,3 +563,13 @@ learned:                      # weekly "What Jarvis learned" card (new facts: Ke
   day: sun                    # mon..sun
   time: "18:00"               # held back during quiet hours, sent when they end
   max_facts: 8
+
+birthdays:                    # birthdays from the phone contacts (name + birthday only, kept locally) and gift ideas
+  enabled: true               # needs the app Contacts connection
+  lead_days: 7                # reminder this many days ahead, and on the day
+  hour: 9                     # local hour the daily check starts (quiet hours still apply)
+
+health_weekly:                # one calm weekly health card (steps, sleep, activity vs last week); needs health.enabled
+  enabled: true
+  day: sun                    # mon..sun
+  time: "19:00"

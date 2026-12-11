@@ -75,6 +75,7 @@ object CommandRunner {
             JSONObject().put("ok", r.isSuccess).apply { r.exceptionOrNull()?.let { put("error", it.message) } }
         },
         "contacts.lookup" to { p -> Contacts.lookup(ctx, p.optString("name")) },
+        "contacts.birthdays" to { _ -> Contacts.birthdays(ctx) },
         "media.control" to { p -> Media.control(ctx, p.optString("action")) },
         "media.now_playing" to { _ -> Media.nowPlaying(ctx) },
         "media.open" to { p -> Media.open(ctx, p.optString("uri")) },
@@ -103,6 +104,23 @@ object Contacts {
                 data(ctx, id, ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Organization.COMPANY)?.let { o.put("organization", it) }
                 birthday(ctx, id)?.let { o.put("birthday", it) }
                 out.put(o)
+            }
+        }
+        return JSONObject().put("ok", true).put("contacts", out)
+    }
+
+    /** Name and birthday only, for contacts that have one (max 1000); the server keeps them locally. */
+    fun birthdays(ctx: Context): JSONObject {
+        if (!canRead(ctx)) return JSONObject().put("ok", false).put("error", "Kontaktzugriff fehlt")
+        val out = JSONArray()
+        ctx.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.DISPLAY_NAME, ContactsContract.CommonDataKinds.Event.START_DATE),
+            "${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.CommonDataKinds.Event.TYPE} = ?", arrayOf(ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY.toString()), null,
+        )?.use { c ->
+            while (c.moveToNext() && out.length() < 1000) {
+                val name = c.getString(0).orEmpty()
+                val day = c.getString(1).orEmpty()
+                if (name.isNotBlank() && day.isNotBlank()) out.put(JSONObject().put("name", name).put("birthday", day))
             }
         }
         return JSONObject().put("ok", true).put("contacts", out)

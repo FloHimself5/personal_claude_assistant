@@ -41,6 +41,8 @@ BUILTIN: list[str] = [
     "fastpath.feature:FastPathFeature",
     "memo.feature:MemoFeature",
     "learned.feature:LearnedFeature",
+    "birthdays.feature:BirthdaysFeature",  # after connections: asks the phone for birthdays
+    "health_weekly.feature:HealthWeeklyFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

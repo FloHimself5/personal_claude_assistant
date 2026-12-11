@@ -850,6 +850,7 @@ while it was offline, expire after `connections.command_ttl_hours`).
 |---|---|---|---|
 | `calendar.write` | `{op: "create", calendar_id, event: {title, start, end, all_day, location}}` / `{op: "update", calendar_id, event_id, patch: {title?, start?, end?, location?}}` / `{op: "delete", calendar_id, event_id}` | `{ok}` | Queued (persisted) when not acked within `command_timeout_seconds`; Jarvis asks the user to confirm first (P07). Re-sync the calendar after. |
 | `contacts.lookup` | `{name}` | `{ok, contacts: [{name, phones[], emails[], address?, birthday?, organization?}]}` | Only the matches; never stored on the server; not queued. |
+| `contacts.birthdays` | `{}` | `{ok, contacts: [{name, birthday}]}` | Name and birthday only, for contacts that have one; the server keeps them locally (`birthdays.db`) for reminders. Needs the Contacts connection; not queued. |
 | `media.control` | `{action: play\|pause\|next\|previous\|volume_up\|volume_down}` | `{ok}` | Not queued; no answer within `media_timeout_seconds` -> "Phone not reachable." |
 | `media.now_playing` | `{}` | `{ok, title?, artist?, playing?, app?}` | Same. |
 | `media.open` | `{uri}` (`spotify:playlist:...`) | `{ok}` | Playlist by link or alias (S02). |

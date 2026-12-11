@@ -1447,6 +1447,28 @@ class FastpathConfig(BaseModel):
     intents: FastpathIntentsConfig = Field(default_factory=FastpathIntentsConfig)
 
 
+class BirthdaysConfig(BaseModel):
+    """Birthdays from the phone's contacts (name and birthday only, kept locally) with gift ideas per person
+    (birthdays/). A reminder `lead_days` ahead and on the day, at `hour`; nothing leaves this machine.
+    Needs the app's Contacts connection."""
+
+    enabled: bool = True
+    lead_days: int = Field(7, ge=1, le=60)
+    hour: int = Field(9, ge=0, le=23)
+    """Local hour from which the daily check runs (quiet hours still apply)."""
+    sync_hours: float = Field(24.0, ge=1, le=720)
+    """How old the saved birthday list may get before the phone is asked again."""
+
+
+class HealthWeeklyConfig(BaseModel):
+    """One calm weekly card (steps, sleep, activity vs the previous week; no scores, no streaks), from the
+    health archive (health_weekly/). Needs health.enabled."""
+
+    enabled: bool = True
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
+    time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1491,6 +1513,8 @@ class Settings(BaseModel):
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     memo: MemoConfig = Field(default_factory=MemoConfig)
     learned: LearnedConfig = Field(default_factory=LearnedConfig)
+    birthdays: BirthdaysConfig = Field(default_factory=BirthdaysConfig)
+    health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
