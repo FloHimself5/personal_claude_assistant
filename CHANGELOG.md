@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.15 (2026-12-11)
+- **Lidl Plus login**: the in-app sign-in page rendered blank; the login view now enables DOM storage and cookies the page needs.
+- **Fix**: the Lidl feature is built after Connections, so it registers as a connection (the app said "not found").
+
 ## 0.4.14 (2026-12-11)
 - **Maps (app)**: every route card shows a non-interactive 16:9 map preview (route line, start and end markers; tap = fullscreen map; "Map unavailable" when no tiles arrive). Settings > Map style: Auto (CARTO Voyager in light, Dark Matter in dark; the default), OpenStreetMap, Humanitarian, OpenTopoMap, with an attribution line; the hard-coded colour inversion is gone.
 - **Appearance (app)**: Settings > Appearance: colour scheme "Instance colour" (follows `instance.color` from `/status`, the default) or Blue, Pink, Green, Purple, Orange, Teal, each with a generated light and dark Material 3 palette checked for AA contrast; theme mode System, Light or Dark (also drives the map style Auto). The launcher icon keeps following the instance colour.

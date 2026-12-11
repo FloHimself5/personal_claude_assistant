@@ -95,6 +95,11 @@ private fun LidlLoginDialog(authUrl: String, onCallback: (String) -> Unit, onClo
     val web = remember(authUrl) {
         WebView(ctx).apply {
             settings.javaScriptEnabled = true
+            // the Lidl sign-in page is a script app: without DOM storage it renders blank
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.allowFileAccessFromFileURLs = false
