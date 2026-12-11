@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Connections · Jarvis Admin{% endblock %}
 {% block main %}
+{% from "_restart.html" import restart_btn %}
 <div class="head"><h1>Connections</h1><span class="sub">state and last sync only · pause keeps settings and data, takes nothing in</span></div>
 {% include "_flash.html" %}
 <section class="card" style="overflow-x:auto">
 <table>
-  <thead><tr><th>Connection</th>{% for i in cx.instances %}<th><span class="dot {{ i.status }}"></span> {{ i.name }}</th>{% endfor %}</tr></thead>
+  <thead><tr><th>Connection</th>{% for i in cx.instances %}<th><span class="dot {{ i.status }}"></span> {{ i.name }}{% if i.restart_needed %} <span class="pill warn">restart needed</span> {{ restart_btn(i.name, "/admin/connections") }}{% endif %}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for r in cx.rows %}
     <tr><td>{{ r.service }}</td>

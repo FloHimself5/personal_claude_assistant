@@ -23,7 +23,10 @@ from ..instances import overrides
 from ..instances.home import instance_dir
 from ..instances.ops import spawn_restart
 from ..instances.registry import ROLES, find
+from . import views
 
+SELF_RESTART_DELAY = 1.5
+RESTART_WAIT = 900  # seconds: a restart waits for running jobs first
 DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect"})
 INSTANCE_ACTIONS = frozenset({"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect"})
 ACTIONS = INSTANCE_ACTIONS | {"revoke"}
@@ -80,10 +83,15 @@ class Controller:
         set_role: Callable[..., list[str]] = ictl.set_role,
         restart: Callable[..., str] = spawn_restart,
         clock: Callable[[], float] = time.time,
+        own: Callable[[], str] | None = None,
+        self_delay: float = SELF_RESTART_DELAY,
     ) -> None:
         self.svc, self.rows, self.root = svc, rows, root
         self.send, self.set_role, self.restart = send, set_role, restart
         self.clock = clock
+        self.own, self.self_delay = own, self_delay
+        self.restarts: dict[str, float] = {}  # instance -> when the console last asked for its restart
+        self._tasks: set[asyncio.Future[Any]] = set()
         self._pending: dict[str, tuple[str, str, str, float]] = {}
 
     # ---- typed confirmation --------------------------------------------------------------------------
@@ -182,6 +190,10 @@ class Controller:
             return ("; ".join(lines) + "; restart needed", {"role": role},
                     f"Your admin set your Jarvis to role {role}{later}.")  # fmt: skip
         if action == "restart":
+            self.restarts[target] = self.clock()
+            if self.own is not None and target == self.own():
+                line = self._restart_self(target)
+                return line, {"self": True}, ""
             line = await asyncio.to_thread(self.restart, target, self.root)
             return line, {}, "Your admin is restarting your Jarvis (it waits for running jobs first)."
         if action in ("pause", "resume", "disconnect"):
@@ -197,6 +209,42 @@ class Controller:
         # revoke (a console device)
         n = self.svc.revoke(target, actor)
         return f"{n} console device(s) named {target!r} revoked", {}, ""
+
+    def _restart_self(self, target: str) -> str:
+        """The console lives in the instance it restarts: answer first, restart a moment later."""
+        loop = asyncio.get_running_loop()
+
+        def fire() -> None:
+            task = asyncio.ensure_future(asyncio.to_thread(self.restart, target, self.root))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+        loop.call_later(self.self_delay, fire)
+        return f"Restarting {target} (this console reconnects by itself)…"
+
+    async def restart_status(self, name: str, since: float | None = None) -> dict[str, Any]:
+        """``restarting`` until the instance is up again with a start newer than the request (and nothing
+        pending), then ``back`` (with the start check: up, no issues) or ``failed`` after RESTART_WAIT."""
+        # `since`: the browser's note, for when this console itself was restarted
+        asked = self.restarts.get(name, since)
+        if asked is None:
+            return {"state": "idle", "name": name}
+        now = self.clock()
+        row = next((r for r in await self.rows() if r.get("name") == name), None)
+        if row is not None and views.status_of(row) == "up":
+            s = row.get("summary") or {}
+            up_s = s.get("uptime_s")
+            pending = bool((s.get("control") or {}).get("restart_needed"))
+            if up_s is not None and up_s <= now - asked + 1 and not pending:
+                issues = views.card(row)["issues"]
+                self.restarts.pop(name, None)
+                check = "start check ok" if not issues else "start check: " + "; ".join(issues)
+                return {"state": "back", "name": name, "line": f"{name} is back · {check}", "ok": not issues}
+        if now - asked > RESTART_WAIT:
+            self.restarts.pop(name, None)
+            return {"state": "failed", "name": name, "line": f"{name} did not come back within "
+                    f"{RESTART_WAIT // 60} minutes; check its log."}  # fmt: skip
+        return {"state": "restarting", "name": name, "line": f"Restarting {name}…"}
 
     async def _overrides(self, target: str, body: dict[str, Any]) -> dict[str, Any]:
         """Through the instance (it checks and writes its own overlay); when it is down, the file in its

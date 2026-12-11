@@ -94,6 +94,7 @@ def card(row: dict[str, Any]) -> dict[str, Any]:
         "security": s.get("security"),
         "usage_7d": s.get("usage_7d") or [],
         "issues": issues(row),
+        "restart_needed": bool(_control(row).get("restart_needed")),
     }
 
 
@@ -150,6 +151,7 @@ def menubar(rows: list[dict[str, Any]], limit: int = 5) -> dict[str, Any]:
                 "status": c["status"],
                 "spend": c["spend"],
                 "cap": c["cap"],
+                "restart_needed": c["restart_needed"],
             }
             for c in ov["instances"]
         ],

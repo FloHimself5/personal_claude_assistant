@@ -23,7 +23,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import httpx
 
@@ -92,12 +92,12 @@ def fetch_menubar(cfg: dict[str, str], get: Callable[..., Any] = httpx.get) -> d
     return data if isinstance(data, dict) else None
 
 
-def window_url(cfg: dict[str, str], post: Callable[..., Any] = httpx.post) -> str | None:
+def window_url(cfg: dict[str, str], post: Callable[..., Any] = httpx.post, to: str = "") -> str | None:
     """A one-time login link for the window (the token itself never goes into a URL)."""
     try:
         r = post(f"{cfg['url']}/admin/api/v1/session", headers=_auth(cfg["token"]), timeout=5)
         r.raise_for_status()
-        return cfg["url"] + str(r.json()["path"])
+        return cfg["url"] + str(r.json()["path"]) + (f"&{urlencode({'next': to})}" if to else "")
     except (httpx.HTTPError, ValueError, KeyError):
         return None
 
@@ -124,6 +124,11 @@ def menu_lines(payload: dict[str, Any] | None) -> tuple[str, list[str]]:
     return title, lines
 
 
+def restart_path(name: str) -> str:
+    """The console page that asks for the typed confirmation of a restart (the popover never restarts)."""
+    return f"/admin/restart/{quote(name, safe='')}"
+
+
 def popover_model(payload: dict[str, Any] | None) -> dict[str, Any]:
     """What the menu-bar popover shows: one row per instance (status, spend today), what needs the admin."""
     title, _ = menu_lines(payload)
@@ -135,7 +140,8 @@ def popover_model(payload: dict[str, Any] | None) -> dict[str, Any]:
         cap = i.get("cap")
         spend = f"${float(i.get('spend') or 0):.2f}" + (f" of ${float(cap):.2f}" if cap else "")
         rows.append({"name": str(i.get("name", "?")), "role": str(i.get("role", "")),
-                     "status": str(i.get("status", "?")), "spend": spend})  # fmt: skip
+                     "status": str(i.get("status", "?")), "spend": spend,
+                     "restart_needed": bool(i.get("restart_needed"))})  # fmt: skip
     up, total = payload.get("up", 0), payload.get("total", 0)
     spent = float(payload.get("spend_usd") or 0)
     return {
@@ -199,7 +205,7 @@ class ConsolePopover:
 
     WIDTH = 300
 
-    def __init__(self, cfg: dict[str, str], actions: dict[str, Callable[[], None]]) -> None:
+    def __init__(self, cfg: dict[str, str], actions: dict[str, Callable[..., None]]) -> None:
         self.cfg, self.actions = cfg, actions
         self._stop = threading.Event()
         self._item: Any = None
@@ -225,7 +231,13 @@ class ConsolePopover:
             @objc.typedSelector(b"v@:@")
             def fire_(self, sender):  # noqa: N802 - Cocoa selector
                 owner.close()
-                fn = owner.actions.get(str(sender.identifier()))
+                ident = str(sender.identifier())
+                if ident.startswith("restart:"):
+                    fn = owner.actions.get("restart")
+                    if fn:
+                        fn(ident[8:])
+                    return
+                fn = owner.actions.get(ident)
                 if fn:
                     fn()
 
@@ -308,6 +320,13 @@ class ConsolePopover:
             buttons.append(btn)
         buttons[0].setKeyEquivalent_("\r")
         views.append(hstack(buttons))
+        for i in m["instances"]:
+            if i["restart_needed"]:  # opens the console's confirm page; nothing restarts from here
+                btn = NSButton.buttonWithTitle_target_action_(
+                    f"Restart {i['name']} to apply", self._handler, "fire:"
+                )
+                btn.setIdentifier_(f"restart:{i['name']}")
+                views.insert(-1, btn)
         stack = NSStackView.stackViewWithViews_(views)
         stack.setOrientation_(1)  # vertical
         stack.setAlignment_(1)  # leading
@@ -507,9 +526,9 @@ def open_app(cfg: dict[str, str] | None, path: Path) -> None:
         "Jarvis Admin", **first_content(cfg), js_api=None, width=1180, height=780, min_size=(820, 560)
     )
 
-    def show() -> None:
+    def show(to: str = "") -> None:
         c = state["cfg"]
-        fresh = window_url(c) if c else None
+        fresh = window_url(c, to=to) if c else None
         if fresh:
             window.load_url(fresh)  # a fresh one-time login (the cookie may have expired)
         window.show()
@@ -521,6 +540,9 @@ def open_app(cfg: dict[str, str] | None, path: Path) -> None:
         except ImportError:
             pass
 
+    def restart_page(name: str) -> None:
+        show(restart_path(name))
+
     def quit_app() -> None:
         window.events.closing.clear()
         window.destroy()
@@ -528,7 +550,7 @@ def open_app(cfg: dict[str, str] | None, path: Path) -> None:
     def start_menu() -> None:
         if not on_mac or state["menu"] is not None or not state["cfg"]:
             return
-        menu = ConsolePopover(state["cfg"], {"open": show, "quit": quit_app})
+        menu = ConsolePopover(state["cfg"], {"open": show, "quit": quit_app, "restart": restart_page})
         state["menu"] = menu
         _KEEP.append(menu)  # a collected status item vanishes from the menu bar
         try:

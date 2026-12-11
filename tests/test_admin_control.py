@@ -573,3 +573,115 @@ def test_install_app_bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(macapp.shutil, "which", lambda _name: None)
     with pytest.raises(FileNotFoundError):
         macapp.install(repo, dest=tmp_path / "x.app")
+
+
+# --- restart buttons, status, self-restart ----------------------------------------------------------
+
+
+def _confirm_restart(c, name, back):
+    page = c.post("/admin/do", data={"action": "restart", "target": name, "back": back}).text
+    nonce = page.split('name="confirm" value="')[1].split('"')[0]
+    return c.post(
+        "/admin/do",
+        data={"action": "restart", "target": name, "back": back, "confirm": nonce, "typed": name},
+        follow_redirects=False,
+    )
+
+
+def test_restart_buttons_on_pages_and_confirm_flow(tmp_path):
+    app, rig = _app(tmp_path)
+    with TestClient(app, client=LOCAL) as c:
+        _signed_in(c, rig.svc)
+        for p in ("/admin/features", "/admin/permissions", "/admin/connections"):
+            html = c.get(p).text
+            assert html.count("Restart to apply") == 1 and 'name="target" value="sam"' in html  # sam only
+            assert f'name="back" value="{p}"' in html
+        ov = c.get("/admin").text
+        assert ov.count(">Restart<") == 1 and ov.count("Restart to apply") == 1  # alex plain, sam highlighted
+        assert rig.restarts == []
+        done = _confirm_restart(c, "sam", "/admin/features")
+        assert done.status_code == 303 and "restart=sam" in done.headers["location"]
+        assert done.headers["location"].startswith("/admin/features?")
+        assert rig.restarts == ["sam"]
+        assert "console.restart" in [a[1] for a in rig.actions()]
+        assert "restart-status" in c.get("/admin").text  # the page follows the restart
+
+
+def test_restart_confirm_page_for_menubar(tmp_path):
+    app, rig = _app(tmp_path)
+    with TestClient(app, client=LOCAL) as c:
+        assert c.get("/admin/restart/sam", follow_redirects=False).status_code == 303
+        _signed_in(c, rig.svc)
+        r = c.get("/admin/restart/sam")
+        assert "Confirm: restart sam" in r.text and rig.restarts == []  # nothing restarts on GET
+        bad = c.get("/admin/restart/nobody", follow_redirects=False)
+        assert bad.status_code == 303 and "ok=0" in bad.headers["location"]
+
+
+async def test_restart_status_clears_after_start(tmp_path):
+    rig = Rig(tmp_path)
+    now = [1000.0]
+    rig.ctl.clock = lambda: now[0]
+    assert (await rig.ctl.restart_status("sam"))["state"] == "idle"
+    await rig.ctl.run(
+        "console:Mac", "restart", "sam", {}, *(lambda c: (c["nonce"], "sam"))(rig.ctl.ask("restart", "sam"))
+    )
+    now[0] = 1005.0
+    st = await rig.ctl.restart_status("sam")
+    assert st["state"] == "restarting"  # rows still say restart_needed
+
+    async def fresh():
+        rows = _rows()
+        rows[1]["summary"]["control"]["restart_needed"] = False
+        rows[1]["summary"]["uptime_s"] = 3
+        return rows
+
+    rig.ctl.rows = fresh
+    st = await rig.ctl.restart_status("sam")
+    assert st["state"] == "back" and st["line"] == "sam is back · start check ok"
+    assert (await rig.ctl.restart_status("sam"))["state"] == "idle"
+    rig.ctl.restarts["sam"] = 0.0
+    now[0] = 5000.0
+    rig.ctl.rows = lambda: _async(_rows())
+    assert (await rig.ctl.restart_status("sam"))["state"] == "failed"
+
+
+async def _async(v):
+    return v
+
+
+async def test_restart_of_own_instance_is_deferred_after_the_response(tmp_path):
+    import asyncio
+
+    rig = Rig(tmp_path)
+    rig.ctl.own, rig.ctl.self_delay = (lambda: "alex"), 0.05
+    c = rig.ctl.ask("restart", "alex")
+    out = await rig.ctl.run("console:Mac", "restart", "alex", {}, c["nonce"], "alex")
+    assert out.ok and "reconnects" in out.line
+    assert rig.restarts == []  # answered first, not yet restarted
+    await asyncio.sleep(0.3)
+    assert rig.restarts == ["alex"]
+    c = rig.ctl.ask("restart", "sam")  # other instances go at once
+    await rig.ctl.run("console:Mac", "restart", "sam", {}, c["nonce"], "sam")
+    assert rig.restarts == ["alex", "sam"]
+
+
+def test_popover_restart_entries_and_window_url_next():
+    payload = views.menubar(_rows())
+    payload["instances"][1]["restart_needed"] = True
+    m = desktop.popover_model(payload)
+    assert [i["name"] for i in m["instances"] if i["restart_needed"]] == ["sam"]
+    assert desktop.restart_path("sam") == "/admin/restart/sam"
+
+    def post(url, **kw):
+        class R:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"path": "/admin/login?once=n1"}
+
+        return R()
+
+    url = desktop.window_url({"url": "https://h", "token": "t"}, post=post, to="/admin/restart/sam")
+    assert url == "https://h/admin/login?once=n1&next=%2Fadmin%2Frestart%2Fsam"

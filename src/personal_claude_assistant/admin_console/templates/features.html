@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Features · Jarvis Admin{% endblock %}
 {% block main %}
+{% from "_restart.html" import restart_btn %}
 <div class="head"><h1>Features</h1><span class="sub">config sections with an on/off switch, per instance · applies after a restart</span></div>
 {% include "_flash.html" %}
 <section class="card" style="overflow-x:auto">
 <table>
-  <thead><tr><th>Feature</th>{% for i in fx.instances %}<th><span class="dot {{ i.status }}"></span> {{ i.name }}{% if i.restart_needed %} <span class="pill warn">restart needed</span>{% endif %}</th>{% endfor %}</tr></thead>
+  <thead><tr><th>Feature</th>{% for i in fx.instances %}<th><span class="dot {{ i.status }}"></span> {{ i.name }}{% if i.restart_needed %} <span class="pill warn">restart needed</span> {{ restart_btn(i.name, "/admin/features") }}{% endif %}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for r in fx.rows %}
     <tr><td>{{ r.feature }}</td>

@@ -80,6 +80,35 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--card);border:1px so
   <main>{% block main %}{% endblock %}</main>
 </div>
 {% endblock %}
+<div id="restart-status" role="status" style="display:none;position:fixed;right:16px;bottom:16px;max-width:360px;padding:8px 14px;border-radius:8px;background:var(--card,#fff);border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.18);font-size:13px"></div>
+<script>
+/* After a restart asked here: follow it (Restarting... -> back, start check ok | failed). Survives page changes and the
+   console's own restart (polls until the server answers again). */
+(function(){
+  var KEY = "jarvis_restart", box = document.getElementById("restart-status"), name = null, since = "";
+  try {
+    var q = new URLSearchParams(location.search).get("restart");
+    if(q){ sessionStorage.setItem(KEY, q); sessionStorage.setItem(KEY + "_since", String(Date.now()/1000)); }
+    name = sessionStorage.getItem(KEY); since = sessionStorage.getItem(KEY + "_since");
+  } catch(e) { name = new URLSearchParams(location.search).get("restart"); }
+  if(!name || !box) return;
+  function show(t){ box.textContent = t; box.style.display = "block"; }
+  function stop(){ try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(KEY + "_since"); } catch(e) {} setTimeout(function(){ box.style.display = "none"; }, 12000); }
+  function poll(){
+    fetch("/admin/restart-status?name=" + encodeURIComponent(name) + (since ? "&since=" + since : ""), {credentials:"same-origin", cache:"no-store"}).then(function(r){
+      if(r.status === 401 || r.status === 403 || r.status === 404){ stop(); return null; }
+      if(!r.ok) throw new Error(r.status); return r.json();
+    }).then(function(d){
+      if(!d) return;
+      if(d.state === "idle"){ stop(); return; }
+      show(d.line || ("Restarting " + name + "..."));
+      if(d.state === "restarting") setTimeout(poll, 2000);
+      else { stop(); if(d.state === "back") setTimeout(function(){ location.replace(location.pathname); }, 1500); }
+    }).catch(function(){ show("Restarting " + name + "..."); setTimeout(poll, 2000); });
+  }
+  show("Restarting " + name + "..."); poll();
+})();
+</script>
 {% if live %}
 <script>
 /* Live refresh without reload: the console's SSE stream says what changed; the page swaps in a fresh <main>. */

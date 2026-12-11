@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Overview · Jarvis Admin{% endblock %}
 {% block main %}
+{% from "_restart.html" import restart_btn %}
 {% set k = ov.kpis %}
 <div class="head"><h1>Overview</h1><span class="sub">{{ k.total }} instance{{ "s" if k.total != 1 }} · updates live</span></div>
 <div class="kpis">
@@ -23,6 +24,8 @@
       {% for state, n in c.connections|dictsort %}{{ n }} {{ state }}{{ ", " if not loop.last }}{% else %}no connection data{% endfor %}</div>
     <div class="note">{{ c.devices_count }} phone{{ "s" if c.devices_count != 1 }}{% if c.app_versions %} (app {{ c.app_versions|join(", ") }}){% endif %}
       {% if c.backup %}· backup {{ "ok" if c.backup.ok else "failing" }}{% endif %}</div>
+    <div class="row">{% if c.restart_needed %}<span class="pill warn">restart needed</span>{% endif %}
+      {{ restart_btn(c.name, "/admin", "Restart to apply" if c.restart_needed else "Restart", c.restart_needed) }}</div>
   </section>
 {% endfor %}
 </div>

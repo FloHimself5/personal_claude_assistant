@@ -160,7 +160,11 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
     def ctx() -> Any:
         return getattr(app.state, "dashboard_ctx", None)
 
-    ctl = controller or Controller(svc, lambda: instance_rows(ctx()))
+    def own_name() -> str:
+        c = ctx()
+        return (c.settings.instance.name or "") if c is not None else ""
+
+    ctl = controller or Controller(svc, lambda: instance_rows(ctx()), own=own_name)
 
     def https(request: Request) -> bool:
         return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
@@ -170,8 +174,8 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
         return f"{scheme}://{host}"
 
-    def signed_in(request: Request, token: str) -> Response:
-        resp = RedirectResponse("/admin", status_code=303, headers=HEADERS)
+    def signed_in(request: Request, token: str, to: str = "/admin") -> Response:
+        resp = RedirectResponse(to, status_code=303, headers=HEADERS)
         resp.set_cookie(
             COOKIE, token, max_age=svc.cfg.session_days * 86400, httponly=True, samesite="strict",
             secure=https(request), path="/admin",
@@ -300,6 +304,28 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return StreamingResponse(stream, media_type="text/event-stream",
                                  headers={**HEADERS, "X-Accel-Buffering": "no"})  # fmt: skip
 
+    @app.get("/admin/restart/{name}", response_class=HTMLResponse)
+    async def console_restart_confirm(request: Request, name: str) -> Response:
+        """From the Mac menu bar: the usual typed confirmation; nothing restarts on this GET."""
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        out = await ctl.run(f"console:{dev.name}", "restart", name)
+        if out.confirm is None:
+            return RedirectResponse(
+                f"/admin?{urlencode({'msg': out.line, 'ok': 0})}", status_code=303, headers=HEADERS
+            )
+        return page("confirm.html", device=dev.name, action="restart", target=name, args={}, back="/admin",
+                    nonce=out.confirm["nonce"], phrase=out.confirm["phrase"])  # fmt: skip
+
+    @app.get("/admin/restart-status")
+    async def console_restart_status(
+        request: Request, name: str = "", since: float | None = None
+    ) -> JSONResponse:
+        """Where a restart stands: restarting / back (with the start check) / failed."""
+        require_device(request)
+        return JSONResponse(await ctl.restart_status(name, since), headers=HEADERS)
+
     @app.post("/admin/do", response_class=HTMLResponse)
     async def console_do(request: Request) -> Response:
         """Every console form posts here; destructive actions come back as a typed-confirmation page."""
@@ -317,7 +343,10 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         if out.confirm is not None:
             return page("confirm.html", device=dev.name, action=action, target=target, args=args, back=back,
                         nonce=out.confirm["nonce"], phrase=out.confirm["phrase"])  # fmt: skip
-        query = urlencode({"msg": out.line, "ok": int(out.ok)})
+        params = {"msg": out.line, "ok": int(out.ok)}
+        if action == "restart" and out.ok:
+            params["restart"] = target  # the page then follows the restart (see base.html)
+        query = urlencode(params)
         return RedirectResponse(f"{back}?{query}", status_code=303, headers=HEADERS)
 
     @app.get("/admin/welcome", response_class=HTMLResponse)
@@ -339,12 +368,12 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return signed_in(request, got[0])
 
     @app.get("/admin/login")
-    async def console_login(request: Request, once: str = "") -> Response:
+    async def console_login(request: Request, once: str = "", next: str = "") -> Response:
         guard(request)
         token = svc.take_once(once) if once else None
         if token is None or svc.authenticate(token) is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        return signed_in(request, token)
+        return signed_in(request, token, _back(next))
 
     @app.get("/admin/logout")
     async def console_logout(request: Request) -> Response:

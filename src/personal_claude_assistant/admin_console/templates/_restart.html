@@ -1,0 +1,3 @@
+{% macro restart_btn(name, back, label="Restart to apply", hot=true) -%}
+<form method="post" action="/admin/do" style="display:inline"><input type="hidden" name="action" value="restart"><input type="hidden" name="target" value="{{ name }}"><input type="hidden" name="back" value="{{ back }}"><button class="{{ '' if hot else 'plain' }}" type="submit">{{ label }}</button></form>
+{%- endmacro %}

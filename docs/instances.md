@@ -176,6 +176,14 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   `restart_needed` is true until the instance restarts with the new file (or a new role). A paused connection
   keeps its settings and data, shows `paused` and takes nothing in (calendar sync refused, sync log not
   updated) until resumed. Role changes use the same function as `jarvis-instances role`.
+- **Restart buttons**: every "restart needed" pill (Features, Permissions, Connections) has a "Restart to apply"
+  button next to it, and each Overview card has a Restart button (highlighted when needed). All post the same
+  `restart` action to `/admin/do` (typed name, audit log). The Mac menu-bar popover lists "Restart <name> to
+  apply" for instances that need it; it opens `/admin/restart/<name>` (the confirm page) and never restarts by
+  itself. Afterwards the page shows "Restarting <name>…", then "<name> is back · start check ok" (or the issue,
+  or a failure after 15 min), polling `GET /admin/restart-status`; "restart needed" clears once the instance
+  has started with the new settings. Restarting the admin instance from its own console answers first and
+  starts the restart 1.5 s later; the page keeps polling and reconnects.
 - **Typed confirmation**: role change, restart, device revoke and connection disconnect first return a
   one-time nonce (5 minutes, bound to action, target and value); the admin types the target's name to confirm.
   JSON: `POST /admin/api/v1/control {action, target, args}` answers `{ok: false, confirm: {nonce, phrase}}`;

@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Permissions · Jarvis Admin{% endblock %}
 {% block main %}
+{% from "_restart.html" import restart_btn %}
 <div class="head"><h1>Permissions</h1><span class="sub">models, tools and limits per instance · applies after a restart</span></div>
 {% include "_flash.html" %}
 <section class="card" style="overflow-x:auto">
 <table>
-  <thead><tr><th>Setting</th>{% for p in perms %}<th><span class="dot {{ p.status }}"></span> {{ p.name }} <span class="pill {{ 'admin' if p.role == 'admin' }}">{{ p.role }}</span>{% if p.restart_needed %} <span class="pill warn">restart needed</span>{% endif %}</th>{% endfor %}</tr></thead>
+  <thead><tr><th>Setting</th>{% for p in perms %}<th><span class="dot {{ p.status }}"></span> {{ p.name }} <span class="pill {{ 'admin' if p.role == 'admin' }}">{{ p.role }}</span>{% if p.restart_needed %} <span class="pill warn">restart needed</span> {{ restart_btn(p.name, "/admin/permissions") }}{% endif %}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for key, field in [("agent.user_models", "user_models"), ("delegation.user_enabled_tools", "user_enabled_tools"), ("agent.daily_budget_usd", "daily_budget_usd"), ("delegation.max_concurrent", "max_concurrent")] %}
     <tr><td>{{ labels[key] }}<br><code>{{ key }}</code></td>

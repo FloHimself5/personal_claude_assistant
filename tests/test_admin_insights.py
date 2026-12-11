@@ -303,7 +303,13 @@ def test_live_marks_ignore_uptime():
 def test_popover_model():
     m = desktop.popover_model(views.menubar(_rows()))
     assert m["reachable"] and m["headline"] == "1 of 2 up · $1.50 today"
-    assert m["instances"][0] == {"name": "alex", "role": "admin", "status": "up", "spend": "$1.50"}
+    assert m["instances"][0] == {
+        "name": "alex",
+        "role": "admin",
+        "status": "up",
+        "spend": "$1.50",
+        "restart_needed": False,
+    }
     assert any("sam: not responding" == n for n in m["needs"])
     off = desktop.popover_model(None)
     assert off["reachable"] is False and off["title"] == "Jarvis ?"
