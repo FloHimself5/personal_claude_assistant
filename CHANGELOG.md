@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.3 (2026-12-11) — automations group 2, mail automations, new voice, shortcuts
+- **New voice**: a designed "butler" voice (Qwen3-TTS on Apple Silicon, optional extra `voice-mlx`), cloned from one saved reference clip so it stays the same; Piper Thorsten high and the phone voice as fallbacks; times, dates, units and money are spoken properly; `/voice`, `/voice redesign`.
+- **Shortcuts**: the rows under the orb are gone; a ⊞ button in the input bar opens a command sheet (quick actions, pins, all tools, edit pins); up to 3 suggestion chips appear only when time or place fits; pins also become launcher shortcuts.
+- **Mail automations**: deliveries on My day, appointments → calendar (ask), invoices → paperwork + pay-by todo, learned folder rules (ask), unsubscribe ignored newsletters (ask), reply drafts that are never sent without your check.
+- **Calendar & travel**: travel-time blocks, morning commute check, trip packing list + todos, birthday gift ideas.
+- **Health**: checkups with intervals (`/checkups`, also learned from calendar), calmer mornings after short sleep, medication refill reminders.
+- **Home**: lights on when you arrive after dark, off when everyone left (uses presence).
+- **Money & paperwork**: grocery receipts become split expenses (photos too), subscription price change line, cancellation letter drafts before notice deadlines (ask), confident scans file themselves.
+- **"Off" means off**: an automation set to off also stops the older direct behaviour (min stock auto-add, meal plan card, Lidl stocking).
+
 ## 0.6.2 (2026-12-11) — autonomy, kitchen and system automations, presence
 - **Autonomy framework**: every automatic action has a level (silent / tell with 24 h undo / ask first), hard limits (never pay, delete data or read the partner's data; outside mail only after approval), kill switch `/auto off`, "Jarvis did" feed API, audit log entries.
 - **Usage-aware**: at 90 % of the 5-hour window background work waits for the reset; chat always runs. Crashed feature loops restart on their own (1/5/15 min, then a notice).
