@@ -16,11 +16,22 @@ LIBRARY_PROMPT = """\
   summary, then say in one line where it went. Casual images/screenshots only if asked or clearly important.
 - When the user refers to a file ("my thesis", "the rental contract"), file_find first. Library ids can be
   passed to create_agent as files.
+- file_write creates/appends/overwrites small text files (.md/.txt/.csv/.json); category "learning" is the
+  language tutor's own folder for vocab lists, notes and progress. file_read reads them back.
 - Never save secret-looking files (.env, keys, tokens); refuse.
 - When the user asks for "my files" or the library as a whole, mention /files and the dashboard Files page.
 """
 
-TOOL_NAMES = ["file_save", "file_find", "file_info", "file_list", "file_update", "file_delete"]
+TOOL_NAMES = [
+    "file_save",
+    "file_find",
+    "file_info",
+    "file_list",
+    "file_update",
+    "file_delete",
+    "file_write",
+    "file_read",
+]
 
 
 def _text(s: str) -> dict[str, Any]:
@@ -185,7 +196,66 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
             return _text(str(err))
         return _text(f"Deleted #{e.id} (in the trash for 30 days).")
 
-    return [file_save, file_find, file_info, file_list, file_update, file_delete]
+    @tool(
+        "file_write",
+        "Write a text file into the library (.md default, .txt, .csv, .json; max 200 KB) and index it. "
+        'Category "learning" is the language tutor\'s own folder for vocab lists, grammar notes, story log '
+        "and progress. mode: create (default; fails if it exists), append, or overwrite (old version kept "
+        "30 days in the trash). No confirmation needed.",
+        {
+            "type": "object",
+            "properties": {
+                "category": cat,
+                "name": {"type": "string", "description": "plain file name, e.g. vocab-food.md"},
+                "content": {"type": "string"},
+                "mode": {"type": "string", "enum": ["create", "overwrite", "append"]},
+                "title": {"type": "string"},
+                "tags": tags,
+            },
+            "required": ["category", "name", "content"],
+        },
+    )
+    async def file_write(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            e, how = store.write_text(
+                str(args.get("category") or ""),
+                str(args.get("name") or ""),
+                str(args.get("content") or ""),
+                str(args.get("mode") or "create"),
+                args.get("title"),
+                args.get("tags"),
+            )
+        except (LibraryError, OSError) as err:
+            return _text(str(err))
+        return _text(f"{how.capitalize()} #{e.id} at {_where(store, e)} ({e.size} bytes)")
+
+    @tool(
+        "file_read",
+        "Read a text library file (.md/.txt/.csv/.json) by id, or by category + name; refuses binary "
+        'files. Use it for the tutor\'s notes in category "learning".',
+        {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "category": cat,
+                "name": {"type": "string"},
+                "max_chars": {"type": "integer"},
+            },
+        },
+    )
+    async def file_read(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            if args.get("id") not in (None, ""):
+                e = store.get(_id(args))
+            else:
+                e = store.find_text(str(args.get("category") or ""), str(args.get("name") or ""))
+            if e is None:
+                return _text("No such file.")
+            return _text(store.read_text(e, int(args.get("max_chars") or 20000)))
+        except (LibraryError, OSError, ValueError) as err:
+            return _text(str(err))
+
+    return [file_save, file_find, file_info, file_list, file_update, file_delete, file_write, file_read]
 
 
 def create_library_server(

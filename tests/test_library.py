@@ -154,7 +154,7 @@ def test_resolve_ids_and_paths(env, tmp_path):
 
 def handlers(store, inbox, choose=None):
     server, names = create_library_server(store, inbox, choose)
-    assert names[0] == "mcp__library__file_save" and len(names) == 6
+    assert names[0] == "mcp__library__file_save" and len(names) == 8
     return {t.name: t.handler for t in library_tools(store, inbox, choose)}
 
 

@@ -16,11 +16,14 @@ from typing import Any
 
 from personal_claude_assistant.util.db import connect as locked_connect
 
-CATEGORIES = ("documents", "thesis", "letters", "receipts", "contracts", "photos", "other")
+CATEGORIES = ("documents", "thesis", "letters", "receipts", "contracts", "photos", "learning", "other")
 TRASH = ".trash"
 MAX_SUMMARY = 300
 MAX_TITLE = 120
 MAX_TAGS = 12
+TEXT_EXTS = (".md", ".txt", ".csv", ".json")
+MAX_TEXT_BYTES = 200 * 1024
+WRITE_MODES = ("create", "overwrite", "append")
 DAY = 86400.0
 UNSET: Any = object()
 
@@ -312,6 +315,120 @@ class LibraryStore:
         entry = self.get(int(cur.lastrowid or 0))
         assert entry is not None
         return entry
+
+    # ---- text files written by Jarvis ---------------------------------------------
+
+    def text_name(self, name: str) -> str:
+        """Slugged file name `<slug><ext>` (default .md); path parts and odd extensions are refused."""
+        raw = str(name or "").strip()
+        if not raw or "/" in raw or "\\" in raw or ".." in raw or "\0" in raw:
+            raise LibraryError("Name must be a plain file name (no folders, no '..').")
+        stem, dot, ext = raw.rpartition(".")
+        if not dot:
+            stem, ext = raw, "md"
+        ext = "." + ext.lower()
+        if ext not in TEXT_EXTS:
+            raise LibraryError(f"Only text files ({', '.join(TEXT_EXTS)}) can be written.")
+        return f"{slug(stem)}{ext}"
+
+    def find_text(self, category: str, name: str) -> Entry | None:
+        rel = f"{category_name(category)}/{self.text_name(name)}"
+        r = self._db.execute(
+            f"SELECT {_COLS} FROM library WHERE path = ? AND deleted_at IS NULL ORDER BY id LIMIT 1", (rel,)
+        ).fetchone()
+        return self._row(r) if r else None
+
+    def write_text(
+        self,
+        category: str,
+        name: str,
+        content: str,
+        mode: str = "create",
+        title: Any = None,
+        tags: Any = None,
+    ) -> tuple[Entry, str]:
+        """Create, overwrite (old version goes to the trash) or append to a text file in the library."""
+        if mode not in WRITE_MODES:
+            raise LibraryError(f"mode must be one of {', '.join(WRITE_MODES)}.")
+        content = str(content or "")
+        fname = self.text_name(name)
+        cat = category_name(category)
+        folder = (self.root / cat).resolve()
+        if not folder.is_relative_to(self.root.resolve()) or cat.startswith("."):
+            raise LibraryError("Bad category.")
+        dest = folder / fname
+        if dest.is_symlink():
+            raise LibraryError("Refusing to write through a symlink.")
+        if _SECRET_TEXT.search(content.encode()):
+            raise LibraryError("That looks like a secret (key, token or password); not written.")
+        existing = self.find_text(cat, fname)
+        exists = dest.exists()
+        if exists and existing is None:
+            raise LibraryError(f"{cat}/{fname} exists but is not a library entry; pick another name.")
+        if mode == "create" and exists:
+            raise LibraryError(f"{cat}/{fname} already exists; use mode append or overwrite.")
+        if mode == "append" and exists:
+            old = dest.read_text(encoding="utf-8", errors="replace")
+            sep = "" if not old or old.endswith("\n") else "\n"
+            content = old + sep + content
+        data = content.encode()
+        if len(data) > MAX_TEXT_BYTES:
+            raise LibraryError(f"Too large ({len(data) // 1024} KB; max {MAX_TEXT_BYTES // 1024} KB).")
+        sha = hashlib.sha256(data).hexdigest()
+        if mode == "overwrite" and exists and existing is not None:
+            self._backup(existing, dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        if existing is None:
+            t = " ".join(str(title or "").split()) or fname.rsplit(".", 1)[0].replace("-", " ")
+            return self._insert(dest, fname, _title(t), cat, tags, "", None, sha), "created"
+        sets: dict[str, Any] = {"size": len(data), "sha256": sha}
+        if title:
+            sets["title"] = _title(title)
+        if tags:
+            sets["tags"] = ",".join(_tags(tags))
+        cols = ", ".join(f"{k} = ?" for k in sets)
+        self._db.execute(f"UPDATE library SET {cols} WHERE id = ?", (*sets.values(), existing.id))
+        self._db.commit()
+        out = self.get(existing.id)
+        assert out is not None
+        return out, "appended" if mode == "append" else "overwritten"
+
+    def _backup(self, e: Entry, path: Path) -> None:
+        """Keep the current version in the trash as its own (already deleted) row; purged like the rest."""
+        trash = self.root / TRASH
+        trash.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.fromtimestamp(self.clock()).strftime("%Y%m%d-%H%M%S")
+        dest = trash / f"{e.id}_{stamp}_{path.name}"
+        n = 2
+        while dest.exists():
+            dest = trash / f"{e.id}_{stamp}-{n}_{path.name}"
+            n += 1
+        shutil.copy2(path, dest)
+        self._db.execute(
+            """INSERT INTO library (title, category, tags, summary, filename, mime, size, sha256, source,
+               created_at, path, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                e.title, e.category, ",".join(e.tags), e.summary, e.filename, e.mime, e.size, e.sha256,
+                e.source, e.created_at, self._rel(dest), self.clock(),
+            ),
+        )  # fmt: skip
+        self._db.commit()
+
+    def read_text(self, e: Entry, max_chars: int = 20000) -> str:
+        """Text of a text library file; binary files are refused."""
+        p = self.abspath(e)
+        if p.suffix.lower() not in TEXT_EXTS:
+            raise LibraryError(f"{e.filename} is not a text file ({e.mime}); can't read it.")
+        try:
+            raw = p.read_bytes()
+            body = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise LibraryError(f"{e.filename} is not valid UTF-8 text.") from None
+        except OSError as err:
+            raise LibraryError(str(err)) from None
+        n = max(1, int(max_chars))
+        return body if len(body) <= n else body[:n] + f"\n[... truncated, {len(body)} chars total]"
 
     def update(
         self,
