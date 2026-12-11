@@ -63,6 +63,7 @@ BUILTIN: list[str] = [
     "update_canary.feature:UpdateCanaryFeature",  # weekly dependency update test, Apply/Skip card (admin)
     "autonomy.feature:AutonomyFeature",  # autonomy policy, "Jarvis did" feed + undo, usage gate (A32)
     "overview.feature:OverviewFeature",  # /status all, overview_get, automation_set_level
+    "library.vault_feature:VaultFeature",  # E2E encrypted vault: ciphertext + names only (docs/vault.md)
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

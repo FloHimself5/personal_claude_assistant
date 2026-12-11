@@ -704,6 +704,11 @@ class LibraryConfig(BaseModel):
     finder_link: Path | None = None
     """Symlink to the library root created on startup (e.g. "~/Jarvis Library"; "{instance}" is replaced by
     the instance name); never replaces a real file/folder or a symlink to somewhere else."""
+    vault: bool = True
+    """End-to-end encrypted vault (<data_dir>/vault): the phone encrypts, the server stores ciphertext only
+    and Jarvis sees names only (docs/vault.md)."""
+    vault_max_mb: int = Field(default=25, ge=1, le=200)
+    """Largest vault item (ciphertext)."""
 
 
 class FilesConfig(BaseModel):

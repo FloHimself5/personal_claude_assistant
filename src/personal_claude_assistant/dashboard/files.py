@@ -18,6 +18,12 @@ PDF_CSP = (
     "default-src 'none'; script-src 'none'; object-src 'self'; img-src 'self'; style-src 'unsafe-inline'"
 )
 """No `sandbox` for PDFs: Chrome refuses to render a sandboxed PDF; scripts are still blocked."""
+VAULT_CSP = (
+    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' blob:; media-src blob:; frame-src blob:; object-src 'none'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'self'"
+)
+"""/vault: only our own script (WebCrypto decryption) and same-origin fetches; plaintext as blob: URLs."""
 PAGE_CSP = "default-src 'self'; script-src 'none'; object-src 'none'; frame-ancestors 'self'"
 
 

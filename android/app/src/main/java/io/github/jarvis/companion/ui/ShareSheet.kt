@@ -61,6 +61,9 @@ fun ShareSheet(draft: ShareDraft, upload: Float?, vm: AppViewModel) {
                 if (preview.isNotBlank() && draft.dest != Destination.ASK) {
                     Text(stringResource(R.string.ui_sends_preview, preview.lines().first()), style = MaterialTheme.typography.labelSmall)
                 }
+                if (ShareParser.toVault(draft.dest, draft.note, req.items.isNotEmpty())) {
+                    Text(stringResource(R.string.vault_share_hint), style = MaterialTheme.typography.labelSmall)
+                }
                 if (draft.busy) {
                     if (upload != null) LinearProgressIndicator(progress = { upload }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))

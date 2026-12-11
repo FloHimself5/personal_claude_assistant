@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>Vault</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+<script src="/static/vault.js"></script>
+</head>
+<body{% if in_app %} class="in-app"{% endif %}>
+<header class="top">
+  <h1>Vault</h1>{% with current = "vault" %}{% include "_nav.html" %}{% endwith %}
+</header>
+<main class="grid">
+  <section class="card wide" aria-labelledby="h-vault">
+    <h2 id="h-vault">🔒 Vault (read-only)</h2>
+    <p class="muted">Files here are encrypted on your phone. This page decrypts them in this browser tab with
+      your vault passphrase; the server and Jarvis only ever see the ciphertext and the names.</p>
+    <form id="vault-unlock" class="toolbar" autocomplete="off">
+      <input class="input" id="vault-pass" type="password" autocomplete="off" placeholder="Vault passphrase" aria-label="Vault passphrase" required>
+      <button class="btn" type="submit">Unlock</button>
+    </form>
+    <div id="vault-unlocked" hidden>
+      <button class="btn" id="vault-lock" type="button">Lock</button>
+      <ul id="vault-list" class="list"></ul>
+      <div id="vault-view"></div>
+    </div>
+    <p id="vault-status" role="status" aria-live="polite">Locked.</p>
+  </section>
+</main>
+</body>
+</html>

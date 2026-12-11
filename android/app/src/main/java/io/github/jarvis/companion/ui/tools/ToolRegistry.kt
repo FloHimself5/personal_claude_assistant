@@ -19,6 +19,8 @@ sealed interface ToolAction {
     data class Send(val text: String) : ToolAction
     data class Prefill(val text: String) : ToolAction
     data class Start(val launch: Launch) : ToolAction
+    /** The vault screen (its own secure activity). */
+    data object Vault : ToolAction
 }
 
 /**
@@ -46,6 +48,7 @@ object ToolRegistry {
         Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Send("/todos")),
         Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Prefill("Message to the other Jarvis: "), "messages"),
         Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Dashboard("/files"), "dashboard"),
+        Tool("vault", "Vault", "🔒", ToolGroup.DAILY, "Encrypted files only you can open", ToolAction.Vault, "vault", hiddenUnlessKnown = true),
         Tool("health", "Health", "❤️", ToolGroup.DAILY, "Health Connect sync and trends", ToolAction.Page(MorePage.HEALTH), "health"),
         Tool("voice_memo", "Voice memo", "🎙", ToolGroup.DAILY, "Record a memo for Jarvis", ToolAction.Start(Launch.MEMO), "upload"),
         Tool("photo", "Photo / document", "📷", ToolGroup.DAILY, "Upload a photo or document", ToolAction.Start(Launch.PHOTO), "upload"),

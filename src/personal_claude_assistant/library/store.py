@@ -129,6 +129,8 @@ class LibraryStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self.root = root
         self.clock = clock
+        self.vault: Any = None
+        """`VaultStore` when the vault is on (names only for Jarvis; see library/vault.py)."""
         self._db = locked_connect(db_path)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(

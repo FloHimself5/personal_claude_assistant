@@ -8,6 +8,8 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
 from ..library.store import CATEGORIES, UNSET, Entry, LibraryError, LibraryStore
+from ..library.vault import REFUSAL as VAULT_REFUSAL
+from ..library.vault import is_vault_ref
 from .agents import Choose
 
 LIBRARY_PROMPT = """\
@@ -15,6 +17,10 @@ LIBRARY_PROMPT = """\
   (PDF, letter, contract, receipt, important photo), file_save it and say in one line where it went. When
   the user refers to a file ("my thesis"), file_find first. Never save secret-looking files (.env, keys,
   tokens); refuse.
+- Vault (🔒 lines, "vault:<id>"): end-to-end encrypted files only the user can open in the app. You see
+  names only; never try to read, open, send or summarise them. To put a file into the vault the user picks
+  "🔒 To vault" when attaching it in the app (or the "Jarvis Vault" share target); a file sent as a normal
+  chat message is not secret.
 """
 
 TOOL_NAMES = [
@@ -59,14 +65,26 @@ def _info(store: LibraryStore, e: Entry) -> str:
 
 
 def _id(args: dict[str, Any]) -> int:
+    if is_vault_ref(args.get("id")):
+        raise LibraryError(VAULT_REFUSAL)
     try:
         return int(str(args.get("id", "")).lstrip("#"))
     except ValueError:
         raise LibraryError("Give a numeric id.") from None
 
 
+def _vault_lines(store: LibraryStore, query: str | None = None) -> list[str]:
+    """Vault items as name-only lines (🔒); hidden items show as "Hidden item" and never match a query."""
+    vault = store.vault
+    if vault is None:
+        return []
+    items = vault.find(query) if query is not None else vault.list()
+    return [i.line() for i in items]
+
+
 def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None) -> list[SdkMcpTool[Any]]:
     cat = {"type": "string", "description": f"e.g. {', '.join(CATEGORIES)} (free)"}
+    file_id = {"type": ["integer", "string"], "description": "library id (12); vault items can't be opened"}
     tags = {"type": "array", "items": {"type": "string"}}
 
     @tool(
@@ -116,13 +134,17 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
         },
     )
     async def file_find(args: dict[str, Any]) -> dict[str, Any]:
-        hits = store.find(str(args.get("query") or ""), args.get("category") or None)
-        return _text("\n".join(e.line() for e in hits) or "No matching files.")
+        query, category = str(args.get("query") or ""), args.get("category") or None
+        is_vault = str(category or "").lower() == "vault"
+        lines = [] if is_vault else [e.line() for e in store.find(query, category)]
+        if category is None or is_vault:
+            lines += _vault_lines(store, query)
+        return _text("\n".join(lines) or "No matching files.")
 
     @tool(
         "file_info",
         "Details of a library file (path, size, summary).",
-        {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+        {"type": "object", "properties": {"id": file_id}, "required": ["id"]},
     )
     async def file_info(args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -138,10 +160,15 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
     )
     async def file_list(args: dict[str, Any]) -> dict[str, Any]:
         category = args.get("category") or None
+        if str(category or "").lower() == "vault":
+            return _text("\n".join(_vault_lines(store)) or "The vault is empty.")
         entries = store.list(category, int(args.get("limit") or 20))
-        text = "\n".join(e.line() for e in entries) or "The library is empty."
-        if not category and entries:
+        vault = _vault_lines(store) if not category else []
+        text = "\n".join([e.line() for e in entries] + vault) or "The library is empty."
+        if not category and (entries or vault):
             counts = ", ".join(f"{c} {n}" for c, n in store.categories().items())
+            if vault:
+                counts += f"{', ' if counts else ''}vault {len(vault)}"
             text = f"Categories: {counts}\n{text}"
         return _text(text)
 
@@ -151,7 +178,7 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
         {
             "type": "object",
             "properties": {
-                "id": {"type": "integer"},
+                "id": file_id,
                 "title": {"type": "string"},
                 "category": cat,
                 "tags": tags,
@@ -176,7 +203,7 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
     @tool(
         "file_delete",
         "Delete a library file (asks the user; kept in the trash for 30 days).",
-        {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+        {"type": "object", "properties": {"id": file_id}, "required": ["id"]},
     )
     async def file_delete(args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -235,7 +262,7 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
         {
             "type": "object",
             "properties": {
-                "id": {"type": "integer"},
+                "id": file_id,
                 "category": cat,
                 "name": {"type": "string"},
                 "max_chars": {"type": "integer"},
@@ -244,11 +271,16 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
     )
     async def file_read(args: dict[str, Any]) -> dict[str, Any]:
         try:
+            name = str(args.get("name") or "")
             if args.get("id") not in (None, ""):
                 e = store.get(_id(args))
+            elif is_vault_ref(args.get("category")) or is_vault_ref(name):
+                return _text(VAULT_REFUSAL)
             else:
-                e = store.find_text(str(args.get("category") or ""), str(args.get("name") or ""))
+                e = store.find_text(str(args.get("category") or ""), name)
             if e is None:
+                if store.vault is not None and store.vault.by_name(name):
+                    return _text(VAULT_REFUSAL)
                 return _text("No such file.")
             return _text(store.read_text(e, int(args.get("max_chars") or 20000)))
         except (LibraryError, OSError, ValueError) as err:

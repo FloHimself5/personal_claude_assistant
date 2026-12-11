@@ -22,7 +22,7 @@ status), watchdog, report/reports/results/items (report cards), dynamic (on-dema
 routines (briefing: collectors → compose; memory_upkeep nightly) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
 messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) ·
 transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · checkups (A25 doctor/long-interval reminders) · calendar_g · mail_listener
-(IMAP IDLE; system-Python bridge) · library (file library) · media (voice/photo/PDF intake) · todos · reminders · board ·
+(IMAP IDLE; system-Python bridge) · library (file library; `library/vault.py` E2E vault: ciphertext + names only, `docs/vault.md`) · media (voice/photo/PDF intake) · todos · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
 notify (web push) · context (day facts) · util/qr
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·

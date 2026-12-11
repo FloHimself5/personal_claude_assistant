@@ -1187,6 +1187,29 @@ see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], sou
 
 The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`.
 
+## Vault: `/vault*` (`features.vault`)
+
+End-to-end encrypted files (see `docs/vault.md`). The app encrypts before upload; the server stores and returns
+ciphertext only and never decrypts. All base64 is standard with padding.
+
+- `GET /vault` -> `{config, items[]}`. `config` is `null` until the vault is set up, else
+  `{format: 1, kdf: {kdf: "pbkdf2-sha256", iterations, salt}, check_nonce, check_ct, updated_at}`. An item is
+  `{id, name, hidden, name_nonce, name_ct, mime, size, kdf: {kdf, iterations, salt}, nonce, created_at, updated_at}`
+  (`name` is `""` when `hidden`; `size` = plaintext bytes as the app reported them; no ciphertext in the listing).
+- `PUT /vault/config {kdf, check_nonce, check_ct}` -> `{ok, config}`: set up or replace (passphrase change).
+  `iterations` 600000..10000000, salt 16 bytes, nonce 12 bytes.
+- `PUT /vault/items/{id} {name | hidden+name_nonce+name_ct, mime, size, kdf, nonce, data}` -> `{ok, created, item}`.
+  `id` = 32 lowercase hex chars chosen by the app (it is part of the AAD); `data` = base64 AES-256-GCM ciphertext
+  with the 16-byte tag appended (max `library.vault_max_mb`, default 25 MB). Same id = replace (passphrase change).
+- `PATCH /vault/items/{id} {name}` or `{hidden: true, name_nonce, name_ct}` -> `{ok, item}`: rename / hide the name.
+- `GET /vault/items/{id}/blob` -> the ciphertext bytes (`application/octet-stream`, `Cache-Control: no-store`).
+- `DELETE /vault/items/{id}` -> `{ok}` (removed for good, no trash).
+
+400 on malformed fields, 404 for an unknown id. The Android app shows it as the "Vault" tool (its own FLAG_SECURE
+activity), as "🔒 To vault" in the attach/share sheet (also chosen when the note says "vault", "Tresor",
+"geheim speichern", …) and as the "Jarvis Vault" share target; after an import it sends only
+`Saved '<name>' to the vault 🔒` to the chat. The dashboard has a read-only `/vault` page that decrypts in the browser.
+
 ## Autonomy: `/autonomy/*` (`features.autonomy`)
 
 What Jarvis did on its own ("Jarvis did" feed), undo, the open asks, and the level per action kind

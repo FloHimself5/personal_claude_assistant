@@ -1,0 +1,19 @@
+{
+  "comment": "Fixed vault v1 test vector (docs/vault.md). Shared by tests/test_vault.py (browser vault.js under Node) and the Android unit test VaultCryptoTest. Never a real secret.",
+  "passphrase": "correct horse battery staple",
+  "kdf": {
+    "kdf": "pbkdf2-sha256",
+    "iterations": 600000,
+    "salt": "AAECAwQFBgcICQoLDA0ODw=="
+  },
+  "id": "00112233445566778899aabbccddeeff",
+  "plaintext": "GitHub recovery codes\n1a2b3-4c5d6\n7e8f9-0a1b2\n",
+  "name": "github-recovery-codes.txt",
+  "mime": "text/plain",
+  "nonce": "oKGio6Slpqeoqaqr",
+  "ciphertext": "7AfHyA5X5ZpSSX3EYed0k5sxi1CKFrjUabAWxApVFJtky6dLiycd0n6aPcPgfCOZVfnugg4VuvR4ohxavz4=",
+  "name_nonce": "sLGys7S1tre4ubq7",
+  "name_ct": "jE29xsoFUK1LXkU18bx2vikARUrpgGZhBEd4GCADSWsK66vXQ07Yv5k=",
+  "check_nonce": "wMHCw8TFxsfIycrL",
+  "check_ct": "xP2ek3g3PpKtfVwl0TaS3WTlGVcxlE8YMNP6UUqp8BOcEw=="
+}

@@ -15,7 +15,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -487,6 +494,36 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         resp.headers["Content-Security-Policy"] = lib_files.PAGE_CSP
         resp.headers.update(NO_STORE)
         return resp
+
+    # ---- vault (ciphertext only; the page decrypts in the browser with WebCrypto) -------------
+
+    def need_vault():
+        vault = getattr(ctx.library, "vault", None)
+        if vault is None:
+            raise HTTPException(404, "the vault is not enabled")
+        return vault
+
+    @app.get("/vault", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+    async def vault_page(request: Request) -> HTMLResponse:
+        need_vault()
+        resp = render(request, "vault.html")
+        resp.headers["Content-Security-Policy"] = lib_files.VAULT_CSP
+        resp.headers.update({**NO_STORE, "Referrer-Policy": "no-referrer"})
+        return resp
+
+    @app.get("/vault/index.json", dependencies=[Depends(require_auth)])
+    async def vault_index() -> JSONResponse:
+        vault = need_vault()
+        body = {"config": vault.config(), "items": [i.as_dict() for i in vault.list()]}
+        return JSONResponse(body, headers=NO_STORE)
+
+    @app.get("/vault/items/{item_id}/blob", dependencies=[Depends(require_auth)])
+    async def vault_blob(item_id: str) -> Response:
+        blob = need_vault().blob(item_id)
+        if blob is None:
+            raise HTTPException(404)
+        headers = {**NO_STORE, "X-Content-Type-Options": "nosniff"}
+        return Response(blob, media_type="application/octet-stream", headers=headers)
 
     # ---- actions (POST + cookie + HX-Request) --------------------------------------------
 

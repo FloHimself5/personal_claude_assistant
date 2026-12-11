@@ -35,6 +35,10 @@ def _make_library(settings):
     from ..library.store import LibraryStore
 
     store = LibraryStore(settings.data_dir / "state.db", settings.library.dir)
+    if settings.library.vault:
+        from ..library.vault import VaultStore
+
+        store.vault = VaultStore(settings.data_dir / "vault", max_bytes=settings.library.vault_max_mb << 20)
     if purged := store.purge_trash(settings.library.trash_days):
         log.info("purged %d trashed library file(s)", purged)
     if settings.library.finder_link:

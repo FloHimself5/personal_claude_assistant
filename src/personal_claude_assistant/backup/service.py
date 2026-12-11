@@ -1,4 +1,5 @@
-"""Backup service: sqlite3 backup API for every *.db, small JSON/YAML state files (never secrets), rotation,
+"""Backup service: sqlite3 backup API for every *.db, small JSON/YAML state files (never secrets), vault
+ciphertext blobs (*.vblob, copied as stored), rotation,
 monthly restore test. Local only; an off-machine copy is planned, not implemented."""
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import BackupConfig
+from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
 
 log = logging.getLogger("assistant")
@@ -105,6 +107,12 @@ class BackupService:
                     _sqlite_copy(p, target)
                     target.chmod(0o600)
                     dbs += 1
+                elif p.suffix == VAULT_BLOB:  # vault ciphertext as stored (the key never leaves the phone)
+                    target = day / label / rel
+                    _ensure_dir(target.parent, self.dest)
+                    shutil.copyfile(p, target)
+                    target.chmod(0o600)
+                    files += 1
                 elif (
                     p.suffix.lower() in STATE_SUFFIXES
                     and p.stat().st_size <= MAX_STATE_BYTES

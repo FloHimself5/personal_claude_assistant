@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider: viewer cache (open with / share) and outbox (camera photos) only -->
+<!-- FileProvider: viewer cache (open with / share), outbox (camera photos) and vault camera photos only -->
 <paths>
     <cache-path name="viewer" path="viewer/" />
     <cache-path name="outbox" path="outbox/" />
+    <!-- vault camera photos: deleted right after they are encrypted -->
+    <cache-path name="vault-cam" path="vault-cam/" />
 </paths>

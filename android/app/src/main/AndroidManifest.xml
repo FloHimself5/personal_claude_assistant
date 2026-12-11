@@ -22,6 +22,8 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- "Take a photo" in the chat (declared by the QR scanner library too) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- vault: unlock with fingerprint / screen lock (framework BiometricPrompt) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Verbindungen: phone calendar (read to share, write when Jarvis adds an event) and contacts lookup -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -134,6 +136,26 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- vault: end-to-end encrypted files (FLAG_SECURE); also the "Jarvis Vault" share target -->
+        <activity
+            android:name=".vault.VaultActivity"
+            android:exported="true"
+            android:label="@string/vault_share_label"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="false"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <!-- small add-expense dialog: tile and "€+" widget -->

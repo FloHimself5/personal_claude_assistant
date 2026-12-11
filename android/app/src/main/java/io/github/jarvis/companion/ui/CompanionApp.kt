@@ -113,6 +113,7 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Send -> { open(Sections.JARVIS); vm.send(a.text) }
             is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(a.text) }
             is ToolAction.Start -> vm.launch(a.launch)
+            ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
         }
     }
     val openTools = { kitchenTab = 0; open(MorePage.TOOLS) }

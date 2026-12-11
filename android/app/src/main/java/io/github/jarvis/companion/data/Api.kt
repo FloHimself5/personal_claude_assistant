@@ -826,6 +826,37 @@ class Api(private val baseUrl: String, private val token: String?) {
     /** Absolute URL for a server-relative file link. */
     fun resolve(path: String): String = baseUrl.toHttpUrl().resolve(path)?.toString() ?: path
 
+    // ---- vault (ciphertext only; encryption happens in vault/VaultCrypto before any of these) ----
+
+    /** `{config, items}`; config null = not set up. */
+    suspend fun vaultIndex(): JSONObject = call(request("/vault").build())
+
+    suspend fun vaultSetConfig(body: JSONObject): JSONObject =
+        call(request("/vault/config").put(body.toString().toRequestBody(JSON)).build())
+
+    /** Create or replace an item; [body] carries the base64 ciphertext in `data`. */
+    suspend fun vaultPut(id: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        uploadHttp.newCall(request("/vault/items/$id").put(body.toString().toRequestBody(JSON)).build()).execute().use { r ->
+            val b = r.body.string()
+            if (!r.isSuccessful) throw ApiException(r.code, runCatching { JSONObject(b).optString("detail") }.getOrNull()?.ifEmpty { null } ?: "HTTP ${r.code}")
+            JSONObject(b)
+        }
+    }
+
+    suspend fun vaultRename(id: String, body: JSONObject): JSONObject =
+        call(request("/vault/items/$id").patch(body.toString().toRequestBody(JSON)).build())
+
+    suspend fun vaultBlob(id: String): ByteArray = withContext(Dispatchers.IO) {
+        downloadHttp.newCall(request("/vault/items/$id/blob").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, "HTTP ${r.code}")
+            r.body.bytes()
+        }
+    }
+
+    suspend fun vaultDelete(id: String) {
+        call(request("/vault/items/$id").delete().build())
+    }
+
     companion object {
         /** versionName of the app, set once at startup; sent as `X-App-Version` on every call. */
         @Volatile var appVersion: String = ""

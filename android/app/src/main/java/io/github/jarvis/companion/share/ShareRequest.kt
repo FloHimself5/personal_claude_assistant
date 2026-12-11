@@ -11,6 +11,8 @@ enum class Destination(val label: String) {
     RECIPE("Save as recipe"),
     /** Paperwork: a letter (PDF or page photos) → read, confirm, file, deadline reminders. */
     PAPERWORK("File letter"),
+    /** End-to-end encrypted vault: encrypted on the phone, Jarvis only learns the names (never uploaded plain). */
+    VAULT("🔒 To vault"),
 }
 
 /** One shared stream: a content URI (string, so this stays plain JVM and unit-testable) and its type. */
@@ -92,8 +94,17 @@ object ShareParser {
             Destination.LIDL -> LIDL_PROMPT + if (body.isEmpty()) "" else "\n$body"
             Destination.RECIPE -> RECIPE_PROMPT + if (body.isEmpty()) "" else "\n$body"
             Destination.PAPERWORK -> PAPERWORK_PROMPT + if (body.isEmpty()) "" else "\n$body"
+            Destination.VAULT -> "" // never sent: the vault screen encrypts the files on the phone
         }
     }
+
+    /**
+     * Does this share go to the vault instead of the chat? The "🔒 To vault" choice, or (chat / library) a note that
+     * asks for the vault in words ("vault", "Tresor", "geheim speichern"; see [io.github.jarvis.companion.vault.VaultIntent]).
+     */
+    fun toVault(dest: Destination, note: String, hasFiles: Boolean): Boolean =
+        dest == Destination.VAULT ||
+            (hasFiles && dest in setOf(Destination.ASK, Destination.LIBRARY) && io.github.jarvis.companion.vault.VaultIntent.wantsVault(note))
 
     /** A file name for an upload: the provider's display name, else one derived from the type. */
     fun fileName(display: String?, mime: String?, index: Int): String {

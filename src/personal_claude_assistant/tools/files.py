@@ -14,6 +14,8 @@ from ..delegation.registry import AgentSpec
 from ..delegation.reports import ReportSaver, report_of, report_url
 from ..delegation.store import JobStore
 from ..library.store import TRASH, LibraryError, LibraryStore, looks_secret
+from ..library.vault import REFUSAL as VAULT_REFUSAL
+from ..library.vault import is_vault_ref
 from .mac_open import open_actions, open_denied, open_on_mac
 
 FILES_PROMPT = """\
@@ -94,6 +96,8 @@ class SendRoots:
         ref = ref.strip()
         if not ref:
             raise LibraryError("Give a library id or a file path.")
+        if is_vault_ref(ref):
+            raise LibraryError(VAULT_REFUSAL)
         real: Path | None = None
         if ref.lstrip("#").isdigit():
             real = self.library.resolve(ref) if self.library is not None else None

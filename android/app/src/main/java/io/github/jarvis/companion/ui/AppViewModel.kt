@@ -550,6 +550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun submitShare() {
         val d = _state.value.share ?: return
         if (d.busy) return
+        if (ShareParser.toVault(d.dest, d.note, d.request.items.isNotEmpty())) return shareVault(d)
         if (d.dest == Destination.RECIPE && _state.value.status?.features?.get("kitchen") == true) return shareRecipe(d)
         if (d.dest == Destination.PAPERWORK && _state.value.status?.features?.get("paperwork") == true && d.request.items.any(ShareParser::isScan)) return sharePaperwork(d)
         val text = ShareParser.message(d.dest, d.note, d.request.text)
@@ -576,6 +577,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Staging.discard(staged)
             }
         }
+    }
+
+    /**
+     * Vault: the files never go through `/upload`. The vault screen unlocks if needed (or sets the vault up),
+     * encrypts on the phone and posts only a "Saved 'x' to the vault 🔒" note to the chat.
+     */
+    private fun shareVault(d: ShareDraft) {
+        _state.update { it.copy(share = null) }
+        io.github.jarvis.companion.vault.VaultActivity.import(getApplication(), d.request.items.map { it.uri }, d.request.text, tellChat = true)
     }
 
     /** "Save as recipe": photos or the link/text go straight to a recipe draft; the Recipes tab opens on its review. */
