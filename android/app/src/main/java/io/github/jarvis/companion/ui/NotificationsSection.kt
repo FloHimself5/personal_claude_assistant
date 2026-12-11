@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +45,15 @@ fun NotificationsSection(vm: AppViewModel) {
         headlineContent = { Text("Auto-play spoken replies") },
         supportingContent = { Text("Play Jarvis's answer aloud after you ask by push-to-talk (needs spoken replies on the server)") },
         trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
+    )
+    val wake = remember { io.github.jarvis.companion.briefing.WakeSettings.get(ctx) }
+    var wakeOn by remember { mutableStateOf(wake.enabled) }
+    ClearListItem(
+        headlineContent = { Text("Morning brief on wake-up") },
+        supportingContent = {
+            Text("Deliver the brief when you dismiss the alarm or first unlock the phone in the morning. Only \"woke at\" is sent to Jarvis, nothing else.")
+        },
+        trailingContent = { Switch(checked = wakeOn, onCheckedChange = { wakeOn = it; wake.enabled = it }) },
     )
     ClearListItem(
         headlineContent = { Text("Background connection") },

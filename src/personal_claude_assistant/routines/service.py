@@ -21,9 +21,10 @@ from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
-from .brief import Action, build_brief
+from .brief import Action
 from .brief_prefs import MODES, SECTIONS, BriefPrefs
-from .collectors import BRIEF2_EXTRA, BRIEF2_SKIP, CHIEF_ONLY, CollectCtx, collect
+from .brief_service import Brief2Mixin
+from .collectors import CHIEF_ONLY, CollectCtx, collect
 from .compose import (
     OneShot,
     build_card,
@@ -130,7 +131,7 @@ class Builtin:
     hidden: bool = False
 
 
-class RoutineService:
+class RoutineService(Brief2Mixin):
     def __init__(
         self,
         cfg: RoutinesConfig,
@@ -167,19 +168,31 @@ class RoutineService:
         c = self.cfg
         out: list[Builtin] = []
         if c.briefing.enabled:
-            sched = parse_schedule(f"weekdays {c.briefing.weekdays}; weekends {c.briefing.weekends}")
+            wake = self.wake_enabled()
+            b = c.briefing
+            at_weekday, at_weekend = (b.latest(0), b.latest(5)) if wake else (b.weekdays, b.weekends)
+            sched = parse_schedule(f"weekdays {at_weekday}; weekends {at_weekend}")
+            if wake:  # B11: prepared early, delivered on wake; the latest time is the fallback
+                prep = parse_schedule(f"daily {b.prepare_at}")
+                out.append(
+                    Builtin("briefing_prepare", "Briefing preparation", "", prep, self._prepare, hidden=True)
+                )
             if self._mail_agent():
                 out.append(
                     Builtin(
                         "briefing_mail",
                         "mail prefetch",
                         "",
-                        sched.shifted(c.mail_summary.lead_minutes),
+                        parse_schedule(f"daily {b.prepare_at}")
+                        if wake
+                        else sched.shifted(c.mail_summary.lead_minutes),
                         self._prefetch_mail,
                         hidden=True,
                     )
                 )
-            when = f"weekdays {c.briefing.weekdays}, weekends {c.briefing.weekends}"
+            when = f"weekdays {at_weekday}, weekends {at_weekend}" + (
+                " (latest; on wake earlier)" if wake else ""
+            )
             out.append(Builtin("briefing", "Morning briefing", when, sched, lambda: self._report("briefing")))
         if c.evening.enabled:
             out.append(
@@ -188,7 +201,7 @@ class RoutineService:
                     "Evening wrap-up",
                     f"daily {c.evening.time}",
                     parse_schedule(f"daily {c.evening.time}"),
-                    lambda: self._report("evening"),
+                    self._evening_run,
                 )
             )
         if c.weekly_review.enabled:
@@ -265,6 +278,7 @@ class RoutineService:
         for b in self.builtins():
             if self._due(f"builtin:{b.key}", b.schedule, now):
                 self._spawn(b.key, b.run())
+        self.tick_brief(now)
         for r in self.store.list():
             if self._due(
                 f"chat:{r.id}", parse_schedule(r.schedule), now, datetime.fromisoformat(r.created_at)
@@ -324,6 +338,11 @@ class RoutineService:
         if b.once("routines"):
             await self._post(b.notice())
         return True
+
+    async def _evening_run(self) -> None:
+        if self.cfg.briefing.style == "brief2":
+            return await self._evening2()
+        await self._report("evening")
 
     async def _report(self, kind: str, manual: bool = False) -> None:
         if kind == "briefing" and self.cfg.briefing.style == "brief2":
@@ -398,38 +417,6 @@ class RoutineService:
                 await bridge.on_finished(job, held=False)
         return out
 
-    async def _brief2(self, manual: bool = False) -> None:
-        now = self._now()
-        absorbed = await self._absorb_held()
-        agent = None if await self._over_budget("briefing") else self.agent
-        ctx = replace(self.base_ctx, now=now, mail=lambda: self._mail_facts(manual))
-        facts = await collect("briefing", ctx, extra=BRIEF2_EXTRA, skip=BRIEF2_SKIP)
-        report = self._mail_report()
-        needs = len(report.needs_reply) if report else 0
-        brief = await build_brief(
-            facts,
-            now,
-            self.prefs,
-            self.cfg.briefing,
-            agent,
-            self.compose_model,
-            absorbed=absorbed,
-            report_url=self.report_url,
-            can_block=self.base_ctx.calendar is not None,
-            mail_needs_reply=needs,
-        )
-        self._remember_leads(brief.card.subtitle.splitlines(), now)
-        actions = {**self._draft_actions(), **self._brief_actions(brief.actions, brief.one)}
-        brief.card.buttons = [CardButton(label) for label in actions] + brief.card.buttons
-        await send_with_actions(
-            self.channel,  # type: ignore[arg-type]
-            await self.target(),
-            brief.text,
-            actions,
-            card=brief.card,
-            importance="normal",
-        )
-
     def _brief_actions(self, specs: list[Action], one: dict[str, Any] | None) -> dict[str, ActionCallback]:
         out: dict[str, ActionCallback] = {}
         for a in specs:
@@ -437,6 +424,8 @@ class RoutineService:
                 out[a.label] = lambda a=a: self._block(a.data)
             elif a.kind == "add_todo":
                 out[a.label] = lambda a=a: self._add_todo(a.data["text"])
+            elif a.kind == "goal":
+                out[a.label] = lambda a=a: self._add_goal(a.data["text"])
             elif a.kind == "drop":
                 out[a.label] = lambda a=a: self._drop(a.data["section"], a.data.get("person", "default"))
         return out
@@ -488,16 +477,24 @@ class RoutineService:
         store_top(self.base_ctx.kv, leads[:3], now)
 
     def brief_prefs(self, person: str = "default") -> dict[str, Any]:
-        return {"sections": list(SECTIONS), "modes": list(MODES), "prefs": self.prefs.get(person)}
+        return {
+            "sections": list(SECTIONS),
+            "modes": list(MODES),
+            "prefs": self.prefs.get(self.person(person)),
+        }
 
     def set_brief_prefs(self, prefs: dict[str, str], person: str = "default") -> dict[str, Any]:
-        self.prefs.put(prefs, person)
+        self.prefs.put(prefs, self.person(person))
         return self.brief_prefs(person)
 
     def brief_command(self, arg: str, person: str = "default") -> str:
         """``/brief tomorrow <text>`` | ``/brief less|notable|off|on <section>`` | ``/brief prefs``."""
         verb, _, rest = arg.strip().partition(" ")
         verb, rest = verb.lower(), rest.strip()
+        person = self.person(person)
+        if verb == "goal" and rest:
+            goals = self.prefs.add_goal(rest, self._now().date())
+            return "Goals this week: " + " · ".join(goals)
         if verb == "tomorrow" and rest:
             day = self.prefs.set_tomorrow(rest, self._now())
             return f"Noted for the briefing on {day}."
@@ -509,7 +506,8 @@ class RoutineService:
             cur = self.prefs.get(person)
             return "Sections: " + ", ".join(f"{k}{'=' + cur[k] if k in cur else ''}" for k in SECTIONS)
         return (
-            "Usage: /brief tomorrow <text> · /brief less|notable|off|on <section> · /brief prefs "
+            "Usage: /brief tomorrow <text> · /brief goal <text> · /brief less|notable|off|on <section> · "
+            "/brief prefs "
             f"(sections: {', '.join(SECTIONS)})"
         )
 
@@ -531,7 +529,11 @@ class RoutineService:
 
     def briefing_time(self, now: datetime) -> str | None:
         b = self.cfg.briefing
-        return (b.weekdays if now.weekday() < 5 else b.weekends) if b.enabled else None
+        if not b.enabled:
+            return None
+        if b.style == "brief2" and b.wake_delivery:
+            return b.latest(now.weekday())
+        return b.weekdays if now.weekday() < 5 else b.weekends
 
     async def _memory_upkeep(self) -> None:
         """Nightly: silent unless it fails (or the budget is reached: skipped, logged)."""
@@ -719,7 +721,9 @@ class RoutineService:
         name = name.strip().lower().lstrip("#")
         if name == "briefing":
             await self._report("briefing", manual=True)
-        elif name in ("evening", "weekly"):
+        elif name == "evening":
+            await self._evening_run()
+        elif name == "weekly":
             await self._report(name)
         elif name == "memory_upkeep":
             if self.base_ctx.workspace is None:

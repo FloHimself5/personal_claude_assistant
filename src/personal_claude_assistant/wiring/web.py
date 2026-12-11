@@ -254,7 +254,7 @@ def _mount_app_api(
             jobs=dctx.job_manager,
             commute=commute,
             messages=messages,
-            briefing=getattr(routines, "briefing_today", None),
+            briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
             extra_routes=[a.feature.api_routes for a in features if overrides(a.feature, "api_routes")],
         )

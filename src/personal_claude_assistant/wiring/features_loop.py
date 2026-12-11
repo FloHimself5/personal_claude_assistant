@@ -122,6 +122,9 @@ def collector_extras(app: App, routines: Any) -> None:
         routines.base_ctx.extra.setdefault(a.feature.name, a.service)
         for name, fn in _guard(a.feature, "collectors", a.feature.collectors, {}).items():
             REGISTRY.setdefault(name, fn)
+    night = routines.base_ctx.extra.get("nightshift")
+    if night is not None and hasattr(night, "fold_card"):  # brief2 days: the result moves into the brief
+        night.fold_card = routines.folds_night
 
 
 def router_contributions(app: App, router: Any) -> None:

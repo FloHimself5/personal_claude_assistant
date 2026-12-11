@@ -148,10 +148,23 @@ BRIEF2_EXTRA = ("events", "hourly", "leave", "slept", "closing")
 BRIEF2_SKIP = ("calendar",)
 
 
+BRIEF2_FRESH = (
+    "weather", "warnings", "transit", "commute", "hourly", "leave", "events", "slept", "mail", "messages",
+    "tasks", "todos",
+)  # fmt: skip
+"""What the brief2 delivery re-collects after the 05:30 preparation (time-critical or overnight facts)."""
+
+
 async def collect(
-    kind: str, ctx: CollectCtx, extra: tuple[str, ...] = (), skip: tuple[str, ...] = ()
+    kind: str,
+    ctx: CollectCtx,
+    extra: tuple[str, ...] = (),
+    skip: tuple[str, ...] = (),
+    only: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     names = [n for n in KINDS[kind] if n not in skip] + [n for n in extra if n not in KINDS[kind]]
+    if only is not None:
+        names = [n for n in names if n in only]
 
     async def one(name: str) -> Any:
         fn = REGISTRY.get(name)
@@ -802,9 +815,45 @@ async def closing(ctx: CollectCtx, kind: str) -> Any:
             log.exception("countdown for the closing line failed")
     for key, name in (("on_this_day", "on_this_day"), ("joke", "jokes")):
         fn = ctx.extra.get(name)
+        if fn is not None and not callable(fn):  # the jokes feature's service: a throwback joke
+            fn = getattr(fn, "closing_joke", None)
         try:
             if fn is not None and (text := fn()):
                 out[key] = str(text)
         except Exception:
             log.exception("closing provider %s failed", name)
     return out or None
+
+
+async def destination_weather(ctx: CollectCtx, place: str) -> dict[str, Any] | None:
+    """Today's forecast at `place` (a free-text destination, geocoded; titles stay local): or None."""
+    place = place.strip()
+    if not place:
+        return None
+    try:
+        async with ctx.client() as c:
+            g = await c.get(GEOCODE_URL, params={"name": place, "count": 1, "language": "en"})
+            g.raise_for_status()
+            rows = g.json().get("results") or []
+            if not rows:
+                return None
+            r = await c.get(
+                FORECAST_URL,
+                params={
+                    "latitude": rows[0]["latitude"], "longitude": rows[0]["longitude"],
+                    "daily": ",".join(DAILY), "timezone": "auto", "forecast_days": 1,
+                },
+            )  # fmt: skip
+            r.raise_for_status()
+        d = r.json()["daily"]
+        code = d["weather_code"][0]
+        return {
+            "place": rows[0].get("name") or place,
+            "min": round(d["temperature_2m_min"][0]),
+            "max": round(d["temperature_2m_max"][0]),
+            "rain_pct": d["precipitation_probability_max"][0],
+            "sky": WEATHER_CODES.get(int(code), "mixed") if code is not None else "mixed",
+        }
+    except Exception as e:  # network, bad payload: no destination line
+        log.warning("destination weather unavailable: %s", type(e).__name__)
+        return None

@@ -564,3 +564,42 @@ async def test_briefing_prefs_endpoints(parts, clock, tmp_path):
             await c.post("/api/v1/briefing/opened", headers=auth, json={"section": "zzz"})
         ).status_code == 400
         assert (await c.get("/api/v1/briefing/prefs")).status_code == 401
+
+
+async def test_briefing_wake_tomorrow_and_hero_endpoints(parts, clock, tmp_path):
+    class Svc:
+        def __init__(self):
+            self.notes, self.wakes = [], []
+
+        def set_brief_prefs(self, prefs, person="default"):
+            return {}
+
+        def wake(self, reason):
+            if reason not in ("first_unlock",):
+                raise ValueError("bad reason")
+            self.wakes.append(reason)
+            return {"ok": True, "delivered": True, "why": reason}
+
+        def set_tomorrow(self, text):
+            self.notes.append(text)
+            return "2026-03-11"
+
+    async def hero(refresh=False):
+        return {"items": [], "leads": [{"text": "x"}], "refreshed": refresh}
+
+    ch, devices = parts
+    auth = pair(devices)
+    svc = Svc()
+    async with make_client(ch, devices, clock, tmp_path, brief_prefs=svc, briefing=hero) as c:
+        r = await c.post("/api/v1/briefing/wake", headers=auth, json={"reason": "first_unlock"})
+        assert r.json() == {"ok": True, "delivered": True, "why": "first_unlock"}
+        assert (await c.post("/api/v1/briefing/wake", headers=auth, json={"reason": "x"})).status_code == 400
+        r = await c.post("/api/v1/briefing/tomorrow", headers=auth, json={"text": "call the bank"})
+        assert r.json() == {"ok": True, "for": "2026-03-11"} and svc.notes == ["call the bank"]
+        assert (
+            await c.post("/api/v1/briefing/tomorrow", headers=auth, json={"text": " "})
+        ).status_code == 400
+        assert (await c.get("/api/v1/briefing/today?refresh=1", headers=auth)).json()["refreshed"] is True
+        assert (await c.post("/api/v1/briefing/wake", json={"reason": "first_unlock"})).status_code == 401
+    async with make_client(ch, devices, clock, tmp_path, briefing=lambda: {"items": ["a"]}) as c:
+        assert (await c.get("/api/v1/briefing/today", headers=auth)).json() == {"items": ["a"]}

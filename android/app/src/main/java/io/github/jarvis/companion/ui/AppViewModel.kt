@@ -144,6 +144,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Today tab (`/today` timeline). */
     val today = TodayController(viewModelScope) { api }
 
+    /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
+    val brief = BriefController(viewModelScope) { api }
+
     // ---- pairing ----
 
     fun pair(link: PairLink) = pair(link.url, link.code)
@@ -189,6 +192,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         kitchen.clear()
         money.clear()
         today.clear()
+        brief.clear()
         learn.clear()
         _state.value = UiState()
     }

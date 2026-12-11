@@ -4,7 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Button(val label: String, val actionId: String, val url: String)
-data class Section(val heading: String, val lines: List<String>)
+data class Section(
+    val heading: String,
+    val lines: List<String>,
+    /** brief2 sections: stable key, collapsed by default, and where the facts come from. */
+    val key: String = "",
+    val collapsed: Boolean = false,
+    val why: String = "",
+)
 /** A number tile on a report card. */
 data class CardStat(val label: String, val value: String)
 /** A decision row: text, meta line, its own buttons; [done] = the answer (row greyed out). */
@@ -96,7 +103,10 @@ fun parseMessage(o: JSONObject): Message = Message(
             accent = c.str("accent").ifEmpty { "default" },
             sections = c.optJSONArray("sections").map { s ->
                 val lines = s.optJSONArray("lines")
-                Section(s.str("heading"), (0 until (lines?.length() ?: 0)).map { lines!!.optString(it) })
+                Section(
+                    s.str("heading"), (0 until (lines?.length() ?: 0)).map { lines!!.optString(it) },
+                    key = s.str("key"), collapsed = s.optBoolean("collapsed"), why = s.str("why"),
+                )
             },
             buttons = c.optJSONArray("buttons").map(::parseButton),
             footer = c.str("footer"),

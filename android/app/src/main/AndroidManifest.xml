@@ -214,6 +214,10 @@
             </intent-filter>
         </service>
 
+        <!-- the alarm clock changed: an alarm that rang and went away means you are awake (brief delivery) -->
+        <receiver android:name=".briefing.NextAlarmReceiver" android:exported="false">
+            <intent-filter><action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" /></intent-filter>
+        </receiver>
         <receiver android:name=".capture.CaptureReceiver" android:exported="true" android:label="@string/widget_capture">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture" />

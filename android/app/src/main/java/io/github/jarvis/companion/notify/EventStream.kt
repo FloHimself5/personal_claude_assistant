@@ -37,6 +37,7 @@ object EventStream {
     @Synchronized
     fun acquire(ctx: Context, holder: String) {
         app = ctx.applicationContext
+        io.github.jarvis.companion.briefing.WakeDetector.start(app)
         val wasIdle = holders.isEmpty()
         holders += holder
         if (wasIdle) connect()

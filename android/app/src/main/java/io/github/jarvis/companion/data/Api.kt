@@ -124,6 +124,27 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun rawToday(refresh: Boolean = false): String = callText(request("/today" + if (refresh) "?refresh=1" else "").build())
 
     /** Raw JSON of a small read-only feed (`/commute`, `/messages/latest`, `/car/parking`, `/briefing/today`, `/jobs`). */
+    // ---- briefing (brief2: Today hero, section prefs, "for tomorrow", wake event) ----
+
+    suspend fun briefing(refresh: Boolean = false): BriefHero =
+        BriefLogic.parse(callText(request("/briefing/today" + if (refresh) "?refresh=1" else "").build()))
+
+    suspend fun briefingSetPrefs(prefs: Map<String, String>) {
+        call(request("/briefing/prefs").put(JSONObject().put("prefs", JSONObject(prefs)).toString().toRequestBody(JSON)).build())
+    }
+
+    suspend fun briefingTomorrow(text: String) {
+        call(post("/briefing/tomorrow", JSONObject().put("text", text)))
+    }
+
+    suspend fun briefingOpened(section: String) {
+        call(post("/briefing/opened", JSONObject().put("section", section)))
+    }
+
+    /** Only the reason leaves the phone ("woke at" = now). Returns the server's `why` (delivered, outside_window, …). */
+    suspend fun briefingWake(reason: String): String =
+        call(post("/briefing/wake", JSONObject().put("reason", reason))).optString("why")
+
     suspend fun rawFeed(path: String): String = callText(request(path).build())
 
     suspend fun rawHome(refresh: Boolean = false): String = callText(request("/home" + if (refresh) "?refresh=1" else "").build())

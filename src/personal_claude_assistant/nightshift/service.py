@@ -74,6 +74,9 @@ class NightShift:
         self._paused_until: datetime | None = None
         self._task: asyncio.Task[None] | None = None
         self._saved: dict[str, str] = self._load()
+        self.fold_card: Callable[[], bool] | None = None
+        """Set by the routines when the morning briefing brings the night's result ("While you slept"):
+        returning True keeps the shift's own morning card back (a failing test run still posts it)."""
 
     # -- persistence / helpers -----------------------------------------------------------------
     def _load(self) -> dict[str, str]:
@@ -337,9 +340,28 @@ class NightShift:
             footer="Nothing was pushed. Merge happens locally in the repo.",
         )
 
+    def morning_info(self) -> dict[str, Any] | None:
+        """{branch, commits, tests_ok, questions}: last night's result (None: no commits or another night)."""
+        try:
+            info = json.loads(self._saved.get("info", ""))
+        except ValueError:
+            return None
+        today = self._now().date()
+        fresh = {today.isoformat(), (today - timedelta(days=1)).isoformat()}  # last night, seen next morning
+        if not isinstance(info, dict) or info.get("key") not in fresh or not info.get("commits"):
+            return None
+        return {k: info.get(k) for k in ("branch", "commits", "tests_ok", "questions")}
+
     async def _finish(self, key: str, branch: str, wt: Path) -> None:
         s = await self.summary(key)
-        if not s.commits:
+        info = {
+            "key": key, "branch": branch, "commits": len(s.commits), "tests_ok": s.tests_ok,
+            "questions": list(s.questions),
+        }  # fmt: skip
+        self._save(info=json.dumps(info))
+        if s.commits and s.tests_ok is not False and self.fold_card is not None and self.fold_card():
+            self._note("result folded into the morning briefing")
+        elif not s.commits:
             await asyncio.to_thread(gitops.delete_branch, self.repo, branch, wt)
             await self._say("Night shift: nothing to show this morning (no commits).")
         else:

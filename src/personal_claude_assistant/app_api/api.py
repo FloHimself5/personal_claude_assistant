@@ -4,6 +4,7 @@ dashboard cookie), per-device rate limits, body caps. Documented in docs/app-api
 import asyncio
 import hashlib
 import hmac
+import inspect
 import json
 import logging
 import math
@@ -472,11 +473,17 @@ def app_api_router(
         return commute_cache[1]
 
     @router.get("/briefing/today")
-    async def get_briefing(device: Authed) -> dict[str, Any]:
-        """Top items of today's "What matters today": {items: [str], at: ISO|null, next_at: "HH:MM"|null}."""
+    async def get_briefing(device: Authed, refresh: int = 0) -> dict[str, Any]:
+        """Today's brief: {items, at, next_at} (the widget's "What matters today") plus, in the brief2
+        style, {leads: [{text, kind, until}], sections: [{key, heading, lines, why}], closing, leave,
+        leave_live (refresh=1: current leave-by + delay_min), edition, prefs, tomorrow, delivered}."""
         if briefing is None:
             raise HTTPException(404, "routines are disabled (routines.enabled)")
-        return briefing()
+        try:
+            out = briefing(bool(refresh))
+        except TypeError:  # a plain `() -> dict` source
+            out = briefing()
+        return await out if inspect.isawaitable(out) else out
 
     def need_brief() -> Any:
         if brief_prefs is None or not hasattr(brief_prefs, "set_brief_prefs"):
@@ -502,6 +509,27 @@ def app_api_router(
             return svc.set_brief_prefs(prefs, person[:40])
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
+
+    @router.post("/briefing/wake")
+    async def brief_wake(request: Request, device: Authed) -> dict[str, Any]:
+        """Body ``{"reason": alarm_dismissed|first_unlock|sleep_end}``: the phone woke up; delivers the
+        prepared brief (once a day, inside ``briefing.wake_window``). Only "woke at" leaves the phone."""
+        svc = need_brief()
+        data = await read_json(request, CHAT_BODY)
+        try:
+            return svc.wake(str(data.get("reason", "")))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @router.post("/briefing/tomorrow")
+    async def brief_tomorrow(request: Request, device: Authed) -> dict[str, Any]:
+        """Body ``{"text": ...}``: a note for the next briefing ("for tomorrow")."""
+        svc = need_brief()
+        data = await read_json(request, CHAT_BODY)
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise HTTPException(400, "text must be a non-empty string")
+        return {"ok": True, "for": svc.set_tomorrow(text)}
 
     @router.post("/briefing/opened")
     async def brief_opened(request: Request, device: Authed) -> dict[str, bool]:

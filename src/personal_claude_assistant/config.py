@@ -263,11 +263,44 @@ class BriefingConfig(BaseModel):
     work_start: str = "09:00"
     work_end: str = "18:00"
     """brief2: the window the best free slot is searched in."""
+    wake_delivery: bool = True
+    """brief2: prepare the brief at `prepare_at` and deliver it when the phone reports waking up
+    (`POST /api/v1/briefing/wake`); `latest_*` (default: weekdays/weekends) is the fallback time."""
+    prepare_at: str = "05:30"
+    wake_window: str = "05:00-10:30"
+    """Wake events outside this window are ignored (a nap or a night-time unlock is no morning)."""
+    latest_weekdays: str | None = None
+    latest_weekends: str | None = None
+    commute_anchor: bool = False
+    """A weekday commute anchors the delivery: min(wake, leave-by - commute_lead), plus one nudge when
+    the leave-by changed after the brief."""
+    commute_lead: int = Field(45, ge=5, le=180)
+    person: str = "default"
+    """Whose section prefs apply (per-person profile)."""
 
-    @field_validator("weekdays", "weekends", "work_start", "work_end")
+    @field_validator("weekdays", "weekends", "work_start", "work_end", "prepare_at")
     @classmethod
     def _t(cls, v: str) -> str:
         return _hhmm(v)
+
+    @field_validator("latest_weekdays", "latest_weekends")
+    @classmethod
+    def _opt_t(cls, v: str | None) -> str | None:
+        return None if v is None else _hhmm(v)
+
+    @field_validator("wake_window")
+    @classmethod
+    def _window(cls, v: str) -> str:
+        a, _, b = v.partition("-")
+        return f"{_hhmm(a.strip())}-{_hhmm(b.strip())}"
+
+    def latest(self, weekday: int) -> str:
+        """The fallback delivery time of a weekday (0 = Monday)."""
+        return (
+            (self.latest_weekdays or self.weekdays)
+            if weekday < 5
+            else (self.latest_weekends or self.weekends)
+        )
 
 
 class EveningConfig(_Timed):

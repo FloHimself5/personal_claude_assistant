@@ -390,7 +390,23 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     clears one); `400` for an unknown section or mode. Answers like the GET.
   - `POST /briefing/opened` with `{"section": key}`: report that the user expanded a section. The server counts
     opens (and button presses) and once a month asks "drop sections you never open?" (a `Drop <section>` button).
-  - "For tomorrow": send `/brief tomorrow <text>` through the chat; `/brief less|notable|off|on <section>` sets prefs.
+  - "For tomorrow": `POST /briefing/tomorrow` with `{"text": "…"}` -> `{"ok": true, "for": "YYYY-MM-DD"}` (also
+    `/brief tomorrow <text>` in chat); `/brief less|notable|off|on <section>` sets prefs.
+  - `POST /briefing/wake` with `{"reason": "alarm_dismissed"|"first_unlock"|"sleep_end"}`: the phone woke up. The
+    server prepares the brief at `briefing.prepare_at` (05:30) and delivers it now if the time is inside
+    `briefing.wake_window` and none was sent today: `{"ok": true, "delivered": bool, "why": reason|"outside_window"|
+    "already_delivered"|"disabled"}`. Only "woke at" leaves the phone. With `briefing.commute_anchor` a weekday
+    commute delivers earlier (leave-by minus `commute_lead`) and sends one "Leave in 10 min (08:24): train +4"
+    nudge when the leave-by moved after the brief. `latest_weekdays` / `latest_weekends` is the fallback time.
+  - `GET /briefing/today?refresh=1` (brief2) adds to `{items, at, next_at}`: `leads: [{text, kind: shape|one|
+    weather|evening, until: "HH:MM"|null}]` (the Today hero shows the first lead whose `until` has not passed),
+    `sections: [{key, heading, lines, why}]`, `closing`, `leave: {time, via}|null`, `leave_live` (refresh only:
+    `{time, via, delay_min}`), `edition` (`day|week|travel|evening`), `prefs`, `tomorrow`, `delivered`.
+  - Editions: Monday adds a "Week" section (busy/free strip, free evenings, goals; goal buttons asked once), a
+    travel day (calendar trip event, expense group of kind trip, or a `us` trip date) swaps in a "Travel" timetable
+    and the destination weather and hides todos/markets/football/kitchen; at `evening.time` the evening shutdown
+    card (done, carried over, tomorrow, "Pick tomorrow's one thing", "Set alarm HH:MM?" as a `set_alarm` device
+    action) is sent, skipped on empty days.
 - `GET /car/parking` (`parking.enabled`): `{"spot": {"ts": epoch, "address", "left": false, "walk_min": 6|null,
   "maps_url": "<Google Maps walking link>", "by": "<person>"?} | null}`; `walk_min` is an estimate from the phone's
   last position; `by` is present only when someone else parked it (shared `car` share point, see instances.md).

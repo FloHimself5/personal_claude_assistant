@@ -95,6 +95,7 @@ fun TodayScreen(
     onCancelJob: (String) -> Unit = {},
     learn: LearnController? = null,
     onOpenLearn: () -> Unit = {},
+    brief: BriefController? = null,
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -108,11 +109,14 @@ fun TodayScreen(
         val job = jobs.firstOrNull { it.id == id }
         if (job == null) sheetId = null else JobSheet(job, onCancel = { onCancelJob(id) }, onDismiss = { sheetId = null })
     }
-    PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { today.refresh(force = true) }, modifier = modifier.fillMaxSize()) {
+    PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { today.refresh(force = true); brief?.refresh(live = true) }, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
                 ScreenTitle("Today", date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
+            }
+            if (brief != null) {
+                item { BriefHeroCard(brief, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
             if (running.isNotEmpty()) {
                 item { MonoLabel("Now", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Jarvis.Accent) }

@@ -64,6 +64,47 @@ class BriefPrefs:
         data = _load(self.kv.get("brief:tomorrow"), {})
         return data.get("text") if data.get("for") == today.isoformat() and data.get("text") else None
 
+    # --- B51: the week's goals (asked once on Monday, picked per day by B21) -------------------------
+
+    @staticmethod
+    def monday(day: date) -> str:
+        return (day - timedelta(days=day.weekday())).isoformat()
+
+    def _goals(self) -> dict[str, Any]:
+        return _load(self.kv.get("brief:goals"), {})
+
+    def goals(self, today: date) -> list[str]:
+        data = self._goals()
+        return list(data.get("items") or []) if data.get("week") == self.monday(today) else []
+
+    def add_goal(self, text: str, today: date, limit: int = 3) -> list[str]:
+        """Adds a goal of this week (max `limit`, no duplicates); returns the week's goals."""
+        items = self.goals(today)
+        text = " ".join(text.split())[:120]
+        if text and text not in items and len(items) < limit:
+            items.append(text)
+        data = {**self._goals(), "week": self.monday(today), "items": items}
+        self.kv.set("brief:goals", json.dumps(data))
+        return items
+
+    def goals_asked(self, today: date) -> bool:
+        return self._goals().get("asked") == self.monday(today)
+
+    def mark_goals_asked(self, today: date) -> None:
+        data = self._goals()
+        if data.get("week") != self.monday(today):
+            data = {"week": self.monday(today), "items": []}
+        self.kv.set("brief:goals", json.dumps({**data, "asked": self.monday(today)}))
+
+    # --- the last brief (the app's Today hero) ---------------------------------------------------
+
+    def save_last(self, snapshot: dict[str, Any]) -> None:
+        self.kv.set("brief:last", json.dumps(snapshot))
+
+    def last(self, today: date) -> dict[str, Any]:
+        data = _load(self.kv.get("brief:last"), {})
+        return data if data.get("date") == today.isoformat() else {}
+
     # --- one thing history / joke ----------------------------------------------------------------
 
     def picks(self) -> list[dict[str, str]]:

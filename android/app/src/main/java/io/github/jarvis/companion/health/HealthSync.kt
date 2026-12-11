@@ -163,6 +163,7 @@ object HealthSync {
                 if (chunk.empty) SyncReport(SyncStatus.NO_RECORDS, read, missing = miss)
                 else SyncReport(SyncStatus.OK, read, sent, missing = miss),
             )
+            io.github.jarvis.companion.briefing.WakeDetector.onSleepEnd(ctx, chunk.sleep.maxOfOrNull { it.optLong("end") })
             val todayJson = chunk.days.lastOrNull { it.optString("date") == today.toString() }
             val now = System.currentTimeMillis()
             p.edit().putLong("sync_ms", now).remove("error").putLong("detail_until", started.epochSecond)

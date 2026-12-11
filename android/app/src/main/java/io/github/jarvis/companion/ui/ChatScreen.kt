@@ -762,6 +762,16 @@ private fun CardView(card: MsgCard, m: Message, vm: AppViewModel) {
             }
             if (card.stats.isNotEmpty()) StatTiles(card.stats)
             card.sections.forEach { s ->
+                if (s.key.isNotEmpty() && s.collapsed) {  // brief2: collapsed section, long-press = less / notable / off
+                    val prefs = vm.brief.state.collectAsStateWithLifecycle().value.hero?.prefs
+                    BriefSectionView(
+                        io.github.jarvis.companion.data.BriefSection(s.key, s.heading, s.lines, s.why),
+                        prefs?.get(s.key),
+                        onMode = { vm.brief.setMode(s.key, it) },
+                        onOpened = { vm.brief.opened(s.key) },
+                    )
+                    return@forEach
+                }
                 if (s.heading.isNotEmpty()) Text(s.heading, fontWeight = FontWeight.SemiBold, color = accent.takeIf { it != Jarvis.Border } ?: Jarvis.Accent)
                 s.lines.forEach { MarkdownText(it) }
             }

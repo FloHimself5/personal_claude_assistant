@@ -236,6 +236,14 @@ class JokeService:
         self.store.mark_used(j.id, now)
         return f"😄 Remember when… {j.title}" + (f" ({j.story[:120]})" if j.story else "")
 
+    def closing_joke(self, now: float | None = None) -> str | None:
+        """One inside joke for the briefing's closing line (the briefing caps it at one a week)."""
+        now = now or time.time()
+        if self.paused(now):
+            return None
+        old = [j for j in self.store.all() if now - j.created >= 14 * 86400 and self._fresh(j, now)]
+        return f"Remember when… {random.choice(old).title}" if old else None
+
     # -- commands --------------------------------------------------------------------------------
     async def command(self, _msg: object, arg: str) -> str:
         arg = arg.strip()

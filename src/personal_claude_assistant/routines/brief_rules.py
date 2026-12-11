@@ -199,6 +199,8 @@ def closing(options: dict[str, str | None], today: date, last_joke: date | None)
 
 IMPORTANCE = {
     "alerts": 100,
+    "travel": 95,
+    "week": 92,
     "today": 90,
     "slept": 80,
     "tasks": 75,

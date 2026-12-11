@@ -418,3 +418,30 @@ async def test_status_and_commands(repo, tmp_path):
 def test_open_questions_parser():
     r = "## Done\n- a\n## Open questions\n- one?\n* two?\n## Next\n- x\n"
     assert gitops.open_questions(r) == ["one?", "two?"]
+
+
+# -- brief2: the result folds into the morning briefing ----------------------------------------------
+async def test_morning_info_and_folded_card(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    ns, posts = make(repo, tmp_path, FakeRunner([commit_file("n.py", "add n")], clock), clock, max_sessions=1)
+    ns.fold_card = lambda: True
+    await ns.tick()
+    await finish(ns)
+    assert posts == []  # no own morning card: it lives in "While you slept"
+    clock.now = at(11, 8, 0)
+    info = ns.morning_info()
+    assert info["commits"] == 1 and info["tests_ok"] is True and info["branch"] == "night/2026-12-10"
+    assert any("keep foo?" in q for q in info["questions"])
+    clock.now = at(13, 8, 0)
+    assert ns.morning_info() is None  # only last night's
+
+
+async def test_failing_tests_keep_their_own_card_even_when_folding(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    ns, posts = make(repo, tmp_path, FakeRunner([commit_file("n.py", "add n")], clock), clock, max_sessions=1)
+    ns.cfg.test_command = ["false"]
+    ns.fold_card = lambda: True
+    await ns.tick()
+    await finish(ns)
+    assert len(posts) == 1 and posts[0][2].chip == "tests FAILING"
+    assert ns.morning_info()["tests_ok"] is False

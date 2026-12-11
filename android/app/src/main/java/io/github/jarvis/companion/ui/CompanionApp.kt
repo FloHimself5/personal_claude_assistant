@@ -143,7 +143,7 @@ fun CompanionApp(vm: AppViewModel) {
                     QuickActions.TAB_TODAY -> open(Sections.TODAY)
                 }
             }, pins = pins, onTool = openTool, onAllTools = openTools)
-            Sections.TODAY -> TodayScreen(vm.today, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
+            Sections.TODAY -> TodayScreen(vm.today, brief = vm.brief, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob)
             Sections.HOME -> HomeScreen(vm.home)
             Sections.MONEY -> MoneyScreen(vm.money)
             MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
