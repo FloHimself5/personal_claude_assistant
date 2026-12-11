@@ -85,6 +85,42 @@ def test_redact_leaves_harmless_text():
         assert redact(s) == s
 
 
+# Fake tokens are assembled at run time so that no secret scanner mistakes this file for a leak.
+_SHAPED = [
+    "eyJ" + "a" * 12 + "." + "eyJ" + "b" * 12 + "." + "c" * 20,  # JWT
+    "M" + "x" * 23 + "." + "y" * 6 + "." + "z" * 27,  # Discord bot token
+    "gh" + "p_" + "a1" * 18,
+    "github_" + "pat_" + "a1_" * 10,
+    "AI" + "za" + "b" * 35,
+    "ya" + "29." + "c" * 30,
+    "xo" + "xb-" + "1234-5678-abcdefgh",
+]
+
+
+@pytest.mark.parametrize("token", _SHAPED)
+def test_redact_tokens_known_by_shape(token):
+    out = redact(f"login failed with {token} (retrying)")
+    assert out == "login failed with <redacted> (retrying)" and redact(out) == out
+
+
+@pytest.mark.parametrize(
+    "iban", ["DE89370400440532013000", "DE89 3704 0044 0532 0130 00", "GB82 WEST 1234 5698 7654 32"]
+)
+def test_redact_iban(iban):
+    out = redact(f"transfer to {iban} booked")
+    assert out == "transfer to <iban> booked" and redact(out) == out
+
+
+def test_redact_shapes_leave_harmless_text():
+    for s in (
+        "personal_claude_assistant.router.handle_incoming_message_for_chat failed",
+        "2026-12-10 10:00:00 job 3f9a1c2b took 1234 ms",
+        "order AB12 shipped, 4 items",
+        "version 1.2.3 of pkg.module.name",
+    ):
+        assert redact(s) == s
+
+
 def test_redact_keeps_auth_scheme_and_is_idempotent():
     out = redact("Authorization: Bearer abcdef123456")
     assert out == "Authorization: Bearer <redacted>" and redact(out) == out

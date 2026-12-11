@@ -1,4 +1,4 @@
-"""Masks secrets and personal data in log text: tokens, passwords, API keys, long URL secrets, emails."""
+"""Masks secrets and personal data in log text: tokens, passwords, API keys, URL secrets, emails, IBANs."""
 
 from __future__ import annotations
 
@@ -31,6 +31,20 @@ _QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]
 """Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
+# Tokens recognizable by shape alone, wherever they appear: JWT, Discord bot token, GitHub, Google
+# API key / OAuth access token, Slack.
+_SHAPES = re.compile(
+    r"""(?x)
+    \beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}
+    | \b[MNO][A-Za-z0-9_-]{22,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+    | \bgh[pousr]_[A-Za-z0-9]{20,}
+    | \bgithub_pat_[A-Za-z0-9_]{20,}
+    | \bAIza[A-Za-z0-9_-]{35}
+    | \bya29\.[A-Za-z0-9._-]{20,}
+    | \bxox[abprs]-[A-Za-z0-9-]{10,}
+    """
+)
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}\s?(?:[A-Z]{4}\s?)?(?:\d{4}\s?){2,6}\d{1,4}\b")
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
 _LONG = re.compile(r"[A-Za-z0-9_+-]{32,}={0,2}")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
@@ -51,6 +65,8 @@ def redact(text: str) -> str:
         return text
     text = _BEARER.sub(lambda m: f"{m[1]} {MASK}", text)
     text = _SK.sub(MASK, text)
+    text = _SHAPES.sub(MASK, text)
+    text = _IBAN.sub("<iban>", text)
     text = _COOKIE.sub(lambda m: f"{m[1]}: {MASK}", text)
     text = _USERINFO.sub(lambda m: f"{m[1]}{MASK}@", text)
     text = _KV.sub(_kv, text)
