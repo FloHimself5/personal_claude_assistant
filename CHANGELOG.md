@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.7 (2026-12-11) — 0.6 wave 2 + extras
+- **Recipes in, smoothly**: Recipes → Add recipe (Link · Photo · Text · Manual) and "Save as recipe" in the share sheet. Links read schema.org data locally (model only without it), photos are read once and deleted, ingredient lines ("200 g Mehl", "1/2 TL Salz") are parsed locally. Every path ends in one review draft with product matching and a duplicate check.
+- **What Jarvis learned**: weekly card (Sunday 18:00) with Keep / Edit / Forget per new fact; `/learned`.
+- **Week agenda and events by phrase**: "what's my week?", "Zahnarzt Dienstag 15 Uhr" → draft with confirm (also on the fast path).
+- **Voice memo to tasks**: long voice messages (or "Notiz…", `/memo`) are split into todos, shopping, appointments, reminders and notes on one confirm card.
+- **Birthdays and gift ideas** (phone contacts: name + birthday only), reminders a week ahead and on the day; **weekly health card** (Sunday 19:00).
+- **Admin console**: secrets screen (set/missing only), Scan now / Backup now; the self-check lists soft failures in the weekly review.
+- **App update channels**: admin every build, user instances major updates or what the admin releases (`/app release <name>`).
+
 ## 0.5.6 (2026-12-11) — 0.6 wave 1
 - **Quick local commands (fast path)**: lights, shopping list adds, timers/reminders and "where is X" are handled instantly without a Claude run, in German and English (replies start with ⚡); anything unsure goes to Claude as before. `/fast`, `fastpath.*` config, `docs/fastpath.md`.
 - **Sub-agent jobs survive restarts**: job state and checkpoints are saved; after a restart queued jobs start again, waiting ones keep waiting, running ones follow `on_restart: rerun|ask|drop` (default ask → Retry / Drop card); at most two runs, never twice.
