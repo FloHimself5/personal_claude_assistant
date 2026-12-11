@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Info
@@ -76,7 +75,6 @@ object Sections {
         Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
         Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
         Section(MorePage.DASHBOARD, "Dashboard", "Usage, jobs, errors, panels", Icons.Default.Info),
-        Section(MorePage.TOOLS, "Tools", "Everything Jarvis offers", Icons.Default.Build),
         // admin only, available but not pinned by default (Roles, R17)
         Section(MorePage.SERVER, "Server", "Instances, status, restart", Icons.Default.Settings),
     )
@@ -108,7 +106,6 @@ object Sections {
         MorePage.LOCATION -> R.string.sec_location_title
         MorePage.CAR -> R.string.sec_car_title
         MorePage.DASHBOARD -> R.string.sec_dashboard_title
-        MorePage.TOOLS -> R.string.sec_tools_title
         MorePage.SERVER -> R.string.sec_server_title
         else -> null
     }
@@ -132,7 +129,6 @@ object Sections {
         MorePage.LOCATION -> R.string.sec_location_detail
         MorePage.CAR -> R.string.sec_car_detail
         MorePage.DASHBOARD -> R.string.sec_dashboard_detail
-        MorePage.TOOLS -> R.string.sec_tools_detail
         MorePage.SERVER -> R.string.sec_server_detail
         else -> null
     }
@@ -206,7 +202,7 @@ class SectionStore(context: Context) {
     }
 }
 
-/** More → Customize tabs: pin toggles plus up/down ordering for the bottom bar. */
+/** Apps → Settings → Customize tabs: pin toggles plus up/down ordering for the bottom bar. */
 @Composable
 fun CustomizeTabsScreen(store: SectionStore, avail: (String) -> Boolean) {
     var msg by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }

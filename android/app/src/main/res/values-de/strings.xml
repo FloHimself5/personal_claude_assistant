@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tab_more">Mehr</string>
+    <string name="tab_more">Apps</string>
     <string name="sec_jarvis_title">Jarvis</string>
     <string name="sec_jarvis_detail">Mit Jarvis chatten</string>
     <string name="sec_today_title">Mein Tag</string>
@@ -29,7 +29,7 @@
     <string name="page_customize">Tabs anpassen</string>
     <string name="page_language">Sprache</string>
     <string name="back">Zurück</string>
-    <string name="more_title">Mehr</string>
+    <string name="more_title">Apps</string>
     <string name="group_areas">Bereiche</string>
     <string name="group_settings">Einstellungen</string>
     <string name="group_help">Hilfe &amp; Info</string>
@@ -1009,7 +1009,7 @@
     <string name="ideas_add_hint">Neue Idee</string>
     <string name="learned_empty">Seit dem letzten Rückblick nichts Neues gelernt.</string>
     <string name="learned_edit">Gelerntes bearbeiten</string>
-    <string name="crumb_back_to_more">Zurück zu Mehr</string>
+    <string name="crumb_back_to_more">Zurück zu Apps</string>
     <string name="ui_recipe_upload">Datei hochladen</string>
     <string name="offline_waiting">%1$d warten auf das Senden</string>
     <string name="offline_queued_label">🕓 wartet auf Senden</string>
@@ -1608,4 +1608,32 @@
     <string name="vault_view">Ansehen</string>
     <string name="vault_show_name">Namen für Jarvis zeigen</string>
     <string name="vault_item_meta">%1$s · %2$s</string>
+    <!-- Apps tab: spaces -->
+    <string name="space_household_title">Haushalt</string>
+    <string name="space_household_sub">Küche, Listen, Geld, Zuhause</string>
+    <string name="space_papers_title">Papiere</string>
+    <string name="space_papers_sub">Dateien, Post, Schriftverkehr, Tresor</string>
+    <string name="space_people_title">Wir &amp; Leute</string>
+    <string name="space_people_sub">Wir, Nachrichten an das andere Jarvis</string>
+    <string name="space_me_title">Ich</string>
+    <string name="space_me_sub">Gesundheit, Lernen, Interessen, Notizen</string>
+    <string name="space_onthego_title">Unterwegs</string>
+    <string name="space_onthego_sub">Auto, Standort, Weg zur Arbeit</string>
+    <string name="space_jarvis_title">Jarvis</string>
+    <string name="space_jarvis_sub">Was Jarvis tat, Inbox, Agenten, Server</string>
+    <string name="page_settings">Einstellungen</string>
+    <string name="apps_settings_sub">Verbindungen, Mitteilungen, Sprache, Update</string>
+    <string name="apps_search_hint">Apps, Werkzeuge und Einstellungen suchen</string>
+    <string name="apps_recent">Zuletzt benutzt</string>
+    <string name="apps_favourites">Favoriten</string>
+    <string name="apps_spaces">Themen</string>
+    <string name="apps_pin_bar">An untere Leiste anheften</string>
+    <string name="apps_unpin_bar">Von unterer Leiste lösen</string>
+    <string name="apps_pin_launcher">An Launcher anheften</string>
+    <string name="apps_unpin_launcher">Vom Launcher lösen</string>
+    <string name="apps_fav_add">Zu Favoriten</string>
+    <string name="apps_fav_remove">Aus Favoriten entfernen</string>
+    <string name="apps_space_empty">Hier ist noch nichts verfügbar.</string>
+    <string name="apps_migration">Aus Mehr wird Apps — die Einstellungen sind jetzt unter Einstellungen</string>
+    <string name="cd_apps_migration_dismiss">Schließen</string>
 </resources>

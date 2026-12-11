@@ -1,103 +1,9 @@
 package io.github.jarvis.companion.ui.tools
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import io.github.jarvis.companion.R
-import io.github.jarvis.companion.ui.GlassCard
-import io.github.jarvis.companion.ui.Jarvis
-import io.github.jarvis.companion.ui.MonoLabel
-import io.github.jarvis.companion.ui.ScreenTitle
-
-/** The Tools page: search, grouped tiles with a pin toggle, and the tools this server does not offer (collapsed). */
-@Composable
-fun ToolsScreen(
-    features: Map<String, Boolean>,
-    pins: ToolPinStore,
-    onOpen: (Tool) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var showOff by rememberSaveable { mutableStateOf(false) }
-    val ctx = LocalContext.current
-    fun match(t: Tool) = query.isBlank() || t.localName(ctx).contains(query, true) || t.localDescription(ctx).contains(query, true) || t.name.contains(query, true)
-    val on = ToolRegistry.visible(features, pins.admin).filter(::match)
-    val off = ToolRegistry.unavailable(features, pins.admin).filter(::match)
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle(stringResource(R.string.tools_title), stringResource(R.string.tools_kicker))
-        OutlinedTextField(
-            query,
-            { query = it },
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            placeholder = { Text(stringResource(R.string.tools_search), color = Jarvis.TextMuted) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions.Default,
-        )
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToolGroup.entries.forEach { g ->
-                val items = on.filter { it.group == g }
-                if (items.isEmpty()) return@forEach
-                MonoLabel(stringResource(g.titleRes()).uppercase(), Modifier.padding(top = 10.dp))
-                items.forEach { t ->
-                    ToolTile(t, ToolPins.isPinned(pins.stored, features, t.id, pins.admin), true, { onOpen(t) }) { pins.toggle(t.id, features) }
-                }
-            }
-            if (on.isEmpty() && off.isEmpty()) Text(stringResource(R.string.tools_none), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 12.dp))
-            if (off.isNotEmpty()) {
-                Text(
-                    (if (showOff) "▾ " else "▸ ") + stringResource(R.string.tools_unavailable, off.size),
-                    Modifier.fillMaxWidth().clickable { showOff = !showOff }.padding(vertical = 14.dp),
-                    color = Jarvis.TextMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (showOff) off.forEach { ToolTile(it, false, false, {}, {}) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolTile(tool: Tool, pinned: Boolean, enabled: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), onClick = if (enabled) onOpen else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tool.icon, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(40.dp))
-            Column(Modifier.weight(1f)) {
-                val ctx = LocalContext.current
-                Text(tool.localName(ctx), style = MaterialTheme.typography.titleMedium, color = if (enabled) Jarvis.Text else Jarvis.TextMuted)
-                Text(tool.localDescription(ctx), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-            }
-            if (enabled) {
-                Text(
-                    "📌",
-                    Modifier.clickable(onClick = onPin).padding(8.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (pinned) Jarvis.Accent else Jarvis.TextMuted,
-                )
-            }
-        }
-    }
-}
+/*
+ * The separate Tools screen is gone: tools live in the spaces of the Apps tab (see `ui/Spaces.kt`, `ui/AppsScreen.kt`).
+ * What stays here is the localized text of a tool, used by tiles, search and launcher pins.
+ */
 
 /** Localized texts of a tool: string resources `tool_<id>_name` / `_desc`, falling back to the registry's English. */
 private fun Tool.text(ctx: android.content.Context, suffix: String, fallback: String): String {
@@ -108,10 +14,3 @@ private fun Tool.text(ctx: android.content.Context, suffix: String, fallback: St
 fun Tool.localName(ctx: android.content.Context) = text(ctx, "name", name)
 
 fun Tool.localDescription(ctx: android.content.Context) = text(ctx, "desc", description)
-
-private fun ToolGroup.titleRes(): Int = when (this) {
-    ToolGroup.DAILY -> R.string.tools_g_daily
-    ToolGroup.HOME_KITCHEN -> R.string.tools_g_home
-    ToolGroup.ON_THE_MOVE -> R.string.tools_g_move
-    ToolGroup.JARVIS -> R.string.tools_g_jarvis
-}

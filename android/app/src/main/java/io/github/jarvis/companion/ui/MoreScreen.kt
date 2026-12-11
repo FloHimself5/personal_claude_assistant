@@ -2,6 +2,7 @@ package io.github.jarvis.companion.ui
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,11 @@ import io.github.jarvis.companion.notify.Notifier
 
 /** Sub-pages of the More tab. */
 object MorePage {
+    /** Retired: the Tools screen is part of Apps now (the id still routes there, see [EntryPoints]). */
     const val TOOLS = "tools"
+    /** Files: not a page of its own yet, [EntryPoints] opens the library tool for it. */
+    const val FILES = "files"
+    const val SETTINGS = "settings"
     const val DASHBOARD = "dashboard"
     const val HEALTH = "health"
     const val KITCHEN = "kitchen"
@@ -83,6 +88,7 @@ object MorePage {
 
     @Composable
     fun title(page: String): String = when (page) {
+        SETTINGS -> stringResource(R.string.page_settings)
         NOTIFICATIONS -> stringResource(R.string.page_notifications)
         UPDATE -> stringResource(R.string.page_update)
         CONNECTIONS, CONNECTION -> stringResource(R.string.page_connections)
@@ -90,7 +96,7 @@ object MorePage {
         LANGUAGE -> stringResource(R.string.page_language)
         APPEARANCE -> stringResource(R.string.page_appearance)
         MAP_STYLE -> stringResource(R.string.page_map_style)
-        else -> Sections.titleRes(page)?.let { stringResource(it) } ?: page
+        else -> Spaces.ofPage(page)?.let { spaceTitle(it.id) } ?: Sections.titleRes(page)?.let { stringResource(it) } ?: page
     }
 }
 
@@ -136,7 +142,7 @@ fun rememberMoreBadges(vm: AppViewModel): Map<String, RowBadge> {
 }
 
 @Composable
-private fun BadgeChip(badge: RowBadge) {
+internal fun BadgeChip(badge: RowBadge) {
     val color = if (badge == RowBadge.NEEDS_YOU) Jarvis.Warn else Jarvis.Accent
     Text(
         stringResource(if (badge == RowBadge.NEEDS_YOU) R.string.badge_needs_you else R.string.badge_new),
@@ -147,9 +153,12 @@ private fun BadgeChip(badge: RowBadge) {
 
 /** One compact list row: title, subtitle that wraps instead of being cut, optional badge, chevron. */
 @Composable
-private fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVector? = null, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVector? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .then(if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier.clickable(onClick = onClick))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -170,7 +179,7 @@ private fun MoreRow(title: String, sub: String, badge: RowBadge?, icon: ImageVec
 
 /** An inset group: a small header (optionally with a trailing action) over rows in one rounded surface. */
 @Composable
-private fun MoreGroup(title: String, trailing: (@Composable () -> Unit)? = null, rows: @Composable () -> Unit) {
+internal fun MoreGroup(title: String, trailing: (@Composable () -> Unit)? = null, rows: @Composable () -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             MonoLabel(title.uppercase(), Modifier.weight(1f))
@@ -181,11 +190,11 @@ private fun MoreGroup(title: String, trailing: (@Composable () -> Unit)? = null,
 }
 
 @Composable
-private fun Divide() = HorizontalDivider(Modifier.padding(start = 14.dp), color = Jarvis.BorderSoft)
+internal fun Divide() = HorizontalDivider(Modifier.padding(start = 14.dp), color = Jarvis.BorderSoft)
 
 /** X15: instance, connection, server and app version in one tappable line; amber when the server cannot be reached. */
 @Composable
-private fun StatusHeader(state: UiState, onClick: () -> Unit) {
+internal fun StatusHeader(state: UiState, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var vpn by remember { mutableStateOf(vpnActive(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vpn = vpnActive(ctx) }
@@ -225,7 +234,7 @@ private fun StatusHeader(state: UiState, onClick: () -> Unit) {
 
 /** X08: the first-run checklist; hides when everything is done or dismissed. */
 @Composable
-private fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDismiss: () -> Unit) {
+internal fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDismiss: () -> Unit) {
     val (d, total) = SetupLogic.progress(done)
     val labels = mapOf(
         SetupStep.PAIRED to R.string.setup_paired,
@@ -269,7 +278,7 @@ private fun SetupCard(done: Set<SetupStep>, onStep: (SetupStep) -> Unit, onDismi
 /** X20: search over the settings pages and the Connections cards, in a sheet opened from the Settings header. */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
+internal fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var topic by remember { mutableStateOf("Other") }
     val labels = mapOf(
@@ -301,59 +310,10 @@ private fun HelpSheet(onSend: (String, String) -> Unit, onClose: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The searchable settings pages and Connections cards (titles localized), shared by the Apps search and the Settings page. */
 @Composable
-private fun SettingsSearchSheet(entries: List<SettingsEntry>, onPick: (String) -> Unit, onClose: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val hits = if (query.isBlank()) entries else SettingsSearch.match(query, entries)
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Jarvis.Panel) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.search_hint), color = Jarvis.TextMuted) },
-                singleLine = true, keyboardOptions = KeyboardOptions.Default,
-            )
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState())) {
-                if (hits.isEmpty()) Text(stringResource(R.string.search_none), Modifier.padding(12.dp), color = Jarvis.TextMuted)
-                hits.forEach { e ->
-                    Text(
-                        e.title,
-                        Modifier.fillMaxWidth().clickable { onPick(e.id) }.padding(horizontal = 8.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyLarge, color = Jarvis.Text,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MoreScreen(
-    vm: AppViewModel,
-    state: UiState,
-    unpinned: List<Section>,
-    open: (String) -> Unit,
-    openDashboard: ((String) -> Unit)?,
-    badges: Map<String, RowBadge>,
-    modifier: Modifier = Modifier,
-    runCommand: (String) -> Unit = {},
-    update: io.github.jarvis.companion.update.UpdateInfo? = null,
-) {
-    val ctx = LocalContext.current
-    val prefs = remember { MorePrefs(ctx) }
-    val setupDone = rememberSetupDone(state.paired)
-    var showSearch by remember { mutableStateOf(false) }
-    val installed = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
-    val openConn: (String?) -> Unit = { key -> key?.let { vm.connections.openSheet(it) }; open(MorePage.CONNECTIONS) }
-
+fun settingsEntries(): List<SettingsEntry> {
     val tConn = stringResource(R.string.page_connections)
-    val tNotif = stringResource(R.string.page_notifications)
-    val tCustom = stringResource(R.string.page_customize)
-    val tLang = stringResource(R.string.page_language)
-    val tAppear = stringResource(R.string.page_appearance)
-    val tMap = stringResource(R.string.page_map_style)
-    val tAssistant = stringResource(R.string.more_assistant)
-    val tUpdate = stringResource(R.string.page_update)
     val kw = mapOf(
         MorePage.CONNECTIONS to stringResource(R.string.search_kw_connections),
         MorePage.NOTIFICATIONS to stringResource(R.string.search_kw_notifications),
@@ -364,139 +324,159 @@ fun MoreScreen(
         MorePage.ASSISTANT to stringResource(R.string.search_kw_assistant),
         MorePage.UPDATE to stringResource(R.string.search_kw_update),
     )
+    val titles = mapOf(
+        MorePage.CONNECTIONS to tConn,
+        MorePage.NOTIFICATIONS to stringResource(R.string.page_notifications),
+        Sections.CUSTOMIZE to stringResource(R.string.page_customize),
+        MorePage.LANGUAGE to stringResource(R.string.page_language),
+        MorePage.APPEARANCE to stringResource(R.string.page_appearance),
+        MorePage.MAP_STYLE to stringResource(R.string.page_map_style),
+        MorePage.ASSISTANT to stringResource(R.string.more_assistant),
+        MorePage.UPDATE to stringResource(R.string.page_update),
+    )
     val cards = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "lidl", "driving")
     val cardTitles = cards.associateWith { stringResource(connCardTitleRes(it)) }
-    val entries = buildList {
-        add(SettingsEntry(MorePage.CONNECTIONS, tConn, kw.getValue(MorePage.CONNECTIONS)))
-        add(SettingsEntry(MorePage.NOTIFICATIONS, tNotif, kw.getValue(MorePage.NOTIFICATIONS)))
-        add(SettingsEntry(Sections.CUSTOMIZE, tCustom, kw.getValue(Sections.CUSTOMIZE)))
-        add(SettingsEntry(MorePage.LANGUAGE, tLang, kw.getValue(MorePage.LANGUAGE)))
-        add(SettingsEntry(MorePage.APPEARANCE, tAppear, kw.getValue(MorePage.APPEARANCE)))
-        add(SettingsEntry(MorePage.MAP_STYLE, tMap, kw.getValue(MorePage.MAP_STYLE)))
-        add(SettingsEntry(MorePage.ASSISTANT, tAssistant, kw.getValue(MorePage.ASSISTANT)))
-        add(SettingsEntry(MorePage.UPDATE, tUpdate, kw.getValue(MorePage.UPDATE)))
-        add(SettingsEntry(MorePage.HEALTH, stringResource(R.string.sec_health_title), stringResource(R.string.search_kw_health)))
+    return buildList {
+        titles.forEach { (id, title) -> add(SettingsEntry(id, title, kw.getValue(id))) }
         cards.forEach { add(SettingsEntry(CONN_PREFIX + it, "$tConn › ${cardTitles.getValue(it)}")) }
     }
-    val go: (String) -> Unit = { id ->
+}
+
+/** Opens a settings-search hit: a settings page, a Connections card, or the system assistant picker. */
+@Composable
+fun rememberOpenSetting(vm: AppViewModel, open: (String) -> Unit): (String) -> Unit {
+    val ctx = LocalContext.current
+    return { id ->
         when {
             id == MorePage.ASSISTANT -> AssistSettings.open(ctx)
             id.startsWith(CONN_PREFIX) -> when (val t = EntryPoints.resolve(id)) {
                 is NavTarget.Page -> open(t.id) // Health: the full page
-                else -> openConn(id.removePrefix(CONN_PREFIX))
+                else -> { vm.connections.openSheet(id.removePrefix(CONN_PREFIX)); open(MorePage.CONNECTIONS) }
             }
             else -> open(id)
         }
     }
+}
 
-    val scroll = rememberScrollState()
-    ScrollToTopOnRetap(scroll)
-    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp)) {
-        ScreenTitle(stringResource(R.string.more_title))
-        StatusHeader(state) { open(MorePage.CONNECTIONS) }
-        if (SetupLogic.visible(setupDone, prefs.setupDismissed)) {
-            SetupCard(setupDone, onDismiss = { prefs.setupDismissed = true }, onStep = { step ->
-                when (step) {
-                    SetupStep.PAIRED -> open(MorePage.CONNECTIONS)
-                    SetupStep.NOTIFICATIONS -> open(MorePage.NOTIFICATIONS)
-                    SetupStep.CALENDAR -> openConn("calendar")
-                    SetupStep.ASSISTANT -> AssistSettings.open(ctx)
-                    SetupStep.MUSIC -> openConn("music")
-                }
-            })
+/** The Settings page of Apps: Connections, Notifications, Customize, Language, Appearance, Map style, Assistant, Update (+ System for the admin), with its own search. */
+@Composable
+fun SettingsPage(
+    vm: AppViewModel,
+    state: UiState,
+    open: (String) -> Unit,
+    openDashboard: ((String) -> Unit)?,
+    badges: Map<String, RowBadge>,
+    runCommand: (String) -> Unit,
+    update: io.github.jarvis.companion.update.UpdateInfo?,
+) {
+    val ctx = LocalContext.current
+    val installed = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+    val entries = settingsEntries()
+    val go = rememberOpenSetting(vm, open)
+    var query by remember { mutableStateOf("") }
+    val tConn = stringResource(R.string.page_connections)
+    val tNotif = stringResource(R.string.page_notifications)
+    val tCustom = stringResource(R.string.page_customize)
+    val tLang = stringResource(R.string.page_language)
+    val tAppear = stringResource(R.string.page_appearance)
+    val tMap = stringResource(R.string.page_map_style)
+    val tAssistant = stringResource(R.string.more_assistant)
+    val tUpdate = stringResource(R.string.page_update)
+    OutlinedTextField(
+        query, { query = it }, Modifier.fillMaxWidth(),
+        placeholder = { Text(stringResource(R.string.search_hint), color = Jarvis.TextMuted) },
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = Jarvis.Accent) },
+        singleLine = true, keyboardOptions = KeyboardOptions.Default,
+    )
+    if (query.isNotBlank()) {
+        val hits = SettingsSearch.match(query, entries)
+        if (hits.isEmpty()) Text(stringResource(R.string.search_none), Modifier.padding(12.dp), color = Jarvis.TextMuted)
+        hits.forEach { e ->
+            Text(
+                e.title,
+                Modifier.fillMaxWidth().clickable { go(e.id) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyLarge, color = Jarvis.Text,
+            )
         }
-
-        val areas = unpinned.filter { it.id != MorePage.DASHBOARD }
-        if (areas.isNotEmpty()) {
-            MoreGroup(stringResource(R.string.group_areas)) {
-                areas.forEachIndexed { i, sec ->
-                    if (i > 0) Divide()
-                    MoreRow(Sections.titleRes(sec.id)?.let { stringResource(it) } ?: sec.title, Sections.detailRes(sec.id)?.let { stringResource(it) } ?: sec.detail, null, sec.icon) { open(sec.id) }
+        return
+    }
+    Column(Modifier.fillMaxWidth().glass()) {
+        MoreRow(tConn, stringResource(R.string.more_connections_sub), badges[MorePage.CONNECTIONS]) { open(MorePage.CONNECTIONS) }
+        Divide()
+        MoreRow(tNotif, stringResource(R.string.more_notifications_sub), badges[MorePage.NOTIFICATIONS]) { open(MorePage.NOTIFICATIONS) }
+        Divide()
+        MoreRow(tCustom, stringResource(R.string.more_customize_sub), null) { open(Sections.CUSTOMIZE) }
+        Divide()
+        MoreRow(tLang, stringResource(if (AppLocale.current(ctx) == AppLanguage.DE) R.string.lang_de else R.string.lang_en) + " · " + stringResource(R.string.more_language_sub), null) { open(MorePage.LANGUAGE) }
+        Divide()
+        MoreRow(tAppear, stringResource(R.string.more_appearance_sub), null) { open(MorePage.APPEARANCE) }
+        Divide()
+        MoreRow(tMap, stringResource(R.string.more_map_style_sub), null) { open(MorePage.MAP_STYLE) }
+        Divide()
+        MoreRow(tAssistant, stringResource(R.string.more_assistant_sub), null) { AssistSettings.open(ctx) }
+        Divide()
+        MoreRow(
+            tUpdate,
+            if (update != null) stringResource(R.string.more_update_sub_ready, installed, update.version) else stringResource(R.string.more_update_sub_current, installed),
+            badges[MorePage.UPDATE],
+        ) { open(MorePage.UPDATE) }
+    }
+    val role = state.status?.role
+    val systemEntries = Roles.systemEntries(role)
+    if (state.status != null && systemEntries.isNotEmpty()) {
+        MonoLabel(stringResource(R.string.group_system).uppercase(), Modifier.padding(top = 10.dp, start = 4.dp))
+        Column(Modifier.fillMaxWidth().glass()) {
+            systemEntries.forEachIndexed { i, e ->
+                if (i > 0) Divide()
+                val (title, sub) = when (e) {
+                    Roles.SystemEntry.INSTANCES -> R.string.sys_instances to R.string.sys_instances_sub
+                    Roles.SystemEntry.NIGHT -> R.string.sys_night to R.string.sys_night_sub
+                    Roles.SystemEntry.ERRORS -> R.string.sys_errors to R.string.sys_errors_sub
+                    Roles.SystemEntry.USAGE -> R.string.sys_usage to R.string.sys_usage_sub
+                    Roles.SystemEntry.UPDATES -> R.string.sys_updates to R.string.sys_updates_sub
                 }
-            }
-        }
-        MoreGroup(
-            stringResource(R.string.group_settings),
-            trailing = {
-                IconButton(onClick = { showSearch = true }, Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Search, stringResource(R.string.cd_search_settings), tint = Jarvis.Accent)
-                }
-            },
-        ) {
-            MoreRow(tConn, stringResource(R.string.more_connections_sub), badges[MorePage.CONNECTIONS]) { open(MorePage.CONNECTIONS) }
-            Divide()
-            MoreRow(tNotif, stringResource(R.string.more_notifications_sub), badges[MorePage.NOTIFICATIONS]) { open(MorePage.NOTIFICATIONS) }
-            Divide()
-            MoreRow(tCustom, stringResource(R.string.more_customize_sub), null) { open(Sections.CUSTOMIZE) }
-            Divide()
-            MoreRow(tLang, stringResource(if (AppLocale.current(ctx) == AppLanguage.DE) R.string.lang_de else R.string.lang_en) + " · " + stringResource(R.string.more_language_sub), null) { open(MorePage.LANGUAGE) }
-            Divide()
-            MoreRow(tAppear, stringResource(R.string.more_appearance_sub), null) { open(MorePage.APPEARANCE) }
-            Divide()
-            MoreRow(tMap, stringResource(R.string.more_map_style_sub), null) { open(MorePage.MAP_STYLE) }
-            Divide()
-            MoreRow(tAssistant, stringResource(R.string.more_assistant_sub), null) { AssistSettings.open(ctx) }
-        }
-        val role = state.status?.role
-        val systemEntries = Roles.systemEntries(role)
-        if (state.status != null && systemEntries.isNotEmpty()) {
-            MoreGroup(stringResource(R.string.group_system)) {
-                systemEntries.forEachIndexed { i, e ->
-                    if (i > 0) Divide()
-                    val (title, sub) = when (e) {
-                        Roles.SystemEntry.INSTANCES -> R.string.sys_instances to R.string.sys_instances_sub
-                        Roles.SystemEntry.NIGHT -> R.string.sys_night to R.string.sys_night_sub
-                        Roles.SystemEntry.ERRORS -> R.string.sys_errors to R.string.sys_errors_sub
-                        Roles.SystemEntry.USAGE -> R.string.sys_usage to R.string.sys_usage_sub
-                        Roles.SystemEntry.UPDATES -> R.string.sys_updates to R.string.sys_updates_sub
+                val badge = if (e == Roles.SystemEntry.INSTANCES) badges[BadgeLogic.SYSTEM_INSTANCES] else null
+                MoreRow(stringResource(title), stringResource(sub), badge) {
+                    when {
+                        e.page != null -> open(MorePage.UPDATE)
+                        e.dashboardPath != null -> openDashboard?.invoke(e.dashboardPath) ?: runCommand("/instances")
+                        e.command != null -> runCommand(e.command)
                     }
-                    val badge = if (e == Roles.SystemEntry.INSTANCES) badges[BadgeLogic.SYSTEM_INSTANCES] else null
-                    MoreRow(stringResource(title), stringResource(sub), badge) {
-                        when {
-                            e.page != null -> open(MorePage.UPDATE)
-                            e.dashboardPath != null -> openDashboard?.invoke(e.dashboardPath) ?: runCommand("/instances")
-                            e.command != null -> runCommand(e.command)
-                        }
-                    }
                 }
-            }
-        }
-        MoreGroup(stringResource(R.string.group_help)) {
-            val st = state.status
-            if (st != null && Roles.canAskAdmin(role, st.adminName)) {
-                val sent = stringResource(R.string.help_sent, st.adminName)
-                val failed = stringResource(R.string.help_failed)
-                var helpOpen by remember { mutableStateOf(false) }
-                MoreRow(stringResource(R.string.help_admin, st.adminName), stringResource(R.string.help_admin_sub), null) { helpOpen = true }
-                if (helpOpen) {
-                    HelpSheet(
-                        onSend = { topic, text ->
-                            helpOpen = false
-                            vm.askAdmin(topic, text) { ok -> android.widget.Toast.makeText(ctx, if (ok) sent else failed, android.widget.Toast.LENGTH_LONG).show() }
-                        },
-                        onClose = { helpOpen = false },
-                    )
-                }
-                Divide()
-            }
-            MoreRow(
-                tUpdate,
-                if (update != null) stringResource(R.string.more_update_sub_ready, installed, update.version) else stringResource(R.string.more_update_sub_current, installed),
-                badges[MorePage.UPDATE],
-            ) { open(MorePage.UPDATE) }
-            if (openDashboard != null) {
-                Divide()
-                MoreRow(stringResource(R.string.sec_dashboard_title), stringResource(R.string.more_dashboard_sub), null) { openDashboard("/") }
             }
         }
     }
-    if (showSearch) SettingsSearchSheet(entries, onPick = { showSearch = false; go(it) }, onClose = { showSearch = false })
 }
 
-/** Small per-install preferences of the More tab. */
+/** Small per-install preferences of the Apps tab (setup card, migration card, recents, favourites). */
 class MorePrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("more_tab", Context.MODE_PRIVATE)
     private val dismissed = mutableStateOf(prefs.getBoolean("setup_dismissed", false))
+    private val migration = mutableStateOf(prefs.getBoolean("apps_migration_dismissed", false))
+    private val recent = mutableStateOf(KeyList.decode(prefs.getString("recent", null)).filter(AppItem::known))
+    private val favs = mutableStateOf(KeyList.decode(prefs.getString("favourites", null)).filter(AppItem::known))
+
+    /** The one-time "More is now Apps" card. */
+    var migrationDismissed: Boolean
+        get() = migration.value
+        set(v) {
+            migration.value = v
+            prefs.edit().putBoolean("apps_migration_dismissed", v).apply()
+        }
+
+    /** Last opened areas/tools ([AppItem] keys), newest first, local only. */
+    val recents: List<String> get() = recent.value
+    fun opened(key: String) {
+        recent.value = KeyList.push(recent.value, key)
+        prefs.edit().putString("recent", KeyList.encode(recent.value)).apply()
+    }
+
+    val favourites: List<String> get() = favs.value
+    fun toggleFavourite(key: String) {
+        favs.value = KeyList.toggle(favs.value, key)
+        prefs.edit().putString("favourites", KeyList.encode(favs.value)).apply()
+    }
+
     var setupDismissed: Boolean
         get() = dismissed.value
         set(v) {

@@ -46,7 +46,7 @@
     <string name="widget_scenes">Jarvis: Home scenes</string>
     <string name="widget_scenes_desc">Light scene buttons and All off; one tap, no app</string>
     <!-- more tab, connections, setup, update, notifications, tools (generated pairs with values-de) -->
-    <string name="tab_more">More</string>
+    <string name="tab_more">Apps</string>
     <string name="sec_jarvis_title">Jarvis</string>
     <string name="sec_jarvis_detail">Chat with Jarvis</string>
     <string name="sec_today_title">My day</string>
@@ -75,7 +75,7 @@
     <string name="page_customize">Customize tabs</string>
     <string name="page_language">Language</string>
     <string name="back">Back</string>
-    <string name="more_title">More</string>
+    <string name="more_title">Apps</string>
     <string name="group_areas">Areas</string>
     <string name="group_settings">Settings</string>
     <string name="group_help">Help &amp; info</string>
@@ -1055,7 +1055,7 @@
     <string name="ideas_add_hint">New idea</string>
     <string name="learned_empty">Nothing new learned since the last review.</string>
     <string name="learned_edit">Edit what Jarvis learned</string>
-    <string name="crumb_back_to_more">Back to More</string>
+    <string name="crumb_back_to_more">Back to Apps</string>
     <string name="ui_recipe_upload">Upload file</string>
     <string name="offline_waiting">%1$d waiting to send</string>
     <string name="offline_queued_label">🕓 waiting to send</string>
@@ -1654,4 +1654,32 @@
     <string name="vault_view">View</string>
     <string name="vault_show_name">Show the name to Jarvis</string>
     <string name="vault_item_meta">%1$s · %2$s</string>
+    <!-- Apps tab: spaces -->
+    <string name="space_household_title">Household</string>
+    <string name="space_household_sub">Kitchen, lists, money, home</string>
+    <string name="space_papers_title">Papers</string>
+    <string name="space_papers_sub">Files, post, paperwork, vault</string>
+    <string name="space_people_title">Us &amp; people</string>
+    <string name="space_people_sub">Us, messages to the other Jarvis</string>
+    <string name="space_me_title">Me</string>
+    <string name="space_me_sub">Health, learning, interests, notes</string>
+    <string name="space_onthego_title">On the go</string>
+    <string name="space_onthego_sub">Car, location, route to work</string>
+    <string name="space_jarvis_title">Jarvis</string>
+    <string name="space_jarvis_sub">What Jarvis did, inbox, agents, server</string>
+    <string name="page_settings">Settings</string>
+    <string name="apps_settings_sub">Connections, notifications, language, update</string>
+    <string name="apps_search_hint">Search apps, tools and settings</string>
+    <string name="apps_recent">Recently used</string>
+    <string name="apps_favourites">Favourites</string>
+    <string name="apps_spaces">Spaces</string>
+    <string name="apps_pin_bar">Pin to bottom bar</string>
+    <string name="apps_unpin_bar">Remove from bottom bar</string>
+    <string name="apps_pin_launcher">Pin to launcher</string>
+    <string name="apps_unpin_launcher">Remove from launcher</string>
+    <string name="apps_fav_add">Add to favourites</string>
+    <string name="apps_fav_remove">Remove from favourites</string>
+    <string name="apps_space_empty">Nothing available here yet.</string>
+    <string name="apps_migration">More is now Apps — settings moved into Settings</string>
+    <string name="cd_apps_migration_dismiss">Dismiss</string>
 </resources>

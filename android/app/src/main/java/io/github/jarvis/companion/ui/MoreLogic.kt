@@ -1,6 +1,6 @@
 package io.github.jarvis.companion.ui
 
-/** Pure rules behind the More tab (no Android types, unit-tested): setup progress, row badges, settings search, header. */
+/** Pure rules behind the Apps tab (formerly More) (no Android types, unit-tested): setup progress, row badges, settings search, header. */
 
 /** The first-run checklist on More. Each step is checked locally on the phone. */
 enum class SetupStep { PAIRED, NOTIFICATIONS, CALENDAR, ASSISTANT, MUSIC }
@@ -29,6 +29,22 @@ object BadgeLogic {
         if (updateReady) put(MorePage.UPDATE, RowBadge.NEW)
         if (connectionsNeedAction) put(MorePage.CONNECTIONS, RowBadge.NEEDS_YOU)
         if (notificationsBlocked) put(MorePage.NOTIFICATIONS, RowBadge.NEEDS_YOU)
+    }
+
+    /**
+     * Badges of the Apps space tiles, derived from the row badges: Papers when a connection needs you (deadlines of letters
+     * join in via [MorePage.PAPERWORK] when the app has that data), Jarvis when asks wait in the inbox or the system has issues.
+     */
+    fun spaces(badges: Map<String, RowBadge>, inboxCount: Int): Map<String, RowBadge> = buildMap {
+        val papers = badges[MorePage.PAPERWORK] ?: badges[MorePage.CONNECTIONS]?.takeIf { it == RowBadge.NEEDS_YOU }
+        if (papers != null) put(Spaces.PAPERS, papers)
+        if (inboxCount > 0 || badges[MorePage.SERVER] == RowBadge.NEEDS_YOU) put(Spaces.JARVIS, RowBadge.NEEDS_YOU)
+    }
+
+    /** The "Settings" row: the worst badge of the pages inside it. */
+    fun settings(badges: Map<String, RowBadge>): RowBadge? {
+        val inside = listOf(MorePage.CONNECTIONS, MorePage.NOTIFICATIONS, MorePage.UPDATE).mapNotNull { badges[it] }
+        return if (RowBadge.NEEDS_YOU in inside) RowBadge.NEEDS_YOU else inside.firstOrNull()
     }
 
     /** The dot on the More tab in the bottom bar. */

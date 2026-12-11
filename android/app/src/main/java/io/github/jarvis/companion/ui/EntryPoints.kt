@@ -5,6 +5,8 @@ sealed interface NavTarget {
     data class Page(val id: String, val section: String? = null) : NavTarget
     data class Conn(val card: String) : NavTarget
     data class System(val what: String) : NavTarget
+    /** A tool of the registry (e.g. the Files tile) rather than a page. */
+    data class Tool(val id: String) : NavTarget
 }
 
 /**
@@ -27,8 +29,14 @@ object EntryPoints {
         MorePage.CONNECTION to (MorePage.CONNECTIONS to null),
         "shopping" to (MorePage.KITCHEN to null),
         "voice" to (MorePage.NOTIFICATIONS to "voice"),
-        "settings" to (Sections.MORE to null),
+        "settings" to (MorePage.SETTINGS to null),
+        // the Tools screen and the old More list are the Apps tab now
+        MorePage.TOOLS to (Sections.MORE to null),
+        "apps" to (Sections.MORE to null),
     )
+
+    /** Ids that open a tool instead of a page. Files is the library for now; a native screen replaces it later (change it here). */
+    private val TOOL_PAGES = mapOf(MorePage.FILES to "library", "vault" to "vault")
 
     /** A raw id (page, `conn:<card>`, `connections/<card>`, `health/training`, alias) as a target. */
     fun resolve(raw: String): NavTarget {
@@ -39,6 +47,7 @@ object EntryPoints {
         val section = parts.getOrNull(1)
         if (head == MorePage.CONNECTIONS && section != null) return card(section)
         if (head == MorePage.ASSISTANT) return NavTarget.System(MorePage.ASSISTANT)
+        TOOL_PAGES[head]?.let { return NavTarget.Tool(it) }
         ALIASES[head]?.let { (id, sec) -> return NavTarget.Page(id, section ?: sec) }
         // Location still lives in its Connections card
         if (head == MorePage.LOCATION) return NavTarget.Conn(MorePage.LOCATION)

@@ -47,7 +47,6 @@ import io.github.jarvis.companion.ui.tools.LauncherPins
 import io.github.jarvis.companion.ui.tools.ToolAction
 import io.github.jarvis.companion.ui.tools.ToolRegistry
 import io.github.jarvis.companion.ui.tools.ToolPinStore
-import io.github.jarvis.companion.ui.tools.ToolsScreen
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -88,10 +87,11 @@ fun CompanionApp(vm: AppViewModel) {
         val id = when (val t = EntryPoints.resolve(raw)) {
             is NavTarget.Conn -> { vm.connections.openSheet(t.card); MorePage.CONNECTIONS }
             is NavTarget.System -> { io.github.jarvis.companion.assist.AssistSettings.open(appCtx); null }
+            is NavTarget.Tool -> { vm.goTo(LauncherPins.goTo(t.id)); null } // handled below like a launcher shortcut
             is NavTarget.Page -> t.id
         }
         (EntryPoints.resolve(raw) as? NavTarget.Page)?.let { focus.ask(it.id, it.section) }
-        if (id != null) { if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE } }
+        if (id != null) { if (id == Sections.MORE) { page = null; tab = id } else if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE } }
     }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
@@ -116,7 +116,8 @@ fun CompanionApp(vm: AppViewModel) {
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
         }
     }
-    val openTools = { kitchenTab = 0; open(MorePage.TOOLS) }
+    val openTools = { kitchenTab = 0; open(Sections.MORE) } // the Tools screen is the Apps tab now
+    val appsHost = AppsHost(open, openTool, remember(appCtx) { MorePrefs(appCtx) }, store, avail, pins, state.status?.features.orEmpty(), admin)
     // launcher shortcuts follow the pins (re-published when pins, features or role change)
     val pinnedNow = pins.pinned(state.status?.features.orEmpty())
     LaunchedEffect(pinnedNow.map { it.id }, state.paired) {
@@ -216,7 +217,6 @@ fun CompanionApp(vm: AppViewModel) {
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)
-            MorePage.TOOLS -> ToolsScreen(state.status?.features.orEmpty(), pins, openTool)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> {
                 HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
@@ -240,7 +240,7 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX, Sections.POST)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US, MorePage.INTERESTS) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.DID, MorePage.LISTS, MorePage.US, MorePage.INTERESTS) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
@@ -283,7 +283,7 @@ fun CompanionApp(vm: AppViewModel) {
                         CompositionLocalProvider(LocalTabId provides id) {
                         when {
                             id == null -> {}
-                            id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, badges, store, avail, pinned, content, selfScroll) { open(Sections.JARVIS); vm.send(it) }
+                            id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount) { open(Sections.JARVIS); vm.send(it) }
                             id in native -> content(id)
                             else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
                         }
@@ -309,15 +309,20 @@ private fun MorePane(
     badges: Map<String, RowBadge>,
     store: SectionStore,
     avail: (String) -> Boolean,
-    pinned: List<String>,
     content: @Composable (String) -> Unit,
     selfScroll: Set<String>,
+    host: AppsHost,
+    inboxCount: Int,
     runCommand: (String) -> Unit,
 ) {
     val back = { setPage(null) }
-    val unpinned = Sections.ALL.filter { avail(it.id) && it.id !in pinned }
+    val update = vm.update.state.collectAsStateWithLifecycle().value.info
+    val root = @Composable { AppsScreen(vm, state, host, openDashboard, badges, inboxCount, update = update) }
+    val space = page?.let(Spaces::ofPage)
     when {
-        page == null -> MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, runCommand = runCommand, update = vm.update.state.collectAsStateWithLifecycle().value.info)
+        page == null -> root()
+        space != null -> MoreSubPage(MorePage.title(page), back) { SpaceHub(space, host) }
+        page == MorePage.SETTINGS -> MoreSubPage(MorePage.title(page), back) { SettingsPage(vm, state, { setPage(it) }, openDashboard, badges, runCommand, update) }
         page == Sections.CUSTOMIZE -> MoreSubPage(MorePage.title(page), back) { CustomizeTabsScreen(store, avail) }
         page == MorePage.CONNECTIONS -> MoreSubPage(MorePage.title(page), back, scroll = false) { ConnectionsScreen(vm) }
         page == MorePage.UPDATE -> MoreSubPage(MorePage.title(page), back) { UpdateSection(vm.update) }
@@ -327,8 +332,8 @@ private fun MorePane(
         page == MorePage.LANGUAGE -> MoreSubPage(MorePage.title(page), back) { LanguageSection(vm) }
         Sections.byId(page) != null ->
             if (avail(page)) MoreSubPage(MorePage.title(page), back, scroll = page !in selfScroll) { content(page) }
-            else MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, runCommand = runCommand, update = vm.update.state.collectAsStateWithLifecycle().value.info)
-        else -> MoreScreen(vm, state, unpinned, { setPage(it) }, openDashboard, badges, runCommand = runCommand, update = vm.update.state.collectAsStateWithLifecycle().value.info)
+            else root()
+        else -> root()
     }
 }
 
