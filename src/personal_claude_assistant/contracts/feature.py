@@ -211,6 +211,10 @@ class ContractsFeature(Feature):
         )  # fmt: skip
         for kind in (ADD, DISMISS):
             register_action(kind, self._handler(kind))
+        if paperwork is not None:
+            from .automations import register as register_automations
+
+            register_automations(self.svc, paperwork)
         return self.svc
 
     def prompt(self) -> str:

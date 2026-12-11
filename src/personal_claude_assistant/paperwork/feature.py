@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import PaperworkConfig
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
+from .automations import propose_file
 
 log = logging.getLogger("assistant")
 
@@ -189,6 +190,9 @@ class PaperworkFeature(Feature):
         )
         for kind in (SAVE, DISCARD):
             register_action(kind, self._handler(kind))
+        from .automations import register as register_automations
+
+        register_automations(self.svc, cfg.auto_file_confidence)
         return self.svc
 
     def started(self, ctx: FeatureContext) -> None:
@@ -285,6 +289,13 @@ class PaperworkFeature(Feature):
                 names = args.get("files") or [args.get("file") or ""]
                 paths = [self.inbox_file(str(n)) for n in names][:MAX_FILES]
                 d = await self.svc.scan_paths(paths, "chat")
+                state = await propose_file(self.svc, d)
+                if state:
+                    return _text(
+                        "Filed automatically (undo in the Jarvis did feed)."
+                        if state == "done"
+                        else "A card asks whether to file it."
+                    )
                 return _text(await self.show(chat, d.id))
             except (LookupError, ValueError) as e:
                 return _text(f"Error: {e}")
@@ -349,7 +360,8 @@ class PaperworkFeature(Feature):
             except Exception as e:  # model failure: report, don't crash
                 log.warning("paperwork scan failed: %s", type(e).__name__)
                 raise HTTPException(502, "could not read the letter, try again") from None
-            return {"draft": d.json()}
+            state = await propose_file(svc, d)
+            return {"draft": d.json(), "auto": state}  # auto "done": filed already (draft is gone)
 
         @router.get("/paperwork/drafts")
         async def get_drafts(device: Authed) -> dict[str, Any]:

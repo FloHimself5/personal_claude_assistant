@@ -1611,6 +1611,8 @@ class PaperworkConfig(BaseModel):
     lead_days: list[int] = Field(default_factory=lambda: [7, 1])
     hour: int = Field(9, ge=0, le=23)
     """Local hour from which the daily reminder check runs."""
+    auto_file_confidence: float = Field(0.85, ge=0.5, le=1.0)
+    """A scan read with at least this confidence files itself (autonomy kind paperwork.file_scan)."""
 
 
 class ListsConfig(BaseModel):

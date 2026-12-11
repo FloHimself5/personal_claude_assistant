@@ -129,6 +129,14 @@ Background work that may wait calls `await usage_gate().wait("label")` (core/usa
 Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
 times an hour, then a notice goes to the admin.
 
+Money and paperwork kinds: `expenses.receipt_expense` (silent; a grocery receipt from the Lidl sync or a receipt
+photo becomes an expense split by the group's usual rule, undo deletes it; the photo's lines also go through
+`kitchen.receipt_apply`), `expenses.price_change` (tell; a recurring amount differs from its last 3 equal
+occurrences, undo = dismiss), `contracts.cancel_letter` (ask; notice deadline within 30 days and the contract's
+note says cancel/unused: a text draft in the library's paperwork folder, never sent, undo = trash) and
+`paperwork.file_scan` (tell; a scan with confidence >= `paperwork.auto_file_confidence` files itself, undo = back
+to the confirm queue).
+
 Built-in kinds for ops: `backup.disk_tidy` (tell; rotated logs, voice cache, partial downloads, backups beyond
 retention move to `<data>/.tidy_trash` for 24 h = the undo, then purge; triggered by the disk watch or weekly) and
 `update_canary.security_update` (ask; a locked dependency with a known fix (OSV lookup, names + versions only,

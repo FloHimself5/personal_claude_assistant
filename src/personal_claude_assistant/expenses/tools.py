@@ -110,6 +110,21 @@ async def propose_receipt(
     cur = str(a["currency"]).upper() if a.get("currency") else svc.currency
     text = f"Receipt: {shop} {money(cents, cur)}"
     items = _stock_items(a.get("items")) if stock is not None else []
+    if cat == "groceries":  # A06: a grocery receipt books itself when autonomy allows it
+        from .automations import propose_receipt_expense
+
+        state = await propose_receipt_expense(
+            shop, cents, day=day, category=cat, currency=cur, source="receipt"
+        )
+        if state:
+            if items and stock is not None:
+                try:
+                    await stock(items)  # also ticks off the list (kitchen A04)
+                except Exception:
+                    log.exception("receipt: could not add the items to the kitchen stock")
+            if state == "done":
+                return f"Saved as an expense automatically ({text}); it can be undone in the Jarvis did feed."
+            return "A card asks whether to add it as an expense."
     payload = {
         "shop": shop, "cents": cents, "day": day, "category": cat, "currency": cur, "items": items,
         "channel": getattr(channel, "name", ""), "chat_id": chat_id,

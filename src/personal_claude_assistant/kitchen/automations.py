@@ -121,6 +121,18 @@ def _low_hook(store: Any) -> Any:
     return hook
 
 
+def receipt_stocker(kitchen: Any, source: str = "photo") -> Any:
+    """`stock(rows)` for receipt photos (expenses/tools): the lines go through the A04 receipt action (stock +
+    ticks off the list, undoable); when autonomy does not take them, they are stocked directly."""
+
+    async def stock(rows: list[dict[str, Any]]) -> Any:
+        if await propose_receipt(kitchen, rows, source):
+            return None
+        return await kitchen.purchases_add(rows)
+
+    return stock
+
+
 async def propose_receipt(kitchen: Any, rows: list[dict[str, Any]], source: str = "receipt") -> str:
     """Offer a receipt's stock lines to autonomy. Returns "done" / "pending" when autonomy took it over,
     "" when the caller should stock directly (no autonomy, not allowed, failed)."""

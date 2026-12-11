@@ -101,6 +101,8 @@ class ExpenseService:
         self.notify_others = notify_others
         self.extra_words = extra_words or {}
         self.clock: Callable[[], float] = time.time
+        self.on_added: Callable[[ExpenseService, dict[str, Any]], None] | None = None
+        """Trigger for automations (expenses/automations.py): called with every new non-import entry."""
         self.ensure_household()
 
     # -- basics ----------------------------------------------------------------------------------
@@ -251,6 +253,11 @@ class ExpenseService:
         self.store.add_event(e["created_by"], eid, "add", None, self._snap(e), now)
         if notify and source != "import":
             self._notice("added", e)
+        if self.on_added is not None and source != "import":
+            try:
+                self.on_added(self, e)
+            except Exception:  # noqa: BLE001 - an automation must never break saving
+                log.exception("expenses: on_added hook failed")
         e["category_sure"] = sure
         e["duplicate"] = False
         return e

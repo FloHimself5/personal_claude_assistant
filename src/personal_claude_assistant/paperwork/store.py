@@ -147,6 +147,11 @@ class PaperworkStore:
         rows = self._db.execute(f"SELECT {self._LCOLS} FROM letters ORDER BY date DESC, id DESC")
         return [self._letter(r) for r in rows.fetchall()]
 
+    def drop_letter(self, lid: int) -> None:
+        self._db.execute("DELETE FROM deadlines WHERE letter_id=?", (lid,))
+        self._db.execute("DELETE FROM letters WHERE id=?", (lid,))
+        self._db.commit()
+
     def set_action_done(self, lid: int, done: bool = True) -> bool:
         cur = self._db.execute("UPDATE letters SET action_done=? WHERE id=?", (int(done), lid))
         self._db.execute("UPDATE deadlines SET done=? WHERE letter_id=?", (int(done), lid))

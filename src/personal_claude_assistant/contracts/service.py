@@ -125,6 +125,8 @@ class ContractService:
         self.store, self.post, self.clock, self.hour = store, post, clock, hour
         self.leads = tuple(sorted(set(leads), reverse=True))
         self.recurring, self.letters, self.min_count = recurring, letters, min_count
+        self.auto_pass: Callable[[], Awaitable[Any]] | None = None
+        """Daily automation pass (contracts/automations.py)."""
 
     def today(self) -> date:
         return self.clock().date()
@@ -353,7 +355,14 @@ class ContractService:
 
     async def check(self, now: datetime | None = None) -> int:
         now = now or self.clock()
-        if self.post is None or now.hour < self.hour:
+        if now.hour < self.hour:
+            return 0
+        if self.auto_pass is not None:
+            try:
+                await self.auto_pass()
+            except Exception:
+                log.exception("contracts: automation pass failed")
+        if self.post is None:
             return 0
         sent = 0
         for key, lead, v in self.due_reminders(now.date()):

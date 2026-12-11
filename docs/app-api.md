@@ -717,7 +717,9 @@ A letter that needs a reply or a payment stays in the action inbox (`kind: "pape
 it is marked done; pending drafts are listed there too.
 
 - `POST /paperwork/scan` (multipart: `file` parts, one PDF and/or up to 12 JPEG/PNG pages, ≤ 25 MB together)
-  → `{"draft"}`. `400` unsupported file / not a letter, `502` the model failed.
+  → `{"draft", "auto"}`; `auto` is `"done"` when a confident scan filed itself (autonomy kind
+  `paperwork.file_scan`; the draft is gone, Undo in the "Jarvis did" feed brings it back), `"pending"` when a
+  card asks, else `""`. `400` unsupported file / not a letter, `502` the model failed.
 - `GET /paperwork/drafts` → `{"drafts": [draft]}`, newest first. `GET /paperwork/drafts/<id>` → `{"draft"}`
   (`404` when gone).
 - `PATCH /paperwork/drafts/<id>` with any field keys → `{"draft"}` (validated: unknown types become `other`,

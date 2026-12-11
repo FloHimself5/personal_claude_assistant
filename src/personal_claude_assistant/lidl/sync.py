@@ -118,6 +118,8 @@ class LidlSync:
             new.append(r)
             if status == "pending" and self.cfg.auto_confirm_expenses:
                 self.save_expense(r.id)
+            elif status == "pending":
+                await self._auto_expense(r)
         await self._price_history(new)
         stocked, reviewed = await self._kitchen(new)
         self.store.set_meta("last_ok", self.clock().isoformat(timespec="seconds"))
@@ -315,6 +317,24 @@ class LidlSync:
         )
         self.store.set_expense(receipt_id, "saved")
         return e
+
+    async def _auto_expense(self, r: Receipt) -> None:
+        """A06: the receipt becomes a shared expense through autonomy (expenses/automations.py). When it
+        acts or asks itself, the Save/Discard card below is not posted; otherwise nothing changes."""
+        from ..expenses.automations import propose_receipt_expense
+
+        try:
+            state = await propose_receipt_expense(
+                self.cfg.payee, r.total_cents, day=r.date, category=self.cfg.category, source="lidl",
+                uuid=ledger_uuid(r.id), import_ref=f"lidl:{r.id}",
+            )  # fmt: skip
+        except Exception:
+            log.exception("lidl: autonomy hand-off of the expense failed; asking as before")
+            return
+        if state == "done":
+            self.store.set_expense(r.id, "saved")
+        elif state == "pending":
+            self.store.set_expense(r.id, "proposed")
 
     def card(self, r: Receipt) -> tuple[str, Card]:
         from ..expenses.service import money

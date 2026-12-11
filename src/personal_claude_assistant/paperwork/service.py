@@ -13,6 +13,7 @@ from typing import Any
 
 from .schema import (
     EXTRACT_PROMPT,
+    FOLDER,
     LEADS,
     TYPES,
     fields_from_json,
@@ -236,6 +237,48 @@ class PaperworkService:
         shutil.rmtree(self.pending_dir / d.id, ignore_errors=True)
         log.info("paperwork: filed letter %d (%s)", letter.id, d.fields.type)
         return letter
+
+    def save_text_draft(self, name: str, text: str, title: str = "") -> dict[str, Any]:
+        """A letter we wrote ourselves (a cancellation draft) as a text file in the library's
+        paperwork folder.
+        Nothing is sent; returns {"entry": library id, "path"}. `drop_text_draft` takes it back (trash)."""
+        if self.library is None:
+            raise ValueError("the library is off; drafts cannot be stored")
+        entry, _ = self.library.write_text(
+            FOLDER, name, text, mode="overwrite", title=title or name, tags=["draft"]
+        )
+        return {"entry": entry.id, "path": entry.path}
+
+    def drop_text_draft(self, entry_id: int) -> None:
+        if self.library is None:
+            return
+        try:
+            self.library.delete(int(entry_id))
+        except ValueError:  # already gone
+            pass
+
+    def unfile(self, letter_id: int) -> Draft:
+        """Take a filed letter back into the confirm queue: its PDF becomes a pending draft again, the letter,
+        its deadlines and the library copy are dropped (the library copy goes to the trash)."""
+        letter = self.store.letter(letter_id)
+        if letter is None or self.library_root is None:
+            raise LookupError("that letter is gone")
+        src = self.library_root / letter.path
+        did, folder = self._new_folder()
+        files: list[str] = []
+        if src.exists():
+            dst = folder / "00.pdf"
+            shutil.copyfile(src, dst)
+            files.append(str(dst))
+        d = Draft(did, self.clock().isoformat(timespec="seconds"), letter.fields, files, "auto")
+        self.store.put_draft(d)
+        self.store.drop_letter(letter_id)
+        if self.library is not None and letter.library_id is not None:
+            try:
+                self.library.delete(letter.library_id)
+            except ValueError:
+                pass
+        return d
 
     def mark_done(self, letter_id: int) -> bool:
         return self.store.set_action_done(letter_id)

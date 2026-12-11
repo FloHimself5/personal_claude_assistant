@@ -99,15 +99,25 @@ class ExpensesFeature(Feature):
         self._notify, self._cfg, self._state = notify, cfg, ctx.settings.data_dir / "expenses_reports.json"
         self.svc = make_service(ctx.settings, cfg, post, ctx.tz)
         self._make_monthly()
+        from .automations import register as register_automations
         from .tools import register_receipt_actions
 
-        stock = self.kitchen.purchases_add if self.kitchen is not None else None
+        register_automations(self.svc)
+        stock = self._stock()
         register_receipt_actions(self.svc, self.channels, stock)
         log.info(
             "expenses on (%s)",
             "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",
         )
         return self.svc
+
+    def _stock(self) -> Any:
+        """Receipt lines -> kitchen (A04 receipt action first, direct stock as the fallback)."""
+        if self.kitchen is None:
+            return None
+        from ..kitchen.automations import receipt_stocker
+
+        return receipt_stocker(self.kitchen)
 
     def started(self, ctx: FeatureContext) -> None:
         self.agent = ctx.agent
@@ -137,8 +147,7 @@ class ExpensesFeature(Feature):
     def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
         from .tools import create_expenses_server
 
-        kitchen = self.kitchen
-        stock = kitchen.purchases_add if kitchen is not None else None
+        stock = self._stock()
         return {
             "expenses": create_expenses_server(self.svc, self.channels.get(chat.channel), chat.chat_id, stock)
         }
