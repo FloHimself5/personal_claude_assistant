@@ -26,7 +26,17 @@ SKIP_DIRS = {
     ".pytest_cache",
 }
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-_SECRET_NAMES = (".env*", "*token*.json", "*credentials*", "*.key", "*hue*key*", "*spotify*cache*", "*.pem")
+_SECRET_NAMES = (
+    ".env*",
+    "*token*.json",
+    "*_token",  # bare token files without a suffix: dashboard_token, lidl_token
+    "client_secret*.json",
+    "*credentials*",
+    "*.key",
+    "*hue*key*",
+    "*spotify*cache*",
+    "*.pem",
+)
 _CODE_SUFFIXES = {".py", ".md", ".kt", ".yaml.example", ".txt", ".html", ".js", ".ts", ".sh"}
 _EXPECTED_SECRET_FILES = ("config.yaml", "agents.yaml")
 """Hold secrets by design: their permissions are checked, their content is not."""
