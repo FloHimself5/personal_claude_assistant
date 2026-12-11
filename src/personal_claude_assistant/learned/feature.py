@@ -1,12 +1,12 @@
 """The learned feature: weekly "What Jarvis learned" card, `/learned`, the `learned_review` chat tool."""
 
-from __future__ import annotations
-
 import logging
-from typing import Any
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import LearnedConfig
-from ..core.feature import BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
+from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
 from ..core.interfaces import Card, CommandHandler, IncomingMessage, send_with_actions
 
 log = logging.getLogger("assistant")
@@ -43,6 +43,7 @@ class LearnedFeature(Feature):
     name = "learned"
     config_model = LearnedConfig
     config_section = "learned"
+    app_capability = "learned"
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -119,6 +120,46 @@ class LearnedFeature(Feature):
                 ["mcp__learned__learned_review"],
             )
         }
+
+    def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
+        from ..app_api.api import read_json
+
+        Authed = Annotated[Any, Depends(deps.auth)]
+
+        def item(ident: str) -> Any:
+            it = self.svc.find(ident)
+            if it is None:
+                raise HTTPException(404, "no such fact")
+            return it
+
+        @router.get("/learned")
+        async def learned_list(device: Authed) -> dict[str, Any]:
+            """New or changed facts not yet answered (this instance's own fact store)."""
+            items = self.svc.pending()
+            return {
+                "items": [{"id": i.id, "text": i.text, "date": i.date} for i in items],
+                "count": len(items),
+            }
+
+        @router.patch("/learned/{ident}")
+        async def learned_edit(ident: str, request: Request, device: Authed) -> dict[str, Any]:
+            it = item(ident)
+            data = await read_json(request, 16 * 1024)
+            text = data.get("text")
+            if not isinstance(text, str) or not " ".join(text.split()):
+                raise HTTPException(400, "text required")
+            if not self.svc.edit(it.key, text):
+                raise HTTPException(404, "no such fact")
+            from ..memory import topics
+            from .service import fact_id
+
+            new = " ".join(text.split())[:500]
+            return {"ok": True, "id": fact_id(topics.norm(new)), "text": new}
+
+        @router.delete("/learned/{ident}")
+        async def learned_forget(ident: str, device: Authed) -> dict[str, Any]:
+            self.svc.forget(item(ident).key)
+            return {"ok": True}
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run] if self.svc else []

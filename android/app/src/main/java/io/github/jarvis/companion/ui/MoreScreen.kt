@@ -384,7 +384,9 @@ fun MoreScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val scroll = rememberScrollState()
+    ScrollToTopOnRetap(scroll)
+    Column(modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp)) {
         ScreenTitle(stringResource(R.string.more_title))
         StatusHeader(state) { open(MorePage.CONNECTIONS) }
         if (SetupLogic.visible(setupDone, prefs.setupDismissed)) {
@@ -502,13 +504,27 @@ class MorePrefs(context: Context) {
 @Composable
 fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, scroll: Boolean = true, content: @Composable () -> Unit) {
     Column(modifier.fillMaxSize()) {
+        // Breadcrumb "More › Page": the first part leads back to the More list.
+        if (onBack != null) {
+            val more = stringResource(R.string.tab_more)
+            val crumbBack = stringResource(R.string.crumb_back_to_more)
+            Row(Modifier.padding(start = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    more, Modifier.clickable(onClickLabel = crumbBack, onClick = onBack).padding(vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, color = Jarvis.Accent,
+                )
+                Text(" › $title", style = MaterialTheme.typography.labelMedium, color = Jarvis.TextMuted, maxLines = 1)
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Jarvis.Accent) }
             Text(title, Modifier.padding(start = if (onBack == null) 12.dp else 0.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
         }
         if (scroll) {
+            val scrollState = rememberScrollState()
+            ScrollToTopOnRetap(scrollState)
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { content() }
         } else {

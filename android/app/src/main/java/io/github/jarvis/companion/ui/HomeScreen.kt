@@ -60,8 +60,11 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
     ) {
         val state = ui.home
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        ScrollToTopOnRetap(listState)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -159,6 +159,10 @@ async def test_api(tmp_path):
         got = (await c.get("/api/v1/ideas", headers=h)).json()
         assert got["count"] == 1 and got["ideas"][0]["text"] == "dark mode"
         assert (await c.get("/api/v1/ideas?q=zebra", headers=h)).json()["ideas"] == []
+        iid = got["ideas"][0]["id"]
+        assert (await c.delete("/api/v1/ideas/nope", headers=h)).status_code == 404
+        assert (await c.delete(f"/api/v1/ideas/{iid}", headers=h)).status_code == 200
+        assert (await c.get("/api/v1/ideas", headers=h)).json()["count"] == 0
 
 
 def _router(feat, devices):

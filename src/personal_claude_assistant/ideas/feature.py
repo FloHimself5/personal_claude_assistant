@@ -61,3 +61,9 @@ class IdeasFeature(Feature):
                 raise HTTPException(400, "text required")
             tag = data.get("tag")
             return {"ok": True, "idea": svc.add(text, tag if isinstance(tag, str) else "", "app").as_dict()}
+
+        @router.delete("/ideas/{idea_id}")
+        async def ideas_delete(idea_id: str, device: Authed) -> dict[str, Any]:
+            if not svc.store.delete(idea_id):
+                raise HTTPException(404, "no such idea")
+            return {"ok": True}

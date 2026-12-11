@@ -128,7 +128,9 @@ fun TodayScreen(
         if (job == null) sheetId = null else JobSheet(job, onCancel = { onCancelJob(id) }, onDismiss = { sheetId = null })
     }
     PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { today.refresh(force = true); brief?.refresh(live = true) }, modifier = modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        ScrollToTopOnRetap(listState)
+        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
                 ScreenTitle(stringResource(R.string.jt_today_title), date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))

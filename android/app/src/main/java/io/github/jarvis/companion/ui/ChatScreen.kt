@@ -204,6 +204,7 @@ fun ChatScreen(
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
+    OnTabRetap { list.animateScrollToItem(0) } // the top of the conversation; the next message scrolls down again
     val last = state.messages.lastOrNull()
     val rows = remember(state.messages) { ChatRows.collapse(state.messages) }
     val focus = remember { FocusRequester() }

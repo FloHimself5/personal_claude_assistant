@@ -1661,6 +1661,8 @@ class ClaudeLoginConfig(BaseModel):
     """A started login waits this long for the code, then is cancelled."""
     test_call: bool = True
     """After a login: one tiny `claude -p` call to prove it works (uses the subscription, a few tokens)."""
+
+
 class UpdateCanaryConfig(BaseModel):
     """Update canary: weekly, in a git worktree with its own venv, `uv lock --upgrade` + sync + tests + lint;
     one report card offers Apply / Skip. Never auto-applies or pushes (docs/update-canary.md). Admin only."""

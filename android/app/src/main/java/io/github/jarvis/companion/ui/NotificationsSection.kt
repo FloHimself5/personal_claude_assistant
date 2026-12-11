@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,21 +56,25 @@ fun NotificationsSection(vm: AppViewModel) {
     Text(stringResource(R.string.nt_title), style = MaterialTheme.typography.titleMedium)
     val spoken = remember { SpokenSettings.get(ctx) }
     val autoPlay by spoken.autoPlay.collectAsStateWithLifecycle()
-    ClearListItem(
-        headlineContent = { Text(stringResource(R.string.nt_autoplay)) },
-        supportingContent = { Text(stringResource(R.string.nt_autoplay_sub)) },
-        trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
-    )
+    SettingsAnchor("notifications/voice") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_autoplay)) },
+            supportingContent = { Text(stringResource(R.string.nt_autoplay_sub)) },
+            trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
+        )
+    }
     val wake = remember { io.github.jarvis.companion.briefing.WakeSettings.get(ctx) }
     var wakeOn by remember { mutableStateOf(wake.enabled) }
-    ClearListItem(
-        headlineContent = { Text(stringResource(R.string.nt_wake)) },
-        supportingContent = {
-            Text(stringResource(R.string.nt_wake_sub))
-        },
-        trailingContent = { Switch(checked = wakeOn, onCheckedChange = { wakeOn = it; wake.enabled = it }) },
-    )
-    ClearListItem(
+    SettingsAnchor("notifications/wake") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_wake)) },
+            supportingContent = {
+                Text(stringResource(R.string.nt_wake_sub))
+            },
+            trailingContent = { Switch(checked = wakeOn, onCheckedChange = { wakeOn = it; wake.enabled = it }) },
+        )
+    }
+    SettingsAnchor("notifications/background") { ClearListItem(
         headlineContent = { Text(stringResource(R.string.nt_bg)) },
         supportingContent = {
             Text(
@@ -81,9 +86,9 @@ fun NotificationsSection(vm: AppViewModel) {
             )
         },
         trailingContent = { Switch(checked = conn.enabled, onCheckedChange = { vm.setBackgroundConnection(it) }) },
-    )
-    QuietHoursCard(vm)
-    Text(stringResource(R.string.nt_channels), style = MaterialTheme.typography.titleSmall)
+    ) }
+    SettingsAnchor("notifications/quiet") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { QuietHoursCard(vm) } }
+    SettingsAnchor("notifications/channels") { Text(stringResource(R.string.nt_channels), style = MaterialTheme.typography.titleSmall) }
     Notifier.CHANNEL_NAMES.forEach { (id, name) ->
         ClearListItem(
             headlineContent = { Text(stringResource(when (id) { NotifyRules.NOW -> R.string.nt_ch_now; NotifyRules.FOR_YOU -> R.string.nt_ch_for_you; else -> R.string.nt_ch_whenever })) },

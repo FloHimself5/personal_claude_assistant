@@ -742,6 +742,27 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(request("/journal/$day").put(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
     }
 
+    // --- Ideas inbox (`/ideas`) and What Jarvis learned (`/learned`) ---
+    suspend fun ideas(): List<IdeaItem> = NotesLogic.parseIdeas(call(request("/ideas").build()).optJSONArray("ideas"))
+
+    suspend fun ideaAdd(text: String) {
+        call(post("/ideas", JSONObject().put("text", text)))
+    }
+
+    suspend fun ideaDelete(id: String) {
+        call(request("/ideas/${enc(id)}").delete().build())
+    }
+
+    suspend fun learned(): List<LearnedItem> = NotesLogic.parseLearned(call(request("/learned").build()).optJSONArray("items"))
+
+    suspend fun learnedEdit(id: String, text: String) {
+        call(request("/learned/${enc(id)}").patch(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
+    }
+
+    suspend fun learnedForget(id: String) {
+        call(request("/learned/${enc(id)}").delete().build())
+    }
+
     // --- Connections (`/connections`,`/calendar/sync`, `/commands`, `/home`, Hue, mail) ---
     suspend fun connections(): JSONObject = call(request("/connections").build())
 

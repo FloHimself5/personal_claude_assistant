@@ -1034,6 +1034,13 @@
     <string name="journal_empty">No journal entries yet.</string>
     <string name="journal_today">One line about today</string>
     <string name="journal_save">Save</string>
+    <string name="notes_tab_ideas">Ideas</string>
+    <string name="notes_tab_learned">Learned</string>
+    <string name="ideas_empty">No ideas yet.</string>
+    <string name="ideas_add_hint">New idea</string>
+    <string name="learned_empty">Nothing new learned since the last review.</string>
+    <string name="learned_edit">Edit what Jarvis learned</string>
+    <string name="crumb_back_to_more">Back to More</string>
     <string name="ui_recipe_upload">Upload file</string>
     <string name="offline_waiting">%1$d waiting to send</string>
     <string name="offline_queued_label">🕓 waiting to send</string>

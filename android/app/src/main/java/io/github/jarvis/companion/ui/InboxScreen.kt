@@ -67,7 +67,9 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
                     Text(stringResource(R.string.inbox_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                ScrollToTopOnRetap(listState)
+                LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(ui.items, key = { it.id }) { item -> InboxCard(item, inbox, onOpen) { pickFor = item } }
                     if (ui.snoozed.isNotEmpty()) {
                         item(key = "snoozed-header") {

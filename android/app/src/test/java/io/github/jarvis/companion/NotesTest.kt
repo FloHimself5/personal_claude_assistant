@@ -1,5 +1,7 @@
 package io.github.jarvis.companion
 
+import io.github.jarvis.companion.data.IdeaItem
+import io.github.jarvis.companion.data.LearnedItem
 import io.github.jarvis.companion.data.NotesLogic
 import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.Sections
@@ -42,5 +44,14 @@ class NotesTest {
         assertTrue(Sections.available(MorePage.NOTES, null, false))
         assertTrue(Sections.available(MorePage.NOTES, mapOf("notes" to true), false))
         assertFalse(Sections.available(MorePage.NOTES, mapOf("notes" to false), false))
+    }
+
+    @Test
+    fun parsesIdeasAndLearned() {
+        val ideas = NotesLogic.parseIdeas(org.json.JSONArray("""[{"id":"ab12","text":"dark mode","ts":"2026-12-11 14:03"}]"""))
+        assertEquals(IdeaItem("ab12", "dark mode", "2026-12-11 14:03"), ideas.single())
+        val learned = NotesLogic.parseLearned(org.json.JSONArray("""[{"id":"c3","text":"Likes tea","date":"2026-12-01"}]"""))
+        assertEquals(LearnedItem("c3", "Likes tea", "2026-12-01"), learned.single())
+        assertTrue(NotesLogic.parseIdeas(null).isEmpty())
     }
 }

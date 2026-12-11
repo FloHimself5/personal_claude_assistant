@@ -15,7 +15,19 @@ data class Note(
     val isJournal get() = kind == "journal"
 }
 
+/** One line of the ideas inbox (`/ideas`, `features.ideas`). */
+data class IdeaItem(val id: String, val text: String, val ts: String)
+
+/** A new or changed fact in "What Jarvis learned" (`/learned`, `features.learned`). */
+data class LearnedItem(val id: String, val text: String, val date: String)
+
 object NotesLogic {
+    fun parseIdeas(a: JSONArray?): List<IdeaItem> =
+        a?.let { (0 until it.length()).map { i -> it.getJSONObject(i).let { o -> IdeaItem(o.optString("id"), o.optString("text"), o.optString("ts")) } } }.orEmpty()
+
+    fun parseLearned(a: JSONArray?): List<LearnedItem> =
+        a?.let { (0 until it.length()).map { i -> it.getJSONObject(i).let { o -> LearnedItem(o.optString("id"), o.optString("text"), o.optString("date")) } } }.orEmpty()
+
     fun parse(o: JSONObject): Note = Note(
         id = o.optInt("id"),
         text = o.optString("text"),

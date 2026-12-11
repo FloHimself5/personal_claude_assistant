@@ -62,6 +62,8 @@ fun CompanionApp(vm: AppViewModel) {
     var tab by rememberSaveable { mutableStateOf(Sections.JARVIS) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    val focus = remember { SettingsFocus() }
+    val retap = remember { TabRetap() }
     val server = state.serverUrl
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
     val features = state.status?.features
@@ -86,6 +88,7 @@ fun CompanionApp(vm: AppViewModel) {
             is NavTarget.System -> { io.github.jarvis.companion.assist.AssistSettings.open(appCtx); null }
             is NavTarget.Page -> t.id
         }
+        (EntryPoints.resolve(raw) as? NavTarget.Page)?.let { focus.ask(it.id, it.section) }
         if (id != null) { if (id in tabs) { tab = id } else { page = id; tab = Sections.MORE } }
     }
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
@@ -190,13 +193,16 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> {
                 HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
-                if (state.status?.features?.get("workouts") == true) TrainingSection(vm.training) { HcWriteRow() }
+                if (state.status?.features?.get("workouts") == true) SettingsAnchor("health/training") { TrainingSection(vm.training) { HcWriteRow() } }
             }
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
             MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
-            MorePage.NOTES -> NotesScreen(vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null)
+            MorePage.NOTES -> NotesScreen(
+                vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null,
+                ideasOn = features?.get("ideas") == true, learnedOn = features?.get("learned") == true,
+            )
             MorePage.LISTS -> ListsScreen(vm.lists)
             MorePage.US -> UsScreen(vm.us)
             MorePage.LOCATION -> LocationSection(vm)
@@ -209,7 +215,7 @@ fun CompanionApp(vm: AppViewModel) {
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
     val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS, MorePage.US) + native
 
-    CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
+    CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
     Box(Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
@@ -219,6 +225,7 @@ fun CompanionApp(vm: AppViewModel) {
             bottomBar = {
                 if (state.paired) {
                     BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, inboxCount, { open(Sections.CUSTOMIZE) }) {
+                        if (Navigation.retapScrolls(NavState(tab, page), it)) retap.fire(it)
                         val next = Navigation.onTabTap(NavState(tab, page), it)
                         page = next.page
                         tab = next.tab
@@ -246,11 +253,13 @@ fun CompanionApp(vm: AppViewModel) {
                         }
                     } else Modifier
                     Box(Modifier.fillMaxSize().then(slide)) {
+                        CompositionLocalProvider(LocalTabId provides id) {
                         when {
                             id == null -> {}
                             id == Sections.MORE -> MorePane(state, vm, page, { page = it }, openDashboard, badges, store, avail, pinned, content, selfScroll) { open(Sections.JARVIS); vm.send(it) }
                             id in native -> content(id)
                             else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
+                        }
                         }
                     }
                 }

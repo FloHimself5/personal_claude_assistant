@@ -2,6 +2,8 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.IdeaItem
+import io.github.jarvis.companion.data.LearnedItem
 import io.github.jarvis.companion.data.Note
 import io.github.jarvis.companion.data.NotesLogic
 import io.github.jarvis.companion.data.OfflineCache
@@ -18,6 +20,8 @@ data class NotesUi(
     /** Search results (notes and journal) while [query] is not blank. */
     val results: List<Note> = emptyList(),
     val journal: List<Note> = emptyList(),
+    val ideas: List<IdeaItem> = emptyList(),
+    val learned: List<LearnedItem> = emptyList(),
     val query: String = "",
     val tag: String = "",
     val loaded: Boolean = false,
@@ -144,6 +148,82 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
                 refresh()
             } catch (e: Exception) {
                 fail(e)
+            }
+        }
+    }
+
+    /** Ideas inbox and "What Jarvis learned" (only called when the server reports the features). */
+    fun refreshIdeas() {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                _state.update { it.copy(ideas = a.ideas(), error = null) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun addIdea(text: String) {
+        val a = api() ?: return
+        if (text.isBlank()) return
+        scope.launch {
+            try {
+                a.ideaAdd(text.trim())
+                refreshIdeas()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun deleteIdea(i: IdeaItem) {
+        val a = api() ?: return
+        _state.update { it.copy(ideas = it.ideas.filter { x -> x.id != i.id }) }
+        scope.launch {
+            try {
+                a.ideaDelete(i.id)
+            } catch (e: Exception) {
+                fail(e)
+                refreshIdeas()
+            }
+        }
+    }
+
+    fun refreshLearned() {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                _state.update { it.copy(learned = a.learned(), error = null) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun editLearned(i: LearnedItem, text: String) {
+        val a = api() ?: return
+        if (text.isBlank()) return
+        scope.launch {
+            try {
+                a.learnedEdit(i.id, text.trim())
+                refreshLearned()
+            } catch (e: Exception) {
+                fail(e)
+                refreshLearned()
+            }
+        }
+    }
+
+    fun forgetLearned(i: LearnedItem) {
+        val a = api() ?: return
+        _state.update { it.copy(learned = it.learned.filter { x -> x.id != i.id }) }
+        scope.launch {
+            try {
+                a.learnedForget(i.id)
+            } catch (e: Exception) {
+                fail(e)
+                refreshLearned()
             }
         }
     }

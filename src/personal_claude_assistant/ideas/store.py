@@ -7,6 +7,7 @@ created or changed. The developer session reads the file later; Jarvis never tou
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -42,8 +43,13 @@ class Idea:
     def line(self) -> str:
         return f"- {self.ts} — {self.text} (tags: {', '.join(self.tags) or 'general'}; from: {self.source})"
 
+    @property
+    def id(self) -> str:
+        """Short stable id (hash of the timestamp and text) for the app's delete."""
+        return hashlib.sha1(f"{self.ts}|{self.text}".encode()).hexdigest()[:8]
+
     def as_dict(self) -> dict[str, object]:
-        return {"ts": self.ts, "text": self.text, "tags": self.tags, "source": self.source}
+        return {"id": self.id, "ts": self.ts, "text": self.text, "tags": self.tags, "source": self.source}
 
 
 def clean_text(text: str) -> str:
@@ -109,6 +115,29 @@ class IdeasStore:
         finally:
             os.close(fd)
         return idea
+
+    def delete(self, idea_id: str) -> bool:
+        """Remove the idea with this id; False when none matches. Rewrites ``ideas.md`` in place."""
+        if not self.path.exists():
+            return False
+        fd = os.open(self.path, os.O_RDWR, 0o600)
+        try:
+            self._lock(fd)
+            try:
+                with os.fdopen(os.dup(fd), "r", encoding="utf-8", closefd=True) as fh:
+                    lines = fh.read().splitlines()
+                keep = [ln for ln in lines if not ((i := parse_line(ln)) is not None and i.id == idea_id)]
+                if len(keep) == len(lines):
+                    return False
+                os.ftruncate(fd, 0)
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, ("\n".join(keep) + "\n").encode("utf-8"))
+                os.fsync(fd)
+                return True
+            finally:
+                unlock(fd)
+        finally:
+            os.close(fd)
 
     @staticmethod
     def _lock(fd: int, wait: float = 3.0) -> None:

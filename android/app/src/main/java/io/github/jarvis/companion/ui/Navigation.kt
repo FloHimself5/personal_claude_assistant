@@ -24,6 +24,10 @@ object Navigation {
         if (tapped == Sections.MORE && current.tab == Sections.MORE) NavState(Sections.MORE, null)
         else current.copy(tab = tapped)
 
+    /** A tap on the already active tab scrolls it to the top; on a More sub-page the same tap pops to the More list instead. */
+    fun retapScrolls(current: NavState, tapped: String): Boolean =
+        tapped == current.tab && !(tapped == Sections.MORE && current.page != null)
+
     /** The pager may be swiped unless the viewer is open or a child (map, WebView, scrubber) holds a pointer. */
     fun pagerSwipeEnabled(viewerOpen: Boolean, holds: Int): Boolean = !viewerOpen && holds <= 0
 }

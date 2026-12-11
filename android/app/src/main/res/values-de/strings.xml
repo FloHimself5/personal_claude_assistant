@@ -988,6 +988,13 @@
     <string name="journal_empty">Noch keine Tagebucheinträge.</string>
     <string name="journal_today">Eine Zeile zu heute</string>
     <string name="journal_save">Speichern</string>
+    <string name="notes_tab_ideas">Ideen</string>
+    <string name="notes_tab_learned">Gelernt</string>
+    <string name="ideas_empty">Noch keine Ideen.</string>
+    <string name="ideas_add_hint">Neue Idee</string>
+    <string name="learned_empty">Seit dem letzten Rückblick nichts Neues gelernt.</string>
+    <string name="learned_edit">Gelerntes bearbeiten</string>
+    <string name="crumb_back_to_more">Zurück zu Mehr</string>
     <string name="ui_recipe_upload">Datei hochladen</string>
     <string name="offline_waiting">%1$d warten auf das Senden</string>
     <string name="offline_queued_label">🕓 wartet auf Senden</string>

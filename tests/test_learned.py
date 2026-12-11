@@ -246,3 +246,37 @@ async def test_command_and_tool_post_the_card_into_the_chat(tmp_path):
     assert "oat milk" in text and len(buttons) == 3 and card.rows
     out = await handler(IncomingMessage("none", "c1", "u", ""), "")  # no such channel: plain text
     assert "oat milk" in out
+
+
+async def test_app_api_list_edit_forget(tmp_path):
+    import httpx
+    from fastapi import APIRouter, FastAPI
+
+    from personal_claude_assistant.core.feature import ApiDeps
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    write(ws, "preferences", "Likes oat milk", "Prefers tea after 5pm")
+    f = LearnedFeature()
+    settings = type("S", (), {"agent": type("A", (), {"workspace": ws})()})()
+    f.build(FeatureContext(settings=settings, channels={}, data_dir=tmp_path), LearnedConfig())
+
+    async def auth() -> str:
+        return "dev"
+
+    router = APIRouter(prefix="/api/v1")
+    f.api_routes(router, ApiDeps(auth=auth))
+    app = FastAPI()
+    app.include_router(router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        resp = await c.get("/api/v1/learned")
+        got = resp.json()
+        assert got["count"] == 2, resp.text
+        oat = next(i for i in got["items"] if "oat" in i["text"])
+        r = await c.patch(f"/api/v1/learned/{oat['id']}", json={"text": "Likes almond milk"})
+        assert r.status_code == 200 and r.json()["text"] == "Likes almond milk"
+        assert (await c.patch(f"/api/v1/learned/{oat['id']}", json={"text": "x"})).status_code == 404
+        assert (await c.patch(f"/api/v1/learned/{r.json()['id']}", json={"text": " "})).status_code == 400
+        tea = next(i for i in (await c.get("/api/v1/learned")).json()["items"] if "tea" in i["text"])
+        assert (await c.delete(f"/api/v1/learned/{tea['id']}")).status_code == 200
+        assert (await c.delete(f"/api/v1/learned/{tea['id']}")).status_code == 404

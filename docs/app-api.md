@@ -1125,12 +1125,24 @@ tiers apply); the next plain message within `answer_window_hours` is saved as th
 ## Ideas inbox: `/ideas` (`features.ideas`)
 
 Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/ideas.md` (one line each, newest at the bottom;
-see `docs/ideas.md`). An idea is `{ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app"}`.
+see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app"}` (`id` = short hash of timestamp and text).
 
 - `GET /ideas?q=&limit=` -> `{ideas: [], count}` newest first; `q` filters by words.
 - `POST /ideas {text, tag?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty).
+- `DELETE /ideas/{id}` -> `{ok}` (404 when no idea has that id).
 
-The Android Notes page does not show ideas yet (chat only: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`).
+The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`.
+
+## What Jarvis learned: `/learned` (`features.learned`)
+
+New or changed long-term facts not yet answered in the weekly review (this instance's fact store only). A fact is
+`{id, text, date}`; the id is a short hash of the normalised text and changes when the text is edited.
+
+- `GET /learned` -> `{items: [], count}`.
+- `PATCH /learned/{id} {text}` -> `{ok, id, text}` (new id; the edit counts as confirmed; 400 empty text, 404 unknown id).
+- `DELETE /learned/{id}` -> `{ok}` (forget the fact everywhere; 404 unknown id).
+
+The Android Notes page lists them in its "Learned" tab with an Edit dialog (edit text, save, delete).
 
 ## Workouts (gym log): `/workouts/...` (`features.workouts`)
 

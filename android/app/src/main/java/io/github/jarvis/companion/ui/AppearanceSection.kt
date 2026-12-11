@@ -51,7 +51,7 @@ private fun Swatch(c: Color) {
 /** More → Settings → Appearance: colour scheme (instance colour or a fixed accent) and theme mode. */
 @Composable
 fun AppearanceSection() {
-    MonoLabel(stringResource(R.string.appearance_scheme))
+    SettingsAnchor("appearance/accent") { MonoLabel(stringResource(R.string.appearance_scheme)) }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Column {
             val inst = AccentChoice.fromColor(Appearance.instanceColor)
@@ -66,7 +66,7 @@ fun AppearanceSection() {
         }
     }
     Text(stringResource(R.string.appearance_scheme_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-    MonoLabel(stringResource(R.string.appearance_mode), Modifier.padding(top = 8.dp))
+    SettingsAnchor("appearance/theme") { MonoLabel(stringResource(R.string.appearance_mode), Modifier.padding(top = 8.dp)) }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Column {
             listOf(ThemeMode.SYSTEM to R.string.mode_system, ThemeMode.LIGHT to R.string.mode_light, ThemeMode.DARK to R.string.mode_dark).forEach { (m, label) ->

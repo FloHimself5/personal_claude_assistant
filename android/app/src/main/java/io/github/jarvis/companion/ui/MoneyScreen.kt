@@ -97,6 +97,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
     var settling by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    ScrollToTopOnRetap(listState)
     val receiptPicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onScanReceipt(it.toString()) } }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { if (!ui.loaded) money.refresh() }
