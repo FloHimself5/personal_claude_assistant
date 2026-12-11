@@ -22,7 +22,7 @@ from .matcher import ON_WORDS, Candidate, candidates, minutes
 log = logging.getLogger(__name__)
 
 MARK = "⚡"
-INTENTS = ("lights", "shopping", "timers", "reminders", "stock")
+INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar")
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
 CLAUSE_WORDS = {
@@ -80,21 +80,39 @@ class FastPath:
         todos: Any = None,
         timers_on_phone: bool = False,
         now: Callable[[], datetime] = datetime.now,
+        calendar: Any = None,
+        channels: dict[str, Any] | None = None,
     ) -> None:
         self.home, self.kitchen, self.todos = home, kitchen, todos
+        self.calendar, self.channels = calendar, channels or {}
         self.timers_on_phone = timers_on_phone
         self.now = now
-        need = {"lights": home, "shopping": kitchen, "stock": kitchen, "reminders": todos}
+        need = {
+            "lights": home,
+            "shopping": kitchen,
+            "stock": kitchen,
+            "reminders": todos,
+            "calendar": calendar,
+        }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
             self.intents.discard("timers")
         self.stats: Counter[str] = Counter()
+        if "calendar" in self.intents:
+            from . import calendar_intent
+
+            calendar_intent.register(self)
 
     # ---- entry --------------------------------------------------------------------------------
     async def plan(self, text: str, channel: str = "", chat_id: str = "") -> Plan | None:
         """The single action `text` asks for, or None (no match, ambiguous, unknown slot value)."""
         if not self.intents:
             return None
+        if "calendar" in self.intents:
+            from . import calendar_intent
+
+            if (cp := await calendar_intent.plan(self, text, channel, chat_id)) is not None:
+                return cp
         found = candidates(text, self.intents)
         if not found:
             return None
@@ -303,6 +321,7 @@ class FastPath:
             "timers": '"timer 10 minutes" · "Stell einen Timer für 5 Minuten"',
             "reminders": '"remind me in 20 minutes to call back" · "Erinnere mich in 20 Minuten an den Ofen"',
             "stock": '"where is the rice in stock?" · "Haben wir noch Eier?"',
+            "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
         }
         lines = [
             f"{MARK} Fast path: these run instantly, without a model turn (anything unsure goes to Claude)."

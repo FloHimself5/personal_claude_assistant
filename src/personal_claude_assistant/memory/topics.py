@@ -224,3 +224,20 @@ def write_index(ws: Path) -> None:
     n_open = len(bullets(read(ws / "memory" / "open.md")))
     lines.append(f"- memory/open.md: {n_open} open items")
     (ws / MEMORY_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def replace_fact(p: Path, key: str, new: str) -> int:
+    """Rewrite bullets whose `norm` is `key` to `new` (a duplicate of an existing bullet is dropped).
+    Returns how many bullets changed."""
+    if not p.is_file() or not key:
+        return 0
+    out, changed = [], 0
+    for ln in read(p).splitlines():
+        if _BULLET.match(ln) and norm(ln) == key:
+            changed += 1
+            ln = f"- {norm_bullet(new)}"
+        out.append(ln)
+    if changed:
+        p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+        dedupe(p)
+    return changed

@@ -235,7 +235,34 @@ class FactStore:
             log.debug("fact store: %d files reindexed", changed)
         return changed
 
+    def forget(self, key: str) -> int:
+        """Drop every fact whose `topics.norm` is `key` (file-backed or not). Returns how many."""
+        ids = [i for i, t in self._db.execute("SELECT id, text FROM facts") if topics.norm(t) == key]
+        for i in ids:
+            if self.fts:
+                self._db.execute("DELETE FROM facts_fts WHERE rowid = ?", (i,))
+            self._db.execute("DELETE FROM facts WHERE id = ?", (i,))
+        self._db.commit()
+        return len(ids)
+
     # reads
+
+    def long_term(self) -> list[Fact]:
+        """The lasting facts (profile, topic files, `remember` ones), one per text; not daily notes."""
+        rows = self._db.execute(
+            "SELECT text, source, date, tier, confidence, tags FROM facts"
+            " WHERE tier IN ('profile', 'project')"
+            " AND (origin IS NULL OR origin IN (SELECT path FROM files WHERE path LIKE 'memory/%.md'))"
+            " AND COALESCE(origin, '') NOT IN ('memory/open.md', 'MEMORY.md') AND source <> 'note'"
+            " ORDER BY id"
+        ).fetchall()
+        seen: set[str] = set()
+        out: list[Fact] = []
+        for r in rows:
+            if (k := topics.norm(r[0])) not in seen:
+                seen.add(k)
+                out.append(Fact(*r))
+        return out
 
     def count(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM facts").fetchone()[0])

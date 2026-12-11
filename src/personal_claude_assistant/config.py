@@ -1126,6 +1126,17 @@ class FeedbackConfig(BaseModel):
     time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+class LearnedConfig(BaseModel):
+    """ "What Jarvis learned": a weekly card of the new or changed long-term facts (Keep / Edit / Forget);
+    sent outside quiet hours, `/learned` opens it anytime (learned/)."""
+
+    enabled: bool = True
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
+    time: str = Field("18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    max_facts: int = Field(8, ge=1, le=20)
+    """Facts per card; the rest wait for `/learned`."""
+
+
 class SpeakerConfig(BaseModel):
     """One Bluetooth speaker for the morning playlist (docs/spotify.md, "Speakers")."""
 
@@ -1420,6 +1431,8 @@ class FastpathIntentsConfig(BaseModel):
     timers: bool = True
     reminders: bool = True
     stock: bool = True
+    calendar: bool = True
+    """"Dentist Tuesday 3 pm": a Yes/No confirm card, then the event (needs the calendar)."""
 
 
 class FastpathConfig(BaseModel):
@@ -1474,6 +1487,7 @@ class Settings(BaseModel):
     lidl: LidlConfig = Field(default_factory=LidlConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     memo: MemoConfig = Field(default_factory=MemoConfig)
+    learned: LearnedConfig = Field(default_factory=LearnedConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)

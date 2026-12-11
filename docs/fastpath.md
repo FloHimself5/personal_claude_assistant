@@ -68,3 +68,7 @@ request with `fastpath: <intent>`; the test checks that the fast path answers it
 
 For other features: `Feature.intercepts()` returns async functions that may answer a plain-text message
 before the agent (see docs/plugins.md).
+
+## Calendar draft
+
+"Dentist Tuesday 3 pm" / "Zahnarzt Dienstag 15 Uhr" (needs the calendar and a channel with buttons) shows the same Yes/No confirm card as the calendar tool; nothing is saved before Yes. Only short, plain phrases with a clear day and time match; anything else goes to Claude (`calendar_quick_add`, `calendar_week`).

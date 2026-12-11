@@ -238,7 +238,9 @@ async def test_button_confirm_uses_channel_buttons():
 
 def test_server_tool_names(google):
     _, names = tools.create_calendar_server(make_client(google))
-    assert names == [f"mcp__calendar__calendar_{n}" for n in ("list", "add", "update", "delete")]
+    assert names == [
+        f"mcp__calendar__calendar_{n}" for n in ("list", "add", "update", "delete", "week", "quick_add")
+    ]
 
 
 async def test_not_authorized_is_an_error_not_a_crash(google):

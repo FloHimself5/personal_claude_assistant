@@ -40,6 +40,7 @@ BUILTIN: list[str] = [
     "admin_console.feature:AdminConsoleFeature",
     "fastpath.feature:FastPathFeature",
     "memo.feature:MemoFeature",
+    "learned.feature:LearnedFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

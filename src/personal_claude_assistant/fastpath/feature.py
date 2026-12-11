@@ -30,6 +30,8 @@ class FastPathFeature(Feature):
             kitchen=ctx.get("kitchen"),
             todos=ctx.get("todos") if reminders else None,  # the reminders loop announces the todo
             timers_on_phone=ctx.get("device_actions") is not None,
+            calendar=ctx.get("calendar"),
+            channels=ctx.channels,
         )
         return self.svc if self.svc.intents else None
 

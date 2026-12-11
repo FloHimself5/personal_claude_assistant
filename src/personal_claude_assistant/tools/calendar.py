@@ -121,6 +121,46 @@ async def calendar_list(client: GoogleCalendarClient, args: dict[str, Any]) -> s
     return agenda(events, s.date(), (e - timedelta(microseconds=1)).date(), ids=True)
 
 
+@_guard
+async def calendar_week(client: GoogleCalendarClient, args: dict[str, Any]) -> str:
+    """Compact agenda of the next `days` days (default 7) with free evenings marked."""
+    from ..calendar_g.nlp import week_agenda
+
+    days = max(1, min(int(args.get("days") or 7), 14))
+    today = client.today()
+    s = _midnight(today, client)
+    events = await client.events(s, _midnight(today + timedelta(days=days), client))
+    return week_agenda(events, today, days)
+
+
+def draft_args(text: str, now: datetime) -> dict[str, Any]:
+    """`calendar_add` arguments from a phrase ("Dentist Tuesday 3 pm", "Zahnarzt Dienstag 15 Uhr"), or
+    ValueError saying what is missing."""
+    from ..calendar_g.nlp import parse_event
+
+    d = parse_event(text, now)
+    if d is None:
+        raise ValueError("no date or title found; use calendar_add with an explicit start")
+    if d.at is None:
+        why = "the hour is ambiguous (am/pm?)" if d.ambiguous_time else "no time given"
+        raise ValueError(f"{why} for '{d.title}' on {d.day:%a %d.%m.}: ask the user, then use calendar_add")
+    return {"title": d.title, "start": d.start_text()}
+
+
+@_guard
+async def calendar_quick_add(
+    client: GoogleCalendarClient, args: dict[str, Any], confirm: Confirm | None
+) -> str:
+    """Parse the phrase relative to today, then go through `calendar_add` (and so its confirm card)."""
+    now = datetime.now(client.tz)
+    parsed = draft_args(str(args.get("text") or ""), now)
+    if args.get("calendar"):
+        parsed["calendar"] = args["calendar"]
+    if args.get("confirm") is True:
+        parsed["confirm"] = True
+    return await calendar_add(client, parsed, confirm)
+
+
 def _describe(e: Event) -> str:
     when = f"{e.start:%a %d.%m.}"
     return f"{when} {line(e, ids=False)}" + (f" @ {e.location}" if e.location else "")
@@ -321,6 +361,37 @@ def create_calendar_server(
     async def dele(args: dict[str, Any]) -> dict[str, Any]:
         return _text(await calendar_delete(client, args, confirm))
 
-    names = ("calendar_list", "calendar_add", "calendar_update", "calendar_delete")
-    server = create_sdk_mcp_server(name="calendar", tools=[lst, add, upd, dele])
+    @tool(
+        "calendar_week",
+        "The user's agenda for the next 7 days (optional `days`, max 14): a heading per day, times, and "
+        "'free evening' where nothing is planned 18:00-22:00. Use for 'what's my week?', 'was steht diese "
+        "Woche an?', 'which evening is free?'.",
+        {"type": "object", "properties": {"days": {"type": "integer"}}},
+    )
+    async def week(args: dict[str, Any]) -> dict[str, Any]:
+        return _text(await calendar_week(client, args))
+
+    @tool(
+        "calendar_quick_add",
+        "Draft an event from one German or English phrase ('Dentist Tuesday 3 pm', 'Zahnarzt Dienstag 15 "
+        "Uhr', 'lunch tomorrow 12:30', 'Arzt am 24.12. um 10 Uhr'). Dates are relative to today; 1h long. "
+        f"The phrase needs a clear time, otherwise ask the user.{note}",
+        {
+            "type": "object",
+            "properties": {"text": {"type": "string"}, **opt, **two_step},
+            "required": ["text"],
+        },
+    )
+    async def quick(args: dict[str, Any]) -> dict[str, Any]:
+        return _text(await calendar_quick_add(client, args, confirm))
+
+    names = (
+        "calendar_list",
+        "calendar_add",
+        "calendar_update",
+        "calendar_delete",
+        "calendar_week",
+        "calendar_quick_add",
+    )
+    server = create_sdk_mcp_server(name="calendar", tools=[lst, add, upd, dele, week, quick])
     return server, [f"mcp__calendar__{n}" for n in names]
