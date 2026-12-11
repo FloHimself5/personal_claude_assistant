@@ -5,12 +5,13 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
 from ..config import LidlConfig
 from ..core.feature import ApiDeps, BackgroundTask, DoctorCheck, Feature, FeatureContext
 from ..core.interfaces import CommandHandler
+from ..util.clock import seconds_until
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -204,11 +205,7 @@ class LidlFeature(Feature):
 
     def seconds_until(self, now: datetime) -> float:
         assert self.cfg is not None
-        hh, mm = (int(x) for x in self.cfg.time.split(":"))
-        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += timedelta(days=1)
-        return (nxt - now).total_seconds()
+        return seconds_until(self.cfg.time, now)
 
     async def _wait(self, stop: asyncio.Event, seconds: float) -> bool:
         try:

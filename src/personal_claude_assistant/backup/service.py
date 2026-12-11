@@ -16,6 +16,7 @@ from typing import Any
 from ..config import BackupConfig
 from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
+from ..util.clock import seconds_until
 
 log = logging.getLogger("assistant")
 
@@ -263,9 +264,4 @@ class BackupService:
         return {"free_gb": free, "min_gb": limit, "low": bool(limit and free < limit)}
 
     def seconds_until(self) -> float:
-        now = self.clock()
-        hh, mm = (int(x) for x in self.cfg.time.split(":"))
-        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += timedelta(days=1)
-        return (nxt - now).total_seconds()
+        return seconds_until(self.cfg.time, self.clock())

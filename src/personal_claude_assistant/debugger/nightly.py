@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.interfaces import Card, CardSection
 from ..diagnostics.redact import hide_personal, redact
 from ..diagnostics.tracker import ErrorStore, fingerprint
+from ..util.clock import seconds_until
 from ..util.filelock import try_lock
 
 if TYPE_CHECKING:
@@ -237,12 +238,7 @@ class NightlyDebug:
                 log.exception("nightly self-check failed")
 
     def _seconds_until(self) -> float:
-        now = self.clock()
-        hh, mm = (int(x) for x in self.cfg.time.split(":"))
-        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += timedelta(days=1)
-        return (nxt - now).total_seconds()
+        return seconds_until(self.cfg.time, self.clock())
 
     async def run_once(self) -> str:
         """One pass. Returns 'locked' | 'nothing' | 'posted'."""

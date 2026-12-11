@@ -13,6 +13,7 @@ from typing import Any
 from ..config import SecurityCheckConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext
 from ..core.interfaces import Card, CommandHandler, IncomingMessage, admin_only
+from ..util.clock import seconds_until
 from . import report
 from .scan import Finding, Scanner, ScanResult
 
@@ -98,12 +99,7 @@ class SecurityCheck:
         return f"Security check: clean ({self.last.get('files', 0)} files)"
 
     def seconds_until(self) -> float:
-        now = self.clock()
-        hh, mm = (int(x) for x in self.cfg.time.split(":"))
-        nxt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += timedelta(days=1)
-        return (nxt - now).total_seconds()
+        return seconds_until(self.cfg.time, self.clock())
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
