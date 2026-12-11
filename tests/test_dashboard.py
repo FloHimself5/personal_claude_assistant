@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta
 
 import pytest
+from fakes import FakeAgent
 from fastapi.testclient import TestClient
 
 from personal_claude_assistant.config import Settings
@@ -26,14 +27,6 @@ class FakeManager:
     async def cancel(self, job_id):
         self.cancelled.append(job_id)
         return True
-
-
-class FakeAgent:
-    def __init__(self):
-        self.reset: list[str] = []
-
-    async def summarize_and_reset(self, key):
-        self.reset.append(key)
 
 
 @pytest.fixture
@@ -208,7 +201,7 @@ def test_actions_need_cookie_and_header(client, ctx):
     for url in (f"/actions/cancel/{ctx.j1}", "/actions/todo/1/done", "/actions/session/discord:42/fresh"):
         assert client.post(url).status_code == 403
         assert client.get(url, headers={"HX-Request": "true"}).status_code == 405
-    assert ctx.job_manager.cancelled == [] and ctx.agent.reset == []
+    assert ctx.job_manager.cancelled == [] and ctx.agent.summaries == []
     assert len(ctx.todo_store.list("open")) == 4
 
 
@@ -220,7 +213,7 @@ def test_actions(authed, ctx):
     assert r.status_code == 200 and "overdue thing" not in r.text
     assert ctx.todo_store.get(1).status == "done"
     r = authed.post("/actions/session/discord:42/fresh", headers=h)
-    assert r.status_code == 200 and ctx.agent.reset == ["discord:42"]
+    assert r.status_code == 200 and ctx.agent.summaries == ["discord:42"]
     assert authed.post("/actions/todo/999/done", headers=h).status_code == 404
     assert authed.post("/actions/session/nope/fresh", headers=h).status_code == 404
 

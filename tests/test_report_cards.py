@@ -5,11 +5,11 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from discord import ui
+from fakes import Clock, FakeAgent
 
 from personal_claude_assistant.channels.app_ch import AppChannel, card_json, importance
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.channels.discord_cards import build_view, card_buttons, quiet_text
-from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.interfaces import Card, CardButton, CardRow, CardStat, OutgoingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.delegation.bridge import ChatBridge
@@ -124,13 +124,6 @@ def test_discord_renders_rows_and_quiet_line():
 # ---- app channel ----------------------------------------------------------------------------
 
 
-class Clock:
-    t = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 async def test_app_rows_clickable_and_keep_open_edit(tmp_path):
     ch = AppChannel(AppLog(tmp_path / "app.db", keep_events=20, clock=Clock()), "42", clock=Clock())
     clicks: list[str] = []
@@ -230,17 +223,9 @@ async def test_full_report_uses_labels_and_header(tmp_path):
     assert [r.text for r in card.rows] == ["Keep the rule for LinkedIn?"]
 
 
-class Agent:
-    async def run(self, key, prompt, **kw):
-        return AgentReply(text="jarvis: one sentence.")
-
-    def needs_daily_reset(self, key, now):
-        return False
-
-
 async def test_router_reports_sent_card_or_none():
     ch = Chan()
-    router = Router(Agent(), {"fake": ch}, {"fake": {"u"}})
+    router = Router(FakeAgent(reply="jarvis: one sentence."), {"fake": ch}, {"fake": {"u"}})
     got: list[tuple[list[str] | None, Card | None]] = []
 
     async def on_sent(ids, card):

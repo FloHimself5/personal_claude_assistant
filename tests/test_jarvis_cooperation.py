@@ -3,7 +3,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from personal_claude_assistant.core.agent import AgentReply
+from fakes import FakeAgent
+
 from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.delegation.autoanswer import AutoAnswerer, is_approval, parse_answer
@@ -74,21 +75,6 @@ class Chan:
         return [t for _, t in self.sent]
 
 
-class Agent:
-    def __init__(self, gate=None):
-        self.prompts = []
-        self.gate = gate
-
-    async def run(self, key, prompt, **kw):
-        self.prompts.append((key, prompt))
-        if self.gate is not None and len(self.prompts) == 1:
-            await self.gate.wait()
-        return AgentReply(f"jarvis: {prompt[:20]}")
-
-    def needs_daily_reset(self, key, now):
-        return False
-
-
 def build(tmp_path, runner, rules=None, **bridge_kw):
     ch = Chan()
     bridge = ChatBridge({"fake": ch}, **bridge_kw)
@@ -151,7 +137,7 @@ async def _outcome(text):
 
 async def test_finished_job_is_relayed_through_jarvis(tmp_path):
     ch, bridge, mgr, _ = build(tmp_path, report_runner)
-    agent = Agent()
+    agent = FakeAgent(reply="jarvis: done")
     router = Router(agent, {"fake": ch}, {"fake": {"u"}}, bridge)
     bridge.relay = router.system_turn
     job = await mgr.start("a", "sort", "fake", "D1")
@@ -173,7 +159,7 @@ async def test_finished_job_is_relayed_through_jarvis(tmp_path):
 async def test_relay_waits_for_running_user_turn(tmp_path):
     ch, bridge, mgr, _ = build(tmp_path, report_runner)
     gate = asyncio.Event()
-    agent = Agent(gate)
+    agent = FakeAgent(gate=gate)
     router = Router(agent, {"fake": ch}, {"fake": {"u"}}, bridge)
     bridge.relay = router.system_turn
     user = asyncio.create_task(
@@ -357,7 +343,7 @@ async def test_override_reply_is_sent_after_run(tmp_path):
     job = await mgr.start("a", "t", "fake", "D1")
     await asyncio.sleep(0.02)
     note_id = next(f"m{i + 1}" for i, t in enumerate(ch.texts()) if "Jarvis answered" in t)
-    router = Router(Agent(), {"fake": ch}, {"fake": {"u"}}, bridge)
+    router = Router(FakeAgent(reply="jarvis: done"), {"fake": ch}, {"fake": {"u"}}, bridge)
     reply = IncomingMessage(channel="fake", chat_id="D1", user_id="u", text="2025!", reply_to_id=note_id)
     await router.handle(reply)
     assert "noted" in ch.texts()[-1] and sent == []

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from fakes import DtClock as Clock
 from fastapi import APIRouter, FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -40,14 +41,6 @@ UNIT = json.dumps(
         ],
     }
 )
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
 
 
 def make(cfg: dict | None = None, now: datetime = MON, **kw) -> tuple[LearningService, Clock, list]:

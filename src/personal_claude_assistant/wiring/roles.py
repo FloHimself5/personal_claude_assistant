@@ -86,6 +86,7 @@ def wire_ops(app: App) -> None:
     /instances and /restart commands (admin-only: refused on a user instance)."""
     from functools import partial
 
+    from ..instances.control import control_state, make_handler
     from ..instances.ops import (
         feature_flags,
         instances_command,
@@ -117,15 +118,19 @@ def wire_ops(app: App) -> None:
         connections=_service(app, "connections"),
         backup=_service(app, "backup"),
         security=_service(app, "security"),
+        control=lambda: control_state(settings),
     )
     if dash is not None:
         dash.ops_summary = summary
+        dash.ops_control = make_handler(settings, _service(app, "connections"))
     if not inst.managed:
         return
     own = settings.base_dir.name
     app.router.commands["instances"] = instances_command(own, summary)
     console = _service(app, "admin_console")
     on_restart = console.restart_requested if console is not None else None
+    if console is not None and app.messages is not None:
+        console.notify_user = _plain_line(app.messages)
     app.router.commands["restart"] = restart_command(own, on_request=on_restart)
     if dash is not None and inst.role != "user":
 
@@ -139,3 +144,17 @@ def wire_ops(app: App) -> None:
 def _service(app: App, name: str) -> Any:
     """The service of an active registered feature (None when that feature is off)."""
     return next((a.service for a in app.features if a.feature.name == name), None)
+
+
+def _plain_line(messages: Any):
+    """The admin console tells the affected user what changed, through the messages share point."""
+
+    def send(name: str, text: str) -> None:
+        if name == messages.me or name not in messages.members:
+            return
+        try:
+            messages.send(name, text)
+        except (LookupError, ValueError):
+            log.warning("admin console: could not tell %s about a change", name)
+
+    return send

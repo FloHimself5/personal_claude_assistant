@@ -264,7 +264,8 @@ class FakeCal:
 
 
 async def test_briefing_draft_reply_buttons(tmp_path):
-    from test_routines import Clock, make_ctx
+    from fakes import DtClock as Clock
+    from test_routines import dt, make_ctx
 
     from personal_claude_assistant.routines.service import RoutineService
     from personal_claude_assistant.routines.store import RoutineStore
@@ -277,7 +278,7 @@ async def test_briefing_draft_reply_buttons(tmp_path):
 
     ch, bridge, mgr = build(tmp_path, runner)
     cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email"})
-    clock = Clock("2026-03-10 08:00")
+    clock = Clock(dt("2026-03-10 08:00"))
     ctx = make_ctx(tmp_path, cfg)
     ctx.calendar = FakeCal()
     svc = RoutineService(cfg, RoutineStore(tmp_path / "r.db"), ch, "MAIN", ctx, FakeAgent(), mgr,

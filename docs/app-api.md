@@ -793,7 +793,8 @@ Bearer auth like every route. Services: `calendar`, `health`, `location`, `home`
 ### `GET /connections`
 `{connections: {<service>: {state, source, last_sync, last_sent_summary, settings}}}`. `state`: `on` (working),
 `basic` (limited: stale phone calendar, zones-only location, keyless driving), `needs_action` (e.g. Hue pairing
-running, music permission missing), `off`. `source`: where the data comes from (`phone`, `google`, `tomtom`,
+running, music permission missing), `paused` (the admin paused it in the admin console: settings and data
+kept, nothing taken in; a calendar sync gets 400), `off`. `source`: where the data comes from (`phone`, `google`, `tomtom`,
 `osrm`, `bridge`, ...). `last_sync` ISO time and `last_sent_summary` ("08:02, 14 events") feed the visible
 "last sent" log (P08).
 

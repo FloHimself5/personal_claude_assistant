@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from fakes import Clock
 from fastapi import APIRouter, FastAPI
 
 from personal_claude_assistant.calendar_g.client import CalendarError
@@ -30,15 +31,7 @@ from personal_claude_assistant.tools import calendar as caltools
 TZ = ZoneInfo("Europe/Berlin")
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = datetime(2026, 12, 14, 8, 0, tzinfo=TZ).timestamp()
-
-    def __call__(self) -> float:
-        return self.t
-
-
-class FakeChannel:
+class BroadcastChannel:
     def __init__(self) -> None:
         self.online = True
         self.sent: list[tuple[str, dict]] = []
@@ -96,7 +89,7 @@ def payload(clock, **extra):
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return Clock(datetime(2026, 12, 14, 8, 0, tzinfo=TZ).timestamp())
 
 
 @pytest.fixture
@@ -106,7 +99,7 @@ def rig(tmp_path, clock):
     settings.connections.media_timeout_seconds = 0.05
     phone = PhoneCalendarStore(tmp_path / "calendar_phone.db", TZ, clock)
     source = CalendarSource(phone, None, TZ, "auto", 6, clock)
-    chan = FakeChannel()
+    chan = BroadcastChannel()
     q = CommandQueue(tmp_path / "connections.db", 3600, clock)
     q.bind(chan)
     ticks = [0.0]
@@ -678,3 +671,23 @@ async def test_disconnect_health_and_location_delete_stored_data(rig, tmp_path):
     assert db.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0
     assert db.execute("SELECT COUNT(*) FROM location_events").fetchone()[0] == 0
     db.close(), ha.close(), ls.close()
+
+
+def test_admin_pause_keeps_settings_and_takes_nothing_in(rig, clock):
+    from personal_claude_assistant.connections.phone_calendar import SyncError
+
+    svc, _, _ = rig
+    svc.save("contacts", {"enabled": True})
+    svc.sync_calendar(payload(clock))
+    assert svc.pause("contacts")["state"] == "paused" and svc.pause("calendar")["state"] == "paused"
+    assert svc.status_of("contacts")["settings"] == {"enabled": True} and not svc.enabled("contacts")
+    with pytest.raises(SyncError):
+        svc.sync_calendar(payload(clock))
+    svc.touch("music", "x")  # not paused: recorded
+    svc.pause("music")
+    svc.touch("music", "ignored")
+    assert svc.store.last("music")["summary"] == "x"
+    assert svc.resume("contacts")["state"] == "on" and svc.enabled("contacts")
+    assert svc.status()["connections"]["calendar"]["state"] == "paused"
+    with pytest.raises(KeyError):
+        svc.pause("nope")

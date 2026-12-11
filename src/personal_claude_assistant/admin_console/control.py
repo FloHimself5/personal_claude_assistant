@@ -1,0 +1,219 @@
+"""The console's changes (P2 "control"): one entry point for the HTML forms and the JSON API.
+
+Every mutation goes through ``Controller.run``: it checks the target, asks for a typed confirmation on
+destructive actions (role change, restart, device revoke, connection disconnect), carries the change out
+(overlay / connection op on the instance through ``POST /ops/control``, the registry for roles), writes
+the audit log (also refusals and failures) and tells the affected user in one plain line.
+
+Nothing here reads another instance's content: targets are instance names, feature/connection names and
+the allow-listed permission keys of ``instances/overrides.py``."""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..instances import control as ictl
+from ..instances import overrides
+from ..instances.home import instance_dir
+from ..instances.ops import spawn_restart
+from ..instances.registry import ROLES, find
+
+DESTRUCTIVE = frozenset({"role", "restart", "revoke", "disconnect"})
+INSTANCE_ACTIONS = frozenset({"feature", "perm", "reset", "role", "restart", "pause", "resume", "disconnect"})
+ACTIONS = INSTANCE_ACTIONS | {"revoke"}
+CONFIRM_TTL = 300.0
+PERM_LABELS = {
+    "agent.user_models": "models the user may pick",
+    "delegation.user_enabled_tools": "tools enabled for sub-agents",
+    "agent.daily_budget_usd": "daily budget (USD)",
+    "delegation.max_concurrent": "parallel sub-agent jobs",
+}
+
+
+@dataclass
+class Outcome:
+    ok: bool
+    line: str
+    data: dict[str, Any] = field(default_factory=dict)
+    confirm: dict[str, str] | None = None
+    """Set when the action needs a typed confirmation first: {nonce, phrase}."""
+
+
+def parse_perm(key: str, value: Any) -> Any:
+    """Form text -> the overlay value (lists from comma text, "" / none -> None for the budget)."""
+    if key in ("agent.user_models", "delegation.user_enabled_tools"):
+        if isinstance(value, list):
+            return [str(v) for v in value]
+        return [v.strip() for v in str(value or "").split(",") if v.strip()]
+    if key == "agent.daily_budget_usd":
+        if value is None or str(value).strip().lower() in ("", "none", "off"):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            raise ValueError("daily budget is a number of dollars, or empty for none") from None
+    if key == "delegation.max_concurrent":
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError("max concurrent jobs is a whole number") from None
+    raise ValueError(f"{key!r} cannot be changed from the console")
+
+
+def feature_override_key(feature: str) -> str:
+    return f"{feature}.enabled"
+
+
+class Controller:
+    def __init__(
+        self,
+        svc: Any,
+        rows: Callable[[], Awaitable[list[dict[str, Any]]]],
+        root: Path | None = None,
+        send: Callable[..., dict[str, Any]] = ictl.send,
+        set_role: Callable[..., list[str]] = ictl.set_role,
+        restart: Callable[..., str] = spawn_restart,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.svc, self.rows, self.root = svc, rows, root
+        self.send, self.set_role, self.restart = send, set_role, restart
+        self.clock = clock
+        self._pending: dict[str, tuple[str, str, str, float]] = {}
+
+    # ---- typed confirmation --------------------------------------------------------------------------
+
+    def ask(self, action: str, target: str, value: str = "") -> dict[str, str]:
+        """A one-time confirmation for (action, target, value); the admin must type ``phrase``."""
+        now = self.clock()
+        self._pending = {k: v for k, v in self._pending.items() if v[3] > now}
+        nonce = secrets.token_urlsafe(18)
+        self._pending[nonce] = (action, target, value, now + CONFIRM_TTL)
+        return {"nonce": nonce, "phrase": target}
+
+    def _confirmed(self, nonce: str, action: str, target: str, value: str, typed: str) -> bool:
+        item = self._pending.pop(nonce, None) if nonce else None
+        return (
+            item is not None
+            and item[3] >= self.clock()
+            and item[:3] == (action, target, value)
+            and secrets.compare_digest(typed.strip().encode(), target.encode())
+        )
+
+    # ---- the one entry point ---------------------------------------------------------------------------
+
+    async def run(
+        self,
+        actor: str,
+        action: str,
+        target: str,
+        args: dict[str, Any] | None = None,
+        confirm: str = "",
+        typed: str = "",
+    ) -> Outcome:
+        args = dict(args or {})
+        if action not in ACTIONS:
+            return Outcome(False, f"Unknown action {action!r}.")
+        rows = await self.rows()
+        row = next((r for r in rows if r.get("name") == target), None)
+        if action in INSTANCE_ACTIONS and (row is None or find(target, self.root) is None):
+            return Outcome(False, f"Unknown instance {target!r}.")
+        if action == "revoke" and target not in {d.name for d in self.svc.list_devices()}:
+            return Outcome(False, f"Unknown console device {target!r}.")
+        value = str(args.get("role") or args.get("service") or "")
+        if action in DESTRUCTIVE and not (confirm or typed):
+            return Outcome(False, "Type the name to confirm.", confirm=self.ask(action, target, value))
+        if action in DESTRUCTIVE and not self._confirmed(confirm, action, target, value, typed):
+            self.svc.audit.record(actor, f"console.{action}", target, args, result="refused: not confirmed")
+            return Outcome(False, "Not confirmed: the typed name did not match (or the request expired).")
+        try:
+            line, detail, tell = await self._do(actor, action, target, args, row or {})
+        except (ictl.ControlError, ValueError, LookupError) as e:
+            self.svc.audit.record(actor, f"console.{action}", target, args, result=f"failed: {e}")
+            return Outcome(False, str(e))
+        if action != "revoke":  # ConsoleService.revoke writes its own entry
+            self.svc.audit.record(actor, f"console.{action}", target, detail, result=line)
+        notify = getattr(self.svc, "notify_user", None)
+        if tell and notify is not None and action in INSTANCE_ACTIONS:
+            try:
+                await asyncio.to_thread(notify, target, tell)
+            except Exception:  # noqa: BLE001 - the change is done; the note is a courtesy
+                pass
+        return Outcome(True, line, detail)
+
+    async def _do(
+        self, actor: str, action: str, target: str, args: dict[str, Any], row: dict[str, Any]
+    ) -> tuple[str, dict[str, Any], str]:
+        """(result line, audit detail, line for the user)."""
+        later = " (from the next restart)"
+        if action == "feature":
+            feature, on = str(args.get("feature", "")), _bool(args.get("on"))
+            known = (row.get("summary") or {}).get("features") or {}
+            key = feature_override_key(feature)
+            if overrides.feature_key(key) is None or (known and feature not in known):
+                raise ValueError(f"{feature!r} cannot be switched from the console")
+            await self._overrides(target, {"set": {key: on}})
+            state = "on" if on else "off"
+            return (f"{target}: {feature} {state}; restart needed", {key: on},
+                    f"Your admin turned {feature} {state} for your Jarvis{later}.")  # fmt: skip
+        if action == "perm":
+            key = str(args.get("key", ""))
+            value = overrides.check(key, parse_perm(key, args.get("value")))
+            await self._overrides(target, {"set": {key: value}})
+            shown = ", ".join(value) if isinstance(value, list) else ("none" if value is None else value)
+            tell = f"Your admin changed {PERM_LABELS.get(key, key)} to {shown or 'none'}{later}."
+            return f"{target}: {key} = {shown or '[]'}; restart needed", {key: value}, tell
+        if action == "reset":
+            key = str(args.get("key", ""))
+            if key not in overrides.PERMISSIONS and overrides.feature_key(key) is None:
+                raise ValueError(f"{key!r} is not a console setting")
+            await self._overrides(target, {"remove": [key]})
+            return f"{target}: {key} back to config.yaml; restart needed", {"reset": key}, ""
+        if action == "role":
+            role = str(args.get("role", ""))
+            if role not in ROLES:
+                raise ValueError(f"role must be one of {', '.join(ROLES)}")
+            lines = await asyncio.to_thread(self.set_role, target, role, self.root)
+            return ("; ".join(lines) + "; restart needed", {"role": role},
+                    f"Your admin set your Jarvis to role {role}{later}.")  # fmt: skip
+        if action == "restart":
+            line = await asyncio.to_thread(self.restart, target, self.root)
+            return line, {}, "Your admin is restarting your Jarvis (it waits for running jobs first)."
+        if action in ("pause", "resume", "disconnect"):
+            service = str(args.get("service", ""))
+            inst = find(target, self.root)
+            res = await asyncio.to_thread(
+                self.send, inst, "connection", {"service": service, "op": action}, self.root
+            )
+            done = {"pause": "paused", "resume": "resumed", "disconnect": "disconnected"}[action]
+            extra = " and deleted its stored data" if action == "disconnect" else ""
+            return (f"{target}: {service} {done} (now {res.get('state', '?')})", {"service": service},
+                    f"Your admin {done} the {service} connection{extra}.")  # fmt: skip
+        # revoke (a console device)
+        n = self.svc.revoke(target, actor)
+        return f"{n} console device(s) named {target!r} revoked", {}, ""
+
+    async def _overrides(self, target: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Through the instance (it checks and writes its own overlay); when it is down, the file in its
+        folder on this machine is written directly (it takes effect when it starts)."""
+        inst = find(target, self.root)
+        try:
+            return await asyncio.to_thread(self.send, inst, "overrides", body, self.root)
+        except ictl.Unreachable:
+            home = instance_dir(target, self.root)
+            if not home.is_dir():
+                raise ictl.ControlError(
+                    f"{target} is not reachable and its folder is not on this machine"
+                ) from None
+            return ictl.apply_overrides(home, body)
+
+
+def _bool(v: Any) -> bool:
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "on", "yes")

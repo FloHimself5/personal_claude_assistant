@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fakes import FakeChannel
+from fakes import Clock, FakeChannel
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router
@@ -155,14 +155,6 @@ class FakeBridge:
         return httpx.Response(200, json={"errors": [], "data": [{"rid": parts[5], "rtype": kind}]})
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 100.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture
 def bridge() -> FakeBridge:
     return FakeBridge()
@@ -189,7 +181,7 @@ def test_load_credentials(tmp_path: Path):
 
 
 async def test_cache_ttl_and_invalidate_on_put(bridge):
-    clock = Clock()
+    clock = Clock(100.0)
     c = HueClient(
         CREDS, "bridge.test", transport=httpx.MockTransport(bridge.handler), clock=clock, discover=None
     )
@@ -401,7 +393,7 @@ async def test_tools(svc, bridge):
 
 @pytest.fixture
 def api(tmp_path, svc):
-    clock = Clock()
+    clock = Clock(100.0)
     log = AppLog(tmp_path / "app.db", keep_events=20, clock=clock)
     ch = AppChannel(log, "42", clock=clock)
     devices = DeviceStore(tmp_path / "app.db", clock=clock)

@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fakes import DtClock as Clock
 
 from personal_claude_assistant.config import NightShiftConfig
 from personal_claude_assistant.core.interfaces import IncomingMessage
@@ -39,18 +40,6 @@ def repo(tmp_path: Path) -> Path:
     sh(r, "git", "add", "-A")
     sh(r, "git", "commit", "-qm", "init")
     return r
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        self.now += timedelta(seconds=max(seconds, 1))
-        await asyncio.sleep(0)
 
 
 class FakeRunner:

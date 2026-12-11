@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Features · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Features</h1><span class="sub">config sections with an on/off switch, per instance · applies after a restart</span></div>
+{% include "_flash.html" %}
+<section class="card" style="overflow-x:auto">
+<table>
+  <thead><tr><th>Feature</th>{% for i in fx.instances %}<th><span class="dot {{ i.status }}"></span> {{ i.name }}{% if i.restart_needed %} <span class="pill warn">restart needed</span>{% endif %}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in fx.rows %}
+    <tr><td>{{ r.feature }}</td>
+    {% for c in r.cells %}<td>
+      {% if not c.known %}<span class="note">–</span>
+      {% else %}
+        {% set want = c.on if c.pending is none else c.pending %}
+        <span class="pill {{ 'ok' if c.on else '' }}">{{ 'on' if c.on else 'off' }}</span>
+        {% if c.pending is not none and c.pending != c.on %}<span class="pill warn">→ {{ 'on' if c.pending else 'off' }}</span>{% endif %}
+        {% if not r.locked %}
+        <form method="post" action="/admin/do" style="display:inline">
+          <input type="hidden" name="action" value="feature"><input type="hidden" name="target" value="{{ c.instance }}">
+          <input type="hidden" name="feature" value="{{ r.feature }}"><input type="hidden" name="on" value="{{ 'false' if want else 'true' }}">
+          <input type="hidden" name="back" value="/admin/features"><button class="plain" type="submit">Turn {{ 'off' if want else 'on' }}</button></form>
+        {% if c.pending is not none %}<form method="post" action="/admin/do" style="display:inline">
+          <input type="hidden" name="action" value="reset"><input type="hidden" name="target" value="{{ c.instance }}">
+          <input type="hidden" name="key" value="{{ r.feature }}.enabled"><input type="hidden" name="back" value="/admin/features">
+          <button class="plain" type="submit" title="back to config.yaml">Reset</button></form>{% endif %}
+        {% else %}<span class="note">locked</span>{% endif %}
+      {% endif %}</td>{% endfor %}</tr>
+  {% else %}<tr><td class="note">No feature data (instances down or older than this console).</td></tr>{% endfor %}
+  </tbody>
+</table>
+</section>
+<p class="note">Changes go to <code>admin.overrides.yaml</code> in the instance's folder (merged over config.yaml at start);
+the dashboard and the console itself are locked. Restart an instance on Users &amp; roles to apply.</p>
+{% endblock %}

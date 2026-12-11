@@ -132,7 +132,7 @@ def test_chart_png(tmp_path, with_data):
         assert im.size == (1000, 600)
 
 
-class FakeChannel:
+class BoardChannel:
     def __init__(self):
         self.found: str | None = "99"
         self.next_id = 100
@@ -178,7 +178,7 @@ class FakeChannel:
 def env(tmp_path):
     db = tmp_path / "state.db"
     clock = {"now": NOW}
-    ch = FakeChannel()
+    ch = BoardChannel()
     svc = BoardService(
         ch, "1", DiscordBoardConfig(), KvStore(db), UsageStore(db), RateLimitStore(db),
         JobStore(db), TodoStore(db), tmp_path / "missing.json", 5.0, NOW, lambda: clock["now"],

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 import pytest
-from fakes import FakeAgent
+from fakes import Clock, FakeAgent
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router, event_stream, sse
@@ -24,14 +24,6 @@ from personal_claude_assistant.location.setup import config_link, config_payload
 from personal_claude_assistant.util.qr import qr_png, qr_text
 
 USER = "42"
-
-
-class Clock:
-    def __init__(self, t: float = 1_000_000.0) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
 
 
 class FakeLocation:
@@ -844,3 +836,26 @@ async def test_upload_needs_content_length(parts, clock, tmp_path):
         headers = {**auth, "Content-Type": "multipart/form-data; boundary=x"}
         r = await c.post("/api/v1/upload", headers=headers, content=body())
     assert r.status_code == 411
+
+
+async def test_app_command_revoke_and_failed_qr_falls_back_to_text(parts, tmp_path):
+    _, devices = parts
+    pair(devices, "Pixel")
+
+    class BrokenCh:
+        async def send(self, msg):
+            raise RuntimeError("upload failed")
+
+    handle = app_command(
+        devices, USER, "https://box.example.ts.net", {"discord": BrokenCh()}, tmp_path / "tmp"
+    )
+    m = IncomingMessage("discord", "c", USER, "/app", message_id="m")
+    assert await handle(m, "revoke") == "Usage: /app revoke <name>"
+    assert "No active device" in await handle(m, "revoke Nope")
+    assert "Revoked 1" in await handle(m, "revoke pixel")
+    assert devices.list() == []
+    text = await handle(m, "pair")
+    assert "Pairing code: **" in text  # QR failed: the text still reaches the user
+    assert not list((tmp_path / "tmp").iterdir())  # and the PNG is not left behind
+    app_msg = IncomingMessage("app", USER, USER, "/app revoke x")
+    assert "from Discord" in await handle(app_msg, "revoke x")

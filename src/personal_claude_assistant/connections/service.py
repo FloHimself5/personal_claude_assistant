@@ -61,9 +61,29 @@ class ConnectionsService:
     # -- ingest ----------------------------------------------------------------------------------
 
     def touch(self, svc: str, summary: str) -> None:
-        self.store.record(svc, summary)
+        if not self.is_paused(svc):
+            self.store.record(svc, summary)
+
+    # -- pause (admin console): the connection keeps its settings and data, takes nothing in ------------
+
+    def is_paused(self, svc: str) -> bool:
+        return svc in self.store.paused()
+
+    def pause(self, svc: str) -> dict[str, Any]:
+        if not self.known(svc):
+            raise KeyError(svc)
+        self.store.set_paused(svc, True)
+        return self.status_of(svc)
+
+    def resume(self, svc: str) -> dict[str, Any]:
+        if not self.known(svc):
+            raise KeyError(svc)
+        self.store.set_paused(svc, False)
+        return self.status_of(svc)
 
     def sync_calendar(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.is_paused("calendar"):
+            raise SyncError("calendar sync is paused by the admin")
         cs = self.store.settings("calendar")
         try:
             res = self.phone.sync(
@@ -182,6 +202,8 @@ class ConnectionsService:
         )
         at, summary = self._sent(svc)
         settings = {**self.store.settings(svc), **extra}
+        if self.is_paused(svc):
+            state = "paused"
         return {
             "state": state,
             "source": source,
@@ -257,4 +279,4 @@ class ConnectionsService:
         return ("on" if self.store.settings("contacts").get("enabled") else "off"), "phone", {}
 
     def enabled(self, svc: str) -> bool:
-        return bool(self.store.settings(svc).get("enabled"))
+        return bool(self.store.settings(svc).get("enabled")) and not self.is_paused(svc)

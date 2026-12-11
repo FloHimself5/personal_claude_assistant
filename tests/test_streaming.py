@@ -2,7 +2,8 @@
 
 from contextlib import asynccontextmanager
 
-from claude_agent_sdk import ResultMessage, StreamEvent
+from claude_agent_sdk import StreamEvent
+from fakes import Clock, FakeSDKClient, sdk_result
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.config import AgentConfig
@@ -11,14 +12,6 @@ from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.core.sessions import SessionStore
 from personal_claude_assistant.core.streaming import CURSOR, StreamWriter
-
-
-class Clock:
-    def __init__(self):
-        self.t = 0.0
-
-    def __call__(self):
-        return self.t
 
 
 class EditChannel:
@@ -63,7 +56,7 @@ def kinds(ch):
 
 
 async def test_tiny_reply_is_not_streamed():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", clock=clock)
     await w.update("Hi")
     clock.t = 0.3
@@ -73,7 +66,7 @@ async def test_tiny_reply_is_not_streamed():
 
 
 async def test_first_send_after_delay_even_if_short():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", "m0", clock=clock)
     await w.update("Hm")
     clock.t = 0.9
@@ -82,7 +75,7 @@ async def test_first_send_after_delay_even_if_short():
 
 
 async def test_edits_are_throttled_and_final_text_exact():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", clock=clock)
     text = "x" * 50
     await w.update(text)  # >= 40 chars: sent at once
@@ -97,7 +90,7 @@ async def test_edits_are_throttled_and_final_text_exact():
 
 
 async def test_long_text_continues_in_new_message():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", clock=clock)
     para = ("word " * 300).strip()  # ~1500 chars
     await w.update(para)
@@ -112,7 +105,7 @@ async def test_long_text_continues_in_new_message():
 
 
 async def test_finish_removes_extra_messages_when_final_is_shorter():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", clock=clock)
     para = ("word " * 300).strip()
     await w.update(para + "\n\n" + para)
@@ -121,7 +114,7 @@ async def test_finish_removes_extra_messages_when_final_is_shorter():
 
 
 async def test_failed_edit_falls_back_and_deletes_partial():
-    ch, clock = EditChannel(), Clock()
+    ch, clock = EditChannel(), Clock(0.0)
     w = StreamWriter(ch, "c", clock=clock)
     await w.update("y" * 60)
     ch.edit_ok = False
@@ -220,21 +213,7 @@ def _delta(text, parent=None):
     return _ev({"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}, parent)
 
 
-class DeltaClient:
-    seen_options = None
-
-    def __init__(self, options=None):
-        DeltaClient.seen_options = options
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def query(self, prompt):
-        pass
-
+class DeltaClient(FakeSDKClient):
     async def receive_response(self):
         yield _ev({"type": "message_start"})
         yield _delta("Let me ")
@@ -243,17 +222,7 @@ class DeltaClient:
         yield _delta("subagent text", parent="tool1")
         yield _ev({"type": "message_start"})
         yield _delta("Done")
-        yield ResultMessage(
-            subtype="success",
-            duration_ms=1,
-            duration_api_ms=1,
-            is_error=False,
-            num_turns=1,
-            session_id="sid",
-            total_cost_usd=0.0,
-            usage={},
-            result="Done!",
-        )
+        yield sdk_result("Done!")
 
 
 async def test_agent_reports_text_deltas(tmp_path, monkeypatch):
@@ -265,9 +234,9 @@ async def test_agent_reports_text_deltas(tmp_path, monkeypatch):
         seen.append(t)
 
     reply = await agent.run("discord:1", "hi", on_text=on_text)
-    assert DeltaClient.seen_options.include_partial_messages is True
+    assert DeltaClient.instances[-1].options.include_partial_messages is True
     assert seen == ["Let me ", "Let me check.", "Done"]
     assert reply.text == "Done!"
 
     await agent.run("discord:1", "hi")
-    assert DeltaClient.seen_options.include_partial_messages is False
+    assert DeltaClient.instances[-1].options.include_partial_messages is False

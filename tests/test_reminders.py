@@ -33,14 +33,29 @@ def dt(s: str) -> datetime:
     return datetime.strptime(s, "%Y-%m-%d %H:%M")
 
 
-async def test_lead_window_boundaries(env):
+@pytest.mark.parametrize(
+    ("title", "due", "before", "at", "text", "later"),
+    [
+        ("call", "2026-03-10 15:00", "13:59", "14:00", "⏰ In 60 min: call (#1, due 15:00)", "14:30"),
+        (
+            "tax",
+            "2026-03-10",
+            "07:59",
+            "08:00",
+            "**Today**\n• tax (#1)\nReply /done <id> when finished.",
+            "09:00",
+        ),
+    ],
+    ids=["lead-window", "date-only-morning"],
+)
+async def test_reminder_fires_exactly_at_its_boundary_once(env, title, due, before, at, text, later):
     todos, svc, sink = env
-    todos.add("call", due="2026-03-10 15:00")
-    await svc.tick(dt("2026-03-10 13:59"))
+    todos.add(title, due=due)
+    await svc.tick(dt(f"2026-03-10 {before}"))
     assert sink.texts == []
-    await svc.tick(dt("2026-03-10 14:00"))
-    assert sink.texts == ["⏰ In 60 min: call (#1, due 15:00)"]
-    await svc.tick(dt("2026-03-10 14:30"))  # dedup
+    await svc.tick(dt(f"2026-03-10 {at}"))
+    assert sink.texts == [text]
+    await svc.tick(dt(f"2026-03-10 {later}"))  # dedup
     assert len(sink.texts) == 1
 
 
@@ -49,17 +64,6 @@ async def test_no_lead_after_due(env):
     todos.add("call", due="2026-03-10 15:00")
     await svc.tick(dt("2026-03-10 15:00"))
     assert not any("In " in t for t in sink.texts)
-
-
-async def test_date_only_today_morning_boundary(env):
-    todos, svc, sink = env
-    todos.add("tax", due="2026-03-10")
-    await svc.tick(dt("2026-03-10 07:59"))
-    assert sink.texts == []
-    await svc.tick(dt("2026-03-10 08:00"))
-    assert sink.texts == ["**Today**\n• tax (#1)\nReply /done <id> when finished."]
-    await svc.tick(dt("2026-03-10 09:00"))
-    assert len(sink.texts) == 1
 
 
 async def test_late_start_sends_at_first_tick(env):

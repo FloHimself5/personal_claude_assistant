@@ -57,6 +57,19 @@ class ConnectionsStore:
         v = self._load().get("sync", {}).get(svc)
         return dict(v) if isinstance(v, dict) else None
 
+    def paused(self) -> set[str]:
+        """Services the admin paused (admin console): nothing is taken in for them until resumed."""
+        v = self._load().get("paused", [])
+        return {str(x) for x in v} if isinstance(v, list) else set()
+
+    def set_paused(self, svc: str, on: bool) -> None:
+        with self._lock:
+            data = self._load()
+            names = set(data.get("paused") or []) if isinstance(data.get("paused"), list) else set()
+            names = names | {svc} if on else names - {svc}
+            data["paused"] = sorted(names)
+            self._save(data)
+
     def aliases(self) -> dict[str, str]:
         v = self._load().get("aliases", {})
         return dict(v) if isinstance(v, dict) else {}

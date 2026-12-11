@@ -32,6 +32,16 @@ def _inside(host: str, networks: list[Network]) -> bool:
     return any(ip.version == n.version and ip in n for n in networks)
 
 
+def is_loopback(host: str | None) -> bool:
+    try:
+        ip = ipaddress.ip_address((host or "").strip().strip("[]"))
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
 def allowed(client_host: str | None, headers: Mapping[str, str], networks: list[Network]) -> bool:
     if not client_host or not _inside(client_host, networks):
         return False

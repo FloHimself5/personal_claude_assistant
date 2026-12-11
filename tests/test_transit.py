@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from fakes import Clock
 
 from personal_claude_assistant.board.store import KvStore
 from personal_claude_assistant.calendar_g.client import Event
@@ -131,14 +132,6 @@ class FakeCal:
 
     async def events(self, start, end):
         return [e for e in self.list if not isinstance(e.start, datetime) or start <= e.start < end]
-
-
-class Clock:
-    def __init__(self, t):
-        self.t = t
-
-    def __call__(self):
-        return self.t
 
 
 def make(tmp_path, events=None, api=None, sent=None):

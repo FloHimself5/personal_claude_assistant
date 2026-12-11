@@ -6,15 +6,19 @@ nonce). Pairing codes are created from the dashboard (admin login) or with ``/co
 Data comes only from ``instances/ops.overview`` rows (counts-only summaries) and the registry."""
 
 import base64
+import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from ..instances.registry import ROLES
 from . import views
-from .netguard import allowed
+from .control import PERM_LABELS, Controller
+from .netguard import allowed, is_loopback
 from .service import ConsoleService
 
 HERE = Path(__file__).parent
@@ -28,8 +32,10 @@ HEADERS = {
 SCREENS = [
     ("Monitor", [("overview", "Overview", "/admin"), ("insights", "Insights", None),
                  ("agents", "Agents & jobs", None), ("security", "Security & backups", None)]),
-    ("Manage", [("users", "Users & roles", "/admin/users"), ("permissions", "Permissions", None),
-                ("features", "Features", None), ("connections", "Connections", None)]),
+    ("Manage", [("users", "Users & roles", "/admin/users"),
+                ("permissions", "Permissions", "/admin/permissions"),
+                ("features", "Features", "/admin/features"),
+                ("connections", "Connections", "/admin/connections")]),
     ("Record", [("audit", "Audit log", None)]),
 ]  # fmt: skip
 """Sidebar: screens without a path come in later phases (shown, not clickable)."""
@@ -57,7 +63,17 @@ async def instance_rows(ctx: Any) -> list[dict[str, Any]]:
     return []
 
 
-def register(app: FastAPI, svc: ConsoleService) -> None:
+def _back(path: str) -> str:
+    """Where a form returns to: a console page only (no open redirect)."""
+    path = path or "/admin"
+    ok = path.startswith("/admin") and "//" not in path and "\\" not in path and "?" not in path
+    return path if ok else "/admin"
+
+
+FORM_ARGS = ("feature", "on", "key", "value", "role", "service")
+
+
+def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = None) -> None:
     env = Environment(
         loader=FileSystemLoader(str(HERE / "templates")), autoescape=select_autoescape(["html"])
     )
@@ -89,6 +105,8 @@ def register(app: FastAPI, svc: ConsoleService) -> None:
     def ctx() -> Any:
         return getattr(app.state, "dashboard_ctx", None)
 
+    ctl = controller or Controller(svc, lambda: instance_rows(ctx()))
+
     def https(request: Request) -> bool:
         return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
 
@@ -116,7 +134,7 @@ def register(app: FastAPI, svc: ConsoleService) -> None:
         return page("overview.html", active="overview", device=dev.name, ov=views.overview(rows))
 
     @app.get("/admin/users", response_class=HTMLResponse)
-    async def console_users(request: Request) -> Response:
+    async def console_users(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
@@ -124,7 +142,55 @@ def register(app: FastAPI, svc: ConsoleService) -> None:
 
         rows = await instance_rows(ctx())
         shared = load_shared() if ctx() is not None and ctx().instances is not None else {}
-        return page("users.html", active="users", device=dev.name, users=views.users(rows, shared))
+        return page(
+            "users.html", active="users", device=dev.name, users=views.users(rows, shared),
+            devices=svc.list_devices(), msg=msg[:300], ok=ok, roles=ROLES,
+        )  # fmt: skip
+
+    @app.get("/admin/features", response_class=HTMLResponse)
+    async def console_features(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        fx = views.features(await instance_rows(ctx()))
+        return page("features.html", active="features", device=dev.name, fx=fx, msg=msg[:300], ok=ok)
+
+    @app.get("/admin/permissions", response_class=HTMLResponse)
+    async def console_permissions(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        perms = views.permissions(await instance_rows(ctx()))
+        return page("permissions.html", active="permissions", device=dev.name, perms=perms, msg=msg[:300],
+                    ok=ok, labels=PERM_LABELS)  # fmt: skip
+
+    @app.get("/admin/connections", response_class=HTMLResponse)
+    async def console_connections(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        cx = views.connections(await instance_rows(ctx()))
+        return page("connections.html", active="connections", device=dev.name, cx=cx, msg=msg[:300], ok=ok)
+
+    @app.post("/admin/do", response_class=HTMLResponse)
+    async def console_do(request: Request) -> Response:
+        """Every console form posts here; destructive actions come back as a typed-confirmation page."""
+        dev = device_of(request)
+        if dev is None:
+            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+        form = await request.form()
+        action, target = str(form.get("action", "")), str(form.get("target", ""))
+        args = {k: str(form[k]) for k in FORM_ARGS if k in form}
+        back = _back(str(form.get("back", "")))
+        out = await ctl.run(
+            f"console:{dev.name}", action, target, args,
+            confirm=str(form.get("confirm", "")), typed=str(form.get("typed", "")),
+        )  # fmt: skip
+        if out.confirm is not None:
+            return page("confirm.html", device=dev.name, action=action, target=target, args=args, back=back,
+                        nonce=out.confirm["nonce"], phrase=out.confirm["phrase"])  # fmt: skip
+        query = urlencode({"msg": out.line, "ok": int(out.ok)})
+        return RedirectResponse(f"{back}?{query}", status_code=303, headers=HEADERS)
 
     @app.get("/admin/welcome", response_class=HTMLResponse)
     async def console_welcome(request: Request) -> Response:
@@ -196,6 +262,34 @@ def register(app: FastAPI, svc: ConsoleService) -> None:
             raise HTTPException(403, "invalid or expired code")
         return JSONResponse({"token": got[0], "device": got[1].name}, headers=HEADERS)
 
+    @app.post("/admin/api/v1/pair/local")
+    async def api_pair_local(request: Request) -> JSONResponse:
+        """The Mac app on this machine pairs itself: loopback only, no forwarding, and the admin instance's
+        dashboard token as Bearer (whoever can read that file already is the admin)."""
+        guard(request)
+        host = request.client.host if request.client else ""
+        c = ctx()
+        dash = str(getattr(c, "token", "") or "")
+        tok = _bearer(request)
+        if (
+            not is_loopback(host)
+            or request.headers.get("x-forwarded-for")
+            or not dash
+            or not tok
+            or not secrets.compare_digest(tok.encode(), dash.encode())
+        ):
+            raise HTTPException(403, "local pairing needs the dashboard token on this machine")
+        try:
+            data = await request.json()
+        except ValueError:
+            data = {}
+        name = str(data.get("name", "") if isinstance(data, dict) else "")[:40] or "Mac app"
+        code, _ = svc.new_code("local")
+        got = svc.redeem(code, name)
+        if got is None:
+            raise HTTPException(429, "try again in a minute")
+        return JSONResponse({"token": got[0], "device": got[1].name}, headers=HEADERS)
+
     @app.post("/admin/api/v1/session")
     async def api_session(request: Request) -> JSONResponse:
         require_device(request)
@@ -228,6 +322,39 @@ def register(app: FastAPI, svc: ConsoleService) -> None:
         require_device(request)
         entries = [e.as_dict() for e in svc.audit.recent(limit)]
         return JSONResponse({"entries": entries, "verified": svc.audit.verify()}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/features")
+    async def api_features(request: Request) -> JSONResponse:
+        require_device(request)
+        return JSONResponse(views.features(await instance_rows(ctx())), headers=HEADERS)
+
+    @app.get("/admin/api/v1/permissions")
+    async def api_permissions(request: Request) -> JSONResponse:
+        require_device(request)
+        return JSONResponse({"instances": views.permissions(await instance_rows(ctx()))}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/connections")
+    async def api_connections(request: Request) -> JSONResponse:
+        require_device(request)
+        return JSONResponse(views.connections(await instance_rows(ctx())), headers=HEADERS)
+
+    @app.post("/admin/api/v1/control")
+    async def api_control(request: Request) -> JSONResponse:
+        """``{action, target, args, confirm, typed}``. A destructive action without ``confirm`` answers
+        ``{ok: false, confirm: {nonce, phrase}}``; send it again with ``confirm: nonce, typed: phrase``."""
+        dev = require_device(request)
+        try:
+            data = await request.json()
+        except ValueError:
+            raise HTTPException(400, "invalid JSON") from None
+        if not isinstance(data, dict) or not isinstance(data.get("args", {}), dict):
+            raise HTTPException(400, "expected {action, target, args}")
+        out = await ctl.run(
+            f"console:{dev.name}", str(data.get("action", "")), str(data.get("target", "")),
+            data.get("args") or {}, confirm=str(data.get("confirm", "")), typed=str(data.get("typed", "")),
+        )  # fmt: skip
+        body = {"ok": out.ok, "line": out.line, "data": out.data, "confirm": out.confirm}
+        return JSONResponse(body, headers=HEADERS)
 
     @app.get("/admin/api/v1/whoami")
     async def api_whoami(request: Request) -> JSONResponse:

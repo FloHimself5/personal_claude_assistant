@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fakes import DtClock as Clock
 
 from personal_claude_assistant.config import UsConfig
 from personal_claude_assistant.core.quiet import QuietHours
@@ -18,14 +19,6 @@ from personal_claude_assistant.us.tools import US_PROMPT, create_us_server
 
 MON = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)  # Monday
 MARKER = "PARTNER-MEMORY-SECRET-7f3a"
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
 
 
 class FakeCal:

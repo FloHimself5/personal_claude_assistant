@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fakes import FakeAgent, FakeChannel
+from fakes import FakeAgent, FakeChannel, FakeSDKClient, sdk_result
 from PIL import Image
 
 import personal_claude_assistant.core.agent as agent_mod
@@ -255,35 +255,13 @@ async def test_oversized_attachment_is_skipped_with_notice(tmp_path):
 
 
 async def test_master_agent_streams_image_blocks(tmp_path, monkeypatch):
-    from claude_agent_sdk import ResultMessage
-
     seen = {}
 
-    class FakeClient:
-        def __init__(self, options=None):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
+    class FakeClient(FakeSDKClient):
+        messages = [sdk_result("seen", session_id="s")]
 
         async def query(self, prompt):
             seen["msgs"] = [m async for m in prompt] if not isinstance(prompt, str) else prompt
-
-        async def receive_response(self):
-            yield ResultMessage(
-                subtype="success",
-                duration_ms=1,
-                duration_api_ms=1,
-                is_error=False,
-                num_turns=1,
-                session_id="s",
-                total_cost_usd=0.0,
-                usage={},
-                result="seen",
-            )
 
     monkeypatch.setattr(agent_mod, "ClaudeSDKClient", FakeClient)
     agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), SessionStore(tmp_path / "s.db"))

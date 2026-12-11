@@ -4,6 +4,7 @@ cookie bound to the device (never the master token); expiry, revocation, open-re
 from datetime import datetime
 
 import pytest
+from fakes import Clock
 from fastapi.testclient import TestClient
 
 from personal_claude_assistant.app_api.api import app_api_router
@@ -22,14 +23,6 @@ from personal_claude_assistant.usage.events import UsageStore
 
 MASTER = "master-token-abc"
 USER = "42"
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
 
 
 @pytest.fixture

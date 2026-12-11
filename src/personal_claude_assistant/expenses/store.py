@@ -125,7 +125,8 @@ class ExpenseStore:
         """False when an entry with that id exists (idempotent adds)."""
         cols = [c.strip() for c in ENTRY_FIELDS.split(",")]
         row = {c: e.get(c) for c in cols}
-        row.setdefault("created_at", time.time())
+        if row.get("created_at") is None:  # setdefault would keep the None the dict comprehension put there
+            row["created_at"] = time.time()
         with self._db.lock:
             try:
                 cur = self._db.execute(

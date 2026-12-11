@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 
 import pytest
+from fakes import FakeAgent
 
 from personal_claude_assistant.board.store import KvStore
 from personal_claude_assistant.calendar_g.client import Event
@@ -409,17 +410,6 @@ class Cal:
         self.created.append((cal_id, body))
 
 
-class Agent:
-    async def oneshot(self, prompt, *, source, ref, model=None):
-        return "phrased"
-
-    async def run(self, key, prompt):
-        raise AssertionError
-
-    def reset(self, key):
-        pass
-
-
 def service(tmp_path, style, cal=None, cfg=None):
     cfg = cfg or RoutinesConfig(briefing={"style": style}, news={"enabled": False})
     db = tmp_path / "state.db"
@@ -428,7 +418,7 @@ def service(tmp_path, style, cal=None, cfg=None):
         web=WebConfig(enabled=False), cfg=cfg, kv=KvStore(db), calendar=cal,
     )  # fmt: skip
     chan = Chan()
-    svc = RoutineService(cfg, RoutineStore(db), chan, "MAIN", ctx, Agent(), now_fn=lambda: TUE)
+    svc = RoutineService(cfg, RoutineStore(db), chan, "MAIN", ctx, FakeAgent(), now_fn=lambda: TUE)
     return svc, chan
 
 

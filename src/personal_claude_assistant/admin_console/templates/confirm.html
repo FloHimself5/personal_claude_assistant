@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Confirm · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Confirm: {{ action }} {{ target }}</h1></div>
+<section class="card" style="max-width:520px">
+<form method="post" action="/admin/do" style="display:flex;flex-direction:column;gap:10px">
+  <input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="target" value="{{ target }}">
+  <input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="confirm" value="{{ nonce }}">
+  {% for k, v in args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <p>{% if action == "role" %}Set <b>{{ target }}</b> to role <b>{{ args.role }}</b> (after its next restart).
+  {% elif action == "restart" %}Restart <b>{{ target }}</b> (it waits for running jobs first).
+  {% elif action == "revoke" %}Revoke the console device <b>{{ target }}</b>; it has to pair again.
+  {% elif action == "disconnect" %}Disconnect <b>{{ args.service }}</b> on <b>{{ target }}</b> and delete what was stored for it.
+  {% else %}{{ action }} {{ target }}{% endif %}</p>
+  <label>Type <code>{{ phrase }}</code> to confirm<br><input name="typed" autocomplete="off" autofocus required></label>
+  <div class="row"><button type="submit">Confirm</button><a href="{{ back }}">Cancel</a></div>
+</form>
+</section>
+{% endblock %}

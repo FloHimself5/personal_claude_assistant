@@ -116,13 +116,15 @@ def overview(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def users(rows: list[dict[str, Any]], shared: dict[str, list[str]]) -> list[dict[str, Any]]:
     out = []
-    for c in (card(r) for r in rows):
+    for r in rows:
+        c = card(r)
         out.append(
             {
                 **{k: c[k] for k in ("name", "person", "role", "port", "status", "version", "uptime")},
                 "devices_count": c["devices_count"],
                 "app_versions": c["app_versions"],
                 "share_points": sorted(f for f, members in shared.items() if c["name"] in members),
+                "restart_needed": bool(_control(r).get("restart_needed")),
             }
         )
     return out
@@ -149,3 +151,60 @@ def menubar(rows: list[dict[str, Any]], limit: int = 5) -> dict[str, Any]:
         ],
         "needs": [f"{name}: {line}" for name, line in ov["attention"][:limit]],
     }
+
+
+# ---- P2 control screens (settings names, values and states only) ---------------------------------------
+
+
+def _control(row: dict[str, Any]) -> dict[str, Any]:
+    c = (row.get("summary") or {}).get("control")
+    return c if isinstance(c, dict) else {}
+
+
+def _columns(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {"name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
+         "restart_needed": bool(_control(r).get("restart_needed"))}
+        for r in rows
+    ]  # fmt: skip
+
+
+def features(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Feature x instance matrix: loaded state, pending override (after restart), locked ones marked."""
+    from ..instances.overrides import LOCKED_FEATURES
+
+    names = sorted({f for r in rows for f in ((r.get("summary") or {}).get("features") or {})})
+    out_rows = []
+    for f in names:
+        cells = []
+        for r in rows:
+            feats = (r.get("summary") or {}).get("features") or {}
+            pending = (_control(r).get("overrides") or {}).get(f"{f}.enabled")
+            cells.append({"instance": r.get("name", ""), "known": f in feats, "on": bool(feats.get(f)),
+                          "pending": pending})  # fmt: skip
+        out_rows.append({"feature": f, "locked": f in LOCKED_FEATURES, "cells": cells})
+    return {"instances": _columns(rows), "rows": out_rows}
+
+
+def permissions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for col, r in zip(_columns(rows), rows, strict=True):
+        c = _control(r)
+        perms = c.get("perms") if isinstance(c.get("perms"), dict) else None
+        pending = {k: v for k, v in (c.get("overrides") or {}).items() if not k.endswith(".enabled")}
+        out.append({**col, "perms": perms, "pending": pending})
+    return out
+
+
+def connections(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Connection x instance matrix: state and last sync only (never accounts, calendars or data)."""
+    names = sorted({c for r in rows for c in ((r.get("summary") or {}).get("connections") or {})})
+    out_rows = []
+    for n in names:
+        cells = []
+        for r in rows:
+            conn = ((r.get("summary") or {}).get("connections") or {}).get(n)
+            cells.append({"instance": r.get("name", ""), "state": conn.get("state") if conn else None,
+                          "last_sync": conn.get("last_sync") if conn else None})  # fmt: skip
+        out_rows.append({"service": n, "cells": cells})
+    return {"instances": _columns(rows), "rows": out_rows}

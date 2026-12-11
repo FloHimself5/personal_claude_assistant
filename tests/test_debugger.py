@@ -230,7 +230,7 @@ class FakeBridge:
     report_of = staticmethod(ChatBridge.report_of)
 
     def __init__(self) -> None:
-        self.channels: dict = {"chat": FakeChannel()}
+        self.channels: dict = {"chat": TextChannel()}
         self.finish_hooks: list = []
         self.posts: list[dict] = []
         self.started: list[str] = []
@@ -243,7 +243,7 @@ class FakeBridge:
         self.started.append(job.id)
 
 
-class FakeChannel:
+class TextChannel:
     def __init__(self) -> None:
         self.sent: list[str] = []
 

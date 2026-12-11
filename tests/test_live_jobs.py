@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fakes import Clock
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router
@@ -23,14 +24,6 @@ from personal_claude_assistant.delegation.registry import AgentSpec
 from personal_claude_assistant.delegation.store import Job, JobStore
 
 USER = "42"
-
-
-class Clock:
-    def __init__(self, t: float = 1_000_000.0) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
 
 
 def job(jid="abc123", status="queued", task="find new leads") -> Job:

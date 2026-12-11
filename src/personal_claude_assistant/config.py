@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
@@ -10,7 +11,7 @@ from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .util.osinfo import log_root
 
@@ -1374,6 +1375,9 @@ class InstanceConfig(BaseModel):
     """Set at load time: the admin's display name (``person``), e.g. for "That one is for Alex"."""
     person: str = ""
     """Set at load time: this instance's person (registry ``person``, else the name capitalised)."""
+    overrides_loaded: str = ""
+    """Set at load time: digest of the ``admin.overrides.yaml`` values in effect ("" for none); the ops
+    summary compares it with the file to show "restart needed"."""
 
     @field_validator("color")
     @classmethod
@@ -1474,10 +1478,11 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
             f"{config_path} not found. Copy config.example.yaml to config.yaml and fill it in."
         )
     raw = yaml.safe_load(config_path.read_text()) or {}
-    settings = Settings.model_validate(raw)
+    settings, applied = _with_overrides(raw, base_dir)
 
     settings.base_dir = base_dir
     _apply_instance(settings, raw, managed=active_home() == base_dir)
+    settings.instance.overrides_loaded = applied
     if bind := os.environ.get("JARVIS_BIND_HOST"):  # the Docker image listens on all container interfaces
         settings.dashboard.host = bind
     ws = settings.agent.workspace.expanduser()
@@ -1507,6 +1512,21 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     _apply_shared(settings)
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings
+
+
+def _with_overrides(raw: dict[str, Any], base_dir: Path) -> tuple[Settings, str]:
+    """config.yaml with the admin console's ``admin.overrides.yaml`` merged in (instances/overrides.py);
+    an overlay that does not validate is ignored (logged) so it can never keep an instance from starting.
+    Returns the settings and the digest of the overrides that were applied ("" for none)."""
+    from .instances import overrides
+
+    values = overrides.load(base_dir)
+    if values:
+        try:
+            return Settings.model_validate(overrides.merge(raw, values)), overrides.digest(values)
+        except ValidationError as e:
+            logging.getLogger(__name__).warning("admin.overrides.yaml ignored: %s", e)
+    return Settings.model_validate(raw), ""
 
 
 def _apply_shared(settings: Settings) -> None:

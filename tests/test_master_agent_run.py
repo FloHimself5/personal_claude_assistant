@@ -4,6 +4,7 @@ Regression: the usage/rate-limit helpers must live on MasterAgent, not on the Ag
 """
 
 from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage
+from fakes import FakeSDKClient
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.config import AgentConfig
@@ -32,19 +33,7 @@ def _messages():
     )
 
 
-class FakeClient:
-    def __init__(self, options=None):
-        self.options = options
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def query(self, prompt):
-        self.prompt = prompt
-
+class FakeClient(FakeSDKClient):
     async def receive_response(self):
         for m in _messages():
             yield m

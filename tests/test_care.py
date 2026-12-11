@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 
 import pytest
+from fakes import DtClock as Clock
 
 from personal_claude_assistant.config import CareConfig
 from personal_claude_assistant.routines_care.logic import DAYS, Med, Slot, plan
@@ -39,14 +40,6 @@ def test_plan_one_followup_then_stop():
     assert plan([VIT], [after], at + timedelta(hours=2), 30, 6) == []
     taken = Slot(1, 1, "2026-12-11", at.timestamp(), "taken")
     assert plan([VIT], [taken], at + timedelta(hours=2), 30, 6) == []
-
-
-class Clock:
-    def __init__(self, now):
-        self.now = now
-
-    def __call__(self):
-        return self.now
 
 
 @pytest.fixture

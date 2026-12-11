@@ -3,6 +3,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 
+from fakes import Clock
+
 from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.delegation.bridge import ChatBridge
 from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
@@ -46,17 +48,6 @@ class Chan:
         yield
 
 
-class Clock:
-    def __init__(self):
-        self.t = 1000.0
-
-    def __call__(self):
-        return self.t
-
-    def mins(self, m):
-        self.t += m * 60
-
-
 def build(tmp_path, runner):
     origin, app = Chan("d"), Chan("a")
     bridge = ChatBridge({"disc": origin, "app": app})
@@ -67,7 +58,7 @@ def build(tmp_path, runner):
     reg = {"jobhunt": spec}
     mgr = JobManager(reg, JobStore(tmp_path / "s.db"), DelegationLimits(), bridge, runner)
     bridge.manager = mgr
-    clock = Clock()
+    clock = Clock(1000.0)
     mgr.live.clock = clock
     return origin, app, bridge, mgr, reg, clock
 

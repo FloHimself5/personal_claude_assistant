@@ -376,18 +376,15 @@ async def test_resume_interrupted_once(tmp_path):
     assert ev2.finished[-1].error == INTERRUPTED_ERROR
 
 
-async def test_resume_without_session_fails(tmp_path):
-    _, store, _, job = await _interrupted_job(tmp_path, report_session=False)
+@pytest.mark.parametrize(
+    ("session", "max_age"), [(False, None), (True, timedelta(0))], ids=["no-session", "too-old"]
+)
+async def test_resume_fails_without_session_or_when_too_old(tmp_path, session, max_age):
+    _, store, _, job = await _interrupted_job(tmp_path, report_session=session)
     m2, _, ev2 = build(tmp_path, lambda *a: None)
-    assert await m2.resume_interrupted() == []
+    kw = {} if max_age is None else {"max_age": max_age}
+    assert await m2.resume_interrupted(**kw) == []
     assert store.get(job.id).status == "failed" and ev2.finished[0].error == INTERRUPTED_ERROR
-
-
-async def test_resume_too_old_fails(tmp_path):
-    _, store, _, job = await _interrupted_job(tmp_path)
-    m2, _, _ = build(tmp_path, lambda *a: None)
-    assert await m2.resume_interrupted(max_age=timedelta(0)) == []
-    assert store.get(job.id).status == "failed"
 
 
 async def test_quiet_resume_is_silent(tmp_path):

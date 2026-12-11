@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from claude_agent_sdk import ResultMessage
+from fakes import FakeSDKClient
 from test_core import FakeAgent, FakeChannel
 
 import personal_claude_assistant.core.agent as agent_mod
@@ -274,34 +274,8 @@ async def test_lookups_are_cached(tmp_path):
 # --- agent + router ----------------------------------------------------------------------------
 
 
-class FakeClient:
-    instances: list = []
-
-    def __init__(self, options=None):
-        self.options = options
-        FakeClient.instances.append(self)
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def query(self, prompt):
-        self.prompt = prompt
-
-    async def receive_response(self):
-        yield ResultMessage(
-            subtype="success",
-            duration_ms=1,
-            duration_api_ms=1,
-            is_error=False,
-            num_turns=1,
-            session_id="sid",
-            total_cost_usd=0.0,
-            usage={},
-            result="ok",
-        )
+class FakeClient(FakeSDKClient):
+    pass
 
 
 class FakeProvider:

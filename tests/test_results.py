@@ -1,7 +1,8 @@
 """Result attachments (REPORT file= items) and per-mode result action buttons."""
 
 import os
-from contextlib import asynccontextmanager
+
+from fakes import CardChannel
 
 from personal_claude_assistant.core.interfaces import IncomingMessage, send_with_actions
 from personal_claude_assistant.delegation.bridge import ChatBridge
@@ -19,6 +20,11 @@ RESULT_ACTIONS = {
         {"label": "Needs id", "goal": "Use {missing}."},
     ]
 }
+
+
+class Chan(CardChannel):
+    def result_cards(self):
+        return [(i, s) for i, s in enumerate(self.sent) if s[1] and s[1].footer.endswith(" result")]
 
 
 def report_text(files: list[str]) -> str:
@@ -99,33 +105,6 @@ async def test_send_with_actions_passes_files():
 
 
 # ---- bridge -------------------------------------------------------------------------
-
-
-class Chan:
-    name = "fake"
-
-    def __init__(self):
-        self.sent: list[tuple[str, object, dict, list]] = []
-        self.edits: list[tuple[str, object]] = []
-
-    async def send(self, msg):
-        self.sent.append((msg.text, msg.card, {}, list(msg.files)))
-        return [f"m{len(self.sent)}"]
-
-    async def send_actions(self, chat_id, text, actions, on_action, reply_to=None, card=None, files=None):
-        self.sent.append((text, card, {a: on_action for a in actions}, list(files or [])))
-        return [f"m{len(self.sent)}"]
-
-    async def edit_card(self, chat_id, message_id, card):
-        self.edits.append((message_id, card))
-        return True
-
-    @asynccontextmanager
-    async def typing(self, chat_id):
-        yield
-
-    def result_cards(self):
-        return [(i, s) for i, s in enumerate(self.sent) if s[1] and s[1].footer.endswith(" result")]
 
 
 def build(tmp_path, summaries, result_actions=RESULT_ACTIONS):

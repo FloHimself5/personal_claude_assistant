@@ -25,6 +25,7 @@ from ..core.interfaces import Attachment
 from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
+from . import help as help_request
 from .devices import Device, DeviceStore
 from .update import ApkSource, ApkWatcher
 
@@ -356,6 +357,32 @@ def app_api_router(
         if not channel.log.set_feedback(channel.chat_id, mid, rating, note.strip()):
             raise HTTPException(404, "no such reply")
         return {"ok": True, "rating": rating}
+
+    @router.post("/help-request")
+    async def help_request_route(request: Request, device: Authed) -> dict[str, Any]:
+        """User instances: ``{topic, text}`` (topic from ``help.TOPICS``, text required, max 1000 chars)
+        goes to the admin as one message with a status note (app/server version). An empty body sends the
+        status note only (older apps)."""
+        if messages is None or not admin_name:
+            raise HTTPException(404, "no admin to ask")
+        try:
+            raw = await read_capped(request, SMALL_BODY)
+            try:
+                data = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                raise HTTPException(400, "invalid JSON") from None
+            if not isinstance(data, dict):
+                raise HTTPException(400, "expected a JSON object")
+            topic, text = help_request.parse(data)
+        except help_request.HelpRequestError as e:
+            raise HTTPException(400, str(e)) from e
+        app_ver = request.headers.get(APP_VERSION_HEADER, "").strip()[:40]
+        body = help_request.build(topic, text, app_ver, version)
+        try:
+            _, confirmation = messages.send(admin_name, body)
+        except (ValueError, LookupError) as e:
+            raise HTTPException(404, str(e)) from e
+        return {"ok": True, "message": confirmation}
 
     @router.post("/dashboard-session")
     async def dashboard_session(request: Request, device: Authed) -> dict[str, Any]:

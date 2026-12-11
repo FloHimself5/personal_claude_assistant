@@ -4,6 +4,7 @@ silent Discord copies, deep links and language tables."""
 from datetime import UTC, datetime
 
 import pytest
+from fakes import DtClock as Clock
 
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
@@ -41,14 +42,6 @@ UTC = UTC
 def at(hhmm: str, day: int = 10) -> datetime:
     h, m = hhmm.split(":")
     return datetime(2026, 12, day, int(h), int(m), tzinfo=UTC)
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
 
 
 class Fake:

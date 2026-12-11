@@ -465,3 +465,66 @@ def test_bundle_masks_everything(tmp_path):
     assert "DISCORD_TOKEN (set)" in text and "ZEPP_PASSWORD (empty)" in text
     assert "## Failed jobs" in text and "`j1` coder · mode build" in text and "y" * 201 not in text
     assert "git HEAD: abc1234" in text and "port: 8787" in text
+
+
+def test_write_bundle_file_has_no_secrets(tmp_path, monkeypatch):
+    from personal_claude_assistant.config import TransitConfig
+    from personal_claude_assistant.diagnostics.bundle import write_bundle
+
+    home = tmp_path / "fakehome" / "zedperson"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / ".env").write_text("ANTHROPIC_API_KEY=sk-live-ENVVALUE99\nDISCORD_TOKEN=envtok.ZZ\n")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "errors.log").write_text(
+        f"ERROR boom user 123456789012345678 in {home}/app/x.py token=logtok77\n"
+    )
+    settings = Settings(
+        base_dir=base,
+        data_dir=tmp_path / "data",
+        logging=LoggingConfig(dir=logs),
+        discord_token="discord.cfg.secret",
+        plugins={"p": {"api_key": "plugin-key-1", "password": "pw-hunter2", "user_id": "u-4242"}},
+        mcp_servers={"m": {"token": "mcp-tok-5", "cookie": "ck-6"}},
+        transit=TransitConfig(home="Secret Street 9"),
+    )
+    (tmp_path / "data").mkdir()
+    out = write_bundle(settings)
+    text = out.read_text()
+    assert out.parent == tmp_path / "data" / "debug"
+    for leak in (
+        "sk-live-ENVVALUE99",
+        "envtok.ZZ",
+        "discord.cfg.secret",
+        "plugin-key-1",
+        "pw-hunter2",
+        "u-4242",
+        "mcp-tok-5",
+        "ck-6",
+        "Secret Street",
+        "logtok77",
+        "123456789012345678",
+        "zedperson",
+        str(home),
+    ):
+        assert leak not in text, leak
+    assert "ANTHROPIC_API_KEY (set)" in text and "DISCORD_TOKEN (set)" in text
+    assert "<set>" in text
+
+
+def test_redact_filter_masks_stack_info_and_survives_bad_message():
+    f = RedactFilter()
+    rec = logging.LogRecord("x", logging.ERROR, __file__, 1, "msg", None, None)
+    rec.stack_info = "stack token=stk123"
+    assert f.filter(rec)
+    assert "stk123" not in rec.stack_info
+
+    class Boom:
+        def __str__(self):
+            raise RuntimeError("no str")
+
+    bad = logging.LogRecord("x", logging.ERROR, __file__, 1, "%s", (Boom(),), None)
+    assert f.filter(bad) in (True, False)  # must not raise

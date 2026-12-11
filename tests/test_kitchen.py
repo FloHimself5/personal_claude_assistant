@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fakes import Clock
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router
@@ -444,14 +445,6 @@ async def test_tools(svc):
 # --- app API --------------------------------------------------------------------------------------
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture
 def api(tmp_path, svc):
     clock = Clock()
@@ -605,3 +598,23 @@ def test_added_by_instance_migrates_old_db(tmp_path):
 
 def test_classic_store_has_no_instance(store):
     assert store.shopping_add("Milch").added_by_instance is None
+
+
+@pytest.mark.parametrize(
+    ("fn", "value"),
+    [
+        ("_clean_name", "  "),
+        ("_clean_name", None),
+        ("_bb", "31.12."),
+        ("_qty", True),
+        ("_qty", "abc"),
+        ("_qty", -1),
+        ("_qty", float("nan")),
+        ("_qty", 1e10),
+    ],
+)
+def test_store_input_validation_rejects(fn, value):
+    from personal_claude_assistant.kitchen import store
+
+    with pytest.raises(ValueError):
+        getattr(store, fn)(value)

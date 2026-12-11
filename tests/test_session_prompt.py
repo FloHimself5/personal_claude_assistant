@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from fakes import FakeSDKClient
 from test_memory_upkeep import NOW, answer, ws_with_notes
 from test_routines import Chan, FakeAgent, make_ctx
 
@@ -22,24 +23,10 @@ from personal_claude_assistant.routines.store import RoutineStore
 from personal_claude_assistant.usage.plan import RateLimitStore
 
 
-class FakeClient:
-    """Stands in for ClaudeSDKClient; records options and queries."""
+class FakeClient(FakeSDKClient):
+    """Records options and queries; the summary call (max_turns == 1) answers with a fact."""
 
-    instances: list[FakeClient] = []
     fail_summary = False
-
-    def __init__(self, options):
-        self.options, self.queries = options, []
-        FakeClient.instances.append(self)
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-    async def query(self, content):
-        self.queries.append(content)
 
     async def receive_response(self):
         summary = self.options.max_turns == 1

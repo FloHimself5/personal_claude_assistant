@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 _spec = importlib.util.spec_from_file_location(
     "phone_install", Path(__file__).parent.parent / "scripts" / "phone_install.py"
 )
@@ -73,9 +75,13 @@ def test_no_notification_when_busy_or_disabled():
         assert not any(c[:3] == ["shell", "cmd", "notification"] for c in phone.calls)
 
 
-def test_locked_screen_counts_as_idle():
-    code, _ = run(FakePhone([(True, True, False)]))
-    assert code == 0
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [((True, True, False), 0), ((False, False, True), 3)],
+    ids=["locked-screen-is-idle", "call-is-busy-with-screen-off"],
+)
+def test_phone_state_idle_or_busy(state, code):
+    assert run(FakePhone([state]))[0] == code
 
 
 def test_unlocked_screen_is_busy_and_nothing_is_touched():
@@ -84,11 +90,6 @@ def test_unlocked_screen_is_busy_and_nothing_is_touched():
     assert code == 3 and not phone.installed
     assert not any(c and c[0] == "install" for c in phone.calls)
     assert "front=com.example.maps" in log[0]
-
-
-def test_call_is_busy_even_with_screen_off():
-    code, _ = run(FakePhone([(False, False, True)]))
-    assert code == 3
 
 
 def test_waits_until_idle(monkeypatch):

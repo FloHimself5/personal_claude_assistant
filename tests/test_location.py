@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+from fakes import Clock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -27,21 +28,13 @@ AWAY = (52.5000, 13.3000)  # ~7.5 km west
 USER, PW = "phone", "s3cret-pass"
 
 
-class Clock:
-    def __init__(self, t: float = T0) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
-
-
 def loc(lat, lon, ts=T0, acc=10, **kw):
     return {"_type": "location", "lat": lat, "lon": lon, "tst": int(ts), "acc": acc, **kw}
 
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return Clock(T0)
 
 
 @pytest.fixture

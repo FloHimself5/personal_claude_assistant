@@ -44,6 +44,8 @@ class ConsoleService:
         self.local_url = local_url.rstrip("/")
         self.clock = clock
         self._once: dict[str, tuple[str, float]] = {}
+        self.notify_user: Callable[[str, str], None] | None = None
+        """(instance, line): tell the affected user about a console change (wired to the messages share)."""
         self._failed: list[float] = []
 
     # ---- pairing ------------------------------------------------------------------------------

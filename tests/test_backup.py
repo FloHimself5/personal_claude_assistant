@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fakes import DtClock as Clock
 
 from personal_claude_assistant.backup.feature import BackupFeature
 from personal_claude_assistant.backup.service import BackupService
@@ -21,14 +22,6 @@ def make_db(p: Path, rows: int = 3) -> None:
     con.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(rows)])
     con.commit()
     con.close()
-
-
-class Clock:
-    def __init__(self, now: datetime) -> None:
-        self.now = now
-
-    def __call__(self) -> datetime:
-        return self.now
 
 
 @pytest.fixture
@@ -156,3 +149,63 @@ async def test_command_status_and_now(env):
     assert "no successful run" in await f.command(None, "")
     assert "backup ok" in await f.command(None, "now")
     assert "backup" in f.commands()
+
+
+def test_rotation_never_touches_non_date_folders_or_files(env):
+    svc, _c, _d = env
+    start = datetime(2026, 1, 1, 3, 0).astimezone()
+    for i in range(40):
+        (svc.dest / (start + timedelta(days=i)).date().isoformat()).mkdir(parents=True)
+    (svc.dest / "photos").mkdir()
+    (svc.dest / "photos" / "keep.txt").write_text("mine")
+    (svc.dest / "2026-13-45").mkdir()  # looks like a date, is not one
+    (svc.dest / "notes.txt").write_text("mine")
+    gone = svc.rotate()
+    assert gone and all(g[:2] == "20" and g[4] == "-" for g in gone)
+    assert (svc.dest / "photos" / "keep.txt").read_text() == "mine"
+    assert (svc.dest / "2026-13-45").is_dir() and (svc.dest / "notes.txt").read_text() == "mine"
+
+
+def test_failed_restore_test_is_flagged_in_status(env, monkeypatch):
+    svc, _c, _d = env
+    monkeypatch.setattr(
+        svc,
+        "restore_test",
+        lambda folder=None: {"at": svc.clock().isoformat(), "ok": False, "detail": "x.db: bad"},
+    )
+    assert "backup ok" in svc.run_sync()
+    assert svc.state["failing"] and svc.state["error"] == "restore test: x.db: bad"
+    status = svc.status()
+    assert "Problem: restore test: x.db: bad" in status and "FAILED" in status
+    assert not svc.healthy()[0]
+
+
+def test_restore_test_without_any_backup_and_corrupt_state(env):
+    svc, _c, _d = env
+    r = svc.restore_test()
+    assert not r["ok"] and "no backup to test" in r["detail"]
+    svc.state_path.write_text("{not json")
+    assert svc._load() == {}
+    svc.state_path.write_text("[1]")
+    assert svc._load() == {}
+
+
+async def test_nightly_loop_survives_a_failing_run(env):
+    import asyncio
+
+    svc, _c, _d = env
+    stop = asyncio.Event()
+    calls = []
+
+    def boom():
+        calls.append(1)
+        if len(calls) >= 2:
+            stop.set()
+        raise RuntimeError("disk gone")
+
+    svc.run_sync = boom
+    svc.seconds_until = lambda: 0.0
+    feat = BackupFeature()
+    feat.svc = svc
+    await asyncio.wait_for(feat._nightly(stop), 5)
+    assert len(calls) == 2

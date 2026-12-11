@@ -45,6 +45,8 @@ SUMMARY_KEYS = frozenset(
         "security",
         "devices_count",
         "usage_7d",
+        # P2: pending overrides, "restart needed", permission settings (instances/control.control_state)
+        "control",
     }
 )
 CONNECTION_STATES = frozenset({"on", "basic", "off", "needs_action", "paused", "error"})
@@ -67,6 +69,7 @@ def make_summary(
     connections: Any = None,
     backup: Any = None,
     security: Any = None,
+    control: Callable[[], dict[str, Any]] | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
 ) -> Callable[[], dict[str, Any]]:
     """A function returning this instance's counts-only summary (each part None when unavailable).
@@ -96,6 +99,7 @@ def make_summary(
             "security": None,
             "devices_count": None,
             "usage_7d": None,
+            "control": None,
         }
         try:
             if errors is not None:
@@ -121,6 +125,7 @@ def make_summary(
             ("connections", lambda: _connections(connections)),
             ("backup", lambda: _backup(backup)),
             ("security", lambda: _security(security)),
+            ("control", lambda: control() if control is not None else None),
         ):
             try:
                 out[key] = part()

@@ -2,7 +2,8 @@
 
 import httpx
 import pytest
-from test_location import AWAY, HOME, Clock, FakeTransit, loc
+from fakes import Clock
+from test_location import AWAY, HOME, T0, FakeTransit, loc
 
 from personal_claude_assistant.board.store import KvStore
 from personal_claude_assistant.config import LocationConfig, TransitConfig, WarningsConfig, ZoneConfig
@@ -50,7 +51,7 @@ def make(tmp_path, clock, zones=None) -> LocationService:
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return Clock(T0)
 
 
 @pytest.fixture

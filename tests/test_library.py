@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from fakes import Clock
 
 from personal_claude_assistant.delegation.dynamic import (
     AgentSetupError,
@@ -14,20 +15,12 @@ from personal_claude_assistant.tools.agents import create_agent_tools
 from personal_claude_assistant.tools.library import create_library_server, inbox_file, library_tools
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1_800_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture
 def env(tmp_path):
     data = tmp_path / "data"
     inbox = data / "inbox"
     inbox.mkdir(parents=True)
-    clock = Clock()
+    clock = Clock(1_800_000_000.0)
     store = LibraryStore(data / "state.db", data / "library", clock=clock)
     return data, inbox, store, clock
 

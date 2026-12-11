@@ -4,6 +4,8 @@ from datetime import datetime
 
 import httpx
 import pytest
+from fakes import DtClock as Clock
+from fakes import FakeSDKClient, sdk_result
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.board.store import KvStore
@@ -269,14 +271,6 @@ def test_template_other_kinds():
 # --- service ----------------------------------------------------------------------------------
 
 
-class Clock:
-    def __init__(self, s):
-        self.now = dt(s)
-
-    def __call__(self):
-        return self.now
-
-
 def make_service(tmp_path, clock, agent=None, chan=None, manager=None, cfg=None, store=None):
     cfg = cfg or RoutinesConfig(news={"enabled": False})
     store = store or RoutineStore(tmp_path / "state.db")
@@ -289,7 +283,7 @@ def make_service(tmp_path, clock, agent=None, chan=None, manager=None, cfg=None,
 
 
 async def test_runs_once_per_slot_and_in_briefing_channel(tmp_path):
-    clock = Clock("2026-03-10 07:59")  # Tuesday
+    clock = Clock(dt("2026-03-10 07:59"))  # Tuesday
     svc, chan, _ = make_service(tmp_path, clock)
     svc.tick(clock.now)
     await svc.drain()
@@ -306,14 +300,14 @@ async def test_runs_once_per_slot_and_in_briefing_channel(tmp_path):
 
 
 async def test_falls_back_to_main_channel(tmp_path):
-    clock = Clock("2026-03-10 08:00")
+    clock = Clock(dt("2026-03-10 08:00"))
     svc, chan, _ = make_service(tmp_path, clock, chan=Chan(found=False))
     await svc.run_now("evening")
     assert chan.sent[0][0] == "MAIN"
 
 
 async def test_missed_slot_rule_and_no_double_run_after_restart(tmp_path):
-    clock = Clock("2026-03-10 09:30")  # 1.5 h late: runs
+    clock = Clock(dt("2026-03-10 09:30"))  # 1.5 h late: runs
     svc, chan, store = make_service(tmp_path, clock)
     svc.tick(clock.now)
     await svc.drain()
@@ -322,7 +316,7 @@ async def test_missed_slot_rule_and_no_double_run_after_restart(tmp_path):
     restarted.tick(clock.now)
     await restarted.drain()
     assert chan2.sent == []
-    late = Clock("2026-03-11 10:30")  # 2.5 h late: skipped
+    late = Clock(dt("2026-03-11 10:30"))  # 2.5 h late: skipped
     svc3, chan3, _ = make_service(tmp_path, late, store=store)
     svc3.tick(late.now)
     await svc3.drain()
@@ -330,7 +324,7 @@ async def test_missed_slot_rule_and_no_double_run_after_restart(tmp_path):
 
 
 async def test_chat_routine_runs_fresh_turn_and_once_is_removed(tmp_path):
-    clock = Clock("2026-03-10 12:00")
+    clock = Clock(dt("2026-03-10 12:00"))
     agent = FakeAgent()
     svc, chan, store = make_service(tmp_path, clock, agent=agent)
     r = store.add("water", "daily 12:30", "remind me to drink", now=clock.now)
@@ -348,7 +342,7 @@ async def test_chat_routine_runs_fresh_turn_and_once_is_removed(tmp_path):
 
 
 async def test_new_chat_routine_does_not_fire_for_past_slot(tmp_path):
-    clock = Clock("2026-03-10 12:40")
+    clock = Clock(dt("2026-03-10 12:40"))
     agent = FakeAgent()
     svc, _, store = make_service(tmp_path, clock, agent=agent)
     store.add("late", "daily 12:30", "x", now=clock.now)  # today's slot already passed
@@ -376,7 +370,7 @@ async def test_briefing_waits_for_quiet_mail_job(tmp_path):
 
     mgr = make_manager(tmp_path, chan, runner)
     cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "lead_minutes": 10})
-    clock = Clock("2026-03-10 07:50")
+    clock = Clock(dt("2026-03-10 07:50"))
     agent = FakeAgent()
     svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
     svc.tick(clock.now)  # prefetch slot
@@ -403,7 +397,7 @@ async def test_briefing_mail_timeout_note(tmp_path):
 
     mgr = make_manager(tmp_path, chan, runner)
     cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "wait_minutes": 0})
-    clock = Clock("2026-03-10 08:00")
+    clock = Clock(dt("2026-03-10 08:00"))
     agent = FakeAgent(fail=True)  # template path shows the note
     svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
     await svc._report("briefing")
@@ -419,7 +413,7 @@ async def test_trash_review_is_a_friday_job_with_items(tmp_path):
         return RunOutcome("s", 1, 0.0, summary="rescued 1")
 
     mgr = make_manager(tmp_path, chan, runner)
-    svc, _, _ = make_service(tmp_path, Clock("2026-03-13 18:00"), chan=chan, manager=mgr)
+    svc, _, _ = make_service(tmp_path, Clock(dt("2026-03-13 18:00")), chan=chan, manager=mgr)
     svc.tick(dt("2026-03-14 10:00"))  # Saturday 10:00: the old weekly sort slot is gone
     await svc.drain()
     assert not any("Trash review" in j.task for j in mgr.store.list())
@@ -497,7 +491,7 @@ def test_routine_tools_add_list_remove(tmp_path):
 
 
 async def test_routines_commands(tmp_path):
-    clock = Clock("2026-03-10 12:00")
+    clock = Clock(dt("2026-03-10 12:00"))
     svc, chan, store = make_service(tmp_path, clock)
     store.add("water", "daily 12:30", "x", now=clock.now)
     router = Router(FakeAgent(), {"fake": chan}, {"fake": {"u"}}, routines=svc)
@@ -519,29 +513,12 @@ async def test_routines_commands(tmp_path):
 
 
 async def test_master_oneshot_is_stateless_toolless_and_records_usage(tmp_path, monkeypatch):
-    from claude_agent_sdk import ResultMessage
-
-    captured = {}
-
-    class Client:
-        def __init__(self, options=None):
-            captured["options"] = options
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def query(self, prompt):
-            captured["prompt"] = prompt
-
-        async def receive_response(self):
-            yield ResultMessage(
-                subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
-                session_id="s", total_cost_usd=0.001, result=" hi ",
-                usage={"input_tokens": 3, "output_tokens": 4},
-            )  # fmt: skip
+    class Client(FakeSDKClient):
+        messages = [
+            sdk_result(
+                " hi ", session_id="s", total_cost_usd=0.001, usage={"input_tokens": 3, "output_tokens": 4}
+            )
+        ]
 
     monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Client)
     from personal_claude_assistant.usage.events import UsageStore
@@ -550,7 +527,7 @@ async def test_master_oneshot_is_stateless_toolless_and_records_usage(tmp_path, 
     usage = UsageStore(db)
     agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), SessionStore(db), usage_store=usage)
     assert await agent.oneshot("p", source="routine", ref="briefing", model="haiku-x") == "hi"
-    o = captured["options"]
+    o = Client.instances[-1].options
     assert o.max_turns == 1 and o.allowed_tools == [] and o.mcp_servers == {} and o.resume is None
     assert o.model == "haiku-x" and "personal assistant" in o.system_prompt
     row = usage.recent(1)[0]
@@ -642,7 +619,7 @@ async def test_manual_briefing_starts_and_waits_for_mail_job(tmp_path):
     mgr = make_manager(tmp_path, chan, runner)
     cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email"})
     agent = FakeAgent()
-    clock = Clock("2026-03-10 09:00")
+    clock = Clock(dt("2026-03-10 09:00"))
     svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
     await svc.run_now("briefing")
     job = mgr.store.list()[0]
@@ -652,7 +629,7 @@ async def test_manual_briefing_starts_and_waits_for_mail_job(tmp_path):
 
 async def test_manual_briefing_without_mail_agent_notes_unavailable(tmp_path):
     agent = FakeAgent(fail=True)
-    svc, chan, _ = make_service(tmp_path, Clock("2026-03-10 09:00"), agent=agent)
+    svc, chan, _ = make_service(tmp_path, Clock(dt("2026-03-10 09:00")), agent=agent)
     await svc.run_now("briefing")
     assert "Mail: mail summary unavailable" in chan.sent[-1][1]
 
@@ -822,7 +799,7 @@ async def test_briefing_card_uses_model_prose_and_falls_back(tmp_path):
     assert lines["Mail"] == ["Only ads today."]
     assert lines["Markets & Football"] == ["ETF edged up today.", "FC Test 2–1"]
     agent = FakeAgent(text="Calm morning ahead.\n[MAIL]\nJust 3 ads.\n[MARKETS]\nETF up a bit.\n[END]")
-    svc, chan, _ = make_service(tmp_path, Clock("2026-03-10 09:00"), agent=agent)
+    svc, chan, _ = make_service(tmp_path, Clock(dt("2026-03-10 09:00")), agent=agent)
     await svc.run_now("briefing")
     card = chan.cards[-1]
     assert card.subtitle.startswith("Calm morning ahead.")
@@ -854,7 +831,7 @@ async def test_briefing_gets_junk_count_from_nightly_sort(tmp_path):
 
     mgr = make_manager(tmp_path, chan, runner)
     cfg = RoutinesConfig(news={"enabled": False}, mail_summary={"agent": "email", "lead_minutes": 10})
-    clock = Clock("2026-03-10 07:50")
+    clock = Clock(dt("2026-03-10 07:50"))
     agent = FakeAgent()
     svc, _, _ = make_service(tmp_path, clock, agent=agent, chan=chan, manager=mgr, cfg=cfg)
     svc.tick(clock.now)
@@ -887,7 +864,7 @@ class _Budget:
 
 
 async def test_budget_reached_skips_model_runs_with_one_notice(tmp_path):
-    clock = Clock("2026-03-10 12:00")
+    clock = Clock(dt("2026-03-10 12:00"))
     agent = FakeAgent()
     svc, chan, store = make_service(tmp_path, clock, agent=agent)
     svc.budget = _Budget()

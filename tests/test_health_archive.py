@@ -8,6 +8,7 @@ from datetime import date, datetime
 
 import httpx
 import pytest
+from fakes import Clock
 from fastapi import FastAPI
 
 from personal_claude_assistant.app_api.api import app_api_router
@@ -37,21 +38,13 @@ from personal_claude_assistant.health.store import HealthService, HealthStore
 from personal_claude_assistant.library.store import LibraryStore
 
 
-class Clock:
-    def __init__(self, t: float = 1_800_000_000.0) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
-
-
 def ts(s: str) -> int:
     return int(datetime.fromisoformat(s).timestamp())
 
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return Clock(1_800_000_000.0)
 
 
 @pytest.fixture

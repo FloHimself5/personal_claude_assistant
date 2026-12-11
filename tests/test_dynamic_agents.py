@@ -2,6 +2,7 @@ import os
 
 import pytest
 import yaml
+from fakes import Clock
 
 from personal_claude_assistant.delegation.dynamic import (
     DAY,
@@ -38,14 +39,6 @@ def env(tmp_path):
         max_total_mb=0.0015,
     )
     return tmp_path, root, data, lim
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
 
 
 def make(env, registry=None, clock=None):

@@ -236,7 +236,7 @@ async def test_bridge_hooks(tmp_path):
 
 
 async def test_board_alert_hook(tmp_path, monkeypatch):
-    from test_board import FakeChannel
+    from test_board import BoardChannel as FakeChannel
 
     from personal_claude_assistant.board.store import KvStore
     from personal_claude_assistant.delegation.store import JobStore

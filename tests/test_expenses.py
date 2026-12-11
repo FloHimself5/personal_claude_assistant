@@ -434,3 +434,48 @@ async def test_api_edit_delete_undo(api):
         u = await c.post(url + "/undo", headers=auth)
         assert u.status_code == 200 and not u.json()["entry"]["deleted"]
         assert (await c.delete(url)).status_code == 401
+
+
+# -- store: duplicates, rollback, my_share -----------------------------------------------------
+
+
+def _entry(eid="e1", **kw):
+    base = {
+        "id": eid, "group_id": "g", "date": "2026-12-01", "description": "x", "category": "other",
+        "type": "expense", "payer": "alex", "amount_cents": 1000, "currency": "EUR", "created_by": "alex",
+        "source": "chat", "attachment": "", "import_ref": "", "split": "", "original_currency": "",
+        "exchange_rate": "",
+    }  # fmt: skip
+    return {**base, **kw}
+
+
+def test_store_duplicate_id_is_ignored_and_adds_no_allocations(tmp_path):
+    st = ExpenseStore(tmp_path / "s.db")
+    assert st.insert_entry(_entry(), {"alex": 600, "sam": 400})
+    assert not st.insert_entry(_entry(amount_cents=5), {"alex": 5})
+    assert st.entry("e1")["amount_cents"] == 1000
+    assert st.allocations("e1") == {"alex": 600, "sam": 400}
+
+
+def test_store_failed_insert_and_replace_roll_back(tmp_path):
+    st = ExpenseStore(tmp_path / "s.db")
+    with pytest.raises(Exception):  # noqa: B017 - NOT NULL violation on the allocation row
+        st.insert_entry(_entry("bad"), {"alex": None})
+    assert st.entry("bad") is None  # no orphan entry left for the next commit
+    st.insert_entry(_entry(), {"alex": 600, "sam": 400})
+    with pytest.raises(Exception):  # noqa: B017
+        st.replace_entry("e1", {"description": "changed"}, {"alex": None})
+    assert st.entry("e1")["description"] == "x"
+    assert st.allocations("e1") == {"alex": 600, "sam": 400}
+
+
+def test_my_share_excludes_transfers_and_deleted(tmp_path):
+    st = ExpenseStore(tmp_path / "s.db")
+    st.insert_entry(_entry("a"), {"alex": 600, "sam": 400})
+    st.insert_entry(_entry("t", type="transfer"), {"alex": 999})
+    st.insert_entry(_entry("d", deleted_at=1.0), {"alex": 777})
+    st.insert_entry(_entry("old", date="2026-01-01"), {"alex": 50})
+    assert st.my_share("alex") == 650
+    assert st.my_share("alex", since="2026-12-01") == 600
+    assert st.my_share("alex", gid="other") == 0
+    assert st.my_share("sam") == 400

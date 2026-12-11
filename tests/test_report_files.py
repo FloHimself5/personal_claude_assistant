@@ -3,6 +3,7 @@
 from datetime import datetime
 
 import pytest
+from fakes import CardChannel
 from fastapi.testclient import TestClient
 
 from personal_claude_assistant.channels.discord_cards import build_view, card_buttons, disable_buttons
@@ -23,20 +24,6 @@ from personal_claude_assistant.library.store import LibraryError, LibraryStore
 from personal_claude_assistant.todos.store import TodoStore
 from personal_claude_assistant.tools.files import SendRoots, file_tools
 from personal_claude_assistant.usage.events import UsageStore
-
-
-class Chan:
-    def __init__(self):
-        self.sent: list[tuple[str, object, dict, list]] = []
-
-    async def send(self, msg):
-        self.sent.append((msg.text, msg.card, {}, list(msg.files)))
-        return [f"m{len(self.sent)}"]
-
-    async def send_actions(self, chat_id, text, actions, on_action, reply_to=None, card=None, files=None):
-        self.sent.append((text, card, {a: on_action for a in actions}, list(files or [])))
-        return [f"m{len(self.sent)}"]
-
 
 TOKEN = "tok-report-1"
 LONG = "## Findings\n" + "\n".join(f"- point {i}: " + "x" * 40 for i in range(60))
@@ -119,7 +106,7 @@ def test_save_path_in_place_and_secret(env):
 
 async def test_send_file_library_id_and_report_dir(env):
     data, lib, jobs, _, _ = env
-    ch = Chan()
+    ch = CardChannel()
     h, _ = tools(env, ch)
     job = finished(jobs, "Report body")
     await h["task_save"]({"id": job.id})
@@ -132,7 +119,7 @@ async def test_send_file_library_id_and_report_dir(env):
 
 async def test_send_file_containment_caps_and_secrets(env, tmp_path):
     data, lib, jobs, _, agent_dir = env
-    ch = Chan()
+    ch = CardChannel()
     h, roots = tools(env, ch)
     outside = tmp_path / "elsewhere.pdf"
     outside.write_bytes(b"%PDF")
@@ -205,7 +192,7 @@ def test_public_url_validation():
 
 
 def bridge_env(tmp_path, summary, base_url=""):
-    ch = Chan()
+    ch = CardChannel()
     bridge = ChatBridge({"fake": ch})
     lib = LibraryStore(tmp_path / "s.db", tmp_path / "library")
     saver = ReportSaver(lib, tmp_path / "reports")

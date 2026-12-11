@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 
+from fakes import DtClock as Clock
 from test_routines import make_ctx
 
 from personal_claude_assistant.config import JobWatchConfig, RoutinesConfig
@@ -39,14 +40,6 @@ EMPTY = (
 def sub(tmp_path, name):
     (tmp_path / name).mkdir()
     return tmp_path / name
-
-
-class Clock:
-    def __init__(self, s: str) -> None:
-        self.t = datetime.fromisoformat(s)
-
-    def __call__(self) -> datetime:
-        return self.t
 
 
 class Chan:
@@ -115,7 +108,7 @@ def test_quiet_hours_wrap_midnight():
 
 
 async def test_scheduled_result_is_held_at_night_and_released_in_the_morning(tmp_path):
-    clock = Clock("2026-12-11 01:40")
+    clock = Clock(datetime.fromisoformat("2026-12-11 01:40"))
     ch, bridge, mgr, relays = env(tmp_path, REPORT, clock)
     job = await run_job(mgr, bridge)
     assert relays == [] and bridge.hold.held == [job.id]
@@ -130,29 +123,31 @@ async def test_scheduled_result_is_held_at_night_and_released_in_the_morning(tmp
 
 
 async def test_briefing_releases_early_with_force(tmp_path):
-    clock = Clock("2026-12-11 02:00")
+    clock = Clock(datetime.fromisoformat("2026-12-11 02:00"))
     ch, bridge, mgr, relays = env(tmp_path, REPORT, clock)
     await run_job(mgr, bridge)
     assert await bridge.release_held(force=True) == 1 and len(relays) == 1
 
 
 async def test_nothing_new_is_not_posted_or_held(tmp_path):
-    ch, bridge, mgr, relays = env(tmp_path, EMPTY, Clock("2026-12-11 01:40"))
+    ch, bridge, mgr, relays = env(tmp_path, EMPTY, Clock(datetime.fromisoformat("2026-12-11 01:40")))
     await run_job(mgr, bridge)
     assert relays == [] and ch.sent == [] and bridge.hold.held == []
 
 
 async def test_daytime_and_unscheduled_results_post_directly(tmp_path):
-    ch, bridge, mgr, relays = env(tmp_path, REPORT, Clock("2026-12-11 12:00"))
+    ch, bridge, mgr, relays = env(tmp_path, REPORT, Clock(datetime.fromisoformat("2026-12-11 12:00")))
     await run_job(mgr, bridge)
     assert len(relays) == 1 and bridge.hold.held == []
-    ch, bridge, mgr, relays = env(sub(tmp_path, "n"), REPORT, Clock("2026-12-11 01:40"))
+    ch, bridge, mgr, relays = env(
+        sub(tmp_path, "n"), REPORT, Clock(datetime.fromisoformat("2026-12-11 01:40"))
+    )
     await run_job(mgr, bridge, scheduled=False)
     assert len(relays) == 1
 
 
 async def test_hold_survives_restart(tmp_path):
-    clock = Clock("2026-12-11 01:40")
+    clock = Clock(datetime.fromisoformat("2026-12-11 01:40"))
     ch, bridge, mgr, relays = env(tmp_path, REPORT, clock)
     job = await run_job(mgr, bridge)
     assert ResultHold(tmp_path / "held.json").held == [job.id]
@@ -178,7 +173,7 @@ async def ping_env(tmp_path, summary, clock, quiet=False):
 
 
 async def test_instant_ping_once_per_day_for_fit_9_tier_ab(tmp_path):
-    bridge, mgr, pushed = await ping_env(tmp_path, REPORT, Clock("2026-12-11 12:00"))
+    bridge, mgr, pushed = await ping_env(tmp_path, REPORT, Clock(datetime.fromisoformat("2026-12-11 12:00")))
     await run_job(mgr, bridge)
     await run_job(mgr, bridge)
     assert pushed == [("job_ping", "⚡ Great fit: Co0 — ML Engineer", "https://x.example/0")]
@@ -186,16 +181,18 @@ async def test_instant_ping_once_per_day_for_fit_9_tier_ab(tmp_path):
 
 async def test_no_ping_for_low_fit_or_tier_c(tmp_path):
     low = REPORT.replace("fit=9.2", "fit=8.9").replace("fit=9.2 | tier=A", "x")
-    bridge, mgr, pushed = await ping_env(tmp_path, low, Clock("2026-12-11 12:00"))
+    bridge, mgr, pushed = await ping_env(tmp_path, low, Clock(datetime.fromisoformat("2026-12-11 12:00")))
     await run_job(mgr, bridge)
     tier_c = REPORT.replace("fit=9.2 | tier=A", "fit=9.5 | tier=C")
-    bridge, mgr, pushed2 = await ping_env(sub(tmp_path, "x"), tier_c, Clock("2026-12-12 12:00"))
+    bridge, mgr, pushed2 = await ping_env(
+        sub(tmp_path, "x"), tier_c, Clock(datetime.fromisoformat("2026-12-12 12:00"))
+    )
     await run_job(mgr, bridge)
     assert pushed == [] and pushed2 == []
 
 
 async def test_no_ping_in_quiet_hours_or_on_release(tmp_path):
-    clock = Clock("2026-12-11 01:40")
+    clock = Clock(datetime.fromisoformat("2026-12-11 01:40"))
     bridge, mgr, pushed = await ping_env(tmp_path, REPORT, clock, quiet=True)
     await run_job(mgr, bridge)
     assert pushed == []

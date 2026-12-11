@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 
 import pytest
+from fakes import FakeSDKClient
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.config import AgentConfig
@@ -30,19 +31,7 @@ class FakeModel:
         return json.dumps(MODEL_JSON)
 
 
-class FakeClient:
-    def __init__(self, options=None):
-        self.options = options
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def query(self, prompt):
-        pass
-
+class FakeClient(FakeSDKClient):
     async def receive_response(self):
         return
         yield

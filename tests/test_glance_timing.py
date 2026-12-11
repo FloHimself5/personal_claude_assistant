@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+from fakes import FakeSDKClient
 
 import personal_claude_assistant.core.agent as agent_mod
 from personal_claude_assistant.board.store import KvStore
@@ -148,26 +149,10 @@ class Provider:
 
 
 def make_client(messages):
-    class Client:
-        instances: list = []
+    class Client(FakeSDKClient):
+        pass
 
-        def __init__(self, options=None):
-            self.options = options
-            Client.instances.append(self)
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def query(self, prompt):
-            self.prompt = prompt
-
-        async def receive_response(self):
-            for m in messages:
-                yield m
-
+    Client.messages = list(messages)
     return Client
 
 

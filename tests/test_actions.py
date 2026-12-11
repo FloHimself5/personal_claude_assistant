@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import discord
 import pytest
+from fakes import Clock
 
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
@@ -18,17 +19,9 @@ from personal_claude_assistant.core.interfaces import Card, CardButton, send_wit
 USER = "u1"
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture
 def reg(tmp_path):
-    clock = Clock()
+    clock = Clock(1000.0)
     r = A.ActionRegistry(tmp_path / "actions.db", clock=clock)
     old = A._registry
     A.set_registry(r)

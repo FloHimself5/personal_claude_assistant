@@ -13,9 +13,10 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from .control import audit_cli, set_role
 from .home import instance_dir, jarvis_root, valid_name
 from .launchd import REPO
-from .registry import ADMIN, ROLES, Instance, find, load, load_admin, next_free_port, role_of, save, upsert
+from .registry import ROLES, Instance, find, load, next_free_port, role_of, save, upsert
 from .service import make_service
 from .shared import FEATURES
 
@@ -125,6 +126,7 @@ def cmd_new(args, root: Path) -> int:
     made = create_folder(home, port)
     inst = Instance(name=name, port=port, color=args.color or "")
     upsert(inst, root)
+    audit_cli(root, "instance.new", name, f"created, port {port}")
     print(f"created {home} ({', '.join(made)}); port {port}")
     if not args.no_service:
         svc = service(inst, root)
@@ -171,6 +173,7 @@ def cmd_start_stop(args, root: Path) -> int:
         if args.cmd == "stop":
             svc.stop()
             print(f"{inst.name}: stopped")
+            audit_cli(root, "instance.stop", inst.name, "stopped")
             continue
         if args.cmd == "restart" and not args.force:
             if not wait_idle(instance_dir(inst.name, root), args.timeout):
@@ -184,6 +187,7 @@ def cmd_start_stop(args, root: Path) -> int:
         else:
             err = svc.start()
         print(f"{inst.name}: {err or args.cmd + 'ed'}")
+        audit_cli(root, f"instance.{args.cmd}", inst.name, err or f"{args.cmd}ed")
         rc = rc or (1 if err else 0)
     return rc
 
@@ -201,29 +205,20 @@ def cmd_remove(args, root: Path) -> int:
         shutil.move(str(home), str(dest))
         print(f"{inst.name}: service removed, folder archived to {dest} (nothing deleted)")
     save([i for i in load(root) if i.name != inst.name], root)
+    audit_cli(root, "instance.remove", inst.name, "service removed, folder archived")
     return 0
 
 
 def cmd_role(args, root: Path) -> int:
     """Set an instance's role. One admin: making one admin turns a previous admin into a user."""
-    items = load(root)
-    inst = next((i for i in items if i.name == args.name), None)
-    if inst is None:
+    try:
+        lines = set_role(args.name, args.role, root)
+    except LookupError:
         print(f"unknown instance {args.name!r} (see: jarvis-instances list)", file=sys.stderr)
         return 1
-    admin = load_admin(root)
-    if args.role == ADMIN:
-        for other in items:
-            if other.name != inst.name and role_of(other.name, root) == ADMIN:
-                other.role = "user"
-                print(f"{other.name}: admin -> user")
-        admin = inst.name
-    elif admin == inst.name:
-        admin = ""
-    inst.role = args.role
-    save(items, root, admin=admin)
-    print(f"{inst.name}: role {args.role}" + (f"; admin: {admin}" if admin else ""))
-    print(f"Restart to apply: jarvis-instances restart {inst.name}")
+    print("\n".join(lines))
+    audit_cli(root, "instance.role", args.name, "; ".join(lines), {"role": args.role})
+    print(f"Restart to apply: jarvis-instances restart {args.name}")
     return 0
 
 
@@ -234,7 +229,11 @@ def cmd_share(args, root: Path) -> int:
         inst = find(name, root) or Instance(name=name, port=0)
         return service(inst, root)
 
-    return share_run(args.feature, args.names, root, do_apply=args.apply, restart=args.restart, service=svc)
+    rc = share_run(args.feature, args.names, root, do_apply=args.apply, restart=args.restart, service=svc)
+    if args.apply:
+        detail = {"feature": args.feature, "members": list(args.names)}
+        audit_cli(root, "instance.share", ",".join(args.names), f"exit {rc}", detail)
+    return rc
 
 
 def build_parser() -> argparse.ArgumentParser:

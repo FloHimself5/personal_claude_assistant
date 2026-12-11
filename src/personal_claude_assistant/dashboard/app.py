@@ -317,6 +317,32 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             raise HTTPException(404)
         return ctx.ops_summary()
 
+    @app.post("/ops/control/{action}")
+    async def ops_control(action: str, request: Request) -> dict:
+        """The admin console's changes to this instance (instances/control.py). Bearer dashboard token only
+        (never the browser cookie), so a page can't trigger it."""
+        scheme, _, tok = (request.headers.get("authorization") or "").partition(" ")
+        if not (
+            scheme.lower() == "bearer"
+            and tok
+            and secrets.compare_digest(tok.strip().encode(), ctx.token.encode())
+        ):
+            raise HTTPException(401)
+        if ctx.ops_control is None:
+            raise HTTPException(404)
+        from ..instances.control import ControlError
+
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "invalid JSON") from None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "expected a JSON object")
+        try:
+            return await ctx.ops_control(action, body)
+        except ControlError as e:
+            raise HTTPException(400, str(e)) from None
+
     @app.get("/instances", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
     async def instances_page(request: Request) -> HTMLResponse:
         if ctx.instances is None:

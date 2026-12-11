@@ -3,7 +3,9 @@ instance's ``/admin`` console (here, on the tailnet, or later on a Raspberry Pi)
 puts a status menu in the macOS menu bar.
 
     uv run jarvis-admin pair <pair link>     # from /console in chat or the dashboard's /admin/pairing
-    uv run jarvis-admin                      # window + menu bar
+    uv run jarvis-admin                      # window + menu bar (unpaired: pairs itself with an admin
+                                             # Jarvis on this Mac, else asks for the pair link)
+    uv run jarvis-admin install-app          # ~/Applications/Jarvis Admin.app (Dock, no Terminal)
     uv run jarvis-admin status               # the menu-bar text in the terminal
 
 The console token is kept in a 0600 file in the user's app-support folder and is never printed."""
@@ -11,9 +13,11 @@ The console token is kept in a 0600 file in the user's app-support folder and is
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import os
+import shlex
 import sys
 import threading
 from collections.abc import Callable
@@ -180,41 +184,217 @@ class ConsoleMenu:
         self._item.setMenu_(menu)
 
 
+# ---- pairing without Terminal ----------------------------------------------------------------------
+
+
+def local_admin(root: Path | None = None) -> tuple[str, str] | None:
+    """(console url, dashboard token) of the admin instance on this Mac (``instances.yaml``), else None.
+    The dashboard token is only sent to that instance's loopback port to get a console token."""
+    try:
+        from ..instances.home import instance_dir
+        from ..instances.registry import admin_instance
+    except ImportError:
+        return None
+    try:
+        inst = admin_instance(root)
+        if inst is None or not inst.enabled:
+            return None
+        token = (instance_dir(inst.name, root) / "data" / "dashboard_token").read_text().strip()
+    except (OSError, ValueError):
+        return None
+    return (f"http://127.0.0.1:{inst.port}", token) if token else None
+
+
+def pair_local(
+    path: Path,
+    name: str = "Mac app",
+    post: Callable[..., Any] = httpx.post,
+    found: tuple[str, str] | None = None,
+) -> dict[str, str] | None:
+    """Pair with the admin Jarvis running on this Mac (loopback + its dashboard token): no code to type."""
+    found = found or local_admin()
+    if found is None:
+        return None
+    url, dash_token = found
+    try:
+        r = post(f"{url}/admin/api/v1/pair/local", headers=_auth(dash_token), json={"name": name}, timeout=5)
+        if r.status_code != 200:
+            return None
+        token = str(r.json()["token"])
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+    save_config(path, url, token)
+    return {"url": url, "token": token}
+
+
+_STYLE = (
+    "body{font-family:-apple-system,system-ui;background:#14161c;color:#e8e8ec;display:flex;"
+    "align-items:center;justify-content:center;height:100vh;margin:0}main{max-width:30rem;padding:1rem}"
+    "input{width:100%;box-sizing:border-box;padding:.55rem;border-radius:6px;border:1px solid #3a3f4c;"
+    "background:#1d2029;color:inherit;font-size:14px}button{margin-top:.8rem;padding:.5rem 1rem;"
+    "border-radius:6px;border:0;background:#8ab4ff;color:#111;font-weight:600}p.m{color:#9aa0ac}"
+    "#err{color:#ff8a8a;min-height:1.2em}code{background:#252833;padding:2px 6px;border-radius:4px}"
+)
+
+
+def _page(body: str) -> str:
+    head = f"<!doctype html><meta charset=utf-8><title>Jarvis Admin</title><style>{_STYLE}</style>"
+    return f"{head}<main>{body}</main>"
+
+
+def pair_page() -> str:
+    """Shown when this Mac is not paired and no admin Jarvis runs here: paste the pair link."""
+    return _page(
+        "<h2>Pair this Mac</h2><p class=m>Send <code>/console</code> to Jarvis (or open "
+        "<code>/admin/pairing</code> on the admin dashboard) and paste the pair link here.</p>"
+        "<input id=link placeholder='https://…/admin/pair?code=ABCD-EFGH' autofocus>"
+        "<button onclick=go()>Pair</button><p id=err></p><script>"
+        "async function go(){const e=document.getElementById('err');e.textContent='Pairing…';"
+        "e.textContent=await window.pywebview.api.pair(document.getElementById('link').value)}"
+        "document.getElementById('link').addEventListener('keydown',k=>{if(k.key==='Enter')go()})"
+        "</script>"
+    )
+
+
+def problem_page(url: str) -> str:
+    return _page(
+        f"<h2>Console not reachable</h2><p class=m>{html.escape(url)} did not answer, or this Mac was "
+        "revoked.</p><button onclick='window.pywebview.api.retry()'>Try again</button> "
+        "<button onclick='window.pywebview.api.unpair()'>Pair again</button>"
+    )
+
+
+class Bridge:
+    """``window.pywebview.api`` of the pair / problem pages (methods run on a pywebview worker thread)."""
+
+    def __init__(self, path: Path, on_paired: Callable[[dict[str, str]], None]) -> None:
+        self._path, self._on_paired = path, on_paired
+
+    def pair(self, link: str) -> str:
+        try:
+            line = pair(str(link), "Mac app", self._path)
+        except ValueError as e:
+            return str(e)
+        cfg = load_config(self._path)
+        if cfg is None:
+            return line
+        self._on_paired(cfg)
+        return "Paired. Opening the console…"
+
+    def retry(self) -> None:
+        cfg = load_config(self._path)
+        if cfg is not None:
+            self._on_paired(cfg)
+
+    def unpair(self) -> None:
+        self._path.unlink(missing_ok=True)
+        self._on_paired({})
+
+
+# ---- macOS UI (not unit-tested: AppKit / pywebview) ------------------------------------------------
+
 _KEEP: list = []
+ICON = Path(__file__).resolve().parents[3] / "assets" / "icons" / "jarvis.icns"
 
 
-def open_app(cfg: dict[str, str]) -> None:
+def _app_identity() -> None:
+    """Name and icon in the Dock and app menu when not started from the bundle (``uv run jarvis-admin``)."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from AppKit import NSApplication, NSImage
+        from Foundation import NSBundle
+
+        info = NSBundle.mainBundle().infoDictionary()
+        if info is not None and info.get("CFBundleIdentifier") is None:
+            info["CFBundleName"] = "Jarvis Admin"
+        if ICON.exists():
+            image = NSImage.alloc().initByReferencingFile_(str(ICON))
+            NSApplication.sharedApplication().setApplicationIconImage_(image)
+    except Exception:  # noqa: BLE001 - cosmetic only
+        log.debug("app identity not set", exc_info=True)
+
+
+def _flag_quit(state: dict[str, Any]) -> None:
+    """Mark the app as quitting (Cmd-Q, app menu, Dock "Quit") before pywebview asks the window to close, so
+    only the window's own close button hides it to the menu bar."""
+    try:
+        import objc
+        from webview.platforms import cocoa
+
+        delegate = cocoa.BrowserView.AppDelegate
+        original = delegate.applicationShouldTerminate_
+
+        def should_terminate(self, app):
+            state["quitting"] = True
+            return original(self, app)
+
+        delegate.applicationShouldTerminate_ = objc.selector(
+            should_terminate, selector=b"applicationShouldTerminate:", signature=original.signature
+        )
+    except Exception:  # noqa: BLE001 - then only the menu bar's Quit ends the app
+        log.debug("quit hook not installed", exc_info=True)
+
+
+def _on_reopen(callback: Callable[[], None]) -> None:
+    """Call back when the Dock icon or the .app is clicked again while running (``reopen`` Apple event)."""
+    try:
+        import objc
+        from webview.platforms import cocoa
+
+        def should_reopen(self, app, has_visible):
+            callback()
+            return True
+
+        cocoa.BrowserView.AppDelegate.applicationShouldHandleReopen_hasVisibleWindows_ = objc.selector(
+            should_reopen, selector=b"applicationShouldHandleReopen:hasVisibleWindows:", signature=b"Z@:@Z"
+        )
+    except Exception:  # noqa: BLE001 - then the menu bar's "Open console" shows the window
+        log.debug("reopen hook not installed", exc_info=True)
+
+
+def open_app(cfg: dict[str, str] | None, path: Path) -> None:
     import webview
 
-    url = window_url(cfg)
-    if url is None:
-        print(f"Could not open a console session at {cfg['url']} (not reachable, or this Mac was revoked).")
-        return
-    window = webview.create_window("Jarvis Admin", url, width=1180, height=780, min_size=(820, 560))
+    _app_identity()
     on_mac = sys.platform == "darwin"
+    if cfg is None:
+        cfg = pair_local(path)  # the admin Jarvis on this Mac: paired without a code
+    state: dict[str, Any] = {"cfg": cfg, "menu": None, "hidden": False, "quitting": False}
+
+    def first_content(c: dict[str, str] | None) -> dict[str, str]:
+        if not c:
+            return {"html": pair_page()}
+        url = window_url(c)
+        return {"url": url} if url else {"html": problem_page(c["url"])}
+
+    window = webview.create_window(
+        "Jarvis Admin", **first_content(cfg), js_api=None, width=1180, height=780, min_size=(820, 560)
+    )
 
     def show() -> None:
-        fresh = window_url(cfg)
+        c = state["cfg"]
+        fresh = window_url(c) if c else None
         if fresh:
-            window.load_url(fresh)
+            window.load_url(fresh)  # a fresh one-time login (the cookie may have expired)
         window.show()
+        state["hidden"] = False
+        try:
+            from AppKit import NSApplication
+
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        except ImportError:
+            pass
 
     def quit_app() -> None:
         window.events.closing.clear()
         window.destroy()
 
-    if on_mac:
-
-        def on_closing() -> bool:
-            window.hide()  # stays in the menu bar
-            return False
-
-        window.events.closing += on_closing
-
-    def started() -> None:
-        if not on_mac:
+    def start_menu() -> None:
+        if not on_mac or state["menu"] is not None or not state["cfg"]:
             return
-        menu = ConsoleMenu(cfg, {"open": show, "quit": quit_app})
+        menu = ConsoleMenu(state["cfg"], {"open": show, "quit": quit_app})
+        state["menu"] = menu
         _KEEP.append(menu)  # a collected status item vanishes from the menu bar
         try:
             from PyObjCTools import AppHelper
@@ -223,17 +403,56 @@ def open_app(cfg: dict[str, str]) -> None:
         except ImportError:
             pass
 
+    def paired(c: dict[str, str]) -> None:
+        state["cfg"] = c or None
+        content = first_content(state["cfg"])
+        if "url" in content:
+            window.load_url(content["url"])
+        else:
+            window.load_html(content["html"])
+        start_menu()
+
+    window.expose(*(getattr(Bridge(path, paired), m) for m in ("pair", "retry", "unpair")))
+
+    if on_mac:
+        _flag_quit(state)
+        _on_reopen(lambda: state["hidden"] and threading.Thread(target=show, daemon=True).start())
+
+        def on_closing() -> bool:
+            if state["quitting"]:
+                return True
+            window.hide()  # stays in the menu bar; the Dock icon or the .app shows it again
+            state["hidden"] = True
+            return False
+
+        window.events.closing += on_closing
+
+    def started() -> None:
+        if not on_mac:
+            return
+        try:
+            from AppKit import NSApplication
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(NSApplication.sharedApplication().activateIgnoringOtherApps_, True)
+        except ImportError:
+            pass
+        start_menu()
+
     webview.start(started)
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="jarvis-admin", description="Jarvis admin console (Mac client)")
+    p.add_argument("--app", action="store_true", help=argparse.SUPPRESS)  # started by the .app bundle
     sub = p.add_subparsers(dest="cmd")
     pp = sub.add_parser("pair", help="pair this Mac with the admin instance")
     pp.add_argument("link", help="the pair link from /console or the dashboard's /admin/pairing")
     pp.add_argument("--name", default="Mac", help="name shown in the console's device list")
     sub.add_parser("status", help="print the menu-bar status")
     sub.add_parser("forget", help="remove the stored console token from this Mac")
+    ip = sub.add_parser("install-app", help="create ~/Applications/Jarvis Admin.app (Dock, Launchpad)")
+    ip.add_argument("--dest", type=Path, help="bundle path (default ~/Applications/Jarvis Admin.app)")
     args = p.parse_args(argv)
     path = config_path()
     if args.cmd == "pair":
@@ -247,17 +466,49 @@ def main(argv: list[str] | None = None) -> int:
         path.unlink(missing_ok=True)
         print("Removed. Revoke the device on the dashboard's /admin/pairing page too.")
         return 0
+    if args.cmd == "install-app":
+        return install_app(args.dest)
     cfg = load_config(path)
-    if cfg is None:
-        print("Not paired yet: send /console to Jarvis, then run: uv run jarvis-admin pair <link>")
-        return 1
     if args.cmd == "status":
+        if cfg is None:
+            print("Not paired yet: open the app (it pairs itself with a Jarvis on this Mac) or run: "
+                  "uv run jarvis-admin pair <link>")  # fmt: skip
+            return 1
         title, lines = menu_lines(fetch_menubar(cfg))
         print("\n".join([title, *lines]))
         return 0
-    open_app(cfg)
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        print("The window needs the desktop extra: uv sync --extra desktop")
+        return 1
+    open_app(cfg, path)
+    return 0
+
+
+def install_app(dest: Path | None) -> int:
+    from . import macapp
+
+    if sys.platform != "darwin":
+        print("install-app builds a macOS .app; on other systems run: uv run jarvis-admin")
+        return 1
+    repo = Path(__file__).resolve().parents[3]
+    if not (repo / "pyproject.toml").exists():
+        print("install-app needs a source checkout (it runs the repo's `uv run jarvis-admin`).")
+        return 1
+    try:
+        app = macapp.install(repo, dest=dest)
+    except (FileNotFoundError, FileExistsError, OSError) as e:
+        print(f"Not installed: {e}")
+        return 1
+    print(f"Installed {app}. Open it from Launchpad/Spotlight or: open {shlex.quote(str(app))}")
+    print("Keep it in the Dock: right-click its icon > Options > Keep in Dock.")
     return 0
 
 
 def run() -> None:
     raise SystemExit(main())
+
+
+if __name__ == "__main__":
+    run()

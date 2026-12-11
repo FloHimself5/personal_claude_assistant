@@ -344,3 +344,19 @@ def test_migrates_old_messages_db(tmp_path):
     assert (new.kind, new.due) == ("todo", "2026-12-12")
     store.close()
     MessageStore(db).close()  # re-opening an already migrated db is a no-op
+
+
+async def test_message_tools_report_errors_instead_of_raising(pair):
+    from personal_claude_assistant.messages.tools import messages_tools
+
+    a, _b, _pa, _pb = pair
+    tools = {t.name: t.handler for t in messages_tools(a)}
+    send = next(h for n, h in tools.items() if n.endswith("send_message"))
+    todo = next(h for n, h in tools.items() if n.endswith("add_todo_for"))
+
+    async def text(h, args):
+        return (await h(args))["content"][0]["text"]
+
+    assert (await text(send, {"to": "nobody", "text": "hi"})).startswith("Error:")
+    assert (await text(send, {"to": "bob", "text": "hi", "reply_to": "abc"})).startswith("Error:")
+    assert (await text(todo, {"to": "nobody", "text": "milk"})).startswith("Error:")

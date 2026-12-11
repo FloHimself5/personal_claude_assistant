@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Permissions · Jarvis Admin{% endblock %}
+{% block main %}
+<div class="head"><h1>Permissions</h1><span class="sub">models, tools and limits per instance · applies after a restart</span></div>
+{% include "_flash.html" %}
+<section class="card" style="overflow-x:auto">
+<table>
+  <thead><tr><th>Setting</th>{% for p in perms %}<th><span class="dot {{ p.status }}"></span> {{ p.name }} <span class="pill {{ 'admin' if p.role == 'admin' }}">{{ p.role }}</span>{% if p.restart_needed %} <span class="pill warn">restart needed</span>{% endif %}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for key, field in [("agent.user_models", "user_models"), ("delegation.user_enabled_tools", "user_enabled_tools"), ("agent.daily_budget_usd", "daily_budget_usd"), ("delegation.max_concurrent", "max_concurrent")] %}
+    <tr><td>{{ labels[key] }}<br><code>{{ key }}</code></td>
+    {% for p in perms %}<td>
+      {% if p.perms is none %}<span class="note">no data</span>{% else %}
+        {% set cur = p.perms[field] %}
+        {% set shown = cur|join(", ") if cur is iterable and cur is not string else ("none" if cur is none else cur) %}
+        <div>{{ shown or "–" }}{% if key in p.pending %} <span class="pill warn">→ {{ p.pending[key]|join(", ") if p.pending[key] is iterable and p.pending[key] is not string else ("none" if p.pending[key] is none else p.pending[key]) }}</span>{% endif %}</div>
+        {% if key == "agent.user_models" %}<div class="note">aliases: {{ p.perms.models|join(", ") }}</div>{% endif %}
+        <form method="post" action="/admin/do" class="row">
+          <input type="hidden" name="action" value="perm"><input type="hidden" name="target" value="{{ p.name }}">
+          <input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="back" value="/admin/permissions">
+          <input name="value" size="14" aria-label="{{ labels[key] }} for {{ p.name }}" value="{{ shown if shown != 'none' else '' }}">
+          <button class="plain" type="submit">Set</button></form>
+        {% if key in p.pending %}<form method="post" action="/admin/do"><input type="hidden" name="action" value="reset"><input type="hidden" name="target" value="{{ p.name }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="back" value="/admin/permissions"><button class="plain" type="submit">Reset</button></form>{% endif %}
+      {% endif %}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+<p class="note">Lists are comma separated. Models and tools apply to user instances (an admin instance may use everything);
+an empty budget means no cap. Roles are set on Users &amp; roles.</p>
+{% endblock %}

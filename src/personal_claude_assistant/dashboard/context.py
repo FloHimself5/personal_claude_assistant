@@ -62,6 +62,9 @@ class DashboardContext:
     """Feature panels (core.feature.DashboardPanel) contributed by registered features."""
     ops_summary: Callable[[], dict[str, Any]] | None = None
     """Counts-only status of this instance (instances/ops.py) for ``GET /ops/summary``; None: 404."""
+    ops_control: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+    """``POST /ops/control/<action>`` (instances/control.make_handler): the admin console's changes to this
+    instance (overrides overlay, connection pause); None: 404."""
     instances: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None
     """Admin: one row per registered instance (instances/ops.overview); None hides the Instances page."""
     restart_instance: Callable[[str], str] | None = None

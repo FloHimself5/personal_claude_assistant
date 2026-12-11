@@ -1,7 +1,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from personal_claude_assistant.core.agent import AgentReply
+from fakes import FakeAgent
+
 from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.delegation.bridge import NO_ANSWER, ChatBridge
@@ -41,18 +42,6 @@ class Chan:
         return next(f"m{i + 1}" for i, (_, t) in enumerate(self.sent) if fragment in t)
 
 
-class Agent:
-    def __init__(self):
-        self.prompts = []
-
-    async def run(self, key, prompt, **kw):
-        self.prompts.append(prompt)
-        return AgentReply("hi")
-
-    def needs_daily_reset(self, key, now):
-        return False
-
-
 def build(tmp_path, runner=None, **bridge_kw):
     ch = Chan()
     bridge = ChatBridge({"fake": ch}, **bridge_kw)
@@ -88,7 +77,7 @@ def msg(chat, text, reply=None):
 
 
 def make_router(bridge, agent=None):
-    return Router(agent or Agent(), {"fake": bridge.channels["fake"]}, {"fake": {"u"}}, bridge)
+    return Router(agent or FakeAgent(reply="hi"), {"fake": bridge.channels["fake"]}, {"fake": {"u"}}, bridge)
 
 
 def out(res):
@@ -124,16 +113,16 @@ async def test_reply_to_question_resolves(tmp_path):
         return RunOutcome("s", 1, 0.0, summary="ok")
 
     ch, bridge, mgr, reg = build(tmp_path, runner)
-    agent = Agent()
+    agent = FakeAgent(reply="hi")
     router = make_router(bridge, agent)
     await tool_fns(mgr, bridge, ch, reg)["delegate"]({"agent": "a", "task": "t"})
     await asyncio.sleep(0.05)
     assert "A asks\nwhich?" in ch.texts("D1")
     await router.handle(msg("D1", "no reply"))  # plain message goes to the master
-    assert agent.prompts == ["no reply"] and not release.is_set()
+    assert agent.texts == ["no reply"] and not release.is_set()
     await router.handle(msg("D1", "blue", reply=ch.id_of("which?")))
     await release.wait()
-    assert answers == ["blue"] and agent.prompts == ["no reply"]
+    assert answers == ["blue"] and agent.texts == ["no reply"]
 
 
 async def test_ask_user_timeout(tmp_path):
@@ -167,18 +156,18 @@ async def test_reply_to_info_goes_to_manager(tmp_path):
         return "Sent."
 
     mgr.send = fake_send
-    agent = Agent()
+    agent = FakeAgent(reply="hi")
     router = make_router(bridge, agent)
     await tool_fns(mgr, bridge, ch, reg)["delegate"]({"agent": "a", "task": "t"})
     job = mgr.store.list()[0]
     await mgr.wait(job.id)
     for fragment in ("all done",):
         await router.handle(msg("D1", "more please", reply=ch.id_of(fragment)))
-    assert sent == [(job.id, "more please")] and agent.prompts == []
+    assert sent == [(job.id, "more please")] and agent.texts == []
     assert "A: Sent." in ch.texts("D1")
     await router.handle(msg("D1", "hello"))
     await router.handle(msg("D1", "hi", reply="unknown"))
-    assert agent.prompts == ["hello", "hi"]
+    assert agent.texts == ["hello", "hi"]
 
 
 async def test_on_finished_variants(tmp_path):
@@ -210,11 +199,11 @@ async def test_commands_and_no_bridge(tmp_path):
     await router.handle(msg("D1", f"/cancel {job.id}"))
     assert ch.sent[-1][1] == "No such active task."
 
-    agent = Agent()
+    agent = FakeAgent(reply="hi")
     plain = Router(agent, {"fake": ch}, {"fake": {"u"}})
     await plain.handle(msg("T1", "hello"))
     await plain.handle(msg("D1", "/tasks"))
-    assert agent.prompts == ["hello", "/tasks"]
+    assert agent.texts == ["hello", "/tasks"]
 
 
 async def test_bridge_restart_messages(tmp_path):
@@ -229,3 +218,36 @@ async def test_bridge_restart_messages(tmp_path):
     assert "A: resumed after restart" in texts
     assert any("ask again" in t for t in texts)
     assert any("all done" in t for t in texts)
+
+
+async def test_stored_prompt_buttons_only_resolve_a_live_unanswered_prompt(tmp_path):
+    """After a restart the stored button must not answer a prompt that is gone, answered or unknown."""
+    from types import SimpleNamespace
+
+    _, bridge, mgr, _ = build(tmp_path)
+    got: list[str] = []
+
+    async def resolve(label):
+        got.append(label)
+
+    pending = SimpleNamespace(resolve=resolve, answered=False, options=["Yes", "No"])
+    live = {"j1": pending}
+    mgr.live = SimpleNamespace(pending=lambda job: live.get(job))
+
+    def payload(job="j1", label="Yes"):
+        return {"job": job, "label": label}
+
+    assert not bridge._answer_alive(payload("gone"))  # no live pending prompt (e.g. restarted)
+    assert not bridge._answer_alive(payload(label="Maybe"))  # label is not an option
+    await bridge._answer_stored(payload("gone"))
+    await bridge._answer_stored(payload(label="Maybe"))
+    assert got == []
+    assert bridge._answer_alive(payload())
+    await bridge._answer_stored(payload())
+    assert got == ["Yes"]
+    pending.answered = True  # already answered: the same button is dead now
+    assert not bridge._answer_alive(payload())
+    await bridge._answer_stored(payload())
+    assert got == ["Yes"]
+    bridge.manager = None
+    assert not bridge._answer_alive(payload())

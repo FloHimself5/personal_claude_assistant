@@ -143,20 +143,46 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   (10 minutes) is redeemed in a browser at `/admin/pair?code=…` or on the Mac with
   `uv run jarvis-admin pair <link>`. Console tokens are separate from the dashboard token and the phones'
   tokens and are stored hashed in `data/admin_console.db`.
-- **Mac app**: `uv run jarvis-admin` opens the console in a window (desktop extra: pywebview) and adds a menu
-  bar item with each instance's status and spend and what needs the admin. It never starts a Jarvis, so it
-  works the same against a Jarvis on another machine on the tailnet. The token lives in
+- **Mac app**: `uv run jarvis-admin install-app` creates `~/Applications/Jarvis Admin.app` (generated on this
+  Mac, never committed: its launcher holds the repo and `uv` paths, no token). Open it from Launchpad,
+  Spotlight or the Dock: it runs the repo's `uv run --extra desktop` and then the console window as the app's
+  own process (Jarvis icon in the Dock, a status item in the menu bar with each instance's status and spend
+  and what needs the admin). Closing the window keeps it in the menu bar; clicking the app again shows it;
+  Cmd-Q quits. `uv run jarvis-admin` opens the same window from Terminal. An unpaired Mac pairs itself with
+  the admin Jarvis on the same machine (`POST /admin/api/v1/pair/local`: loopback only, the dashboard token
+  from the instance folder as Bearer), else the window asks for the pair link. It never starts a Jarvis, so
+  it works the same against a Jarvis on another machine on the tailnet. The token lives in
   `~/Library/Application Support/Jarvis Admin/console.json` (mode 600); the window signs in with a one-time
   nonce, never with the token in a URL. `jarvis-admin status` prints the menu text; `jarvis-admin forget`
-  removes the token.
+  removes the token. Log: `~/Library/Logs/Jarvis Admin/app.log`.
 - **Audit log**: `<root>/shared/admin/audit.db` (classic mode: `data/admin_audit.db`), append-only with a
   hash chain (`GET /admin/api/v1/audit` returns the entries and whether the chain verifies). It records
-  console pairings and revocations and every restart (dashboard, app, `/restart`, console).
+  console pairings and revocations, every restart (dashboard, app, `/restart`, console), every console change
+  (also refused and failed ones) and the `jarvis-instances` actions `new`, `start`, `stop`, `restart`, `role`,
+  `share --apply` and `remove` (actor `cli`).
 - **Summary v2**: `/ops/summary` also carries `features` (config section -> on), `connections` (service ->
   state and last sync time only), `backup` (ok, last success), `security` (last scan: time, files, new
-  findings), `devices_count` and `usage_7d` (spend per day).
-- Screens today: Overview and Users & roles (read-only). Permissions, Features, Connections, Insights,
-  Agents & jobs, Security & backups and Audit come next.
+  findings), `devices_count`, `usage_7d` (spend per day) and `control` (pending overrides, `restart_needed`,
+  the permission settings in effect: model aliases, `user_models`, `user_enabled_tools`, daily budget,
+  `max_concurrent`).
+- **Control (P2)**: Users & roles (role per instance, restart, console devices with revoke), Permissions
+  (`agent.user_models`, `delegation.user_enabled_tools`, `agent.daily_budget_usd`,
+  `delegation.max_concurrent`), Features (every config section with `enabled`, plus `plugins.<name>`;
+  `dashboard` and `admin_console` are locked) and Connections (state + last sync; pause, resume, disconnect).
+  Feature and permission changes go to `admin.overrides.yaml` in the instance's folder through the instance's
+  own `POST /ops/control/overrides` (dashboard token as Bearer only; allow-listed keys and checked values);
+  `load_settings` merges the file over `config.yaml` at start (an overlay that does not validate is ignored and
+  logged). When the instance is down the console writes the file in its folder directly. The summary's
+  `restart_needed` is true until the instance restarts with the new file (or a new role). A paused connection
+  keeps its settings and data, shows `paused` and takes nothing in (calendar sync refused, sync log not
+  updated) until resumed. Role changes use the same function as `jarvis-instances role`.
+- **Typed confirmation**: role change, restart, device revoke and connection disconnect first return a
+  one-time nonce (5 minutes, bound to action, target and value); the admin types the target's name to confirm.
+  JSON: `POST /admin/api/v1/control {action, target, args}` answers `{ok: false, confirm: {nonce, phrase}}`;
+  send it again with `confirm` and `typed`. The affected user gets one plain line through the messages share
+  point ("Your admin turned kitchen off for your Jarvis (from the next restart).").
+- Screens today: Overview, Users & roles, Permissions, Features, Connections. Insights, Agents & jobs,
+  Security & backups and Audit come next (P3).
 
 ## Share points
 
