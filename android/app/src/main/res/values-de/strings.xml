@@ -863,6 +863,14 @@
     <string name="ui_stock_n_of_m">%1$d von %2$d Artikeln</string>
     <string name="ui_stock_no_match">Nichts im Vorrat passt zu \'%1$s\'</string>
     <string name="ui_stock_add_to_list">\'%1$s\' auf die Einkaufsliste</string>
+    <string name="ui_stocktake_from">aus %1$s</string>
+    <string name="ui_stocktake_also_in">auch in %1$s</string>
+    <string name="ui_stocktake_move">Verschieben</string>
+    <string name="ui_stocktake_keep_both">Beides behalten</string>
+    <string name="ui_dups_title">AN ZWEI ORTEN</string>
+    <string name="ui_dups_keep_both">Beides behalten</string>
+    <string name="ui_dups_keep_only">Nur %1$s behalten</string>
+    <string name="ui_stock_move_to">Verschieben nach</string>
     <string name="ui_stock_loc_storage">Vorrat</string>
     <string name="cs_lidl_review_btn">Prüfen (%1$d)</string>
     <string name="cs_lidl_review_title">Unbekannte Lidl-Artikel</string>
@@ -870,4 +878,30 @@
     <string name="cs_lidl_review_empty">Alles zugeordnet.</string>
     <string name="cs_lidl_review_new">Neu: %1$s</string>
     <string name="cs_lidl_review_ignore">Ignorieren</string>
+    <!-- Jarvis tab declutter: greeting, Now strip, shortcuts on Today -->
+    <string name="jt_greet_morning">Guten Morgen</string>
+    <string name="jt_greet_afternoon">Guten Tag</string>
+    <string name="jt_greet_evening">Guten Abend</string>
+    <string name="jt_greet_with_name">%1$s, %2$s</string>
+    <string name="jt_message_hint">Nachricht an Jarvis</string>
+    <string name="jt_qa_briefing">Briefing</string>
+    <string name="jt_qa_leave">Wann los?</string>
+    <string name="jt_qa_todos">Todos</string>
+    <string name="jt_qa_leave_prompt">Wann muss ich zu meinem nächsten Termin los?</string>
+    <string name="jt_shortcuts">Schnellzugriff</string>
+    <string name="jt_today_title">Heute</string>
+    <string name="jt_now_needs_you">● %1$s braucht dich</string>
+    <string name="jt_now_needs_you_many">● %1$d Agenten brauchen dich</string>
+    <string name="jt_now_leave">🚆 Los um %1$s</string>
+    <string name="jt_now_message">✉️ Nachricht von %1$s</string>
+    <string name="jt_now_message_prompt">Zeig mir die letzte Nachricht von %1$s</string>
+    <string name="jt_now_briefing">☀️ Briefing</string>
+    <string name="jt_now_todos">✅ %1$d Todos</string>
+    <string name="jt_job_needs_you">braucht dich · tippen</string>
+    <string name="jt_job_done">fertig</string>
+    <string name="jt_job_starting">startet…</string>
+    <string name="jt_speak_listen">🔊 Anhören</string>
+    <string name="jt_speak_stop">⏸ Stopp</string>
+    <string name="jt_action_sent">✓ An die Uhr geschickt</string>
+    <string name="jt_action_set_now">Jetzt stellen</string>
 </resources>

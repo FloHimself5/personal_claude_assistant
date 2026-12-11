@@ -109,6 +109,8 @@ data class Status(
     val role: String = "admin",
     /** Name of this instance's admin ("" when unknown); users can ask them for help. */
     val adminName: String = "",
+    /** Display name of the person this instance belongs to (`instance.person`; "" from servers that do not send it). */
+    val person: String = "",
 ) {
     /** ARGB of [instanceColor], or null when unset/invalid. */
     val instanceArgb: Long? get() = hexArgb(instanceColor)
@@ -177,4 +179,5 @@ fun parseStatus(o: JSONObject) =
         o.optJSONObject("instance")?.str("color").orEmpty(),
         o.str("role").ifEmpty { "admin" },
         o.str("admin_name"),
+        o.optJSONObject("instance")?.str("person").orEmpty(),
     )

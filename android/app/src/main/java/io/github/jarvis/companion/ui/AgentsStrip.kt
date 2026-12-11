@@ -82,7 +82,7 @@ fun jobColor(job: LiveJob): Color = when {
 }
 
 /**
- * Compact strip of running sub-agents under the orb: a pill per job (pulsing dot, agent · mode, timer,
+ * Compact strip of sub-agents under the orb (the Jarvis tab passes running/waiting jobs only): a pill per job (pulsing dot, agent · mode, timer,
  * current activity). [onNeedsYou] for a job waiting on the user (scroll to its card); else [onOpen].
  */
 @Composable
@@ -141,10 +141,10 @@ fun AgentPill(job: LiveJob, now: Long, modifier: Modifier = Modifier.widthIn(min
             )
         }
         val line = when {
-            job.needsYou -> "needs you · tap"
-            job.done -> "done"
+            job.needsYou -> stringResource(R.string.jt_job_needs_you)
+            job.done -> stringResource(R.string.jt_job_done)
             !job.active -> job.status
-            else -> job.activity.ifBlank { job.note.ifBlank { "starting…" } }
+            else -> job.activity.ifBlank { job.note.ifBlank { stringResource(R.string.jt_job_starting) } }
         }
         Text(
             line,

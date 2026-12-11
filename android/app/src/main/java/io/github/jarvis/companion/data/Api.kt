@@ -373,6 +373,23 @@ class Api(private val baseUrl: String, private val token: String?) {
     /** `POST /kitchen/stocktake/apply`; returns the response (summary + new stock). */
     suspend fun kitchenStocktakeApply(body: JSONObject): JSONObject = call(post("/kitchen/stocktake/apply", body))
 
+    /** `GET /kitchen/duplicates`: products stocked in more than one place. */
+    suspend fun kitchenDuplicates(): List<DuplicateRow> =
+        StockTakeLogic.parseDuplicates(call(request("/kitchen/duplicates").build()))
+
+    /** `POST /kitchen/duplicates`: keep only [keep] (a place key) or "both"; returns the remaining duplicates. */
+    suspend fun kitchenDuplicatesKeep(productId: Int, keep: String): List<DuplicateRow> =
+        call(post("/kitchen/duplicates", JSONObject().put("product_id", productId).put("keep", keep))).let {
+            StockTakeLogic.parseDuplicates(JSONObject().put("items", it.optJSONArray("duplicates") ?: JSONArray()))
+        }
+
+    /** `POST /kitchen/stock/move`: moves a product's stock to another place (all of it, or [qty]). */
+    suspend fun kitchenStockMove(name: String, to: String, from: String? = null, qty: Double? = null): Pair<List<StockRow>, List<String>> =
+        call(post("/kitchen/stock/move", JSONObject().put("name", name).put("to_location", to).apply {
+            from?.let { put("from_location", it) }
+            qty?.let { put("qty", it) }
+        })).let { KitchenParse.stock(it) to KitchenParse.locations(it) }
+
     /** Hue rooms/zones/lights/scenes (`GET /home`; refresh = ask the bridge instead of the 30 s cache). */
     suspend fun home(refresh: Boolean = false): HomeState =
         parseHome(call(request("/home" + if (refresh) "?refresh=1" else "").build()))

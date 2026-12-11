@@ -240,7 +240,11 @@ def _mount_app_api(
             channel,
             devices,
             version=ver,
-            instance={"name": settings.instance.name, "color": settings.instance.color},
+            instance={
+                "name": settings.instance.name,
+                "color": settings.instance.color,
+                "person": settings.instance.person,
+            },
             role=settings.instance.role,
             admin_name=settings.instance.admin_name,
             location=location,

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
@@ -138,39 +139,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var backoffMs = 1_000L
     private var active = false
 
+    /** Backstop: an error nobody caught in a controller's launch is logged, never a process crash. */
+    private val safeScope = viewModelScope + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        android.util.Log.w("Jarvis", "uncaught in view-model coroutine", e)
+    }
+
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
-    val home = HomeController(viewModelScope, { api }, ::handleError)
+    val home = HomeController(safeScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(viewModelScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }
+    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
-    val money = MoneyController(viewModelScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
+    val money = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
 
     /** Action inbox (`/inbox`), shown when the server reports `features.inbox`. */
-    val inbox = InboxController(viewModelScope, { api }, { _state.value.status?.features?.get("inbox") == true }, { handleError(actionError(it)) })
+    val inbox = InboxController(safeScope, { api }, { _state.value.status?.features?.get("inbox") == true }, { handleError(actionError(it)) })
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
-    val learn = LearnController(viewModelScope, { api })
+    val learn = LearnController(safeScope, { api })
 
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
-    val update = io.github.jarvis.companion.update.UpdateController(app, viewModelScope) { api }
+    val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
 
     /** Admin's Server tab (`/admin/instances`). */
-    val server = ServerController(viewModelScope, { api })
+    val server = ServerController(safeScope, { api })
 
     /** Verbindungen screen (`/connections`). */
-    val connections = ConnectionsController(viewModelScope, { id, args -> AppLocale.wrap(getApplication()).getString(id, *args) }) { api }
+    val connections = ConnectionsController(safeScope, { id, args -> AppLocale.wrap(getApplication()).getString(id, *args) }) { api }
 
     init {
         viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
     }
 
     /** Today tab (`/today` timeline). */
-    val today = TodayController(viewModelScope) { api }
+    val today = TodayController(safeScope) { api }
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
-    val brief = BriefController(viewModelScope) { api }
+    val brief = BriefController(safeScope) { api }
 
     // ---- pairing ----
 
@@ -650,6 +656,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun prefill(text: String) = _state.update { it.copy(draft = text, launch = Launch.CHAT) }
 
     fun draftUsed() = _state.update { it.copy(draft = null) }
+
+    /** Last message from the other instance (`GET /messages/latest`) for the Now strip; null when none or unreachable. */
+    suspend fun latestMessage(): io.github.jarvis.companion.widget.LatestMessage? {
+        val a = api ?: return null
+        return runCatching { io.github.jarvis.companion.widget.MessageLogic.parse(a.rawFeed("/messages/latest")) }.getOrNull()
+    }
 
     // ---- file viewer ----
 

@@ -126,11 +126,14 @@ import io.github.jarvis.companion.data.FileRef
 import io.github.jarvis.companion.data.Jobs
 import io.github.jarvis.companion.data.LiveJob
 import io.github.jarvis.companion.data.Message
-import io.github.jarvis.companion.data.QuickAction
-import io.github.jarvis.companion.ui.tools.PinnedRow
-import io.github.jarvis.companion.ui.tools.Tool
-import io.github.jarvis.companion.ui.tools.ToolPinStore
-import io.github.jarvis.companion.data.QuickActions
+import io.github.jarvis.companion.data.NowStrip
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Dp
 import io.github.jarvis.companion.device.DeviceActionRunner
 import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.notify.Notifier
@@ -187,16 +190,15 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
     return voice
 }
 
-/** The Jarvis tab: orb + quick actions on top, the chat below. */
+/**
+ * The Jarvis tab: greeting, orb, the "Now" strip and active agents on top, the chat below. Shortcuts and pinned tools
+ * live on the Today tab. The orb shrinks while you scroll back through older messages and grows again at the newest.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
     state: UiState,
     vm: AppViewModel,
-    onTab: (String) -> Unit,
-    pins: ToolPinStore,
-    onTool: (Tool) -> Unit,
-    onAllTools: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -238,29 +240,46 @@ fun ChatScreen(
         }
     }
 
+    // Orb collapses when the user drags back into older messages; it grows again once the newest is reached.
+    var readingOlder by remember { mutableStateOf(false) }
+    val atNewest by remember { derivedStateOf { !list.canScrollForward } }
+    LaunchedEffect(atNewest) { if (atNewest) readingOlder = false }
+    val olderDrag = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && list.canScrollBackward) readingOlder = true
+                return Offset.Zero
+            }
+        }
+    }
+    val orbSize by animateDpAsState(NowStrip.orbSize(readingOlder).dp, tween(motionMs(220)), label = "orbSize")
+
     Column(modifier.fillMaxSize().imePadding()) {
         if (!state.connected) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Jarvis.Accent, trackColor = Jarvis.BorderSoft)
+        val ime = WindowInsets.isImeVisible
         AnimatedVisibility(
-            visible = !WindowInsets.isImeVisible,
+            visible = !ime,
             enter = fadeIn(tween(motionMs(220))) + expandVertically(tween(motionMs(220))),
             exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
         ) {
-            OrbHeader(state, vm, voice, onTab, pins, onTool, onAllTools) { input = it; focus.requestFocus() }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GreetingLine(state, visible = !readingOlder)
+                OrbHeader(state, vm, voice, orbSize)
+            }
         }
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
         var sheetLast by remember { mutableStateOf<LiveJob?>(null) }
         val scope = rememberCoroutineScope()
-        AgentsStrip(
-            state.jobs,
-            onOpen = { sheetId = it.id },
-            onNeedsYou = { job ->
-                // the job's open question/approval card in the chat, else the details sheet
-                val i = state.messages.indexOfLast { m ->
-                    m.text.startsWith(Jobs.prefix(job)) && (m.actionsOpen || m.actions.isNotEmpty() || m.card?.buttons?.isNotEmpty() == true)
-                }
-                if (i >= 0) scope.launch { list.animateScrollToItem(i + 1) } else sheetId = job.id
-            },
-        )
+        val onNeedsYou: (LiveJob) -> Unit = { job ->
+            // the job's open question/approval card in the chat, else the details sheet
+            val i = state.messages.indexOfLast { m ->
+                m.text.startsWith(Jobs.prefix(job)) && (m.actionsOpen || m.actions.isNotEmpty() || m.card?.buttons?.isNotEmpty() == true)
+            }
+            if (i >= 0) scope.launch { list.animateScrollToItem(i + 1) } else sheetId = job.id
+        }
+        NowStripRow(state, vm, visible = !ime, onNeedsYou = onNeedsYou)
+        // only running or waiting jobs; the strip is gone when nothing runs (finished jobs are listed on Today)
+        AgentsStrip(state.jobs.filter { it.active }, onOpen = { sheetId = it.id }, onNeedsYou = onNeedsYou)
         sheetId?.let { id ->
             val job = state.jobs.firstOrNull { it.id == id }?.also { sheetLast = it } ?: sheetLast?.takeIf { it.id == id }
             if (job == null) sheetId = null
@@ -268,7 +287,7 @@ fun ChatScreen(
         }
         LazyColumn(
             state = list,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(olderDrag),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -303,16 +322,41 @@ fun ChatScreen(
 
 enum class OrbMode { IDLE, LISTENING, RECORDING, CANCEL, SENDING, WORKING, OFFLINE }
 
+/** "Good morning, Alex" above the orb (name from `/status`; without one just the greeting). */
+@Composable
+private fun GreetingLine(state: UiState, visible: Boolean) {
+    val ctx = LocalContext.current
+    var hour by remember { mutableIntStateOf(java.time.LocalTime.now().hour) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            hour = java.time.LocalTime.now().hour
+        }
+    }
+    val text = remember(hour, state.status?.person, ctx) { NowStrip.greeting(hour, state.status?.person.orEmpty(), ctx.appStrings()) }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(motionMs(200))) + expandVertically(tween(motionMs(200))),
+        exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
+    ) {
+        Text(
+            text,
+            Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Jarvis.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun OrbHeader(
     state: UiState,
     vm: AppViewModel,
     voice: VoiceControls,
-    onTab: (String) -> Unit,
-    pins: ToolPinStore,
-    onTool: (Tool) -> Unit,
-    onAllTools: () -> Unit,
-    prefill: (String) -> Unit) {
+    orbSize: Dp,
+) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val mode = when {
@@ -359,6 +403,7 @@ private fun OrbHeader(
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Orb(
             mode,
+            diameter = orbSize,
             level = level,
             satellites = state.jobs.count { it.active }.coerceAtMost(3),
             onDown = {
@@ -390,22 +435,6 @@ private fun OrbHeader(
                 )
             }
         }
-        val features = state.status?.features.orEmpty()
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        ) {
-            QuickActions.visible(QuickActions.DEFAULT, features).forEach { q ->
-                Pill(q.label) {
-                    when (q.kind) {
-                        QuickAction.Kind.SEND -> vm.send(q.value)
-                        QuickAction.Kind.PREFILL -> prefill(q.value)
-                        QuickAction.Kind.TAB -> onTab(q.value)
-                    }
-                }
-            }
-        }
-        PinnedRow(features, pins, onTool, onAllTools)
     }
 }
 
@@ -424,6 +453,7 @@ fun Orb(
     onAbort: () -> Unit,
     modifier: Modifier = Modifier,
     satellites: Int = 0,
+    diameter: Dp = NowStrip.ORB_FULL.dp,
 ) {
     val down by rememberUpdatedState(onDown)
     val move by rememberUpdatedState(onMove)
@@ -473,7 +503,7 @@ fun Orb(
     val voiceCd = stringResource(R.string.ui_cd_voice_ptt)
     Canvas(
         modifier
-            .size(150.dp)
+            .size(diameter)
             .pointerInput(Unit) {
                 val threshold = 120.dp.toPx()
                 awaitEachGesture {
@@ -527,13 +557,14 @@ fun Orb(
             center = c,
         )
         val ringR = size.minDimension * 0.44f
+        val dot = size.minDimension / NowStrip.ORB_FULL.dp.toPx() // satellites scale with the orb
         // a tilted ring: the lower half passes in front of the core, the upper half behind it
         fun drawSatellites(front: Boolean) = repeat(satellites) { i ->
             val a = 2.0 * PI * (orbit + i.toFloat() / satellites)
             if ((sin(a) > 0) != front) return@repeat
             val p = Offset(c.x + ringR * cos(a).toFloat(), c.y + ringR * 0.42f * sin(a).toFloat())
-            drawCircle(Jarvis.Accent.copy(alpha = if (front) 0.35f else 0.18f), radius = 7.dp.toPx(), center = p)
-            drawCircle(lerp(Jarvis.Accent, Color.White, 0.75f).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx(), center = p)
+            drawCircle(Jarvis.Accent.copy(alpha = if (front) 0.35f else 0.18f), radius = 7.dp.toPx() * dot, center = p)
+            drawCircle(lerp(Jarvis.Accent, Color.White, 0.75f).copy(alpha = if (front) 1f else 0.55f), radius = 2.6.dp.toPx() * dot, center = p)
         }
         drawSatellites(false)
         drawCircle(
@@ -622,7 +653,7 @@ private fun Composer(
         OutlinedTextField(
             value = input,
             onValueChange = setInput,
-            placeholder = { Text(if (voice.listening) "Listening…" else "Message Jarvis", color = Jarvis.TextMuted) },
+            placeholder = { Text(stringResource(if (voice.listening) R.string.ui_orb_listening else R.string.jt_message_hint), color = Jarvis.TextMuted) },
             modifier = Modifier.weight(1f).focusRequester(focus),
             maxLines = 5,
             shape = RoundedCornerShape(24.dp),
@@ -787,7 +818,7 @@ private fun SpeakButton(messageId: String, url: String) {
     val ctx = LocalContext.current
     val playing by SpeechPlayer.playing.collectAsStateWithLifecycle()
     val on = playing == messageId
-    Pill(if (on) "⏸ Stop" else "🔊 Listen") { SpeechPlayer.toggle(ctx, messageId, url) }
+    Pill(stringResource(if (on) R.string.jt_speak_stop else R.string.jt_speak_listen)) { SpeechPlayer.toggle(ctx, messageId, url) }
 }
 
 @Composable
@@ -849,8 +880,8 @@ private fun ActionRunRow(req: io.github.jarvis.companion.device.ActionRequest, m
     val ctx = LocalContext.current
     var done by remember(m.id) { mutableStateOf(DeviceActionRunner.isDone(ctx, m.id)) }
     val label = when {
-        done -> "✓ Sent to the clock"
-        req.auto -> "Set it now"
+        done -> stringResource(R.string.jt_action_sent)
+        req.auto -> stringResource(R.string.jt_action_set_now)
         else -> req.confirmLabel
     }
     Pill(label) {

@@ -28,11 +28,9 @@ class TodayTest {
     }
 
     @Test
-    fun quickActionsFollowServerFeatures() {
-        val none = QuickActions.visible(QuickActions.DEFAULT, emptyMap()).map { it.label }
-        assertTrue("Lights" !in none && "Today" !in none && "Briefing" in none && "Todos" in none)
-        val all = QuickActions.visible(QuickActions.DEFAULT, mapOf("home" to true, "today" to true))
-        assertEquals(QuickActions.DEFAULT, all)
-        assertTrue(QuickActions.DEFAULT.any { it.kind == QuickAction.Kind.SEND && it.value == "/todos" })
+    fun shortcutsSkipTabDuplicatesAndLocalizePrompts() {
+        assertEquals(listOf("Briefing", "Leave by?", "Todos"), QuickActions.DEFAULT.map { S.get(it.labelRes) })
+        assertTrue(QuickActions.DEFAULT.any { it.kind == QuickAction.Kind.SEND && it.text(S) == "/todos" })
+        assertEquals("When do I have to leave for my next appointment?", QuickActions.DEFAULT[1].text(S))
     }
 }

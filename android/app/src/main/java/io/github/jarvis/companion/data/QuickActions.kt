@@ -1,29 +1,22 @@
 package io.github.jarvis.companion.data
 
-/** A chip under the orb. SEND posts [value] as a chat message, PREFILL puts it in the composer, TAB opens a tab. */
-data class QuickAction(val label: String, val kind: Kind, val value: String) {
-    enum class Kind { SEND, PREFILL, TAB }
+import io.github.jarvis.companion.R
+
+/**
+ * A shortcut chip (Today tab). SEND posts the text as a chat message, PREFILL puts it in the composer. The text is
+ * [value] (commands such as `/todos`) or, when [valueRes] is set, that localized prompt.
+ */
+data class QuickAction(val labelRes: Int, val kind: Kind, val value: String = "", val valueRes: Int = 0) {
+    enum class Kind { SEND, PREFILL }
+
+    fun text(s: Strings): String = if (valueRes != 0) s.get(valueRes) else value
 }
 
-/** Default chips; kept as data so a user-editable list can replace them later. */
+/** Default chips; kept as data so a user-editable list can replace them later. Tab shortcuts are gone: the tab bar has them. */
 object QuickActions {
-    const val TAB_HOME = "home"
-    const val TAB_TODAY = "today"
-
     val DEFAULT = listOf(
-        QuickAction("Briefing", QuickAction.Kind.SEND, "/routine run briefing"),
-        QuickAction("Lights", QuickAction.Kind.TAB, TAB_HOME),
-        QuickAction("Leave by?", QuickAction.Kind.SEND, "When do I have to leave for my next appointment?"),
-        QuickAction("Todos", QuickAction.Kind.SEND, "/todos"),
-        QuickAction("Today", QuickAction.Kind.TAB, TAB_TODAY),
+        QuickAction(R.string.jt_qa_briefing, QuickAction.Kind.SEND, "/routine run briefing"),
+        QuickAction(R.string.jt_qa_leave, QuickAction.Kind.SEND, valueRes = R.string.jt_qa_leave_prompt),
+        QuickAction(R.string.jt_qa_todos, QuickAction.Kind.SEND, "/todos"),
     )
-
-    /** Chips that make sense with the server's features (Lights needs the smart-home API). */
-    fun visible(all: List<QuickAction>, features: Map<String, Boolean>): List<QuickAction> = all.filter {
-        when {
-            it.kind == QuickAction.Kind.TAB && it.value == TAB_HOME -> features["home"] == true
-            it.kind == QuickAction.Kind.TAB && it.value == TAB_TODAY -> features["today"] == true
-            else -> true
-        }
-    }
 }

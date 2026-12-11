@@ -103,6 +103,7 @@ class MoneyController(
         scope.launch {
             try {
                 if (flushOps(a) > 0) _state.update { it.copy(pending = outbox.all()) }
+                kotlinx.coroutines.coroutineScope { // a failing async child must throw into the catch below
                 val s = async { a.moneySummary() }
                 val an = async { loadAnalysis(a, _state.value) }
                 val page = async { a.moneyGet("query", listParams(_state.value, 0)) }
@@ -111,6 +112,7 @@ class MoneyController(
                 val p = MoneyParse.page(page.await())
                 _state.update {
                     analysis(it.copy(summary = summary, rows = p.rows, total = p.total, count = p.count, more = p.more, loaded = true, loading = false, error = null))
+                }
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "$e") }

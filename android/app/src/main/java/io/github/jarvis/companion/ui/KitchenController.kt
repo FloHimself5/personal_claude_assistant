@@ -4,6 +4,7 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.BarcodeHit
 import io.github.jarvis.companion.data.Coverage
+import io.github.jarvis.companion.data.DuplicateRow
 import io.github.jarvis.companion.data.PurchaseItem
 import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSummary
@@ -41,6 +42,8 @@ data class KitchenUi(
     val expenseOffer: ExpenseOffer? = null,
     /** This instance's name (`/status`), to mark rows another instance added. */
     val me: String = "",
+    /** Products stocked in two places ("In two places" on the stock list). */
+    val duplicates: List<DuplicateRow> = emptyList(),
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -71,11 +74,14 @@ class KitchenController(
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
+                // coroutineScope: a failing async child must throw here (caught below), not cancel the launch and crash
+                kotlinx.coroutines.coroutineScope {
                 val shop = async { a.kitchenShopping() }
                 val stock = async { a.kitchenStock() }
                 val exp = async { a.kitchenExpiring() }
                 val rec = async { a.kitchenRecipes() }
                 val cook = async { a.kitchenCookable() }
+                val dups = async { runCatching { a.kitchenDuplicates() }.getOrDefault(emptyList()) } // older servers: none
                 val (rows, locs) = stock.await()
                 _state.update {
                     it.copy(
@@ -85,11 +91,13 @@ class KitchenController(
                         expiringIds = exp.await().map { r -> r.id }.toSet(),
                         recipes = rec.await(),
                         cookable = cook.await().associateBy { c -> c.recipeId },
+                        duplicates = dups.await(),
                         loaded = true,
                         loading = false,
                         error = null,
                         me = me(),
                     )
+                }
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "$e") }
@@ -153,6 +161,22 @@ class KitchenController(
 
     fun setQty(row: StockRow, qty: Double) =
         stock(JSONObject().put("action", "set").put("name", row.name).put("qty", qty).put("unit", row.unit).put("location", row.location))
+
+    /** Keep only [keep] (a place key) for a product stocked in two places, or "both" to dismiss it. */
+    fun keepOnly(d: DuplicateRow, keep: String) {
+        _state.update { s -> s.copy(duplicates = s.duplicates.filter { it.productId != d.productId }) }
+        run { a ->
+            a.kitchenDuplicatesKeep(d.productId, keep)
+            if (keep != "both") reloadStock(a)
+        }
+    }
+
+    /** Moves one stock row (all of it) to another place; the stock reloads from the server's answer. */
+    fun moveStock(row: StockRow, to: String) = run { a ->
+        val (rows, locs) = a.kitchenStockMove(row.name, to, row.location)
+        _state.update { it.copy(stock = rows, locations = locs) }
+        reloadStock(a)
+    }
 
     fun deleteStock(row: StockRow) = stock(JSONObject().put("action", "remove").put("name", row.name).put("location", row.location))
 

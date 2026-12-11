@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.jarvis.companion.data.QuickActions
 import io.github.jarvis.companion.data.Roles
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.ToolAction
@@ -164,13 +163,18 @@ fun CompanionApp(vm: AppViewModel) {
     // Full-screen content of a section (shared by the pinned tabs and the More sub-pages).
     val content: @Composable (String) -> Unit = { id ->
         when (id) {
-            Sections.JARVIS -> ChatScreen(state, vm, onTab = { name ->
-                when (name) {
-                    QuickActions.TAB_HOME -> open(Sections.HOME)
-                    QuickActions.TAB_TODAY -> open(Sections.TODAY)
-                }
-            }, pins = pins, onTool = openTool, onAllTools = openTools)
-            Sections.TODAY -> TodayScreen(vm.today, brief = vm.brief, update = vm.update, learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) }, onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob, onRoute = { vm.launch(Launch.CHAT) })
+            Sections.JARVIS -> ChatScreen(state, vm)
+            Sections.TODAY -> TodayScreen(
+                vm.today, brief = vm.brief, update = vm.update,
+                learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) },
+                onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob, onRoute = { vm.launch(Launch.CHAT) },
+                shortcuts = {
+                    ShortcutsSection(
+                        state.status?.features.orEmpty(), pins, openTool, openTools,
+                        onSend = { open(Sections.JARVIS); vm.send(it) }, onPrefill = vm::prefill,
+                    )
+                },
+            )
             Sections.HOME -> HomeScreen(vm.home)
             Sections.MONEY -> MoneyScreen(vm.money, onScanReceipt = vm::scanReceipt)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { open(if (it == "money") Sections.MONEY else Sections.JARVIS) })

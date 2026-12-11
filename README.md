@@ -92,7 +92,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.5 -->
 <!-- auto:stats -->
-Version **0.5.1** (Android app 0.5.1) · 18 pluggable built-in features · about 128 MCP tools · about 1558 tests
+Version **0.5.2** (Android app 0.5.2) · 19 pluggable built-in features · about 128 MCP tools · about 1566 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -219,6 +219,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `connections` | The connections feature: services linked from the phone app (see docs/app-api.md) |
 | `lidl` | The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`) |
 | `regression` | Weekly tool-choice regression (Sunday night, admin instance only); `/regression` runs it now |
+| `admin_console` | AdminConsoleFeature: the Mac admin app's server side, built only on the admin instance |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use

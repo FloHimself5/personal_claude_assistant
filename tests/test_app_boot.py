@@ -302,7 +302,9 @@ async def test_registered_feature_contributes_everywhere_and_stops_cleanly(home,
     assert "/api/v1/ping" in route_paths(asgi)
     headers = {"Authorization": f"Bearer {token}"}
     async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as c:
-        assert (await c.get("/api/v1/status", headers=headers)).json()["features"]["ping"] is True
+        status = (await c.get("/api/v1/status", headers=headers)).json()
+        assert status["features"]["ping"] is True
+        assert status["instance"]["person"] == settings.instance.person  # the app's greeting name
         assert (await c.get("/api/v1/ping", headers=headers)).json() == {"pong": True}
     await asyncio.sleep(0.05)
     assert Ping.ticks == 1

@@ -222,10 +222,21 @@ private fun ReviewPage(ui: StockTakeUi, c: StockTakeController) {
                     Text((if (r.unsure) "? " else "") + r.p.name, color = Jarvis.Text, maxLines = 1)
                     val was = KitchenFormat.qty(r.p.inStock, r.p.unit)
                     Text(
-                        if (r.notSeen) stringResource(R.string.ui_stocktake_not_seen, was) else stringResource(R.string.ui_stocktake_was_now, if (r.p.action == "new") "–" else was, KitchenFormat.qty(r.qty, r.p.unit)),
+                        if (r.notSeen) stringResource(R.string.ui_stocktake_not_seen, was) else stringResource(R.string.ui_stocktake_was_now, if (r.p.action == "new" || r.isMove) "–" else was, KitchenFormat.qty(r.qty, r.p.unit)),
                         color = if (r.notSeen) Jarvis.Warn else Jarvis.TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (r.isMove) {
+                        val places = r.p.from.map { stockLocLabel(it.location) }.joinToString(", ")
+                        Text(stringResource(R.string.ui_stocktake_from, places), color = Jarvis.Accent, style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill(stringResource(R.string.ui_stocktake_move), strong = r.move) { c.edit(i) { it.copy(move = true) } }
+                            Pill(stringResource(R.string.ui_stocktake_keep_both), strong = !r.move) { c.edit(i) { it.copy(move = false) } }
+                        }
+                    } else if (r.p.elsewhere.isNotEmpty()) {
+                        val places = r.p.elsewhere.map { stockLocLabel(it.location) }.joinToString(", ")
+                        Text(stringResource(R.string.ui_stocktake_also_in, places), color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
                     if (r.notSeen) Text(stringResource(R.string.ui_stocktake_remove), color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
                 if (!r.notSeen) {

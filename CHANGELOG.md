@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 (2026-12-11)
+- **Jarvis tab, decluttered**: greeting line, the orb (shrinks while you scroll back), a "Now" strip with at most three chips that appear only when relevant (a job that needs you, leave-by, a new message from the other instance, the morning briefing, open todos), the agents strip only while a job runs, then the chat. Shortcuts and pinned tools moved to a Shortcuts section on Today. Chips and placeholder are localized (EN/DE).
+- **Kitchen moves**: the stock take offers Move / Keep both for items stored at another place; an "In two places" list tidies duplicates; the stock item dialog has "Move to" chips. Chat tool `stock_move`; API `/kitchen/stock/move`, `/kitchen/duplicates`.
+- **Admin console (phase 1)**: `/admin` on the admin instance (Overview, Users & roles), paired with `/console`; `jarvis-admin` Mac client; audit log.
+- **Fixes**: the app no longer crashes when the server drops a connection while Kitchen or Money refreshes; `/status` sends `instance.person` for the greeting; the admin-only argument check ignores command case; faster tests.
+
 ## 0.5.1 (2026-12-11)
 - **Lidl review**: unclear receipt items can be mapped to a stock product, added as new, or ignored — from chat (`/lidl review` now shows "maybe" matches; `/lidl map` creates a missing product) and in the app (Connections → Lidl → Review). Mappings are remembered. New API `GET/POST /api/v1/lidl/review`; the Lidl status carries a `review` count. Matching tolerates umlaut spellings and more receipt abbreviations.
 - **Kitchen**: the storage place is called "Pantry" / "Vorrat" in the app and in chat.

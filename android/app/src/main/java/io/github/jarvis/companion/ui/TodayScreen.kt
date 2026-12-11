@@ -111,6 +111,8 @@ fun TodayScreen(
     brief: BriefController? = null,
     update: io.github.jarvis.companion.update.UpdateController? = null,
     onRoute: () -> Unit = {},
+    /** The shortcuts block (quick chips, pinned tools, All tools), moved here from the Jarvis tab. */
+    shortcuts: (@Composable () -> Unit)? = null,
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
     var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -129,8 +131,9 @@ fun TodayScreen(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 val date = runCatching { LocalDate.parse(ui.data?.date) }.getOrNull() ?: LocalDate.now()
-                ScreenTitle("Today", date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
+                ScreenTitle(stringResource(R.string.jt_today_title), date.format(DateTimeFormatter.ofPattern("EEEE · d MMM", Locale.getDefault())))
             }
+            if (shortcuts != null) item(key = "shortcuts") { shortcuts() }
             if (live != null) {
                 item { LiveLeaveCard(live, onRoute, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }

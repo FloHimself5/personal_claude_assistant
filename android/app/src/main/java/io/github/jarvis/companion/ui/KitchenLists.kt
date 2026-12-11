@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.data.DuplicateRow
 import io.github.jarvis.companion.data.KitchenFormat
 import io.github.jarvis.companion.data.ShopEntry
 import io.github.jarvis.companion.data.StockRow
@@ -106,7 +107,35 @@ fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
         emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
         return
     }
+    if (ui.duplicates.isNotEmpty()) item { DuplicatesSection(ui.duplicates, kitchen) }
     item { StockSearchBar(ui, kitchen) }
+}
+
+/** "In two places": products an earlier stock take left in more than one place; keep both or only one. */
+@Composable
+private fun DuplicatesSection(rows: List<DuplicateRow>, kitchen: KitchenController) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MonoLabel(stringResource(R.string.ui_dups_title))
+        rows.forEach { d ->
+            GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = Jarvis.Warn) {
+                Column {
+                    Text(d.name, color = Jarvis.Text)
+                    val labels = d.places.map { "${KitchenFormat.qty(it.qty, it.unit)} ${stockLocLabel(it.location)}" }
+                    Text(
+                        labels.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(stringResource(R.string.ui_dups_keep_both)) { kitchen.keepOnly(d, "both") }
+                        d.places.forEach { p ->
+                            Pill(stringResource(R.string.ui_dups_keep_only, stockLocLabel(p.location))) { kitchen.keepOnly(d, p.location) }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
 }
 
 /** Localized label for a stock location key; custom locations are just capitalized. */
@@ -146,12 +175,12 @@ private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
         }
         // Expiring first, then by location and name.
         val sorted = shown.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
-        sorted.forEach { key(it.id) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen, query); Spacer(Modifier.height(8.dp)) } }
+        sorted.forEach { key(it.id) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen, query, locations); Spacer(Modifier.height(8.dp)) } }
     }
 }
 
 @Composable
-private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController, query: String) {
+private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: KitchenController, query: String, locations: List<String>) {
     var editing by rememberSaveable(row.id) { mutableStateOf(false) }
     val step = KitchenFormat.step(row.unit)
     GlassCard(Modifier.fillMaxWidth(), padding = 8.dp, border = if (expiring) Jarvis.Warn else Jarvis.BorderSoft, onClick = { editing = true }) {
@@ -171,11 +200,11 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
             IconButton(onClick = { kitchen.bump(row, step) }) { Icon(Icons.Default.Add, "More", tint = Jarvis.Accent) }
         }
     }
-    if (editing) EditQtyDialog(row, kitchen) { editing = false }
+    if (editing) EditQtyDialog(row, kitchen, locations) { editing = false }
 }
 
 @Composable
-private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, close: () -> Unit) {
+private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, locations: List<String>, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(KitchenFormat.num(row.qty)) }
     val qty = text.trim().replace(',', '.').toDoubleOrNull()
     AlertDialog(
@@ -183,7 +212,15 @@ private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, close: () -
         containerColor = Jarvis.Panel,
         title = { Text(row.name) },
         text = {
-            OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, row.location)) }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, row.location)) }, singleLine = true)
+                Text(stringResource(R.string.ui_stock_move_to), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    locations.filter { it != row.location && !(it == "pantry" && row.location == "storage") }.forEach { l ->
+                        Pill(stockLocLabel(l)) { kitchen.moveStock(row, l); close() }
+                    }
+                }
+            }
         },
         confirmButton = {
             TextButton(enabled = qty != null && qty >= 0, onClick = { qty?.let { kitchen.setQty(row, it) }; close() }) { Text(stringResource(R.string.ui_save)) }

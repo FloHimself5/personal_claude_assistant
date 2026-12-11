@@ -53,4 +53,22 @@ class StockTakeTest {
         val t = StockTakeLogic.summary(JSONObject("""{"summary":{"updated":3,"created":1,"removed":2}}"""))
         assertEquals(Triple(3, 1, 2), t)
     }
+
+    @Test
+    fun moveRowsAndDuplicates() {
+        val o = JSONObject(
+            """{"rows":[{"product_id":4,"name":"Eggs","action":"move","seen_qty":4,"unit":"pcs","confidence":1,
+            "from":[{"location":"storage","qty":6,"unit":"pcs"}]}]}""",
+        )
+        val rows = StockTakeLogic.initial(StockTakeLogic.parse(o))
+        assertTrue(rows[0].isMove && rows[0].move)
+        assertEquals("storage", rows[0].p.from[0].location)
+        assertTrue(StockTakeLogic.applyRows(rows).getJSONObject(0).getBoolean("move"))
+        val both = StockTakeLogic.applyRows(listOf(rows[0].copy(move = false)))
+        assertEquals(false, both.getJSONObject(0).getBoolean("move"))
+        val d = StockTakeLogic.parseDuplicates(
+            JSONObject("""{"items":[{"product_id":1,"name":"Milk","places":[{"location":"fridge","qty":1,"unit":"l"},{"location":"storage","qty":2,"unit":"l"}]}]}"""),
+        )
+        assertEquals(2, d[0].places.size)
+    }
 }

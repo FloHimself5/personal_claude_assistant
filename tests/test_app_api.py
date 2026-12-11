@@ -195,7 +195,7 @@ async def test_status_reports_instance(parts, clock, tmp_path):
     auth = pair(devices)
     async with make_client(ch, devices, clock, tmp_path) as c:
         assert (await c.get("/api/v1/status", headers=auth)).json()["instance"] == {"name": "", "color": ""}
-    inst = {"name": "alice", "color": "#336699"}
+    inst = {"name": "alice", "color": "#336699", "person": "Alice"}
     async with make_client(ch, devices, clock, tmp_path, instance=inst) as c:
         assert (await c.get("/api/v1/status", headers=auth)).json()["instance"] == inst
 
@@ -797,3 +797,50 @@ async def test_admin_instances_only_for_the_admin(parts, clock, tmp_path):
     async with make_client(ch, devices, clock, tmp_path, role="user", admin_ops=ops) as c:
         assert (await c.get("/api/v1/admin/instances", headers=auth)).status_code == 403
         assert (await c.post("/api/v1/admin/instances/sam/restart", headers=auth)).status_code == 403
+
+
+# --- auth and body-handling edges --------------------------------------------------------------
+
+
+async def test_token_of_another_users_device_is_forbidden(parts, clock, tmp_path):
+    ch, devices = parts
+    code, _ = devices.new_code("someone-else")
+    token, _ = devices.redeem(code, "Other")
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        r = await c.get("/api/v1/status", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 403
+
+
+async def test_chunked_body_without_length_is_capped(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+
+    async def body():
+        for _ in range(70):
+            yield b"a" * 1000  # no Content-Length: the cap must hold while streaming
+
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, _noop):
+        r = await c.post("/api/v1/chat", headers=auth, content=body())
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize("raw", [b"{not json", b"[1, 2]", b'"text"', b""])
+async def test_invalid_or_non_object_json_is_400(parts, clock, tmp_path, raw):
+    ch, devices = parts
+    auth = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, _noop):
+        r = await c.post("/api/v1/chat", headers=auth, content=raw)
+    assert r.status_code == 400
+
+
+async def test_upload_needs_content_length(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+
+    async def body():
+        yield b"--x--\r\n"
+
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, _noop):
+        headers = {**auth, "Content-Type": "multipart/form-data; boundary=x"}
+        r = await c.post("/api/v1/upload", headers=headers, content=body())
+    assert r.status_code == 411
