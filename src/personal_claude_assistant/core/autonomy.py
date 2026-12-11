@@ -167,6 +167,8 @@ TITLES_DE: dict[str, str] = {
     "birthdays.gift_prep": "Geschenkideen als Aufgabe",
     "backup.disk_tidy": "Speicher aufräumen (alte Logs, Caches, Teil-Downloads)",
     "paperwork.file_scan": "Sichere Scans legen sich selbst ab",
+    "files.manage": "Datei umbenennen, verschieben oder in den Papierkorb (du bestätigst)",
+    "files.vault_remove": "Tresor-Eintrag endgültig entfernen (du bestätigst)",
 }
 
 

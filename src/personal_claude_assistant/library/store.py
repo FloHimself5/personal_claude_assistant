@@ -26,6 +26,7 @@ MAX_TEXT_BYTES = 200 * 1024
 WRITE_MODES = ("create", "overwrite", "append")
 DAY = 86400.0
 UNSET: Any = object()
+_BACKUP_PATH = re.compile(r"/\d+_\d{8}-\d{6}")
 
 _INBOX_PREFIX = re.compile(r"^\d{8}-\d{6}_[0-9a-f]{6}_")
 _SECRET_NAME = re.compile(
@@ -487,6 +488,47 @@ class LibraryStore:
         )
         self._db.commit()
         return e
+
+    def all_entries(self) -> list[Entry]:
+        """Every live entry, newest first (the unified Files listing filters/sorts it in memory)."""
+        sql = f"SELECT {_COLS} FROM library WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC"
+        return [self._row(r) for r in self._db.execute(sql)]
+
+    def trash_entries(self) -> list[Entry]:
+        """Deleted files that can still be restored (not the automatic version backups), newest first."""
+        sql = f"SELECT {_COLS} FROM library WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC"
+        return [e for e in (self._row(r) for r in self._db.execute(sql)) if not _BACKUP_PATH.search(e.path)]
+
+    def restore(self, entry_id: int) -> Entry:
+        """Take a trashed file back into its category folder."""
+        e = self.get(entry_id, include_deleted=True)
+        if e is None or e.deleted_at is None or _BACKUP_PATH.search(e.path):
+            raise LibraryError(f"No trashed file #{entry_id}.")
+        src = self.abspath(e)
+        name = re.sub(rf"^{e.id}_", "", src.name)
+        dest = self.root / e.category / name
+        n = 2
+        while dest.exists():
+            dest = self.root / e.category / f"{Path(name).stem}-{n}{Path(name).suffix}"
+            n += 1
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if src.exists():
+            shutil.move(src, dest)
+        self._db.execute(
+            "UPDATE library SET deleted_at = NULL, path = ? WHERE id = ?", (self._rel(dest), entry_id)
+        )
+        self._db.commit()
+        out = self.get(entry_id)
+        assert out is not None
+        return out
+
+    def empty_trash(self) -> int:
+        """Drop everything in the trash for good (files and rows); returns how many entries."""
+        return self.purge_trash(days=-1)
+
+    def trash_bytes(self) -> int:
+        row = self._db.execute("SELECT COALESCE(SUM(size), 0) FROM library WHERE deleted_at IS NOT NULL")
+        return int(row.fetchone()[0])
 
     def purge_trash(self, days: float = 30) -> int:
         """Drop trashed entries (file and row) older than `days`; returns how many."""

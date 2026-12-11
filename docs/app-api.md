@@ -1433,3 +1433,66 @@ the API items then carry `spoiler: true` and the real text in `full_title` for t
 is saved without a tap), "forget X as interest", `/interests [add|mute|unmute|forget|why|spoiler]`, tools `interest_add`,
 `interests_list`, `interest_mute`, `interest_forget`. Football: the clubs in `routines.football` are seeded once as `team` interests
 (big fan) and their lines move from the Football section into For you; `/football` keeps working. Switch: `interests.enabled`.
+
+## Files: `/library/*` (`features.files`)
+
+One library over every file Jarvis knows: library files (uploads, reports, saved documents), scanned letters,
+Lidl receipts (records, no file), contracts (their linked document gets kind `Contracts` and the provider as
+sender) and the vault (locked: name, size, date only). Everything is local. The routes live under `/library`
+because `/files/{id}` is the signed chat-file link. All routes need the device token. Errors are
+`{"detail": "<message>"}` with 400 (refused, message is user-readable), 404 (unknown id / no file).
+
+**Item** (every list returns these):
+
+```json
+{"id": "lib:12", "source": "library|letter|receipt|vault", "title": "Insurer letter", "kind": "Letters",
+ "sender": "Insurer", "date": "2026-12-01", "year": 2026, "added": "2026-12-11T10:00:00+00:00",
+ "tags": ["insurance"], "size": 48213, "mime": "application/pdf", "filename": "scan.pdf", "summary": "...",
+ "locked": false, "has_file": true, "category": "paperwork",
+ "needs_attention": "Deadline 2026-12-20: pay premium",
+ "thumbnail_url": "/api/v1/library/lib:12/thumbnail", "download_url": "/api/v1/library/lib:12/download"}
+```
+
+`kind` is one of Letters, Receipts, Contracts, Reports, Photos, Documents, Learning, Vault, Other. `id` is
+source-prefixed: `lib:<n>`, `letter:<n>` (a letter without a library copy), `receipt:<id>`, `vault:<uuid>`.
+`thumbnail_url` is set for images and PDFs only (the image is generated on first request and cached; the
+request may still return 404 when nothing can render the PDF: show a type icon). `download_url` is null when
+`has_file` is false or `locked`. A locked item (vault) has no download here: use `/vault/items/{id}/blob`;
+`has_file: false` items (receipts) are records. `needs_attention` is null or a short reason: an open
+deadline, "Payment needed" / "Reply needed" on a letter, "Unread report" or "New scan" until the file is
+opened (download or `POST .../seen`).
+
+- `GET /library?kind=&sender=&year=&tag=&q=&sort=date|added|title|size&order=asc|desc&offset=0&limit=30` ->
+  `{"items": [Item], "total": n, "offset": 0, "limit": 30}` (limit max 100; default order: newest/largest
+  first, title A-Z). With `q` the order is relevance (unless `sort` is not `date`) and items carry
+  `"snippet"` (`[match]` marks the hit).
+- `GET /library/search?q=&limit=30`: same shape; full text over title, sender, tags, summary and the file's
+  own text (text files, a PDF's text layer, letter summary, receipt item names) from a local SQLite FTS5
+  index that updates itself (only changed files are re-read). Vault: names only.
+- `GET /library/facets` -> `{"kinds": [{"name","count"}], "senders": [...], "years": [{"name": 2026, "count"}],
+  "tags": [...], "total": n}`.
+- `GET /library/recents?limit=20` -> `{"items": [Item]}` newest added first.
+- `GET /library/attention` -> `{"items": [Item]}` everything with a `needs_attention` reason.
+- `GET /library/storage` -> `{"total_bytes", "kinds": [{"kind","bytes","count"}], "trash": {"bytes","count"}}`.
+- `GET /library/{id}` -> Item. `GET /library/{id}/download` -> the file (inline, marks it seen; 400 for vault).
+  `GET /library/{id}/thumbnail` -> JPEG, max 320 px (404 when none). `POST /library/{id}/seen` -> `{"ok": true}`.
+- `PATCH /library/{id}` body `{"title"?, "tags"?: [str], "kind"? | "category"?}` -> `{"item": Item, "undo":
+  {...}}`; send `undo` back as the next PATCH body to revert. `kind` moves the file to that kind's folder
+  (not `Vault`); `category` is a raw folder name (used by undo). Refused with a clear message: receipts (kept by the
+  Lidl sync), letters-without-copy, moving filed letters (rename/tag work), moving vault items, renaming a vault
+  item whose name is hidden.
+- `DELETE /library/{id}` -> `{"ok": true, "permanent": false, "undo": {"restore": "lib:12"}}`: library files go to
+  the trash (kept `library.trash_days`). A vault item is removed for good: `permanent: true`, `undo: null`;
+  confirm in the UI first.
+- `GET /library/trash` -> `{"items": [{"id","title","kind","size","mime","deleted_at"}]}`;
+  `POST /library/{id}/restore` -> `{"ok": true, "item": Item}`; `POST /library/trash/empty` -> `{"ok": true,
+  "removed": n}` (for good).
+- `POST /library/{id}/ask` body `{"text"?}` -> `{"message": <chat message>}`. Starts a normal chat turn with
+  that one file attached (copied to the inbox); only this file is sent to Claude, and only because the user
+  asked. The reply arrives as usual over `/events`. Vault items and receipts are refused (400/404).
+
+**Jarvis tools** (MCP server `files`): `files_find` (all sources, full text), `files_rename`, `files_move`,
+`files_delete`. The three changes only *propose*: autonomy kind `files.manage` (reversible, capped at **ask**,
+default ask): one card, nothing happens until the user confirms, then it is in "Jarvis did" with Undo
+(rename back, move back, restore from trash). Vault items (name only, never content): rename by `name`
+through the same kind; delete is its own kind `files.vault_remove` (cannot be undone, always asks).
