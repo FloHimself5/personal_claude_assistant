@@ -63,6 +63,34 @@ When the phone is not listed and the request came from the phone app:
 Tips on the phone: Spotify, Settings, Devices: enable **Spotify Connect in background**; Samsung, Settings, Apps,
 Spotify, Battery: **Unrestricted**.
 
+## Speakers (morning playlist on Bluetooth speakers near the Mac)
+
+```yaml
+spotify:
+  mac_player: true                # play on the Mac's Spotify app, routed to the speaker
+  fallback: phone                 # when no speaker comes up
+  speaker_timeout: 25             # seconds per speaker
+  speakers:                       # tried in order
+    - {name: Megaboom, kind: ue_ble_wake, address: "AA:BB:CC:DD:EE:01", host_address: auto}
+    - {name: Charge, kind: bt_connect, address: "AA:BB:CC:DD:EE:02"}
+```
+
+Setup: `brew install blueutil switchaudio-osx`; `uv sync --extra speakers` (installs `bleak`, only needed for
+`ue_ble_wake`); pair each speaker with the Mac once. `uv run python -m personal_claude_assistant.spotify.speakers scan`
+lists paired devices (name + address) for the config. `name` should match the macOS audio output name
+(`SwitchAudioSource -a`). Without `switchaudio-osx` macOS's own auto-switch is relied on.
+
+- **Megaboom (`ue_ble_wake`)**: leave it in standby (not fully switched off) with "remote on" enabled in the UE app.
+  The assistant writes the Mac's Bluetooth address plus `0x01` to a vendor GATT characteristic over BLE (the same thing
+  the UE app does), waits, then connects it. This protocol is reverse engineered and best effort; if the wake fails
+  the connect is still tried. Python needs the macOS Bluetooth permission on first BLE use (System Settings, Privacy &
+  Security, Bluetooth).
+- **Charge (`bt_connect`)**: no remote power-on; it only works when it is already on.
+- Then Spotify desktop is started (`open -a Spotify`) if needed, becomes the playback device, volume is set to
+  `after_briefing.volume` and the playlist starts. If every speaker fails, the phone fallback runs. One quiet line
+  reports the result ("Morning playlist on Megaboom" / "on your phone (speakers were off)").
+- Used by the after-briefing autoplay, the `music_play_on_speaker` tool and `/music speaker [name]`.
+
 ## Notes
 
 - Scopes requested: playback state/control, currently playing, playlists (read/modify), library read/modify, top

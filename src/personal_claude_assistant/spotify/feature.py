@@ -21,7 +21,7 @@ from .service import SpotifyService
 log = logging.getLogger("assistant")
 
 CALLBACK_PATH = "/spotify/callback"
-USAGE = "/music [status] · play <query> · pause · next · devices · login · logout"
+USAGE = "/music [status] · play <query> · pause · next · devices · speaker [name] · login · logout"
 
 
 class SpotifyFeature(Feature):
@@ -41,6 +41,7 @@ class SpotifyFeature(Feature):
         self._autoplay_day: date | None = None
         self._tasks: set[asyncio.Task] = set()
         self.channels: dict[str, Any] = {}
+        self.alert: Any = None
 
     def build(self, ctx: FeatureContext, cfg: SpotifyConfig) -> SpotifyService:
         auth = SpotifyAuth(
@@ -49,7 +50,12 @@ class SpotifyFeature(Feature):
         self.svc = SpotifyService(
             cfg, auth, SpotifyClient(auth, self.transport), store=ctx.data_dir / "spotify_devices.json"
         )
+        if cfg.speakers and cfg.mac_player:
+            from .speakers import Speakers
+
+            self.svc.speakers = Speakers(cfg)
         self.channels = ctx.channels
+        self.alert = ctx.alert
         self.cfg = cfg
         self.learning = ctx.get("learning")
         if not cfg.client_id:
@@ -112,6 +118,8 @@ class SpotifyFeature(Feature):
                     return await svc.control(sub)
                 if sub == "devices":
                     return await svc.devices()
+                if sub == "speaker":
+                    return await svc.play_on_speaker(rest.strip() or None)
             except SpotifyError as e:
                 return e.friendly()
             except (AuthError, ValueError) as e:
@@ -242,6 +250,11 @@ class SpotifyFeature(Feature):
         svc, ab = self.svc, self.cfg.after_briefing  # type: ignore[union-attr]
         try:
             await asyncio.sleep(self.autoplay_delay)  # the briefing is posted by now
+            if svc.speakers is not None and self.cfg.speakers:  # type: ignore[union-attr]
+                text = await svc.speakers.play_morning(svc, playlist, ab.volume, None, ab.device)  # type: ignore[union-attr]
+                log.info("spotify: %s", text)
+                await self._notify_quiet(text)
+                return
             dev = await svc.pick_device(ab.device)  # type: ignore[union-attr]
             if dev is not None:
                 try:
@@ -251,6 +264,15 @@ class SpotifyFeature(Feature):
             await svc.play(playlist, "playlist", ab.device)  # type: ignore[union-attr]
         except Exception:
             log.warning("spotify: briefing autoplay failed", exc_info=True)
+
+    async def _notify_quiet(self, text: str) -> None:
+        """The one quiet line after the morning playlist (best effort)."""
+        if self.alert is None:
+            return
+        try:
+            await self.alert(text)
+        except Exception:
+            log.info("spotify: could not post the speaker line", exc_info=True)
 
     async def close(self) -> None:
         for t in list(self._tasks):

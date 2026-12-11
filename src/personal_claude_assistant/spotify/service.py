@@ -68,11 +68,13 @@ class SpotifyService:
         self.poster = poster  # set for turns from the phone app
         self.sleep = sleep
         self.poll_seconds, self.poll_interval = 8.0, 1.0
+        self.speakers: Any = None  # speakers.Speakers when spotify.speakers/mac_player are configured
 
     def with_poster(self, poster: PhonePoster | None) -> SpotifyService:
         """A view of this service whose phone actions go to one app chat."""
         other = SpotifyService(self.cfg, self.auth, self.client, self.store, poster, self.sleep)
         other.poll_seconds, other.poll_interval = self.poll_seconds, self.poll_interval
+        other.speakers = self.speakers
         return other
 
     # -- remembered devices (the phone is only listed while Spotify is in the foreground) ----
@@ -242,6 +244,17 @@ class SpotifyService:
         else:
             await self.client.play(did, context_uri=uri)
         return f"Playing {label}" + (f" on {dev['name']}." if dev else ".")
+
+    async def play_on_speaker(self, name: str | None = None, playlist: str | None = None) -> str:
+        """Morning playlist on the configured Bluetooth speakers (all in order, or the one named), else the phone."""
+        ab = self.cfg.after_briefing
+        if self.speakers is None or not self.cfg.speakers:
+            return "No speakers configured (spotify.speakers, docs/spotify.md)."
+        if ab is None and not playlist:
+            return "Set spotify.after_briefing or name a playlist."
+        return await self.speakers.play_morning(
+            self, playlist or ab.playlist, ab.volume if ab else 30, name, ab.device if ab else None
+        )
 
     async def _play_on_sleeping_phone(self, query: str | None, kind: str) -> str:
         uri = label = None

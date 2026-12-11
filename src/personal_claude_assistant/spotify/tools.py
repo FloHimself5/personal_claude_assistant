@@ -25,6 +25,7 @@ NAMES = [
         "music_save",
         "music_playlist_create",
         "music_devices",
+        "music_play_on_speaker",
         "music_stats",
     )
 ]
@@ -127,6 +128,15 @@ def create_music_server(svc: SpotifyService) -> tuple[McpSdkServerConfig, list[s
         return await guarded(svc.devices)
 
     @tool(
+        "music_play_on_speaker",
+        "Start the morning playlist on the user's Bluetooth speakers (tries them in order, wakes/connects them, "
+        "falls back to the phone). name: one specific speaker (optional); playlist: optional override.",
+        {"type": "object", "properties": {"name": {"type": "string"}, "playlist": {"type": "string"}}},
+    )
+    async def music_play_on_speaker(args: dict[str, Any]) -> dict[str, Any]:
+        return await guarded(lambda: svc.play_on_speaker(args.get("name"), args.get("playlist")))
+
+    @tool(
         "music_stats",
         "Top artists/tracks. period: recent | 4weeks | 6months | alltime. Only when the user asks about their listening.",
         {"type": "object", "properties": {"period": {"type": "string"}}},
@@ -141,6 +151,7 @@ def create_music_server(svc: SpotifyService) -> tuple[McpSdkServerConfig, list[s
         music_save,
         music_playlist_create,
         music_devices,
+        music_play_on_speaker,
         music_stats,
     ]
     return create_sdk_mcp_server(name="music", tools=tools), list(NAMES)
