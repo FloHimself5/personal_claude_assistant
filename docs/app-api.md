@@ -345,7 +345,8 @@ weather, cached on the server for 60 s (`refresh=1` rebuilds it). 404 when the e
   via driving when there is no transit plan), `todo` (open, due today or overdue), `job` (delegated job waiting
   for an answer), `decision` (today's finished job whose report has `needs_user`), `briefing`, `routine`
   (built-in and chat routines with a slot today); features add their own (`Feature.today_items`): `meal`
-  (tonight's dinner), `us` (Us dates coming up), `paperwork` (letter deadline today), `birthday` (today).
+  (tonight's dinner), `us` (Us dates coming up), `paperwork` (letter deadline today), `birthday` (today),
+  `delivery` (a parcel on its way, from a shipping mail: title "Package from X", detail "expected Thu 17.12.").
 - `week`: notable items of the next 7 days (tomorrow on, max 40), by day, untimed first: `event` (calendar;
   a multi-day all-day event once, on its first day ahead), `todo` (open, due that day) and feature items
   (`Feature.week_items(start, days)`): `meal`, `birthday`, `paperwork`, `us`. `time` is `"HH:MM"` or `null`.
@@ -1244,7 +1245,9 @@ Mail: `{id, category, reason, sender, name, subject, date (ISO UTC), unread, sum
 
 - `GET /mail?category=reply|info|bulk` -> `{counts: {reply, info, bulk}, mails: [], settings: {summaries, unsubscribe,
   mark_read_on_archive, send_mode: "mail_app"}}` · `POST /mail/sync` -> `{ok, added}` (502 when the server is unreachable).
-- `GET /mail/{id}` -> `{mail, body}` (404 unknown; 400 when the mail left its folder).
+- `GET /mail/{id}` -> `{mail, body, draft?}` (404 unknown; 400 when the mail left its folder). Opening counts as read.
+  `draft` (`{to, subject, body}`) is a reply draft Jarvis prepared after you tapped Do it on its ask card
+  (`mail.reply_draft`); it is sent only like any draft: `POST /mail/{id}/send` with `reviewed: true`.
 - `POST /mail/{id}/summary` -> `{summary, redacted: {NAME: 2, TEL: 1, ...}}`: **one Claude call with only this mail**, names,
   addresses, phone numbers, IBANs, postcodes, mail addresses and links replaced by placeholders (`[NAME_1]`) that are filled back in on
   the server. Nothing goes to Claude until a mail is opened or asked about. The summary is kept for the list.

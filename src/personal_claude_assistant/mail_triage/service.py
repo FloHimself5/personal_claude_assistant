@@ -19,6 +19,7 @@ from typing import Any
 
 from ..mail_listener.imap import MailSession
 from . import unsubscribe as unsub
+from .events import MailArrived, MailMoved
 from .redact import _PLACEHOLDER, redact_many, restore
 from .store import TriageStore
 from .triage import BULK, CATEGORIES, INFO, REPLY, Known, addr_hash, classify, parse_headers
@@ -120,6 +121,11 @@ class MailTriage:
         self.last_sync: float | None = None
         self.last_error = ""
         self.on_change: Callable[[], None] | None = None
+        self.prepared: dict[int, dict[str, Any]] = {}
+        """mail id -> a reply draft prepared ahead (mail_auto, A18); in memory only, shown when opened."""
+        self._events: list[Any] = []
+        self.published: list[Any] = []
+        """Futures of the last sync's event publishes (tests wait on them)."""
 
     # -- sorting (sync; worker thread) ---------------------------------------------------------
     def sync(self) -> int:
@@ -127,6 +133,7 @@ class MailTriage:
         if not self._sync_lock.acquire(blocking=False):
             return 0
         try:
+            self._events = []
             s = self.connect()
             try:
                 names = s.folders()
@@ -149,6 +156,7 @@ class MailTriage:
                 )  # fmt: skip
                 if self.on_change is not None:
                     self.on_change()
+            self._publish()
             return total
         except Exception as e:
             self.last_error = type(e).__name__
@@ -182,6 +190,7 @@ class MailTriage:
             present = set(s.uids_above(min(stored) - 1))
             self.store.drop(folder, validity, [u for u in stored if u not in present])
         cats: list[str] = []
+        new_ids: list[int] = []
         if uids:
             heads = s.headers(uids)
             cutoff = (self.now() - timedelta(days=self.cfg.keep_days)).isoformat(timespec="seconds")
@@ -190,7 +199,10 @@ class MailTriage:
                 h = parse_headers(raw)
                 if first and h.date and h.date < cutoff:
                     continue
+                old = self.store.open_by_message_id(h.message_id)
                 if self.store.relocate(h.message_id, folder, validity, uid):
+                    if old is not None and old["folder"] != folder:
+                        self._events.append(MailMoved(old["id"], old["sender"], old["folder"], folder))
                     continue
                 v = classify(h, self.me, self.known, self.store.is_my_id)
                 row = {
@@ -200,13 +212,25 @@ class MailTriage:
                     "message_id": h.message_id, "unsub": h.list_unsubscribe[:2000],
                     "unsub_post": h.list_unsubscribe_post[:200],
                 }  # fmt: skip
-                if self.store.add(row):
+                if new_id := self.store.add(row):
                     cats.append(v.category)
+                    new_ids.append(new_id)
         high = max(uids) if uids else (self.store.cursor(folder) or (0, 0))[1]
         if first and not uids:
             high = s.max_uid()
         self.store.set_cursor(folder, validity, high)
+        if new_ids:
+            self._events.append(MailArrived(tuple(new_ids)))
         return cats
+
+    def _publish(self) -> None:
+        """Hands the sync's mail events to the core bus (automations, mail_auto); ids only."""
+        events, self._events = self._events, []
+        if not events or self._loop is None or self._loop.is_closed():
+            return
+        from ..core.events import bus
+
+        self.published = [bus().publish_threadsafe(e, self._loop) for e in events]
 
     def _learn_sent(self, s: MailSession, folder: str) -> None:
         """People you wrote to become known senders (hashed); your Message-IDs mark replies to you."""
@@ -242,6 +266,7 @@ class MailTriage:
 
     async def run(self, stop: asyncio.Event) -> None:
         self._poke = asyncio.Event()
+        self._loop = asyncio.get_running_loop()
         while not stop.is_set():
             try:
                 await self.refresh_contacts()
@@ -315,7 +340,12 @@ class MailTriage:
     async def detail(self, mail_id: int) -> dict[str, Any]:
         r = self._row(mail_id)
         text = await self.body(mail_id)
-        return {"mail": self.view(r), "body": text[:BODY_SHOWN]}
+        if r["unread"]:
+            self.store.update(mail_id, unread=0)  # opened in the app counts as read (newsletter check)
+        out: dict[str, Any] = {"mail": self.view(r), "body": text[:BODY_SHOWN]}
+        if (prepared := self.prepared.get(mail_id)) is not None:
+            out["draft"] = prepared  # prepared ahead; still sent only after "I checked the draft"
+        return out
 
     def _names(self, r: dict[str, Any]) -> list[str]:
         return [n for n in [r["name"], *self.cfg.redact_names] if n and "@" not in n]
@@ -361,6 +391,7 @@ class MailTriage:
         if _PLACEHOLDER.search(body) or _PLACEHOLDER.search(subject):
             raise TriageError("The draft still has placeholders like [NAME_1]; edit them first")
         self.store.update(mail_id, state="replied")
+        self.prepared.pop(mail_id, None)
         return {"ok": True, "mode": SEND_MODE, "mailto": unsub.mailto_url(to, subject, body), "sent": False}
 
     def set_category(self, mail_id: int, category: str) -> dict[str, Any]:

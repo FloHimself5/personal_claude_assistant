@@ -118,6 +118,9 @@ if (auto := autonomy()) is not None:  # None while autonomy.enabled is false
 
 `do(payload)` may return `{"undo": {...}}` for the inverse (default: the same payload). Kinds without an inverse
 stop at `ask` unless `harmless=True`. Events to trigger on come from `core/events.bus()` (e.g. `ZoneEvent`).
+Mail automations (`mail_auto/`) are the reference for event-driven kinds: `mail_triage` publishes `MailArrived` /
+`MailMoved` (ids only) and `mail_auto` turns them into `mail.*` proposals (parsing local, payloads without mail
+text; `mail.reply_draft` declares `risks=("send_external",)` and so never gets past `ask`).
 Background work that may wait calls `await usage_gate().wait("label")` (core/usage_gate.py) before a model run.
 Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
 times an hour, then a notice goes to the admin.

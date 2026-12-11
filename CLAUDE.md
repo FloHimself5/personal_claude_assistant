@@ -32,7 +32,7 @@ regression (weekly dry-run tool-choice set, `regression/requests.yaml`) · feedb
 sync, unofficial, off by default; `docs/lidl.md`) · memory (local fact store, topics, recall eval; tool search in
 `core/tool_search.py`) · roles + instances ops (`instances/ops.py`, `admin_only`; `docs/instances.md`) · driving
 (TomTom, keyless estimate, live leave-by; `core/driving.py` = driving-mode flag) · `app_api/update.py` (app self-update) ·
-nightshift · expenses · learning · spotify · `docs/notifications.md`
+nightshift · expenses · learning · spotify · mail_auto (mail.* autonomy kinds: parcels, appointments, invoices, rules, newsletters, reply drafts) · `docs/notifications.md`
 · autonomy (what Jarvis does on its own: `core/autonomy.py` kinds/levels/policy, `core/autonomy_service.py` propose/undo/ask,
 `core/donelog.py` "Jarvis did" log, `core/usage_gate.py` 5 h deferral, `core/supervise.py` loop restarts, `core/events.py` bus;
 `/autonomy/*` API, `/auto`; docs/plugins.md "Autonomy")

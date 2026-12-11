@@ -85,14 +85,34 @@ class TriageStore:
             )
 
     # -- mails ---------------------------------------------------------------------------------
-    def add(self, row: dict[str, Any]) -> bool:
+    def add(self, row: dict[str, Any]) -> int:
+        """The new entry's id; 0 when it was there already."""
         cols = list(row)
         with self.lock, self.db:
             cur = self.db.execute(
                 f"INSERT OR IGNORE INTO mails ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                 [row[c] for c in cols],
             )
-            return cur.rowcount > 0
+            return int(cur.lastrowid or 0) if cur.rowcount > 0 else 0
+
+    def open_by_message_id(self, message_id: str) -> dict[str, Any] | None:
+        """The entry still shown in its section for this Message-ID (looked up before a relocate)."""
+        if not message_id:
+            return None
+        with self.lock:
+            r = self.db.execute(
+                "SELECT * FROM mails WHERE message_id = ? AND state = '' LIMIT 1", (message_id,)
+            ).fetchone()
+        return dict(r) if r else None
+
+    def by_category(self, category: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """Entries of a category in every state (also archived / done), newest first."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT * FROM mails WHERE category = ? ORDER BY date DESC, id DESC LIMIT ?",
+                (category, limit),
+            )
+            return [dict(r) for r in rows]
 
     def get(self, mail_id: int) -> dict[str, Any] | None:
         with self.lock:

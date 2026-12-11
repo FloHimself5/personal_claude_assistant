@@ -1703,6 +1703,25 @@ class MailTriageConfig(BaseModel):
     """Sort right when the IMAP IDLE listener (mail_listener) sees new mail, not only every `poll_minutes`."""
 
 
+class MailAutoConfig(BaseModel):
+    """Mail automations (mail_auto/, needs mail_triage): deliveries on My day, appointment -> calendar draft,
+    invoice -> paperwork + pay-by todo, folder rules learned from your moves, unsubscribe from ignored
+    newsletters, reply drafts. Each is an autonomy kind (``mail.*``); its level is set in ``autonomy.levels``.
+    Parsing is local; only an appointment no local rule can read goes to the model (redacted, one call)."""
+
+    enabled: bool = True
+    appointment_model: bool = True
+    """An appointment mail the local parser can't read: one redacted model call (False: skip it)."""
+    rule_after_moves: int = Field(3, ge=2, le=50)
+    """Propose a folder rule after you moved this many mails from one sender to the same folder."""
+    newsletter_weeks: int = Field(4, ge=1, le=52)
+    """Propose unsubscribing from a newsletter none of whose issues you opened for this many weeks (the
+    triage keeps entries for `mail_triage.keep_days`, so keep this below that)."""
+    newsletter_min_issues: int = Field(3, ge=2, le=50)
+    check_hours: float = Field(12, gt=0)
+    """How often the newsletter check runs."""
+
+
 class UserSettingsConfig(BaseModel):
     """Settings from chat (usersettings/): settings_get / settings_set / settings_where and the fast path
     ("Sprachausgabe aus", "dark mode on"); allow-list and tiers in usersettings/catalog.py."""
@@ -1848,6 +1867,7 @@ class Settings(BaseModel):
     workouts: WorkoutsConfig = Field(default_factory=WorkoutsConfig)
     mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
     mail_triage: MailTriageConfig = Field(default_factory=MailTriageConfig)
+    mail_auto: MailAutoConfig = Field(default_factory=MailAutoConfig)
     usersettings: UserSettingsConfig = Field(default_factory=UserSettingsConfig)
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
     claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)

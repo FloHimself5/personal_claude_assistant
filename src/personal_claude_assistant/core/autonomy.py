@@ -255,6 +255,11 @@ class Policy:
             log.exception("autonomy: budget check failed")
         return ""
 
+    def model_blocked(self) -> str:
+        """Why a model call should wait now (token budget / 5-hour window), '' when it may run. For kinds that
+        only sometimes need the model (e.g. a local parser with a model fallback)."""
+        return self._over_budget()
+
     def decide(self, name: str) -> Decision:
         k = get_kind(name)
         if k is None:

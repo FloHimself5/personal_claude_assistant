@@ -117,6 +117,26 @@ class PaperworkService:
             shutil.rmtree(folder, ignore_errors=True)
             raise
 
+    def draft_local(self, files: list[tuple[str, bytes]], fields: Any, origin: str = "mail") -> Draft:
+        """A draft from fields read locally (an invoice mail's PDF): no model call; confirmed as usual."""
+        did, folder = self._new_folder()
+        try:
+            paths = []
+            for n, (name, data) in enumerate(files):
+                if _ext(name) != ".pdf":
+                    raise ValueError(f"{name}: not a PDF")
+                p = folder / f"{n:02d}.pdf"
+                p.write_bytes(data)
+                paths.append(str(p))
+            d = Draft(did, self.clock().isoformat(timespec="seconds"), fields, paths, origin)
+            self.store.put_draft(d)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        self._trim_drafts()
+        log.info("paperwork: local draft %s (%s)", did, fields.type)
+        return d
+
     def _new_folder(self) -> tuple[str, Path]:
         did = "p" + secrets.token_hex(5)
         folder = self.pending_dir / did

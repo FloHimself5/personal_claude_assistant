@@ -140,6 +140,16 @@ def _date_of(text: str, today: date) -> tuple[date | None, str]:
     return None, text
 
 
+def find_date(text: str, today: date) -> date | None:
+    """The first date in free text (ISO, 17.12., 17. Dezember, morgen, Thursday, ...), None without one."""
+    return _date_of(text, today)[0]
+
+
+def find_time(text: str) -> time | None:
+    """The first unambiguous time in free text (15:30, 15 Uhr, 3 pm), None without one."""
+    return _time_of(text)[0]
+
+
 def _title_of(text: str) -> str:
     t = " ".join(text.replace(",", " ").split())
     for _ in range(3):

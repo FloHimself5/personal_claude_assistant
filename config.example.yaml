@@ -300,6 +300,15 @@ mail_triage:
   contacts_refresh_hours: 24  # how often the contacts are asked for again
   on_new_mail: true           # sort right when the IMAP IDLE listener sees new mail (needs mail_listener.enabled)
 
+# Mail automations on top of mail triage (levels per kind in autonomy.levels: mail.delivery silent,
+# mail.calendar_draft ask, mail.invoice_file tell, mail.folder_rule ask, mail.unsubscribe ask, mail.reply_draft ask).
+mail_auto:
+  enabled: true
+  appointment_model: true     # appointment mail the local parser can't read: one redacted model call
+  rule_after_moves: 3         # propose a folder rule after this many moves from one sender to one folder
+  newsletter_weeks: 4         # propose unsubscribing when no issue was opened for this long
+  newsletter_min_issues: 3
+
 # IMAP IDLE listener: sorts new mail shortly after it arrives. Plain sender->folder rows of the email
 # agent's rules.md (no exceptions) are moved directly; the rest goes to one email-agent delegation.
 mail_listener:
