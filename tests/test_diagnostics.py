@@ -63,6 +63,20 @@ from personal_claude_assistant.doctor import build_checks
         ("passphrase: opensesame ok", "opensesame", "passphrase: <redacted> ok"),
         ("GET https://api.example/route?key=AbC123&x=1", "AbC123", "?key=<redacted>&x=1"),
         ("cb http://localhost:1/cb?state=ok&code=4/0AbCdEf-g", "0AbCdEf", "&code=<redacted>"),
+        # compound names: the last word decides
+        ("env DISCORD_TOKEN=abc.def-123 ok", "abc.def", "DISCORD_TOKEN=<redacted> ok"),
+        ("JARVIS_APP_TOKEN: qq11ww22", "qq11ww22", "JARVIS_APP_TOKEN: <redacted>"),
+        ("app_password: abcd-efgh x=1", "abcd-efgh", "app_password: <redacted> x=1"),
+        ("{'device_token': 'zz99yy88', 'n': 1}", "zz99yy88", "'device_token': '<redacted>', 'n': 1"),
+        ("run --api-token=zz99yy88 now", "zz99yy88", "--api-token=<redacted> now"),
+        ("SECRET_KEY=abc123 and secret-key: def456", "abc123", "secret-key: <redacted>"),
+        ("ZEPP_PASSWORD='two words' next", "two words", "ZEPP_PASSWORD='<redacted>' next"),
+        ("TOMTOM_KEY=AbCd1234 traffic=1", "AbCd1234", "TOMTOM_KEY=<redacted> traffic=1"),
+        ('MAPS_KEY: "AbCd 1234", x', "AbCd", 'MAPS_KEY: "<redacted>", x'),
+        ("push p256dh=BNcRdreALRFX ok", "BNcRdreALRFX", "p256dh=<redacted> ok"),
+        ("pkce code_verifier=abcDEF123456&x=1", "abcDEF123456", "code_verifier=<redacted>&x=1"),
+        ("Authorization: Token abcdef123456 sent", "abcdef123456", "Authorization: <redacted> sent"),
+        ('{"Authorization": "ApiKey abc.def12"}', "abc.def12", '"Authorization": "<redacted>"'),
     ],
 )
 def test_redact_patterns(raw, leak, kept):
@@ -81,6 +95,10 @@ def test_redact_leaves_harmless_text():
         "GET https://h.example/x?q=1&page=2",
         "cookies enabled: yes",
         "see https://h.example/a@b for docs",
+        "input_tokens=500 output_tokens=20 max_tokens=4096",
+        "token_count=5 token_file missing, password_env unset",
+        "cache_key=today sort_key=name dedupe-key=7",
+        "PRIMARY KEY (id), KEY_COUNT=3",
     ):
         assert redact(s) == s
 
@@ -119,6 +137,18 @@ def test_redact_shapes_leave_harmless_text():
         "version 1.2.3 of pkg.module.name",
     ):
         assert redact(s) == s
+
+
+def test_redact_stays_fast_on_long_lines():
+    """The filter runs on every log record: one long blob must not cost seconds (it once was quadratic)."""
+    import time
+
+    n = 40_000
+    lines = ["A1b2C3d4" * (n // 8), "abc.def." * (n // 8), "_".join(["abc"] * (n // 4)), "A_" * (n // 2)]
+    start = time.perf_counter()
+    for line in lines:
+        assert redact(line) == line
+    assert time.perf_counter() - start < 2.0  # linear: ~30 ms; quadratic: over 20 s
 
 
 def test_redact_keeps_auth_scheme_and_is_idempotent():

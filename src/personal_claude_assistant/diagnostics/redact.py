@@ -8,14 +8,34 @@ from pathlib import Path
 
 MASK = "<redacted>"
 _KEYS = (
-    r"(?:access_|refresh_|id_|auth_|api_|session_|bot_)?token|password|passwd|pwd|secret|client_secret|"
-    r"api[_-]?key|apikey|hue-application-key|authorization|passphrase|private_key"
+    r"token|password|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
+    r"authorization|passphrase|p256dh|code_verifier"
 )
+_PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
+"""A compound name counts as its last word: `DISCORD_TOKEN`, `app_password`, `refresh_token`. The
+lookbehind lets a match start only where the name starts, which keeps long lines linear."""
+_ENV_KEY = re.compile(
+    r"""(?x)
+    \b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_KEY)
+    (\s*[=:]\s*)
+    (?!["']?<redacted>)
+    (?: (["'])[^"'\n]+["']? | [^\s"'&,;}\]]+ )
+    """
+)
+"""Upper-case `SOMETHING_KEY=value` (environment style). Lower-case `cache_key=` and the like stay."""
+_AUTH = re.compile(
+    r"""(?ix)
+    \b(authorization["']?\s*[=:]\s*["']?)
+    (?!(?:bearer|basic)\s|<redacted>)
+    [A-Za-z][\w-]*[ ]+(?!<redacted>)[^\s"',;}]+
+    """
+)
+"""`Authorization: <scheme> <credential>` for schemes other than Bearer/Basic (those: _BEARER)."""
 # key=value / key: value / "key": "value". A quoted value is masked up to its closing quote (it may hold
 # spaces); a bare one up to whitespace, quote, &, comma or brace. An auth scheme is left to _BEARER.
 _KV = re.compile(
     rf"""(?ix)
-    (?P<key>["']?\b(?:{_KEYS})\b["']?)
+    (?P<key>["']?{_PREFIX}(?:{_KEYS})\b["']?)
     (?P<sep>\s*[=:]\s*)
     (?:
         (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
@@ -26,7 +46,7 @@ _KV = re.compile(
 )
 _COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
 """Cookie headers hold several name=value pairs: the rest of the line goes."""
-_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
+_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
 """scheme://user:password@host"""
 _QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
 """Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
@@ -46,9 +66,11 @@ _SHAPES = re.compile(
     """
 )
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}\s?(?:[A-Z]{4}\s?)?(?:\d{4}\s?){2,6}\d{1,4}\b")
-_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,30}://[^\s\"'<>]+", re.IGNORECASE)
 _LONG = re.compile(r"[A-Za-z0-9_+-]{32,}={0,2}")
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+_EMAIL = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+)
 
 
 def _url(m: re.Match[str]) -> str:
@@ -70,7 +92,9 @@ def redact(text: str) -> str:
     text = _IBAN.sub("<iban>", text)
     text = _COOKIE.sub(lambda m: f"{m[1]}: {MASK}", text)
     text = _USERINFO.sub(lambda m: f"{m[1]}{MASK}@", text)
+    text = _AUTH.sub(lambda m: m[1] + MASK, text)
     text = _KV.sub(_kv, text)
+    text = _ENV_KEY.sub(lambda m: f"{m[1]}{m[2]}{m[3] or ''}{MASK}{m[3] or ''}", text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
 
