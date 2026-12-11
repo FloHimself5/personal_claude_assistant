@@ -1,47 +1,71 @@
 {% extends "base.html" %}
+{% from "_ui.html" import avatar, dot, role_pill, status_text, about, flash %}
 {% block title %}Overview · Jarvis Admin{% endblock %}
-{% block main %}
-{% from "_restart.html" import restart_btn %}
 {% set k = ov.kpis %}
-<div class="head"><h1>Overview</h1><span class="sub">{{ k.total }} instance{{ "s" if k.total != 1 }} · updates live</span></div>
-<div class="kpis">
-  <div class="kpi"><div class="l">Instances up</div><div class="v">{{ k.up }} / {{ k.total }}</div></div>
-  <div class="kpi"><div class="l">Spend today</div><div class="v">${{ "%.2f"|format(k.spend) }}</div><div class="d">{% if k.cap %}caps total ${{ "%.2f"|format(k.cap) }}{% else %}no caps set{% endif %}</div></div>
-  <div class="kpi"><div class="l">Errors 24 h</div><div class="v">{{ k.errors }}</div></div>
-  <div class="kpi"><div class="l">Jobs running</div><div class="v">{{ k.jobs }}</div></div>
-  <div class="kpi"><div class="l">Backups</div><div class="v">{% if k.backups_ok is none %}–{% elif k.backups_ok %}OK{% else %}Check{% endif %}</div></div>
-  <div class="kpi"><div class="l">Security</div><div class="v">{% if k.security_new is none %}–{% else %}{{ k.security_new }}{% endif %}</div><div class="d">new findings</div></div>
-</div>
-<div class="cards">
-{% for c in ov.instances %}
-  <section class="card">
-    <div class="row"><span class="dot {{ c.status }}"></span><h2>{{ c.name }}</h2>
-      <span class="pill {{ 'admin' if c.role == 'admin' }}">{{ c.role }}</span>
-      <span class="note" style="margin-left:auto">{{ c.status }}{% if c.uptime %} · up {{ c.uptime }}{% endif %}</span></div>
-    {% if c.cap %}<div class="note">Budget ${{ "%.2f"|format(c.spend) }} of ${{ "%.2f"|format(c.cap) }}</div><div class="bar"><i style="width:{{ c.budget_pct }}%"></i></div>
-    {% else %}<div class="note">Spent today ${{ "%.2f"|format(c.spend) }} (no cap)</div>{% endif %}
-    <div class="note">v{{ c.version or "?" }} · {{ c.features_on }} of {{ c.features_total }} features on ·
-      {% for state, n in c.connections|dictsort %}{{ n }} {{ state }}{{ ", " if not loop.last }}{% else %}no connection data{% endfor %}</div>
-    <div class="note">{{ c.devices_count }} phone{{ "s" if c.devices_count != 1 }}{% if c.app_versions %} (app {{ c.app_versions|join(", ") }}){% endif %}
-      {% if c.backup %}· backup {{ "ok" if c.backup.ok else "failing" }}{% endif %}</div>
-    <div class="row">{% if c.restart_needed %}<span class="pill warn">restart needed</span>{% endif %}
-      {{ restart_btn(c.name, "/admin", "Restart to apply" if c.restart_needed else "Restart", c.restart_needed) }}</div>
+{% block heading %}Overview{% endblock %}
+{% block sub %}{{ k.total }} {{ "person" if k.total == 1 else "people" }} · {{ k.up }} running · updates live{% endblock %}
+{% block tools %}
+{% call about() %}<p>Apart from the ideas list: counts, states and versions only. Chats, memory, files, health and money of other instances are never shown here.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  <section class="section" aria-labelledby="needs-h">
+    <div class="st"><h2 id="needs-h">Needs attention</h2>{% if needs %}<span class="badge warn">{{ needs|length }}</span>{% endif %}</div>
+    <div class="list">
+      {% for n in needs %}
+      <div class="li">
+        <span class="dot {{ 'down' if n.tone == 'bad' else 'warn' }}" aria-hidden="true"></span>
+        <div class="lab"><b>{{ n.name }}</b> · {{ n.line }}</div>
+        <a class="btn" href="{{ n.href }}">{{ n.go }}</a>
+      </div>
+      {% else %}
+      <div class="empty good">Nothing needs you right now.</div>
+      {% endfor %}
+    </div>
   </section>
-{% endfor %}
+
+  <section class="section" aria-labelledby="people-h">
+    <div class="st"><h2 id="people-h">People</h2></div>
+    <div class="list">
+      {% for c in ov.instances %}
+      <a class="li indent" href="/admin/people/{{ c.name }}">
+        {{ avatar(c.name) }}
+        <div class="lab">
+          <div class="row" style="gap:6px"><b>{{ c.name }}</b>{{ role_pill(c.role) }}{% if c.restart_needed %}<span class="pill warn">restart pending</span>{% endif %}</div>
+          <small><span class="dot {{ c.status }}" aria-hidden="true"></span> {{ status_text(c.status, c.uptime) }}{% if c.version %} · v{{ c.version }}{% endif %} · {{ c.features_on }} of {{ c.features_total }} features · {{ c.devices_count }} phone{{ "s" if c.devices_count != 1 }}</small>
+        </div>
+        <div style="width:150px;display:flex;flex-direction:column;gap:3px;align-items:flex-end">
+          <span class="num">${{ "%.2f"|format(c.spend) }}{% if c.cap %} <span class="muted">of ${{ "%.2f"|format(c.cap) }}</span>{% endif %}</span>
+          {% if c.cap %}<div class="meter {{ 'bad' if c.budget_pct >= 100 else ('warn' if c.budget_pct >= 80) }}" style="width:100%" role="meter" aria-valuenow="{{ c.budget_pct }}" aria-valuemin="0" aria-valuemax="100" aria-label="Budget used"><i style="width:{{ c.budget_pct }}%"></i></div>{% else %}<span class="note">no cap</span>{% endif %}
+        </div>
+      </a>
+      {% else %}<div class="empty">No instances found.</div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="today-h">
+    <div class="st"><h2 id="today-h">Today</h2></div>
+    <div class="stats">
+      <div class="stat"><span class="l">Spend</span><span class="v">${{ "%.2f"|format(k.spend) }}</span><span class="d">{% if k.cap %}of ${{ "%.2f"|format(k.cap) }} in caps{% else %}no caps set{% endif %}</span></div>
+      <div class="stat"><span class="l">Errors 24 h</span><span class="v {{ 'bad' if k.errors }}">{{ k.errors }}</span></div>
+      <div class="stat"><span class="l">Jobs</span><span class="v">{{ k.jobs }}</span><span class="d"><a href="/admin/activity/jobs">running or waiting</a></span></div>
+      <div class="stat"><span class="l">Backups</span><span class="v {{ '' if k.backups_ok is none else ('ok' if k.backups_ok else 'bad') }}">{% if k.backups_ok is none %}–{% elif k.backups_ok %}OK{% else %}Check{% endif %}</span><span class="d"><a href="/admin/system/health">health</a></span></div>
+      <div class="stat"><span class="l">Security</span><span class="v {{ 'bad' if k.security_new }}">{% if k.security_new is none %}–{% else %}{{ k.security_new }}{% endif %}</span><span class="d">new findings</span></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="ideas-h">
+    <div class="st"><h2 id="ideas-h">Ideas</h2><span class="note">ideas people send to the admin · read-only</span></div>
+    <div class="list">
+      {% for i in ideas|default([]) %}
+      <div class="li indent" style="align-items:flex-start">
+        {{ avatar(i.name, "sm") }}
+        <div class="lab"><div class="row"><b>{{ i.name }}</b><span class="pill">{{ i.count }} idea{{ "s" if i.count != 1 }}</span></div>
+          {% for line in i.latest %}<small>{{ line }}</small>{% endfor %}</div>
+      </div>
+      {% else %}<div class="empty">No instances.</div>{% endfor %}
+    </div>
+  </section>
 </div>
-<section class="card">
-  <h2>Needs attention</h2>
-  {% if ov.attention %}
-  <table>{% for name, line in ov.attention %}<tr><td><span class="pill warn">{{ name }}</span></td><td>{{ line }}</td></tr>{% endfor %}</table>
-  {% else %}<p class="note">Nothing right now.</p>{% endif %}
-</section>
-<section class="card">
-  <h2>Ideas</h2>
-  <p class="note">Ideas you send to the admin: each instance's own ideas list (read-only).</p>
-  {% for i in ideas|default([]) %}
-  <div class="row"><strong>{{ i.name }}</strong><span class="pill">{{ i.count }} idea{{ "s" if i.count != 1 }}</span></div>
-  {% for line in i.latest %}<div class="note">{{ line }}</div>{% endfor %}
-  {% else %}<p class="note">No instances.</p>{% endfor %}
-</section>
-<p class="note">Apart from the ideas list: counts, states and versions only. Chats, memory, files, health and money of other instances are never shown here.</p>
 {% endblock %}

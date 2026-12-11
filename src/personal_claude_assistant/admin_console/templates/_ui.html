@@ -1,0 +1,57 @@
+{# Shared UI macros: icons, status, avatars, switches, forms that post to /admin/do. #}
+{% macro icon(name) -%}
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "overview" -%}<rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/>
+{%- elif name == "people" -%}<circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.8-2.4 2.7-3.6 5-3.6s4.2 1.2 5 3.6"/>
+{%- elif name == "features" -%}<rect x="1.8" y="4.5" width="12.4" height="7" rx="3.5"/><circle cx="10.6" cy="8" r="2"/>
+{%- elif name == "permissions" -%}<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+{%- elif name == "connections" -%}<path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1"/>
+{%- elif name == "jobs" -%}<path d="M9 1.8L3.5 9h4l-1 5.2L12.5 7h-4z"/>
+{%- elif name == "usage" -%}<path d="M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5"/>
+{%- elif name == "audit" -%}<path d="M4 2h5.5L12 4.5V14H4z"/><path d="M6 7h4M6 9.5h4M6 12h2.5"/>
+{%- elif name == "health" -%}<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/><path d="M5.8 8.2l1.6 1.6 2.9-3.2"/>
+{%- elif name == "updates" -%}<circle cx="8" cy="8" r="6"/><path d="M8 4.8v6M5.4 8.4L8 11l2.6-2.6"/>
+{%- elif name == "devices" -%}<rect x="2.5" y="3" width="11" height="7.5" rx="1"/><path d="M1 13h14"/>
+{%- elif name == "menu" -%}<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro avatar(name, size="") -%}
+<span class="avatar {{ size }} c{{ name|hue }}" aria-hidden="true">{{ (name[:1] or "?")|upper }}</span>
+{%- endmacro %}
+
+{% macro status_text(status, uptime="") -%}
+{%- if status == "up" -%}Running{% if uptime %} · up {{ uptime }}{% endif %}
+{%- elif status == "down" -%}Not responding
+{%- else -%}Turned off{%- endif -%}
+{%- endmacro %}
+
+{% macro dot(status) -%}<span class="dot {{ status }}" role="img" aria-label="{{ status_text(status) }}" title="{{ status_text(status) }}"></span>{%- endmacro %}
+
+{% macro role_pill(role) -%}<span class="pill {{ 'admin' if role == 'admin' }}">{{ role or "–" }}</span>{%- endmacro %}
+
+{% macro hidden(action, target, back, extra={}) -%}
+<input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="target" value="{{ target }}"><input type="hidden" name="back" value="{{ back }}">
+{%- for k, v in extra.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor -%}
+{%- endmacro %}
+
+{# A button that posts one console action; destructive ones open the typed-confirmation sheet. #}
+{% macro act(action, target, back, label, extra={}, cls="", sheet=false, disabled=false, title="") -%}
+<form method="post" action="/admin/do" class="inline"{% if sheet %} data-sheet{% endif %}>{{ hidden(action, target, back, extra) }}<button type="submit" class="{{ cls }}"{% if disabled %} disabled{% endif %}{% if title %} title="{{ title }}"{% endif %}>{{ label }}</button></form>
+{%- endmacro %}
+
+{# On/off switch for one feature of one instance (posts the opposite state). #}
+{% macro switch(target, feature, on, back, label, locked=false) -%}
+<form method="post" action="/admin/do" class="inline">{{ hidden("feature", target, back, {"feature": feature, "on": "false" if on else "true"}) }}<button type="submit" class="switch" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="{{ label }}"{% if locked %} disabled title="locked: the console needs it"{% endif %}></button></form>
+{%- endmacro %}
+
+{% macro when(iso) -%}{% if iso %}<time datetime="{{ iso }}" title="{{ iso }}">{{ iso|when }}</time>{% else %}<span class="muted">–</span>{% endif %}{%- endmacro %}
+
+{% macro about() -%}
+<details class="about"><summary aria-label="About this data">i</summary><div>{{ caller() }}</div></details>
+{%- endmacro %}
+
+{% macro flash(msg, ok) -%}
+{% if msg %}<p class="flash {{ '' if ok else 'bad' }}" role="status">{{ msg }}</p>{% endif %}
+{%- endmacro %}

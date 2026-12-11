@@ -425,7 +425,7 @@ def test_form_flow_with_typed_confirmation(tmp_path):
             },
             follow_redirects=False,
         )
-        assert r.status_code == 303 and r.headers["location"].startswith("/admin/features?msg=")
+        assert r.status_code == 303 and r.headers["location"].startswith("/admin/compare/features?msg=")
         assert "kitchen+off" in r.headers["location"] and "ok=1" in r.headers["location"]
         page = c.post(
             "/admin/do", data={"action": "role", "target": "sam", "role": "admin", "back": "/admin/users"}
@@ -592,16 +592,18 @@ def test_restart_buttons_on_pages_and_confirm_flow(tmp_path):
     app, rig = _app(tmp_path)
     with TestClient(app, client=LOCAL) as c:
         _signed_in(c, rig.svc)
-        for p in ("/admin/features", "/admin/permissions", "/admin/connections"):
+        for p in ("/admin/compare/features", "/admin/compare/permissions", "/admin/compare/connections"):
             html = c.get(p).text
             assert html.count("Restart to apply") == 1 and 'name="target" value="sam"' in html  # sam only
             assert f'name="back" value="{p}"' in html
         ov = c.get("/admin").text
-        assert ov.count(">Restart<") == 1 and ov.count("Restart to apply") == 1  # alex plain, sam highlighted
+        assert (
+            ">Restart<" not in ov and "sam</b> · 1 change waits for a restart" in ov
+        )  # needs-you, no button
         assert rig.restarts == []
-        done = _confirm_restart(c, "sam", "/admin/features")
+        done = _confirm_restart(c, "sam", "/admin/features")  # an old back path lands on the new screen
         assert done.status_code == 303 and "restart=sam" in done.headers["location"]
-        assert done.headers["location"].startswith("/admin/features?")
+        assert done.headers["location"].startswith("/admin/compare/features?")
         assert rig.restarts == ["sam"]
         assert "console.restart" in [a[1] for a in rig.actions()]
         assert "restart-status" in c.get("/admin").text  # the page follows the restart

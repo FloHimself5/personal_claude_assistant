@@ -3,6 +3,7 @@ and the registry. Nothing here reads another instance's data directly."""
 
 from __future__ import annotations
 
+import zlib
 from typing import Any
 
 from ..instances.ops import _uptime
@@ -372,3 +373,207 @@ def audit(entries: list[Any], q: str = "", actor: str = "", action: str = "") ->
         "actors": sorted({str(d["actor"]).split(":")[0] for d in all_rows}),
         "actions": sorted({str(d["action"]) for d in all_rows}),
     }
+
+
+# ---- layout: sidebar, needs-attention items, pending changes, feature groups ----------------------------
+
+FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Daily life", ("routines", "reminders", "kitchen", "mealplan", "lists", "notes", "ideas", "birthdays",
+                    "memo", "capture", "learned", "learning", "workouts", "care", "jokes")),
+    ("Money and papers", ("expenses", "contracts", "paperwork", "lidl")),
+    ("Home and travel", ("smarthome", "transit", "driving", "commute", "location", "parking", "warnings",
+                         "spotify")),
+    ("Services", ("calendar", "connections", "mail_listener", "mail_triage", "messages", "media", "tts",
+                  "library", "files", "notify", "notifications", "app", "discord_board", "desktop",
+                  "device_actions", "us")),
+    ("Health", ("health", "health_weekly")),
+    ("Assistant", ("delegation", "context", "credits", "fastpath", "usersettings", "nightshift", "feedback",
+                   "regression", "claude_login")),
+    ("System", ("dashboard", "admin_console", "instance", "security", "backup", "logging", "debugger",
+                "doctor", "connectivity", "update_canary")),
+)  # fmt: skip
+FEATURE_LABELS = {
+    "routines": "Morning briefing", "kitchen": "Kitchen and shopping", "mealplan": "Meal plan",
+    "smarthome": "Smart home", "transit": "Public transport", "driving": "Driving times",
+    "mail_listener": "Mail listener", "mail_triage": "Mail triage", "tts": "Voice replies",
+    "discord_board": "Discord board", "device_actions": "Phone actions", "health_weekly": "Weekly health",
+    "usersettings": "Settings from chat", "nightshift": "Night shift", "claude_login": "Claude login",
+    "update_canary": "Update canary", "admin_console": "Admin console", "warnings": "Weather warnings",
+    "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
+    "context": "Day facts", "credits": "Credits", "fastpath": "Fast path", "notify": "Web push",
+}  # fmt: skip
+GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
+
+
+def feature_label(name: str) -> str:
+    if name.startswith("plugins."):
+        return f"Plugin: {name.split('.', 1)[1].replace('_', ' ')}"
+    return FEATURE_LABELS.get(name) or name.replace("_", " ").capitalize()
+
+
+def feature_group(name: str) -> str:
+    if name.startswith("plugins."):
+        return "Plugins"
+    return next((g for g, names in FEATURE_GROUPS if name in names), "Other")
+
+
+def shown(v: Any) -> str:
+    """A setting value as text (lists joined, None as "none")."""
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, list):
+        return ", ".join(str(x) for x in v) or "none"
+    return "none" if v is None else str(v)
+
+
+PERM_FIELDS = {
+    "agent.user_models": "user_models",
+    "delegation.user_enabled_tools": "user_enabled_tools",
+    "agent.daily_budget_usd": "daily_budget_usd",
+    "delegation.max_concurrent": "max_concurrent",
+}
+PERM_NAMES = {
+    "agent.user_models": "Models",
+    "delegation.user_enabled_tools": "Sub-agent tools",
+    "agent.daily_budget_usd": "Daily budget",
+    "delegation.max_concurrent": "Sub-agents at once",
+}
+
+
+def pending_changes(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Overrides that differ from what the running instance loaded: they apply at the next restart."""
+    c = _control(row)
+    feats = (row.get("summary") or {}).get("features") or {}
+    perms = c.get("perms") if isinstance(c.get("perms"), dict) else {}
+    out = []
+    for key, value in sorted((c.get("overrides") or {}).items()):
+        if key.endswith(".enabled"):
+            name = key[: -len(".enabled")]
+            if name in feats and bool(feats[name]) == bool(value):
+                continue
+            out.append({"key": key, "label": feature_label(name), "to": shown(value), "kind": "feature"})
+        elif key in PERM_FIELDS:
+            if perms and perms.get(PERM_FIELDS[key]) == value:
+                continue
+            out.append({"key": key, "label": PERM_NAMES[key], "to": shown(value), "kind": "perm"})
+    return out
+
+
+def attention_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """ "Needs you" rows with where to go: issues first, then restarts waiting for the admin."""
+    out = []
+    for r in rows:
+        name = str(r.get("name", ""))
+        person = f"/admin/people/{name}"
+        for line in issues(r):
+            if line.startswith("connection "):
+                href, go = f"{person}/connections", "Open connections"
+            elif line.startswith(("backup", "restore", "low disk", "security")):
+                href, go = "/admin/system/health", "Open health"
+            else:
+                href, go = person, f"Open {name}"
+            tone = "bad" if line == "not responding" or "fail" in line or "error" in line else "warn"
+            out.append({"name": name, "line": line, "href": href, "go": go, "tone": tone})
+        if _control(r).get("restart_needed"):
+            n = len(pending_changes(r))
+            line = (f"{n} change{'s wait' if n != 1 else ' waits'} for a restart" if n
+                    else "settings changed; waits for a restart")  # fmt: skip
+            out.append({"name": name, "line": line, "href": person, "go": "Review…", "tone": "warn"})
+    return out
+
+
+def nav(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The sidebar: Overview, one entry per person, Compare, Activity, System (with count badges)."""
+    cards = [card(r) for r in rows]
+    items = attention_items(rows)
+    per_person: dict[str, int] = {}
+    for it in items:
+        per_person[it["name"]] = per_person.get(it["name"], 0) + 1
+    people = [
+        {"key": f"people/{c['name']}", "label": c["name"], "href": f"/admin/people/{c['name']}",
+         "person": True, "sub": "admin" if c["role"] == "admin" else "",
+         "badge": per_person.get(c["name"], 0), "tone": "warn", "badge_title": "needs attention",
+         "status": c["status"]}
+        for c in cards
+    ]  # fmt: skip
+    needs_action = sum(n for c in cards for s, n in c["connections"].items() if s in NEEDS_ACTION)
+    jobs = sum(c["jobs_active"] for c in cards)
+    health = sum(1 for it in items if it["href"] == "/admin/system/health")
+
+    def item(
+        key: str, label: str, ico: str, badge: int = 0, tone: str = "", title: str = ""
+    ) -> dict[str, Any]:
+        return {"key": key, "label": label, "href": f"/admin/{key}", "icon": ico, "badge": badge,
+                "tone": tone, "badge_title": title, "person": False, "sub": ""}  # fmt: skip
+
+    overview_item = item("overview", "Overview", "overview", len(items), "warn", "need you")
+    overview_item["href"] = "/admin"
+    return {
+        "groups": [
+            {"title": "", "items": [overview_item]},
+            {"title": "People", "items": people},
+            {
+                "title": "Compare",
+                "items": [
+                    item("compare/features", "Features", "features"),
+                    item("compare/permissions", "Permissions", "permissions"),
+                    item(
+                        "compare/connections",
+                        "Connections",
+                        "connections",
+                        needs_action,
+                        "warn",
+                        "need action",
+                    ),
+                ],
+            },
+            {
+                "title": "Activity",
+                "items": [
+                    item("activity/jobs", "Jobs", "jobs", jobs, "acc", "active"),
+                    item("activity/usage", "Usage", "usage"),
+                    item("activity/audit", "Audit log", "audit"),
+                ],
+            },
+            {
+                "title": "System",
+                "items": [
+                    item("system/health", "Health", "health", health, "bad", "problems"),
+                    item("system/updates", "Updates", "updates"),
+                    item("system/devices", "This Mac & devices", "devices"),
+                ],
+            },
+        ],  # fmt: skip
+        "attention": len(items),
+    }
+
+
+def when(iso: Any, now: float | None = None) -> str:
+    """ISO time -> short local time: "today 10:00", "yesterday 08:15", "1 Dec 10:00", "1 Dec 2025"."""
+    from datetime import datetime
+
+    if not iso:
+        return "–"
+    try:
+        t = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return str(iso)[:16].replace("T", " ")
+    if t.tzinfo is not None:
+        t = t.astimezone()
+    today = datetime.fromtimestamp(now).date() if now is not None else datetime.now().date()
+    if len(str(iso)) <= 10:  # a date only
+        return f"{t.day} {t.strftime('%b')}" + (f" {t.year}" if t.year != today.year else "")
+    hm = t.strftime("%H:%M")
+    days = (today - t.date()).days
+    if days == 0:
+        return f"today {hm}"
+    if days == 1:
+        return f"yesterday {hm}"
+    if t.year != today.year:
+        return f"{t.day} {t.strftime('%b')} {t.year}"
+    return f"{t.day} {t.strftime('%b')} {hm}"
+
+
+def hue(name: Any) -> int:
+    """A stable avatar colour (1-5) per name."""
+    return zlib.crc32(str(name).encode()) % 5 + 1

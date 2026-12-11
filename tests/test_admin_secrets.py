@@ -182,7 +182,7 @@ def test_secrets_screen_and_security_buttons(tmp_path):
         assert "Scan now" in sec and "Backup now" in sec
         r = c.post("/admin/do", data={"action": "scan", "target": "sam", "back": "/admin/security"},
                    follow_redirects=False)  # fmt: skip
-        assert r.status_code == 303 and r.headers["location"].startswith("/admin/security?msg=")
+        assert r.status_code == 303 and r.headers["location"].startswith("/admin/system/health?msg=")
         assert "scan" in [a for _n, a, *_ in sent]
         assert "console.scan" in [a for _x, a, _t, _r in rig.actions()]
         j = c.post("/admin/api/v1/control", headers={"Authorization": f"Bearer {token}"},

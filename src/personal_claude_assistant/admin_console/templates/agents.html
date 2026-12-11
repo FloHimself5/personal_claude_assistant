@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Agents &amp; jobs · Jarvis Admin{% endblock %}
-{% block main %}
+{% block main %}<div class="page">
 <div class="head"><h1>Agents &amp; jobs</h1><span class="sub">sub-agent jobs per instance · updates live</span></div>
 {% for a in ag %}
 <section class="card">
@@ -25,4 +25,4 @@
 </section>
 {% endfor %}
 <p class="note">Status and metadata only (times UTC). Job tasks, results, errors and chats stay on each instance.</p>
-{% endblock %}
+</div>{% endblock %}

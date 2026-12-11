@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Users & roles · Jarvis Admin{% endblock %}
-{% block main %}
+{% block main %}<div class="page">
 <div class="head"><h1>Users &amp; roles</h1><span class="sub">from the instance registry · changes are audited</span></div>
 {% include "_flash.html" %}
 <section class="card" style="overflow-x:auto">
@@ -10,14 +10,14 @@
   {% for u in users %}
     <tr><td><span class="dot {{ u.status }}"></span> {{ u.name }}{% if u.restart_needed %} <span class="pill warn">restart needed</span>{% endif %}</td><td>{{ u.person }}</td>
       <td><form method="post" action="/admin/do" class="row">
-        <input type="hidden" name="action" value="role"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/users">
+        <input type="hidden" name="action" value="role"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/people">
         <select name="role" aria-label="Role of {{ u.name }}">{% for r in roles %}<option value="{{ r }}"{% if r == u.role %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
         <button class="plain" type="submit">Set</button></form></td>
       <td>{{ u.port or "" }}</td>
       <td>{{ u.status }}{% if u.uptime %} · {{ u.uptime }}{% endif %}</td><td>{{ u.version }}</td>
       <td>{{ u.devices_count }}{% if u.app_versions %} · app {{ u.app_versions|join(", ") }}{% endif %}</td>
       <td class="note">{{ u.share_points|join(", ") or "–" }}</td>
-      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="restart"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/users"><button class="plain" type="submit">Restart</button></form></td></tr>
+      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="restart"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/people"><button class="plain" type="submit">Restart</button></form></td></tr>
   {% else %}<tr><td colspan="9" class="note">No instances found.</td></tr>{% endfor %}
   </tbody>
 </table>
@@ -29,7 +29,7 @@
   <tbody>
   {% for u in users %}
     <tr><td>{{ u.name }}</td><td>{{ u.app_offered or "build output (every build)" }}{% if u.app_released_by %} <span class="note">· released by {{ u.app_released_by }}</span>{% endif %}</td><td>{{ u.app_build or "–" }}</td>
-      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="apprelease"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/users"><button class="plain" type="submit"{% if not u.app_build %} disabled{% endif %}>Release to {{ u.name }}</button></form></td></tr>
+      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="apprelease"><input type="hidden" name="target" value="{{ u.name }}"><input type="hidden" name="back" value="/admin/people"><button class="plain" type="submit"{% if not u.app_build %} disabled{% endif %}>Release to {{ u.name }}</button></form></td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -43,11 +43,11 @@ major). A released copy is what that phone is offered until you release again. T
   <tbody>
   {% for d in devices %}
     <tr><td>{{ d.name }}</td><td>{{ d.created|ago }}</td><td>{{ d.last_seen|ago }}</td>
-      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="revoke"><input type="hidden" name="target" value="{{ d.name }}"><input type="hidden" name="back" value="/admin/users"><button class="plain" type="submit">Revoke</button></form></td></tr>
+      <td><form method="post" action="/admin/do"><input type="hidden" name="action" value="revoke"><input type="hidden" name="target" value="{{ d.name }}"><input type="hidden" name="back" value="/admin/people"><button class="plain" type="submit">Revoke</button></form></td></tr>
   {% else %}<tr><td colspan="4" class="note">No console devices.</td></tr>{% endfor %}
   </tbody>
 </table>
 </section>
 <p class="note">Role changes, restarts and revokes ask you to type the name first. A role change takes effect after a
 restart; one admin at a time (making one admin turns the old admin into a user).</p>
-{% endblock %}
+</div>{% endblock %}

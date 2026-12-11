@@ -394,3 +394,56 @@ async def test_classic_mode_shows_this_instance_only():
     rows = await instance_rows(ctx)
     assert [(r["name"], r["up"], r["summary"]["version"]) for r in rows] == [("alex", True, "1")]
     assert await instance_rows(None) == []
+
+
+# --- layout: sidebar, old paths, back links, times ---------------------------------------------------
+
+
+def test_old_paths_redirect_and_keep_the_query(tmp_path):
+    app, svc = _app(tmp_path)
+    with TestClient(app, client=LOCAL) as c:
+        assert c.get("/admin/features", follow_redirects=False).headers["location"] == "/admin/welcome"
+        auth = {"Authorization": f"Bearer {_pair(c, svc)}"}
+        moved = {"/admin/users": "/admin/people", "/admin/features": "/admin/compare/features",
+                 "/admin/insights?days=30": "/admin/activity/usage?days=30",
+                 "/admin/audit?actor=cli": "/admin/activity/audit?actor=cli",
+                 "/admin/security": "/admin/system/health",
+                 "/admin/agents": "/admin/activity/jobs"}  # fmt: skip
+        for old, new in moved.items():
+            r = c.get(old, headers=auth, follow_redirects=False)
+            assert r.status_code == 303 and r.headers["location"] == new, old
+    with TestClient(app, client=PUBLIC) as c:
+        assert c.get("/admin/users").status_code == 404
+
+
+def test_back_links_stay_in_the_console():
+    from personal_claude_assistant.admin_console.web import _back, _with
+
+    assert _back("/admin/features") == "/admin/compare/features"
+    assert _back("/admin/compare/features?sel=kitchen") == "/admin/compare/features?sel=kitchen"
+    for bad in ("https://evil.example/", "//evil.example", "/admin/../x", "/admin?next=//x", "/adminx"):
+        assert _back(bad) == "/admin", bad
+    assert _with("/admin/x?sel=a", {"ok": 1}) == "/admin/x?sel=a&ok=1"
+
+
+def test_sidebar_and_needs_you():
+    rows = _rows()
+    rows[1]["summary"]["control"] = {"restart_needed": True, "overrides": {"kitchen.enabled": False}}
+    nav = views.nav(rows)
+    groups = {g["title"]: g["items"] for g in nav["groups"]}
+    assert [i["label"] for i in groups["People"]] == ["alex", "sam", "old"]
+    assert [i["label"] for i in groups["System"]] == ["Health", "Updates", "This Mac & devices"]
+    assert groups[""][0]["badge"] == nav["attention"] == len(views.attention_items(rows))
+    needs = views.attention_items(rows)
+    conn = {"name": "sam", "line": "connection calendar: needs action", "tone": "warn",
+            "href": "/admin/people/sam/connections", "go": "Open connections"}  # fmt: skip
+    assert conn in needs
+    assert any(n["name"] == "sam" and "restart" in n["line"] for n in needs)
+
+
+def test_when_is_short_and_local():
+    now = datetime(2026, 12, 11, 12, 0).astimezone()
+    assert views.when(now.replace(hour=9).isoformat(), now.timestamp()) == "today 09:00"
+    assert views.when((now - timedelta(days=1)).isoformat(), now.timestamp()).startswith("yesterday")
+    assert views.when("2026-12-01", now.timestamp()) == "1 Dec"
+    assert views.when(None) == "–" and views.when("garbage") == "garbage"

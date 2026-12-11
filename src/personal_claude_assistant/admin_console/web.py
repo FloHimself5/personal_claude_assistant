@@ -11,11 +11,12 @@ import csv
 import hashlib
 import io
 import json
+import re
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -35,18 +36,17 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
-SCREENS = [
-    ("Monitor", [("overview", "Overview", "/admin"), ("insights", "Insights", "/admin/insights"),
-                 ("agents", "Agents & jobs", "/admin/agents"),
-                 ("security", "Security & backups", "/admin/security"),
-                ("secrets", "Secrets", "/admin/secrets")]),
-    ("Manage", [("users", "Users & roles", "/admin/users"),
-                ("permissions", "Permissions", "/admin/permissions"),
-                ("features", "Features", "/admin/features"),
-                ("connections", "Connections", "/admin/connections")]),
-    ("Record", [("audit", "Audit log", "/admin/audit")]),
-]  # fmt: skip
-"""Sidebar: screens without a path come in later phases (shown, not clickable)."""
+MOVED = {
+    "/admin/users": "/admin/people",
+    "/admin/features": "/admin/compare/features",
+    "/admin/permissions": "/admin/compare/permissions",
+    "/admin/connections": "/admin/compare/connections",
+    "/admin/insights": "/admin/activity/usage",
+    "/admin/agents": "/admin/activity/jobs",
+    "/admin/audit": "/admin/activity/audit",
+    "/admin/security": "/admin/system/health",
+}
+"""Screens of the first console layout and where they live now (old links and bookmarks keep working)."""
 
 
 def _bearer(request: Request) -> str:
@@ -71,11 +71,25 @@ async def instance_rows(ctx: Any) -> list[dict[str, Any]]:
     return []
 
 
+_BACK = re.compile(r"/admin(/[A-Za-z0-9_./\-]*)?(\?sel=[A-Za-z0-9_.\-]{1,60})?")
+
+
 def _back(path: str) -> str:
-    """Where a form returns to: a console page only (no open redirect)."""
+    """Where a form returns to: a console page only (no open redirect), old paths mapped to new ones;
+    the only query kept is the selected row of a list (``?sel=<name>``)."""
     path = path or "/admin"
-    ok = path.startswith("/admin") and "//" not in path and "\\" not in path and "?" not in path
-    return path if ok else "/admin"
+    ok = _BACK.fullmatch(path) is not None and "//" not in path and ".." not in path
+    if not ok:
+        return "/admin"
+    base, _, query = path.partition("?")
+    moved = MOVED.get(base, base)
+    if "?" in moved:
+        return moved
+    return f"{moved}?{query}" if query else moved
+
+
+def _with(back: str, params: dict[str, Any]) -> str:
+    return back + ("&" if "?" in back else "?") + urlencode(params)
 
 
 FORM_ARGS = ("feature", "on", "key", "value", "role", "service")
@@ -136,8 +150,12 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
     )
     env.filters["ago"] = lambda ts: views.ago(ts, svc.clock())
 
+    env.filters["when"] = lambda iso: views.when(iso, svc.clock())
+    env.filters["hue"] = views.hue
+    env.globals.update(feature_label=views.feature_label)
+
     def page(name: str, status: int = 200, **data: Any) -> HTMLResponse:
-        html = env.get_template(name).render(screens=SCREENS, **data)
+        html = env.get_template(name).render(**data)
         return HTMLResponse(html, status_code=status, headers=HEADERS)
 
     def guard(request: Request) -> None:
@@ -186,28 +204,58 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
 
     # ---- pages ----------------------------------------------------------------------------------
 
+    def welcome() -> Response:
+        return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+
+    def screen(
+        name: str, dev: Any, rows: list[dict[str, Any]], active: str, status: int = 200, **data: Any
+    ) -> HTMLResponse:
+        """A console screen inside the window: sidebar (people, badges), toolbar, the screen's body."""
+        return page(name, status, device=dev.name, nav=views.nav(rows), active=active, **data)
+
+    def moved(new: str) -> Callable[[Request], Awaitable[Response]]:
+        async def go(request: Request) -> Response:
+            guard(request)
+            if device_of(request) is None:
+                return welcome()
+            query = request.url.query
+            to = new + (("&" if "?" in new else "?") + query if query else "")
+            return RedirectResponse(to, status_code=303, headers=HEADERS)
+
+        return go
+
+    for old, new in MOVED.items():
+        app.add_api_route(old, moved(new), methods=["GET"], include_in_schema=False)
+
     @app.get("/admin", response_class=HTMLResponse)
-    async def console_overview(request: Request) -> Response:
+    async def console_overview(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+            return welcome()
         rows = await instance_rows(ctx())
         from .ideas import collect
 
-        return page(
-            "overview.html", active="overview", device=dev.name, ov=views.overview(rows), live=True,
-            ideas=collect(ctx(), rows),
+        return screen(
+            "overview.html", dev, rows, "overview", ov=views.overview(rows), live=True,
+            needs=views.attention_items(rows), ideas=collect(ctx(), rows), msg=msg[:300], ok=ok,
         )  # fmt: skip
 
-    @app.get("/admin/users", response_class=HTMLResponse)
-    async def console_users(request: Request, msg: str = "", ok: int = 1) -> Response:
+    @app.get("/admin/people", response_class=HTMLResponse)
+    async def console_people(request: Request, tab: str = "", msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+            return welcome()
+        rows = await instance_rows(ctx())
+        if tab and rows:
+            first = quote(str(rows[0].get("name", "")), safe="")
+            return RedirectResponse(f"/admin/people/{first}/{quote(tab, safe='')}", 303, headers=HEADERS)
+        return screen("users.html", dev, rows, "people", users=await users_of(rows),
+                      devices=svc.list_devices(), msg=msg[:300], ok=ok, roles=ROLES)  # fmt: skip
+
+    async def users_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         from ..instances.appupdate import state as app_state
         from ..instances.registry import load_shared
 
-        rows = await instance_rows(ctx())
         shared = load_shared() if ctx() is not None and ctx().instances is not None else {}
         users = views.users(rows, shared)
         for u in users:
@@ -216,79 +264,80 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             except ValueError:
                 s = {"offered": "", "released_by": "", "build": ""}
             u.update(app_offered=s["offered"], app_released_by=s["released_by"], app_build=s["build"])
-        return page(
-            "users.html", active="users", device=dev.name, users=users,
-            devices=svc.list_devices(), msg=msg[:300], ok=ok, roles=ROLES,
-        )  # fmt: skip
+        return users
 
-    @app.get("/admin/features", response_class=HTMLResponse)
+    @app.get("/admin/compare/features", response_class=HTMLResponse)
     async def console_features(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        fx = views.features(await instance_rows(ctx()))
-        return page("features.html", active="features", device=dev.name, fx=fx, msg=msg[:300], ok=ok)
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("features.html", dev, rows, "compare/features", fx=views.features(rows), msg=msg[:300],
+                      ok=ok)  # fmt: skip
 
-    @app.get("/admin/permissions", response_class=HTMLResponse)
+    @app.get("/admin/compare/permissions", response_class=HTMLResponse)
     async def console_permissions(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        perms = views.permissions(await instance_rows(ctx()))
-        return page("permissions.html", active="permissions", device=dev.name, perms=perms, msg=msg[:300],
-                    ok=ok, labels=PERM_LABELS)  # fmt: skip
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("permissions.html", dev, rows, "compare/permissions", perms=views.permissions(rows),
+                      msg=msg[:300], ok=ok, labels=PERM_LABELS)  # fmt: skip
 
-    @app.get("/admin/connections", response_class=HTMLResponse)
+    @app.get("/admin/compare/connections", response_class=HTMLResponse)
     async def console_connections(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        cx = views.connections(await instance_rows(ctx()))
-        return page("connections.html", active="connections", device=dev.name, cx=cx, msg=msg[:300], ok=ok)
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("connections.html", dev, rows, "compare/connections", cx=views.connections(rows),
+                      msg=msg[:300], ok=ok)  # fmt: skip
 
-    @app.get("/admin/insights", response_class=HTMLResponse)
+    @app.get("/admin/activity/usage", response_class=HTMLResponse)
     async def console_insights(request: Request, days: int = 7) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        ins = views.insights(await instance_rows(ctx()), days)
-        return page("insights.html", active="insights", device=dev.name, ins=ins, live=True)
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("insights.html", dev, rows, "activity/usage", ins=views.insights(rows, days), live=True)
 
-    @app.get("/admin/agents", response_class=HTMLResponse)
+    @app.get("/admin/activity/jobs", response_class=HTMLResponse)
     async def console_agents(request: Request) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        ag = views.agents(await instance_rows(ctx()))
-        return page("agents.html", active="agents", device=dev.name, ag=ag, live=True)
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("agents.html", dev, rows, "activity/jobs", ag=views.agents(rows), live=True)
 
-    @app.get("/admin/security", response_class=HTMLResponse)
+    @app.get("/admin/system/health", response_class=HTMLResponse)
     async def console_security(request: Request, msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        sx = views.security(await instance_rows(ctx()))
-        return page("security.html", active="security", device=dev.name, sx=sx, live=True,
-                    msg=msg[:300], ok=ok)  # fmt: skip
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("security.html", dev, rows, "system/health", sx=views.security(rows), live=True,
+                      msg=msg[:300], ok=ok)  # fmt: skip
 
     @app.get("/admin/secrets", response_class=HTMLResponse)
     async def console_secrets(request: Request) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
-        return page("secrets.html", active="secrets", device=dev.name, sx=await ctl.secrets())
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("secrets.html", dev, rows, "", sx=await ctl.secrets())
 
-    @app.get("/admin/audit", response_class=HTMLResponse)
+    @app.get("/admin/activity/audit", response_class=HTMLResponse)
     async def console_audit(
         request: Request, q: str = "", actor: str = "", action: str = "", limit: int = 200
     ) -> Response:
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+            return welcome()
+        rows = await instance_rows(ctx())
         au = views.audit(svc.audit.recent(limit), q[:80], actor[:40], action[:60])
-        return page("audit.html", active="audit", device=dev.name, au=au, verified=svc.audit.verify(),
-                    q=q[:80], actor=actor[:40], action=action[:60], limit=limit, live=True,
-                    live_events="audit")  # fmt: skip
+        return screen("audit.html", dev, rows, "activity/audit", au=au, verified=svc.audit.verify(),
+                      q=q[:80], actor=actor[:40], action=action[:60], limit=limit, live=True,
+                      live_events="audit")  # fmt: skip
 
     @app.get("/admin/audit.csv")
     async def console_audit_csv(
@@ -332,14 +381,17 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         """From the Mac menu bar: the usual typed confirmation; nothing restarts on this GET."""
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+            return welcome()
         out = await ctl.run(f"console:{dev.name}", "restart", name)
         if out.confirm is None:
             return RedirectResponse(
-                f"/admin?{urlencode({'msg': out.line, 'ok': 0})}", status_code=303, headers=HEADERS
+                _with("/admin", {"msg": out.line, "ok": 0}), status_code=303, headers=HEADERS
             )
-        return page("confirm.html", device=dev.name, action="restart", target=name, args={}, back="/admin",
-                    nonce=out.confirm["nonce"], phrase=out.confirm["phrase"])  # fmt: skip
+        rows = await instance_rows(ctx())
+        back = f"/admin/people/{quote(name, safe='')}"
+        sheet = {"action": "restart", "target": name, "args": {}, "back": back,
+                 "nonce": out.confirm["nonce"], "phrase": out.confirm["phrase"]}  # fmt: skip
+        return screen("confirm.html", dev, rows, f"people/{name}", sheet=sheet)
 
     @app.get("/admin/restart-status")
     async def console_restart_status(
@@ -354,7 +406,7 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         """Every console form posts here; destructive actions come back as a typed-confirmation page."""
         dev = device_of(request)
         if dev is None:
-            return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
+            return welcome()
         form = await request.form()
         action, target = str(form.get("action", "")), str(form.get("target", ""))
         args = {k: str(form[k]) for k in FORM_ARGS if k in form}
@@ -364,13 +416,16 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             confirm=str(form.get("confirm", "")), typed=str(form.get("typed", "")),
         )  # fmt: skip
         if out.confirm is not None:
-            return page("confirm.html", device=dev.name, action=action, target=target, args=args, back=back,
-                        nonce=out.confirm["nonce"], phrase=out.confirm["phrase"])  # fmt: skip
+            sheet = {"action": action, "target": target, "args": args, "back": back,
+                     "nonce": out.confirm["nonce"], "phrase": out.confirm["phrase"]}  # fmt: skip
+            if request.headers.get("x-jarvis-sheet"):  # the page shows it as a sheet over itself
+                html = env.get_template("_sheet.html").render(sheet=sheet)
+                return HTMLResponse(html, headers={**HEADERS, "X-Sheet": "1"})
+            return screen("confirm.html", dev, await instance_rows(ctx()), "", sheet=sheet)
         params = {"msg": out.line, "ok": int(out.ok)}
         if action == "restart" and out.ok:
-            params["restart"] = target  # the page then follows the restart (see base.html)
-        query = urlencode(params)
-        return RedirectResponse(f"{back}?{query}", status_code=303, headers=HEADERS)
+            params["restart"] = target  # the page then follows the restart (see _app.js)
+        return RedirectResponse(_with(back, params), status_code=303, headers=HEADERS)
 
     @app.get("/admin/welcome", response_class=HTMLResponse)
     async def console_welcome(request: Request) -> Response:

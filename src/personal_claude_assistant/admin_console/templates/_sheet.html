@@ -1,0 +1,21 @@
+{# Typed confirmation (contents of <dialog class="sheet">): sheet = {action, target, args, back, nonce, phrase} #}
+{% set a = sheet.action %}{% set t = sheet.target %}
+<form method="post" action="/admin/do">
+  <div class="sheet-body">
+    <h2>Confirm: {{ a }} {{ t }}</h2>
+    <input type="hidden" name="action" value="{{ a }}"><input type="hidden" name="target" value="{{ t }}">
+    <input type="hidden" name="back" value="{{ sheet.back }}"><input type="hidden" name="confirm" value="{{ sheet.nonce }}">
+    {% for k, v in sheet.args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <p>{% if a == "role" %}Set <b>{{ t }}</b> to role <b>{{ sheet.args.role }}</b>. It takes effect after the next restart; making someone admin turns the old admin into a user.
+    {% elif a == "restart" %}Restart <b>{{ t }}</b>. It waits for running jobs first and applies all pending changes.
+    {% elif a == "apprelease" %}Release the newest app build to <b>{{ t }}</b>'s phone. It keeps that copy until you release again.
+    {% elif a == "revoke" %}Revoke the console device <b>{{ t }}</b>. It has to pair again.
+    {% elif a == "disconnect" %}Disconnect <b>{{ sheet.args.service }}</b> on <b>{{ t }}</b> and delete what was stored for it.
+    {% else %}{{ a }} {{ t }}{% endif %}</p>
+    <label class="field">Type <code>{{ sheet.phrase }}</code> to confirm<input class="wide" name="typed" data-phrase="{{ sheet.phrase }}" autocomplete="off" spellcheck="false" autofocus required></label>
+  </div>
+  <div class="sheet-foot">
+    <a class="btn" href="{{ sheet.back }}" data-cancel>Cancel</a>
+    <button type="submit" class="{{ 'danger' if a in ('disconnect', 'revoke') else 'primary' }}" data-ok>{{ {"restart": "Restart", "role": "Change role", "apprelease": "Release", "revoke": "Revoke", "disconnect": "Disconnect"}.get(a, "Confirm") }}</button>
+  </div>
+</form>

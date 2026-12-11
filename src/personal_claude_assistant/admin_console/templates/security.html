@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Security &amp; backups · Jarvis Admin{% endblock %}
-{% block main %}
+{% block main %}<div class="page">
 <div class="head"><h1>Security &amp; backups</h1><span class="sub">last scan, backup, restore test and disk watch per instance</span></div>
 {% include "_flash.html" %}
 <section class="card">
@@ -24,7 +24,7 @@
       {% for act, label, on in (("scan", "Scan now", true), ("backup", "Backup now", true)) %}{% if on %}
       <form method="post" action="/admin/do" style="display:inline">
         <input type="hidden" name="action" value="{{ act }}"><input type="hidden" name="target" value="{{ x.name }}">
-        <input type="hidden" name="back" value="/admin/security"><button class="plain" type="submit">{{ label }}</button></form>
+        <input type="hidden" name="back" value="/admin/system/health"><button class="plain" type="submit">{{ label }}</button></form>
       {% endif %}{% endfor %}
       {% else %}<span class="note">not running</span>{% endif %}</td></tr>
   {% endfor %}
@@ -32,4 +32,4 @@
 {% for x in sx %}{% if x.update %}<p class="note">{{ x.name }} · Last update check: {{ (x.update.at or "")[:10] }} · {{ {"green": "tests green", "red": "tests failing", "none": "nothing to update", "error": "check failed"}.get(x.update.result, x.update.result) }}{% if x.update.packages %} · {{ x.update.packages }} packages{% endif %}</p>{% endif %}{% endfor %}
 </section>
 <p class="note">"Scan now" and "Backup now" run on the instance and are written to the audit log; this page updates by itself when they finish (a backup can take a while). Findings and file names stay on the instance.</p>
-{% endblock %}
+</div>{% endblock %}
