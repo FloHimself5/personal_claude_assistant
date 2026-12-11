@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -172,7 +173,7 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
     var afterMicGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
-        if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, "Microphone permission needed", Toast.LENGTH_SHORT).show()
+        if (granted) afterMicGrant?.invoke() else Toast.makeText(ctx, ctx.getString(R.string.ui_mic_needed), Toast.LENGTH_SHORT).show()
         afterMicGrant = null
     }
     fun withMic(action: () -> Unit) {
@@ -273,7 +274,7 @@ fun ChatScreen(
             item {
                 if (state.hasMore && state.messages.isNotEmpty()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = { vm.loadOlder() }) { MonoLabel("Load earlier", color = Jarvis.Accent) }
+                        TextButton(onClick = { vm.loadOlder() }) { MonoLabel(stringResource(R.string.ui_load_earlier), color = Jarvis.Accent) }
                     }
                 }
             }
@@ -283,10 +284,10 @@ fun ChatScreen(
                     is ChatItem.JobRow -> JobProgressRow(row)
                 }
             }
-            if (state.typing) item { MonoLabel("Jarvis is working…", color = Jarvis.Accent) }
+            if (state.typing) item { MonoLabel(stringResource(R.string.ui_jarvis_is_working), color = Jarvis.Accent) }
         }
         state.upload?.let { p ->
-            MonoLabel("Uploading ${(p * 100).toInt()} %", Modifier.padding(horizontal = 14.dp))
+            MonoLabel(stringResource(R.string.ui_uploading, (p * 100).toInt()), Modifier.padding(horizontal = 14.dp))
             LinearProgressIndicator(
                 progress = { p },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -343,16 +344,16 @@ private fun OrbHeader(
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
-        vm.voiceHint(if (granted) "Hold the orb to talk" else "Microphone permission needed")
+        vm.voiceHint(ctx.getString(if (granted) R.string.ui_orb_hold else R.string.ui_mic_needed))
     }
     val label = when (mode) {
-        OrbMode.RECORDING -> if (pttActive) "RECORDING ${PushToTalk.clock(elapsed)} · slide away to cancel" else "Recording memo"
-        OrbMode.CANCEL -> "Release to cancel"
-        OrbMode.SENDING -> "SENDING…"
-        OrbMode.LISTENING -> voice.partial.ifBlank { "Listening…" }
-        OrbMode.WORKING -> state.voiceHint ?: "Jarvis is working"
-        OrbMode.OFFLINE -> state.voiceHint ?: "Connecting · hold to talk"
-        OrbMode.IDLE -> state.voiceHint ?: "Hold to talk"
+        OrbMode.RECORDING -> if (pttActive) stringResource(R.string.ui_orb_recording, PushToTalk.clock(elapsed)) else stringResource(R.string.ui_orb_memo)
+        OrbMode.CANCEL -> stringResource(R.string.ui_orb_release)
+        OrbMode.SENDING -> stringResource(R.string.ui_orb_sending)
+        OrbMode.LISTENING -> voice.partial.ifBlank { stringResource(R.string.ui_orb_listening) }
+        OrbMode.WORKING -> state.voiceHint ?: stringResource(R.string.ui_orb_working)
+        OrbMode.OFFLINE -> state.voiceHint ?: stringResource(R.string.ui_orb_offline)
+        OrbMode.IDLE -> state.voiceHint ?: stringResource(R.string.ui_orb_idle)
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Orb(
@@ -468,6 +469,7 @@ fun Orb(
         else -> listOf(Color(0xFF9FF1FF), Color(0xFF1D8FBF), Color(0xFF0A3550))
     }
     val active = mode == OrbMode.LISTENING || mode == OrbMode.RECORDING || mode == OrbMode.SENDING
+    val voiceCd = stringResource(R.string.ui_cd_voice_ptt)
     Canvas(
         modifier
             .size(150.dp)
@@ -504,7 +506,7 @@ fun Orb(
             }
             .semantics {
                 role = Role.Button
-                contentDescription = "Jarvis voice: hold to talk, release to send, slide away to cancel"
+                contentDescription = voiceCd
                 stateDescription = mode.name.lowercase()
             },
     ) {
@@ -582,7 +584,7 @@ private fun Composer(
         camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) takePhoto() else Toast.makeText(ctx, "Camera permission needed", Toast.LENGTH_SHORT).show()
+        if (granted) takePhoto() else Toast.makeText(ctx, ctx.getString(R.string.ui_cam_needed), Toast.LENGTH_SHORT).show()
     }
 
     // shortcut / tile / widget requests
@@ -590,7 +592,7 @@ private fun Composer(
         when (state.launch) {
             Launch.KEYBOARD -> { focus.requestFocus(); keyboard?.show() }
             // push-to-talk lives on the orb: close the keyboard so the orb shows, and say how it works
-            Launch.VOICE -> { keyboard?.hide(); focusManager.clearFocus(); vm.voiceHint("Hold the orb to talk") }
+            Launch.VOICE -> { keyboard?.hide(); focusManager.clearFocus(); vm.voiceHint(ctx.getString(R.string.ui_orb_hold)) }
             Launch.MEMO -> voice.startMemo()
             Launch.PHOTO -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             Launch.CHAT, null -> Unit
@@ -601,15 +603,15 @@ private fun Composer(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(painterResource(R.drawable.ic_attach), contentDescription = "Attach", tint = Jarvis.TextMuted)
+                Icon(painterResource(R.drawable.ic_attach), contentDescription = stringResource(R.string.ui_attach), tint = Jarvis.TextMuted)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Photo or video") }, onClick = {
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_photo_or_video)) }, onClick = {
                     menu = false
                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 })
-                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; documents.launch(arrayOf("*/*")) })
-                DropdownMenuItem(text = { Text("Take a photo") }, onClick = {
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_file)) }, onClick = { menu = false; documents.launch(arrayOf("*/*")) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.ui_take_a_photo)) }, onClick = {
                     menu = false
                     if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
                     else cameraPermission.launch(Manifest.permission.CAMERA)
@@ -640,7 +642,7 @@ private fun Composer(
             )
         } else {
             IconButton(onClick = { vm.send(input); setInput("") }) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Jarvis.Accent)
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ui_send), tint = Jarvis.Accent)
             }
         }
     }
@@ -649,6 +651,7 @@ private fun Composer(
 /** Tap → [onTap]; press and hold (≥ 400 ms) → [onHoldStart], release → [onHoldEnd]. */
 @Composable
 private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Unit, onHoldEnd: () -> Unit) {
+    val micCd = stringResource(R.string.ui_cd_mic)
     val tap by rememberUpdatedState(onTap)
     val start by rememberUpdatedState(onHoldStart)
     val end by rememberUpdatedState(onHoldEnd)
@@ -675,7 +678,7 @@ private fun MicButton(active: Boolean, onTap: () -> Unit, onHoldStart: () -> Uni
                     }
                 }
             }
-            .semantics { contentDescription = "Voice: tap to dictate, hold to record a memo" },
+            .semantics { contentDescription = micCd },
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = if (active) Jarvis.Error else Jarvis.Accent)
@@ -688,9 +691,9 @@ private fun RecordingBar(vm: AppViewModel) {
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).glass(border = Jarvis.Error).padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MonoLabel("● Recording voice memo", Modifier.weight(1f), color = Jarvis.Error)
-        TextButton(onClick = { vm.stopMemo(send = false) }) { Text("Cancel") }
-        TextButton(onClick = { vm.stopMemo(send = true) }) { Text("Send") }
+        MonoLabel(stringResource(R.string.ui_recording_voice_memo), Modifier.weight(1f), color = Jarvis.Error)
+        TextButton(onClick = { vm.stopMemo(send = false) }) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = { vm.stopMemo(send = true) }) { Text(stringResource(R.string.ui_send)) }
     }
 }
 
@@ -756,7 +759,7 @@ private fun MessageBody(m: Message, vm: AppViewModel) {
     if (m.text.isNotEmpty()) MarkdownText(m.text)
     m.files.forEach { FileLink(it, vm) }
     m.audioUrl?.let { SpeakButton(m.id, vm.audioUrl(it)) }
-    if (m.pending) MonoLabel("sending…")
+    if (m.pending) MonoLabel(stringResource(R.string.ui_sending))
 }
 
 /** Play / stop the spoken version of an assistant reply. */
@@ -841,6 +844,7 @@ private fun ActionRunRow(req: io.github.jarvis.companion.device.ActionRequest, m
 private fun QuietLine(card: MsgCard, m: Message) {
     val ctx = LocalContext.current
     val url = card.url.ifEmpty { card.buttons.firstOrNull { it.url.isNotEmpty() }?.url.orEmpty() }
+    val quietCd = card.title + if (url.isNotEmpty()) stringResource(R.string.ui_cd_opens_report) else ""
     Row(
         Modifier
             .fillMaxWidth()
@@ -848,7 +852,7 @@ private fun QuietLine(card: MsgCard, m: Message) {
             .drawBehind { drawRect(Jarvis.Ok, size = Size(2.dp.toPx(), size.height)) }
             .then(if (url.isNotEmpty()) Modifier.clickable { openUrl(ctx, url) } else Modifier)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-            .semantics { contentDescription = card.title + if (url.isNotEmpty()) ", opens the full report" else "" },
+            .semantics { contentDescription = quietCd },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

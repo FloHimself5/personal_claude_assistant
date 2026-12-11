@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,11 +77,11 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (selecting) "${ui.selected.size} ausgewählt" else "Vokabeln",
+                    if (selecting) stringResource(R.string.ui_vocab_selected, ui.selected.size) else stringResource(R.string.ui_tab_vocab),
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text,
                 )
                 if (selecting) {
-                    Pill("Abbrechen") { learn.clearSelection() }
+                    Pill(stringResource(R.string.ui_cancel_selection)) { learn.clearSelection() }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         MonoLabel("FR +")
@@ -92,11 +94,11 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
                 }
             }
             OutlinedTextField(
-                ui.query, learn::setQuery, Modifier.fillMaxWidth(), placeholder = { Text("Suchen") }, singleLine = true,
+                ui.query, learn::setQuery, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.ui_search)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions.Default,
             )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VocabChip("Alle ${VocabLogic.allCount(page)}", ui.status == null) { learn.setStatus(null) }
+                VocabChip(stringResource(R.string.ui_vocab_all, VocabLogic.allCount(page)), ui.status == null) { learn.setStatus(null) }
                 VocabLogic.STATUSES.forEach { (key, label) ->
                     VocabChip("$label ${page?.statusCounts?.get(key) ?: 0}", ui.status == key) { learn.setStatus(if (ui.status == key) null else key) }
                 }
@@ -117,8 +119,8 @@ fun VocabPane(ui: LearnUi, learn: LearnController, speak: (String) -> Unit, modi
         LaunchedEffect(nearEnd, ui.words.size) { if (nearEnd) learn.loadVocab(append = true) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                ui.words.isEmpty() && ui.vocabLoading -> MonoLabel("Loading…", Modifier.padding(16.dp))
-                ui.words.isEmpty() -> Text("Keine Vokabeln gefunden.", Modifier.padding(16.dp), color = Jarvis.TextMuted)
+                ui.words.isEmpty() && ui.vocabLoading -> MonoLabel(stringResource(R.string.ui_loading), Modifier.padding(16.dp))
+                ui.words.isEmpty() -> Text(stringResource(R.string.ui_no_words_found), Modifier.padding(16.dp), color = Jarvis.TextMuted)
                 else -> LazyColumn(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                     items(ui.words, key = { it.id }) { c ->
                         VocabRow(c, base, c.id in ui.selected, selecting, onTap = { if (selecting) learn.toggleSelect(c.id) else open = c }, onLong = { learn.toggleSelect(c.id) })
@@ -188,7 +190,7 @@ private fun VocabSheet(c: VocabCard, base: String, speak: (String) -> Unit, clos
                     style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
                 )
             }
-            Pill("Diese üben", Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), strong = true) { practice() }
+            Pill(stringResource(R.string.ui_practise_these), Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp), strong = true) { practice() }
         }
     }
 }

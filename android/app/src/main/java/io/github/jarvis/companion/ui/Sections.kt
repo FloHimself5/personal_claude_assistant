@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +62,8 @@ object Sections {
         Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
         Section(MorePage.DASHBOARD, "Dashboard", "Usage, jobs, errors, panels", Icons.Default.Info),
         Section(MorePage.TOOLS, "Tools", "Everything Jarvis offers", Icons.Default.Build),
+        // admin only, available but not pinned by default (Roles, R17)
+        Section(MorePage.SERVER, "Server", "Instances, status, restart", Icons.Default.Settings),
     )
     val DEFAULT_PINNED = listOf(JARVIS, TODAY, HOME, MONEY)
 
@@ -79,6 +82,7 @@ object Sections {
         MorePage.CAR -> R.string.sec_car_title
         MorePage.DASHBOARD -> R.string.sec_dashboard_title
         MorePage.TOOLS -> R.string.sec_tools_title
+        MorePage.SERVER -> R.string.sec_server_title
         else -> null
     }
 
@@ -94,11 +98,12 @@ object Sections {
         MorePage.CAR -> R.string.sec_car_detail
         MorePage.DASHBOARD -> R.string.sec_dashboard_detail
         MorePage.TOOLS -> R.string.sec_tools_detail
+        MorePage.SERVER -> R.string.sec_server_detail
         else -> null
     }
 
     /** Whether the server/app offers [id] (status unknown yet: assume yes so the bar does not jump). */
-    fun available(id: String, features: Map<String, Boolean>?, hasDashboard: Boolean): Boolean = when (id) {
+    fun available(id: String, features: Map<String, Boolean>?, hasDashboard: Boolean, admin: Boolean = true): Boolean = when (id) {
         HOME -> features == null || features["home"] == true
         MONEY -> features == null || features["expenses"] == true
         MorePage.KITCHEN -> features == null || features["kitchen"] == true
@@ -107,6 +112,7 @@ object Sections {
         MorePage.HEALTH, MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true
         MorePage.DASHBOARD -> hasDashboard
+        MorePage.SERVER -> admin && features?.get("instances") == true
         else -> true
     }
 

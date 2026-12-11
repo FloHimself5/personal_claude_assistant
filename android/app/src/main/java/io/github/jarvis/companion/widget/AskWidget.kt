@@ -86,17 +86,17 @@ class AskWidget : GlanceAppWidget() {
                 Column(GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(if (st.phase == AskPhase.LISTENING) service(ctx, AskService.ACTION_TOGGLE) else chat)) {
                     Text(st.progress(now), style = TextStyle(fontSize = 16.sp, color = Glass.text), maxLines = 1)
                     if (streaming && st.answer.isNotBlank()) Text(st.answer, style = Glass.t(Glass.text, 13), maxLines = if (size.height >= TALL_DP.dp) 6 else 1)
-                    else if (st.transcript.isNotBlank()) Text("You: ${st.transcript}", style = Glass.t(Glass.muted, 12), maxLines = if (size.height >= TALL_DP.dp) 3 else 1)
+                    else if (st.transcript.isNotBlank()) Text(L(R.string.w_you, st.transcript), style = Glass.t(Glass.muted, 12), maxLines = if (size.height >= TALL_DP.dp) 3 else 1)
                 }
                 // mic: listening → send now; later → "Still working…" (handled by the service), never ignored
-                Image(ImageProvider(R.drawable.ic_mic), if (st.phase == AskPhase.LISTENING) "Send" else "Talk to Jarvis", GlanceModifier.size(44.dp).padding(10.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), colorFilter = ColorFilter.tint(if (st.phase == AskPhase.LISTENING) Glass.warn else Glass.muted))
+                Image(ImageProvider(R.drawable.ic_mic), if (st.phase == AskPhase.LISTENING) L(R.string.ui_send) else L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), colorFilter = ColorFilter.tint(if (st.phase == AskPhase.LISTENING) Glass.warn else Glass.muted))
                 Text("✕", modifier = GlanceModifier.padding(horizontal = 12.dp, vertical = 8.dp).clickable(service(ctx, AskService.ACTION_CANCEL)), style = TextStyle(fontSize = 18.sp, color = Glass.muted))
             }
-            AskPhase.ERROR -> Bar(bg, st.error.ifBlank { "Something went wrong" } + " · Open chat ›", Glass.warn, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent, lines = 2)
+            AskPhase.ERROR -> Bar(bg, st.error.ifBlank { L(R.string.w_went_wrong) } + " · " + L(R.string.w_open_chat), Glass.warn, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent, lines = 2)
             AskPhase.ANSWER -> if (size.height >= SCROLL_DP.dp) AnswerTall(bg, st, chat, mic, size.width, size.height) else Row(bg, verticalAlignment = Alignment.CenterVertically) {
                 Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
                 Text(st.answer, modifier = GlanceModifier.defaultWeight().padding(horizontal = 6.dp).clickable(chat), style = TextStyle(fontSize = 13.sp, color = Glass.text), maxLines = 2)
-                Image(ImageProvider(R.drawable.ic_mic), "Talk to Jarvis", GlanceModifier.size(44.dp).padding(10.dp).clickable(mic), colorFilter = ColorFilter.tint(Glass.accent))
+                Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(mic), colorFilter = ColorFilter.tint(Glass.accent))
             }
         }
     }
@@ -106,7 +106,7 @@ class AskWidget : GlanceAppWidget() {
         Row(bg.clickable(onText), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(orb), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
             Text(text, modifier = GlanceModifier.defaultWeight().padding(start = 6.dp), style = TextStyle(fontSize = if (lines > 1) 13.sp else 16.sp, color = color), maxLines = lines)
-            Image(ImageProvider(R.drawable.ic_mic), "Talk to Jarvis", GlanceModifier.size(44.dp).padding(10.dp).clickable(onMic), colorFilter = ColorFilter.tint(micTint))
+            Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(onMic), colorFilter = ColorFilter.tint(micTint))
         }
     }
 
@@ -122,10 +122,10 @@ class AskWidget : GlanceAppWidget() {
         fun turn(d: Int) = actionRunCallback<AskPageAction>(actionParametersOf(PAGE_DELTA to d, PAGE_MAX to pages.size - 1))
         Column(bg.padding(horizontal = 8.dp, vertical = 4.dp)) {
             LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                if (st.transcript.isNotBlank() && page == 0) item { Text("You: ${st.transcript}", style = Glass.t(Glass.muted, 11), maxLines = 1) }
+                if (st.transcript.isNotBlank() && page == 0) item { Text(L(R.string.w_you, st.transcript), style = Glass.t(Glass.muted, 11), maxLines = 1) }
                 items(AskText.paragraphs(pages[page])) { p -> Text(p, style = Glass.t(Glass.text, fontSp), modifier = GlanceModifier.padding(bottom = if (compact) 1.dp else 4.dp)) }
                 if (tip) item {
-                    Text("Tip: make the widget taller to see more ✕", style = Glass.t(Glass.muted, 11), modifier = GlanceModifier.clickable(actionRunCallback<AskTipAction>()))
+                    Text(L(R.string.w_tip_taller), style = Glass.t(Glass.muted, 11), modifier = GlanceModifier.clickable(actionRunCallback<AskTipAction>()))
                 }
             }
             Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,8 +135,8 @@ class AskWidget : GlanceAppWidget() {
                     Text("›", modifier = GlanceModifier.padding(horizontal = 8.dp, vertical = 4.dp).clickable(turn(1)), style = Glass.mono(if (page < pages.size - 1) Glass.accent else Glass.muted, 14))
                     Spacer(GlanceModifier.width(8.dp))
                 }
-                Text("Open chat ›", modifier = GlanceModifier.defaultWeight().clickable(onChat), style = Glass.mono(Glass.accent, 12))
-                Image(ImageProvider(R.drawable.ic_mic), "Talk to Jarvis", GlanceModifier.size(30.dp).padding(6.dp).clickable(onMic), colorFilter = ColorFilter.tint(Glass.accent))
+                Text(L(R.string.w_open_chat), modifier = GlanceModifier.defaultWeight().clickable(onChat), style = Glass.mono(Glass.accent, 12))
+                Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(30.dp).padding(6.dp).clickable(onMic), colorFilter = ColorFilter.tint(Glass.accent))
             }
         }
     }

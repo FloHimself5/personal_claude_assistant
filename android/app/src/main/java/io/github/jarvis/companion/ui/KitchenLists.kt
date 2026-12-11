@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,15 +124,15 @@ private fun EditQtyDialog(row: StockRow, kitchen: KitchenController, close: () -
         containerColor = Jarvis.Panel,
         title = { Text(row.name) },
         text = {
-            OutlinedTextField(text, { text = it }, label = { Text("Amount (${row.unit}) at ${row.location}") }, singleLine = true)
+            OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.ui_amount_at, row.unit, row.location)) }, singleLine = true)
         },
         confirmButton = {
-            TextButton(enabled = qty != null && qty >= 0, onClick = { qty?.let { kitchen.setQty(row, it) }; close() }) { Text("Save") }
+            TextButton(enabled = qty != null && qty >= 0, onClick = { qty?.let { kitchen.setQty(row, it) }; close() }) { Text(stringResource(R.string.ui_save)) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { kitchen.deleteStock(row); close() }) { Text("Remove", color = Jarvis.Error) }
-                TextButton(onClick = close) { Text("Cancel") }
+                TextButton(onClick = { kitchen.deleteStock(row); close() }) { Text(stringResource(R.string.ui_remove), color = Jarvis.Error) }
+                TextButton(onClick = close) { Text(stringResource(R.string.cancel)) }
             }
         },
     )

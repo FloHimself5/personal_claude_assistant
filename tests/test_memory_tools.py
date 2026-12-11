@@ -59,5 +59,5 @@ def test_read_daily_validation(tmp_path):
 
 def test_server_tool_names(tmp_path):
     _, names = create_memory_server(tmp_path)
-    assert len(names) == 3
+    assert len(names) == 4 and "mcp__memory__recall" in names
     assert all(n.startswith("mcp__memory__") for n in names)

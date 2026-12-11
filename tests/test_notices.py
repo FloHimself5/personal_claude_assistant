@@ -537,10 +537,9 @@ def test_settings_language_reaches_the_gate(tmp_path):
     ctx = AppContext(settings=s, channels={})
     n = _make_notify(s, ctx, None)
     assert n.gate is not None and n.gate.language == "en" and n.gate.window is not None
-    assert (
-        _make_notify(Settings(base_dir=tmp_path), AppContext(settings=Settings(), channels={}), None).gate
-        is None
-    )
+    off = Settings(base_dir=tmp_path, data_dir=tmp_path / "d")
+    gate = _make_notify(off, AppContext(settings=off, channels={}), None).gate
+    assert not gate.active  # nothing set: inactive
 
 
 def test_morning_hook_is_in_the_briefing_collector(tmp_path):

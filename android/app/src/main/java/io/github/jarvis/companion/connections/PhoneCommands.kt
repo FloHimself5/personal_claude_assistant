@@ -184,8 +184,8 @@ object Media {
             val pi = PendingIntent.getActivity(ctx, uri.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(
                 0x4d4f,
-                Notification.Builder(ctx, "media_open").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("Musik öffnen")
-                    .setContentText("Tippen, um die Wiedergabe zu starten").setContentIntent(pi).setAutoCancel(true).build(),
+                Notification.Builder(ctx, "media_open").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_music_open))
+                    .setContentText(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_music_open_sub)).setContentIntent(pi).setAutoCancel(true).build(),
             )
         }
         return JSONObject().put("ok", true)

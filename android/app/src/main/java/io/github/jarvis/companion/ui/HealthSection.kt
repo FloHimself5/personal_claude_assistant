@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
@@ -52,14 +54,13 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Health", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.sec_health_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (onViewTrends != null && serverEnabled != false) {
-            FilledTonalButton(onClick = onViewTrends) { Text("View trends") }
+            FilledTonalButton(onClick = onViewTrends) { Text(stringResource(R.string.ui_view_trends)) }
         }
     }
     if (serverEnabled == false) {
-        Text(
-            "Health sync is off on the server (set health.enabled and health.provider: app or auto).",
+        Text(stringResource(R.string.ui_health_sync_is_off_on_the_),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -69,7 +70,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
                 headlineContent = {
                     Text(if (availability == HcAvailability.NEEDS_UPDATE) "Health Connect needs an update" else "Health Connect not available")
                 },
-                supportingContent = { Text("Built into Android 14+; on older phones install the Health Connect app.") },
+                supportingContent = { Text(stringResource(R.string.ui_built_into_android_14_on_o)) },
             )
             OutlinedButton(onClick = {
                 runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
@@ -79,7 +80,7 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
             val data = granted.count { it in HealthAccess.DATA }
             val missing = requested - granted
             ClearListItem(
-                headlineContent = { Text("Access: $data of ${HealthAccess.DATA.size} data types") },
+                headlineContent = { Text(stringResource(R.string.ui_health_access, data, HealthAccess.DATA.size)) },
                 supportingContent = {
                     Text(
                         listOf(
@@ -90,10 +91,10 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (missing.isNotEmpty()) Button(onClick = { launcher.launch(requested) }) { Text("Grant access") }
+                if (missing.isNotEmpty()) Button(onClick = { launcher.launch(requested) }) { Text(stringResource(R.string.ui_grant_access)) }
                 OutlinedButton(onClick = {
                     runCatching { ctx.startActivity(HealthAccess.installOrOpenIntent(ctx, availability)) }
-                }) { Text("Health Connect") }
+                }) { Text(stringResource(R.string.ui_health_connect)) }
             }
             ClearListItem(
                 headlineContent = { Text(health.today ?: "No data synced yet today") },
@@ -101,8 +102,8 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
                     Text(
                         buildString {
                             append(
-                                if (health.syncing) "Syncing…"
-                                else "Last sync: " + (health.lastSyncMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() } ?: "never"),
+                                if (health.syncing) stringResource(R.string.ui_syncing)
+                                else stringResource(R.string.ui_last_sync, health.lastSyncMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() } ?: stringResource(R.string.ui_never)),
                             )
                             health.lastError?.let { append(" · $it") }
                             health.report?.let { append("\nLast result: $it") }
@@ -117,9 +118,8 @@ fun HealthSection(vm: AppViewModel, serverEnabled: Boolean?, onViewTrends: (() -
                     )
                 },
             )
-            if (data > 0) OutlinedButton(onClick = { vm.healthSyncNow() }) { Text("Sync now") }
-            Text(
-                "Tip: in the Zepp app enable Health Connect sync (Profile → Health Connect) so your watch data lands here.",
+            if (data > 0) OutlinedButton(onClick = { vm.healthSyncNow() }) { Text(stringResource(R.string.cs_sync_now)) }
+            Text(stringResource(R.string.ui_tip_in_the_zepp_app_enable),
                 style = MaterialTheme.typography.bodySmall,
             )
         }

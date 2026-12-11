@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -88,8 +90,8 @@ fun RouteCardView(card: Card, route: RouteData) {
                 Text(route.trafficText, style = MaterialTheme.typography.bodyMedium, color = if (route.delayMin > 0) Jarvis.Warn else Jarvis.Ok)
                 Text(route.kmText, style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted)
             }
-            if (route.leaveBy.isNotEmpty()) MonoLabel("leave by ${route.leaveBy}")
-            Pill("Navigieren", strong = true) { openNavigation(ctx, route) }
+            if (route.leaveBy.isNotEmpty()) MonoLabel(stringResource(R.string.ui_leave_by, route.leaveBy))
+            Pill(stringResource(R.string.ui_navigate), strong = true) { openNavigation(ctx, route) }
         }
     }
     if (full) RouteDialog(route) { full = false }
@@ -102,7 +104,7 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
             RouteMap(route, Modifier.fillMaxSize())
             IconButton(onClick = onClose, Modifier.statusBarsPadding().align(Alignment.TopEnd).padding(8.dp)) {
-                Icon(Icons.Default.Close, "Close map", tint = Jarvis.Text)
+                Icon(Icons.Default.Close, stringResource(R.string.ui_close_map), tint = Jarvis.Text)
             }
             Row(
                 Modifier
@@ -117,7 +119,7 @@ private fun RouteDialog(route: RouteData, onClose: () -> Unit) {
                     Text("${route.durationText} · ${route.kmText}", color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
                     Text(route.trafficText, color = if (route.delayMin > 0) Jarvis.Warn else Jarvis.Ok, style = MaterialTheme.typography.bodyMedium)
                 }
-                Pill("Navigieren", strong = true) { openNavigation(ctx, route) }
+                Pill(stringResource(R.string.ui_navigate), strong = true) { openNavigation(ctx, route) }
             }
         }
     }

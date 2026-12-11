@@ -51,6 +51,7 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.assist.AssistSettings
 import io.github.jarvis.companion.connections.Media
 import io.github.jarvis.companion.connections.PhoneCalendar
+import io.github.jarvis.companion.data.Roles
 import io.github.jarvis.companion.notify.Notifier
 
 /** Sub-pages of the More tab. */
@@ -69,6 +70,7 @@ object MorePage {
     const val CONNECTIONS = "connections"
     const val LANGUAGE = "language"
     const val ASSISTANT = "assistant"
+    const val SERVER = "server"
 
     @Composable
     fun title(page: String): String = when (page) {
@@ -107,13 +109,17 @@ fun rememberMoreBadges(vm: AppViewModel): Map<String, RowBadge> {
     val ctx = LocalContext.current
     val conn by vm.connections.state.collectAsStateWithLifecycle()
     val upd by vm.update.state.collectAsStateWithLifecycle()
+    val srv by vm.server.state.collectAsStateWithLifecycle()
+    val st by vm.state.collectAsStateWithLifecycle()
+    val admin = Roles.isAdmin(st.status?.role) && st.status?.features?.get("instances") == true
     var tick by remember { mutableIntStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++; vm.connections.refresh() }
-    return remember(tick, conn.statuses, upd.info) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++; vm.connections.refresh(); if (admin) vm.server.refresh() }
+    return remember(tick, conn.statuses, upd.info, srv.overview, admin) {
         BadgeLogic.compute(
             connectionsNeedAction = conn.statuses.any { (k, st) -> st.chip(permissionOk(ctx, k)) == io.github.jarvis.companion.connections.Chip.NEEDS_ACTION },
             notificationsBlocked = !Notifier.canPost(ctx),
             updateReady = upd.info != null,
+            systemIssues = if (admin) srv.issues else 0,
         )
     }
 }
@@ -282,6 +288,7 @@ fun MoreScreen(
     openDashboard: ((String) -> Unit)?,
     badges: Map<String, RowBadge>,
     modifier: Modifier = Modifier,
+    runCommand: (String) -> Unit = {},
     update: io.github.jarvis.companion.update.UpdateInfo? = null,
 ) {
     val ctx = LocalContext.current
@@ -366,7 +373,40 @@ fun MoreScreen(
             Divide()
             MoreRow(tAssistant, stringResource(R.string.more_assistant_sub), null) { AssistSettings.open(ctx) }
         }
+        val role = state.status?.role
+        val systemEntries = Roles.systemEntries(role)
+        if (state.status != null && systemEntries.isNotEmpty()) {
+            MoreGroup(stringResource(R.string.group_system)) {
+                systemEntries.forEachIndexed { i, e ->
+                    if (i > 0) Divide()
+                    val (title, sub) = when (e) {
+                        Roles.SystemEntry.INSTANCES -> R.string.sys_instances to R.string.sys_instances_sub
+                        Roles.SystemEntry.NIGHT -> R.string.sys_night to R.string.sys_night_sub
+                        Roles.SystemEntry.ERRORS -> R.string.sys_errors to R.string.sys_errors_sub
+                        Roles.SystemEntry.USAGE -> R.string.sys_usage to R.string.sys_usage_sub
+                        Roles.SystemEntry.UPDATES -> R.string.sys_updates to R.string.sys_updates_sub
+                    }
+                    val badge = if (e == Roles.SystemEntry.INSTANCES) badges[BadgeLogic.SYSTEM_INSTANCES] else null
+                    MoreRow(stringResource(title), stringResource(sub), badge) {
+                        when {
+                            e.page != null -> open(MorePage.UPDATE)
+                            e.dashboardPath != null -> openDashboard?.invoke(e.dashboardPath) ?: runCommand("/instances")
+                            e.command != null -> runCommand(e.command)
+                        }
+                    }
+                }
+            }
+        }
         MoreGroup(stringResource(R.string.group_help)) {
+            val st = state.status
+            if (st != null && Roles.canAskAdmin(role, st.adminName)) {
+                val sent = stringResource(R.string.help_sent, st.adminName)
+                val failed = stringResource(R.string.help_failed)
+                MoreRow(stringResource(R.string.help_admin, st.adminName), stringResource(R.string.help_admin_sub), null) {
+                    vm.askAdmin(installed) { ok -> android.widget.Toast.makeText(ctx, if (ok) sent else failed, android.widget.Toast.LENGTH_LONG).show() }
+                }
+                Divide()
+            }
             MoreRow(
                 tUpdate,
                 if (update != null) stringResource(R.string.more_update_sub_ready, installed, update.version) else stringResource(R.string.more_update_sub_current, installed),

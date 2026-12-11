@@ -53,7 +53,7 @@ import io.github.jarvis.companion.data.Rating
 import io.github.jarvis.companion.data.SessionPhase
 import java.util.Locale
 
-private val TABS = listOf("Today", "Vokabeln", "Progress", "Settings")
+private val TABS = listOf(R.string.ui_tab_today, R.string.ui_tab_vocab, R.string.ui_tab_progress, R.string.ui_tab_settings)
 
 /** Speaks French locally with Android's TextToSpeech (the API provides no audio URLs). */
 @Composable
@@ -91,7 +91,7 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
             session != null -> SessionView(session, learn, speak, onChat)
             else -> {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TABS.forEachIndexed { i, t -> Pill(t, strong = tab == i) { tab = i } }
+                    TABS.forEachIndexed { i, t -> Pill(stringResource(t), strong = tab == i) { tab = i } }
                 }
                 ui.error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                 if (tab == 1) {
@@ -102,9 +102,9 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when (tab) {
-                            0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel("Loading…")
-                            2 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel("Loading…")
-                            else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel("Loading…")
+                            0 -> ui.today?.let { TodayPane(it, learn, onChat) } ?: MonoLabel(stringResource(R.string.ui_loading))
+                            2 -> ui.progress?.let { ProgressPane(it) } ?: MonoLabel(stringResource(R.string.ui_loading))
+                            else -> ui.settings?.let { SettingsPane(it, learn) } ?: MonoLabel(stringResource(R.string.ui_loading))
                         }
                     }
                 }
@@ -138,9 +138,9 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                MonoLabel("Streak")
+                MonoLabel(stringResource(R.string.ui_streak))
                 Text(LearnLogic.streakLine(t.streak), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text)
-                Text("Best ${t.streak.best} days · level ${t.level}", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                Text(stringResource(R.string.ui_learn_best, t.streak.best, t.level), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 if (LearnLogic.streakAtRisk(t)) {
                     Pill(stringResource(R.string.learn_five_min), Modifier.padding(top = 6.dp), enabled = LearnLogic.canStart(t)) { learn.startShortSession() }
                 }
@@ -151,9 +151,9 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
     Pill(LearnLogic.startLabel(t), Modifier.fillMaxWidth(), strong = true, enabled = LearnLogic.canStart(t)) { learn.startSession() }
     if (!t.placed) {
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("Not placed yet", style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
-            Text("A short chat with Jarvis finds your level.", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-            Pill("Find my level", Modifier.padding(top = 8.dp)) { onChat(LearnLogic.PLACEMENT_PROMPT) }
+            Text(stringResource(R.string.ui_not_placed_yet), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+            Text(stringResource(R.string.ui_a_short_chat_with_jarvis_f), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            Pill(stringResource(R.string.ui_find_my_level), Modifier.padding(top = 8.dp)) { onChat(LearnLogic.PLACEMENT_PROMPT) }
         }
     }
 }
@@ -161,7 +161,7 @@ private fun TodayPane(t: LearnToday, learn: LearnController, onChat: (String) ->
 @Composable
 fun LearnTodayCard(t: LearnToday, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     GlassCard(modifier, onClick = onOpen) {
-        MonoLabel("Learn", color = Jarvis.Accent)
+        MonoLabel(stringResource(R.string.sec_learn_title), color = Jarvis.Accent)
         Text(LearnLogic.cardText(t), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
     }
 }
@@ -175,17 +175,17 @@ private fun SessionView(s: LearnSession, learn: LearnController, speak: (String)
             SessionPhase.NEW_ITEM -> {
                 val n = s.newItem!!
                 GlassCard(Modifier.fillMaxWidth().weight(1f)) {
-                    MonoLabel("New", color = Jarvis.Accent)
+                    MonoLabel(stringResource(R.string.badge_new), color = Jarvis.Accent)
                     Text(n.front, style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
                     Text(n.back, style = MaterialTheme.typography.titleMedium, color = Jarvis.TextMuted)
                     if (n.example.isNotEmpty()) Text(n.example, Modifier.padding(top = 12.dp), color = Jarvis.Text)
                     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("🔊") { speak(n.front) }
                         // The API sends no word glosses: ask Jarvis about the word instead.
-                        Pill("Ask Jarvis") { learn.endSession(); onChat(LearnLogic.askAboutWord(n.front)) }
+                        Pill(stringResource(R.string.shortcut_ask)) { learn.endSession(); onChat(LearnLogic.askAboutWord(n.front)) }
                     }
                 }
-                Pill("Got it", Modifier.fillMaxWidth(), strong = true) { learn.finishNew() }
+                Pill(stringResource(R.string.ui_got_it), Modifier.fillMaxWidth(), strong = true) { learn.finishNew() }
             }
             SessionPhase.DONE -> Summary(s, learn)
         }
@@ -202,7 +202,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewCard(c: LearnCa
                     Text(c.back, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Accent, textAlign = TextAlign.Center)
                     if (c.example.isNotEmpty()) Text(c.example, Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, textAlign = TextAlign.Center)
                 } else {
-                    MonoLabel("Tap to flip", Modifier.padding(top = 16.dp))
+                    MonoLabel(stringResource(R.string.ui_tap_to_flip), Modifier.padding(top = 16.dp))
                 }
             }
             Pill("🔊", Modifier.align(Alignment.TopEnd)) { speak(c.front) }
@@ -213,33 +213,33 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewCard(c: LearnCa
             Rating.ALL.forEach { (r, label) -> Pill(label, Modifier.weight(1f), strong = r >= Rating.GOOD) { learn.rate(r) } }
         }
     } else {
-        Pill("Show answer", Modifier.fillMaxWidth(), strong = true) { learn.flip() }
+        Pill(stringResource(R.string.ui_show_answer), Modifier.fillMaxWidth(), strong = true) { learn.flip() }
     }
 }
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.Summary(s: LearnSession, learn: LearnController) {
     GlassCard(Modifier.fillMaxWidth().weight(1f)) {
-        MonoLabel("Session done", color = Jarvis.Ok)
-        Text("+${s.xp} XP", style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
-        Text("${s.rated.size} cards reviewed", color = Jarvis.TextMuted)
+        MonoLabel(stringResource(R.string.ui_session_done), color = Jarvis.Ok)
+        Text(stringResource(R.string.ui_xp_plus, s.xp), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
+        Text(stringResource(R.string.ui_learn_reviewed, s.rated.size), color = Jarvis.TextMuted)
         Text(
             "Streak 🔥 ${s.streak}" + if (s.streakGain > 0) " (+${s.streakGain})" else "",
             Modifier.padding(top = 8.dp),
             color = Jarvis.Text,
         )
         if (s.mistakes.isNotEmpty()) {
-            MonoLabel("Mistakes → cards", Modifier.padding(top = 16.dp, bottom = 4.dp), color = Jarvis.Warn)
+            MonoLabel(stringResource(R.string.ui_mistakes_cards), Modifier.padding(top = 16.dp, bottom = 4.dp), color = Jarvis.Warn)
             s.mistakes.forEach { Text("${it.front} → ${it.back}", color = Jarvis.Text) }
         }
     }
-    Pill("Done", Modifier.fillMaxWidth(), strong = true) { learn.endSession() }
+    Pill(stringResource(R.string.ui_done), Modifier.fillMaxWidth(), strong = true) { learn.endSession() }
 }
 
 @Composable
 private fun ProgressPane(p: LearnProgress) {
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("Activity · 12 weeks")
+        MonoLabel(stringResource(R.string.ui_activity_12_weeks))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             LearnLogic.activityWeeks(p.activity).forEach { week ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -256,23 +256,23 @@ private fun ProgressPane(p: LearnProgress) {
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("Level per skill")
+        MonoLabel(stringResource(R.string.ui_level_per_skill))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.SKILLS.forEach { sk -> Pill("$sk ${p.levels[sk] ?: "–"}", strong = true) {} }
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("This week")
+        MonoLabel(stringResource(R.string.ui_this_week))
         val w = p.week
         Text(
             "${w.minutes.toInt()} min · ${w.newWords} new words · recall ${w.recallPct?.let { "$it%" } ?: "–"}",
             Modifier.padding(top = 6.dp),
             color = Jarvis.Text,
         )
-        Text("${w.sessions} sessions · ${w.reviews} reviews · ${w.xp} XP", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        Text(stringResource(R.string.ui_learn_week_line, w.sessions, w.reviews, w.xp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("Due · next 7 days")
+        MonoLabel(stringResource(R.string.ui_due_next_7_days))
         val fr = LearnLogic.barFractions(p.forecast.map { it.second })
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
             p.forecast.forEachIndexed { i, (day, n) ->
@@ -300,14 +300,14 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun SettingsPane(s: LearnSettings, learn: LearnController) {
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("French surfaces")
+        MonoLabel(stringResource(R.string.ui_french_surfaces))
         LearnLogic.SURFACES.forEach { sf ->
             SwitchRow(sf.replaceFirstChar { it.uppercase() }, sf in s.surfaces) { learn.saveSettings(s.copy(surfaces = LearnLogic.toggle(s.surfaces, sf))) }
         }
         SwitchRow("Full switch (everything in French)", s.fullSwitch) { learn.saveSettings(s.copy(fullSwitch = it)) }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        MonoLabel("French days")
+        MonoLabel(stringResource(R.string.ui_french_days))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.DAYS.forEach { d ->
                 Pill(d.replaceFirstChar { it.uppercase() }, strong = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
@@ -316,12 +316,11 @@ private fun SettingsPane(s: LearnSettings, learn: LearnController) {
     }
     GlassCard(Modifier.fillMaxWidth()) {
         SwitchRow("Streak rescue (French until a 5-min session)", s.rescueSwitch) { learn.saveSettings(s.copy(rescueSwitch = it)) }
-        MonoLabel("Daily goal (minutes)", Modifier.padding(top = 8.dp))
+        MonoLabel(stringResource(R.string.ui_daily_goal_minutes), Modifier.padding(top = 8.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.GOALS.forEach { g -> Pill("$g", strong = s.dailyGoalMin == g) { learn.saveSettings(s.copy(dailyGoalMin = g)) } }
         }
-        Text(
-            "Rescue hour and quizzes per day are set in config.yaml on the server.",
+        Text(stringResource(R.string.ui_rescue_hour_and_quizzes_pe),
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
         )
     }

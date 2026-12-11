@@ -115,11 +115,11 @@ class TrackerService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Standort aktiv")
+            .setContentTitle(io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.nf_location_active))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
-            .addAction(0, "Stoppen", stop)
+            .addAction(0, io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.nf_stop), stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .build()
     }

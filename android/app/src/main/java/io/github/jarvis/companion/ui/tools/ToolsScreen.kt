@@ -50,8 +50,8 @@ fun ToolsScreen(
     var showOff by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     fun match(t: Tool) = query.isBlank() || t.localName(ctx).contains(query, true) || t.localDescription(ctx).contains(query, true) || t.name.contains(query, true)
-    val on = ToolRegistry.visible(features).filter(::match)
-    val off = ToolRegistry.unavailable(features).filter(::match)
+    val on = ToolRegistry.visible(features, pins.admin).filter(::match)
+    val off = ToolRegistry.unavailable(features, pins.admin).filter(::match)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenTitle(stringResource(R.string.tools_title), stringResource(R.string.tools_kicker))
         OutlinedTextField(
@@ -68,7 +68,7 @@ fun ToolsScreen(
                 if (items.isEmpty()) return@forEach
                 MonoLabel(stringResource(g.titleRes()).uppercase(), Modifier.padding(top = 10.dp))
                 items.forEach { t ->
-                    ToolTile(t, ToolPins.isPinned(pins.stored, features, t.id), true, { onOpen(t) }) { pins.toggle(t.id, features) }
+                    ToolTile(t, ToolPins.isPinned(pins.stored, features, t.id, pins.admin), true, { onOpen(t) }) { pins.toggle(t.id, features) }
                 }
             }
             if (on.isEmpty() && off.isEmpty()) Text(stringResource(R.string.tools_none), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 12.dp))

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -185,12 +187,12 @@ fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
             if (job.text.isNotBlank()) {
                 Text("“${job.text}”", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
-            MonoLabel("Activity", Modifier.padding(top = 14.dp, bottom = 4.dp))
+            MonoLabel(stringResource(R.string.ui_activity), Modifier.padding(top = 14.dp, bottom = 4.dp))
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Jarvis.Surface).padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                if (job.log.isEmpty()) Text("Nothing yet.", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                if (job.log.isEmpty()) Text(stringResource(R.string.ui_nothing_yet), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                 job.log.reversed().forEachIndexed { i, a ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(5.dp).background(if (i == 0 && job.active) Jarvis.Accent else Jarvis.BorderSoft, CircleShape))
@@ -208,7 +210,7 @@ fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
             }
             if (job.active) {
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End) {
-                    Pill("Cancel task") { confirm = true }
+                    Pill(stringResource(R.string.ui_cancel_task)) { confirm = true }
                 }
             }
         }
@@ -216,10 +218,10 @@ fun JobSheet(job: LiveJob, onCancel: () -> Unit, onDismiss: () -> Unit) {
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Cancel ${job.agent}?") },
-            text = { Text("The sub-agent stops now; work it already did stays.") },
-            confirmButton = { TextButton(onClick = { confirm = false; onCancel(); onDismiss() }) { Text("Cancel task", color = Jarvis.Error) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep running") } },
+            title = { Text(stringResource(R.string.ui_cancel_agent, job.agent)) },
+            text = { Text(stringResource(R.string.ui_the_sub_agent_stops_now_wo)) },
+            confirmButton = { TextButton(onClick = { confirm = false; onCancel(); onDismiss() }) { Text(stringResource(R.string.ui_cancel_task), color = Jarvis.Error) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.ui_keep_running)) } },
             containerColor = Jarvis.Panel,
         )
     }

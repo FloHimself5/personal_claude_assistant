@@ -57,6 +57,6 @@ object AssistSettings {
             } catch (_: Exception) { // this OEM has no such screen: try the next
             }
         }
-        android.widget.Toast.makeText(ctx, "Open Settings → Apps → Default apps → Digital assistant", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(ctx, io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_assist_hint), android.widget.Toast.LENGTH_LONG).show()
     }
 }

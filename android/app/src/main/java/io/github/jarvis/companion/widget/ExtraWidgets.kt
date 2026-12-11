@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.widget
 
+import io.github.jarvis.companion.R
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -94,7 +95,7 @@ class ShoppingWidget : GlanceAppWidget() {
         Card {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (items == null || items.isEmpty()) "Shopping" else "Shopping · ${items.size}",
+                    if (items == null || items.isEmpty()) L(R.string.ui_tab_shopping) else L(R.string.ui_tab_shopping) + " · ${items.size}",
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(goTo(ctx, "shopping"))),
                     style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface),
                     maxLines = 1,
@@ -106,9 +107,9 @@ class ShoppingWidget : GlanceAppWidget() {
                 )
             }
             when {
-                store.feedOff(WidgetStore.FEED_SHOPPING) -> Hint("Kitchen is off on the server")
-                items == null -> Hint("Open Jarvis to load the list")
-                items.isEmpty() -> Text("All done ✓", style = small(GlanceTheme.colors.primary, bold = true, size = 15))
+                store.feedOff(WidgetStore.FEED_SHOPPING) -> Hint(L(R.string.w_kitchen_off))
+                items == null -> Hint(L(R.string.w_load_list))
+                items.isEmpty() -> Text(L(R.string.w_all_done), style = small(GlanceTheme.colors.primary, bold = true, size = 15))
                 else -> {
                     val lines = WidgetLogic.shopLines(items, store.instanceName, rows)
                     lines.forEach { l ->
@@ -184,14 +185,14 @@ class TodayWidget : GlanceAppWidget() {
         val open = goTo(ctx, "today")
         GlassCard(GlanceModifier.clickable(actionStartActivity(open))) {
             when {
-                store.feedOff(WidgetStore.FEED_TODAY) -> Hint("Today is off on the server")
-                data == null -> Hint("Open Jarvis to load today")
+                store.feedOff(WidgetStore.FEED_TODAY) -> Hint(L(R.string.w_today_off))
+                data == null -> Hint(L(R.string.w_load_today))
                 CommuteFormat.show(commute, nowHm) -> CommuteLayout(commute!!, data, nowHm)
                 else -> Column(GlanceModifier.fillMaxWidth()) {
-                    Text("Today", style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                    Text(L(R.string.sec_today_title), style = Glass.mono(Glass.accent, 12), maxLines = 1)
                     Spacer(GlanceModifier.height(2.dp))
                     val rows = WidgetLogic.todayRows(data.items)
-                    if (rows.isEmpty()) Text("Nothing more today ✓", style = Glass.t(Glass.accent, 14, bold = true))
+                    if (rows.isEmpty()) Text(L(R.string.w_nothing_more), style = Glass.t(Glass.accent, 14, bold = true))
                     rows.forEach { i -> TodayRow(i) }
                 }
             }
@@ -233,7 +234,7 @@ class TodayWidget : GlanceAppWidget() {
             Divider()
             Spacer(GlanceModifier.height(6.dp))
             val next = CommuteFormat.nextAppointment(data.items)
-            if (next != null) TodayRow(next) else Text("No appointments today", style = Glass.t(Glass.muted, 12))
+            if (next != null) TodayRow(next) else Text(L(R.string.w_no_appts), style = Glass.t(Glass.muted, 12))
         }
     }
 }
@@ -263,7 +264,7 @@ class ScenesWidget : GlanceAppWidget() {
             .padding(6.dp).clickable(open)
         if (home == null || store.feedOff(WidgetStore.FEED_HOME)) {
             Box(frame, contentAlignment = Alignment.CenterStart) {
-                Hint(if (store.feedOff(WidgetStore.FEED_HOME)) "Smart home is off on the server" else "Open Jarvis to load scenes")
+                Hint(if (store.feedOff(WidgetStore.FEED_HOME)) L(R.string.w_home_off) else L(R.string.w_load_scenes))
             }
             return
         }

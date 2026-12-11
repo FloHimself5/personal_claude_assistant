@@ -44,6 +44,7 @@ from .tool_search import (
     mark_always_load,
     search_env,
 )
+from .tool_watch import ToolWatch
 
 log = logging.getLogger(__name__)
 
@@ -141,12 +142,15 @@ class MasterAgent:
         memory_tools: list[Any] | None = None,
         run_slots: RunSlots | None = None,
         budget: DailyBudget | None = None,
+        tool_watch: ToolWatch | None = None,
     ) -> None:
         """extra_servers: name -> (in-process MCP server, allowed tool names), always attached.
         context_provider: adds a day-context line to user turns (never to the system prompt).
         memory_tools: extra SdkMcpTools on the memory server (e.g. context_mute).
         run_slots: cross-process cap on simultaneous Claude runs (None: no cap).
-        budget: daily soft cap; once reached, user turns get a short notice (once per chat and day)."""
+        budget: daily soft cap; once reached, user turns get a short notice (once per chat and day).
+        tool_watch: ToolSearch / "can't" counters for `/tools stats` (default: in memory)."""
+        self.tool_watch = tool_watch if tool_watch is not None else ToolWatch()
         self.cfg = cfg
         self.run_slots = run_slots
         self.budget = budget
@@ -232,7 +236,7 @@ class MasterAgent:
         )
 
     def _memory_block(self, now: datetime) -> str:
-        """MEMORY.md and recent notes for the first turn of a fresh session (user turn, not system)."""
+        """Profile, open items and recent notes for a fresh session's first turn (user turn, not system)."""
         ctx = build_memory_context(
             self.cfg.workspace, self.cfg.prompt_files, now.date(), self.cfg.recent_notes_days
         )
@@ -416,9 +420,10 @@ class MasterAgent:
         line = await self._context_line(session_key, now, is_dm) if user_turn else None
         context_ms = _ms(t0)
         head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
-        if not resume:  # fresh session: MEMORY.md and notes ride in the user turn, not the system prompt
+        if not resume:  # fresh session: profile, open items and notes ride in the user turn
             head = self._memory_block(now) + head
         tools: Counter[str] = Counter()
+        order: list[str] = []
         first_text_ms: int | None = None
         t1 = time.perf_counter()
         async with ClaudeSDKClient(options=options) as client:
@@ -429,6 +434,7 @@ class MasterAgent:
                 if isinstance(msg, AssistantMessage):
                     uses = [b.name for b in msg.content if isinstance(b, ToolUseBlock)]
                     tools.update(n.rsplit("__", 1)[-1] for n in uses)
+                    order.extend(uses)
                     if msg.parent_tool_use_id is None:
                         new = [b.text for b in msg.content if isinstance(b, TextBlock)]
                         if new and first_text_ms is None:
@@ -469,6 +475,8 @@ class MasterAgent:
         text = (result.result or "").strip() or (texts[-1].strip() if texts else "")
         if result.is_error and not text:
             text = f"Sorry, I couldn't finish that ({result.subtype})."
+        elif user_turn:
+            self.tool_watch.observe(session_key, order, text)
         cache_read = int(usage.get("cache_read_input_tokens") or 0)
         total_in = int(usage.get("input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
         log.info(

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,11 +57,11 @@ private fun startScan(ctx: Context, onCode: (String) -> Unit) {
 fun ScanConfirmSheet(c: ScanCandidate, kitchen: KitchenController, scanNext: () -> Unit) {
     ModalBottomSheet(onDismissRequest = kitchen::skipCandidate, containerColor = Jarvis.Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MonoLabel("Barcode ${c.barcode}")
+            MonoLabel(stringResource(R.string.ui_barcode, c.barcode))
             if (c.looking) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.padding(4.dp), color = Jarvis.Accent)
-                    Text("Looking up…", color = Jarvis.TextMuted)
+                    Text(stringResource(R.string.ui_looking_up), color = Jarvis.TextMuted)
                 }
                 return@Column
             }
@@ -77,17 +79,17 @@ fun ScanConfirmSheet(c: ScanCandidate, kitchen: KitchenController, scanNext: () 
                 else -> "Lookup failed: type the name."
             }
             Text(info, style = MaterialTheme.typography.bodySmall, color = if (hit?.found == true) Jarvis.TextMuted else Jarvis.Warn)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val qtyHint = if (hit?.packQty != null) "Packs" else "Qty"
                 OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text(qtyHint) }, singleLine = true)
-                OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text("Unit (optional)") }, singleLine = true)
+                OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_unit_optional)) }, singleLine = true)
             }
             val item = { PurchaseItem(name.trim(), c.barcode, KitchenFormat.parseQty(qty), unit.ifBlank { null }) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 16.dp)) {
-                Pill("Add & scan next", strong = true, enabled = name.isNotBlank()) { kitchen.confirm(item()); scanNext() }
-                Pill("Add", enabled = name.isNotBlank()) { kitchen.confirm(item()) }
-                Pill("Skip") { kitchen.skipCandidate() }
+                Pill(stringResource(R.string.ui_add_scan_next), strong = true, enabled = name.isNotBlank()) { kitchen.confirm(item()); scanNext() }
+                Pill(stringResource(R.string.ui_add), enabled = name.isNotBlank()) { kitchen.confirm(item()) }
+                Pill(stringResource(R.string.live_skip)) { kitchen.skipCandidate() }
             }
         }
     }

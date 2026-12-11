@@ -19,6 +19,7 @@ from .interfaces import (
     CommandHandler,
     IncomingMessage,
     OutgoingMessage,
+    admin_only,
     is_admin_only,
     send_with_actions,
 )
@@ -48,7 +49,7 @@ HELP = (
     "`/calendar [today|tomorrow|week]` agenda · `/football` club results/fixtures\n"
     "`/context on|off|status` day-context remarks\n"
     "`/files [query] [category:<name>]` library files (send / open)\n"
-    "`/doctor` self-check · `/errors [hours]` recent errors, grouped\n"
+    "`/doctor` self-check · `/errors [hours]` recent errors, grouped · `/tools stats` tool-search use\n"
     "`/location [status|pause [hours]|resume|where]` phone location\n"
     "`/phone setup` Android checklist (Tailscale, OwnTracks)\n"
     "`/light [on|off|50%|color|scene] [room]` Hue lights (if enabled; also `/licht`)\n"
@@ -168,6 +169,8 @@ class Router:
             self.commands["tasks"] = self._cmd_tasks
             self.commands["cancel"] = self._cmd_cancel
             self.commands["rules"] = self._cmd_rules
+        if getattr(agent, "tool_watch", None) is not None:
+            self.commands["tools"] = admin_only(self._cmd_tools)
 
     def is_allowed(self, msg: IncomingMessage) -> bool:
         return msg.user_id in self.allowed_users.get(msg.channel, set())
@@ -428,6 +431,11 @@ class Router:
 
     async def _cmd_status(self, msg: IncomingMessage, arg: str) -> str:
         return self.agent.status(msg.session_key)
+
+    async def _cmd_tools(self, msg: IncomingMessage, arg: str) -> str:
+        if arg.strip().lower() not in ("", "stats"):
+            return "Usage: /tools stats"
+        return self.agent.tool_watch.stats()  # type: ignore[attr-defined]
 
     async def _cmd_help(self, msg: IncomingMessage, arg: str) -> str:
         return help_text(self.hidden_commands() | ADMIN_COMMANDS) if self.is_user else HELP

@@ -234,6 +234,57 @@ def save_app_language(path: Path, lang: str) -> None:
     tmp.replace(path)
 
 
+def parse_quiet(text: str) -> str:
+    """Validate a quiet window ("22:00-07:00", "" = off) and return it normalised; ValueError otherwise."""
+    from .quiet import parse_hhmm
+
+    text = (text or "").strip()
+    if not text:
+        return ""
+    start, sep, end = text.partition("-")
+    if not sep:
+        raise ValueError("quiet must look like 22:00-07:00")
+    a, b = parse_hhmm(start), parse_hhmm(end)
+    return f"{a:%H:%M}-{b:%H:%M}"
+
+
+def parse_digests(times: Any) -> list[str]:
+    """Validate digest times (list of "HH:MM"); returns them sorted and normalised, ValueError otherwise."""
+    from .quiet import parse_hhmm
+
+    if not isinstance(times, list) or len(times) > 6 or not all(isinstance(x, str) for x in times):
+        raise ValueError("digests must be a list of up to 6 HH:MM times")
+    return sorted({f"{parse_hhmm(x):%H:%M}" for x in times})
+
+
+def stored_notifications(path: Path) -> tuple[str, list[str]] | None:
+    """`(quiet, digests)` the app saved in app_settings.json, or None when it never did."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or "quiet" not in data:
+            return None
+        return parse_quiet(str(data["quiet"])), parse_digests(data.get("digests", []))
+    except (OSError, ValueError):
+        return None
+
+
+def save_app_notifications(path: Path, quiet: str, digests: Any) -> tuple[str, list[str]]:
+    """Store the app's quiet window and digest times (validated; other keys kept)."""
+    q, d = parse_quiet(quiet), parse_digests(digests)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data["quiet"], data["digests"] = q, d
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(path)
+    return q, d
+
+
 def t(lang: str | None, key: str, **kw: Any) -> str:
     """A fixed system text in `lang`; the app's own choice (app_settings.json) wins over the configured
     language. Unknown language or key: the default language, then the key."""

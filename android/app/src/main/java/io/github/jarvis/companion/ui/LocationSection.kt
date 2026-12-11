@@ -80,7 +80,7 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         LocationController.apply(ctx)
     }
 
-    Text("Location", style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.sec_location_title), style = MaterialTheme.typography.titleMedium)
     Text(
         stringResource(R.string.loc_intro),
         style = MaterialTheme.typography.bodySmall,
@@ -104,34 +104,34 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         PermissionRow(stringResource(R.string.loc_bg_title), stringResource(R.string.loc_bg_text), stringResource(R.string.loc_allow)) { explain = Explain.BACKGROUND }
     }
     if (!fg) {
-        PermissionRow("Location access", "Needed to report your position.", "Allow") {
+        PermissionRow(stringResource(R.string.ui_loc_access), stringResource(R.string.ui_loc_access_why), stringResource(R.string.loc_allow)) {
             fgLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     } else if (!bg && loc.mode != TrackMode.ZONES) {
         PermissionRow(
-            "Background location",
-            "Choose \"Allow all the time\" so positions and arrivals are sent while the app is closed.",
-            "Allow all the time",
+            stringResource(R.string.loc_bg_title),
+            stringResource(R.string.ui_loc_bg_why),
+            stringResource(R.string.ui_allow_all_the_time),
         ) { explain = Explain.BACKGROUND }
     }
     if (!notif && Build.VERSION.SDK_INT >= 33 && loc.mode in io.github.jarvis.companion.location.TrackModes.FULL) {
-        PermissionRow("Notifications", "Android shows a small notification while location is shared.", "Allow") {
+        PermissionRow(stringResource(R.string.nt_title), stringResource(R.string.ui_loc_notif_why), stringResource(R.string.loc_allow)) {
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
     if (!battery) {
         PermissionRow(
-            "Battery optimisation",
-            "Without an exemption Android may stop location sharing after a while.",
-            "Exempt",
+            stringResource(R.string.ui_battery_optimisation),
+            stringResource(R.string.ui_loc_battery_why),
+            stringResource(R.string.ui_exempt),
         ) { explain = Explain.BATTERY }
     }
 
     // ---- state ----
     val fixText = if (loc.lastFixMs == null) {
-        "No position yet"
+        stringResource(R.string.ui_loc_no_fix)
     } else {
-        "Last fix ${ago(loc.lastFixMs)}" + (loc.lastAcc?.let { " · ±${it.toInt()} m" } ?: "")
+        stringResource(R.string.ui_loc_last_fix, ago(loc.lastFixMs)) + (loc.lastAcc?.let { " · ±${it.toInt()} m" } ?: "")
     }
     val where = loc.inside.sorted().joinToString(", ").ifEmpty { null }
     ClearListItem(
@@ -139,7 +139,7 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         supportingContent = {
             Text(
                 buildString {
-                    append(if (loc.running) "Service running" else "Service stopped")
+                    append(stringResource(if (loc.running) R.string.ui_service_running else R.string.ui_service_stopped))
                     if (where != null) append(" · at $where")
                     append(" · ${loc.queued} queued · uploaded ${ago(loc.lastUploadMs)}")
                     append(" · ${loc.zones.size} saved place(s)")
@@ -149,12 +149,12 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         },
     )
     ClearListItem(
-        headlineContent = { Text("Pause location") },
-        supportingContent = { Text("Stops sharing here and tells Jarvis to drop positions until resumed.") },
+        headlineContent = { Text(stringResource(R.string.ui_pause_location)) },
+        supportingContent = { Text(stringResource(R.string.ui_stops_sharing_here_and_tel)) },
         trailingContent = { Switch(checked = loc.paused, onCheckedChange = { vm.setLocationPaused(it) }) },
     )
     ClearListItem(
-        headlineContent = { Text("Start on boot") },
+        headlineContent = { Text(stringResource(R.string.ui_start_on_boot)) },
         trailingContent = {
             Switch(checked = loc.startOnBoot, onCheckedChange = {
                 settings.setStartOnBoot(it)
@@ -162,38 +162,30 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
         },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = fg && !loc.paused, onClick = { LocationController.sendNow(ctx) }) { Text("Send now") }
-        OutlinedButton(enabled = loc.lastFixMs != null, onClick = { explain = Explain.HOME }) { Text("Set this place as home") }
+        OutlinedButton(enabled = fg && !loc.paused, onClick = { LocationController.sendNow(ctx) }) { Text(stringResource(R.string.ui_send_now)) }
+        OutlinedButton(enabled = loc.lastFixMs != null, onClick = { explain = Explain.HOME }) { Text(stringResource(R.string.ui_set_this_place_as_home)) }
     }
 
     when (explain) {
         Explain.BACKGROUND -> AlertDialog(
             onDismissRequest = { explain = null },
-            title = { Text("Allow all the time") },
+            title = { Text(stringResource(R.string.ui_allow_all_the_time)) },
             text = {
-                Text(
-                    "On the next screen choose \"Allow all the time\". Jarvis then gets your position and " +
-                        "arrivals/departures (home, work, …) while the app is closed. A notification shows " +
-                        "whenever sharing is active; pause it here at any time.",
-                )
+                Text(stringResource(R.string.ui_loc_bg_dialog))
             },
             confirmButton = {
                 TextButton(onClick = {
                     explain = null
                     bgLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                }) { Text("Continue") }
+                }) { Text(stringResource(R.string.ob_continue)) }
             },
-            dismissButton = { TextButton(onClick = { explain = null }) { Text("Not now") } },
+            dismissButton = { TextButton(onClick = { explain = null }) { Text(stringResource(R.string.ui_not_now)) } },
         )
         Explain.BATTERY -> AlertDialog(
             onDismissRequest = { explain = null },
-            title = { Text("Battery optimisation") },
+            title = { Text(stringResource(R.string.ui_battery_optimisation)) },
             text = {
-                Text(
-                    "Android may stop background apps to save power, which would stop location sharing. " +
-                        "The exemption only keeps the service alive; the app still asks for positions sparingly " +
-                        "(Significant mode).",
-                )
+                Text(stringResource(R.string.ui_loc_batt_dialog))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -202,9 +194,9 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
                     runCatching { ctx.startActivity(i) }.onFailure {
                         runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                     }
-                }) { Text("Continue") }
+                }) { Text(stringResource(R.string.ob_continue)) }
             },
-            dismissButton = { TextButton(onClick = { explain = null }) { Text("Not now") } },
+            dismissButton = { TextButton(onClick = { explain = null }) { Text(stringResource(R.string.ui_not_now)) } },
         )
         Explain.HOME -> {
             val age = System.currentTimeMillis() - (loc.lastFixMs ?: 0)
@@ -212,15 +204,13 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
             val ok = age <= HOME_MAX_AGE_MS && acc != null && acc <= HOME_MAX_ACC && loc.lastLat != null
             AlertDialog(
                 onDismissRequest = { explain = null },
-                title = { Text("Set as home?") },
+                title = { Text(stringResource(R.string.ui_set_as_home)) },
                 text = {
                     Text(
                         if (ok) {
-                            "Save home at your last position (${ago(loc.lastFixMs)}, ±${acc!!.toInt()} m), radius 150 m? " +
-                                "It replaces the current home."
+                            stringResource(R.string.ui_loc_home_ok, ago(loc.lastFixMs), acc!!.toInt())
                         } else {
-                            "The last position is too old or inaccurate (needs < 15 min and ±100 m). " +
-                                "Tap \"Send now\", wait a moment, then try again."
+                            stringResource(R.string.ui_loc_home_old)
                         },
                     )
                 },
@@ -229,15 +219,15 @@ fun LocationSection(vm: AppViewModel, onModeChanged: (TrackMode) -> Unit = {}) {
                         TextButton(onClick = {
                             explain = null
                             vm.saveHome(loc.lastLat!!, loc.lastLon!!)
-                        }) { Text("Save") }
+                        }) { Text(stringResource(R.string.ui_save)) }
                     } else {
                         TextButton(onClick = {
                             explain = null
                             LocationController.sendNow(ctx)
-                        }) { Text("Send now") }
+                        }) { Text(stringResource(R.string.ui_send_now)) }
                     }
                 },
-                dismissButton = { TextButton(onClick = { explain = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { explain = null }) { Text(stringResource(R.string.cancel)) } },
             )
         }
         null -> Unit

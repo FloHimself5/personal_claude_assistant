@@ -43,6 +43,7 @@ import androidx.glance.unit.ColorProvider
 import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.parseHome
+import io.github.jarvis.companion.data.LearnLogic
 import io.github.jarvis.companion.data.LearnWidgetLogic
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.ui.Jarvis
@@ -103,6 +104,10 @@ internal fun Divider() {
     Box(GlanceModifier.fillMaxWidth().height(1.dp).background(Glass.divider)) {}
 }
 
+/** A string in the app's chosen language (widgets are drawn outside the activity, so the locale is applied by hand). */
+@Composable
+internal fun L(id: Int, vararg args: Any): String = io.github.jarvis.companion.ui.AppLocale.wrap(LocalContext.current).getString(id, *args)
+
 @Composable
 private fun Hint(text: String) = Text(text, style = Glass.t(Glass.muted), maxLines = 2)
 
@@ -129,8 +134,8 @@ class AgentsWidget : FeedWidget() {
         val s = raw?.let { runCatching { AgentsLogic.parse(it) }.getOrNull() }
         GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "jarvis")))) {
             when {
-                off -> Hint("Sub-agents are off on the server")
-                s == null -> Hint("Open Jarvis to load agents")
+                off -> Hint(L(R.string.w_agents_off))
+                s == null -> Hint(L(R.string.w_load_agents))
                 else -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(AgentsLogic.line(s), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
@@ -159,13 +164,13 @@ class MessagesWidget : FeedWidget() {
         val m = raw?.let { runCatching { MessageLogic.parse(it) }.getOrNull() }
         GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "jarvis")))) {
             when {
-                off -> Hint("Messages are off on the server")
-                !parsed -> Hint("Open Jarvis to load messages")
-                m == null -> Hint("No messages yet")
+                off -> Hint(L(R.string.w_messages_off))
+                !parsed -> Hint(L(R.string.w_load_messages))
+                m == null -> Hint(L(R.string.w_no_messages))
                 else -> Column(GlanceModifier.fillMaxWidth()) {
                     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(m.person, modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
-                        if (m.unread) Chip("new")
+                        if (m.unread) Chip(L(R.string.badge_new))
                     }
                     Text(MessageLogic.snippet(m.text), style = Glass.t(Glass.muted, 12), maxLines = 1)
                 }
@@ -194,9 +199,9 @@ class ParkingWidget : FeedWidget() {
         }
         GlassCard(GlanceModifier.clickable(open), pad = 8) {
             when {
-                off -> Hint("Parking is off on the server")
-                raw == null -> Hint("Open Jarvis to load")
-                spot == null -> Hint("No parking spot yet")
+                off -> Hint(L(R.string.w_parking_off))
+                raw == null -> Hint(L(R.string.w_load))
+                spot == null -> Hint(L(R.string.w_no_parking))
                 else -> Column(GlanceModifier.fillMaxWidth()) {
                     Text(ParkingLogic.title(spot, System.currentTimeMillis()), style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
                     Text(ParkingLogic.detail(spot), style = Glass.t(Glass.muted, 11), maxLines = 1)
@@ -221,11 +226,11 @@ class BriefingWidget : FeedWidget() {
         val b = raw?.let { runCatching { BriefingLogic.parse(it) }.getOrNull() }
         GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "today")))) {
             Column(GlanceModifier.fillMaxWidth()) {
-                Text("What matters today", style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                Text(L(R.string.w_matters), style = Glass.mono(Glass.accent, 12), maxLines = 1)
                 Spacer(GlanceModifier.height(4.dp))
                 when {
-                    off -> Hint("The briefing is off on the server")
-                    b == null -> Hint("Open Jarvis to load the briefing")
+                    off -> Hint(L(R.string.w_briefing_off))
+                    b == null -> Hint(L(R.string.w_load_briefing))
                     b.items.isEmpty() -> Text(BriefingLogic.empty(b), style = Glass.t(Glass.muted, 14))
                     else -> b.items.forEachIndexed { i, item ->
                         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -261,11 +266,11 @@ class RoomsWidget : GlanceAppWidget() {
         val slots = RoomsLogic.slots(LocalSize.current.height.value.toInt())
         GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "home"))), pad = 10) {
             when {
-                off -> Hint("Smart home is off on the server")
-                home == null -> Hint("Open Jarvis to load your rooms")
+                off -> Hint(L(R.string.w_home_off))
+                home == null -> Hint(L(R.string.w_load_rooms))
                 else -> {
                     val rows = RoomsLogic.rows(home)
-                    if (rows.isEmpty()) Hint("No rooms found")
+                    if (rows.isEmpty()) Hint(L(R.string.w_no_rooms))
                     rows.take(slots).forEach { r ->
                         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(RoomsLogic.icon(r), modifier = GlanceModifier.width(26.dp), style = Glass.t(Glass.text, 15))
@@ -282,7 +287,7 @@ class RoomsWidget : GlanceAppWidget() {
                             )
                         }
                     }
-                    if (rows.size > slots) Text("+${rows.size - slots} more", style = Glass.t(Glass.muted, 11))
+                    if (rows.size > slots) Text(L(R.string.w_more, rows.size - slots), style = Glass.t(Glass.muted, 11))
                 }
             }
         }
@@ -317,7 +322,7 @@ class RoomsReceiver : JarvisWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RoomsWidget()
 }
 
-// ---- Learn (4x1): streak, cards due, "▶ 5 min" starts the session ----
+// ---- Learn (4x2): streak, cards due, the next due words; a tap starts a 5-minute session ----
 
 class LearnWidget : FeedWidget() {
     @Composable
@@ -326,16 +331,26 @@ class LearnWidget : FeedWidget() {
         val ctx = LocalContext.current
         val (raw, off) = feedModel(ctx, WidgetStore.FEED_LEARN)
         val t = raw?.let { runCatching { LearnWidgetLogic.parse(it) }.getOrNull() }
-        GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "learn")))) {
+        val session = actionStartActivity(goToTab(ctx, "learn_session"))
+        GlassCard(GlanceModifier.clickable(session)) {
             when {
-                off -> Hint("Learning is off on the server")
-                t == null -> Hint("Open Jarvis to load")
+                off -> Hint(L(R.string.w_learn_off))
+                t == null -> Hint(L(R.string.w_load))
                 else -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(LearnWidgetLogic.title(t), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
-                        Text(LearnWidgetLogic.detail(t), style = Glass.t(Glass.muted, 11), maxLines = 1)
+                        Text(
+                            when {
+                                t.due > 0 -> L(R.string.w_learn_due, t.due, LearnLogic.goalPct(t))
+                                LearnLogic.goalPct(t) >= 100 -> L(R.string.w_learn_goal_reached)
+                                else -> L(R.string.w_learn_goal_today, LearnLogic.goalLabel(t))
+                            },
+                            style = Glass.t(Glass.muted, 11), maxLines = 1,
+                        )
+                        val words = LearnWidgetLogic.wordsLine(t)
+                        if (words.isNotEmpty()) Text(words, style = Glass.t(Glass.accent, 12), maxLines = 1)
                     }
-                    Chip(LearnWidgetLogic.ACTION, modifier = GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "learn_session"))))
+                    Chip(L(R.string.w_learn_start), modifier = GlanceModifier.clickable(session))
                 }
             }
         }

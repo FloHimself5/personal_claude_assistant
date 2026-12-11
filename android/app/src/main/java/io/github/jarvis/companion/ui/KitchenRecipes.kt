@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,7 +44,7 @@ private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenControlle
                 val meta = listOfNotNull(r.timeMin?.let { "$it min" }, "${r.servings} servings", r.tags.take(3).joinToString(", ").ifEmpty { null })
                 Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1)
                 c?.expiring?.takeIf { it.isNotEmpty() }?.let {
-                    Text("Uses up ${it.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn, maxLines = 1)
+                    Text(stringResource(R.string.ui_uses_up, it.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn, maxLines = 1)
                 }
             }
             KitchenFormat.badge(c)?.let { Badge(it, ok = it == "Cookable") }
@@ -71,7 +73,7 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 KitchenFormat.badge(d.coverage)?.let { Badge(it, ok = it == "Cookable") }
-                MonoLabel("Ingredients · ${d.coverage?.servings ?: d.summary.servings} servings", Modifier.padding(top = 6.dp))
+                MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
                 d.ingredients.forEach { ing ->
                     val missing = KitchenFormat.isMissing(ing, d.coverage)
                     Row {
@@ -85,16 +87,16 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
                     }
                 }
                 if (d.steps.isNotEmpty()) {
-                    MonoLabel("Steps", Modifier.padding(top = 8.dp))
+                    MonoLabel(stringResource(R.string.ui_steps), Modifier.padding(top = 8.dp))
                     d.steps.forEachIndexed { i, s -> Text("${i + 1}. $s", style = MaterialTheme.typography.bodySmall, color = Jarvis.Text) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { kitchen.cooked(id) }) { Text("Cooked") } },
+        confirmButton = { TextButton(onClick = { kitchen.cooked(id) }) { Text(stringResource(R.string.ui_cooked)) } },
         dismissButton = {
             Row {
-                if (d.coverage?.missing?.isNotEmpty() == true) TextButton(onClick = { kitchen.shopMissing(id) }) { Text("Shop missing") }
-                TextButton(onClick = kitchen::closeRecipe) { Text("Close") }
+                if (d.coverage?.missing?.isNotEmpty() == true) TextButton(onClick = { kitchen.shopMissing(id) }) { Text(stringResource(R.string.ui_shop_missing)) }
+                TextButton(onClick = kitchen::closeRecipe) { Text(stringResource(R.string.ui_close)) }
             }
         },
     )

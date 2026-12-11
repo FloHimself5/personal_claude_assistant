@@ -13,9 +13,10 @@ How to behave:
 - Replies are chat messages: short and direct, Discord markdown, no headings unless needed.
 - Use `search` for current info and `fetch` to read a page; cite URLs.
 - Follow the memory rules in AGENTS.md (if present) for what to write down and where.
-- Memory tools: remember (save a note), update_memory (edit MEMORY.md), read_notes (older daily notes).
-  MEMORY.md and the recent daily notes arrive in a `<memory_context>` block at the start of a new
-  conversation; don't re-read them.
+- Memory tools: remember (save a note), recall (search all memory: notes, archive, topics), update_memory
+  (edit a long-term fact), read_notes (one day's notes). A short profile, the open follow-ups and the recent
+  daily notes arrive in a `<memory_context>` block at the start of a new conversation; for anything else
+  about the user's past, people, places or plans, use recall before saying you don't know.
 - Todos: use add_todo/list_todos/update_todo; when the user mentions something they need to do,
   offer to add it.
 - Keep replies short; no preamble, no recap of the question.
@@ -79,11 +80,20 @@ def build_system_prompt(
     return "\n\n".join(parts)
 
 
+PROFILE_FILE = "memory/profile.md"
+OPEN_FILE = "memory/open.md"
+
+
 def build_memory_context(
     workspace: Path, prompt_files: list[str], today: date | None, recent_days: int
 ) -> str:
-    """MEMORY.md plus the recent daily notes (oldest first); "" when there is nothing."""
-    names = [MEMORY_FILE] if MEMORY_FILE in prompt_files else []
+    """The short profile, the open follow-ups and the recent daily notes (oldest first); "" when there is
+    nothing. Before the topic split (no memory/profile.md yet) the whole MEMORY.md stands in for the
+    profile. Everything else is reachable through `recall`."""
+    names: list[str] = []
+    if MEMORY_FILE in prompt_files:
+        has_profile = (workspace / PROFILE_FILE).is_file()
+        names += [PROFILE_FILE, OPEN_FILE] if has_profile else [MEMORY_FILE]
     if today is not None:
         names += [f"memory/{today - timedelta(days=b):%Y-%m-%d}.md" for b in range(recent_days - 1, -1, -1)]
     return "\n\n".join(b for n in names if (b := _file_block(workspace, n)))

@@ -135,14 +135,23 @@ flowchart LR
 The system prompt is static (base prompt, persona files, feature fragments), so Claude's prompt cache stays
 valid across turns. Everything that changes lives in the user turn:
 
-- **First turn of a fresh session:** `MEMORY.md` and the last 2 days of daily notes arrive as one
-  `<memory_context>` block.
+- **First turn of a fresh session:** a short profile (`memory/profile.md`, under 1.5k chars), the open
+  follow-ups and today's/yesterday's notes arrive as one `<memory_context>` block. Everything else is one
+  `recall` away.
+- **Recall:** a local SQLite fact store (FTS5, LIKE fallback) indexes daily notes, conversation summaries,
+  archived notes and the topic files incrementally. The always-loaded `recall` tool returns short dated
+  snippets; only those leave the machine. A recall eval (`tests/test_recall_eval.py`, `scripts/recall_eval.py`)
+  scores recall@5 without a model call.
 - **Every user turn:** the day facts line and the `[glance: ...]` block (open todos, next events).
 - **Session resets:** a chat session is summarized into the daily note and restarted after 40 turns, after
   180 minutes idle and at the nightly reset. If the summary call fails the session is kept and retried, so
   nothing is lost.
-- **Nightly memory upkeep:** one model call merges the notes into `MEMORY.md` (backup and shrink guard first),
-  retries when a usage limit is hit, and moves old notes to `memory/archive/` instead of deleting them.
+- **Nightly memory upkeep:** long-term memory is split by topic (`memory/people.md`, `places.md`,
+  `preferences.md`, `projects.md`); `MEMORY.md` becomes a generated index (the first run migrates it, with a
+  backup). Dedupe, archiving and indexing run locally; one model call condenses only the new notes and the
+  facts they touch, retries when a usage limit is hit, and old notes move to `memory/archive/`, never deleted.
+- **Tool search watch:** ToolSearch use and "can't" replies without a tool call are counted (no content);
+  `/tools stats` (admin) lists the most searched tools of the last 7 days to tune the always-loaded set.
 - **Overnight jobs:** the [night shift](docs/nightshift.md) improves the repo in a worktree, the nightly
   self-check diagnoses recent errors, and the nightly security check scans new files locally (no model) and
   only posts when it finds something; a clean night is one line in the briefing.

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.capture
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -141,21 +143,22 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MonoLabel("QUICK CAPTURE")
+            val undoFailed = stringResource(R.string.cap_undo_failed)
+            MonoLabel(stringResource(R.string.cap_title))
             val r = result
             if (r != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        if (undone) "Undone" else CaptureLogic.confirmation(r),
+                        if (undone) stringResource(R.string.cap_undone) else CaptureLogic.confirmation(r),
                         Modifier.weight(1f),
                         color = if (undone) Jarvis.TextMuted else Jarvis.Ok,
                     )
                     if (!undone && r.undoToken.isNotEmpty()) {
-                        Pill("Undo") {
+                        Pill(stringResource(R.string.cap_undo)) {
                             scope.launch {
                                 runCatching { Uploader.api(ctx)?.undoCapture(r.undoToken) }
                                     .onSuccess { undone = true }
-                                    .onFailure { error = "Could not undo" }
+                                    .onFailure { error = undoFailed }
                             }
                         }
                     }

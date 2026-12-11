@@ -92,8 +92,9 @@ wiring regression (missing route, tool or command; wrong argument) fails the tes
 4. In multi-instance mode the turn also takes a cross-process **run slot** (section 6) and checks the instance's
    daily soft budget.
 5. `MasterAgent` resumes the chat's SDK session. The system prompt is built from the workspace files
-   (`IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, `TOOLS.md`, `MEMORY.md`, recent daily notes) and frozen
-   per session so the prompt cache stays warm. A short computed context line and a glance block (open todos,
+   (`IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, `TOOLS.md`) and frozen per session so the prompt cache
+   stays warm. A fresh session's first turn carries a `<memory_context>` block: `memory/profile.md` (under
+   1.5k chars), `memory/open.md` and today's/yesterday's notes; everything else is found with `recall`. A short computed context line and a glance block (open todos,
    next events) save tool round trips for ordinary questions.
 6. Replies stream: a `StreamWriter` edits the reply message in place on channels that support it (Discord
    edits; SSE events in the app).
@@ -101,10 +102,26 @@ wiring regression (missing route, tool or command; wrong argument) fails the tes
    the daily budget and plan-usage alerts. If the chat asked for spoken replies, Piper synthesises audio after
    the text was posted.
 
-Sessions reset daily at a configured hour: longer conversations are summarised into daily notes first. A
-nightly **memory upkeep** routine merges recent daily notes into `MEMORY.md` and lists open follow-ups; the
-model only returns text, and the code does all file work (backup first, shrink guard, archive, never delete
-notes).
+Sessions reset daily at a configured hour: longer conversations are summarised into daily notes first.
+
+**Memory** (`memory/` package) is Markdown in the workspace plus a local index:
+
+- `memory/store.py`: a SQLite fact store (`memory/facts.db`, FTS5 with a LIKE fallback) over daily notes,
+  conversation summaries, archived notes, `open.md` and the topic files, reindexed incrementally (mtime, then
+  hash). Facts carry source, date, tier (profile/project/episodic/archive), confidence and tags. The `recall`
+  tool (always loaded) returns short dated snippets; `remember` also writes a fact row. Nothing leaves the
+  machine except the snippets the model asks for.
+- `memory/topics.py`: long-term memory in `memory/people|places|preferences|projects.md` plus a short
+  `memory/profile.md`. A hand-kept `MEMORY.md` is split into these once (backup in `memory/archive/`);
+  afterwards `MEMORY.md` is a generated index.
+- The nightly **memory upkeep** does dedupe, archiving, the index and reindexing locally. One model call
+  condenses only the diff (notes not seen before, facts saved since, and the topic facts they touch, found in
+  the fact store) into profile, topic additions/removals and open follow-ups. Removals are limited to the
+  touched facts, the profile is capped, a failed call changes nothing and is retried after the usage limit.
+- `memory/recall_eval.py` scores recall@k with no model call (`tests/test_recall_eval.py`,
+  `scripts/recall_eval.py` for a real workspace, read-only, printing only the score and missed ids).
+- `core/tool_watch.py` counts ToolSearch use (which deferred tool followed) and "can't" replies without any
+  tool call; `/tools stats` (admin) shows the last 7 days for tuning `DEFAULT_CORE_TOOLS`.
 
 ## 4. Delegation
 
@@ -169,7 +186,7 @@ answered in one channel is closed in the others.
 | Service | Model calls | What it does |
 |---|---|---|
 | Routines | one small call per message | Briefing, wrap-up, weekly review; collectors gather facts in code |
-| Memory upkeep | one call per night | Consolidates daily notes into long-term memory |
+| Memory upkeep | one call per night (only when there are new notes) | Condenses the new notes into profile and topic files |
 | Reminders | none | Todo deadlines and a morning list |
 | Delegation watchdog | none | Stuck-job reminders and cancellation |
 | Doctor | none | Daily integration checks; posts only on failure and recovery |
@@ -213,7 +230,7 @@ answered in one channel is closed in the others.
 | `data/kitchen.db` (or shared) | products (barcode lookups), stock, shopping list, recipes, cook log |
 | `data/health/health.db` | health archive (summaries never pruned; intraday detail by retention) |
 | `shared/messages/messages.db` | messages between instances |
-| `workspace/` | personality, `MEMORY.md`, daily notes, plans (Markdown) |
+| `workspace/` | personality, memory topic files and profile, daily notes, plans (Markdown); `memory/facts.db` index |
 
 - **Locked connections.** `util/db.py` wraps a SQLite connection in an `RLock` and materialises every result,
   so no cursor escapes the lock. This matters because FastAPI runs sync dependencies in a thread pool while the

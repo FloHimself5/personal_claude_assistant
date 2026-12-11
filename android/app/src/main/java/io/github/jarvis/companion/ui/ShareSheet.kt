@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -26,7 +28,7 @@ fun ShareSheet(draft: ShareDraft, upload: Float?, vm: AppViewModel) {
     val req = draft.request
     AlertDialog(
         onDismissRequest = { if (!draft.busy) vm.cancelShare() },
-        title = { Text("Send to Jarvis") },
+        title = { Text(stringResource(R.string.ui_send_to_jarvis)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val what = buildList {
@@ -50,14 +52,14 @@ fun ShareSheet(draft: ShareDraft, upload: Float?, vm: AppViewModel) {
                 OutlinedTextField(
                     value = draft.note,
                     onValueChange = { vm.editShare(note = it) },
-                    label = { Text("Note (optional)") },
+                    label = { Text(stringResource(R.string.ui_note_optional)) },
                     enabled = !draft.busy,
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 4,
                 )
                 val preview = ShareParser.message(draft.dest, draft.note, "")
                 if (preview.isNotBlank() && draft.dest != Destination.ASK) {
-                    Text("Sends: \"${preview.lines().first()}…\"", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.ui_sends_preview, preview.lines().first()), style = MaterialTheme.typography.labelSmall)
                 }
                 if (draft.busy) {
                     if (upload != null) LinearProgressIndicator(progress = { upload }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -66,10 +68,10 @@ fun ShareSheet(draft: ShareDraft, upload: Float?, vm: AppViewModel) {
             }
         },
         confirmButton = {
-            Button(onClick = { vm.submitShare() }, enabled = !draft.busy) { Text("Send") }
+            Button(onClick = { vm.submitShare() }, enabled = !draft.busy) { Text(stringResource(R.string.ui_send)) }
         },
         dismissButton = {
-            TextButton(onClick = { vm.cancelShare() }, enabled = !draft.busy) { Text("Cancel") }
+            TextButton(onClick = { vm.cancelShare() }, enabled = !draft.busy) { Text(stringResource(R.string.cancel)) }
         },
     )
 }

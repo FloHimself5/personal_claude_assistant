@@ -1,5 +1,6 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
 import android.app.Application
 import android.content.Intent
 import android.os.Build
@@ -63,6 +64,8 @@ import io.github.jarvis.companion.widget.WidgetWork
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import io.github.jarvis.companion.data.QuietPrefs
+import io.github.jarvis.companion.data.Roles
 
 data class UiState(
     val paired: Boolean = false,
@@ -150,6 +153,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, viewModelScope) { api }
 
+    /** Admin's Server tab (`/admin/instances`). */
+    val server = ServerController(viewModelScope, { api })
+
     /** Verbindungen screen (`/connections`). */
     val connections = ConnectionsController(viewModelScope, { id, args -> AppLocale.wrap(getApplication()).getString(id, *args) }) { api }
 
@@ -169,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pair(url: String, code: String) {
         val base = url.trim().trimEnd('/')
-        if (!base.startsWith("http")) return setError("Server URL must start with https://")
+        if (!base.startsWith("http")) return setError(str(R.string.vm_url_https))
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
@@ -213,6 +219,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         brief.clear()
         learn.clear()
         connections.clear()
+        server.clear()
         _state.value = UiState()
     }
 
@@ -259,7 +266,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         HealthWork.schedule(ctx)
         viewModelScope.launch {
             when (val r = HealthSync.sync(ctx)) {
-                is HealthSync.Outcome.Failed -> setError("Health sync: ${r.message}")
+                is HealthSync.Outcome.Failed -> setError(str(R.string.vm_health_sync, r.message))
                 HealthSync.Outcome.Ok -> if (!HealthSync.backfillDone(ctx)) HealthWork.backfill(ctx)
             }
         }
@@ -374,7 +381,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
-        val a = api ?: return setError("Not paired")
+        val a = api ?: return setError(str(R.string.vm_not_paired))
         val clientId = UUID.randomUUID().toString()
         val local = Message("local:$clientId", "user", body, System.currentTimeMillis() / 1000.0, clientId, pending = true)
         _state.update { it.copy(messages = it.messages + local) }
@@ -386,6 +393,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == local.id }) }
                 handleError(e)
             }
+        }
+    }
+
+    /**
+     * User instances: "Get help from <admin>". Sends a status-only `/tell` (versions and connection state, no
+     * chat content) straight to the server's command router; nothing goes through the assistant or the chat log.
+     */
+    fun askAdmin(appVersion: String, done: (Boolean) -> Unit) {
+        val a = api ?: return done(false)
+        val st = _state.value.status ?: return done(false)
+        viewModelScope.launch {
+            val ok = runCatching {
+                a.chat(Roles.helpTell(st.adminName, "", appVersion, st.version, _state.value.statusError == null), UUID.randomUUID().toString())
+            }.isSuccess
+            done(ok)
+        }
+    }
+
+    /** Quiet hours / digest times from the server (`GET /app/notifications`); null when it cannot be reached. */
+    fun loadQuiet(done: (QuietPrefs?) -> Unit) {
+        val a = api ?: return done(null)
+        viewModelScope.launch { done(runCatching { a.notificationPrefs() }.getOrNull()) }
+    }
+
+    /** Saves quiet hours / digest times; [done] gets the stored values or the server's error text. */
+    fun saveQuiet(p: QuietPrefs, done: (QuietPrefs?, String?) -> Unit) {
+        val a = api ?: return done(null, null)
+        viewModelScope.launch {
+            runCatching { a.setNotificationPrefs(p) }
+                .onSuccess { done(it, null) }
+                .onFailure { done(null, it.message ?: "$it") }
         }
     }
 
@@ -404,7 +442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- sharing / uploads ----
 
     fun startShare(req: ShareRequest) {
-        if (!_state.value.paired) return setError("Pair the app with Jarvis first")
+        if (!_state.value.paired) return setError(str(R.string.pair_first))
         _state.update { it.copy(share = ShareDraft(req)) }
     }
 
@@ -496,7 +534,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             recorder.start()
             _state.update { it.copy(recording = true) }
         } catch (e: Exception) {
-            setError("Can't record: ${e.message ?: e}")
+            setError(str(R.string.vm_cant_record, e.message ?: e))
         }
     }
 
@@ -506,7 +544,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val f = if (send) recorder.stop() else { recorder.cancel(); null }
         _state.update { it.copy(recording = false) }
         if (!send) return
-        if (f == null) return setError("Too short, hold the mic button while you speak")
+        if (f == null) return setError(str(R.string.vm_too_short))
         uploadMemo(f)
     }
 
@@ -537,7 +575,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 recorder.start()
             } catch (e: Exception) {
                 ptt.startFailed()
-                setError("Can't record: ${e.message ?: e}")
+                setError(str(R.string.vm_cant_record, e.message ?: e))
                 return PttAction.None
             }
         }
@@ -560,7 +598,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when (a) {
             PttAction.Send -> {
                 val f = recorder.stop()
-                if (f == null) voiceHint(PushToTalk.HINT) else { pttSentAt = SystemClock.elapsedRealtime(); uploadMemo(f) }
+                if (f == null) voiceHint(str(R.string.ui_orb_idle)) else { pttSentAt = SystemClock.elapsedRealtime(); uploadMemo(f) }
             }
             is PttAction.Discard -> {
                 recorder.cancel()
@@ -592,7 +630,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a server file in the viewer (images, PDFs, text) or hands it to another app. */
     fun openFile(url: String, name: String, mime: String? = null, cookie: String? = null) {
-        val a = api ?: return setError("Not paired")
+        val a = api ?: return setError(str(R.string.vm_not_paired))
         val ctx = getApplication<Application>()
         val kind = FileKinds.kind(name, mime)
         _state.update { it.copy(viewer = ViewerState(name, kind, mime)) }
@@ -619,9 +657,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Downloads.save(getApplication(), f, v.name, v.mime)
-                setError("Saved to Downloads")
+                setError(str(R.string.vm_saved_dl))
             } catch (e: Exception) {
-                setError("Save failed: ${e.message ?: e}")
+                setError(str(R.string.vm_save_failed, e.message ?: e))
             }
         }
     }
@@ -638,13 +676,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 if (paused) a.pauseLocation() else a.resumeLocation()
             } catch (e: Exception) {
-                setError("Server not updated: " + (e.message ?: "$e"))
+                setError(str(R.string.vm_server_not_updated, e.message ?: "$e"))
             }
         }
     }
 
     fun saveHome(lat: Double, lon: Double) {
-        val a = api ?: return setError("Not paired")
+        val a = api ?: return setError(str(R.string.vm_not_paired))
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             try {
@@ -824,13 +862,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun synced() = _state.update { it.copy(lastSync = System.currentTimeMillis()) }
 
+    private fun str(id: Int, vararg a: Any): String = AppLocale.wrap(getApplication()).getString(id, *a)
+
     private fun setError(msg: String) = _state.update { it.copy(error = msg) }
 
     private fun handleError(e: Exception) {
         val msg = when {
-            e is ApiException && e.code == 401 -> "Device not authorized; pair again (More → Connection → Unpair)"
-            e is ApiException && e.code == 503 -> "Jarvis is starting or stopping, try again shortly"
-            e is ApiException && e.code == 429 -> "Rate limited, try again in a minute"
+            e is ApiException && e.code == 401 -> str(R.string.vm_unauth)
+            e is ApiException && e.code == 503 -> str(R.string.vm_starting)
+            e is ApiException && e.code == 429 -> str(R.string.vm_rate)
             else -> e.message ?: e.toString()
         }
         setError(msg)

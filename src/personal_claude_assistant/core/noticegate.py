@@ -13,12 +13,22 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import closing
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
 from .interfaces import Card, Notice
-from .notice import DIGESTIBLE, FOR_YOU, PASS_QUIET, PROGRESS, REPORT, WHENEVER, make_notice, t
+from .notice import (
+    DIGESTIBLE,
+    FOR_YOU,
+    PASS_QUIET,
+    PROGRESS,
+    REPORT,
+    WHENEVER,
+    make_notice,
+    stored_notifications,
+    t,
+)
 from .quiet import QuietHours, parse_hhmm
 
 log = logging.getLogger(__name__)
@@ -64,10 +74,12 @@ class NoticeGate:
         tz: tzinfo | None = None,
         language: str = "de",
         clock: Callable[[], datetime] | None = None,
+        overrides: Path | None = None,
     ) -> None:
         self.path = path
-        self.window = parse_window(quiet)
-        self.times = sorted({parse_hhmm(x) for x in digests or []})
+        self.overrides = overrides
+        self._cfg_window = parse_window(quiet)
+        self._cfg_times = sorted({parse_hhmm(x) for x in digests or []})
         self.tz = tz
         self.language = language
         self.clock = clock or (lambda: datetime.now(tz).astimezone(tz) if tz else datetime.now().astimezone())
@@ -79,6 +91,26 @@ class NoticeGate:
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path)
+
+    def _stored(self) -> tuple[QuietHours | None, list[time]] | None:
+        """The phone app's choice (app_settings.json); it beats the config. None = not set."""
+        got = stored_notifications(self.overrides) if self.overrides else None
+        if got is None:
+            return None
+        try:
+            return parse_window(got[0]), sorted({parse_hhmm(x) for x in got[1]})
+        except ValueError:
+            return None
+
+    @property
+    def window(self) -> QuietHours | None:
+        st = self._stored()
+        return st[0] if st else self._cfg_window
+
+    @property
+    def times(self) -> list[time]:
+        st = self._stored()
+        return st[1] if st else self._cfg_times
 
     @property
     def active(self) -> bool:

@@ -315,8 +315,8 @@ private fun DashboardBody(host: DashboardHost, modifier: Modifier) {
         if (host.signedOut && host.error == null) {
             Card(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Signed out of the dashboard.")
-                    Button(onClick = { host.retry() }) { Text("Sign in again") }
+                    Text(stringResource(R.string.ui_signed_out_of_the_dashboar))
+                    Button(onClick = { host.retry() }) { Text(stringResource(R.string.ui_sign_in_again)) }
                 }
             }
         }
@@ -324,7 +324,7 @@ private fun DashboardBody(host: DashboardHost, modifier: Modifier) {
             Card(Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(msg)
-                    Button(onClick = { host.retry() }) { Text("Retry") }
+                    Button(onClick = { host.retry() }) { Text(stringResource(R.string.ui_retry)) }
                 }
             }
         }

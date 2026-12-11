@@ -479,6 +479,14 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     opens (and button presses) and once a month asks "drop sections you never open?" (a `Drop <section>` button).
   - "For tomorrow": `POST /briefing/tomorrow` with `{"text": "…"}` -> `{"ok": true, "for": "YYYY-MM-DD"}` (also
     `/brief tomorrow <text>` in chat); `/brief less|notable|off|on <section>` sets prefs.
+  - `GET /app/notifications` -> `{"quiet": "22:00-07:00"|"", "digests": ["12:30", ...]}` (the app's saved values, else the
+    config's); `POST /app/notifications` with the same body saves them (HH:MM, at most 6 digest times; 400 otherwise) in
+    `<data_dir>/app_settings.json`. The notice gate (`core/noticegate.py`) prefers them over `notifications.quiet/digests`
+    and re-reads them live. An empty `quiet` and empty `digests` switch both off.
+  - Admin only (`role: admin`, `features.instances`): `GET /admin/instances` -> `{issues, instances: [{name, person, role,
+    up, enabled, version, errors_24h, jobs_active, doctor_failing, app_versions, issues}]}` (counts only, same data as the
+    dashboard's Instances page) and `POST /admin/instances/<name>/restart` -> `{status}` (waits for running jobs). A user
+    instance answers 403. Every call may carry `X-App-Version` (the phone app's versionName) for that page.
   - `POST /app/settings` with `{"language": "en"|"de"}`: the app's language; the server stores it in `<data_dir>/app_settings.json` and uses it for fixed notification texts instead of `notifications.language`.
   - `POST /briefing/wake` with `{"reason": "alarm_dismissed"|"first_unlock"|"sleep_end"}`: the phone woke up. The
     server prepares the brief at `briefing.prepare_at` (05:30) and delivers it now if the time is inside

@@ -209,3 +209,20 @@ async def test_upkeep_retry_waits_for_limit_reset_and_recovers(tmp_path):
     await settle(svc)
     assert timedelta(hours=2) < delays[0] <= timedelta(hours=2, minutes=3) and len(delays) == 1
     assert not chan.sent
+
+
+async def test_user_turn_feeds_tool_watch(tmp_path, fake_sdk):
+    a = make_agent(tmp_path)
+    seen = []
+    a.tool_watch.observe = lambda key, uses, text: seen.append((key, uses, text))
+    await a.run("k", "hi", user_turn=True)
+    await a.run("k", "routine note")  # not a user turn: not watched
+    assert seen == [("k", [], "ok")]
+
+
+async def test_memory_context_after_topic_split(tmp_path, fake_sdk):
+    a = make_agent(tmp_path)
+    (a.cfg.workspace / "memory" / "profile.md").write_text("# Profile\n\n- PROFILEVALUE\n")
+    await a.run("k", "hello")
+    q = fake_sdk.instances[-1].queries[0]
+    assert "PROFILEVALUE" in q and "likes tea" not in q

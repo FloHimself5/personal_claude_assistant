@@ -1,11 +1,18 @@
-"""In-process MCP server "memory": tiny tools for long-term and daily notes."""
+"""In-process MCP server "memory": tiny tools for long-term and daily notes, plus `recall` over the local
+fact store (memory/store.py)."""
 
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
+
+from ..memory import topics
+from ..memory.store import TIERS, Fact, FactStore, default_db, format_hits
+
+log = logging.getLogger(__name__)
 
 MAX_LEN = 2000
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -35,9 +42,14 @@ def _daily_path(ws: Path, now: datetime) -> Path:
 
 
 def append_long_term(ws: Path, text: str) -> str:
+    """Before the topic split: MEMORY.md; after it: memory/new-facts.md (folded in by the nightly upkeep)."""
     text = _clean(text, one_line=True)
     if not text:
         return "Error: empty text."
+    if topics.migrated(ws):
+        path = topics.path(ws, topics.PENDING)
+        _append(path, f"# {topics.TITLES[topics.PENDING]}\n\n", f"{_ensure_nl(path)}- {text}\n")
+        return "Saved to long-term memory."
     path = ws / "MEMORY.md"
     _append(path, "# Memory\n\n", f"{_ensure_nl(path)}- {text}\n")
     return "Saved to MEMORY.md."
@@ -53,28 +65,61 @@ def append_daily(ws: Path, text: str, now: datetime) -> str:
 
 
 def update_memory(ws: Path, old: str, new: str) -> str:
+    """Edit a long-term fact: MEMORY.md before the topic split, else the topic/profile files (a fact in
+    both the profile and a topic file is changed in both; each file must hold it exactly once)."""
     old, new = _clean(old), _clean(new, one_line=True)
-    path = ws / "MEMORY.md"
-    content = path.read_text(encoding="utf-8") if path.exists() else ""
-    if not old or content.count(old) != 1:
+    hits = [(p, c) for p in topics.long_term_files(ws) if old and old in (c := topics.read(p))]
+    if not hits or any(c.count(old) != 1 for _, c in hits):
         return "Error: old text not found or not unique; change nothing."
-    if new == "":
-        lines = content.splitlines(keepends=True)
-        content = "".join(line for line in lines if old not in line)
-    else:
-        content = content.replace(old, new)
-    path.write_text(content, encoding="utf-8")
-    return "Updated MEMORY.md."
+    for path, content in hits:
+        if new == "":
+            lines = content.splitlines(keepends=True)
+            content = "".join(line for line in lines if old not in line)
+        else:
+            content = content.replace(old, new)
+        path.write_text(content, encoding="utf-8")
+    if hits[0][0].name != topics.MEMORY_FILE:
+        topics.write_index(ws)
+    return f"Updated {', '.join(p.relative_to(ws).as_posix() for p, _ in hits)}."
 
 
 def read_daily(ws: Path, date_str: str) -> str:
     date_str = date_str.strip()
     if not _DATE_RE.match(date_str):
         return "Error: date must be YYYY-MM-DD."
-    path = ws / "memory" / f"{date_str}.md"
-    if not path.is_file():
-        return f"No notes for {date_str}."
-    return path.read_text(encoding="utf-8")
+    for path in (ws / "memory" / f"{date_str}.md", ws / "memory" / "archive" / f"{date_str}.md"):
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    return f"No notes for {date_str}."
+
+
+def recall(ws: Path, store: FactStore, query: str, limit: int = 8, tier: str | None = None) -> str:
+    """Short matching snippets with date and source; the index is refreshed first (cheap: mtime check)."""
+    query = query.strip()[:300]
+    if not query:
+        return "Error: empty query."
+    if tier and tier not in TIERS:
+        return f"Error: tier must be one of {', '.join(TIERS)}."
+    try:
+        store.sync(ws)
+    except Exception:
+        log.exception("fact store sync failed")
+    hits = store.search(query, max(1, min(int(limit), 20)), tier or None)
+    log.info("recall: %d hits", len(hits))
+    return format_hits(hits)
+
+
+def remember_fact(ws: Path, store: FactStore | None, text: str, long_term: bool, now: datetime) -> str:
+    """The `remember` tool: write the note file and a fact row."""
+    result = append_long_term(ws, text) if long_term else append_daily(ws, text, now)
+    clean = _clean(text, one_line=True)
+    if store is not None and clean and not result.startswith("Error"):
+        try:
+            tier, src = ("profile", "remember") if long_term else ("episodic", "remember")
+            store.add(Fact(clean, src, f"{now:%Y-%m-%d}", tier, 1.0, "long_term" if long_term else ""))
+        except Exception:
+            log.exception("could not add fact row")
+    return result
 
 
 def append_daily_summary(ws: Path, summary: str, now: datetime) -> None:
@@ -88,9 +133,16 @@ def _text(s: str) -> dict[str, Any]:
 
 
 def create_memory_server(
-    ws: Path, extra_tools: list[Any] | None = None
+    ws: Path, extra_tools: list[Any] | None = None, store: FactStore | None = None
 ) -> tuple[McpSdkServerConfig, list[str]]:
-    """extra_tools: more SdkMcpTools on this server (e.g. context_mute)."""
+    """extra_tools: more SdkMcpTools on this server (e.g. context_mute).
+    store: the fact store (default: memory/facts.db in the workspace, opened on first use)."""
+    held: list[FactStore] = [store] if store is not None else []
+
+    def facts() -> FactStore:
+        if not held:
+            held.append(FactStore(default_db(ws)))
+        return held[0]
 
     @tool(
         "remember",
@@ -106,13 +158,12 @@ def create_memory_server(
     )
     async def remember(args: dict[str, Any]) -> dict[str, Any]:
         text = str(args.get("text", ""))
-        if args.get("scope") == "long_term":
-            return _text(append_long_term(ws, text))
-        return _text(append_daily(ws, text, datetime.now().astimezone()))
+        long_term = args.get("scope") == "long_term"
+        return _text(remember_fact(ws, facts(), text, long_term, datetime.now().astimezone()))
 
     @tool(
         "update_memory",
-        "Edit or delete a MEMORY.md entry.",
+        "Edit or delete a long-term memory entry (topic files / profile).",
         {
             "type": "object",
             "properties": {
@@ -127,7 +178,7 @@ def create_memory_server(
 
     @tool(
         "read_notes",
-        "Read a past daily note.",
+        "Read a past daily note (also archived ones).",
         {
             "type": "object",
             "properties": {"date": {"type": "string", "description": "YYYY-MM-DD"}},
@@ -137,7 +188,28 @@ def create_memory_server(
     async def read_notes(args: dict[str, Any]) -> dict[str, Any]:
         return _text(read_daily(ws, str(args.get("date", ""))))
 
+    @tool(
+        "recall",
+        "Search all memory (notes, archive, topic files, summaries) by keywords; returns dated snippets.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keywords, e.g. 'sister birthday'."},
+                "limit": {"type": "integer", "description": "Max results (default 8)."},
+                "tier": {"type": "string", "enum": list(TIERS)},
+            },
+            "required": ["query"],
+        },
+    )
+    async def recall_tool(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            limit = int(args.get("limit") or 8)
+        except (TypeError, ValueError):
+            limit = 8
+        return _text(recall(ws, facts(), str(args.get("query", "")), limit, args.get("tier") or None))
+
     extra = list(extra_tools or [])
-    server = create_sdk_mcp_server(name="memory", tools=[remember, update_memory_tool, read_notes, *extra])
-    names = ("remember", "update_memory", "read_notes", *(t.name for t in extra))
+    tools = [remember, update_memory_tool, read_notes, recall_tool, *extra]
+    server = create_sdk_mcp_server(name="memory", tools=tools)
+    names = ("remember", "update_memory", "read_notes", "recall", *(t.name for t in extra))
     return server, [f"mcp__memory__{n}" for n in names]

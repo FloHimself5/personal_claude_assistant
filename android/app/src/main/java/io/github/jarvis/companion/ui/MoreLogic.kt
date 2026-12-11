@@ -20,8 +20,12 @@ object SetupLogic {
 enum class RowBadge { NEEDS_YOU, NEW }
 
 object BadgeLogic {
+    const val SYSTEM_INSTANCES = "system_instances"
+
     /** RowBadge per More row id ([MorePage] ids). A row never shows more than one badge; "needs you" wins. */
-    fun compute(connectionsNeedAction: Boolean, notificationsBlocked: Boolean, updateReady: Boolean): Map<String, RowBadge> = buildMap {
+    fun compute(connectionsNeedAction: Boolean, notificationsBlocked: Boolean, updateReady: Boolean, systemIssues: Int = 0): Map<String, RowBadge> = buildMap {
+        // admin: issues across all instances (Server tab and the System > Instances row)
+        if (systemIssues > 0) { put(SYSTEM_INSTANCES, RowBadge.NEEDS_YOU); put(MorePage.SERVER, RowBadge.NEEDS_YOU) }
         if (updateReady) put(MorePage.UPDATE, RowBadge.NEW)
         if (connectionsNeedAction) put(MorePage.CONNECTIONS, RowBadge.NEEDS_YOU)
         if (notificationsBlocked) put(MorePage.NOTIFICATIONS, RowBadge.NEEDS_YOU)

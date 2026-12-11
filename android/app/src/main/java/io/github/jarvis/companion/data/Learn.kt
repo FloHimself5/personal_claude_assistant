@@ -349,4 +349,10 @@ object LearnWidgetLogic {
     }
 
     const val ACTION = "▶ 5 min"
+
+    /** The next due words (front side) to show on the widget: up to [max] (2-3), blanks and repeats skipped. */
+    fun words(t: LearnToday, max: Int = 3): List<String> =
+        t.cards.map { it.front.trim() }.filter { it.isNotEmpty() }.distinct().take(max.coerceIn(2, 3))
+
+    fun wordsLine(t: LearnToday, max: Int = 3): String = words(t, max).joinToString(" · ")
 }

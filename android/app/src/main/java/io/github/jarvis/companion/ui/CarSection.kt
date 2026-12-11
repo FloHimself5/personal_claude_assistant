@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
@@ -42,26 +44,25 @@ fun CarSection() {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; tick++ }
     val chosen = remember(tick) { settings.name }
 
-    Text("Car", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.sec_car_title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
     Text(
-        "When your phone disconnects from the car's Bluetooth away from home and your saved places, Jarvis " +
-            "remembers that spot (one position fix, no continuous tracking). Ask \"where did I park?\" or use /park.",
+        stringResource(R.string.ui_car_explain),
         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
     )
     if (!granted) {
-        Text("Android needs the \"Nearby devices\" permission to list your paired Bluetooth devices.")
-        OutlinedButton(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Allow") }
+        Text(stringResource(R.string.ui_android_needs_the_nearby_d))
+        OutlinedButton(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text(stringResource(R.string.loc_allow)) }
         return
     }
     Text(if (chosen != null) "Car: $chosen" else "No car selected")
-    if (chosen != null) OutlinedButton(onClick = { settings.clear(); tick++ }) { Text("Forget car") }
+    if (chosen != null) OutlinedButton(onClick = { settings.clear(); tick++ }) { Text(stringResource(R.string.ui_forget_car)) }
     val devices = remember(tick, granted) { bonded(ctx) }
-    if (devices.isEmpty()) Text("No paired Bluetooth devices. Pair the car in Android settings first.")
+    if (devices.isEmpty()) Text(stringResource(R.string.ui_no_paired_bluetooth_device))
     val suggested = CarFilter.suggested(devices)
     val single = suggested.singleOrNull()
     if (single != null && settings.address == null) {
-        Text("Found ${single.first}. Is this your car?")
-        OutlinedButton(onClick = { settings.choose(single.second, single.first); tick++ }) { Text("Use this car") }
+        Text(stringResource(R.string.ui_car_found, single.first))
+        OutlinedButton(onClick = { settings.choose(single.second, single.first); tick++ }) { Text(stringResource(R.string.ui_use_this_car)) }
     }
     CarFilter.ordered(devices).forEach { (name, addr) ->
         OutlinedButton(onClick = { settings.choose(addr, name); tick++ }) {

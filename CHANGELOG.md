@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.11 (2026-12-11)
+- **Roles (app)**: the app reads `role` / `admin_name` from `/status`. The admin sees a "System" group on More (Instances with an issues badge, Night shift, Errors & security, Usage & plan, Updates) and may add an optional **Server** tab (instances with status dot, version, issues, Restart with confirm; available, not pinned by default). A user has no System group; Tools hides the admin tools (Dashboard, Agents & jobs); Help & info offers "Get help from <admin>", a status-only `/tell` (versions and connection state, never chat content).
+- **App version**: every API call sends `X-App-Version`, so the Instances page lists the phone app versions.
+- **Languages**: the remaining visible texts (Today, Chat, Home, Kitchen, Money, Learn, Car, Health, Location, pairing, widgets, notification texts built in the app, update and capture UI) use string resources (`values/` English, `values-de/` German). A JVM test fails on hard-coded UI literals and on keys missing in German.
+- **Quiet hours**: Settings > Notifications shows the quiet window and digest times from the server and lets you edit them.
+- **Learn widget**: due count plus the next 2-3 due words; a tap starts a 5-minute session.
+- **Server**: `GET/POST /api/v1/app/notifications {quiet, digests}` (validated, stored in `app_settings.json`, preferred by `core/noticegate.py` over `notifications.quiet/digests`, live without restart); admin-only `GET /api/v1/admin/instances` and `POST /api/v1/admin/instances/<name>/restart` (counts only; 403 for a user); `features.instances` in `/status`. Documented in `docs/app-api.md`.
+
 ## 0.4.10 (2026-12-11)
 - **One version**: the `VERSION` file at the repo root is the single source of truth; the Android `versionName` and the server's reported version read it, `pyproject.toml` mirrors it (checked by `tests/test_version.py`). Release steps: `docs/release.md`.
 - **Driving live leave-by**: for located events that transit does not track, the phone app gets the same live leave-by (`mode: "car"`, id `leave:car:<event id>`, extra `live_traffic` flag; keyless estimates are marked no live traffic). `driving.live_leave_by` / `driving.live_check_seconds`.

@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.health
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,24 +30,11 @@ class RationaleActivity : ComponentActivity() {
                         Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Why Jarvis reads health data", style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            "Jarvis is your own, self-hosted assistant. With your permission the app reads sleep, " +
-                                "heart rate, resting heart rate, steps, workouts, blood oxygen, weight and active " +
-                                "calories from Health Connect and sends daily summaries (plus 5-minute heart-rate " +
-                                "averages) only to your own Jarvis server over your private network.",
-                        )
-                        Text(
-                            "It is used for your morning briefing, short context hints (for example after a short " +
-                                "night) and trends you ask about. Nothing goes to third parties, there is no analytics, " +
-                                "and the app never writes to Health Connect.",
-                        )
-                        Text(
-                            "History access lets the app import older data once; background access lets it sync " +
-                                "every few hours without opening the app. You can revoke any permission in Health " +
-                                "Connect at any time; data already on your server stays there until you delete it.",
-                        )
-                        Button(onClick = { finish() }) { Text("Close") }
+                        Text(stringResource(R.string.hr_title), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.hr_p1))
+                        Text(stringResource(R.string.hr_p2))
+                        Text(stringResource(R.string.hr_p3))
+                        Button(onClick = { finish() }) { Text(stringResource(R.string.ui_close)) }
                     }
                 }
             }

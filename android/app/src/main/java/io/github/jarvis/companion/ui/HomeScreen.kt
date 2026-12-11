@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +68,7 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
             if (state == null) {
                 item {
                     Text(
-                        ui.error ?: if (ui.loading) "Loading lights…" else "Pull down to load the lights.",
+                        ui.error ?: if (ui.loading) stringResource(R.string.ui_home_loading) else stringResource(R.string.ui_home_pull),
                         Modifier.padding(16.dp),
                         color = if (ui.error != null) MaterialTheme.colorScheme.error else Color.Unspecified,
                     )
@@ -76,8 +78,8 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        MonoLabel("Home")
-                        Text("Lights", style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+                        MonoLabel(stringResource(R.string.sec_home_title))
+                        Text(stringResource(R.string.sec_home_detail), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
                     }
                     state.allGroupedLight?.let { all ->
                         Pill(if (state.anyOn) "All off" else "All on", strong = true) { home.setGroup(all, on = !state.anyOn) }
@@ -90,7 +92,7 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
                 item {
                     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
                         Column {
-                            Text("Other lights", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.ui_other_lights), style = MaterialTheme.typography.titleMedium)
                             state.otherLights.forEach { LightRow(it, home) }
                         }
                     }
@@ -109,11 +111,10 @@ private fun GroupCard(g: HomeGroup, home: HomeController) {
                 Column(Modifier.weight(1f)) {
                     Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val lit = g.lights.count { it.on }
-                    val kind = if (g.kind == "zone") "Zone · " else ""
-                    MonoLabel("$kind$lit of ${g.lights.size} on")
+                    MonoLabel(stringResource(if (g.kind == "zone") R.string.ui_home_zone_on else R.string.ui_home_on, lit, g.lights.size))
                 }
                 IconButton(onClick = { expanded = !expanded }) {
-                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, "Lamps")
+                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, stringResource(R.string.ui_lamps))
                 }
                 Switch(checked = g.on, onCheckedChange = { home.setGroup(g.groupedLight, on = it) })
             }

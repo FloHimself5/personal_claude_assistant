@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.widget
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
@@ -52,10 +54,10 @@ class SceneConfigActivity : ComponentActivity() {
         val store = WidgetStore.get(this)
         lifecycleScope.launch {
             val raw = store.feed(WidgetStore.FEED_HOME) ?: runCatching { Uploader.api(this@SceneConfigActivity)?.rawHome() }
-                .onFailure { error = it.message ?: "Can't reach the server" }.getOrNull()?.also { store.saveFeed(WidgetStore.FEED_HOME, it) }
+                .onFailure { error = it.message ?: getString(R.string.w_no_server) }.getOrNull()?.also { store.saveFeed(WidgetStore.FEED_HOME, it) }
             val all = raw?.let { runCatching { WidgetLogic.scenes(parseHome(JSONObject(it))) }.getOrNull() }
             if (all == null) {
-                error = error ?: "Smart home is not available"
+                error = error ?: getString(R.string.w_home_na)
                 return@launch
             }
             selected = WidgetLogic.selectScenes(all, store.scenesFor(widgetId)).map { it.id }
@@ -78,12 +80,12 @@ class SceneConfigActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun Screen() {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Text("Home scenes", style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
-            Text("Pick up to ${WidgetLogic.MAX_SCENES} scenes. \"All off\" is always there.", color = Jarvis.TextMuted)
+            Text(stringResource(R.string.w_home_scenes), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
+            Text(stringResource(R.string.w_pick_scenes, WidgetLogic.MAX_SCENES), color = Jarvis.TextMuted)
             val list = scenes
             when {
                 error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 16.dp))
-                list == null -> Text("Loading…", color = Jarvis.TextMuted, modifier = Modifier.padding(top = 16.dp))
+                list == null -> Text(stringResource(R.string.ui_loading), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 16.dp))
                 else -> LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
                     items(list, key = { it.id }) { s ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +98,7 @@ class SceneConfigActivity : ComponentActivity() {
                     }
                 }
             }
-            Button(onClick = ::save, enabled = scenes != null || error != null, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            Button(onClick = ::save, enabled = scenes != null || error != null, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_save)) }
         }
     }
 }

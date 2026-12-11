@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from ..channels.app_ch import AppChannel
 from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
-from ..core.notice import LANGUAGES, save_app_language
+from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from .devices import Device, DeviceStore
@@ -142,6 +142,27 @@ async def read_json(request: Request, cap: int) -> dict[str, Any]:
     return data
 
 
+def instance_row(r: dict[str, Any]) -> dict[str, Any]:
+    """One instance of `instances/ops.overview` as the app's Server tab shows it (counts only)."""
+    s = r.get("summary") or {}
+    errors = s.get("errors_24h") or 0
+    failing = s.get("doctor_failing") or 0
+    issues = (1 if r.get("enabled") and not r.get("up") else 0) + (1 if errors else 0) + int(failing)
+    return {
+        "name": r["name"],
+        "person": r.get("person") or "",
+        "role": r.get("role") or "",
+        "up": bool(r.get("up")),
+        "enabled": bool(r.get("enabled")),
+        "version": s.get("version") or "",
+        "errors_24h": errors,
+        "jobs_active": s.get("jobs_active") or 0,
+        "doctor_failing": failing,
+        "app_versions": s.get("app_versions") or [],
+        "issues": issues,
+    }
+
+
 def app_api_router(
     channel: AppChannel,
     devices: DeviceStore,
@@ -175,6 +196,8 @@ def app_api_router(
     wall: Callable[[], float] = time.time,
     ping_every: float = 15.0,
     settings_file: Path | None = None,
+    notice_defaults: tuple[str, list[str]] | None = None,
+    admin_ops: Any | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -563,6 +586,57 @@ def app_api_router(
         except ValueError:
             raise HTTPException(400, "language must be one of: " + ", ".join(LANGUAGES)) from None
         return {"language": lang}
+
+    @router.get("/app/notifications")
+    async def app_notifications_get(device: Authed) -> dict[str, Any]:
+        """`{quiet, digests}`: the quiet window ("22:00-07:00", "" = off) and digest times in effect."""
+        if settings_file is None:
+            raise HTTPException(404, "app settings are not available")
+        got = stored_notifications(settings_file)
+        if got is None:
+            got = notice_defaults or ("", [])
+        return {"quiet": got[0], "digests": got[1]}
+
+    @router.post("/app/notifications")
+    async def app_notifications_set(request: Request, device: Authed) -> dict[str, Any]:
+        """Body ``{"quiet": "22:00-07:00"|"", "digests": ["12:30", ...]}``; stored in app_settings.json and
+        preferred by the notice gate over the config."""
+        if settings_file is None:
+            raise HTTPException(404, "app settings are not available")
+        data = await read_json(request, SMALL_BODY)
+        try:
+            q, d = save_app_notifications(settings_file, str(data.get("quiet", "")), data.get("digests", []))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"quiet": q, "digests": d}
+
+    def need_admin_ops() -> Any:
+        if role != "admin":
+            raise HTTPException(403, "admin only")
+        if admin_ops is None or getattr(admin_ops, "instances", None) is None:
+            raise HTTPException(404, "not available")
+        return admin_ops
+
+    @router.get("/admin/instances")
+    async def admin_instances(device: Authed) -> dict[str, Any]:
+        """Admin only: counts-only status per instance for the app's Server tab (same data as the dashboard's
+        Instances page): ``{issues, instances: [{name, person, role, up, enabled, version, errors_24h,
+        jobs_active, doctor_failing, issues}]}``."""
+        ops = need_admin_ops()
+        rows = await ops.instances()
+        out = [instance_row(r) for r in rows]
+        return {"issues": sum(r["issues"] for r in out), "instances": out}
+
+    @router.post("/admin/instances/{name}/restart")
+    async def admin_restart(name: str, device: Authed) -> dict[str, str]:
+        """Admin only: ``jarvis-instances restart <name>`` (waits for running jobs); returns a status line."""
+        ops = need_admin_ops()
+        if ops.restart_instance is None:
+            raise HTTPException(404, "not available")
+        rows = await ops.instances()
+        if name not in {r["name"] for r in rows}:
+            raise HTTPException(404, "unknown instance")
+        return {"status": await asyncio.to_thread(ops.restart_instance, name)}
 
     @router.post("/briefing/wake")
     async def brief_wake(request: Request, device: Authed) -> dict[str, Any]:

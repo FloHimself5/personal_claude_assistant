@@ -102,7 +102,7 @@ class NextUpWidget : JarvisWidget() {
         val ctx = LocalContext.current
         val (d, at, err) = widgetData()
         val n = d?.nextUp
-        Frame("Next up", WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
+        Frame(L(R.string.w_next_up), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
             Column(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openApp(ctx)))) {
                 Text(WidgetFormat.nextTitle(n), style = body(GlanceTheme.colors.onSurface, bold = true), maxLines = 1)
                 Text(WidgetFormat.nextWhen(n), style = body(GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
@@ -122,7 +122,7 @@ class TodosWidget : JarvisWidget() {
         Frame(WidgetFormat.todosHeader(d), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
             Column(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openApp(ctx, MainActivity.ACTION_SAY, "/todos")))) {
                 val items = d?.todos.orEmpty()
-                if (items.isEmpty()) Text("Nothing open", style = body(GlanceTheme.colors.onSurfaceVariant))
+                if (items.isEmpty()) Text(L(R.string.w_nothing_open), style = body(GlanceTheme.colors.onSurfaceVariant))
                 items.forEach { t ->
                     Text(WidgetFormat.todoLine(t), style = body(if (t.overdue) ALERT else GlanceTheme.colors.onSurface), maxLines = 1)
                 }
@@ -136,7 +136,7 @@ class JobHuntWidget : JarvisWidget() {
     override fun Content() {
         val ctx = LocalContext.current
         val (d, at, err) = widgetData()
-        Frame("Job hunt", WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
+        Frame(L(R.string.w_job_hunt), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
             Text(
                 WidgetFormat.jobLine(d),
                 modifier = GlanceModifier.clickable(actionStartActivity(openApp(ctx, MainActivity.ACTION_SAY, "How is my job hunt going?"))),

@@ -733,3 +733,67 @@ async def test_app_settings_unavailable_without_file(parts, clock, tmp_path):
     async with make_client(ch, devices, clock, tmp_path) as c:
         r = await c.post("/api/v1/app/settings", json={"language": "en"}, headers=pair(devices))
         assert r.status_code == 404
+
+
+async def test_app_notifications_validated_stored_and_preferred_by_gate(parts, clock, tmp_path):
+    from datetime import UTC, datetime
+
+    from personal_claude_assistant.core.noticegate import NoticeGate
+
+    ch, devices = parts
+    auth = pair(devices)
+    f = tmp_path / "data" / "app_settings.json"
+    g = NoticeGate(tmp_path / "n.db", "22:00-07:00", ["12:30"], UTC, "en", overrides=f)
+    assert g.window is not None and len(g.times) == 1  # no file: config
+    async with make_client(ch, devices, clock, tmp_path, settings_file=f) as c:
+        url = "/api/v1/app/notifications"
+        assert (await c.get(url)).status_code == 401
+        assert (await c.get(url, headers=auth)).json() == {"quiet": "", "digests": []}
+        for bad in ({"quiet": "25:00-07:00"}, {"quiet": "22:00"}, {"quiet": "", "digests": ["xx"]}):
+            assert (await c.post(url, json=bad, headers=auth)).status_code == 400
+        r = await c.post(url, json={"quiet": "23:00-06:30", "digests": ["18:00", "9:05"]}, headers=auth)
+        assert r.json() == {"quiet": "23:00-06:30", "digests": ["09:05", "18:00"]}
+        assert (await c.get(url, headers=auth)).json() == r.json()
+    assert g.window.start.hour == 23 and [x.hour for x in g.times] == [9, 18]  # the app's choice wins
+    assert g.quiet_now(datetime(2026, 1, 1, 23, 30, tzinfo=UTC))
+    f.write_text(json.dumps({"quiet": "", "digests": []}))
+    assert g.window is None and g.times == [] and not g.active  # explicitly switched off
+
+
+class _Ops:
+    def __init__(self):
+        self.restarted = []
+
+    async def instances(self):
+        return [
+            {
+                "name": "alex",
+                "person": "Alex",
+                "enabled": True,
+                "role": "admin",
+                "up": True,
+                "summary": {"version": "0.4.11", "errors_24h": 2, "doctor_failing": 1},
+            },
+            {"name": "sam", "person": "Sam", "enabled": True, "role": "user", "up": False, "summary": {}},
+        ]
+
+    def restart_instance(self, name):
+        self.restarted.append(name)
+        return f"restarting {name}"
+
+
+async def test_admin_instances_only_for_the_admin(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    ops = _Ops()
+    async with make_client(ch, devices, clock, tmp_path, role="admin", admin_ops=ops) as c:
+        assert (await c.get("/api/v1/admin/instances")).status_code == 401
+        r = (await c.get("/api/v1/admin/instances", headers=auth)).json()
+        assert r["issues"] == 3 and [i["name"] for i in r["instances"]] == ["alex", "sam"]
+        assert r["instances"][1]["issues"] == 1 and r["instances"][0]["version"] == "0.4.11"
+        ok = await c.post("/api/v1/admin/instances/sam/restart", headers=auth)
+        assert ok.json() == {"status": "restarting sam"} and ops.restarted == ["sam"]
+        assert (await c.post("/api/v1/admin/instances/nope/restart", headers=auth)).status_code == 404
+    async with make_client(ch, devices, clock, tmp_path, role="user", admin_ops=ops) as c:
+        assert (await c.get("/api/v1/admin/instances", headers=auth)).status_code == 403
+        assert (await c.post("/api/v1/admin/instances/sam/restart", headers=auth)).status_code == 403

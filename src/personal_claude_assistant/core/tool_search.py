@@ -30,6 +30,7 @@ DEFAULT_CORE_TOOLS: tuple[str, ...] = (
     "add_todo",
     "list_todos",
     "remember",
+    "recall",
     "add_routine",
     "journey",
     "music_play",

@@ -29,6 +29,8 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     private fun request(path: String) = Request.Builder().url(url(path)).apply {
         token?.let { header("Authorization", "Bearer $it") }
+        // the admin's Instances page lists the phone app versions (counts only)
+        if (appVersion.isNotBlank()) header("X-App-Version", appVersion)
     }
 
     private suspend fun callText(req: Request): String = withContext(Dispatchers.IO) {
@@ -170,6 +172,19 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun setAppLanguage(language: String) {
         call(post("/app/settings", JSONObject().put("language", language)))
     }
+
+    /** Quiet window and digest times in effect on the server (`GET /app/notifications`). */
+    suspend fun notificationPrefs(): QuietPrefs = QuietLogic.parse(call(request("/app/notifications").build()))
+
+    suspend fun setNotificationPrefs(p: QuietPrefs): QuietPrefs =
+        QuietLogic.parse(call(post("/app/notifications", QuietLogic.body(p))))
+
+    /** Admin only: counts-only status of every instance (`GET /admin/instances`). */
+    suspend fun adminInstances(): ServerOverview = ServerLogic.parse(call(request("/admin/instances").build()))
+
+    /** Admin only: restart an instance; returns the server's status line. */
+    suspend fun restartInstance(name: String): String =
+        call(post("/admin/instances/" + java.net.URLEncoder.encode(name, "UTF-8") + "/restart", JSONObject())).optString("status")
 
     suspend fun briefingTomorrow(text: String) {
         call(post("/briefing/tomorrow", JSONObject().put("text", text)))
@@ -380,18 +395,21 @@ class Api(private val baseUrl: String, private val token: String?) {
     /** Absolute URL for a server-relative file link. */
     fun resolve(path: String): String = baseUrl.toHttpUrl().resolve(path)?.toString() ?: path
 
-    private companion object {
-        val JSON = "application/json".toMediaType()
-        val http: OkHttpClient = OkHttpClient.Builder()
+    companion object {
+        /** versionName of the app, set once at startup; sent as `X-App-Version` on every call. */
+        @Volatile var appVersion: String = ""
+
+        private val JSON = "application/json".toMediaType()
+        private val http: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
-        val uploadHttp: OkHttpClient = http.newBuilder()
+        private val uploadHttp: OkHttpClient = http.newBuilder()
             .writeTimeout(120, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .build()
-        val downloadHttp: OkHttpClient = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        private val downloadHttp: OkHttpClient = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
         // The server sends a ping every 15 s; anything silent for 45 s is dead.
-        val sseHttp: OkHttpClient = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+        private val sseHttp: OkHttpClient = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
     }
 }

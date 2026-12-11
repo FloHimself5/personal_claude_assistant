@@ -354,7 +354,7 @@ fun MailSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
     )
     if (provider.needsHost) {
         OutlinedTextField(host, { host = it }, label = { Text(stringResource(R.string.cs_mail_host)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(port, { port = it }, label = { Text("Port") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(port, { port = it }, label = { Text(stringResource(R.string.ui_port)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
     Pill(stringResource(R.string.cs_test_save), strong = true, enabled = MailProviders.valid(provider, user, password, host) && !ui.busy) {
         vm.connections.saveMail(MailProviders.body(provider, user, password, host, port)) { ok, msg ->

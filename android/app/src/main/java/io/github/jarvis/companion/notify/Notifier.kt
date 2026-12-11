@@ -203,7 +203,7 @@ object Notifier {
         if (!NotifyRules.isPublic(m)) {
             b.setPublicVersion(
                 NotificationCompat.Builder(ctx, channel).setSmallIcon(R.drawable.ic_stat_jarvis)
-                    .setContentTitle("Neue Nachricht").setContentText("Neue Nachricht · entsperren zum Lesen").build(),
+                    .setContentTitle(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_new_message)).setContentText(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_new_message_sub)).build(),
             )
         }
         NotifyRules.buttonsFor(m).forEachIndexed { i, btn -> addButton(ctx, b, m, layout, btn, id * 8 + i) }
@@ -334,7 +334,7 @@ object Notifier {
         val n = NotificationCompat.Builder(ctx, NotifyRules.JOBS)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
             .setContentTitle(Jobs.ongoingText(job, now))
-            .setContentText(if (job.needsYou) "needs you" else job.activity.ifBlank { job.title })
+            .setContentText(if (job.needsYou) io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.badge_needs_you) else job.activity.ifBlank { job.title })
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)

@@ -6,6 +6,7 @@ import logging
 
 from ..core.agent import MasterAgent
 from ..core.router import Router
+from ..core.tool_watch import ToolWatch
 from .features import _location_servers, _make_context, _make_media
 from .features_loop import (
     build_features,
@@ -138,6 +139,7 @@ def _agent(app: App) -> None:
         memory_tools=memory_tools,
         run_slots=app.run_slots,
         budget=app.budget,
+        tool_watch=ToolWatch(settings.data_dir / "state.db"),
     )
     started_features(app)
     if app.bridge is not None and settings.delegation.auto_answer:

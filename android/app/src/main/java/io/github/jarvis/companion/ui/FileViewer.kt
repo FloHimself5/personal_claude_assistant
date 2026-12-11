@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AColor
@@ -77,9 +79,9 @@ fun FileViewer(v: ViewerState, vm: AppViewModel) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Open with…") }, onClick = { menu = false; FileCache.openExternally(ctx, f, v.name, v.mime) })
-                            DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; FileCache.share(ctx, f, v.name, v.mime) })
-                            DropdownMenuItem(text = { Text("Save to Downloads") }, onClick = { menu = false; vm.saveViewed() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_open_with)) }, onClick = { menu = false; FileCache.openExternally(ctx, f, v.name, v.mime) })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_share)) }, onClick = { menu = false; FileCache.share(ctx, f, v.name, v.mime) })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.ui_save_to_downloads)) }, onClick = { menu = false; vm.saveViewed() })
                         }
                     }
                 }
@@ -87,7 +89,7 @@ fun FileViewer(v: ViewerState, vm: AppViewModel) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val f = v.file
                 when {
-                    v.error != null -> Text("Can't open: ${v.error}", Modifier.padding(24.dp))
+                    v.error != null -> Text(stringResource(R.string.ui_cant_open, v.error!!), Modifier.padding(24.dp))
                     f == null -> BreathSpinner()
                     v.kind == FileKind.IMAGE -> ImageView(f)
                     v.kind == FileKind.PDF -> PdfView(f)
@@ -162,7 +164,7 @@ private fun PdfView(f: File) {
     val doc = remember(f) { runCatching { PdfDoc(f) }.getOrNull() }
     DisposableEffect(doc) { onDispose { doc?.close() } }
     if (doc == null) {
-        Text("This PDF can't be shown here (damaged or password-protected). Use Open with…", Modifier.padding(24.dp))
+        Text(stringResource(R.string.ui_this_pdf_can_t_be_shown_he), Modifier.padding(24.dp))
         return
     }
     val ratios = remember(doc) { (0 until doc.pages).map { runCatching { doc.ratio(it) }.getOrDefault(0.707f) } }

@@ -29,7 +29,7 @@ object UpdateNotifier {
         nm.notify(
             7001,
             NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat_jarvis)
-                .setContentTitle("Jarvis-Update bereit").setContentText("Version ${info.version}")
+                .setContentTitle(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_update_ready)).setContentText(io.github.jarvis.companion.ui.AppLocale.wrap(ctx).getString(io.github.jarvis.companion.R.string.nf_update_version, info.version))
                 .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build(),
         )
     }

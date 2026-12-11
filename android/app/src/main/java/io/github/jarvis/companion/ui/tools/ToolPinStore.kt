@@ -11,6 +11,9 @@ class ToolPinStore(context: Context) {
     var stored: List<String>? by mutableStateOf(ToolPins.decode(prefs.getString(KEY, null)))
         private set
 
+    /** False on a user instance: admin tools are neither listed nor pinned. Set by the host from `/status.role`. */
+    var admin: Boolean = true
+
     /** The list to edit: the stored one, else the defaults for [features]. */
     private fun base(features: Map<String, Boolean>) = stored ?: ToolPins.defaults(features)
 
@@ -19,11 +22,11 @@ class ToolPinStore(context: Context) {
         prefs.edit().putString(KEY, ToolPins.encode(ids)).apply()
     }
 
-    fun pinned(features: Map<String, Boolean>) = ToolPins.resolve(stored, features)
+    fun pinned(features: Map<String, Boolean>) = ToolPins.resolve(stored, features, admin)
 
     fun toggle(id: String, features: Map<String, Boolean>) {
         val cur = base(features)
-        save(if (ToolPins.isPinned(stored, features, id)) ToolPins.unpin(cur, id) else ToolPins.pin(cur, id))
+        save(if (ToolPins.isPinned(stored, features, id, admin)) ToolPins.unpin(cur, id) else ToolPins.pin(cur, id))
     }
 
     fun move(id: String, delta: Int, features: Map<String, Boolean>) = save(ToolPins.move(base(features), id, delta))

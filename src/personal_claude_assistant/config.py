@@ -330,8 +330,9 @@ class EveningConfig(_Timed):
 
 
 class MemoryUpkeepConfig(_Timed):
-    """Nightly memory upkeep: merge daily notes into MEMORY.md, collect follow-ups in memory/open.md,
-    archive old notes (routines/memory_upkeep.py). Posts only on failure."""
+    """Nightly memory upkeep: condense new daily notes into memory/profile.md and the topic files, collect
+    follow-ups in memory/open.md, archive old notes, reindex (routines/memory_upkeep.py). Posts only on
+    failure."""
 
     time: str = "03:30"
     keep_days: int = Field(14, ge=1)

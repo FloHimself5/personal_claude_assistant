@@ -249,9 +249,13 @@ def _mount_app_api(
             location_body=settings.location.max_body_kb * 1024,
             rate_per_minute=settings.app.rate_per_minute,
             settings_file=app_settings,
+            admin_ops=dctx,
+            notice_defaults=(settings.notifications.quiet, list(settings.notifications.digests)),
             apk_path=_apk_path(settings.base_dir, upd.apk_path) if upd.enabled else None,
             features={
                 "streaming": settings.agent.stream_replies,
+                # the app's admin-only Server tab (instances overview + restart)
+                "instances": settings.instance.role != "user" and settings.instance.managed,
                 **{a.feature.app_capability: True for a in features if a.feature.app_capability},
             },
             dashboard=dctx.web_sessions,

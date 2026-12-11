@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,8 +40,8 @@ fun PairScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Pair with Jarvis", style = MaterialTheme.typography.headlineMedium)
-        Text("On the server run /app pair (Discord) or uv run app-pair, then scan the QR code.")
+        Text(stringResource(R.string.ui_pair_with_jarvis), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.ui_on_the_server_run_app_pair))
         Button(
             onClick = {
                 scanner.launch(
@@ -52,21 +54,21 @@ fun PairScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
             },
             enabled = !state.busy,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Scan QR code") }
+        ) { Text(stringResource(R.string.ui_scan_qr_code)) }
 
         HorizontalDivider()
-        Text("Or enter manually", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_or_enter_manually), style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("Server URL (or jarvis:// link)") },
+            label = { Text(stringResource(R.string.ui_server_url_or_jarvis_link)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = code,
             onValueChange = { code = it },
-            label = { Text("Pairing code") },
+            label = { Text(stringResource(R.string.ui_pairing_code)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -74,7 +76,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) 
             onClick = { PairLink.parse(url)?.let(vm::pair) ?: vm.pair(url, code) },
             enabled = !state.busy && (PairLink.parse(url) != null || (url.isNotBlank() && code.isNotBlank())),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Pair") }
+        ) { Text(stringResource(R.string.ui_pair)) }
         if (state.busy) BreathSpinner()
     }
 }

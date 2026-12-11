@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,7 +63,7 @@ fun PayerAvatar(name: String, isMe: Boolean, size: Int = 24) {
 @Composable
 fun CategoryDonut(rows: List<MoneyBucket>, currency: String) {
     val pos = rows.filter { it.sumCents > 0 }
-    if (pos.isEmpty()) { Text("No spending in this period.", color = Jarvis.TextMuted); return }
+    if (pos.isEmpty()) { Text(stringResource(R.string.ui_no_spending_in_this_period), color = Jarvis.TextMuted); return }
     val top = pos.take(6)
     val otherSum = pos.drop(6).sumOf { it.sumCents }
     val slices = top.mapIndexed { i, b -> Triple(MoneyFormat.category(b.key), b.sumCents, PALETTE[i]) } +
@@ -146,7 +148,7 @@ fun MonthBars(rows: List<MoneyBucket>, selected: String?, highlight: String?, cu
         if (avg > 0) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 Canvas(Modifier.size(width = 18.dp, height = 2.dp)) { drawLine(Jarvis.Warn, Offset(0f, 1f), Offset(size.width, 1f), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f))) }
-                Text("Average ${MoneyFormat.cents(avg, currency)} per month", color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
+                Text(stringResource(R.string.ui_avg_month, MoneyFormat.cents(avg, currency)), color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
             }
         }
     }
@@ -156,14 +158,14 @@ fun MonthBars(rows: List<MoneyBucket>, selected: String?, highlight: String?, cu
 @Composable
 fun PersonSplit(persons: List<MoneyPerson>, names: Map<String, String>, meKey: String, currency: String) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        StackedBar("Paid", persons.map { it.paid }, persons.map { personColor(it.member == meKey) })
-        StackedBar("Consumed", persons.map { it.consumed }, persons.map { personColor(it.member == meKey) })
+        StackedBar(stringResource(R.string.ui_paid), persons.map { it.paid }, persons.map { personColor(it.member == meKey) })
+        StackedBar(stringResource(R.string.ui_consumed), persons.map { it.consumed }, persons.map { personColor(it.member == meKey) })
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             persons.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(12.dp).clip(CircleShape).background(personColor(p.member == meKey)))
                     Text(names[p.member] ?: p.member, Modifier.weight(1f).padding(start = 10.dp), color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium)
-                    Text("paid ${MoneyFormat.cents(p.paid, currency)}", color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
+                    Text(stringResource(R.string.ui_paid_amount, MoneyFormat.cents(p.paid, currency)), color = Jarvis.TextMuted, style = Tnum.merge(MaterialTheme.typography.bodySmall))
                 }
             }
         }

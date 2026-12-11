@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -174,7 +176,7 @@ fun BriefSectionView(
         }
         if (open) {
             s.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp)) }
-            if (s.why.isNotEmpty()) Text("Why: ${s.why}", Modifier.padding(start = 12.dp, top = 2.dp), style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
+            if (s.why.isNotEmpty()) Text(stringResource(R.string.ui_why, s.why), Modifier.padding(start = 12.dp, top = 2.dp), style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
         }
     }
 }
@@ -190,6 +192,6 @@ private fun ForTomorrow(current: String?, sent: Boolean, onSend: (String) -> Uni
             singleLine = true,
             placeholder = { Text(if (sent && current != null) "Noted: $current" else "For tomorrow…") },
         )
-        Pill("Note", enabled = text.isNotBlank()) { onSend(text.trim()); text = "" }
+        Pill(stringResource(R.string.ui_note), enabled = text.isNotBlank()) { onSend(text.trim()); text = "" }
     }
 }

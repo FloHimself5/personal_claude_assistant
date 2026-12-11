@@ -141,7 +141,7 @@ fun TodayScreen(
                 item { BriefHeroCard(brief, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
             if (running.isNotEmpty()) {
-                item { MonoLabel("Now", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Jarvis.Accent) }
+                item { MonoLabel(stringResource(R.string.ui_now), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Jarvis.Accent) }
                 items(running, key = { "job:${it.id}" }) { job ->
                     AgentPill(job, now, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { sheetId = job.id }
                 }
@@ -173,7 +173,7 @@ fun TodayScreen(
                 item {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         BreathSpinner()
-                        MonoLabel("Loading…")
+                        MonoLabel(stringResource(R.string.ui_loading))
                     }
                 }
             }

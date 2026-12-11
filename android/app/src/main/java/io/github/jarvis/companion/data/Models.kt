@@ -103,6 +103,10 @@ data class Status(
     val instanceName: String = "",
     /** Its accent colour, `#rrggbb` or "". */
     val instanceColor: String = "",
+    /** "admin" or "user" (older servers do not send it: admin, they were single-user). */
+    val role: String = "admin",
+    /** Name of this instance's admin ("" when unknown); users can ask them for help. */
+    val adminName: String = "",
 ) {
     /** ARGB of [instanceColor], or null when unset/invalid. */
     val instanceArgb: Long? get() = hexArgb(instanceColor)
@@ -168,4 +172,6 @@ fun parseStatus(o: JSONObject) =
         o.optLong("max_upload_bytes", 0),
         o.optJSONObject("instance")?.str("name").orEmpty(),
         o.optJSONObject("instance")?.str("color").orEmpty(),
+        o.str("role").ifEmpty { "admin" },
+        o.str("admin_name"),
     )

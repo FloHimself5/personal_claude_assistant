@@ -10,6 +10,15 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.jarvis.companion.data.QuietLogic
+import io.github.jarvis.companion.data.QuietPrefs
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -73,6 +82,7 @@ fun NotificationsSection(vm: AppViewModel) {
         },
         trailingContent = { Switch(checked = conn.enabled, onCheckedChange = { vm.setBackgroundConnection(it) }) },
     )
+    QuietHoursCard(vm)
     Text(stringResource(R.string.nt_channels), style = MaterialTheme.typography.titleSmall)
     Notifier.CHANNEL_NAMES.forEach { (id, name) ->
         ClearListItem(
@@ -117,4 +127,50 @@ fun NotificationsSection(vm: AppViewModel) {
         stringResource(R.string.nt_footer, stringResource(if (battery) R.string.nt_footer_ok else R.string.nt_footer_battery)),
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+/** M18: quiet window and digest times from the server, editable (`/app/notifications`). Empty window = off. */
+@Composable
+private fun QuietHoursCard(vm: AppViewModel) {
+    var loaded by remember { mutableStateOf<QuietPrefs?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var start by remember { mutableStateOf("") }
+    var end by remember { mutableStateOf("") }
+    var digests by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val invalid = stringResource(R.string.nt_quiet_invalid)
+    val saved = stringResource(R.string.nt_quiet_saved)
+    fun show(p: QuietPrefs) {
+        loaded = p
+        val (a, b) = QuietLogic.split(p.quiet)
+        start = a; end = b; digests = p.digests.joinToString(", ")
+    }
+    LaunchedEffect(Unit) { vm.loadQuiet { p -> if (p == null) failed = true else show(p) } }
+    Text(stringResource(R.string.nt_quiet_title), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.nt_quiet_sub), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    if (failed) {
+        Text(stringResource(R.string.nt_quiet_offline), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn)
+        return
+    }
+    if (loaded == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(start, { start = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_from)) }, placeholder = { Text("22:00") }, singleLine = true)
+        OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.nt_quiet_to)) }, placeholder = { Text("07:00") }, singleLine = true)
+    }
+    OutlinedTextField(
+        digests, { digests = it }, Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.nt_digest_times)) }, placeholder = { Text("12:30, 18:30") }, singleLine = true,
+    )
+    msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill(stringResource(R.string.nt_quiet_save), strong = true) {
+            val window = QuietLogic.window(start, end)
+            val times = QuietLogic.digests(digests)
+            if (window == null || times == null) { msg = invalid; return@Pill }
+            vm.saveQuiet(QuietPrefs(window, times)) { p, err ->
+                if (p != null) { show(p); msg = saved } else msg = err ?: invalid
+            }
+        }
+        Pill(stringResource(R.string.nt_quiet_off)) { start = ""; end = ""; digests = ""; msg = null }
+    }
 }

@@ -76,16 +76,21 @@ def _make_notify(settings, ctx, app_parts):
 
 
 def _make_gate(settings):
-    """Quiet hours + digests (core/noticegate.py) from `notifications`; None when both are off."""
+    """Quiet hours + digests (core/noticegate.py) from `notifications`; the app's choice beats the config."""
     from zoneinfo import ZoneInfo
 
     from ..core.noticegate import NoticeGate
 
     nc = settings.notifications
-    if not nc.quiet and not nc.digests:
-        return None
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
-    return NoticeGate(settings.data_dir / "notices.db", nc.quiet, nc.digests, tz, nc.language)
+    return NoticeGate(
+        settings.data_dir / "notices.db",
+        nc.quiet,
+        nc.digests,
+        tz,
+        nc.language,
+        overrides=settings.data_dir / "app_settings.json",
+    )
 
 
 def app_paired(app_parts) -> Callable[[], bool]:

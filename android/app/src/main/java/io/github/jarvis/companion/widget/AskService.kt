@@ -378,8 +378,8 @@ class AskService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (microphone) b.addAction(0, "Send", pi(1, ACTION_STOP))
-        b.addAction(0, "Cancel", pi(2, ACTION_CANCEL))
+        if (microphone) b.addAction(0, io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.ui_send), pi(1, ACTION_STOP))
+        b.addAction(0, io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.cancel), pi(2, ACTION_CANCEL))
         return try {
             ServiceCompat.startForeground(
                 this, NOTIFICATION_ID, b.build(),

@@ -34,6 +34,8 @@ data class Tool(
     val action: ToolAction,
     val feature: String? = null,
     val hiddenUnlessKnown: Boolean = false,
+    /** Only the admin instance's owner sees it (dashboard errors/jobs/usage, agents admin). */
+    val adminOnly: Boolean = false,
 )
 
 /** The single list of tools: adding a feature to the app = one entry here. */
@@ -61,8 +63,8 @@ object ToolRegistry {
         Tool("car", "Car & parking", "🚗", ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
         Tool("location", "Location", "📍", ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),
 
-        Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs"),
-        Tool("dashboard", "Dashboard", "📊", ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard"),
+        Tool("agents", "Agents & jobs", "🤖", ToolGroup.JARVIS, "Running sub-agents and their jobs", ToolAction.GoTab("jarvis"), "jobs", adminOnly = true),
+        Tool("dashboard", "Dashboard", "📊", ToolGroup.JARVIS, "Usage, jobs, errors, panels", ToolAction.Dashboard("/"), "dashboard", adminOnly = true),
         // pairing, VPN and version live in the "Jarvis server" card at the top of Connections
         Tool("status", "Status", "🟢", ToolGroup.JARVIS, "Server, connection, version, VPN", ToolAction.Page(MorePage.CONNECTIONS)),
     )
@@ -72,14 +74,16 @@ object ToolRegistry {
     fun find(id: String): Tool? = byId[id]
 
     /** Is [tool] usable on a server with these `/status` [features]? */
-    fun available(tool: Tool, features: Map<String, Boolean>): Boolean = tool.feature == null || features[tool.feature] == true
+    fun available(tool: Tool, features: Map<String, Boolean>, admin: Boolean = true): Boolean =
+        (admin || !tool.adminOnly) && (tool.feature == null || features[tool.feature] == true)
 
     /** Tools shown on the Tools page: available ones, and (collapsed) the unavailable ones, minus those hidden until known. */
-    fun visible(features: Map<String, Boolean>): List<Tool> =
-        ALL.filter { available(it, features) }
+    fun visible(features: Map<String, Boolean>, admin: Boolean = true): List<Tool> =
+        ALL.filter { available(it, features, admin) }
 
-    fun unavailable(features: Map<String, Boolean>): List<Tool> =
-        ALL.filter { !available(it, features) && !(it.hiddenUnlessKnown && it.feature !in features) }
+    /** Tools this server does not offer (collapsed on the Tools page); admin tools are not listed for a user at all. */
+    fun unavailable(features: Map<String, Boolean>, admin: Boolean = true): List<Tool> =
+        ALL.filter { (admin || !it.adminOnly) && !available(it, features, admin) && !(it.hiddenUnlessKnown && it.feature !in features) }
 }
 
 /** Pin list logic (pure): the stored list is `null` until the user changes it, then the defaults no longer apply. */
@@ -91,11 +95,11 @@ object ToolPins {
         DEFAULT_IDS.filter { id -> ToolRegistry.find(id)?.let { ToolRegistry.available(it, features) } == true }
 
     /** The pinned tools to show: stored (or default) ids that exist and are available, at most [MAX]. */
-    fun resolve(stored: List<String>?, features: Map<String, Boolean>): List<Tool> =
-        (stored ?: defaults(features)).mapNotNull { ToolRegistry.find(it) }.filter { ToolRegistry.available(it, features) }.take(MAX)
+    fun resolve(stored: List<String>?, features: Map<String, Boolean>, admin: Boolean = true): List<Tool> =
+        (stored ?: defaults(features)).mapNotNull { ToolRegistry.find(it) }.filter { ToolRegistry.available(it, features, admin) }.take(MAX)
 
-    fun isPinned(stored: List<String>?, features: Map<String, Boolean>, id: String): Boolean =
-        resolve(stored, features).any { it.id == id }
+    fun isPinned(stored: List<String>?, features: Map<String, Boolean>, id: String, admin: Boolean = true): Boolean =
+        resolve(stored, features, admin).any { it.id == id }
 
     /** Returns the new stored list, or the same one when pinning is not possible (unknown tool, full). */
     fun pin(current: List<String>, id: String): List<String> =

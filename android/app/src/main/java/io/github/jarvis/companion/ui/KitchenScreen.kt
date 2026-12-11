@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.ui
 
+import io.github.jarvis.companion.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.KitchenFormat
 
-private val TABS = listOf("Shopping", "Stock", "Recipes")
+private val TABS = listOf(R.string.ui_tab_shopping, R.string.ui_tab_stock, R.string.ui_tab_recipes)
 
 /** Kitchen page (More → Kitchen, `features.kitchen`): shopping list, stock, recipes and purchase scanning. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,17 +55,17 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                MonoLabel("${ui.shopping.size} to buy · ${ui.stock.size} in stock")
-                if (ui.expiringIds.isNotEmpty()) MonoLabel("${ui.expiringIds.size} expiring soon", color = Jarvis.Warn)
+                MonoLabel(stringResource(R.string.ui_kitchen_counts, ui.shopping.size, ui.stock.size))
+                if (ui.expiringIds.isNotEmpty()) MonoLabel(stringResource(R.string.ui_kitchen_expiring, ui.expiringIds.size), color = Jarvis.Warn)
             }
-            Pill("Scan purchases", strong = true) { scan() }
+            Pill(stringResource(R.string.tool_scan_name), strong = true) { scan() }
         }
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }
         if (ui.purchases.isNotEmpty()) PurchasesCard(ui, kitchen, scan)
         PrimaryTabRow(selectedTabIndex = pager.targetPage, containerColor = Color.Transparent, contentColor = Jarvis.Accent) {
             TABS.forEachIndexed { i, t ->
                 val sel = pager.targetPage == i
-                Tab(selected = sel, onClick = { tab = i }, text = { Text(t, color = if (sel) Jarvis.Accent else Jarvis.TextMuted) })
+                Tab(selected = sel, onClick = { tab = i }, text = { Text(stringResource(t), color = if (sel) Jarvis.Accent else Jarvis.TextMuted) })
             }
         }
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = kitchen::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -95,7 +97,7 @@ private fun Notice(text: String, dismiss: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), padding = 10.dp, border = Jarvis.Border) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Jarvis.Text)
-            IconButton(onClick = dismiss) { Icon(Icons.Default.Close, "Dismiss", tint = Jarvis.TextMuted) }
+            IconButton(onClick = dismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_dismiss), tint = Jarvis.TextMuted) }
         }
     }
 }
@@ -103,18 +105,18 @@ private fun Notice(text: String, dismiss: () -> Unit) {
 @Composable
 private fun PurchasesCard(ui: KitchenUi, kitchen: KitchenController, scan: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), padding = 12.dp, border = Jarvis.Border) {
-        MonoLabel("Scanned · ${ui.purchases.size}")
+        MonoLabel(stringResource(R.string.ui_kitchen_scanned, ui.purchases.size))
         ui.purchases.forEachIndexed { i, p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name, Modifier.weight(1f), color = Jarvis.Text, maxLines = 1)
                 Text(KitchenFormat.qty(p.qty, p.unit), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-                IconButton(onClick = { kitchen.removePurchase(i) }) { Icon(Icons.Default.Close, "Remove", tint = Jarvis.TextMuted) }
+                IconButton(onClick = { kitchen.removePurchase(i) }) { Icon(Icons.Default.Close, stringResource(R.string.ui_remove), tint = Jarvis.TextMuted) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-            Pill("Add ${ui.purchases.size} to stock", strong = true, enabled = !ui.sending) { kitchen.submitPurchases() }
-            Pill("Scan next", enabled = !ui.sending) { scan() }
-            Pill("Discard", enabled = !ui.sending) { kitchen.discardPurchases() }
+            Pill(stringResource(R.string.ui_kitchen_add_stock, ui.purchases.size), strong = true, enabled = !ui.sending) { kitchen.submitPurchases() }
+            Pill(stringResource(R.string.ui_scan_next), enabled = !ui.sending) { scan() }
+            Pill(stringResource(R.string.ui_discard), enabled = !ui.sending) { kitchen.discardPurchases() }
         }
     }
 }
@@ -126,10 +128,10 @@ fun AddItemRow(label: String, onAdd: (name: String, qty: Double?, unit: String?)
     var qty by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf("") }
     GlassCard(Modifier.fillMaxWidth(), padding = 10.dp) {
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Item") }, singleLine = true)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_item)) }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text("Qty") }, singleLine = true)
-            OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text("Unit") }, singleLine = true)
+            OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_qty)) }, singleLine = true)
+            OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_unit)) }, singleLine = true)
             Pill(label, strong = true, enabled = name.isNotBlank()) {
                 onAdd(name, KitchenFormat.parseQty(qty), unit.ifBlank { null })
                 name = ""; qty = ""; unit = ""
