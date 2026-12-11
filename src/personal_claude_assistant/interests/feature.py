@@ -1,0 +1,220 @@
+"""The interests feature (C1/C2/C4/C5): `interests.db` per instance, source plugins polled in the background,
+a local score, the brief's "For you" block (max 3), a My day item, chat capture with one confirm card,
+`/interests`, the `interests` tools and `/api/v1/interests*`. Football is the first source: the configured
+clubs are seeded once as team interests and their brief lines move into "For you". No push notifications."""
+
+import logging
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from ..config import InterestsConfig
+from ..core.feature import (
+    ApiDeps,
+    BackgroundTask,
+    ChatRef,
+    Collector,
+    Feature,
+    FeatureContext,
+    Intercept,
+    McpServer,
+)
+from ..core.interfaces import CommandHandler, IncomingMessage
+from .model import KINDS, SCOPES
+
+log = logging.getLogger("assistant")
+
+
+class InterestsFeature(Feature):
+    name = "interests"
+    config_model = InterestsConfig
+    config_section = "interests"
+    app_capability = "interests"
+
+    def __init__(self) -> None:
+        self.svc: Any = None
+        self.cfg = InterestsConfig()
+        self.alias_football = False
+
+    def build(self, ctx: FeatureContext, cfg: InterestsConfig) -> Any:
+        from .service import InterestsService
+        from .sources.football import FootballSource
+        from .store import InterestsStore
+
+        self.cfg = cfg
+        store = InterestsStore(ctx.data_dir / "interests.db")
+        teams = list(getattr(getattr(ctx.settings, "routines", None), "football", None) or [])
+        self.svc = InterestsService(
+            store,
+            cfg,
+            sources=[FootballSource(store, tz=ctx.tz)],
+            channels=ctx.channels,
+            tz=ctx.tz,
+            known_teams=[t.team for t in teams],
+        )
+        try:
+            if seeded := self.svc.seed_football(teams):
+                log.info("interests: seeded %d club(s) from the football config", len(seeded))
+        except Exception:
+            log.exception("interests: football seed failed")
+        self.alias_football = not teams  # with a football config the router's /football stays as it is
+        return self.svc
+
+    def prompt(self) -> str:
+        from .tools import PROMPT
+
+        return PROMPT
+
+    def turn_servers(self, chat: ChatRef) -> dict[str, McpServer]:
+        from .tools import create_interests_server
+
+        return {"interests": create_interests_server(self.svc, chat)} if self.svc else {}
+
+    def commands(self) -> dict[str, CommandHandler]:
+        from .commands import football_command, interests_command
+
+        if not self.svc:
+            return {}
+        out = {"interests": interests_command(self.svc)}
+        if self.alias_football:
+            out["football"] = football_command(self.svc, self.svc.store)
+        return out
+
+    def intercepts(self) -> list[Intercept]:
+        if not self.svc or not self.cfg.capture_phrases:
+            return []
+        from .capture import parse
+        from .commands import capture_reply
+
+        svc = self.svc
+
+        async def capture(msg: IncomingMessage) -> str | None:
+            cap = parse(msg.text)
+            if cap is None:
+                return None
+            if cap.action == "add" and svc.store.find(cap.name) is not None and cap.kind is None:
+                return None  # already followed: let the agent answer normally
+            if cap.action == "forget" and svc.resolve(cap.name) is None:
+                return None
+            return await capture_reply(svc, msg, cap)
+
+        return [capture]
+
+    def background(self) -> list[BackgroundTask]:
+        return [self.svc.run] if self.svc else []
+
+    def collectors(self) -> dict[str, Collector]:
+        from ..routines.collectors import KINDS as ROUTINE_KINDS
+
+        if "for_you" not in ROUTINE_KINDS["briefing"]:
+            ROUTINE_KINDS["briefing"].append("for_you")
+        svc = self.svc
+
+        async def for_you(ctx: Any, kind: str) -> Any:
+            """At most `max_for_you` plain lines, best first (the compose step may phrase them)."""
+            if svc is None or kind != "briefing":
+                return None
+            try:
+                await svc.poll()
+            except Exception:
+                log.exception("interests: poll before the brief failed")
+            return [p.line() for p in svc.for_you()] or None
+
+        return {"for_you": for_you}
+
+    def today_items(self, now: datetime) -> list[dict[str, Any]]:
+        return self.svc.today_items(now) if self.svc else []
+
+    def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
+        from ..app_api.api import SMALL_BODY, read_json
+
+        Authed = Annotated[Any, Depends(deps.auth)]
+        svc = self.svc
+
+        def fields(data: dict[str, Any]) -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            if "name" in data:
+                if not isinstance(data["name"], str) or not data["name"].strip():
+                    raise HTTPException(400, "name required")
+                out["name"] = data["name"]
+            if "kind" in data:
+                if data["kind"] not in KINDS:
+                    raise HTTPException(400, f"kind must be one of {', '.join(KINDS)}")
+                out["kind"] = data["kind"]
+            if "strength" in data:
+                if not isinstance(data["strength"], int) or not 1 <= data["strength"] <= 3:
+                    raise HTTPException(400, "strength must be 1, 2 or 3")
+                out["strength"] = data["strength"]
+            if "watch_for" in data:
+                w = data["watch_for"]
+                if not isinstance(w, list) or not all(isinstance(x, str) for x in w):
+                    raise HTTPException(400, "watch_for must be a list of strings")
+                out["watch_for"] = [x.strip()[:40] for x in w if x.strip()][:12]
+            if "spoiler" in data:
+                out["spoiler"] = bool(data["spoiler"])
+            if "scope" in data:
+                if data["scope"] not in SCOPES:
+                    raise HTTPException(400, "scope must be me or us")
+                out["scope"] = data["scope"]
+            return out
+
+        def one(iid: int) -> Any:
+            it = svc.store.get_interest(iid)
+            if it is None:
+                raise HTTPException(404, "no such interest")
+            return it
+
+        @router.get("/interests")
+        async def interests_list(device: Authed) -> dict[str, Any]:
+            today = svc.today()
+            return {
+                "interests": [i.as_dict(today) for i in svc.store.all()],
+                "kinds": [{"key": k, "label": v} for k, v in KINDS.items()],
+            }
+
+        @router.get("/interests/for-you")
+        async def interests_for_you(device: Authed) -> dict[str, Any]:
+            """Every current candidate, best first (the brief shows the top few)."""
+            return {"items": [p.as_dict() for p in svc.ranked(include_shown=True)]}
+
+        @router.post("/interests")
+        async def interests_add(request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, SMALL_BODY)
+            f = fields({"name": data.get("name"), **{k: v for k, v in data.items() if k != "name"}})
+            it = svc.add(f.pop("name"), f.pop("kind", None), f.pop("strength", 2), origin="app", **f)
+            return {"ok": True, "interest": it.as_dict(svc.today())}
+
+        @router.patch("/interests/{iid}")
+        async def interests_edit(iid: int, request: Request, device: Authed) -> dict[str, Any]:
+            one(iid)
+            data = await read_json(request, SMALL_BODY)
+            f = fields(data)
+            if data.get("status") == "active":
+                svc.unmute(iid)
+            it = svc.store.update(iid, **f)
+            return {"ok": True, "interest": it.as_dict(svc.today())}
+
+        @router.post("/interests/{iid}/mute")
+        async def interests_mute(iid: int, request: Request, device: Authed) -> dict[str, Any]:
+            one(iid)
+            data = await read_json(request, SMALL_BODY)
+            days = data.get("days", 7)
+            if not isinstance(days, int) or not 1 <= days <= 365:
+                raise HTTPException(400, "days must be 1..365")
+            return {"ok": True, "interest": svc.mute(iid, days).as_dict(svc.today())}
+
+        @router.delete("/interests/{iid}")
+        async def interests_forget(iid: int, device: Authed) -> dict[str, Any]:
+            one(iid)
+            svc.forget(iid)
+            return {"ok": True}
+
+        @router.get("/interests/{iid}/why")
+        async def interests_why(iid: int, device: Authed) -> dict[str, Any]:
+            one(iid)
+            return svc.why(iid)
+
+    async def close(self) -> None:
+        if self.svc is not None:
+            self.svc.store.close()

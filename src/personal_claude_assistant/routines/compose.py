@@ -16,7 +16,9 @@ INSTRUCTIONS = {
     "briefing": (
         "Morning briefing for Discord: short and warm, at most 12 lines, lead with what needs attention; "
         "omit empty sections. Show warnings, transit, commute, kitchen, calendar, health and football "
-        "lines verbatim (keep **TODAY** highlights). Do not mention mail, markets or the job hunt in this "
+        "lines verbatim (keep **TODAY** highlights). "
+        "Put the for_you lines (the user's interests, already ranked) under **For you**, each as one short "
+        "line in your words, same facts, same order. Do not mention mail, markets or the job hunt in this "
         "part. Use only the facts below.\n"
         "Then add these delimited paragraphs, each only if its fact exists, as flowing prose (no lists):\n"
         "[MAIL]\n1-3 sentences on the important emails only (who, what, why it matters; say if one "
@@ -191,6 +193,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     else:
         section("Markets", st or [])
     section("Football", facts.get("football") or [])
+    section("For you", facts.get("for_you") or [])
     section("Headlines", [_headline(h) for h in facts.get("news") or []])
     m = facts.get("mail")
     if m:

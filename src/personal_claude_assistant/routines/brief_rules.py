@@ -207,6 +207,7 @@ IMPORTANCE = {
     "todos": 70,
     "mail": 65,
     "jobs": 55,
+    "for_you": 50,
     "health": 40,
     "markets": 30,
     "football": 25,

@@ -59,6 +59,7 @@ BUILTIN: list[str] = [
     "app_api.inbox_feature:InboxFeature",  # chat: /inbox + inbox tool (snooze, dismiss)
     "contracts.feature:ContractsFeature",  # subscriptions, contracts, notice deadlines
     "claude_login.feature:ClaudeLoginFeature",  # Claude login status + login from the app (admin)
+    "interests.feature:InterestsFeature",  # interests: sources, local score, the brief's "For you"
     "ideas.feature:IdeasFeature",  # ideas inbox: <workspace>/ideas.md per instance
     "update_canary.feature:UpdateCanaryFeature",  # weekly dependency update test, Apply/Skip card (admin)
     "autonomy.feature:AutonomyFeature",  # autonomy policy, "Jarvis did" feed + undo, usage gate (A32)

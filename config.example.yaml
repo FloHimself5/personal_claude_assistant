@@ -646,6 +646,16 @@ mealplan:                     # weekly dinner plan from your own recipes (needs 
   # cooks: {sat: together}    # usual cook per weekday
   nudge_time: "16:00"         # the day's cook hears about missing items or long prep
 
+interests:                    # what you follow (club, band, show ...) in data/interests.db; brief "For you" (max 3), never pushed
+  enabled: true
+  capture_phrases: true       # "I like X" / "ich mag X" / "follow X" -> one confirm card (no model call)
+  poll_minutes: 60            # background check; each source has its own interval and backs off on errors
+  threshold: 0.5              # strength (1-3) x event weight x freshness x nearness needed for For you
+  today_threshold: 0.8        # also a My day item in the app when today's event scores this high
+  max_for_you: 3
+  dedupe_days: 30             # an item shown in the brief does not come back for this long
+  fold_football: true         # routines.football clubs become team interests (seeded once); their lines go to For you
+
 autonomy:                     # what Jarvis does on its own (docs/plugins.md "Autonomy"); app: /autonomy/feed, chat: /auto
   enabled: true
   kill_switch: false          # true pauses every automatic action (asks still come); /auto off|on

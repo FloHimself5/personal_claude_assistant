@@ -1386,3 +1386,33 @@ Opt-in per person: `us.presence.share: true`.
 - `POST /us/presence/pause` `{hours?}` -> same shape. No `hours`: paused until resumed. Chat: `/presence pause [2h|30m|1d]`.
 - `POST /us/presence/resume` -> same shape. Chat: `/presence resume`, `/presence status`.
 - Every change (own or the partner's) is published on the event bus as `us.presence_changed` (`core/events.TOPICS`).
+
+## Interests: `/interests*` (`features.interests`)
+
+What the user follows (a club, a band, a show, a game, a tech topic, a stock ...), stored locally per instance in `interests.db`;
+the other instance never sees it. Source plugins poll free public APIs with the interest's public name or id only (football:
+OpenLigaDB) and a local score (no model) picks what goes into the brief's **For you** block (at most 3) and the Today feed.
+Nothing about interests is ever pushed as a notification.
+An interest is `{id, name, kind, kind_label, strength: 1|2|3, strength_label, watch_for[], scope: "me"|"us", origin, status:
+"active"|"muted"|"suggested", muted_until: "YYYY-MM-DD"|null, spoiler, sources[], created}`. Kinds: `team`, `league`, `artist`,
+`author`, `game`, `tech`, `product`, `place`, `show`, `stock`, `hobby`, `person` (public figures only).
+
+- `GET /interests` -> `{interests: [], kinds: [{key, label}]}` (strongest first).
+- `POST /interests {name, kind?, strength?, watch_for?, spoiler?}` -> `{ok, interest}` (origin `app`; kind guessed when omitted;
+  the same name again updates it). 400 on an empty name, an unknown kind or a strength outside 1..3.
+- `PATCH /interests/{id} {name?, kind?, strength?, watch_for?, spoiler?, status: "active"?}` -> `{ok, interest}` (`status: active` unmutes).
+- `POST /interests/{id}/mute {days: 1..365}` -> `{ok, interest}` (quiet through `muted_until`, then active again).
+- `DELETE /interests/{id}` -> `{ok}`: forget: the row and its saved events are deleted at once (the name is kept only so it is
+  never suggested again).
+- `GET /interests/{id}/why` -> `{interest, rule, sources[], events: [{type, title, ts, source, url, score, strength, weight,
+  freshness, nearness, passes, shown}]}`: "Why did I get this?".
+- `GET /interests/for-you` -> `{items: [{interest_id, interest, kind, type, title, ts, url, source, score, ...}]}`: every current
+  candidate (score >= `interests.threshold`), best first; the brief shows the top `max_for_you`.
+
+Scoring: `strength x event weight x freshness x nearness` (weights e.g. match today 0.9, release 0.8, result 0.6, table 0.5, news 0.4;
+freshness halves every 24 h). An event shown in the brief is not shown again on a later day for `dedupe_days` (30). Today feed:
+items with kind `interest` for today's events scoring at least `today_threshold`. Spoiler mode replaces a result with "the result
+is in". Chat: "I like X" / "ich mag X" / "follow X" / "I'm a fan of X" (one confirm card: Add · Kind · Strength · Not now; nothing
+is saved without a tap), "forget X as interest", `/interests [add|mute|unmute|forget|why|spoiler]`, tools `interest_add`,
+`interests_list`, `interest_mute`, `interest_forget`. Football: the clubs in `routines.football` are seeded once as `team` interests
+(big fan) and their lines move from the Football section into For you; `/football` keeps working. Switch: `interests.enabled`.

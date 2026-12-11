@@ -13,7 +13,7 @@ DAY = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 EVENING_FROM = 18 * 60
 BUSY_MIN = 300
 """Timed minutes from which a day counts as busy."""
-HIDDEN_IN_TRAVEL = ("todos", "markets", "football", "usage", "selfcheck")
+HIDDEN_IN_TRAVEL = ("todos", "markets", "football", "for_you", "usage", "selfcheck")
 """Sections that stay out of the travel-day brief (the kitchen line is dropped from "today" too)."""
 
 

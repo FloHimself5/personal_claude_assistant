@@ -39,6 +39,7 @@ WHY = {
     "health": "Last night's sleep and yesterday's activity from your watch.",
     "markets": "Daily change of your watchlist and portfolio.",
     "football": "Your clubs' last result and next match.",
+    "for_you": "Your interests: what scored highest today (strength x importance x freshness), at most 3.",
     "usage": "Plan usage windows and the week's model runs.",
     "selfcheck": "The latest self-check run.",
     "travel": "Travel day: today's timetable (calendar, transit, driving) and the destination's weather.",
@@ -58,6 +59,7 @@ HEADINGS = {
     "health": "Health",
     "markets": "Markets",
     "football": "Football",
+    "for_you": "For you",
     "usage": "Usage",
     "selfcheck": "Self-check",
 }
@@ -190,6 +192,7 @@ def build_sections(
         "travel": (travel or [], {"urgent": True}),
         "week": (week or [], {"notable": True}),
         "today": (today, {}),
+        "for_you": ([str(x) for x in facts.get("for_you") or []], {"notable": bool(facts.get("for_you"))}),
         "slept": (slept, {"notable": slept_notable}),
         "tasks": (
             [

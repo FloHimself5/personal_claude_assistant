@@ -1634,6 +1634,29 @@ class IdeasConfig(BaseModel):
     enabled: bool = True
 
 
+class InterestsConfig(BaseModel):
+    """Interests (interests/): what you follow (a club, a band, a show ...), kept locally in `interests.db`
+    per instance. Sources poll free public APIs with the interest's public name or id only (zero tokens); a
+    local score picks at most `max_for_you` items for the morning brief's "For you" block. No push
+    notifications."""
+
+    enabled: bool = True
+    capture_phrases: bool = True
+    """"I like X" / "ich mag X" / "follow X" / "forget X as interest" in chat -> one confirm card (no
+    model call)."""
+    poll_minutes: int = Field(60, ge=5, le=1440)
+    """How often the background loop checks which sources are due (each source has its own interval)."""
+    threshold: float = Field(0.5, ge=0.0, le=5.0)
+    """Score from which an event is a "For you" candidate (strength x weight x freshness x nearness)."""
+    today_threshold: float = Field(0.8, ge=0.0, le=5.0)
+    """Score from which a today's event also shows as a My day item in the app."""
+    max_for_you: int = Field(3, ge=1, le=6)
+    dedupe_days: int = Field(30, ge=1, le=365)
+    """An event shown in the brief is not shown again on a later day for this long."""
+    fold_football: bool = True
+    """The football interests replace the brief's separate Football section (their lines go to "For you")."""
+
+
 class PaperworkConfig(BaseModel):
     """Paperwork scanner (paperwork/): a scanned letter is read (PDF text layer locally, otherwise one model
     call), confirmed, filed into the library under paperwork/<type>/<year>/ and its deadlines are reminded
@@ -1950,6 +1973,7 @@ class Settings(BaseModel):
     health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
     notes: NotesConfig = Field(default_factory=NotesConfig)
     ideas: IdeasConfig = Field(default_factory=IdeasConfig)
+    interests: InterestsConfig = Field(default_factory=InterestsConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     checkups: CheckupsConfig = Field(default_factory=CheckupsConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)

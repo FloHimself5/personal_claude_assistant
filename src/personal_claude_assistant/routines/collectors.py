@@ -491,6 +491,9 @@ async def football(ctx: CollectCtx, kind: str) -> Any:
     """Last result (past week) + next match per configured club. Lines are final text."""
     if not ctx.cfg.football:
         return None
+    interests = ctx.extra.get("interests")
+    if interests is not None and getattr(interests, "folds_football", None) and interests.folds_football():
+        return None  # the clubs are team interests: their lines come through "For you"
     from ..football.service import FootballService
 
     svc = FootballService(ctx.cfg.football, ctx.kv, ctx.transport, ctx.tz)
