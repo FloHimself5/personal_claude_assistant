@@ -61,6 +61,7 @@ BUILTIN: list[str] = [
     "ideas.feature:IdeasFeature",  # ideas inbox: <workspace>/ideas.md per instance
     "update_canary.feature:UpdateCanaryFeature",  # weekly dependency update test, Apply/Skip card (admin)
     "autonomy.feature:AutonomyFeature",  # autonomy policy, "Jarvis did" feed + undo, usage gate (A32)
+    "overview.feature:OverviewFeature",  # /status all, overview_get, automation_set_level
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

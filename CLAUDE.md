@@ -36,6 +36,7 @@ nightshift · expenses · learning · spotify · mail_auto (mail.* autonomy kind
 · autonomy (what Jarvis does on its own: `core/autonomy.py` kinds/levels/policy, `core/autonomy_service.py` propose/undo/ask,
 `core/donelog.py` "Jarvis did" log, `core/usage_gate.py` 5 h deferral, `core/supervise.py` loop restarts, `core/events.py` bus;
 `/autonomy/*` API, `/auto`; docs/plugins.md "Autonomy")
+· overview (`/status all`, `overview_get`, `automation_set_level`; `core/feature_labels.py` = shared feature labels/areas)
 · admin_console (Mac admin app: `/admin` console + API, `jarvis-admin` + `install-app` bundle + menu-bar popover, audit log, control, monitor screens, `/admin/events` SSE;
 `instances/overrides.py` overlay + `instances/control.py` `/ops/control`; `core/notice_count.py` sent counter; `docs/instances.md`)
 **Android app:** `android/app/src/main/java/io/github/jarvis/companion/` ui/ (Theme.kt, ChatScreen, TodayScreen, Home,

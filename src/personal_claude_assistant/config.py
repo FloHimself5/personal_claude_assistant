@@ -1870,6 +1870,12 @@ class UpdateCanaryConfig(BaseModel):
     poll_seconds: float = Field(60.0, ge=0.05)
 
 
+class OverviewConfig(BaseModel):
+    """On/off overview in chat (overview/): `/status all`, tool overview_get, automation_set_level."""
+
+    enabled: bool = True
+
+
 class AutonomyConfig(BaseModel):
     """What Jarvis may do on its own (core/autonomy.py, docs/plugins.md): action kinds with a level each
     (off | ask | tell | silent). Levels set here lower a kind freely; raising stops at the kind's cap, and
@@ -1959,6 +1965,7 @@ class Settings(BaseModel):
     claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)
     update_canary: UpdateCanaryConfig = Field(default_factory=UpdateCanaryConfig)
     autonomy: AutonomyConfig = Field(default_factory=AutonomyConfig)
+    overview: OverviewConfig = Field(default_factory=OverviewConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

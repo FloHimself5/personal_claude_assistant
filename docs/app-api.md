@@ -1207,6 +1207,17 @@ What Jarvis did on its own ("Jarvis did" feed), undo, the open asks, and the lev
   instance: live at once and kept in `admin.overrides.yaml`. Another instance (`instance` set): admin only (403
   otherwise), written to that instance's overlay, `restart_needed: true`. 400 for an unknown level.
 
+## On/off overview: `GET /status/overview` (`features.overview`)
+
+The same overview as chat `/status all` (this instance only; details per group with `/status all <group>`).
+
+- `GET /status/overview?lang=en|de` -> `{instance, lang, groups: [{key, title, summary, lines: [str], ...}]}`;
+  keys `features` (`on`, `off`, `areas`), `automations` (`available`, `paused`, `counts`, `usage`, `kinds: [{name,
+  title, level, cap, lowered}]`), `settings` (`on`, `off`), `sharing` (`location`, `presence`: `on|off|paused`,
+  `partner_sees`). `lang` defaults to the stored reply language.
+- Changing levels by chat: tool `automation_set_level` (same rules as `PUT /autonomy/levels`, with an Undo card);
+  other instances and feature on/off stay in the admin app.
+
 ## What Jarvis learned: `/learned` (`features.learned`)
 
 New or changed long-term facts not yet answered in the weekly review (this instance's fact store only). A fact is

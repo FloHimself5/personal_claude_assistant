@@ -6,6 +6,13 @@ from __future__ import annotations
 import zlib
 from typing import Any
 
+from ..core.feature_labels import (  # noqa: F401 - shared with the chat overview
+    FEATURE_GROUPS,
+    FEATURE_LABELS,
+    GROUP_ORDER,
+    feature_group,
+    feature_label,
+)
 from ..instances.ops import _uptime
 
 NEEDS_ACTION = ("needs_action", "error")
@@ -402,45 +409,6 @@ def audit(entries: list[Any], q: str = "", actor: str = "", action: str = "") ->
 
 
 # ---- layout: sidebar, needs-attention items, pending changes, feature groups ----------------------------
-
-FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Daily life", ("routines", "reminders", "kitchen", "mealplan", "lists", "notes", "ideas", "birthdays",
-                    "memo", "capture", "learned", "learning", "workouts", "care", "jokes")),
-    ("Money and papers", ("expenses", "contracts", "paperwork", "lidl")),
-    ("Home and travel", ("smarthome", "transit", "driving", "commute", "location", "parking", "warnings",
-                         "spotify")),
-    ("Services", ("calendar", "connections", "mail_listener", "mail_triage", "messages", "media", "tts",
-                  "library", "files", "notify", "notifications", "app", "discord_board", "desktop",
-                  "device_actions", "us")),
-    ("Health", ("health", "health_weekly")),
-    ("Assistant", ("delegation", "context", "credits", "fastpath", "usersettings", "nightshift", "feedback",
-                   "regression", "claude_login")),
-    ("System", ("dashboard", "admin_console", "instance", "security", "backup", "logging", "debugger",
-                "doctor", "connectivity", "update_canary")),
-)  # fmt: skip
-FEATURE_LABELS = {
-    "routines": "Morning briefing", "kitchen": "Kitchen and shopping", "mealplan": "Meal plan",
-    "smarthome": "Smart home", "transit": "Public transport", "driving": "Driving times",
-    "mail_listener": "Mail listener", "mail_triage": "Mail triage", "tts": "Voice replies",
-    "discord_board": "Discord board", "device_actions": "Phone actions", "health_weekly": "Weekly health",
-    "usersettings": "Settings from chat", "nightshift": "Night shift", "claude_login": "Claude login",
-    "update_canary": "Update canary", "admin_console": "Admin console", "warnings": "Weather warnings",
-    "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
-    "context": "Day facts", "credits": "Credits", "fastpath": "Fast path", "notify": "Web push",
-}  # fmt: skip
-GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
-
-
-def feature_label(name: str) -> str:
-    if name.startswith("plugins."):
-        return f"Plugin: {name.split('.', 1)[1].replace('_', ' ')}"
-    return FEATURE_LABELS.get(name) or name.replace("_", " ").capitalize()
-
-
-def feature_group(name: str) -> str:
-    if name.startswith("plugins."):
-        return "Plugins"
-    return next((g for g, names in FEATURE_GROUPS if name in names), "Other")
 
 
 def shown(v: Any) -> str:

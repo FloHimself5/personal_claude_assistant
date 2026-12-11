@@ -40,7 +40,8 @@ log = logging.getLogger(__name__)
 
 HELP = (
     "Commands:\n`/new` summarize to notes, then start fresh\n`/model [alias|default]` show or switch model\n"
-    "`/status` model, session, tokens, cost\n`/todos` open todos\n`/done <id>` complete a todo\n"
+    "`/status` model, session, tokens, cost\n`/status all [group]` what is on/off\n"
+    "`/todos` open todos\n`/done <id>` complete a todo\n"
     "`/tasks` list delegated tasks · `/rules` tool rules\nReply to a [task] message to answer or follow up.\n"
     "`/cancel <id>` cancel a task\n`/routines` scheduled messages · `/routine run <id|name>`\n"
     "`/brief tomorrow <text>` · `/brief less|notable|off|on <section>` briefing prefs\n"
@@ -471,6 +472,9 @@ class Router:
         return f"Model set to {model}."
 
     async def _cmd_status(self, msg: IncomingMessage, arg: str) -> str:
+        word, _, rest = arg.strip().partition(" ")
+        if word.lower() in ("all", "alles") and (overview := self.commands.get("overview")) is not None:
+            return await overview(msg, rest.strip())
         return self.agent.status(msg.session_key)
 
     async def _cmd_tools(self, msg: IncomingMessage, arg: str) -> str:
