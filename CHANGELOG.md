@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.10 (2026-12-11) — 0.6 wave 5–6
+- **Inbox**: every item can be snoozed (later today / tomorrow / next week / date) or dismissed; swipes, long-press menu, Undo, "Snoozed" section; settle-up gets Settle now / Remind me later / Dismiss.
+- **Contracts & subscriptions**: Money → Verträge with totals, suggestions from recurring expenses and contract letters, notice-deadline reminders 30 and 7 days ahead.
+- **Offline-first**: workouts (whole session incl. app restart), list ticks/adds and notes work without a connection and sync once.
+- **Claude login from the app**: login status on the Server page, "Claude login needed" notice, sign-in via URL + code or a setup token (subscription only, never an API key).
+- **Us**: bucket list with private swipes (only mutual matches visible) and a date-night planner with ask-partner and surprise mode.
+- **Ideas inbox**: "idea: …" / `/idea` saves feature wishes per instance; admin console shows them.
+- **Update canary** (off by default): weekly dependency updates tested in a worktree, Apply / Skip card.
+
 ## 0.5.9 (2026-12-11) — 0.6 wave 4
 - **Weekly meal plan**: Sunday proposal of 7 dinners from your recipes (expiring stock first, fits your own calendar, a leftovers day, budget hint), plan card with Accept / Swap / Regenerate / Ask partner, Week tab in Kitchen with who cooks per day, missing items to the shopping list, tonight's dinner on Today and in the briefing, an afternoon nudge for the cook.
 - **Post tab (mail triage)**: needs reply / info / bulk sorted locally from headers; summary and draft only for the opened mail (redacted); sending stays locked until you confirm you checked the draft and then opens your mail app; archive-all for bulk, unsubscribe helper; reply mail in the action inbox.
