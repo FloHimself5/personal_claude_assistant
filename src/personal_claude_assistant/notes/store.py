@@ -111,6 +111,17 @@ class NotesStore:
         with self.db:
             return self.db.execute("UPDATE notes SET pinned=? WHERE id=?", (int(pinned), n_id)).rowcount > 0
 
+    def update_text(self, n_id: int, text: str) -> Note | None:
+        """Replace a note's text (tags re-read, index refreshed); `ts` stays, so the order holds."""
+        tags = extract_tags(text)
+        with self.db:
+            if not self.db.execute(
+                "UPDATE notes SET text=?, tags=? WHERE id=?", (text, ",".join(tags), n_id)
+            ).rowcount:
+                return None
+            self._index(n_id, text, tags)
+        return self.get(n_id)
+
     def delete(self, n_id: int) -> bool:
         with self.db:
             self.db.execute("DELETE FROM notes_fts WHERE rowid=?", (n_id,))

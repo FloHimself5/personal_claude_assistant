@@ -126,6 +126,22 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
         }
     }
 
+    fun edit(n: Note, text: String) {
+        val a = api() ?: return
+        if (text.isBlank() || n.id < 0) return
+        val t = text.trim()
+        _state.update { s -> s.copy(notes = s.notes.map { x -> if (x.id == n.id) x.copy(text = t) else x }, results = s.results.map { x -> if (x.id == n.id) x.copy(text = t) else x }) }
+        scope.launch {
+            try {
+                a.noteEdit(n.id, t)
+                refresh()
+            } catch (e: Exception) {
+                fail(e)
+                refresh()
+            }
+        }
+    }
+
     fun delete(n: Note) {
         val a = api() ?: return
         _state.update { it.copy(notes = it.notes.filter { x -> x.id != n.id }, results = it.results.filter { x -> x.id != n.id }) }

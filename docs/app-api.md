@@ -1241,7 +1241,7 @@ Local only (`notes.db`, per instance); Claude sees a note only when the user ask
 A note is `{id, ts, text, tags[], pinned, kind: "note"|"journal", day}`; `#tags` in the text become `tags`.
 
 - `GET /notes?q=&tag=&limit=` -> `{notes: []}`, pinned first then newest; `q` = full-text (FTS5, prefix match), `tag` filters.
-- `POST /notes {text}` -> `{ok, note}` · `POST /notes/{id}/pin {pinned}` -> `{ok, note}` · `DELETE /notes/{id}` (404 when unknown).
+- `POST /notes {text}` -> `{ok, note}` · `POST /notes/{id}/pin {pinned}` -> `{ok, note}` · `PATCH /notes/{id} {text}` -> `{ok, note}` (tags re-read; 404 when unknown) · `DELETE /notes/{id}` (404 when unknown).
 - `GET /notes/search?q=&limit=` -> `{results: []}`: full-text over notes **and** journal entries.
 - `GET /journal?limit=` -> `{days: [note...], prompt}` (newest day first; `prompt` = the evening prompt is on).
 - `PUT /journal/{YYYY-MM-DD} {text}` -> `{ok, entry}` replaces that day's entry.

@@ -180,6 +180,12 @@ async def test_api(parts, tmp_path):
         assert len((await c.get("/api/v1/notes?tag=camping", headers=auth)).json()["notes"]) == 1
         assert len((await c.get("/api/v1/notes?q=tent", headers=auth)).json()["notes"]) == 1
         assert (await c.post("/api/v1/notes/99/pin", headers=auth, json={})).status_code == 404
+        r = await c.patch(f"/api/v1/notes/{nid}", headers=auth, json={"text": "tent list #hiking"})
+        assert r.json()["note"]["tags"] == ["hiking"]
+        assert len((await c.get("/api/v1/notes?tag=camping", headers=auth)).json()["notes"]) == 0
+        assert len((await c.get("/api/v1/notes?q=hiking", headers=auth)).json()["notes"]) == 1
+        assert (await c.patch("/api/v1/notes/99", headers=auth, json={"text": "x"})).status_code == 404
+        assert (await c.patch(f"/api/v1/notes/{nid}", headers=auth, json={"text": " "})).status_code == 400
         r = await c.put("/api/v1/journal/2026-03-01", headers=auth, json={"text": "quiet sunday"})
         assert r.json()["entry"]["kind"] == "journal"
         assert (await c.put("/api/v1/journal/bad", headers=auth, json={"text": "x"})).status_code == 400

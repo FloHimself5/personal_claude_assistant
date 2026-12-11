@@ -108,6 +108,8 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
     val s = d.summary
     var draft by rememberSaveable(s.id) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var editItem by remember { mutableStateOf<ListItem?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val undoLabel = stringResource(R.string.lists_undo)
@@ -126,7 +128,7 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { lists.close() }) { Text(stringResource(R.string.lists_back)) }
-                Text(s.title, Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
+                Text(s.title, Modifier.weight(1f).clickable { renaming = true }, color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
                 Text("${s.done}/${s.count}", color = Jarvis.TextMuted)
             }
         }
@@ -143,7 +145,7 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
             }
         }
         if (d.items.isEmpty()) item { Text(stringResource(R.string.lists_items_empty), color = Jarvis.TextMuted) }
-        items(d.items, key = { it.id }) { ItemRow(it, s.shared, lists, onRemove) }
+        items(d.items, key = { it.id }) { ItemRow(it, s.shared, lists, onRemove) { i -> editItem = i } }
         item {
             if (ui.canShare && (s.mine || !s.shared)) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +170,8 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    if (renaming) TextDialog(R.string.lists_rename, s.name, { renaming = false }) { lists.rename(it) }
+    editItem?.let { i -> TextDialog(R.string.lists_edit_item, i.text, { editItem = null }) { lists.editItem(i.id, it) } }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -180,7 +184,7 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
 }
 
 @Composable
-private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onRemove: (ListItem) -> Unit) {
+private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onRemove: (ListItem) -> Unit, onEdit: (ListItem) -> Unit) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = {
         if (it != SwipeToDismissBoxValue.Settled) onRemove(item)
         it != SwipeToDismissBoxValue.Settled
@@ -193,7 +197,7 @@ private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onR
         GlassCard(Modifier.fillMaxWidth(), padding = 2.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(item.done, { lists.tick(item.id, it) })
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).clickable(enabled = item.id >= 0) { onEdit(item) }) {
                     Text(
                         item.text,
                         color = if (item.done) Jarvis.TextMuted else Jarvis.Text,
@@ -212,4 +216,21 @@ private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onR
             }
         }
     }
+}
+
+/** One-line text editor dialog (rename a list, edit an item). */
+@Composable
+private fun TextDialog(title: Int, initial: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable(initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(title)) },
+        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true) },
+        confirmButton = {
+            TextButton(onClick = { onSave(text); onClose() }, enabled = text.isNotBlank() && text.trim() != initial) {
+                Text(stringResource(R.string.journal_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.lists_cancel)) } },
+    )
 }

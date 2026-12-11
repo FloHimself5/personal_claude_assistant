@@ -840,6 +840,10 @@ class Api(private val baseUrl: String, private val token: String?) {
         call(request("/lists/$id/items/$itemId").patch(JSONObject().put("done", done).toString().toRequestBody(JSON)).build())
     }
 
+    suspend fun listItemText(id: String, itemId: Int, text: String) {
+        call(request("/lists/$id/items/$itemId").patch(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
+    }
+
     /** An offline add/tick by client id (`PUT .../items/by-client/{cid}`): creates the item once, then sets done. */
     suspend fun listItemUpsert(id: String, clientId: String, text: String?, done: Boolean?) {
         val body = JSONObject().apply {
@@ -873,6 +877,10 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun notePin(id: Int, pinned: Boolean) {
         call(post("/notes/$id/pin", JSONObject().put("pinned", pinned)))
+    }
+
+    suspend fun noteEdit(id: Int, text: String) {
+        call(request("/notes/$id").patch(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
     }
 
     suspend fun noteDelete(id: Int) {

@@ -231,6 +231,20 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         run { a -> a.listOrder(d.summary.id, moved.map { it.id }) }
     }
 
+    fun rename(name: String) {
+        val d = _state.value.detail ?: return
+        if (name.isBlank() || name.trim() == d.summary.name) return
+        run { a -> _state.update { it.copy(detail = a.listPatch(d.summary.id, JSONObject().put("name", name.trim())), error = null) } }
+    }
+
+    fun editItem(id: Int, text: String) {
+        val d = _state.value.detail ?: return
+        if (text.isBlank() || id < 0) return
+        val t = text.trim()
+        update { cur -> withItems(cur, cur.items.map { if (it.id == id) it.copy(text = t) else it }) }
+        run { a -> a.listItemText(d.summary.id, id, t) }
+    }
+
     fun archive(on: Boolean) {
         val d = _state.value.detail ?: return
         run { a ->

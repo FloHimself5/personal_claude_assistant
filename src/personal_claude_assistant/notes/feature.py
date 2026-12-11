@@ -121,6 +121,14 @@ class NotesFeature(Feature):
                 raise HTTPException(404, "no such note")
             return {"ok": True, "note": svc.store.get(note_id).as_dict()}  # type: ignore[union-attr]
 
+        @router.patch("/notes/{note_id}")
+        async def notes_edit(note_id: int, request: Request, device: Authed) -> dict[str, Any]:
+            data = await read_json(request, 16 * 1024)
+            note = svc.store.update_text(note_id, text_of(data))
+            if note is None:
+                raise HTTPException(404, "no such note")
+            return {"ok": True, "note": note.as_dict()}
+
         @router.delete("/notes/{note_id}")
         async def notes_delete(note_id: int, device: Authed) -> dict[str, Any]:
             if not svc.store.delete(note_id):

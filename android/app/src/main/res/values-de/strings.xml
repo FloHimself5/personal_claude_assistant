@@ -1091,6 +1091,8 @@
     <string name="lists_delete">Löschen</string>
     <string name="lists_cancel">Abbrechen</string>
     <string name="lists_delete_title">%1$s löschen?</string>
+    <string name="lists_rename">Liste umbenennen</string>
+    <string name="lists_edit_item">Eintrag bearbeiten</string>
     <string name="lists_delete_body">Die Liste und ihre %1$d Einträge werden entfernt.</string>
     <string name="lists_move_up">Nach oben</string>
     <string name="lists_move_down">Nach unten</string>
@@ -1842,6 +1844,7 @@
     <string name="lists_undo">Rückgängig</string>
     <string name="lists_item_removed">Eintrag entfernt</string>
     <string name="notes_delete_title">Diese Notiz löschen?</string>
+    <string name="notes_edit">Notiz bearbeiten</string>
     <string name="ui_money_receipt_add">Beleg hinzufügen</string>
     <string name="ui_money_receipt_camera">Kamera</string>
     <string name="ui_money_receipt_photo">Foto</string>

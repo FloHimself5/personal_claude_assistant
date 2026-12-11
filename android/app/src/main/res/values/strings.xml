@@ -1137,6 +1137,8 @@
     <string name="lists_delete">Delete</string>
     <string name="lists_cancel">Cancel</string>
     <string name="lists_delete_title">Delete %1$s?</string>
+    <string name="lists_rename">Rename list</string>
+    <string name="lists_edit_item">Edit item</string>
     <string name="lists_delete_body">The list and its %1$d items are removed.</string>
     <string name="lists_move_up">Move up</string>
     <string name="lists_move_down">Move down</string>
@@ -1843,6 +1845,7 @@
     <string name="lists_undo">Undo</string>
     <string name="lists_item_removed">Item removed</string>
     <string name="notes_delete_title">Delete this note?</string>
+    <string name="notes_edit">Edit note</string>
     <string name="ui_money_receipt_add">Add receipt</string>
     <string name="ui_money_receipt_camera">Camera</string>
     <string name="ui_money_receipt_photo">Photo</string>

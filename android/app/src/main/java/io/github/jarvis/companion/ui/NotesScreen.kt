@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -180,6 +181,8 @@ private fun LearnedEditDialog(item: LearnedItem, notes: NotesController, onClose
 @Composable
 private fun NoteRow(n: Note, notes: NotesController) {
     var confirm by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    if (editing) NoteEditDialog(n, notes) { editing = false }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
@@ -191,7 +194,7 @@ private fun NoteRow(n: Note, notes: NotesController) {
     }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
+            Column(Modifier.weight(1f).clickable(enabled = n.id >= 0) { editing = true }.padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
                 Text(n.text, color = Jarvis.Text)
                 Text(
                     (if (n.isJournal) stringResource(R.string.notes_tab_journal) + " · " else "") + n.day,
@@ -225,4 +228,21 @@ private fun JournalToday(days: List<Note>, notes: NotesController) {
             Text(stringResource(R.string.journal_save))
         }
     }
+}
+
+/** Edit the text of one note (journal lines have their own editor). */
+@Composable
+private fun NoteEditDialog(n: Note, notes: NotesController, onClose: () -> Unit) {
+    var text by rememberSaveable(n.id) { mutableStateOf(n.text) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.notes_edit)) },
+        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
+        confirmButton = {
+            TextButton(onClick = { notes.edit(n, text); onClose() }, enabled = text.isNotBlank() && text.trim() != n.text) {
+                Text(stringResource(R.string.journal_save))
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
