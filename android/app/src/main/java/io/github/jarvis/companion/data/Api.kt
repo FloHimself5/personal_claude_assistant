@@ -485,7 +485,32 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
 
-    // --- Connections (`/connections`, `/calendar/sync`, `/commands`, `/home`, Hue, mail) ---
+    // --- Notes and journal (`/notes*`, `/journal*`, `features.notes`) ---
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    suspend fun notes(tag: String = ""): List<Note> =
+        NotesLogic.parseList(call(request("/notes" + if (tag.isBlank()) "" else "?tag=" + enc(tag)).build()).optJSONArray("notes"))
+
+    suspend fun notesSearch(q: String): List<Note> =
+        NotesLogic.parseList(call(request("/notes/search?q=" + enc(q)).build()).optJSONArray("results"))
+
+    suspend fun noteAdd(text: String): Note = NotesLogic.parse(call(post("/notes", JSONObject().put("text", text))).getJSONObject("note"))
+
+    suspend fun notePin(id: Int, pinned: Boolean) {
+        call(post("/notes/$id/pin", JSONObject().put("pinned", pinned)))
+    }
+
+    suspend fun noteDelete(id: Int) {
+        call(request("/notes/$id").delete().build())
+    }
+
+    suspend fun journal(): List<Note> = NotesLogic.parseList(call(request("/journal").build()).optJSONArray("days"))
+
+    suspend fun journalPut(day: String, text: String) {
+        call(request("/journal/$day").put(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
+    }
+
+    // --- Connections (`/connections`,`/calendar/sync`, `/commands`, `/home`, Hue, mail) ---
     suspend fun connections(): JSONObject = call(request("/connections").build())
 
     suspend fun saveConnection(name: String, settings: JSONObject): JSONObject = call(post("/connections/$name", settings))

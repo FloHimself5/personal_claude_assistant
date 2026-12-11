@@ -974,4 +974,18 @@
     <string name="ui_recipe_source">Von %1$s</string>
     <string name="ui_recipe_preview">Vorschau</string>
     <string name="inbox_kind_recipe">Rezept</string>
+    <string name="sec_notes_title">Notizen</string>
+    <string name="sec_notes_detail">Schnelle Notizen und Tagebuch</string>
+    <string name="notes_tab_notes">Notizen</string>
+    <string name="notes_tab_journal">Tagebuch</string>
+    <string name="notes_search_hint">Notizen und Tagebuch durchsuchen</string>
+    <string name="notes_add_hint">Neue Notiz (#Tags möglich)</string>
+    <string name="notes_add">Notiz hinzufügen</string>
+    <string name="notes_pin">Anheften</string>
+    <string name="notes_delete">Löschen</string>
+    <string name="notes_empty">Noch keine Notizen.</string>
+    <string name="notes_loading">Lädt…</string>
+    <string name="journal_empty">Noch keine Tagebucheinträge.</string>
+    <string name="journal_today">Eine Zeile zu heute</string>
+    <string name="journal_save">Speichern</string>
 </resources>

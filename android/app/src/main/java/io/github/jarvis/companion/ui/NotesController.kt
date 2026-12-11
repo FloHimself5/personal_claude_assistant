@@ -1,0 +1,117 @@
+package io.github.jarvis.companion.ui
+
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.Note
+import io.github.jarvis.companion.data.NotesLogic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class NotesUi(
+    val notes: List<Note> = emptyList(),
+    /** Search results (notes and journal) while [query] is not blank. */
+    val results: List<Note> = emptyList(),
+    val journal: List<Note> = emptyList(),
+    val query: String = "",
+    val tag: String = "",
+    val loaded: Boolean = false,
+    val error: String? = null,
+)
+
+/** Notes page state: list, search, pin, add, and the journal by date (`/notes*`, `/journal*`). */
+class NotesController(private val scope: CoroutineScope, private val api: () -> Api?) {
+    private val _state = MutableStateFlow(NotesUi())
+    val state: StateFlow<NotesUi> = _state
+
+    private fun fail(e: Exception) = _state.update { it.copy(loaded = true, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
+
+    fun refresh() {
+        val a = api() ?: return
+        scope.launch {
+            try {
+                val tag = _state.value.tag
+                val notes = a.notes(tag)
+                val journal = a.journal()
+                _state.update { it.copy(notes = notes, journal = journal, loaded = true, error = null) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun search(q: String) {
+        _state.update { it.copy(query = q, results = if (q.isBlank()) emptyList() else it.results) }
+        val a = api() ?: return
+        if (q.isBlank()) return
+        scope.launch {
+            try {
+                val r = a.notesSearch(q)
+                if (_state.value.query == q) _state.update { it.copy(results = r, error = null) }
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun setTag(tag: String) {
+        _state.update { it.copy(tag = if (it.tag == tag) "" else tag) }
+        refresh()
+    }
+
+    fun add(text: String) {
+        val a = api() ?: return
+        if (text.isBlank()) return
+        scope.launch {
+            try {
+                a.noteAdd(text.trim())
+                refresh()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun pin(n: Note) {
+        val a = api() ?: return
+        _state.update { it.copy(notes = NotesLogic.withPin(it.notes, n.id, !n.pinned)) }
+        scope.launch {
+            try {
+                a.notePin(n.id, !n.pinned)
+            } catch (e: Exception) {
+                fail(e)
+                refresh()
+            }
+        }
+    }
+
+    fun delete(n: Note) {
+        val a = api() ?: return
+        _state.update { it.copy(notes = it.notes.filter { x -> x.id != n.id }, results = it.results.filter { x -> x.id != n.id }) }
+        scope.launch {
+            try {
+                a.noteDelete(n.id)
+            } catch (e: Exception) {
+                fail(e)
+                refresh()
+            }
+        }
+    }
+
+    fun saveJournal(day: String, text: String) {
+        val a = api() ?: return
+        if (text.isBlank()) return
+        scope.launch {
+            try {
+                a.journalPut(day, text.trim())
+                refresh()
+            } catch (e: Exception) {
+                fail(e)
+            }
+        }
+    }
+
+    fun clear() = _state.update { NotesUi() }
+}

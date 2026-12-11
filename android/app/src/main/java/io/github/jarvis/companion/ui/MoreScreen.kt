@@ -67,6 +67,7 @@ object MorePage {
     /** Retired page id: pairing now lives in the Connections screen's server card (still routed there). */
     const val CONNECTION = "connection"
     const val LEARN = "learn"
+    const val NOTES = "notes"
     const val UPDATE = "update"
     const val CONNECTIONS = "connections"
     const val LANGUAGE = "language"

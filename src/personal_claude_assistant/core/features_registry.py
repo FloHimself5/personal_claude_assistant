@@ -44,6 +44,7 @@ BUILTIN: list[str] = [
     "birthdays.feature:BirthdaysFeature",  # after connections: asks the phone for birthdays
     "health_weekly.feature:HealthWeeklyFeature",
     "kitchen.drafts_feature:RecipeDraftsFeature",  # recipe draft confirm card + inbox (kitchen on)
+    "notes.feature:NotesFeature",
 ]
 """Built-in features as "package.module:Class" (importable relative to personal_claude_assistant)."""
 

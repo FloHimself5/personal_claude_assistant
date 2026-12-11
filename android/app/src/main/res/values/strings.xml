@@ -1020,4 +1020,18 @@
     <string name="ui_recipe_source">From %1$s</string>
     <string name="ui_recipe_preview">Preview</string>
     <string name="inbox_kind_recipe">Recipe</string>
+    <string name="sec_notes_title">Notes</string>
+    <string name="sec_notes_detail">Quick notes and journal</string>
+    <string name="notes_tab_notes">Notes</string>
+    <string name="notes_tab_journal">Journal</string>
+    <string name="notes_search_hint">Search notes and journal</string>
+    <string name="notes_add_hint">New note (#tags allowed)</string>
+    <string name="notes_add">Add note</string>
+    <string name="notes_pin">Pin</string>
+    <string name="notes_delete">Delete</string>
+    <string name="notes_empty">No notes yet.</string>
+    <string name="notes_loading">Loading…</string>
+    <string name="journal_empty">No journal entries yet.</string>
+    <string name="journal_today">One line about today</string>
+    <string name="journal_save">Save</string>
 </resources>

@@ -1436,6 +1436,8 @@ class FastpathIntentsConfig(BaseModel):
     stock: bool = True
     calendar: bool = True
     """"Dentist Tuesday 3 pm": a Yes/No confirm card, then the event (needs the calendar)."""
+    notes: bool = True
+    """"note: buy a gift for Sam #ideas" / "notiere: ...": saved as a local note (needs notes.enabled)."""
 
 
 class FastpathConfig(BaseModel):
@@ -1467,6 +1469,18 @@ class HealthWeeklyConfig(BaseModel):
     enabled: bool = True
     day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
     time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class NotesConfig(BaseModel):
+    """Quick notes (#tags, pin) and an optional daily journal line, searchable (notes/). Local only
+    (`notes.db`, per instance); Claude sees a note only when you ask about your notes in chat."""
+
+    enabled: bool = True
+    journal_enabled: bool = False
+    """Ask "one line about today?" once a day at `journal_time` (a nudge: quiet hours and tiers apply)."""
+    journal_time: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    answer_window_hours: float = Field(4.0, ge=0.5, le=24)
+    """How long the next plain message counts as the answer."""
 
 
 class Settings(BaseModel):
@@ -1515,6 +1529,7 @@ class Settings(BaseModel):
     learned: LearnedConfig = Field(default_factory=LearnedConfig)
     birthdays: BirthdaysConfig = Field(default_factory=BirthdaysConfig)
     health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
+    notes: NotesConfig = Field(default_factory=NotesConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)

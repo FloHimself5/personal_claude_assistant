@@ -160,6 +160,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(safeScope, { api })
 
+    /** Notes and journal page (`/notes*`), shown when the server reports `features.notes`. */
+    val notes = NotesController(safeScope, { api })
+
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
 
@@ -228,6 +231,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         today.clear()
         brief.clear()
         learn.clear()
+        notes.clear()
         connections.clear()
         server.clear()
         _state.value = UiState()

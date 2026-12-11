@@ -17,12 +17,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..core.interfaces import IncomingMessage, OutgoingMessage
+from ..notes.service import NOTE_PREFIX
 from .matcher import ON_WORDS, Candidate, candidates, minutes
 
 log = logging.getLogger(__name__)
 
 MARK = "⚡"
-INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar")
+INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes")
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
 CLAUSE_WORDS = {
@@ -82,8 +83,10 @@ class FastPath:
         now: Callable[[], datetime] = datetime.now,
         calendar: Any = None,
         channels: dict[str, Any] | None = None,
+        notes: Any = None,
     ) -> None:
         self.home, self.kitchen, self.todos = home, kitchen, todos
+        self.notes = notes
         self.calendar, self.channels = calendar, channels or {}
         self.timers_on_phone = timers_on_phone
         self.now = now
@@ -93,6 +96,7 @@ class FastPath:
             "stock": kitchen,
             "reminders": todos,
             "calendar": calendar,
+            "notes": notes,
         }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
@@ -108,6 +112,8 @@ class FastPath:
         """The single action `text` asks for, or None (no match, ambiguous, unknown slot value)."""
         if not self.intents:
             return None
+        if "notes" in self.intents and (m := NOTE_PREFIX.match(text)) is not None:
+            return self._note_plan(m["t"].strip(), text)
         if "calendar" in self.intents:
             from . import calendar_intent
 
@@ -133,6 +139,18 @@ class FastPath:
         if len(langs[key]) > 1:
             p.lang = guess_lang(text)
         return p
+
+    def _note_plan(self, body: str, text: str) -> Plan | None:
+        """ "note: ..." / "notiere: ...": the plain prefix saves the rest as a local note."""
+        if not body or len(body) > 2000:
+            return None
+        lang = "de" if re.match(r"\s*(?:notiz|notiere|notier|merke?)", text, re.I) else "en"
+
+        async def run() -> str:
+            n = self.notes.add(body)
+            return _t(lang, f"Noted (#{n.id}).", f"Notiert (#{n.id}).")
+
+        return Plan("notes", lang, ("notes", body), run)
 
     async def handle(self, msg: IncomingMessage) -> str | OutgoingMessage | None:
         p = await self.plan(msg.text, msg.channel, msg.chat_id)
@@ -321,6 +339,7 @@ class FastPath:
             "timers": '"timer 10 minutes" · "Stell einen Timer für 5 Minuten"',
             "reminders": '"remind me in 20 minutes to call back" · "Erinnere mich in 20 Minuten an den Ofen"',
             "stock": '"where is the rice in stock?" · "Haben wir noch Eier?"',
+            "notes": '"note: gift idea for Sam #ideas" · "notiere: Zahnarzt anrufen" (local note)',
             "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
         }
         lines = [

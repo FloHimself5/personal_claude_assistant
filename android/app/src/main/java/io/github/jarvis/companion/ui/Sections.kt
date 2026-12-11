@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -60,6 +61,7 @@ object Sections {
         Section(INBOX, "Inbox", "Decisions waiting for you", Icons.Default.Notifications),
         Section(MorePage.KITCHEN, "Kitchen", "Shopping list, stock, recipes, scan", Icons.Default.ShoppingCart),
         Section(MorePage.LEARN, "Learn", "Practice sessions", Icons.Default.Star),
+        Section(MorePage.NOTES, "Notes", "Quick notes and journal", Icons.Default.Edit),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
         Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
         Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
@@ -81,6 +83,7 @@ object Sections {
         INBOX -> R.string.sec_inbox_title
         MorePage.KITCHEN -> R.string.sec_kitchen_title
         MorePage.LEARN -> R.string.sec_learn_title
+        MorePage.NOTES -> R.string.sec_notes_title
         MorePage.HEALTH -> R.string.sec_health_title
         MorePage.LOCATION -> R.string.sec_location_title
         MorePage.CAR -> R.string.sec_car_title
@@ -98,6 +101,7 @@ object Sections {
         INBOX -> R.string.sec_inbox_detail
         MorePage.KITCHEN -> R.string.sec_kitchen_detail
         MorePage.LEARN -> R.string.sec_learn_detail
+        MorePage.NOTES -> R.string.sec_notes_detail
         MorePage.HEALTH -> R.string.sec_health_detail
         MorePage.LOCATION -> R.string.sec_location_detail
         MorePage.CAR -> R.string.sec_car_detail
@@ -114,6 +118,7 @@ object Sections {
         INBOX -> features == null || features["inbox"] == true
         MorePage.KITCHEN -> features == null || features["kitchen"] == true
         MorePage.LEARN -> features == null || features["learning"] == true
+        MorePage.NOTES -> features == null || features["notes"] == true
         // Gesundheit and Orte moved into Verbindungen (cards); the old sections stay reachable only through it
         MorePage.HEALTH, MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true

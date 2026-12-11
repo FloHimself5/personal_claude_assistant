@@ -14,7 +14,7 @@ class FastPathFeature(Feature):
     name = "fastpath"
     config_model = FastpathConfig
     config_section = "fastpath"
-    after = ("device_actions",)
+    after = ("device_actions", "notes")
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -31,6 +31,7 @@ class FastPathFeature(Feature):
             todos=ctx.get("todos") if reminders else None,  # the reminders loop announces the todo
             timers_on_phone=ctx.get("device_actions") is not None,
             calendar=ctx.get("calendar"),
+            notes=ctx.get("notes"),
             channels=ctx.channels,
         )
         return self.svc if self.svc.intents else None

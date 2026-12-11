@@ -72,3 +72,7 @@ before the agent (see docs/plugins.md).
 ## Calendar draft
 
 "Dentist Tuesday 3 pm" / "Zahnarzt Dienstag 15 Uhr" (needs the calendar and a channel with buttons) shows the same Yes/No confirm card as the calendar tool; nothing is saved before Yes. Only short, plain phrases with a clear day and time match; anything else goes to Claude (`calendar_quick_add`, `calendar_week`).
+
+## Notes
+
+"note: ..." / "notiere: ..." (plain prefix, needs `notes.enabled`) saves the rest as a local note (`#tags` allowed); see `/notes`. Switch: `fastpath.intents.notes`.

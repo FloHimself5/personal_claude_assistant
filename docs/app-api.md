@@ -942,3 +942,18 @@ Lidl card) and `duplicate: {instances, skipped}`; the instance that connected la
 Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `connections.osrm_url` + Nominatim
 `geocode_url`, plus `rush_margin_percent` on weekday rush hours), marked "no live traffic"; `GET /connections`
 shows driving as `basic`/`osrm`. With a key TomTom is used as before.
+
+## Notes and journal: `/notes*`, `/journal*` (`features.notes`)
+
+Local only (`notes.db`, per instance); Claude sees a note only when the user asks about their notes in chat.
+A note is `{id, ts, text, tags[], pinned, kind: "note"|"journal", day}`; `#tags` in the text become `tags`.
+
+- `GET /notes?q=&tag=&limit=` -> `{notes: []}`, pinned first then newest; `q` = full-text (FTS5, prefix match), `tag` filters.
+- `POST /notes {text}` -> `{ok, note}` · `POST /notes/{id}/pin {pinned}` -> `{ok, note}` · `DELETE /notes/{id}` (404 when unknown).
+- `GET /notes/search?q=&limit=` -> `{results: []}`: full-text over notes **and** journal entries.
+- `GET /journal?limit=` -> `{days: [note...], prompt}` (newest day first; `prompt` = the evening prompt is on).
+- `PUT /journal/{YYYY-MM-DD} {text}` -> `{ok, entry}` replaces that day's entry.
+
+Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/journal [text]`, tools `notes_search`, `note_add`,
+`journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
+tiers apply); the next plain message within `answer_window_hours` is saved as that day's journal entry ("skip" drops it).
