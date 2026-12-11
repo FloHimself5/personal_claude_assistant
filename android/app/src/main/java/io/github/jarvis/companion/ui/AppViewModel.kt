@@ -176,7 +176,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val notes = NotesController(safeScope, { api }, offlineCache).also { it.offline = offline }
 
     /** Lists page (`/lists*`), shown when the server reports `features.lists`. */
-    val lists = ListsController(safeScope, { api })
 
     /** Us page (bucket list swipes, date night), shown when the server reports `features.us`. */
     val us = UsController(safeScope, { api })
