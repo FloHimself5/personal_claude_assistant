@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.11 (2026-12-11) — interests wave 3, cleanups
+- **Learned interests**: a nightly local pass over Spotify top artists, chat facts, newsletter senders and recurring calendar entries offers at most 3 interests a week as Yes / No / Never cards; candidates are matched against the football, TV and market catalogs where possible.
+- **Interest small talk**: replies may pick up to 3 interests that fit the message (only those names go to Claude); per-user switch in settings.
+- **Shared "us" interests**: an interest becomes shared only when both partners confirm; unshare any time; declined proposals show as declined, unanswered ones expire after 30 days. "Shared with partner" section in the Interests screen.
+- **Date and gift ideas**: date plans suggest ideas from shared interests; birthday gift ideas for the partner use shared interests only.
+- **Cleanups**: TV listings use the configured country (default Germany); German titles for automation kinds; undoing a filed scan marks the "Jarvis did" row undone; command sheet quick actions include Voice memo, Photo, Scan letter; pinned launcher shortcuts use the orb icon; no more "Event loop is closed" at test exit.
+
 ## 0.6.10 (2026-12-11) — interests, vault rework
 - **Interests**: tell Jarvis what you like ("ich mag X" → confirm card); `/interests`; a "For you" block in the morning brief (max 3, scored locally, no push); the football club is the first interest (`/football` kept). Sources: football (results, next match, table), TV shows (TVmaze: episode tonight, premieres, show ended; "Watch tonight" on My day from 17:00), stocks/crypto (big daily moves, 52-week highs/lows). Match-day live card on My day. Interests screen in the app (stars, watch-for, mute, forget, "why did I get this?") with a spoiler guard ("Result available — tap to reveal").
 - **Vault**: readable in light and dark mode (contrast-tested), app-style layout (list, Add sheet, item sheet, menu), labelled setup checkbox; Jarvis can list vault names (`vault_list`, `/vault`) but never read them.
