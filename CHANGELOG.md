@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.6 (2026-12-11)
+- **Orb**: recording now turns clearly red (still eased, no size pop).
+
 ## 0.6.5 (2026-12-11) — smoother orb
 - **Orb transitions**: the orb now morphs as one object — size, glow, colour (OKLab), breathing and moons ease from the current look (~0.5 s), can be interrupted mid-way and never restart their rhythm; the big/small collapse uses the same spring.
 - **Recording**: no colour jump or size pop — slightly larger and warmer, glow follows a smoothed mic level; the lightest haptic tick on press-down only.

@@ -114,7 +114,7 @@ class OrbMorphTest {
     }
 
     @Test
-    fun recordingIsASubtleWarmShiftOfTheAccentNotFullRose() {
+    fun recordingTurnsClearlyRedButKeepsSize() {
         val idle = t(OrbState.IDLE)
         val rec = t(OrbState.RECORDING)
         val c = OrbMorph.colour(OrbMorph.C_CORE1)
@@ -123,7 +123,7 @@ class OrbMorphTest {
         val rose = OrbMorph.target(OrbState.IDLE, 0, 347f, true)
         assertTrue(rec[c + 1] > idle[c + 1]) // a* rises toward red: warmer
         assertTrue(rec[c] >= idle[c]) // a little brighter
-        assertTrue(hueDist(rec, idle) < hueDist(rec, rose)) // still the accent, not rose
+        assertTrue(hueDist(rec, rose) < hueDist(rec, idle)) // clearly red now (user asked for more red)
         assertTrue(rec[OrbMorph.P_BODY] > idle[OrbMorph.P_BODY])
         assertTrue(rec[OrbMorph.P_BODY] < idle[OrbMorph.P_BODY] * 1.1f) // no size pop
     }

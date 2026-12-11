@@ -386,8 +386,8 @@ class OrbMorph(state: OrbState, target: FloatArray) {
             return t
         }
 
-        /** How far recording leans from the accent toward the warm tint. */
-        const val WARM = .18f
+        /** How far recording leans from the accent toward the warm (red) tint; .75 = clearly red, still eased. */
+        const val WARM = .75f
         private const val LIFT = .03f
 
         private fun toolSpeed(k: Int): Float = when (k) {
