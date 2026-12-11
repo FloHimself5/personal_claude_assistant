@@ -71,7 +71,7 @@ _QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
 # Tokens recognizable by shape alone, wherever they appear: JWT, Discord bot token, GitHub, Google
-# API key / OAuth access token, Slack.
+# API key / OAuth access token, Slack, Tailscale.
 _SHAPES = re.compile(
     r"""(?x)
     \beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}
@@ -81,6 +81,7 @@ _SHAPES = re.compile(
     | \bAIza[A-Za-z0-9_-]{35}
     | \bya29\.[A-Za-z0-9._-]{20,}
     | \bxox[abprs]-[A-Za-z0-9-]{10,}
+    | \btskey-[A-Za-z0-9-]{16,}
     """
 )
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}\s?(?:[A-Z]{4}\s?)?(?:\d{4}\s?){2,6}\d{1,4}\b")

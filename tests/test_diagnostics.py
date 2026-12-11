@@ -112,6 +112,7 @@ _SHAPED = [
     "AI" + "za" + "b" * 35,
     "ya" + "29." + "c" * 30,
     "xo" + "xb-" + "1234-5678-abcdefgh",
+    "ts" + "key-auth-" + "kA1b2C3d4CNTRL-" + "e5" * 12,  # Tailscale
 ]
 
 
