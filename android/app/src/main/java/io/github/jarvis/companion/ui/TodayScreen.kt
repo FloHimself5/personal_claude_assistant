@@ -180,6 +180,8 @@ fun TodayScreen(
     /** "Jarvis did" feed; the card shows when something ran in the last 24 h. */
     did: AutonomyController? = null,
     brief: BriefController? = null,
+    /** Mail triage; the "needs a reply" row shows when it holds mails to answer. Null when the mail feature is off. */
+    post: PostController? = null,
     /** Sleep + steps for the Health card; null when the health feature is off. */
     health: HealthSummaryController? = null,
     /** Opens a tab or page by its goTo name (`jarvis`, `money`, `learn`, `us`, `paperwork`, `mealplan`). */
@@ -193,6 +195,8 @@ fun TodayScreen(
     LaunchedEffect(Unit) { today.refresh(force = false) }
     LaunchedEffect(learn) { learn?.refresh() }
     LaunchedEffect(health) { health?.refresh() }
+    LaunchedEffect(post) { post?.refresh() }
+    val replyCount = post?.state?.collectAsStateWithLifecycle()?.value?.counts?.get(io.github.jarvis.companion.data.MailLogic.REPLY) ?: 0
     val healthSummary = health?.state?.collectAsStateWithLifecycle()?.value?.summary
     val live = rememberLiveLeave()
     val learnToday = learn?.state?.collectAsStateWithLifecycle()?.value?.today
@@ -324,6 +328,17 @@ fun TodayScreen(
                         row.forEach { c ->
                             SmartCard(c, Modifier.weight(1f), onClick = { tap(c) }, onLongClick = if (c.kind.hideable) ({ sheet = DaySheet.CUSTOMIZE }) else null)
                         }
+                    }
+                }
+            }
+            if (post != null && replyCount > 0) item(key = "reply-now") {
+                GlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.today_mail_reply, replyCount, replyCount),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text,
+                        )
+                        Pill(stringResource(R.string.today_reply_now), strong = true) { post.replyNow(); onOpen("post") }
                     }
                 }
             }

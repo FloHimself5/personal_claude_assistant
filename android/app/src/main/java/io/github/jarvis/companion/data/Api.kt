@@ -95,6 +95,11 @@ class Api(private val baseUrl: String, private val token: String?) {
                 .getJSONObject("message"),
         )
 
+    /** Stop button: cancels the chat turn running now (`POST /chat/stop`). */
+    suspend fun chatStop() {
+        call(post("/chat/stop", JSONObject()))
+    }
+
     suspend fun capture(text: String): io.github.jarvis.companion.capture.CaptureResult =
         io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text))))
 

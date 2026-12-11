@@ -1099,6 +1099,11 @@ buttons; digest: Mark read; money (settle up): Settle now (opens Money); money (
 paperwork (draft or letter to act on): Review (opens the page); any other kind: Open when it has a target. In chat:
 `/inbox`, `/inbox snooze <n> <when>`, `/inbox dismiss <n>`, `/inbox restore <n>`, and the `inbox` tool.
 
+## Stop: `POST /chat/stop`
+
+Cancels the chat turn(s) running now (the app's Stop button). `{"ok": true, "stopped": <count>}`; 503 while starting.
+Regenerate has no endpoint: the app resends the last user message with a new `client_msg_id`.
+
 ## Thumbs: `POST /chat/feedback`
 
 Body `{message_id, rating: 1 | -1 | 0, note?}` (0 clears). Only assistant replies; kept in the instance's `app.db`. Messages carry

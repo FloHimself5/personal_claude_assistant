@@ -280,6 +280,30 @@ async def test_chat_reply_to_reaches_the_router(parts, clock, tmp_path):
     assert seen == ["7"]
 
 
+async def test_chat_stop_cancels_the_running_turn(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    started = asyncio.Event()
+    cancelled: list[bool] = []
+
+    async def handle(msg):
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, handle):
+        await c.post("/api/v1/chat", headers=auth, json={"text": "long"})
+        await started.wait()
+        r = await c.post("/api/v1/chat/stop", headers=auth)
+        assert r.json() == {"ok": True, "stopped": 1}
+        await ch.drain()
+        assert cancelled == [True]
+        assert (await c.post("/api/v1/chat/stop", headers=auth)).json()["stopped"] == 0
+
+
 async def test_chat_before_start_is_503(parts, clock, tmp_path):
     ch, devices = parts
     async with make_client(ch, devices, clock, tmp_path) as c:

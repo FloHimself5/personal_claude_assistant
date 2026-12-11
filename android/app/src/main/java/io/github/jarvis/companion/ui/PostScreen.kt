@@ -125,10 +125,37 @@ private fun Overview(ui: PostUi, post: PostController) {
         }
         if (list.isEmpty()) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
         items(list, key = { it.id }) { m ->
-            MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post)
+            MailSwipe(m, post) { MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post) }
         }
     }
     }
+}
+
+/** Swipe right = Done (handled), left = Archive. The row snaps back; it leaves the list only when the server confirmed (offline-safe). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MailSwipe(m: MailItem, post: PostController, content: @Composable () -> Unit) {
+    val state = androidx.compose.material3.rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            when (v) {
+                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> post.done(m)
+                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> post.archive(listOf(m.id))
+                else -> Unit
+            }
+            false
+        },
+    )
+    androidx.compose.material3.SwipeToDismissBox(
+        state,
+        backgroundContent = {
+            val right = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (right) Arrangement.Start else Arrangement.End) {
+                Text(stringResource(if (right) R.string.post_done else R.string.post_archive), color = Jarvis.Accent, style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        content = { content() },
+    )
 }
 
 @Composable

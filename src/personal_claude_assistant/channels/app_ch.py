@@ -143,6 +143,7 @@ class AppChannel:
         self._subs: defaultdict[str, set[asyncio.Queue[dict[str, Any]]]] = defaultdict(set)
         self._pending: dict[tuple[str, int], _Pending] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._turn_tasks: set[asyncio.Task] = set()  # chat turns, cancellable by stop_turn()
         self._progress: dict[tuple[str, str], int] = {}
         self._live_ids: dict[tuple[str, str], int] = {}
 
@@ -500,9 +501,18 @@ class AppChannel:
         if self._handler is None:
             log.warning("app: message before the channel started; not routed")
             return
-        self._spawn(self._handler(msg))
+        task = self._spawn(self._handler(msg))
+        self._turn_tasks.add(task)
+        task.add_done_callback(self._turn_tasks.discard)
 
-    def _spawn(self, coro: Awaitable[None]) -> None:
+    def stop_turn(self) -> int:
+        """Cancel the chat turns running now (the app's Stop button); returns how many were cancelled."""
+        running = [t for t in self._turn_tasks if not t.done()]
+        for t in running:
+            t.cancel()
+        return len(running)
+
+    def _spawn(self, coro: Awaitable[None]) -> asyncio.Task:
         async def run() -> None:
             try:
                 await coro
@@ -512,6 +522,7 @@ class AppChannel:
         task = asyncio.create_task(run())
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
 
 def _button_keys(body: dict[str, Any]) -> set[str]:

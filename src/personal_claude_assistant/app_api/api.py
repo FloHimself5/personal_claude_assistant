@@ -354,6 +354,12 @@ def app_api_router(
         need_ready()
         return {"message": with_urls(await channel.incoming(device.user_id, text, cid, reply_to=reply_to))}
 
+    @router.post("/chat/stop")
+    async def chat_stop(device: Authed) -> dict[str, Any]:
+        """Stop button: cancels the chat turn(s) running now. `{"ok": true, "stopped": <count>}`."""
+        need_ready()
+        return {"ok": True, "stopped": channel.stop_turn()}
+
     @router.post("/chat/feedback")
     async def chat_feedback(request: Request, device: Authed) -> dict[str, Any]:
         """Thumbs on a Jarvis reply: {message_id, rating: 1 | -1 | 0 (clear), note?}. Kept in the instance db;

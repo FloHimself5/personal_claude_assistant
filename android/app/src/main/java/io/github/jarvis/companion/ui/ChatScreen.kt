@@ -114,6 +114,7 @@ import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.CardRow
 import io.github.jarvis.companion.data.CardStat
+import io.github.jarvis.companion.data.ChatActions
 import io.github.jarvis.companion.data.ChatItem
 import io.github.jarvis.companion.data.ChatRows
 import io.github.jarvis.companion.data.FileRef
@@ -330,6 +331,7 @@ fun ChatScreen(
             )
         }
         if (state.recording) RecordingBar(vm)
+        ChatActionRow(state, vm)
         OfflineChip(vm)
         if (commands != null) SuggestionRow(commands, vm)
         Composer(state, vm, voice, input, { input = it }, focus, commands)
@@ -708,7 +710,13 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
 private fun RatingRow(m: Message, vm: AppViewModel) {
     val up = stringResource(R.string.chat_thumb_up)
     val down = stringResource(R.string.chat_thumb_down)
-    Row(Modifier.padding(start = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    Row(Modifier.padding(start = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        MonoLabel(
+            stringResource(R.string.chat_copy),
+            Modifier.clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.text)) }.padding(horizontal = 8.dp, vertical = 4.dp),
+            color = Jarvis.Accent,
+        )
         Text(
             "👍", Modifier.clickable { vm.rate(m, 1) }.padding(horizontal = 8.dp, vertical = 4.dp).semantics { contentDescription = up },
             style = MaterialTheme.typography.bodySmall, color = Jarvis.Text.copy(alpha = if (m.rating == 1) 1f else 0.35f),
@@ -938,3 +946,28 @@ private fun FileLink(f: FileRef, vm: AppViewModel) {
 }
 
 private fun openUrl(ctx: android.content.Context, url: String) = LinkOpener.open(ctx, url)
+
+/** Stop while Jarvis works; otherwise Regenerate and quick-reply chips under the newest reply. */
+@Composable
+private fun ChatActionRow(state: UiState, vm: AppViewModel) {
+    val chips = ChatActions.chipsFor(state.messages, state.typing)
+    val regen = ChatActions.canRegenerate(state.messages, state.typing)
+    if (!state.typing && !regen && chips == ChatActions.Chips.NONE) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.typing) {
+            Pill(stringResource(R.string.chat_stop), strong = true, enabled = state.connected) { vm.stopTurn() }
+            return@Row
+        }
+        val replies = when (chips) {
+            ChatActions.Chips.YES_NO -> listOf(R.string.chat_chip_yes, R.string.chat_chip_no, R.string.chat_chip_more)
+            ChatActions.Chips.FOLLOW_UP -> listOf(R.string.chat_chip_more, R.string.chat_chip_shorter, R.string.chat_chip_thanks)
+            ChatActions.Chips.NONE -> emptyList()
+        }
+        // the chip text is what gets sent, in the app language
+        replies.forEach { id -> val t = stringResource(id); Pill(t) { vm.send(t) } }
+        if (regen) Pill(stringResource(R.string.chat_regenerate)) { vm.regenerate() }
+    }
+}

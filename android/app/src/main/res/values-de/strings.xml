@@ -1838,6 +1838,19 @@
     <string name="lrn_surface_voice">Sprache</string>
     <string name="chat_send_failed">nicht gesendet</string>
     <string name="chat_send_retry">Erneut senden</string>
+    <string name="chat_stop">Stopp</string>
+    <string name="chat_regenerate">Neu generieren</string>
+    <string name="chat_copy">Kopieren</string>
+    <string name="chat_chip_yes">Ja</string>
+    <string name="chat_chip_no">Nein</string>
+    <string name="chat_chip_more">Erzähl mehr</string>
+    <string name="chat_chip_shorter">Bitte kürzer</string>
+    <string name="chat_chip_thanks">Danke</string>
+    <string name="today_reply_now">Jetzt antworten</string>
+    <plurals name="today_mail_reply">
+        <item quantity="one">%1$d Mail braucht eine Antwort</item>
+        <item quantity="other">%1$d Mails brauchen eine Antwort</item>
+    </plurals>
     <string name="chat_send_discard">Verwerfen</string>
     <string name="card_open_unknown">Das lässt sich hier noch nicht öffnen.</string>
     <string name="page_unavailable">%1$s ist nicht verfügbar (ausgeschaltet oder nicht auf diesem Server).</string>

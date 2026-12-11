@@ -1839,6 +1839,19 @@
     <string name="lrn_surface_voice">Voice</string>
     <string name="chat_send_failed">not sent</string>
     <string name="chat_send_retry">Retry</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_regenerate">Regenerate</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_chip_yes">Yes</string>
+    <string name="chat_chip_no">No</string>
+    <string name="chat_chip_more">Tell me more</string>
+    <string name="chat_chip_shorter">Shorter please</string>
+    <string name="chat_chip_thanks">Thanks</string>
+    <string name="today_reply_now">Reply now</string>
+    <plurals name="today_mail_reply">
+        <item quantity="one">%1$d mail needs a reply</item>
+        <item quantity="other">%1$d mails need a reply</item>
+    </plurals>
     <string name="chat_send_discard">Discard</string>
     <string name="card_open_unknown">Cannot open that here yet.</string>
     <string name="page_unavailable">%1$s is not available (turned off or not on this server).</string>

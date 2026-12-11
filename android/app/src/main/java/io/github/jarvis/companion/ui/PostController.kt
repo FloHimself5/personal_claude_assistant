@@ -86,6 +86,13 @@ class PostController(
         }
     }
 
+    /** Today's "Reply now": the reply section with the first mail that needs an answer opened. */
+    fun replyNow() {
+        val m = MailLogic.replyNow(_state.value.mails)
+        _state.update { it.copy(tab = MailLogic.REPLY) }
+        if (m != null) open(m)
+    }
+
     fun selectTab(tab: String) = _state.update { it.copy(tab = tab) }
 
     fun open(m: MailItem) {

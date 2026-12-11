@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import android.webkit.CookieManager
 import io.github.jarvis.companion.data.DashboardLinks
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ChatActions
 import io.github.jarvis.companion.data.ChatRows
 import io.github.jarvis.companion.data.MoneyOutbox
 import io.github.jarvis.companion.data.MoneyReceipt
@@ -508,6 +509,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 handleError(e)
             }
         }
+    }
+
+    /** Stop button: cancels the turn Jarvis is working on. Needs the server (nothing to stop offline). */
+    fun stopTurn() {
+        val a = api ?: return
+        if (!_state.value.connected) return
+        viewModelScope.launch {
+            try {
+                a.chatStop()
+                _state.update { it.copy(typing = false) }
+            } catch (e: Exception) {
+                handleError(e)
+            }
+        }
+    }
+
+    /** Regenerate: sends the last user message again (queued like any message when offline). */
+    fun regenerate() {
+        val s = _state.value
+        if (!ChatActions.canRegenerate(s.messages, s.typing)) return
+        ChatActions.lastUserText(s.messages)?.let { send(it) }
     }
 
     /** Retry a failed message: drop the failed copy and send its text again. */

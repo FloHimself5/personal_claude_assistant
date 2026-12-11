@@ -81,6 +81,12 @@ object MailLogic {
     fun parseDraft(o: JSONObject) = MailDraft(o.optString("to"), o.optString("subject"), o.optString("body"))
 
     /** Mails of one section, newest first. */
+    /** The mail to answer first from Today ("Reply now"): the newest unread one that needs a reply, else the newest. */
+    fun replyNow(mails: List<MailItem>): MailItem? {
+        val list = section(mails, REPLY)
+        return list.firstOrNull { it.unread } ?: list.firstOrNull()
+    }
+
     fun section(mails: List<MailItem>, category: String): List<MailItem> =
         mails.filter { it.category == category }.sortedByDescending { it.date }
 

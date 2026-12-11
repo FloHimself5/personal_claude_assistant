@@ -21,6 +21,15 @@ class PostTabTest {
         MailItem(id, cat, "", "a$id@example.org", "Sender $id", "Subject $id", date, true, "", unsub)
 
     @Test
+    fun replyNowPicksTheNewestUnreadReply() {
+        val read = mail(1, "reply", "2026-12-11T08:00:00+00:00").copy(unread = false)
+        val old = mail(2, "reply", "2026-12-09T08:00:00+00:00")
+        assertEquals(2, MailLogic.replyNow(listOf(read, old, mail(3, "info")))?.id)
+        assertEquals(1, MailLogic.replyNow(listOf(read))?.id)
+        assertNull(MailLogic.replyNow(listOf(mail(3, "bulk"))))
+    }
+
+    @Test
     fun parsesOverview() {
         val o = JSONObject(
             """{"counts": {"reply": 1, "info": 0, "bulk": 2},
