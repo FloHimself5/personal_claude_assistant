@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
@@ -75,11 +76,19 @@ private fun FeedPage(c: AutonomyController, ui: AutonomyUi, openLevels: () -> Un
     val zone = remember { ZoneId.systemDefault() }
     val now = rememberNowSec()
     val feed = ui.feed
-    val days = remember(feed) { feed?.let { AutonomyLogic.groupByDay(it.items, zone) }.orEmpty() }
+    var kind by rememberSaveable { mutableStateOf<String?>(null) }
+    val kinds = remember(feed) { feed?.items?.map { it.kind to it.kindTitle }?.distinct().orEmpty() }
+    val shownKind = kind?.takeIf { k -> kinds.any { it.first == k } }
+    val days = remember(feed, shownKind) { feed?.let { f -> AutonomyLogic.groupByDay(f.items.filter { shownKind == null || it.kind == shownKind }, zone) }.orEmpty() }
     PullToRefreshBox(isRefreshing = ui.loading, onRefresh = c::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 HeaderCard(feed?.meta, ui.busy.contains(AutonomyController.SWITCH), now, zone, c::setPaused, openLevels)
+            }
+            if (kinds.size > 1) item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(kinds, key = { it.first }) { (k, title) -> Chip(title, shownKind == k) { kind = if (shownKind == k) null else k } }
+                }
             }
             if (feed == null) {
                 item {
@@ -145,14 +154,19 @@ private fun dayLabel(d: DidDay): String {
 @Composable
 private fun ActionCard(item: DidItem, now: Long, zone: ZoneId, busy: Boolean, c: AutonomyController) {
     val shown = item.shownState()
-    GlassCard(Modifier.fillMaxWidth(), border = if (shown == "pending") Jarvis.Accent else Jarvis.BorderSoft) {
+    var open by rememberSaveable(item.id) { mutableStateOf(false) }
+    GlassCard(Modifier.fillMaxWidth(), onClick = { open = !open }, border = if (shown == "pending") Jarvis.Accent else Jarvis.BorderSoft) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MonoLabel(AutonomyLogic.clock(item.created, zone).toString())
             MonoLabel(levelText(item.level), color = Jarvis.Accent)
             MonoLabel(stateText(shown), color = if (shown == "failed") Jarvis.Error else Jarvis.TextMuted)
         }
-        Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
+        Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text, maxLines = if (open) Int.MAX_VALUE else 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(item.kindTitle, color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall)
+        if (open) Text(
+            java.time.Instant.ofEpochSecond(item.created).atZone(zone).toLocalDateTime().toString().replace("T", " ").take(16) + " · " + item.kind,
+            Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall,
+        )
         val left = AutonomyLogic.undoLeft(item, now)
         if (left != null) {
             val until = AutonomyLogic.undoUntil(item, zone).toString()
