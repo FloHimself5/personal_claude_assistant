@@ -2,6 +2,10 @@ package io.github.jarvis.companion.ui.tools
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -22,6 +26,17 @@ object LauncherPins {
     /** The first [MAX] pinned tools that exist in the registry. */
     fun pick(pinned: List<Tool>): List<Tool> = pinned.filter { ToolRegistry.find(it.id) != null }.take(MAX)
 
+    /** The app's own orb as an adaptive icon (the launcher masks it); the chat bubble when it cannot be drawn. */
+    private fun orbIcon(ctx: Context): IconCompat = runCatching {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val d = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)!!
+        val size = 216 // 108dp adaptive canvas at 2x; the launcher crops the safe zone
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(bmp))
+        IconCompat.createWithAdaptiveBitmap(bmp)
+    }.getOrElse { IconCompat.createWithResource(ctx, R.drawable.ic_shortcut_chat) }
+
     /** Replaces the dynamic shortcuts with [pinned]; empty clears them. Never throws (launchers differ). */
     fun publish(ctx: Context, pinned: List<Tool>) {
         runCatching {
@@ -30,7 +45,7 @@ object LauncherPins {
                 ShortcutInfoCompat.Builder(ctx, ID_PREFIX + t.id)
                     .setShortLabel(label)
                     .setLongLabel(ctx.getString(R.string.shortcut_tool_long, label))
-                    .setIcon(IconCompat.createWithResource(ctx, R.drawable.ic_shortcut_chat))
+                    .setIcon(orbIcon(ctx))
                     .setIntent(
                         Intent(ctx, MainActivity::class.java)
                             .setAction(MainActivity.ACTION_GOTO)

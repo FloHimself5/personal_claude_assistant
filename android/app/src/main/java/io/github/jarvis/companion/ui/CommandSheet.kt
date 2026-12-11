@@ -87,9 +87,12 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
             MonoLabel(stringResource(R.string.cmd_quick).uppercase(), Modifier.padding(top = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickActions.DEFAULT.forEach { q ->
-                    Pill(stringResource(q.labelRes)) {
+                    val tool = if (q.kind == QuickAction.Kind.TOOL) ToolRegistry.find(q.value) else null
+                    if (q.kind == QuickAction.Kind.TOOL && tool == null) return@forEach
+                    Pill(tool?.localName(ctx) ?: stringResource(q.labelRes)) {
                         act {
                             when (q.kind) {
+                                QuickAction.Kind.TOOL -> tool?.let(host.onTool)
                                 QuickAction.Kind.SEND -> host.onSend(q.text(strings))
                                 QuickAction.Kind.PREFILL -> host.onPrefill(q.text(strings))
                             }
