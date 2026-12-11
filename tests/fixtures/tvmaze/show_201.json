@@ -1,0 +1,7 @@
+{
+  "id": 201, "name": "Streamed Sample", "status": "Ended", "genres": ["Comedy"],
+  "network": null, "webChannel": {"name": "Example Stream"},
+  "_embedded": {"episodes": [
+    {"id": 21, "name": "Finale", "season": 3, "number": 8, "airstamp": "2026-12-10T08:00:00+00:00", "url": "https://example.test/f"}
+  ]}
+}

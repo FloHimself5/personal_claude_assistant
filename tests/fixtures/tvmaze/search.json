@@ -1,0 +1,4 @@
+[
+  {"score": 0.9, "show": {"id": 101, "name": "Example Show", "genres": ["Drama"]}},
+  {"score": 0.5, "show": {"id": 102, "name": "Example Show Reboot", "genres": ["Drama"]}}
+]

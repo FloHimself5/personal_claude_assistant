@@ -34,8 +34,10 @@ class Pick:
 
     def line(self) -> str:
         title = self.event.title
-        if self.interest.spoiler and self.event.type == "result":
-            title = str(self.event.payload.get("spoiler_title") or f"{self.interest.name}: result is in.")
+        if self.interest.spoiler and (sp := self.event.payload.get("spoiler_title")):
+            title = str(sp)
+        elif self.interest.spoiler and self.event.type == "result":
+            title = f"{self.interest.name}: result is in."
         return f"{KINDS.get(self.interest.kind, self.interest.kind).split(' /')[0]} · {title}"
 
     def as_dict(self) -> dict[str, Any]:
@@ -191,7 +193,9 @@ class InterestsService:
                 "kind": "interest", "title": p.line(), "detail": f"For you · {p.interest.name}",
                 "done": False, "interest_id": p.interest.id,
             })  # fmt: skip
-        return out[:3]
+        from .watch import watch_tonight
+
+        return out[:3] + watch_tonight(self, now)
 
     def why(self, iid: int) -> dict[str, Any] | None:
         it = self.store.get_interest(iid)

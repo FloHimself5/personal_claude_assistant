@@ -1,0 +1,9 @@
+{
+  "id": 101, "name": "Example Show", "status": "Running", "genres": ["Drama", "Thriller"],
+  "network": {"name": "Example TV"}, "webChannel": null,
+  "_embedded": {"episodes": [
+    {"id": 1, "name": "Pilot", "season": 1, "number": 1, "airstamp": "2026-01-10T19:00:00+00:00", "url": "https://example.test/e1"},
+    {"id": 2, "name": "The Turn", "season": 1, "number": 2, "airstamp": "2026-12-10T19:15:00+00:00", "url": "https://example.test/e2"},
+    {"id": 3, "name": "New Year", "season": 2, "number": 1, "airstamp": "2026-12-13T19:00:00+00:00", "url": "https://example.test/e3"}
+  ]}
+}

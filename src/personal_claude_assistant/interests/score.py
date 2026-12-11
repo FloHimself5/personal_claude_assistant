@@ -20,6 +20,7 @@ WEIGHTS: dict[str, float] = {
     "sale_start": 1.0,
     "price_target": 0.9,
     "episode": 0.8,
+    "show_ended": 0.7,
     "transfer": 0.6,
     "news": 0.4,
 }

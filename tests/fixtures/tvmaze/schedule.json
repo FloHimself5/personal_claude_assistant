@@ -1,0 +1,10 @@
+[
+  {"id": 31, "season": 1, "number": 4, "airstamp": "2026-12-10T20:00:00+00:00",
+   "show": {"id": 301, "name": "Pick One", "genres": ["Drama"], "network": {"name": "Example TV"}, "rating": {"average": 8.1}}},
+  {"id": 32, "season": 2, "number": 2, "airstamp": "2026-12-10T21:00:00+00:00",
+   "show": {"id": 302, "name": "Pick Two", "genres": ["Comedy", "Drama"], "network": {"name": "Example TV"}, "rating": {"average": 7.0}}},
+  {"id": 33, "season": 1, "number": 1, "airstamp": "2026-12-10T21:00:00+00:00",
+   "show": {"id": 303, "name": "Unrelated", "genres": ["Sports"], "network": {"name": "Example TV"}}},
+  {"id": 34, "season": 1, "number": 1, "airstamp": "2026-12-10T21:00:00+00:00",
+   "show": {"id": 304, "name": "Third Match", "genres": ["Drama"], "network": {"name": "Example TV"}, "rating": {"average": 5.0}}}
+]

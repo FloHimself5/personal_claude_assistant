@@ -40,6 +40,7 @@ class InterestsFeature(Feature):
     def build(self, ctx: FeatureContext, cfg: InterestsConfig) -> Any:
         from .service import InterestsService
         from .sources.football import FootballSource
+        from .sources.tvmaze import TvmazeSource
         from .store import InterestsStore
 
         self.cfg = cfg
@@ -48,7 +49,7 @@ class InterestsFeature(Feature):
         self.svc = InterestsService(
             store,
             cfg,
-            sources=[FootballSource(store, tz=ctx.tz)],
+            sources=[FootballSource(store, tz=ctx.tz), TvmazeSource(store, tz=ctx.tz)],
             channels=ctx.channels,
             tz=ctx.tz,
             known_teams=[t.team for t in teams],
