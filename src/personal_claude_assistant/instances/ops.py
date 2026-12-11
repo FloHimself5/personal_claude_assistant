@@ -43,6 +43,7 @@ SUMMARY_KEYS = frozenset(
         "connections",
         "backup",
         "security",
+        "update_check",
         "devices_count",
         "usage_7d",
         # P2: pending overrides, "restart needed", permission settings (instances/control.control_state)
@@ -79,6 +80,7 @@ def make_summary(
     connections: Any = None,
     backup: Any = None,
     security: Any = None,
+    update_check: Any = None,
     control: Callable[[], dict[str, Any]] | None = None,
     notices: Any = None,
     clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
@@ -108,6 +110,7 @@ def make_summary(
             "connections": None,
             "backup": None,
             "security": None,
+            "update_check": None,
             "devices_count": None,
             "usage_7d": None,
             "control": None,
@@ -138,6 +141,7 @@ def make_summary(
             ("connections", lambda: _connections(connections)),
             ("backup", lambda: _backup(backup)),
             ("security", lambda: _security(security)),
+            ("update_check", lambda: _update_check(update_check)),
             ("control", lambda: control() if control is not None else None),
             ("insights", lambda: _insights(usage_store, notices, now)),
             ("jobs", lambda: _jobs(jobs)),
@@ -220,6 +224,18 @@ def _security(svc: Any) -> dict[str, Any] | None:
         "files": int(last.get("files") or 0),
         "new": int(last.get("new") or 0),
         "findings": int(last["findings"]) if isinstance(last.get("findings"), int) else None,
+    }
+
+
+def _update_check(svc: Any) -> dict[str, Any] | None:
+    last = getattr(svc, "last", None) if svc is not None else None
+    if not last:
+        return None
+    result = str(last.get("result") or "")
+    return {
+        "at": _iso(last.get("at")),
+        "result": result if result in ("green", "red", "none", "error") else "error",
+        "packages": int(last.get("packages") or 0),
     }
 
 

@@ -320,7 +320,7 @@ def security(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         b = s.get("backup") if isinstance(s.get("backup"), dict) else None
         out.append({
             "name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
-            "scan": sec, "backup": b,
+            "scan": sec, "backup": b, "update": s.get("update_check"),
             "restore": (b or {}).get("restore"), "disk": (b or {}).get("disk"),
         })  # fmt: skip
     return out

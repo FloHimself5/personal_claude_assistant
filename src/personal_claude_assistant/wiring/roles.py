@@ -118,6 +118,7 @@ def wire_ops(app: App) -> None:
         connections=_service(app, "connections"),
         backup=_service(app, "backup"),
         security=_service(app, "security"),
+        update_check=_service(app, "update_canary"),
         control=lambda: control_state(settings),
         notices=getattr(app.notify, "counter", None),
     )

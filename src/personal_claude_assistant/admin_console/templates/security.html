@@ -29,6 +29,7 @@
       {% else %}<span class="note">not running</span>{% endif %}</td></tr>
   {% endfor %}
 </table>
+{% for x in sx %}{% if x.update %}<p class="note">{{ x.name }} · Last update check: {{ (x.update.at or "")[:10] }} · {{ {"green": "tests green", "red": "tests failing", "none": "nothing to update", "error": "check failed"}.get(x.update.result, x.update.result) }}{% if x.update.packages %} · {{ x.update.packages }} packages{% endif %}</p>{% endif %}{% endfor %}
 </section>
 <p class="note">"Scan now" and "Backup now" run on the instance and are written to the audit log; this page updates by itself when they finish (a backup can take a while). Findings and file names stay on the instance.</p>
 {% endblock %}

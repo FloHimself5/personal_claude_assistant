@@ -1654,7 +1654,7 @@ class ClaudeLoginConfig(BaseModel):
     """After a login: one tiny `claude -p` call to prove it works (uses the subscription, a few tokens)."""
 class UpdateCanaryConfig(BaseModel):
     """Update canary: weekly, in a git worktree with its own venv, `uv lock --upgrade` + sync + tests + lint;
-    one report card offers Apply / Skip. Never auto-applies, never pushes (docs/update-canary.md). Admin only."""
+    one report card offers Apply / Skip. Never auto-applies or pushes (docs/update-canary.md). Admin only."""
 
     enabled: bool = False
     day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
