@@ -215,7 +215,7 @@ fun CompanionApp(vm: AppViewModel) {
                     }
                 },
             )
-            Sections.HOME -> HomeScreen(vm.home)
+            Sections.HOME -> HomeScreen(vm.home, onOpenConnections = { open(MorePage.CONNECTIONS) })
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)

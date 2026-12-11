@@ -44,7 +44,7 @@ fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController) {
             }
         }
     }
-    if (ui.recipes.isEmpty()) emptyHint(if (ui.loaded) "No recipes yet. Ask Jarvis to save one." else "Pull down to load.")
+    if (ui.recipes.isEmpty()) emptyHint(if (ui.loaded) R.string.kt_recipes_empty else R.string.kt_pull_to_load)
     // Best coverage first.
     val sorted = ui.recipes.sortedByDescending { ui.cookable[it.id]?.share ?: -1.0 }
     items(sorted, key = { "r${it.id}" }) { RecipeCard(it, ui.cookable[it.id], kitchen) }

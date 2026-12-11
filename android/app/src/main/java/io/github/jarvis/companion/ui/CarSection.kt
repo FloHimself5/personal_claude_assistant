@@ -44,7 +44,6 @@ fun CarSection() {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; tick++ }
     val chosen = remember(tick) { settings.name }
 
-    Text(stringResource(R.string.sec_car_title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
     Text(
         stringResource(R.string.ui_car_explain),
         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
@@ -54,7 +53,7 @@ fun CarSection() {
         OutlinedButton(onClick = { launcher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text(stringResource(R.string.loc_allow)) }
         return
     }
-    Text(if (chosen != null) "Car: $chosen" else "No car selected")
+    Text(if (chosen != null) stringResource(R.string.ui_car_chosen, chosen) else stringResource(R.string.ui_car_none))
     if (chosen != null) OutlinedButton(onClick = { settings.clear(); tick++ }) { Text(stringResource(R.string.ui_forget_car)) }
     val devices = remember(tick, granted) { bonded(ctx) }
     if (devices.isEmpty()) Text(stringResource(R.string.ui_no_paired_bluetooth_device))

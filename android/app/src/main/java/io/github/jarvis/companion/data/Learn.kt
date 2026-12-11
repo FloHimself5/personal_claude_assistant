@@ -313,8 +313,8 @@ object LearnLogic {
     }
 
     /** Short weekday of an ISO day ("Mon"), "?" when unparsable. */
-    fun weekday(iso: String): String = runCatching {
-        LocalDate.parse(iso).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+    fun weekday(iso: String, locale: java.util.Locale = java.util.Locale.ENGLISH): String = runCatching {
+        LocalDate.parse(iso).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale)
     }.getOrDefault("?")
 
     /** `POST /learn/settings` body: only what differs from [old]. */

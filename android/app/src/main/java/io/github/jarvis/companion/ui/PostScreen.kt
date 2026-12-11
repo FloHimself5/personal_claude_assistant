@@ -75,12 +75,14 @@ private fun catLabel(c: String) = stringResource(
     },
 )
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun Overview(ui: PostUi, post: PostController) {
     val list = MailLogic.section(ui.mails, ui.tab)
     val yesterday = stringResource(R.string.post_yesterday)
     val now = Instant.now()
     val zone = ZoneId.systemDefault()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = ui.syncing, onRefresh = { post.sync() }, modifier = Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -94,7 +96,7 @@ private fun Overview(ui: PostUi, post: PostController) {
                 }
             }
         }
-        ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
+        ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
         ui.toast?.let { t ->
             item {
                 val text = when (t) {
@@ -125,6 +127,7 @@ private fun Overview(ui: PostUi, post: PostController) {
         items(list, key = { it.id }) { m ->
             MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post)
         }
+    }
     }
 }
 
@@ -167,7 +170,7 @@ private fun MailDetail(ui: PostUi, post: PostController) {
             Text(m.subject, color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
             Text("${m.name} · ${m.sender}", color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         }
-        ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
+        ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
         item {
             GlassCard(Modifier.fillMaxWidth(), border = Jarvis.Border) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -67,7 +67,7 @@ fun CategoryDonut(rows: List<MoneyBucket>, currency: String) {
     val top = pos.take(6)
     val otherSum = pos.drop(6).sumOf { it.sumCents }
     val slices = top.mapIndexed { i, b -> Triple(MoneyFormat.category(b.key), b.sumCents, PALETTE[i]) } +
-        (if (otherSum > 0) listOf(Triple("Other", otherSum, PALETTE.last())) else emptyList())
+        (if (otherSum > 0) listOf(Triple(stringResource(R.string.mny_other), otherSum, PALETTE.last())) else emptyList())
     val total = slices.sumOf { it.second }.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

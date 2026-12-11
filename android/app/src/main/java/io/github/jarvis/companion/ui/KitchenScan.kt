@@ -46,8 +46,8 @@ private fun startScan(ctx: Context, onCode: (String) -> Unit) {
         .build()
     GmsBarcodeScanning.getClient(ctx, opts).startScan()
         .addOnSuccessListener { b -> b.rawValue?.takeIf { it.isNotBlank() }?.let(onCode) }
-        .addOnFailureListener { e ->
-            android.widget.Toast.makeText(ctx, "Scanner unavailable: ${e.message ?: e}", android.widget.Toast.LENGTH_LONG).show()
+        .addOnFailureListener { _ ->
+            android.widget.Toast.makeText(ctx, ctx.getString(R.string.kt_scanner_unavailable), android.widget.Toast.LENGTH_LONG).show()
         }
 }
 
@@ -74,14 +74,14 @@ fun ScanConfirmSheet(c: ScanCandidate, kitchen: KitchenController, scanNext: () 
                 hit?.found == true -> listOfNotNull(
                     hit.brand,
                     hit.quantity ?: hit.packQty?.let { KitchenFormat.qty(it, hit.packUnit) },
-                ).joinToString(" · ").ifEmpty { "Known product" }
-                hit != null -> "Unknown product: type its name (remembered for next time)."
-                else -> "Lookup failed: type the name."
+                ).joinToString(" · ").ifEmpty { stringResource(R.string.kt_known_product) }
+                hit != null -> stringResource(R.string.kt_unknown_product)
+                else -> stringResource(R.string.kt_lookup_failed)
             }
             Text(info, style = MaterialTheme.typography.bodySmall, color = if (hit?.found == true) Jarvis.TextMuted else Jarvis.Warn)
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_name)) }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val qtyHint = if (hit?.packQty != null) "Packs" else "Qty"
+                val qtyHint = if (hit?.packQty != null) stringResource(R.string.kt_packs) else stringResource(R.string.ui_qty)
                 OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text(qtyHint) }, singleLine = true)
                 OutlinedTextField(unit, { unit = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.ui_unit_optional)) }, singleLine = true)
             }

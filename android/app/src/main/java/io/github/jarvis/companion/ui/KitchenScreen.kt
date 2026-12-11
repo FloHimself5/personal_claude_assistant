@@ -77,6 +77,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
         PullToRefreshBox(isRefreshing = ui.loading || weekUi.loading, onRefresh = { kitchen.refresh(); if (weekOn) kitchen.week.refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Swipe between Shopping / Stock / Recipes; each page keeps its own list scroll and inputs.
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = TABS.size - 1, key = { it }) { page ->
+                val stockFilter = rememberSaveable(saver = StockFilterState.Saver) { StockFilterState() }
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
@@ -87,7 +88,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                     }
                     when (page) {
                         0 -> shoppingTab(ui, kitchen)
-                        1 -> stockTab(ui, kitchen)
+                        1 -> stockTab(ui, kitchen, stockFilter)
                         2 -> recipesTab(ui, kitchen)
                         else -> weekTab(weekUi, kitchen.week)
                     }
@@ -136,7 +137,7 @@ private fun PurchasesCard(ui: KitchenUi, kitchen: KitchenController, scan: () ->
 
 /** Name / qty / unit inputs plus an action, shared by the "add" rows of the shopping and stock tabs. */
 @Composable
-fun AddItemRow(label: String, onAdd: (name: String, qty: Double?, unit: String?) -> Unit) {
+fun AddItemRow(label: String = stringResource(R.string.kt_add), onAdd: (name: String, qty: Double?, unit: String?) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var qty by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf("") }
@@ -153,8 +154,8 @@ fun AddItemRow(label: String, onAdd: (name: String, qty: Double?, unit: String?)
     }
 }
 
-fun LazyListScope.emptyHint(text: String) = item {
-    Text(text, Modifier.padding(16.dp), color = Jarvis.TextMuted)
+fun LazyListScope.emptyHint(@androidx.annotation.StringRes text: Int) = item {
+    Text(stringResource(text), Modifier.padding(16.dp), color = Jarvis.TextMuted)
 }
 
 /** "Add 23,40 € groceries?" after a finished shopping trip. */

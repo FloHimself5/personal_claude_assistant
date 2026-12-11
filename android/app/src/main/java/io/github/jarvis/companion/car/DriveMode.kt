@@ -6,11 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** The big-button actions of the Drive screen. [prompt] is what gets sent to Jarvis (null = start voice input). */
-enum class DriveAction(val prompt: String?) {
+enum class DriveAction(val prompt: String?, val promptRes: Int? = null) {
     TALK(null),
-    NAVIGATE_HOME("Route home now: how long it takes and the first turn, in one short sentence."),
-    NEXT_ROUTE("Route to my next appointment: when to leave and how long it takes, in one short sentence."),
-    READ_LAST("Read my last message to me in one or two short sentences."),
+    NAVIGATE_HOME("Route home now: how long it takes and the first turn, in one short sentence.", io.github.jarvis.companion.R.string.drive_prompt_home),
+    NEXT_ROUTE("Route to my next appointment: when to leave and how long it takes, in one short sentence.", io.github.jarvis.companion.R.string.drive_prompt_next),
+    READ_LAST("Read my last message to me in one or two short sentences.", io.github.jarvis.companion.R.string.drive_prompt_read),
 }
 
 /** Pure rules for driving mode (unit-tested). */

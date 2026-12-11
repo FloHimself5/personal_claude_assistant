@@ -51,7 +51,7 @@ import io.github.jarvis.companion.data.HomeModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
+fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}) {
     val ui by home.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { home.refresh(force = false) }
     PullToRefreshBox(
@@ -85,10 +85,21 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier) {
                         Text(stringResource(R.string.sec_home_detail), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
                     }
                     state.allGroupedLight?.let { all ->
-                        Pill(if (state.anyOn) "All off" else "All on", strong = true) { home.setGroup(all, on = !state.anyOn) }
+                        Pill(stringResource(if (state.anyOn) R.string.ui_home_all_off else R.string.ui_home_all_on), strong = true) { home.setGroup(all, on = !state.anyOn) }
                     }
                 }
                 ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (state.groups.isEmpty() && state.otherLights.isEmpty()) {
+                item {
+                    GlassCard(Modifier.fillMaxWidth(), padding = 16.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.ui_home_no_lights), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.ui_home_no_lights_hint), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                            Pill(stringResource(R.string.ui_home_open_connections), strong = true) { onOpenConnections() }
+                        }
+                    }
+                }
             }
             items(state.groups, key = { it.id }) { g -> GroupCard(g, home) }
             if (state.otherLights.isNotEmpty()) {

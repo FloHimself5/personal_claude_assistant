@@ -28,8 +28,9 @@ import io.github.jarvis.companion.car.DriveMode
 @Composable
 fun DriveScreen(vm: AppViewModel) {
     val close = { DriveMode.screen = false }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     fun go(a: DriveAction) {
-        val p = a.prompt
+        val p = a.promptRes?.let { ctx.getString(it) } ?: a.prompt
         if (p == null) vm.launch(Launch.VOICE) else vm.send(p)
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {

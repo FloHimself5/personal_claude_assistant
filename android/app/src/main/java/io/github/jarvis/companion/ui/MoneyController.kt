@@ -88,6 +88,17 @@ class MoneyController(
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var cm: ConnectivityManager? = null
     val state: StateFlow<MoneyUi> = _state
+
+    /** Friendly, localized text for a failed call; never the raw exception message. */
+    private fun friendly(e: Exception): String = str.get(
+        when {
+            e is ApiException && e.code == 401 -> R.string.vm_unauth
+            e is ApiException && e.code == 503 -> R.string.vm_starting
+            e is ApiException && e.code == 429 -> R.string.vm_rate
+            e is java.io.IOException && e !is ApiException -> R.string.mny_err_offline
+            else -> R.string.mny_err_generic
+        },
+    )
     private var listJob: kotlinx.coroutines.Job? = null
 
     private fun scopeParams(u: MoneyUi): Map<String, String> = buildMap {
@@ -117,7 +128,7 @@ class MoneyController(
                 }
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "$e") }
+                _state.update { it.copy(loading = false, error = friendly(e)) }
             }
         }
     }
@@ -164,7 +175,7 @@ class MoneyController(
                 val f = loadAnalysis(a, _state.value)
                 _state.update(f)
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "$e") }
+                _state.update { it.copy(error = friendly(e)) }
             }
         }
     }
@@ -178,7 +189,7 @@ class MoneyController(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(loading = false, error = e.message ?: "$e") }
+            _state.update { it.copy(loading = false, error = friendly(e)) }
         }
     }
 
@@ -192,7 +203,7 @@ class MoneyController(
                 val p = MoneyParse.page(a.moneyGet("query", listParams(u, u.rows.size)))
                 _state.update { it.copy(rows = it.rows + p.rows, more = p.more, loadingMore = false) }
             } catch (e: Exception) {
-                _state.update { it.copy(loadingMore = false, error = e.message ?: "$e") }
+                _state.update { it.copy(loadingMore = false, error = friendly(e)) }
             }
         }
     }
@@ -315,7 +326,7 @@ class MoneyController(
                     val gone = e.code == 404 && op.kind == "delete"
                     if (e.code in 400..499 && e.code != 401 && e.code != 408 && e.code != 429) {
                         outbox.remove(op.id) // the server refuses it for good: drop and say so
-                        if (gone) sent++ else _state.update { it.copy(error = "A change was not accepted: ${e.message}") }
+                        if (gone) sent++ else _state.update { it.copy(error = str.get(R.string.mny_not_accepted)) }
                     } else break
                 } catch (e: java.io.IOException) {
                     break // offline: keep the rest queued
@@ -355,7 +366,7 @@ class MoneyController(
                 _state.update { it.copy(sending = false, snack = MoneySnack(str.get(R.string.ui_money_settled))) }
                 refresh()
             } catch (e: Exception) {
-                _state.update { it.copy(sending = false, error = e.message ?: "$e") }
+                _state.update { it.copy(sending = false, error = friendly(e)) }
             }
         }
     }

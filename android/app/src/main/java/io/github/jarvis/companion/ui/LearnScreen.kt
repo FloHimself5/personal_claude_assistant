@@ -87,7 +87,7 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, modifier: Modi
     BackHandler(enabled = session != null) { learn.endSession() }
     Column(modifier.fillMaxSize()) {
         when {
-            ui.off -> Note("Learning is off on this server (learning.enabled).")
+            ui.off -> Note(stringResource(R.string.lrn_off))
             session != null -> SessionView(session, learn, speak, onChat)
             else -> {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,7 +210,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReviewCard(c: LearnCa
     }
     if (flipped) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Rating.ALL.forEach { (r, label) -> Pill(label, Modifier.weight(1f), strong = r >= Rating.GOOD) { learn.rate(r) } }
+            Rating.ALL.forEach { (r, _) -> Pill(stringResource(ratingLabel(r)), Modifier.weight(1f), strong = r >= Rating.GOOD) { learn.rate(r) } }
         }
     } else {
         Pill(stringResource(R.string.ui_show_answer), Modifier.fillMaxWidth(), strong = true) { learn.flip() }
@@ -224,7 +224,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Summary(s: LearnSessi
         Text(stringResource(R.string.ui_xp_plus, s.xp), style = MaterialTheme.typography.headlineMedium, color = Jarvis.Text, modifier = Modifier.padding(top = 8.dp))
         Text(stringResource(R.string.ui_learn_reviewed, s.rated.size), color = Jarvis.TextMuted)
         Text(
-            "Streak 🔥 ${s.streak}" + if (s.streakGain > 0) " (+${s.streakGain})" else "",
+            stringResource(R.string.lrn_streak, s.streak) + if (s.streakGain > 0) " (+${s.streakGain})" else "",
             Modifier.padding(top = 8.dp),
             color = Jarvis.Text,
         )
@@ -258,7 +258,13 @@ private fun ProgressPane(p: LearnProgress) {
     GlassCard(Modifier.fillMaxWidth()) {
         MonoLabel(stringResource(R.string.ui_level_per_skill))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LearnLogic.SKILLS.forEach { sk -> Pill("$sk ${p.levels[sk] ?: "–"}", strong = true) {} }
+            LearnLogic.SKILLS.forEach { sk ->
+                Text(
+                    "${stringResource(skillLabel(sk))} ${p.levels[sk] ?: "–"}",
+                    Modifier.background(Jarvis.Accent.copy(alpha = 0.14f), Jarvis.Pill).padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
@@ -279,7 +285,7 @@ private fun ProgressPane(p: LearnProgress) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("$n", style = Jarvis.Label, color = Jarvis.TextMuted)
                     Box(Modifier.width(22.dp).height((4 + 56 * fr[i]).dp).background(Jarvis.Accent.copy(alpha = 0.6f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
-                    Text(if (i == 0) "Now" else LearnLogic.weekday(day), style = Jarvis.Label, color = Jarvis.TextMuted)
+                    Text(if (i == 0) stringResource(R.string.lrn_now) else LearnLogic.weekday(day, java.util.Locale.getDefault()), style = Jarvis.Label, color = Jarvis.TextMuted)
                 }
             }
         }
@@ -302,20 +308,20 @@ private fun SettingsPane(s: LearnSettings, learn: LearnController) {
     GlassCard(Modifier.fillMaxWidth()) {
         MonoLabel(stringResource(R.string.ui_french_surfaces))
         LearnLogic.SURFACES.forEach { sf ->
-            SwitchRow(sf.replaceFirstChar { it.uppercase() }, sf in s.surfaces) { learn.saveSettings(s.copy(surfaces = LearnLogic.toggle(s.surfaces, sf))) }
+            SwitchRow(stringResource(surfaceLabel(sf)), sf in s.surfaces) { learn.saveSettings(s.copy(surfaces = LearnLogic.toggle(s.surfaces, sf))) }
         }
-        SwitchRow("Full switch (everything in French)", s.fullSwitch) { learn.saveSettings(s.copy(fullSwitch = it)) }
+        SwitchRow(stringResource(R.string.lrn_full_switch), s.fullSwitch) { learn.saveSettings(s.copy(fullSwitch = it)) }
     }
     GlassCard(Modifier.fillMaxWidth()) {
         MonoLabel(stringResource(R.string.ui_french_days))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.DAYS.forEach { d ->
-                Pill(d.replaceFirstChar { it.uppercase() }, strong = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
+                Pill(LearnLogic.weekday(java.time.LocalDate.of(2024, 1, LearnLogic.DAYS.indexOf(d) + 1).toString(), java.util.Locale.getDefault()), strong = d in s.frenchDays) { learn.saveSettings(s.copy(frenchDays = LearnLogic.toggle(s.frenchDays, d))) }
             }
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        SwitchRow("Streak rescue (French until a 5-min session)", s.rescueSwitch) { learn.saveSettings(s.copy(rescueSwitch = it)) }
+        SwitchRow(stringResource(R.string.lrn_streak_rescue), s.rescueSwitch) { learn.saveSettings(s.copy(rescueSwitch = it)) }
         MonoLabel(stringResource(R.string.ui_daily_goal_minutes), Modifier.padding(top = 8.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LearnLogic.GOALS.forEach { g -> Pill("$g", strong = s.dailyGoalMin == g) { learn.saveSettings(s.copy(dailyGoalMin = g)) } }
@@ -324,4 +330,26 @@ private fun SettingsPane(s: LearnSettings, learn: LearnController) {
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
         )
     }
+}
+
+private fun ratingLabel(r: Int) = when (r) {
+    Rating.AGAIN -> R.string.lrn_rate_again
+    Rating.HARD -> R.string.lrn_rate_hard
+    Rating.GOOD -> R.string.lrn_rate_good
+    else -> R.string.lrn_rate_easy
+}
+
+private fun skillLabel(sk: String) = when (sk) {
+    "read" -> R.string.lrn_skill_read
+    "listen" -> R.string.lrn_skill_listen
+    "speak" -> R.string.lrn_skill_speak
+    else -> R.string.lrn_skill_write
+}
+
+private fun surfaceLabel(sf: String) = when (sf) {
+    "chat" -> R.string.lrn_surface_chat
+    "briefing" -> R.string.lrn_surface_briefing
+    "notifications" -> R.string.lrn_surface_notifications
+    "widgets" -> R.string.lrn_surface_widgets
+    else -> R.string.lrn_surface_voice
 }

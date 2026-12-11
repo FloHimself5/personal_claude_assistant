@@ -56,8 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 // ---- Shopping tab ----
 
 fun LazyListScope.shoppingTab(ui: KitchenUi, kitchen: KitchenController) {
-    item { AddItemRow("Add") { n, q, u -> kitchen.addShopping(n, q, u) } }
-    if (ui.shopping.isEmpty()) emptyHint(if (ui.loaded) "The shopping list is empty." else "Pull down to load.")
+    item { AddItemRow { n, q, u -> kitchen.addShopping(n, q, u) } }
+    if (ui.shopping.isEmpty()) emptyHint(if (ui.loaded) R.string.kt_shopping_empty else R.string.kt_pull_to_load)
     items(ui.shopping, key = { "s${it.id}" }) { ShopRow(it, ui.me, kitchen) }
 }
 
@@ -78,7 +78,7 @@ private fun ShopRow(e: ShopEntry, me: String, kitchen: KitchenController) {
                     Text(listOf(q, by).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                 }
             }
-            IconButton(onClick = { kitchen.removeShopping(e.id) }) { Icon(Icons.Default.Delete, "Delete", tint = Jarvis.TextMuted) }
+            IconButton(onClick = { kitchen.removeShopping(e.id) }) { Icon(Icons.Default.Delete, stringResource(R.string.kt_delete), tint = Jarvis.TextMuted) }
         }
     }
 }
@@ -106,15 +106,33 @@ private fun NameWithBy(name: String, by: String?, query: String = "") {
 
 // ---- Stock tab ----
 
-fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController) {
-    item { AddItemRow("Add") { n, q, u -> kitchen.addStock(n, q, u, null) } }
+fun LazyListScope.stockTab(ui: KitchenUi, kitchen: KitchenController, filter: StockFilterState) {
+    item { AddItemRow { n, q, u -> kitchen.addStock(n, q, u, null) } }
     if (ui.stock.isEmpty()) {
-        emptyHint(if (ui.loaded) "Nothing in stock yet. Scan your purchases to fill it." else "Pull down to load.")
+        emptyHint(if (ui.loaded) R.string.kt_stock_empty else R.string.kt_pull_to_load)
         return
     }
     ui.useItUp?.takeIf { it.items.isNotEmpty() }?.let { u -> item { UseItUpSection(u, kitchen) } }
     if (ui.duplicates.isNotEmpty()) item { DuplicatesSection(ui.duplicates, kitchen) }
-    item { StockSearchBar(ui, kitchen) }
+    val locations = (ui.locations + ui.stock.map { it.location }).distinct()
+    val shown = StockSearch.filter(ui.stock, filter.query, filter.loc)
+    item { StockSearchBar(ui, kitchen, filter, locations, shown.size) }
+    // Expiring first, then by location and name; one lazy item per row.
+    val sorted = shown.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
+    items(sorted, key = { "k${it.id}" }) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen, filter.query, locations) }
+}
+
+/** Search text and location chip of the stock tab; lives above the lazy list so rows can be real items. */
+class StockFilterState(query: String = "", loc: String? = null) {
+    var query by mutableStateOf(query)
+    var loc by mutableStateOf(loc)
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.Saver<StockFilterState, List<String>>(
+            save = { listOf(it.query, it.loc.orEmpty()) },
+            restore = { StockFilterState(it[0], it[1].ifEmpty { null }) },
+        )
+    }
 }
 
 /** "Use it up": stock that expires soon and the top recipes that use it (ranked on the server, no model). */
@@ -207,12 +225,10 @@ internal fun stockLocLabel(loc: String): String = when (loc) {
 }
 
 @Composable
-private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var loc by rememberSaveable { mutableStateOf<String?>(null) }
+private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController, filter: StockFilterState, locations: List<String>, shownCount: Int) {
+    var query by filter::query
+    var loc by filter::loc
     val counts = StockSearch.counts(ui.stock, query)
-    val locations = (ui.locations + ui.stock.map { it.location }).distinct()
-    val shown = StockSearch.filter(ui.stock, query, loc)
     Column(Modifier.fillMaxWidth()) {
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -225,15 +241,12 @@ private fun StockSearchBar(ui: KitchenUi, kitchen: KitchenController) {
                 FilterChip(loc == l, { loc = l }, { Text("${stockLocLabel(l)} ${counts[l] ?: 0}") })
             }
         }
-        Text(stringResource(R.string.ui_stock_n_of_m, shown.size, ui.stock.size), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-        if (shown.isEmpty()) {
+        Text(stringResource(R.string.ui_stock_n_of_m, shownCount, ui.stock.size), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        if (shownCount == 0) {
             val q = query.trim()
             Text(stringResource(R.string.ui_stock_no_match, q), Modifier.padding(vertical = 12.dp), color = Jarvis.TextMuted)
             if (q.isNotEmpty()) TextButton(onClick = { kitchen.addShopping(q, null, null) }) { Text(stringResource(R.string.ui_stock_add_to_list, q)) }
         }
-        // Expiring first, then by location and name.
-        val sorted = shown.sortedWith(compareBy<StockRow>({ it.id !in ui.expiringIds }, { it.location }, { it.name.lowercase() }))
-        sorted.forEach { key(it.id) { StockCard(it, it.id in ui.expiringIds, ui.me, kitchen, query, locations); Spacer(Modifier.height(8.dp)) } }
     }
 }
 
@@ -255,7 +268,7 @@ private fun StockCard(row: StockRow, expiring: Boolean, me: String, kitchen: Kit
                 )
             }
             IconButton(onClick = { kitchen.bump(row, -step) }) { Text("−", color = Jarvis.Accent, style = MaterialTheme.typography.titleLarge) }
-            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(Icons.Default.Add, "More", tint = Jarvis.Accent) }
+            IconButton(onClick = { kitchen.bump(row, step) }) { Icon(Icons.Default.Add, stringResource(R.string.kt_more), tint = Jarvis.Accent) }
         }
     }
     if (editing) EditQtyDialog(row, kitchen, locations) { editing = false }
