@@ -74,6 +74,7 @@ fun InterestsScreen(c: InterestsController, modifier: Modifier = Modifier) {
         } else if (!ui.loaded) {
             item { if (ui.loading) CircularProgressIndicator(color = Jarvis.Accent) }
         } else {
+            if (ui.stale) item { AsOfMarker(ui.asOf, true) }
             val forYou = ui.forYou.filter { InterestsController.key(it) !in ui.dismissed }
             if (forYou.isNotEmpty()) {
                 item { SectionLabel(stringResource(R.string.int_for_you)) }

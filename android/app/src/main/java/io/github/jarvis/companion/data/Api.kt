@@ -464,6 +464,16 @@ class Api(private val baseUrl: String, private val token: String?) {
     // --- Interests (`/interests...`, `features.interests`) ---
     suspend fun interests(): InterestsData = InterestsLogic.parse(call(request("/interests").build()))
 
+    suspend fun rawInterests(): String = callText(request("/interests").build())
+
+    suspend fun rawInterestsForYou(): String = callText(request("/interests/for-you").build())
+
+    suspend fun rawInterestsShared(): String = callText(request("/interests/shared").build())
+
+    suspend fun rawLearnToday(): String = callText(request("/learn/today").build())
+
+    suspend fun rawLearnProgress(): String = callText(request("/learn/progress").build())
+
     suspend fun interestsForYou(): List<ForYouItem> = InterestsLogic.forYou(call(request("/interests/for-you").build()))
 
     suspend fun interestWhy(id: Int): InterestWhy = InterestsLogic.why(call(request("/interests/$id/why").build()))

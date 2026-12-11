@@ -2,11 +2,14 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.Cached
 import io.github.jarvis.companion.data.LearnLogic
 import io.github.jarvis.companion.data.LearnProgress
 import io.github.jarvis.companion.data.LearnSession
 import io.github.jarvis.companion.data.LearnSettings
 import io.github.jarvis.companion.data.LearnToday
+import io.github.jarvis.companion.data.LearnParse
+import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.ReviewResult
 import io.github.jarvis.companion.data.SessionPhase
 import io.github.jarvis.companion.data.VocabCard
@@ -29,6 +32,9 @@ data class LearnUi(
     /** The server answered 404: learning is off there. */
     val off: Boolean = false,
     val error: String? = null,
+    /** Set while today / progress is the saved copy (server unreachable): when it was fetched (epoch ms). */
+    val asOf: Long = 0,
+    val stale: Boolean = false,
     /** A widget asked to start right away; consumed once today's data is there. */
     val autoStart: Boolean = false,
     /** Vocabulary list (Vokabeln tab): loaded words, filters and the multi-select. */
@@ -46,6 +52,7 @@ class LearnController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
     private val now: () -> Long = System::currentTimeMillis,
+    private val cache: OfflineCache? = null,
 ) {
     private val _state = MutableStateFlow(LearnUi())
     val state: StateFlow<LearnUi> = _state
@@ -60,8 +67,10 @@ class LearnController(
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
-                val t = a.learnToday()
-                _state.update { it.copy(today = t, settings = t.settings ?: it.settings, loading = false, off = false, error = null) }
+                val r = cache?.cached(KEY_TODAY, TTL_MS, force = true, parse = { LearnParse.today(org.json.JSONObject(it)) }) { a.rawLearnToday() }
+                    ?: Cached(a.learnToday(), now(), false)
+                val t = r.value
+                _state.update { it.copy(today = t, settings = t.settings ?: it.settings, loading = false, off = false, error = null, asOf = r.asOf, stale = r.stale) }
                 if (_state.value.autoStart) startSession()
             } catch (e: Exception) {
                 fail(e)
@@ -73,8 +82,9 @@ class LearnController(
         val a = api() ?: return
         scope.launch {
             try {
-                val p = a.learnProgress()
-                _state.update { it.copy(progress = p, off = false) }
+                val r = cache?.cached(KEY_PROGRESS, TTL_MS, force = true, parse = { LearnParse.progress(org.json.JSONObject(it)) }) { a.rawLearnProgress() }
+                    ?: Cached(a.learnProgress(), now(), false)
+                _state.update { it.copy(progress = r.value, off = false) }
             } catch (e: Exception) {
                 fail(e)
             }
@@ -216,4 +226,10 @@ class LearnController(
     fun dismissError() = _state.update { it.copy(error = null) }
 
     fun clear() = _state.update { LearnUi() }
+
+    companion object {
+        const val KEY_TODAY = "learn/today"
+        const val KEY_PROGRESS = "learn/progress"
+        const val TTL_MS = 5 * 60_000L
+    }
 }

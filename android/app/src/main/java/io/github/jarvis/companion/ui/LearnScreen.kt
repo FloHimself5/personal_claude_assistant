@@ -94,6 +94,7 @@ fun LearnScreen(learn: LearnController, onChat: (String) -> Unit, onStartPlaceme
                     TABS.forEachIndexed { i, t -> Pill(stringResource(t), strong = tab == i) { tab = i } }
                 }
                 ui.error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+                AsOfMarker(ui.asOf, ui.stale)
                 if (tab == 1) {
                     VocabPane(ui, learn, speak, Modifier.weight(1f).fillMaxWidth())
                 } else {

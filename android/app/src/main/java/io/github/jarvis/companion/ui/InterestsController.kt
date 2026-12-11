@@ -7,6 +7,7 @@ import io.github.jarvis.companion.data.Interest
 import io.github.jarvis.companion.data.InterestKind
 import io.github.jarvis.companion.data.InterestWhy
 import io.github.jarvis.companion.data.InterestsLogic
+import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.SharedData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,9 @@ data class InterestsUi(
     val loaded: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Set while the list is the saved copy (server unreachable): when it was fetched (epoch ms). */
+    val asOf: Long = 0,
+    val stale: Boolean = false,
     /** Interest in the action sheet (by id, so it follows refreshes). */
     val detailId: Int? = null,
     val why: InterestWhy? = null,
@@ -34,7 +38,7 @@ data class InterestsUi(
 }
 
 /** "Interests" page (`/interests*`, `features.interests`): list, For you, add / edit / mute / forget, why, spoiler reveal. */
-class InterestsController(private val scope: CoroutineScope, private val api: () -> Api?) {
+class InterestsController(private val scope: CoroutineScope, private val api: () -> Api?, private val cache: OfflineCache? = null) {
     private val _state = MutableStateFlow(InterestsUi())
     val state: StateFlow<InterestsUi> = _state
 
@@ -45,17 +49,22 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
-                val d = a.interests()
+                val d = read(KEY, { InterestsLogic.parse(org.json.JSONObject(it)) }) { a.rawInterests() }
                 // For you is a bonus: a failure there must not hide the list
-                val fy = runCatching { a.interestsForYou() }.getOrDefault(_state.value.forYou)
+                val fy = runCatching { read(KEY_FOR_YOU, { InterestsLogic.forYou(org.json.JSONObject(it)) }) { a.rawInterestsForYou() }.value }.getOrDefault(_state.value.forYou)
                 // shared interests are optional too (no partner / us feature off)
-                val sh = runCatching { a.interestsShared() }.getOrDefault(SharedData())
-                _state.update { it.copy(interests = d.interests, kinds = d.kinds, forYou = fy, shared = sh, loaded = true, loading = false, error = null) }
+                val sh = runCatching { read(KEY_SHARED, { InterestsLogic.shared(org.json.JSONObject(it)) }) { a.rawInterestsShared() }.value }.getOrDefault(SharedData())
+                _state.update { it.copy(interests = d.value.interests, kinds = d.value.kinds, forYou = fy, shared = sh, asOf = d.asOf, stale = d.stale, loaded = true, loading = false, error = null) }
             } catch (e: Exception) {
                 fail(e)
             }
         }
     }
+
+    /** Fresh when the server answers (stored for offline), else the last saved copy; without a cache a plain fetch. */
+    private suspend fun <T> read(key: String, parse: (String) -> T, fetch: suspend () -> String): io.github.jarvis.companion.data.Cached<T> =
+        cache?.cached(key, TTL_MS, force = true, parse = parse, fetch = fetch)
+            ?: fetch().let { io.github.jarvis.companion.data.Cached(parse(it), System.currentTimeMillis(), false) }
 
     private fun change(block: suspend (Api) -> Unit) {
         val a = api() ?: return
@@ -144,6 +153,11 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
     }
 
     companion object {
+        const val KEY = "interests"
+        const val KEY_FOR_YOU = "interests/for-you"
+        const val KEY_SHARED = "interests/shared"
+        const val TTL_MS = 5 * 60_000L
+
         fun key(item: ForYouItem) = "${item.interestId}:${item.title}"
     }
 

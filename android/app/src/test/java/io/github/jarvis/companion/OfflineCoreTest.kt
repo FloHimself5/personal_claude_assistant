@@ -81,6 +81,20 @@ class OfflineCoreTest {
     }
 
     @Test
+    fun interestsAndLearnKeysAreCachedAndFallBackStale() = runBlocking {
+        listOf("interests", "interests/for-you", "interests/shared", "learn/today", "learn/progress").forEach {
+            assertTrue(it, OfflineCacheRules.allowed(it))
+        }
+        val c = cache()
+        val raw = """{"interests":[],"kinds":[]}"""
+        c.cached("interests", 1_000, { clock }, parse = { io.github.jarvis.companion.data.InterestsLogic.parse(org.json.JSONObject(it)) }) { raw }
+        clock += 10_000_000
+        val r = c.cached("interests", 1_000, { clock }, force = true, parse = { io.github.jarvis.companion.data.InterestsLogic.parse(org.json.JSONObject(it)) }) { throw IOException("offline") }
+        assertTrue(r.stale)
+        assertTrue(r.value.interests.isEmpty())
+    }
+
+    @Test
     fun mailVaultAndSecretsAreNeverCached() {
         val c = cache()
         listOf("mail/list", "inbox/mail/body", "vault/items", "token", "x/secret").forEach { c.put(it, "v") }
