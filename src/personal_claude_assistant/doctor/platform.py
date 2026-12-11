@@ -56,6 +56,8 @@ def platform_report(
     dbg = getattr(settings, "debugger", None)
     if container and dbg is not None and getattr(dbg, "enabled", False):
         inactive.append("debugger self-fixes (no git checkout or service manager in the container)")
+    elif name not in ("macos", "linux") and dbg is not None and getattr(dbg, "enabled", False):
+        inactive.append("debugger restart after an applied fix (macOS/Linux only: restart by hand)")
     cc = getattr(settings, "connectivity", None)
     if cc is not None and getattr(cc, "enabled", False):
         if name == "windows":

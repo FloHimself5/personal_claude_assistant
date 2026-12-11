@@ -582,6 +582,15 @@ def test_platform_bluetooth_speakers_per_os(tmp_path):
     assert "Bluetooth speakers (macOS/Linux only)" in inactive and problems == []
 
 
+def test_platform_debugger_restart_is_listed_on_windows(tmp_path):
+    s = _settings(tmp_path, debugger={"enabled": True})
+    _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
+    assert any("debugger restart" in i and "by hand" in i for i in inactive) and problems == []
+    for platform in ("darwin", "linux"):
+        assert not any("debugger" in i for i in _report(s, platform=platform, apple_silicon=False)[1])
+    assert not any("debugger" in i for i in _report(_settings(tmp_path), platform="win32")[1])  # off
+
+
 async def test_check_platform(tmp_path):
     kw = {"container": False, "which": lambda t: "/x", "has_module": lambda m: True, "exists": lambda p: True}
     ok = await check_platform(_settings(tmp_path), platform="linux", apple_silicon=False, **kw)
