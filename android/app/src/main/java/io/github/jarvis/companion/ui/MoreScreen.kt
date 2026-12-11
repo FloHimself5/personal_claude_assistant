@@ -68,6 +68,7 @@ object MorePage {
     const val CONNECTION = "connection"
     const val LEARN = "learn"
     const val NOTES = "notes"
+    const val LISTS = "lists"
     const val UPDATE = "update"
     const val CONNECTIONS = "connections"
     const val LANGUAGE = "language"

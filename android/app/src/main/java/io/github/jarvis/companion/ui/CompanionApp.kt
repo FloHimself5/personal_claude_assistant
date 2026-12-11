@@ -185,7 +185,8 @@ fun CompanionApp(vm: AppViewModel) {
             MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
-            MorePage.NOTES -> NotesScreen(vm.notes)
+            MorePage.NOTES -> NotesScreen(vm.notes, onOpenLists = if (state.status?.features?.get("lists") == true) ({ open(MorePage.LISTS) }) else null)
+            MorePage.LISTS -> ListsScreen(vm.lists)
             MorePage.LOCATION -> LocationSection(vm)
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
@@ -194,7 +195,7 @@ fun CompanionApp(vm: AppViewModel) {
     }
     val native = setOf(Sections.JARVIS, Sections.TODAY, Sections.HOME, Sections.MONEY, Sections.INBOX)
     // Pages that scroll themselves (lists, WebView, pager) vs. plain forms in a scroll column.
-    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK) + native
+    val selfScroll = setOf(MorePage.SERVER, MorePage.TOOLS, MorePage.DASHBOARD, MorePage.KITCHEN, MorePage.LEARN, MorePage.NOTES, MorePage.PAPERWORK, MorePage.LISTS) + native
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.on && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)

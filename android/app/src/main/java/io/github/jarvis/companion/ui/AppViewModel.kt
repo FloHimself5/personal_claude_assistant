@@ -172,6 +172,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Notes and journal page (`/notes*`), shown when the server reports `features.notes`. */
     val notes = NotesController(safeScope, { api }).also { it.offline = offline }
 
+    /** Lists page (`/lists*`), shown when the server reports `features.lists`. */
+    val lists = ListsController(safeScope, { api })
+
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
 
@@ -241,6 +244,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         brief.clear()
         learn.clear()
         notes.clear()
+        lists.clear()
         connections.clear()
         server.clear()
         _state.value = UiState()

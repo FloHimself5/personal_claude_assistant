@@ -1438,6 +1438,8 @@ class FastpathIntentsConfig(BaseModel):
     """"Dentist Tuesday 3 pm": a Yes/No confirm card, then the event (needs the calendar)."""
     notes: bool = True
     """"note: buy a gift for Sam #ideas" / "notiere: ...": saved as a local note (needs notes.enabled)."""
+    lists: bool = True
+    """"add socks to the packing list" / "Socken auf die Packliste": only if that list exists."""
 
 
 class FastpathConfig(BaseModel):
@@ -1490,6 +1492,13 @@ class PaperworkConfig(BaseModel):
     lead_days: list[int] = Field(default_factory=lambda: [7, 1])
     hour: int = Field(9, ge=0, le=23)
     """Local hour from which the daily reminder check runs."""
+
+
+class ListsConfig(BaseModel):
+    """Named checklists (packing list, films to watch; lists/). Private per instance (`lists.db`); a list can
+    be shared with the partner through the `us` share point (`shared.us` in instances.yaml)."""
+
+    enabled: bool = True
 
 
 class Settings(BaseModel):
@@ -1552,6 +1561,7 @@ class Settings(BaseModel):
     admin_console: AdminConsoleConfig = Field(default_factory=AdminConsoleConfig)
     fastpath: FastpathConfig = Field(default_factory=FastpathConfig)
     paperwork: PaperworkConfig = Field(default_factory=PaperworkConfig)
+    lists: ListsConfig = Field(default_factory=ListsConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

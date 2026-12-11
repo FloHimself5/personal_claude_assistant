@@ -38,7 +38,7 @@ import java.time.LocalDate
 
 /** Notes page (More): add, list, search, pin, tags; and the journal by date. */
 @Composable
-fun NotesScreen(notes: NotesController) {
+fun NotesScreen(notes: NotesController, onOpenLists: (() -> Unit)? = null) {
     val ui by notes.state.collectAsState()
     LaunchedEffect(Unit) { notes.refresh() }
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -50,6 +50,7 @@ fun NotesScreen(notes: NotesController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(tab == 0, { tab = 0 }, { Text(stringResource(R.string.notes_tab_notes)) })
                 FilterChip(tab == 1, { tab = 1 }, { Text(stringResource(R.string.notes_tab_journal)) })
+                onOpenLists?.let { FilterChip(false, it, { Text(stringResource(R.string.lists_open)) }) }
             }
         }
         ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }

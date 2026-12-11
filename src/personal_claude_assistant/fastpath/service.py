@@ -23,7 +23,7 @@ from .matcher import ON_WORDS, Candidate, candidates, minutes
 log = logging.getLogger(__name__)
 
 MARK = "⚡"
-INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes")
+INTENTS = ("lights", "shopping", "timers", "reminders", "stock", "calendar", "notes", "lists")
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
 CLAUSE_WORDS = {
@@ -84,9 +84,11 @@ class FastPath:
         calendar: Any = None,
         channels: dict[str, Any] | None = None,
         notes: Any = None,
+        lists: Any = None,
     ) -> None:
         self.home, self.kitchen, self.todos = home, kitchen, todos
         self.notes = notes
+        self.lists = lists
         self.calendar, self.channels = calendar, channels or {}
         self.timers_on_phone = timers_on_phone
         self.now = now
@@ -97,6 +99,7 @@ class FastPath:
             "reminders": todos,
             "calendar": calendar,
             "notes": notes,
+            "lists": lists,
         }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
@@ -114,6 +117,11 @@ class FastPath:
             return None
         if "notes" in self.intents and (m := NOTE_PREFIX.match(text)) is not None:
             return self._note_plan(m["t"].strip(), text)
+        if "lists" in self.intents:
+            from . import lists_intent
+
+            if (lp := lists_intent.plan(self, text)) is not None:
+                return lp
         if "calendar" in self.intents:
             from . import calendar_intent
 
@@ -340,6 +348,7 @@ class FastPath:
             "reminders": '"remind me in 20 minutes to call back" · "Erinnere mich in 20 Minuten an den Ofen"',
             "stock": '"where is the rice in stock?" · "Haben wir noch Eier?"',
             "notes": '"note: gift idea for Sam #ideas" · "notiere: Zahnarzt anrufen" (local note)',
+            "lists": '"add socks to the packing list" · "Socken auf die Packliste" (existing lists only)',
             "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
         }
         lines = [

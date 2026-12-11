@@ -988,6 +988,28 @@ Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `conne
 `geocode_url`, plus `rush_margin_percent` on weekday rush hours), marked "no live traffic"; `GET /connections`
 shows driving as `basic`/`osrm`. With a key TomTom is used as before.
 
+## Lists: `/lists*` (`features.lists`)
+
+Named checklists (packing list, films to watch, gift ideas). Private lists live in this instance's `lists.db`; a list can be
+**shared with the partner** (a member of `shared.us` in `instances.yaml`): it then moves to `<root>/shared/us/lists.db`, both sides read
+and edit it, and each item shows who added / ticked it. Private lists never cross; only the owner can unshare or delete a shared list.
+List ids are strings: `l<n>` (private) or `s<n>` (shared); sharing/unsharing **changes the id** (use the returned one).
+List: `{id, name, emoji, archived, shared, owner, owner_name, mine, count, done}`; item: `{id, text, done, position, added_by,
+added_by_name, done_by, done_by_name, done_at}`.
+
+- `GET /lists?archived=` -> `{lists: [], can_share, partner}` (`can_share` false without a partner; `partner` = display name or null).
+- `POST /lists {name, emoji?}` -> `{ok, list}` (400 on a duplicate name) · `GET /lists/{id}` -> `{list: {..., items: []}}` (404 unknown).
+- `PATCH /lists/{id} {name?, emoji?, archived?}` -> `{ok, list}` · `DELETE /lists/{id}` -> `{ok}`.
+- `POST /lists/{id}/share {shared: bool}` -> `{ok, list}` (explicit share / undo; 400 when no partner or not the owner).
+- `POST /lists/{id}/items {text | texts[], client_id?}` -> `{ok, items: []}`; a repeated `client_id` returns the item it created the first time.
+- `PATCH /lists/{id}/items/{item_id} {done?, text?}` -> `{ok, item}` · `DELETE /lists/{id}/items/{item_id}` -> `{ok}` (400 unknown item).
+- `POST /lists/{id}/order {items: [item_id, ...]}` -> `{ok, list}` (unlisted items follow).
+
+Chat: tools `lists_show`, `list_create`, `list_add`, `list_remove_item`, `list_tick`, `list_rename`, `list_archive`,
+`list_delete` (needs `confirm=true` after the user said yes), `list_share`; `/list` (`/list help`); fast path "add socks to the packing
+list" / "Socken auf die Packliste" / "tick X on <list>" / "show <list>" (only when the list exists; the shopping list stays in the
+kitchen; switch `fastpath.intents.lists`). Feature switch: `lists.enabled`.
+
 ## Notes and journal: `/notes*`, `/journal*` (`features.notes`)
 
 Local only (`notes.db`, per instance); Claude sees a note only when the user asks about their notes in chat.

@@ -76,3 +76,4 @@ before the agent (see docs/plugins.md).
 ## Notes
 
 "note: ..." / "notiere: ..." (plain prefix, needs `notes.enabled`) saves the rest as a local note (`#tags` allowed); see `/notes`. Switch: `fastpath.intents.notes`.
+"add socks to the packing list" / "Socken auf die Packliste" / "tick X on <list>" / "show <list>": only when that list exists (`/list`); the shopping list stays with the kitchen. Switch: `fastpath.intents.lists`.

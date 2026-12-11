@@ -530,6 +530,42 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnSettings(patch: JSONObject): LearnSettings = LearnParse.settings(call(post("/learn/settings", patch)))
 
+    // --- Lists (`/lists*`, `features.lists`) ---
+    suspend fun lists(archived: Boolean = false): ListsOverview {
+        val o = call(request("/lists" + if (archived) "?archived=true" else "").build())
+        return ListsOverview(ListsLogic.parseSummaries(o.optJSONArray("lists")), o.optBoolean("can_share"), o.optString("partner"))
+    }
+
+    suspend fun listGet(id: String): ListDetail = ListsLogic.parseDetail(call(request("/lists/$id").build()).getJSONObject("list"))
+
+    suspend fun listCreate(name: String): ListSummary =
+        ListsLogic.parseSummary(call(post("/lists", JSONObject().put("name", name))).getJSONObject("list"))
+
+    suspend fun listPatch(id: String, patch: JSONObject): ListDetail =
+        ListsLogic.parseDetail(call(request("/lists/$id").patch(patch.toString().toRequestBody(JSON)).build()).getJSONObject("list"))
+
+    suspend fun listShare(id: String, shared: Boolean): ListDetail =
+        ListsLogic.parseDetail(call(post("/lists/$id/share", JSONObject().put("shared", shared))).getJSONObject("list"))
+
+    suspend fun listDelete(id: String) {
+        call(request("/lists/$id").delete().build())
+    }
+
+    suspend fun listItemAdd(id: String, text: String, clientId: String): List<ListItem> =
+        ListsLogic.parseItems(call(post("/lists/$id/items", JSONObject().put("text", text).put("client_id", clientId))).optJSONArray("items"))
+
+    suspend fun listItemDone(id: String, itemId: Int, done: Boolean) {
+        call(request("/lists/$id/items/$itemId").patch(JSONObject().put("done", done).toString().toRequestBody(JSON)).build())
+    }
+
+    suspend fun listItemDelete(id: String, itemId: Int) {
+        call(request("/lists/$id/items/$itemId").delete().build())
+    }
+
+    suspend fun listOrder(id: String, order: List<Int>) {
+        call(post("/lists/$id/order", JSONObject().put("items", JSONArray(order))))
+    }
+
     // --- Notes and journal (`/notes*`, `/journal*`, `features.notes`) ---
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
