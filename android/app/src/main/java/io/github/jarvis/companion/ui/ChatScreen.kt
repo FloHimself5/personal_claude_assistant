@@ -25,6 +25,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -250,7 +252,11 @@ fun ChatScreen(
             }
         }
     }
-    val orbSize by animateDpAsState(NowStrip.orbSize(readingOlder).dp, tween(motionMs(220)), label = "orbSize")
+    val orbSize by animateDpAsState(
+        NowStrip.orbSize(readingOlder).dp,
+        if (LocalReducedMotion.current) snap() else spring(dampingRatio = 1f, stiffness = OrbMorph.STIFFNESS),
+        label = "orbSize",
+    )
 
     Column(modifier.fillMaxSize().imePadding()) {
         if (!state.connected) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Jarvis.Accent, trackColor = Jarvis.BorderSoft)
@@ -413,12 +419,12 @@ private fun OrbHeader(
         if (granted) io.github.jarvis.companion.widget.WidgetRefresh.all(ctx.applicationContext)
         vm.voiceHint(ctx.getString(if (granted) R.string.ui_orb_hold else R.string.ui_mic_needed))
     }
-    // light haptics: recording starts (push-to-talk already ticks on finger down), a reply arrives, needs-you appears
+    // light haptics: a reply arrives, needs-you appears (recording ticks only on the push-to-talk press-down)
     var lastMode by remember { mutableStateOf<OrbState?>(null) }
     LaunchedEffect(mode) {
         val before = lastMode
         lastMode = mode
-        if (before != null && OrbLogic.buzz(before, mode) && !(mode == OrbState.RECORDING && pttActive)) {
+        if (before != null && OrbLogic.buzz(before, mode)) {
             view.performHapticFeedback(
                 if (mode == OrbState.NEEDS_YOU && Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK,
             )
@@ -445,7 +451,7 @@ private fun OrbHeader(
                 val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 when (vm.pttDown(granted)) {
                     PttAction.RequestPermission -> { micPermission.launch(Manifest.permission.RECORD_AUDIO); false }
-                    PttAction.Start -> { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); true }
+                    PttAction.Start -> { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); true } // the lightest tick, press-down only
                     else -> false
                 }
             },

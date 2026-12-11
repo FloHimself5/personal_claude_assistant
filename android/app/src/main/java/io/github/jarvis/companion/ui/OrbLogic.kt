@@ -57,9 +57,12 @@ object OrbLogic {
     /** States whose size follows a voice level (mic or spoken reply). */
     fun voiced(s: OrbState): Boolean = s == OrbState.LISTENING || s == OrbState.RECORDING || s == OrbState.SPEAKING
 
-    /** A light haptic tick on these moments: recording starts, a reply arrives (thinking ends), needs-you appears. */
+    /**
+     * A light haptic tick on these moments: a reply arrives (thinking ends), needs-you appears. Recording ticks
+     * only on the push-to-talk press-down itself (in the gesture), never on the state change.
+     */
     fun buzz(prev: OrbState, next: OrbState): Boolean = prev != next && when {
-        next == OrbState.RECORDING -> prev != OrbState.CANCEL
+        next == OrbState.RECORDING -> false
         next == OrbState.NEEDS_YOU -> true
         prev == OrbState.THINKING -> next != OrbState.OFFLINE && next != OrbState.CANCEL
         else -> false
@@ -104,8 +107,10 @@ object OrbLogic {
     }
 
     /** Heartbeat: two beats (the second weaker), then rest; 0..1. */
-    fun beat(t: Float, per: Float): Float {
-        val ph = (t / per) % 1f
+    fun beat(t: Float, per: Float): Float = beatAt((t / per) % 1f)
+
+    /** [beat] at a phase 0..1 of the period. */
+    fun beatAt(ph: Float): Float {
         fun g(c: Float) = exp(-((ph - c) / .06f).let { it * it })
         return maxOf(g(.08f), .7f * g(.3f))
     }
@@ -118,6 +123,30 @@ object OrbLogic {
 
     /** Orbit dots shown for running agents: one per agent, at most three. */
     fun orbitDots(agents: Int): Int = agents.coerceIn(0, 3)
+
+    /**
+     * Debug gallery's transition tour: idle → recording → thinking → speaking → idle, then an Euler circuit
+     * through every ordered pair of states (each transition exactly once), back to idle.
+     */
+    fun transitionTour(): List<OrbState> {
+        val n = OrbState.entries.size
+        val next = IntArray(n) // next unused successor per node (skipping itself)
+        val out = ArrayList<Int>()
+        val stack = ArrayDeque<Int>().apply { addLast(OrbState.IDLE.ordinal) }
+        while (stack.isNotEmpty()) { // Hierholzer on the complete digraph
+            val u = stack.last()
+            if (next[u] == u) next[u]++
+            if (next[u] < n) {
+                val v = next[u]++
+                stack.addLast(v)
+            } else {
+                out.add(stack.removeLast())
+            }
+        }
+        out.reverse()
+        val head = listOf(OrbState.IDLE, OrbState.RECORDING, OrbState.THINKING, OrbState.SPEAKING)
+        return head + out.map { OrbState.entries[it] }
+    }
 
     const val TAU = (2 * PI).toFloat()
 }

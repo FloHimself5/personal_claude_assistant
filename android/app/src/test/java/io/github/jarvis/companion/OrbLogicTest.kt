@@ -60,7 +60,7 @@ class OrbLogicTest {
 
     @Test
     fun hapticsOnTheThreeMoments() {
-        assertTrue(OrbLogic.buzz(OrbState.IDLE, OrbState.RECORDING))
+        assertFalse(OrbLogic.buzz(OrbState.IDLE, OrbState.RECORDING)) // press-down ticks instead
         assertFalse(OrbLogic.buzz(OrbState.CANCEL, OrbState.RECORDING))
         assertTrue(OrbLogic.buzz(OrbState.THINKING, OrbState.IDLE))
         assertTrue(OrbLogic.buzz(OrbState.THINKING, OrbState.SPEAKING))
