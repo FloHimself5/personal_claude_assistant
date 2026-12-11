@@ -356,7 +356,8 @@ async def test_report_card_contents(repo, tmp_path):
 
 async def test_merge_fast_forward_no_push(repo, tmp_path):
     ns, posts = await run_one_night(repo, tmp_path)
-    msg = await posts[0][1]["merge"]()
+    await posts[0][1]["merge"]()  # a durable button (core/actions.py): the answer is posted
+    msg = posts[-1][0]
     assert "fast-forward" in msg
     assert (repo / "n.py").exists()
     assert gitops.branches(repo) == []
@@ -384,7 +385,8 @@ async def test_merge_commit_when_main_moved(repo, tmp_path):
 
 async def test_discard_removes_branch_and_worktree(repo, tmp_path):
     ns, posts = await run_one_night(repo, tmp_path)
-    assert "Discarded" in await posts[0][1]["discard"]()
+    await posts[0][1]["discard"]()
+    assert "Discarded" in posts[-1][0]
     assert gitops.branches(repo) == [] and not (tmp_path / "wts" / "2026-12-10").exists()
     assert (repo / "n.py").exists() is False
 

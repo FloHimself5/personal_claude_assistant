@@ -12,6 +12,7 @@ from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
+from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton, CardSection, Channel, OutgoingMessage, send_with_actions
 from ..core.notice import make_notice
 from .service import ExpenseService, dec, money, parse_cents
@@ -109,18 +110,13 @@ async def propose_receipt(
     cur = str(a["currency"]).upper() if a.get("currency") else svc.currency
     text = f"Receipt: {shop} {money(cents, cur)}"
     items = _stock_items(a.get("items")) if stock is not None else []
+    payload = {
+        "shop": shop, "cents": cents, "day": day, "category": cat, "currency": cur, "items": items,
+        "channel": getattr(channel, "name", ""), "chat_id": chat_id,
+    }  # fmt: skip
 
     async def save() -> None:
-        e = svc.add(shop, cents, day=day, category=cat, currency=cur, source="receipt")
-        await post_entry_card(channel, chat_id, svc, e)
-        if items and stock is not None:  # a confirmed receipt with items also feeds the kitchen stock
-            try:
-                await stock(items)
-            except Exception:
-                log.exception("receipt: could not add the items to the kitchen stock")
-
-    async def discard() -> None:
-        return None
+        await save_receipt(svc, channel, chat_id, payload, stock)
 
     card = Card(
         title=text,
@@ -130,11 +126,52 @@ async def propose_receipt(
     )
     if channel is None or not chat_id:
         raise ValueError("no chat to confirm in")
+    actions = durable_choices(
+        {"Save": ("expenses.receipt_save", payload, save), "Discard": ("expenses.receipt_discard", {})}
+    )
     await send_with_actions(
-        channel, chat_id, text + "\nSave this expense?", {"Save": save, "Discard": discard},
+        channel, chat_id, text + "\nSave this expense?", actions,
         card=card, once=True, notice=make_notice("needs_you", open="money", inbox="money"),
     )  # fmt: skip
     return "A confirm card is shown; it is saved only when the user taps Save."
+
+
+async def save_receipt(
+    svc: ExpenseService,
+    channel: Channel | None,
+    chat_id: str,
+    p: dict[str, Any],
+    stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+) -> None:
+    """The receipt card's Save (also rebuilt from the stored payload after a restart)."""
+    e = svc.add(
+        p["shop"], int(p["cents"]), day=p.get("day"), category=p.get("category") or "other",
+        currency=p.get("currency") or svc.currency, source="receipt",
+    )  # fmt: skip
+    await post_entry_card(channel, chat_id, svc, e)
+    items = p.get("items") or []
+    if items and stock is not None:  # a confirmed receipt with items also feeds the kitchen stock
+        try:
+            await stock(items)
+        except Exception:
+            log.exception("receipt: could not add the items to the kitchen stock")
+
+
+def register_receipt_actions(
+    svc: ExpenseService,
+    channels: dict[str, Channel],
+    stock: Callable[[list[dict[str, Any]]], Awaitable[Any]] | None = None,
+) -> None:
+    """Durable Save / Discard of the receipt card (core/actions.py)."""
+
+    async def save(p: dict[str, Any]) -> None:
+        await save_receipt(svc, channels.get(str(p.get("channel", ""))), str(p.get("chat_id", "")), p, stock)
+
+    async def discard(p: dict[str, Any]) -> None:
+        return None
+
+    register_action("expenses.receipt_save", save)
+    register_action("expenses.receipt_discard", discard)
 
 
 def _stock_items(raw: Any) -> list[dict[str, Any]]:

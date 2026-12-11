@@ -99,6 +99,10 @@ class ExpensesFeature(Feature):
         self._notify, self._cfg, self._state = notify, cfg, ctx.settings.data_dir / "expenses_reports.json"
         self.svc = make_service(ctx.settings, cfg, post, ctx.tz)
         self._make_monthly()
+        from .tools import register_receipt_actions
+
+        stock = self.kitchen.purchases_add if self.kitchen is not None else None
+        register_receipt_actions(self.svc, self.channels, stock)
         log.info(
             "expenses on (%s)",
             "shared" if self.svc.store.members("household") and len(self.svc.people) > 1 else "private",

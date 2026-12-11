@@ -148,7 +148,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val money = MoneyController(viewModelScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
 
     /** Action inbox (`/inbox`), shown when the server reports `features.inbox`. */
-    val inbox = InboxController(viewModelScope, { api }, { _state.value.status?.features?.get("inbox") == true }, ::handleError)
+    val inbox = InboxController(viewModelScope, { api }, { _state.value.status?.features?.get("inbox") == true }, { handleError(actionError(it)) })
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
     val learn = LearnController(viewModelScope, { api })
@@ -438,7 +438,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 a.action(message.id, actionId)
             } catch (e: Exception) {
-                handleError(if (e is ApiException && e.code == 410) Exception("This button has expired") else e)
+                handleError(actionError(e))
             }
         }
     }
@@ -888,6 +888,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun synced() = _state.update { it.copy(lastSync = System.currentTimeMillis()) }
+
+    /** A button answered 409 (already done, maybe from another channel) or 410 (expired): a clear line. */
+    private fun actionError(e: Exception): Exception = when {
+        e is ApiException && e.code == 409 -> Exception(str(R.string.ui_action_used))
+        e is ApiException && e.code == 410 -> Exception(str(R.string.ui_action_expired))
+        else -> e
+    }
 
     private fun str(id: Int, vararg a: Any): String = AppLocale.wrap(getApplication()).getString(id, *a)
 

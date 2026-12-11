@@ -88,8 +88,11 @@ def build_view(
     buttons: list[CardButton],
     on_click: ButtonHandler | None = None,
     timeout: float | None = 86400,
+    custom_ids: dict[str, str] | None = None,
 ) -> ui.LayoutView | None:
-    """One accent-coloured container: header, sections between separators, button rows, footer."""
+    """One accent-coloured container: header, sections between separators, button rows, footer.
+    `custom_ids` ({key: custom_id}) gives durable buttons a stable id (resolved after a restart)."""
+    ids = custom_ids or {}
     if not fits(card, buttons):
         return None
     texts = _texts(card)
@@ -104,11 +107,11 @@ def build_view(
     for row in card.rows:
         container.add_item(ui.TextDisplay(_row_text(row)))
         if row_buttons := _row_buttons(row):
-            container.add_item(ui.ActionRow(*(_button(b, on_click) for b in row_buttons)))
+            container.add_item(ui.ActionRow(*(_button(b, on_click, ids) for b in row_buttons)))
     if buttons:
         container.add_item(ui.Separator())
         for i in range(0, len(buttons), ROW_SIZE):
-            container.add_item(ui.ActionRow(*(_button(b, on_click) for b in buttons[i : i + ROW_SIZE])))
+            container.add_item(ui.ActionRow(*(_button(b, on_click, ids) for b in buttons[i : i + ROW_SIZE])))
     if card.footer:
         container.add_item(ui.TextDisplay(texts[-1]))
     view = ui.LayoutView(timeout=timeout)
@@ -121,11 +124,12 @@ def build_view(
     return view
 
 
-def _button(b: CardButton, on_click: ButtonHandler | None) -> ui.Button:
+def _button(b: CardButton, on_click: ButtonHandler | None, ids: dict[str, str] | None = None) -> ui.Button:
     if b.url:
         return ui.Button(label=b.label[:LABEL_MAX], style=discord.ButtonStyle.link, url=b.url)
     style = discord.ButtonStyle.primary if b.key.startswith(SAY_PREFIX) else discord.ButtonStyle.secondary
-    button: ui.Button = ui.Button(label=b.label[:LABEL_MAX], style=style)
+    extra = {"custom_id": ids[b.key]} if ids and b.key in ids else {}
+    button: ui.Button = ui.Button(label=b.label[:LABEL_MAX], style=style, **extra)
     if on_click is not None:
 
         async def cb(interaction: discord.Interaction) -> None:

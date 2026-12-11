@@ -1,6 +1,7 @@
 """``/api/v1/kitchen/...`` for the companion app (mounted by ``app_api.api.app_api_router``, same auth).
 No `from __future__ import annotations`: FastAPI reads the (runtime) ``authed`` annotation."""
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -8,6 +9,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from .off import LookupFailed
 from .service import KitchenService
+from .stocktake import MAX_IMAGES, for_service
+
+log = logging.getLogger(__name__)
+STOCKTAKE_MAX_BYTES = 15 * 1024 * 1024
 
 ReadJson = Callable[[Request, int], Awaitable[dict[str, Any]]]
 
@@ -158,6 +163,48 @@ def add_kitchen_routes(
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         return {"ok": True, **res}
+
+    @router.post("/kitchen/stocktake/analyze")
+    async def post_stocktake_analyze(request: Request, device: authed) -> dict[str, Any]:
+        """Multipart: location + (1-3 `file` images | `text`) -> {"location", "rows": [proposal rows]}.
+        Nothing is written; photos are deleted right after analysis."""
+        declared = request.headers.get("content-length")
+        if declared is None or not declared.isdigit():
+            raise HTTPException(411, "Content-Length required")
+        if int(declared) > STOCKTAKE_MAX_BYTES + 64 * 1024:
+            raise HTTPException(413, "photos too large")
+        form = await request.form(max_files=MAX_IMAGES, max_fields=4)
+        try:
+            loc = str(form.get("location") or "")
+            text = form.get("text")
+            blobs = [
+                await f.read(STOCKTAKE_MAX_BYTES + 1) for f in form.getlist("file") if not isinstance(f, str)
+            ]
+        finally:
+            await form.close()
+        if sum(len(b) for b in blobs) > STOCKTAKE_MAX_BYTES:
+            raise HTTPException(413, "photos too large")
+        stk = for_service(svc)
+        try:
+            if blobs:
+                rows = await stk.analyze_images(loc, blobs)
+            elif isinstance(text, str) and text.strip():
+                rows = await stk.analyze_text(loc, text)
+            else:
+                raise ValueError("send photos (file) or text")
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        except Exception as e:  # model failure: report, don't crash
+            log.warning("stocktake analyze failed: %s", type(e).__name__)
+            raise HTTPException(502, "could not analyze, try again") from None
+        return {"location": loc, "rows": rows}
+
+    @router.post("/kitchen/stocktake/apply")
+    async def post_stocktake_apply(request: Request, device: authed) -> dict[str, Any]:
+        """{"location", "rows": [{product_id|name, qty, unit, remove?, category?}]}: sets quantities."""
+        data = await read_json(request, cap)
+        summary = _errors(lambda: for_service(svc).apply(str(data.get("location") or ""), data.get("rows")))
+        return {"ok": True, "summary": summary, **stock()}
 
     @router.get("/kitchen/barcode/{code}")
     async def get_barcode(code: str, device: authed) -> dict[str, Any]:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 import webbrowser
 
 STEPS = """Lidl Plus login (unofficial API; it may break and is likely against Lidl's terms, see docs/lidl.md)
@@ -46,8 +47,10 @@ def main(argv: list[str] | None = None) -> int:
             await client.exchange_code(code, verifier)
         finally:
             await client.aclose()
+        fp.append(client.fingerprint or "")
         return client.account
 
+    fp: list[str] = []
     try:
         account = asyncio.run(go())
     except LidlError as e:
@@ -55,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     store = LidlStore(data_dir / "lidl.db")
     store.set_meta("account", account)
+    store.set_meta("account_fp", (fp or [""])[-1] or None)
+    store.set_meta("connected_at", str(time.time()))
     store.set_meta("last_error", None)
     store.set_meta("failure_posted", None)
     store.close()

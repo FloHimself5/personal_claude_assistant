@@ -58,6 +58,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                 MonoLabel(stringResource(R.string.ui_kitchen_counts, ui.shopping.size, ui.stock.size))
                 if (ui.expiringIds.isNotEmpty()) MonoLabel(stringResource(R.string.ui_kitchen_expiring, ui.expiringIds.size), color = Jarvis.Warn)
             }
+            Pill(stringResource(R.string.ui_stocktake_btn)) { kitchen.stockTake.open() }
             Pill(stringResource(R.string.tool_scan_name), strong = true) { scan() }
         }
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }
@@ -91,6 +92,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     }
     ui.candidate?.let { ScanConfirmSheet(it, kitchen, scanNext = scan) }
     ui.detail?.let { RecipeDetailDialog(it, kitchen) }
+    StockTakeSheet(kitchen.stockTake)
 }
 
 @Composable

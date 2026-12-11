@@ -379,8 +379,10 @@ def app_api_router(
         result = await channel.click(device.user_id, str(mid), aid)
         if result == "unknown":
             raise HTTPException(404, "no such message or button")
+        if result == "used":
+            raise HTTPException(409, "already done")
         if result == "expired":
-            raise HTTPException(410, "button expired")
+            raise HTTPException(410, "expired, ask again")
         return {"ok": True}
 
     @router.get("/messages")

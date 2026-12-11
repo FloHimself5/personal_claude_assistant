@@ -349,6 +349,30 @@ class Api(private val baseUrl: String, private val token: String?) {
         return o.optString("text") to unknown
     }
 
+    /** `POST /kitchen/stocktake/analyze`: photos (1-3) and/or text for one location; returns the proposal. */
+    suspend fun kitchenStocktakeAnalyze(location: String, files: List<java.io.File>, text: String): List<StockProposal> {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            addFormDataPart("location", location)
+            if (text.isNotBlank()) addFormDataPart("text", text)
+            files.forEach { f -> addFormDataPart("file", f.name, f.asRequestBody("image/jpeg".toMediaTypeOrNull())) }
+        }.build()
+        val req = request("/kitchen/stocktake/analyze").post(form).build()
+        val body = withContext(Dispatchers.IO) {
+            uploadHttp.newCall(req).execute().use { r ->
+                val b = r.body.string()
+                if (!r.isSuccessful) {
+                    val detail = runCatching { JSONObject(b).optString("detail") }.getOrNull()
+                    throw ApiException(r.code, detail?.ifEmpty { null } ?: "HTTP ${r.code}")
+                }
+                b
+            }
+        }
+        return StockTakeLogic.parse(JSONObject(body))
+    }
+
+    /** `POST /kitchen/stocktake/apply`; returns the response (summary + new stock). */
+    suspend fun kitchenStocktakeApply(body: JSONObject): JSONObject = call(post("/kitchen/stocktake/apply", body))
+
     /** Hue rooms/zones/lights/scenes (`GET /home`; refresh = ask the bridge instead of the 30 s cache). */
     suspend fun home(refresh: Boolean = false): HomeState =
         parseHome(call(request("/home" + if (refresh) "?refresh=1" else "").build()))

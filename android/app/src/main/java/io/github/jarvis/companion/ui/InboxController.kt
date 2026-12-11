@@ -1,7 +1,6 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
-import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.InboxAction
 import io.github.jarvis.companion.data.InboxItem
 import io.github.jarvis.companion.data.InboxLogic
@@ -57,7 +56,7 @@ class InboxController(
             try {
                 a.action(action.messageId, action.actionId)
             } catch (e: Exception) {
-                onError(if (e is ApiException && e.code == 410) Exception("This button has expired") else e)
+                onError(e)
             }
             delay(600)
             refresh()

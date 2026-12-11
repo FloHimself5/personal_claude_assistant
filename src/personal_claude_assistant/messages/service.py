@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
+from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton
 from ..todos.store import MAX_TEXT as TODO_MAX_TEXT
 from ..todos.store import parse_due
@@ -68,6 +69,14 @@ class MessageService:
         self.tz = tz
         self.todos = todos
         """This instance's own todo store: incoming ``todo`` messages are added here."""
+
+        async def quick(p: dict[str, Any]) -> None:  # durable quick-reply buttons (core/actions.py)
+            try:
+                await self.quick_reply(int(p["mid"]), str(p["text"]))
+            except Exception:
+                log.exception("messages: quick reply failed")
+
+        register_action("messages.quick_reply", quick)
 
     def close(self) -> None:
         self.store.close()
@@ -225,17 +234,11 @@ class MessageService:
         if self.post is None:
             return False
         text, card = self.card(m)
-        actions: dict[str, Callable[[], Awaitable[None]]] = {}
+        actions: dict[str, Any] = {}
         if card.buttons:
-            for q in QUICK_REPLIES:
-
-                async def answer(q: str = q, mid: int = m.id) -> None:
-                    try:
-                        await self.quick_reply(mid, q)
-                    except Exception:
-                        log.exception("messages: quick reply failed")
-
-                actions[q] = answer
+            actions = durable_choices(
+                {q: ("messages.quick_reply", {"mid": m.id, "text": q}) for q in QUICK_REPLIES}
+            )
         ids = await self.post(
             text, actions or None, card=card, importance="normal", once=True, kind="conversation", open="chat"
         )

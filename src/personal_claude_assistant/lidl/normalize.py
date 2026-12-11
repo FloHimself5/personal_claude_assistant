@@ -10,7 +10,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-FOOD = ("dairy", "eggs", "meat", "fish", "vegetables", "fruit", "bakery", "pantry", "frozen", "sweets")
+FOOD = (
+    "dairy",
+    "eggs",
+    "meat",
+    "fish",
+    "vegetables",
+    "fruit",
+    "bakery",
+    "pantry",
+    "frozen",
+    "sweets",
+    "meals",
+)
 DRINKS = ("drinks",)
 NONFOOD = ("household", "hygiene", "toys")
 CATEGORIES_ALL = (*FOOD, *DRINKS, *NONFOOD)
@@ -23,7 +35,13 @@ ABBREV: list[tuple[str, str]] = [
     (r"\bkochhinterschin\.?", "Kochhinterschinken"),
     (r"\bhinterschin\.?", "Hinterschinken"),
     (r"\bkaesek?\b", "Käse"),
+    (r"\bmozza\.?\s*gerieb\.?", "Mozzarella gerieben "),
+    (r"\bmozza\.?(?=\W|$)", "Mozzarella"),
     (r"\bmozzar\.?(?=\W|$)", "Mozzarella"),
+    (r"\bgerieb\.?(?=\W|$)", "gerieben"),
+    (r"\bgetrock\.?(?=\W|$)", "getrocknet"),
+    (r"\bhirtenk\.?(?=\W|$)", "Hirtenkäse"),
+    (r"\bwinterapf\.?(?=\W|$)", "Winterapfel"),
     (r"\bjoghurt?\b", "Joghurt"),
     (r"\bkartoff\.?(?=\W|$)", "Kartoffeln"),
     (r"\bgem\.?(?=\W|$)", "Gemüse"),
@@ -36,35 +54,41 @@ DROP = {
     "bio", "bioland", "naturland", "demeter", "norweg", "deutsch", "deutsche", "regional", "italien",
     "spanien", "mild", "fein", "classic", "original", "extra", "frisch", "frische", "eur", "stk",
     "kg", "g", "ml", "l", "er", "okt", "jan", "feb", "mrz", "apr", "mai", "jun", "jul", "aug", "sep",
-    "nov", "dez", "kl", "klasse", "m", "xl", "mini", "xxl", "ca", "und", "mit", "ohne", "von",
+    "nov", "dez", "kl", "klasse", "m", "xl", "mini", "xxl", "ca", "und", "mit", "ohne", "von", "st",
+    "btl",
 }  # fmt: skip
-SMALL = {"und", "mit", "ohne", "von", "in", "im", "aus"}
+SMALL = {"und", "mit", "ohne", "von", "in", "im", "aus", "gerieben", "getrocknet", "gemahlen"}
 
 CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ("household", ("spülmittel", "waschmittel", "toilettenpapier", "küchenrolle", "müllbeutel", "spülmaschine",
                    "taschentuch", "alufolie", "backpapier", "gefrierbeutel", "batterie", "kerze", "putz",
-                   "reiniger", "schwamm", "serviette", "frischhaltefolie")),
+                   "reiniger", "schwamm", "serviette", "frischhaltefolie", "folienroll", "wc rein", "wc-rein",
+                   "teller ", "schleife", "geschenkband", "amaryllis", "standmixer", "mixer ", "vakuumierer",
+                   "löffelwaage", "küchenwaage")),
     ("hygiene", ("zahn", "shampoo", "duschgel", "seife", "deo", "creme", "rasier", "binden", "tampon",
                  "windel", "wattepad", "haarspray", "spülung", "wattestäb")),
     ("toys", ("spielzeug", "puzzle", "lego", "spiel ", "kuscheltier", "malbuch", "buntstift", "ladegerät",
               "socken", "t-shirt", "kabel", "glühbirne", "blumentopf", "pflanze")),
     ("frozen", ("tk ", "tiefkühl", "pizza", "pommes", "rahmspinat", "eiscreme", "speiseeis", "fischstäbchen")),
-    ("sweets", ("schokolade", "praline", "keks", "gummibär", "bonbon", "chips", "riegel", "milchschnitte",
+    ("meals", ("bowl", "fertiggericht", "lasagne")),
+    ("sweets", ("lebkuchen", "spekulatius", "zimtstern", "schokolade", "praline", "keks", "gummibär", "bonbon", "chips", "riegel", "milchschnitte",
                 "snack", "lakritz", "waffel", "nuss-nougat", "nougat", "popcorn", "salzstange")),
     ("drinks", ("wasser", "saft", "cola", "limo", "bier", "wein", "sekt", "schorle", "tee", "kaffee",
                 "getränk", "smoothie", "energy", "radler", "espresso", "kakao", "hafermilch", "sojamilch",
-                "mandelmilch", "drink")),
+                "mandelmilch", "drink", "glühwein", "punsch", "heißer", "heisser")),
     ("pantry", ("passiert", "kokosmilch", "nudel", "spaghetti", "penne", "fusilli", "reis", "mehl", "zucker",
                 "salz", "öl", "essig", "senf", "ketchup", "mayo", "soße", "sauce", "konserve", "dose",
                 "linsen", "bohnen", "kichererbsen", "haferflocken", "müsli", "cornflakes", "honig",
                 "marmelade", "aufstrich", "nutella", "gewürz", "pfeffer", "brühe", "suppe", "tomatenmark",
                 "couscous", "bulgur", "mais", "thunfisch", "sardinen", "nüsse", "mandeln", "rosinen",
-                "backpulver", "hefe", "pesto", "tofu", "gurken im glas", "oliven", "sauerkraut", "erdnuss")),
+                "backpulver", "hefe", "pesto", "tofu", "gurken im glas", "oliven", "sauerkraut", "erdnuss",
+                "zimt", "kurkuma", "muskat", "vanill", "cranberr", "getrocknet", "datteln", "walnüsse",
+                "haselnüsse", "cashew", "pistazie")),
     ("eggs", ("eier",)),
     ("dairy", ("milch", "joghurt", "jogurt", "quark", "käse", "butter", "sahne", "schmand", "frischkäse",
-               "mozzarella", "gouda", "edamer", "emmentaler", "gelderländer", "parmesan", "feta", "skyr",
+               "mozzarella", "gouda", "parmigiano", "hirtenkäse", "grana padano", "edamer", "emmentaler", "gelderländer", "parmesan", "feta", "skyr",
                "kefir", "margarine", "camembert", "mascarpone", "ricotta", "crème", "creme fraiche", "pudding")),
-    ("fish", ("lachs", "fisch", "forelle", "garnele", "hering", "makrele", "scholle", "kabeljau", "seelachs")),
+    ("fish", ("lachs", "fisch", "forelle", "garnele", "muschel", "shrimp", "tintenfisch", "calamar", "hering", "makrele", "scholle", "kabeljau", "seelachs")),
     ("meat", ("schinken", "wurst", "salami", "hack", "hähnchen", "hühner", "pute", "schnitzel", "steak",
               "fleisch", "speck", "bacon", "bratwurst", "leberwurst", "kotelett", "gulasch", "filet",
               "nuggets", "mortadella", "lyoner", "aufschnitt", "rind", "schwein", "geflügel")),
@@ -77,7 +101,8 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
                     "salat", "spinat", "brokkoli", "blumenkohl", "zucchini", "aubergine", "pilz", "champignon",
                     "lauch", "porree", "kohl", "kürbis", "radieschen", "sellerie", "gemüse", "rucola",
                     "mais", "erbsen", "fenchel", "ingwer", "petersilie", "basilikum", "schnittlauch",
-                    "rote bete", "süßkartoffel", "kohlrabi", "spargel")),
+                    "rote bete", "süßkartoffel", "kohlrabi", "spargel", "romana", "eisberg", "röschen",
+                    "romanesco")),
 ]  # fmt: skip
 
 

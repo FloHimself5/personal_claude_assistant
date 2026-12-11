@@ -507,6 +507,44 @@ NORM_CASES = [
     ("Hähnchenbrust 1kg", "Hähnchenbrust", "meat"),
     ("Mozzar. 125g", "Mozzarella", "dairy"),
     ("Xyzzy Plonk", "Xyzzy Plonk", None),
+    # cheeses
+    ("Parmigiano Reggiano 200g", "Parmigiano Reggiano", "dairy"),
+    ("Parmesan gerieb. 100g", "Parmesan gerieben", "dairy"),
+    ("Mozza.gerieb. 200g", "Mozzarella gerieben", "dairy"),
+    ("Gouda Scheiben 400g", "Gouda Scheiben", "dairy"),
+    ("Hirtenk. 200g", "Hirtenkäse", "dairy"),
+    # spices and baking
+    ("Ceylon Zimt 50g", "Ceylon Zimt", "pantry"),
+    ("Kurkuma gemahlen 40g", "Kurkuma gemahlen", "pantry"),
+    ("Muskatnuss 30g", "Muskatnuss", "pantry"),
+    ("Pfeffer schwarz 50g", "Pfeffer Schwarz", "pantry"),
+    ("Vanillinzucker 5x8g", "Vanillinzucker", "pantry"),
+    ("Meersalz fein 500g", "Meersalz", "pantry"),
+    # seafood
+    ("Miesmuscheln 1kg", "Miesmuscheln", "fish"),
+    ("Riesengarnelen 200g", "Riesengarnelen", "fish"),
+    # dried fruit and nuts
+    ("Cranberries getrock. 200g", "Cranberries getrocknet", "pantry"),
+    ("Mandeln 200g", "Mandeln", "pantry"),
+    # drinks
+    ("Glühwein rot 1l", "Glühwein Rot", "drinks"),
+    ("Sekt trocken 0,75l", "Sekt Trocken", "drinks"),
+    ("Wintertee 20 Btl", "Wintertee", "drinks"),
+    ("heißer Winterapf. 0,2l", "Heißer Winterapfel", "drinks"),
+    # salads and vegetables
+    ("Mini Romana 2 St.", "Romana", "vegetables"),
+    ("Röschentriologie 400g", "Röschentriologie", "vegetables"),
+    # ready meals
+    ("Teriyaki Bowl 380g", "Teriyaki Bowl", "meals"),
+    # household and decor: non-food (skipped, not reviewed)
+    ("Amaryllis im Topf", "Amaryllis im Topf", "household"),
+    ("Geschenkschleife 3er", "Geschenkschleife", "household"),
+    ("Dessertteller 4er", "Dessertteller", "household"),
+    ("Folienrollen Set", "Folienrollen Set", "household"),
+    ("Standmixer 1000W", "Standmixer", "household"),
+    ("Vakuumierer", "Vakuumierer", "household"),
+    ("Digitale Löffelwaage", "Digitale Löffelwaage", "household"),
+    ("WC Rein. Gel 750ml", "WC Rein Gel", "household"),
 ]
 
 
@@ -543,6 +581,9 @@ def test_decide_order(tmp_path):
     assert decide("Zahncreme", st, ks, cfg).kind == "ignore"  # (d)
     assert decide("Zahncreme", st, ks, LidlConfig(stock_nonfood=True)).kind == "new"
     assert decide("Xyzzy Plonk", st, ks, LidlConfig()).kind == "review"  # (e)
+    for decor in ("Amaryllis im Topf", "Dessertteller 4er", "WC Rein. Gel 750ml", "Standmixer 1000W"):
+        assert decide(decor, st, ks, cfg).kind == "ignore"  # household and decor: skipped, not reviewed
+    assert decide("Teriyaki Bowl 380g", st, ks, cfg).kind == "new"
 
 
 async def test_sync_new_items_nonfood_and_review(rig):
@@ -643,3 +684,80 @@ async def test_lidl_commands_work_on_user_instances(app_rig):
     assert not is_admin_only(handler)
     assert "reprocess" in await handler(None, "help")
     assert "0 still to review" in await handler(None, "reprocess")
+
+
+async def test_save_card_buttons_are_durable_and_survive_a_restart(rig, tmp_path):
+    from personal_claude_assistant.core import actions as A
+
+    old = A._registry
+    A.set_registry(A.ActionRegistry(tmp_path / "actions.db"))
+    try:
+        sync, _, _, expenses, _, cards = rig
+        await sync.run_once()
+        text, actions, card = cards[0]
+        ids = A.durable_ids(actions)
+        assert set(ids) == {"Save", "Discard"}
+        rid = A.registry().get(ids["Save"])["payload"]["receipt"]
+        A.set_registry(A.ActionRegistry(tmp_path / "actions.db"))  # restart: only the stored action is left
+        assert await A.registry().run(ids["Save"]) == "ok"
+        assert sync.store.expense_status(rid) == "saved"
+        assert A.registry().state(ids["Discard"]) == "used"
+    finally:
+        A.set_registry(old)
+
+
+# -- the same Lidl account on two instances ---------------------------------------------------------
+
+
+def test_account_fingerprint_is_stable_and_not_the_account():
+    from personal_claude_assistant.lidl.accounts import fingerprint
+
+    a = fingerprint(id_token({"sub": "abc-123", "email": EMAIL}))
+    assert a and a == fingerprint(id_token({"sub": "abc-123"})) and "abc" not in a
+    assert fingerprint(id_token({"email": EMAIL})) != a and fingerprint("nope") is None
+
+
+def test_account_registry_first_one_keeps_syncing(tmp_path):
+    from personal_claude_assistant.lidl.accounts import AccountRegistry
+
+    path = tmp_path / "shared" / "lidl" / "accounts.json"
+    alice = AccountRegistry(path, "alice", clock=lambda: 100.0)
+    bob = AccountRegistry(path, "bob", clock=lambda: 200.0)
+    alice.claim("fp1")
+    bob.claim("fp2")
+    assert alice.others() == [] and bob.others() == []
+    bob.claim("fp1")
+    assert alice.others() == ["bob"] and bob.others() == ["alice"]
+    assert bob.is_later() and not alice.is_later()
+    bob.claim("fp1", since=50.0)  # unchanged account: keeps its first time
+    assert bob.is_later()
+    bob.release()
+    assert alice.others() == []
+    assert AccountRegistry(None, "x").others() == []  # not managed: nothing to compare
+
+
+async def test_duplicate_account_warns_and_the_later_instance_skips(app_rig, tmp_path):
+    from personal_claude_assistant.lidl.accounts import SKIPPED, WARNING, AccountRegistry, fingerprint
+
+    feature, conn, http, api = app_rig
+    path = tmp_path / "shared" / "lidl" / "accounts.json"
+    feature.accounts = AccountRegistry(path, "bob")
+    AccountRegistry(path, "alice", clock=lambda: 1.0).claim(fingerprint(id_token({"email": EMAIL})))
+    start = (await http.get("/api/v1/connections/lidl/auth")).json()
+    url = f"com.lidlplus.app://callback?code=C9&state={start['state']}"
+    r = await http.post("/api/v1/connections/lidl/callback", json={"state": start["state"], "url": url})
+    assert r.status_code == 200
+    st = (await http.get("/api/v1/connections")).json()["connections"]["lidl"]
+    assert st["settings"]["warning"] == WARNING and st["settings"]["duplicate"]["skipped"] is True
+    assert await feature.sync.run_once() == SKIPPED and feature.sync.store.count() == 0
+    assert not any("/tickets" in str(q.url) for q in api.requests)
+    synced = (await http.post("/api/v1/connections/lidl/sync")).json()
+    assert synced["skipped"] == "duplicate"
+    await http.delete("/api/v1/connections/lidl")
+    assert AccountRegistry(path, "alice").others() == []  # disconnect removes this instance from the list
+
+
+def test_keyring_entry_is_per_instance(tmp_path):
+    from personal_claude_assistant.lidl.token import _account
+
+    assert _account(tmp_path / "a") != _account(tmp_path / "b")

@@ -38,6 +38,11 @@ class LidlConnection:
         else:
             state = "error" if err else "on"
         extra = {"account": f.sync.store.meta("account"), "receipts": f.sync.store.count(), "last_error": err}
+        if state != "off" and (others := f.accounts.others()):
+            from .accounts import WARNING
+
+            extra["warning"] = WARNING
+            extra["duplicate"] = {"instances": len(others), "skipped": f.accounts.is_later()}
         return state, "lidlplus", extra
 
     async def disconnect(self) -> list[str]:
@@ -46,6 +51,7 @@ class LidlConnection:
         f = self.f
         assert f.sync is not None
         delete_token(f.data_dir)
+        f.accounts.release()
         await asyncio.to_thread(f.sync.wipe)
         log.info("lidl: disconnected, token and receipts deleted")
         return ["Lidl login", "Lidl receipts"]
@@ -67,6 +73,8 @@ class LidlFeature(Feature):
         self.logins: Any = None
         self.data_dir: Any = None
         self.transport: Any = None  # tests: an httpx.MockTransport
+        self.accounts: Any = None
+        """lidl/accounts.AccountRegistry: the same Lidl account on two instances (tests: a tmp file)."""
 
     def build(self, ctx: FeatureContext, cfg: LidlConfig) -> Any:
         from .auth import PendingLogins
@@ -93,11 +101,36 @@ class LidlFeature(Feature):
             quiet=quiet,
             oneshot=self._oneshot,
             on_ok=(lambda s: conn.touch("lidl", s)) if conn is not None and hasattr(conn, "touch") else None,
+            blocked=self.blocked,
         )
+        self.accounts = _account_registry(ctx.settings)
+        self._claim()
         if conn is not None and hasattr(conn, "register"):
             conn.register("lidl", LidlConnection(self))
         log.info("lidl sync on (%s, nightly %s)", cfg.country, cfg.time)
         return self.sync
+
+    def _claim(self) -> None:
+        """Note this instance's account in the shared list (a login made with `lidl-login` included)."""
+        from .token import load_token
+
+        store = self.sync.store
+        fp = store.meta("account_fp")
+        if not fp or load_token(self.data_dir) is None:
+            return
+        try:
+            since = float(store.meta("connected_at") or 0) or None
+        except ValueError:
+            since = None
+        self.accounts.claim(fp, since)
+
+    def blocked(self) -> str | None:
+        """The skip reason when another Jarvis connected the same Lidl account first."""
+        from .accounts import SKIPPED
+
+        if self.accounts is None or not self.accounts.others() or not self.accounts.is_later():
+            return None
+        return SKIPPED
 
     async def _oneshot(self, prompt: str) -> str | None:
         agent = self.ctx.agent if self.ctx else None
@@ -263,11 +296,31 @@ class LidlFeature(Feature):
             await client.aclose()
         store = self.sync.store
         store.set_meta("account", client.account)
+        store.set_meta("account_fp", client.fingerprint)
+        store.set_meta("connected_at", str(time.time()))
         store.set_meta("last_error", None)
         store.set_meta("failure_posted", None)
+        self.accounts.release()
+        self._claim()
+        if self.accounts.others():
+            log.warning("lidl: this Lidl account is also connected on another instance")
         log.info("lidl: connected from the app")  # never the token or the account
         return {"connected": True, "account": client.account}
 
     async def close(self) -> None:
         if self.sync is not None:
             self.sync.store.close()
+
+
+def _account_registry(settings: Any) -> Any:
+    """The shared account list of managed instances (``<root>/shared/lidl/``); a no-op list otherwise."""
+    from .accounts import FILE, AccountRegistry
+
+    if not getattr(getattr(settings, "instance", None), "managed", False):
+        return AccountRegistry(None, "")
+    from ..instances.shared import feature_dir
+
+    try:
+        return AccountRegistry(feature_dir("lidl") / FILE, settings.base_dir.name)
+    except Exception:  # noqa: BLE001 - no Jarvis root: nothing to compare with
+        return AccountRegistry(None, "")

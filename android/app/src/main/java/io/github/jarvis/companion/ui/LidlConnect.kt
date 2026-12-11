@@ -53,6 +53,10 @@ fun LidlSheet(vm: AppViewModel, ui: ConnUi, st: ConnStatus?) {
         stringResource(if (on) R.string.cs_lidl_connected else R.string.cs_lidl_intro),
         style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted,
     )
+    // the same Lidl account on another Jarvis: the server's warning (the later instance skips its sync)
+    st?.settings?.optString("warning")?.takeIf { it.isNotBlank() }?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Warn, modifier = Modifier.padding(vertical = 4.dp))
+    }
     st?.lastSync?.let {
         MonoLabel(stringResource(R.string.cs_lidl_last_sync))
         Text(it, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)

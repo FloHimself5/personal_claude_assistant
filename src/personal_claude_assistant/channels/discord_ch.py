@@ -16,6 +16,8 @@ from typing import Any
 import discord
 
 from ..config import DiscordConfig
+from ..core.actions import DURABLE_ID_PREFIX, message_for
+from ..core.actions import registry as action_registry
 from ..core.interfaces import (
     SAY_PREFIX,
     Attachment,
@@ -59,8 +61,11 @@ class DiscordChannel:
         self._slash_task: asyncio.Task | None = None
         self._interactions: dict[str, tuple[discord.Interaction, bool]] = {}
         self._answered: set[str] = set()
-        self._card_clicks: dict[str, tuple[Any, list[CardButton], float]] = {}
+        self._card_clicks: dict[str, tuple[Any, list[CardButton], float, dict[str, str]]] = {}
+        self._live_ids: set[str] = set()
+        """custom_ids of durable buttons whose view (in-memory callback) is still alive."""
         self.client.event(self.on_ready)
+        self.client.event(self.on_interaction)
         self.client.event(self.on_message)
 
     # --- Channel protocol -------------------------------------------------------------------
@@ -220,10 +225,13 @@ class DiscordChannel:
         files: list[Path] | None = None,
         importance: str | None = None,  # notification hint for other channels; Discord has none
         notice: Notice | None = None,
+        durable: dict[str, str] | None = None,
     ) -> list[str]:
         token = _SILENT.set(bool(notice and notice.silent))
         try:
-            ids = await self._send_actions(chat_id, text, actions, on_action, timeout, once, reply_to, card)
+            ids = await self._send_actions(
+                chat_id, text, actions, on_action, timeout, once, reply_to, card, _custom_ids(durable)
+            )
             return ids + await self._send_files(chat_id, files)
         finally:
             _SILENT.reset(token)
@@ -238,13 +246,15 @@ class DiscordChannel:
         once: bool,
         reply_to: str | None,
         card: Card | None,
+        custom_ids: dict[str, str] | None = None,
     ) -> list[str]:
+        custom_ids = custom_ids or {}
         if card is not None and card.kind == "quiet":
             text, card = quiet_text(card), None
         if card is not None and card.kind == "route":
             card = None
         if card is not None and not once:
-            ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout)
+            ids = await self._send_card(chat_id, card, actions, on_action, reply_to, timeout, custom_ids)
             if ids is not None:
                 return ids
         channel = await self._get_channel(chat_id)
@@ -283,11 +293,15 @@ class DiscordChannel:
             return cb
 
         for label in actions:
-            button: discord.ui.Button = discord.ui.Button(label=label[:80])
+            extra = {"custom_id": custom_ids[label]} if label in custom_ids else {}
+            button: discord.ui.Button = discord.ui.Button(label=label[:80], **extra)
             button.callback = make_cb(label)  # type: ignore[method-assign]
             view.add_item(button)
+        live = {custom_ids[a] for a in actions if a in custom_ids}
+        self._live_ids |= live
 
         async def on_timeout() -> None:
+            self._live_ids.difference_update(live)
             disable()
             msg = state["msg"]
             if msg is not None and not done:
@@ -322,6 +336,7 @@ class DiscordChannel:
         on_action: Callable[[str], Awaitable[None]] | None,
         reply_to: str | None,
         timeout: float = 86400,
+        custom_ids: dict[str, str] | None = None,
     ) -> list[str] | None:
         """Post `card` as a Components V2 message; None when it does not fit (caller sends the text).
         Say-buttons go through the slash-command path; the others call `on_action(key)`."""
@@ -343,7 +358,8 @@ class DiscordChannel:
                 log.exception("card action failed")
 
         buttons = card_buttons(card, actions)
-        view = build_view(card, buttons, on_click, timeout)
+        custom_ids = custom_ids or {}
+        view = build_view(card, buttons, on_click, timeout, custom_ids)
         if view is None:
             log.info("card too large for one message; sending text")
             return None
@@ -359,15 +375,18 @@ class DiscordChannel:
                     message_id=int(reply_to), channel_id=channel.id, fail_if_not_exists=False
                 )
             sent = await channel.send(view=view, reference=reference, **self._quiet())
+        live = set(custom_ids.values())
+        self._live_ids |= live
 
         async def on_timeout() -> None:
+            self._live_ids.difference_update(live)
             disable_buttons(view)
             with contextlib.suppress(discord.HTTPException):
                 await sent.edit(view=view)
 
         view.on_timeout = on_timeout  # type: ignore[method-assign]
         if card.rows:  # decision rows: an edit may keep the other rows clickable
-            self._card_clicks[str(sent.id)] = (on_click, buttons, timeout)
+            self._card_clicks[str(sent.id)] = (on_click, buttons, timeout, custom_ids)
             while len(self._card_clicks) > CARD_CLICKS_MAX:
                 self._card_clicks.pop(next(iter(self._card_clicks)))
         return [str(sent.id)]
@@ -403,8 +422,8 @@ class DiscordChannel:
         decision rows stay clickable); False if gone or too large."""
         handler = self._card_clicks.get(message_id) if keep_open else None
         if handler is not None:
-            on_click, buttons, timeout = handler
-            view = build_view(card, buttons, on_click, timeout)
+            on_click, buttons, timeout, custom_ids = handler
+            view = build_view(card, buttons, on_click, timeout, custom_ids)
         else:
             self._card_clicks.pop(message_id, None)
             view = build_view(card, list(card.buttons), None, timeout=None)
@@ -435,6 +454,36 @@ class DiscordChannel:
             await channel.get_partial_message(int(message_id)).delete()
 
     # --- discord.py events ------------------------------------------------------------------
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        """A durable button whose view is gone (posted before a restart): resolve the stored action."""
+        if interaction.type != discord.InteractionType.component:
+            return
+        custom_id = str((interaction.data or {}).get("custom_id") or "")
+        if not custom_id.startswith(DURABLE_ID_PREFIX) or custom_id in self._live_ids:
+            return  # not durable, or the live view's own callback handles it
+        await self.resolve_stored(interaction, custom_id[len(DURABLE_ID_PREFIX) :])
+
+    async def resolve_stored(self, interaction: Any, action_id: str) -> str:
+        """Run a stored action for an allowed user; used/expired clicks get a short ephemeral line."""
+        if interaction.user.id not in {int(u) for u in self.cfg.allowed_users}:
+            await interaction.response.send_message("Not for you.", ephemeral=True)
+            return "denied"
+        reg = action_registry()
+        state = reg.state(action_id)
+        if state != "ok":
+            await interaction.response.send_message(message_for(state), ephemeral=True)
+            return state
+        await interaction.response.defer()
+        try:
+            state = await reg.run(action_id)
+        except Exception:
+            log.exception("stored action failed")
+            return "error"
+        if state != "ok":
+            with contextlib.suppress(discord.HTTPException):
+                await interaction.followup.send(message_for(state), ephemeral=True)
+        return state
 
     async def on_ready(self) -> None:
         log.info("Discord connected as %s (id %s)", self.client.user, self.client.user.id)
@@ -577,3 +626,8 @@ class DiscordChannel:
     async def _get_channel(self, chat_id: str):
         cid = int(chat_id)
         return self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+
+
+def _custom_ids(durable: dict[str, str] | None) -> dict[str, str]:
+    """{key: Discord custom_id} of the durable buttons."""
+    return {k: DURABLE_ID_PREFIX + v for k, v in (durable or {}).items()}

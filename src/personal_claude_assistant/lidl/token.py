@@ -3,6 +3,7 @@ Same pattern as connections/mail.py. Never logged, never printed."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -18,12 +19,17 @@ def _file(data_dir: Path) -> Path:
     return data_dir / FILE
 
 
+def _account(data_dir: Path) -> str:
+    """One keyring entry per instance: several instances on one machine must not share a token."""
+    return f"{ACCOUNT}:{hashlib.sha256(str(data_dir.resolve()).encode()).hexdigest()[:12]}"
+
+
 def save_token(data_dir: Path, token: str) -> str:
     """Returns where it went ("keyring" | "file")."""
     try:
         import keyring
 
-        keyring.set_password(SERVICE, ACCOUNT, token)
+        keyring.set_password(SERVICE, _account(data_dir), token)
         _file(data_dir).unlink(missing_ok=True)
         return "keyring"
     except Exception as e:  # noqa: BLE001 - not installed, no backend, locked store, ...
@@ -41,7 +47,7 @@ def load_token(data_dir: Path) -> str | None:
     try:
         import keyring
 
-        if tok := keyring.get_password(SERVICE, ACCOUNT):
+        if tok := keyring.get_password(SERVICE, _account(data_dir)):
             return tok
     except Exception:  # noqa: BLE001, S110
         pass
@@ -55,7 +61,7 @@ def delete_token(data_dir: Path) -> None:
     try:
         import keyring
 
-        keyring.delete_password(SERVICE, ACCOUNT)
+        keyring.delete_password(SERVICE, _account(data_dir))
     except Exception:  # noqa: BLE001, S110
         pass
     _file(data_dir).unlink(missing_ok=True)

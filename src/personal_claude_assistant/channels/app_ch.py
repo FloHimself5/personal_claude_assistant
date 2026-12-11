@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from ..core.actions import registry as action_registry
 from ..core.interfaces import (
     SAY_PREFIX,
     Attachment,
@@ -270,10 +271,11 @@ class AppChannel:
         files: list[Path] | None = None,
         importance: str | None = None,
         notice: Notice | None = None,
+        durable: dict[str, str] | None = None,
     ) -> list[str]:
         placed = {b.key for b in card.all_buttons()} if card else set()
         extra = [a for a in actions if a not in placed]
-        mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance, notice)
+        mid = self._post(chat_id, text, card, extra, files or [], reply_to, importance, notice, durable)
         keys = set(actions) | {k for k in placed if not k.startswith(SAY_PREFIX)}
         self._pending[(chat_id, int(mid))] = _Pending(on_action, keys, once, self.clock() + timeout)
         return [mid]
@@ -339,7 +341,8 @@ class AppChannel:
         return stored
 
     async def click(self, user_id: str, message_id: str, action_id: str) -> str:
-        """A button press: "ok", "unknown" (no such message/button) or "expired"."""
+        """A button press: "ok", "unknown" (no such message/button), "used" (a one-shot durable button
+        already answered, maybe in another channel) or "expired"."""
         chat_id = self.chat_id
         m = self.log.message(chat_id, message_id)
         if m is None:
@@ -351,7 +354,20 @@ class AppChannel:
             await self.incoming(user_id, action_id[len(SAY_PREFIX) :])
             return "ok"
         p = self._pending.get((chat_id, mid))
-        if p is None or action_id not in p.keys or self.clock() > p.expires:
+        live = p is not None and action_id in p.keys and self.clock() <= p.expires
+        stored = (m["body"].get("durable") or {}).get(action_id)
+        if stored:
+            reg = action_registry()
+            state = reg.state(stored, check_alive=not live)
+            if state != "ok" or not m["body"].get("actions_open"):
+                self._close_actions(chat_id, mid)
+                return "used" if state == "used" else "expired"
+            if not live:  # the in-memory callback is gone (restart): rebuild from the stored action
+                if reg.once(stored):
+                    self._close_actions(chat_id, mid)
+                self._spawn(self._run_stored(stored))
+                return "ok"
+        if p is None or not live:
             self._close_actions(chat_id, mid)
             return "expired"
         if p.once:
@@ -363,9 +379,20 @@ class AppChannel:
         return self._present(message)
 
     def actionable(self, message_id: int | str) -> bool:
-        """The message's buttons still do something (a callback is waiting and has not expired)."""
+        """The message's buttons still do something (a callback is waiting and has not expired, or a
+        stored durable action is still open)."""
         p = self._pending.get((self.chat_id, int(message_id)))
-        return p is not None and self.clock() <= p.expires
+        if p is not None and self.clock() <= p.expires:
+            return True
+        m = self.log.message(self.chat_id, message_id)
+        stored = (m["body"].get("durable") or {}).values() if m is not None else ()
+        reg = action_registry()
+        return any(reg.state(a) == "ok" for a in stored)
+
+    async def _run_stored(self, action_id: str) -> None:
+        state = await action_registry().run(action_id)
+        if state != "ok":
+            log.info("app: stored action %s was %s", action_id, state)
 
     def subscribe(self, chat_id: str) -> asyncio.Queue[dict[str, Any]]:
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1000)
@@ -400,6 +427,7 @@ class AppChannel:
         reply_to: str | None,
         importance_: str | None = None,
         notice: Notice | None = None,
+        durable: dict[str, str] | None = None,
     ) -> str:
         notice = notice or _card_notice(card)
         if importance_ is None:
@@ -418,6 +446,8 @@ class AppChannel:
             body["importance"] = importance_
         if notice is not None:
             body["notice"] = _notice_json(notice)
+        if durable:
+            body["durable"] = dict(durable)
         mid = self.log.add_message(chat_id, "assistant", text, body)
         self._event(chat_id, "message.created", self._present(self.log.message(chat_id, mid)))
         return str(mid)

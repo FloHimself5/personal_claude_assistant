@@ -100,6 +100,7 @@ class LidlClient:
         self._expires = datetime.min.replace(tzinfo=UTC)
         self._http = httpx.AsyncClient(transport=transport, timeout=timeout)
         self.account: str | None = None  # masked e-mail/phone from the id token (display only)
+        self.fingerprint: str | None = None  # hashed account id (lidl/accounts.py: duplicate check)
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -125,6 +126,9 @@ class LidlClient:
         self._access = access
         self._expires = datetime.now(UTC) + timedelta(seconds=max(30, expires - 30))
         self.account = mask_account(data.get("id_token")) or self.account
+        from .accounts import fingerprint
+
+        self.fingerprint = fingerprint(data.get("id_token")) or self.fingerprint
         if new := data.get("refresh_token"):  # refresh tokens rotate: keep the newest one
             self._refresh = str(new)
             self._save(self._refresh)

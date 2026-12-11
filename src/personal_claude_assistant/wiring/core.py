@@ -71,6 +71,9 @@ def build_core(settings) -> App | None:
     app.apply_guard = _make_apply_guard(settings)
 
     db = settings.data_dir / "state.db"
+    from ..core.actions import open_registry
+
+    app.actions = open_registry(settings.data_dir)  # durable buttons (survive restarts)
     app.store = SessionStore(db)
     app.todo_store = TodoStore(db)
     app.usage_store = UsageStore(db)

@@ -10,6 +10,7 @@ from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_serv
 
 from .off import LookupFailed
 from .service import KitchenService, shop_line, stock_line
+from .stocktake import for_service
 from .units import fmt_qty
 
 TOOLS = (
@@ -27,13 +28,15 @@ TOOLS = (
     "barcode_lookup",
     "import_recipe",
     "confirm_recipe",
+    "stock_take",
 )
 NAMES = [f"mcp__kitchen__{n}" for n in TOOLS]
 
 KITCHEN_PROMPT = (
     "## Kitchen\nStock (storage/fridge/freezer), shopping list and recipes: tools `stock_*`, `shopping_*`, "
-    "`recipe_*`, `cookable`, `cooked`, `purchases_add`, `import_recipe`, `barcode_lookup` (search them when "
-    "needed; their descriptions say how). Receipt photo: parse it, let the user confirm the list, only then "
+    "`recipe_*`, `cookable`, `cooked`, `purchases_add`, `import_recipe`, `stock_take`, `barcode_lookup` "
+    "(search them when needed; their descriptions say how). Receipt photo: parse it, let the user confirm "
+    "the list, only then "
     "`purchases_add`. Recipe photo/PDF/card/link: `import_recipe`, never free text. Commands: `/shop`, "
     "`/stock`, `/cook`.\n"
 )
@@ -178,6 +181,27 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
             except ValueError:
                 raise ValueError("edits must be a JSON object") from None
         return _importer().confirm(str(args.get("draft_id") or ""), edits, args.get("update"))
+
+    async def _stock_take(args: dict[str, Any]) -> str:
+        stk = for_service(svc)
+        loc = str(args.get("location") or "")
+        if args.get("rows") is not None:  # confirmed: same apply path as the app
+            rows = args["rows"]
+            if isinstance(rows, str):
+                rows = json.loads(rows)
+            s = stk.apply(loc, rows)
+            return "Stock take applied: " + ", ".join(f"{v} {k}" for k, v in s.items() if v) + "."
+        rows = await stk.analyze_text(loc, str(args.get("text") or ""))
+        keep = [
+            {k: r[k] for k in ("product_id", "name", "category", "seen_qty", "unit")} | {"qty": r["seen_qty"]}
+            for r in rows
+            if r["action"] != "not_seen"
+        ]
+        return (
+            f"{stk.proposal_text(loc, rows)}\nShow this to the user. When they confirm, call stock_take "
+            f"again with location and rows={json.dumps(keep, ensure_ascii=False)} (drop or edit rows as "
+            "they say; add remove=true to a row only if they ask to remove it)."
+        )
 
     async def _recipe_find(args: dict[str, Any]) -> str:
         if args.get("id") or args.get("full"):
@@ -411,6 +435,23 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
                 "required": ["draft_id"],
             },
             _confirm_recipe,
+        ),
+        (
+            "stock_take",
+            "Guided stock take for one place (fridge|freezer|pantry|household). With text='milk, 2 yoghurts' "
+            "it returns a proposal (what changes vs. current stock; nothing is saved). After the user "
+            "confirms, call again with location + rows to SET the quantities (never adds; unseen stock is "
+            "kept).",
+            {
+                "type": "object",
+                "properties": {
+                    "location": {"type": "string"},
+                    "text": {"type": "string"},
+                    "rows": {"type": "string", "description": "JSON list from the proposal, once confirmed"},
+                },
+                "required": ["location"],
+            },
+            _stock_take,
         ),
         (
             "barcode_lookup",

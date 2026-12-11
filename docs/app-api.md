@@ -242,8 +242,13 @@ with `say:` sends the rest as the user's own message. User messages with uploads
 ### `POST /actions`
 
 Body: `{"message_id": "9", "action_id": "approve"}` → `{"ok": true}`. `404` unknown message or button,
-`410` expired (timed out, one-shot already used, or the server restarted since the message was posted; the
-message then gets a `message.edited` with `actions_open: false`).
+`409` already done (a one-shot durable button, or one of its group, was already used, maybe from another
+channel; `detail` "already done"), `410` expired (`detail` "expired, ask again": timed out, an ad-hoc
+button whose server restarted, or the work can no longer be done, e.g. the sub-agent that asked is gone).
+Both close the buttons (`message.edited` with `actions_open: false`). Important buttons (Lidl and receipt
+Save/Discard, sub-agent approvals and questions, night-shift Merge/Discard, calendar confirm, message
+quick replies) are durable: stored server side, they keep working after a server restart
+(`core/actions.py`); the request is the same.
 
 ### `GET /messages?before=<id>&limit=<n>`
 
@@ -847,6 +852,9 @@ Only while `lidl.enabled` (docs/lidl.md; unofficial API). One-time login in an i
 `GET /connections` then has a `lidl` entry: `state` `on` / `error` (last sync stopped) / `off` (not logged in),
 `source: "lidlplus"`, `last_sync` + `last_sent_summary` ("02:00, 3 new receipt(s)") and `settings: {account,
 receipts, last_error}`. `DELETE /connections/lidl` removes the token **and all stored receipts** (lidl.db).
+When the same Lidl account is connected on another instance, `settings` also has `warning` (show it on the
+Lidl card) and `duplicate: {instances, skipped}`; the instance that connected later skips its sync
+(`POST /connections/lidl/sync` then answers `{..., "skipped": "duplicate"}`).
 
 ### Driving without a key
 Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `connections.osrm_url` + Nominatim

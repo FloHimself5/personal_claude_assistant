@@ -230,6 +230,8 @@ class Channel(Protocol):
         user calls `on_action(label)`; buttons stay usable until `timeout` (or the first click if
         `once`). With `card`, channels that can render it post the card instead (actions not placed by
         its buttons are appended). `files` are uploaded along (ignored by channels without uploads).
+        Optional keyword ``durable`` ({key: action id}, core/actions.py): channels that keep it resolve
+        those buttons from the stored action once the in-memory callback is gone (after a restart).
         Returns the posted message IDs."""
         ...
 
@@ -283,6 +285,10 @@ async def send_with_actions(
         extra["notice"] = notice
     if once:
         extra["once"] = True
+    from .actions import durable_ids
+
+    if (ids := durable_ids(acts)) and takes_kwarg(send_actions, "durable"):
+        extra["durable"] = ids
     return await send_actions(chat_id, text, list(acts), on_action, reply_to=reply_to, **extra) or []
 
 

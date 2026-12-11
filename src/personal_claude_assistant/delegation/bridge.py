@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..core.actions import durable_choices, durable_ids, register_action
+from ..core.actions import registry as action_registry
 from ..core.interfaces import (
     ActionCallback,
     Card,
@@ -210,6 +212,39 @@ class ChatBridge:
         """job id -> its report card (decision rows edit it)."""
         self._item_choices: dict[tuple[str, int], str] = {}
         """(job_id, item index) -> chosen label (guards double clicks; in memory like the buttons)."""
+        register_action("delegation.answer", self._answer_stored, alive=self._answer_alive)
+
+    # ---- durable prompt buttons (core/actions.py) ----------------------------------------------
+
+    def _waiting(self, p: dict[str, Any]) -> Any:
+        """The job's live pending prompt the stored button belongs to, or None (e.g. after a restart)."""
+        if self.manager is None:
+            return None
+        pending = self.manager.live.pending(str(p.get("job", "")))
+        if pending is None or pending.resolve is None or getattr(pending, "answered", False):
+            return None
+        return pending if str(p.get("label", "")) in pending.options else None
+
+    def _answer_alive(self, p: dict[str, Any]) -> bool:
+        return self._waiting(p) is not None
+
+    async def _answer_stored(self, p: dict[str, Any]) -> None:
+        pending = self._waiting(p)
+        if pending is not None:
+            await pending.resolve(str(p["label"]))
+
+    @staticmethod
+    def _prompt_actions(
+        job_id: str, options: list[str], on_choice: Callable[[str], Awaitable[None]], timeout: float
+    ) -> dict[str, Any]:
+        """One durable button per option (one group: the first answer closes them all)."""
+
+        def live(o: str) -> Callable[[], Awaitable[None]]:
+            return lambda: on_choice(o)
+
+        return durable_choices(
+            {o: ("delegation.answer", {"job": job_id, "label": o}, live(o)) for o in options}, ttl=timeout
+        )
 
     @staticmethod
     def prefix(job: Job) -> str:
@@ -317,7 +352,7 @@ class ChatBridge:
             if not fut.done():
                 fut.set_result(label)
 
-        actions = {o: (lambda o=o: on_choice(o)) for o in options or []}
+        actions = self._prompt_actions(job.id, list(options or []), on_choice, self.ask_timeout)
         title, body = question_text(agent_label(job.agent), question, self.lang)
         notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
         try:
@@ -352,6 +387,7 @@ class ChatBridge:
                 on_choice,
                 self.approval_timeout,
                 notice,
+                job.id,
             )
             self._record(job, ids, text, options, self.approval_timeout, on_choice)
             label = await asyncio.wait_for(fut, self.approval_timeout)
@@ -373,13 +409,28 @@ class ChatBridge:
         on_choice: Callable[[str], Awaitable[None]],
         timeout: float,
         notice: Notice | None = None,
+        job_id: str = "",
     ) -> list[str]:
-        """One-shot buttons; message ids when the channel returns them (`send_actions`)."""
+        """One-shot buttons; message ids when the channel returns them (`send_actions`). With `job_id` the
+        buttons are durable: answered once across channels, a clear "expired" after a restart."""
         ch = self.channels[channel]
         send_actions = getattr(ch, "send_actions", None)
         if send_actions is not None:
-            extra = {"notice": notice} if notice is not None and takes_kwarg(send_actions, "notice") else {}
-            ids = await send_actions(chat_id, text, options, on_choice, timeout=timeout, once=True, **extra)
+            extra: dict[str, Any] = {}
+            if notice is not None and takes_kwarg(send_actions, "notice"):
+                extra["notice"] = notice
+            acts = self._prompt_actions(job_id, options, on_choice, timeout) if job_id else {}
+            if acts and takes_kwarg(send_actions, "durable"):
+                extra["durable"] = durable_ids(acts)
+
+            async def choice(label: str) -> None:
+                a = acts.get(label)
+                if a is None:
+                    await on_choice(label)
+                else:
+                    await action_registry().run(a.action_id, a.live)
+
+            ids = await send_actions(chat_id, text, options, choice, timeout=timeout, once=True, **extra)
             return list(ids or [])
         await ch.ask_buttons(chat_id, text, options, on_choice, timeout=timeout)
         return []
@@ -464,7 +515,9 @@ class ChatBridge:
         )
         try:
             if p.options:
-                ids = await self._post_buttons(channel, chat_id, text, p.options, p.resolve, timeout, notice)
+                ids = await self._post_buttons(
+                    channel, chat_id, text, p.options, p.resolve, timeout, notice, job.id
+                )
             else:
                 ids = list(
                     await send_with_actions(self.channels[channel], chat_id, text, notice=notice) or []

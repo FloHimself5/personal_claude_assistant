@@ -267,10 +267,12 @@ class FanoutChannel:
         files: list[Path] | None = None,
         importance: Importance | None = None,
         notice: Notice | None = None,
+        durable: dict[str, str] | None = None,
     ) -> list[str]:
         return await self._post_actions(
-            chat_id, text, actions, on_action, timeout, once, False, reply_to, card, files, importance, notice
-        )
+            chat_id, text, actions, on_action, timeout, once, False, reply_to, card, files, importance,
+            notice, durable,
+        )  # fmt: skip
 
     async def _post_actions(
         self,
@@ -286,6 +288,7 @@ class FanoutChannel:
         files: list[Path] | None = None,
         importance: Importance | None = None,
         notice: Notice | None = None,
+        durable: dict[str, str] | None = None,
     ) -> list[str]:
         posted: list[tuple[str, str, list[str]]] = []
         answered = False
@@ -317,6 +320,8 @@ class FanoutChannel:
                     extra["notice"] = n
                 if owner == t.channel:
                     extra["reply_to"] = reply_to
+                if durable and takes_kwarg(ch.send_actions, "durable"):
+                    extra["durable"] = dict(durable)
                 ids = await ch.send_actions(chat, text, actions, handler, timeout=timeout, once=once, **extra)
             except Exception:
                 log.exception("notify: posting buttons to %s failed", t.channel)

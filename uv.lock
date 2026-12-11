@@ -1929,7 +1929,7 @@ wheels = [
 
 [[package]]
 name = "personal-claude-assistant"
-version = "0.4.17"
+version = "0.4.18"
 source = { editable = "." }
 dependencies = [
     { name = "claude-agent-sdk" },

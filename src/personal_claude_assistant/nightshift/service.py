@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton, CardSection, CardStat, IncomingMessage
 from ..core.quiet import QuietHours, parse_hhmm
 from ..debugger.git import GitError
@@ -73,6 +74,7 @@ class NightShift:
         self._yield = False
         self._shutdown = False
         self._resume_limit: datetime | None = None
+        self._register_actions()
         self._paused_until: datetime | None = None
         self._task: asyncio.Task[None] | None = None
         self._saved: dict[str, str] = self._load()
@@ -419,7 +421,12 @@ class NightShift:
             card = self.card(s)
             await self.post(
                 f"Night shift done: {len(s.commits)} commit(s) on {branch}, {card.chip}.",
-                {"merge": self.merge, "discard": self.discard},
+                durable_choices(
+                    {
+                        "merge": ("nightshift.merge", {"branch": branch}),
+                        "discard": ("nightshift.discard", {"branch": branch}),
+                    }
+                ),
                 card,
             )
         await self._prune()
@@ -464,6 +471,18 @@ class NightShift:
         except GitError as e:
             return await self._reply(f"Not discarded: {e}")
         return await self._reply(f"Discarded {branch}.")
+
+    def _register_actions(self) -> None:
+        """Durable Merge / Discard of the morning card (core/actions.py): they survive a restart."""
+
+        async def merge(p: dict[str, Any]) -> None:
+            await self.merge(str(p.get("branch") or "") or None)
+
+        async def discard(p: dict[str, Any]) -> None:
+            await self.discard(str(p.get("branch") or "") or None)
+
+        register_action("nightshift.merge", merge)
+        register_action("nightshift.discard", discard)
 
     async def _reply(self, text: str) -> str:
         await self._say(text)

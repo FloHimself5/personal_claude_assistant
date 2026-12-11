@@ -26,6 +26,8 @@ class App:
     apply_guard: Any = None
     # stores + core services
     store: Any = None
+    actions: Any = None
+    """core/actions.ActionRegistry (durable buttons)."""
     todo_store: Any = None
     usage_store: Any = None
     run_slots: Any = None

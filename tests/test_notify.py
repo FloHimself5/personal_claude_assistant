@@ -246,7 +246,7 @@ async def test_tool_confirm_in_the_app(app):
     assert m["text"].startswith("Calendar: Dentist") and [a["label"] for a in m["actions"]] == ["Yes", "No"]
     assert await ch.click(USER, m["id"], "Yes") == "ok"
     assert await task is True
-    assert await ch.click(USER, m["id"], "No") == "expired"  # one-shot
+    assert await ch.click(USER, m["id"], "No") == "used"  # one-shot (durable: "already done")
 
 
 async def test_both_one_shot_answer_closes_the_other(app):

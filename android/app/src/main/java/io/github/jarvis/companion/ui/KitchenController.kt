@@ -63,6 +63,9 @@ class KitchenController(
     private val _state = MutableStateFlow(KitchenUi())
     val state: StateFlow<KitchenUi> = _state
 
+    /** The guided stock take (Kitchen → Stock take). */
+    val stockTake = StockTakeController(scope, api, str) { refresh() }
+
     fun refresh() {
         val a = api() ?: return
         _state.update { it.copy(loading = true) }

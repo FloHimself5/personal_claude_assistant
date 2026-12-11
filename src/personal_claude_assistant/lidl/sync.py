@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card
 from ..core.notice import make_notice
 from .match import Decision, decide, put_in_stock, reprocess_review
@@ -48,13 +49,16 @@ class LidlSync:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         on_ok: Callable[[str], None] | None = None,
         oneshot: Callable[[str], Awaitable[str | None]] | None = None,
+        blocked: Callable[[], str | None] | None = None,
     ) -> None:
+        self.blocked = blocked  # -> a reason when another Jarvis syncs this Lidl account (lidl/accounts.py)
         self.last: dict[str, int] = {}  # result of the latest run_once (the app's Sync now answer)
         self.oneshot = oneshot  # bare-name model fallback (lidl.model_normalize)
         self.on_ok = on_ok  # e.g. connections.touch("lidl", summary): last_sync in GET /connections
         self.cfg, self.store, self.make_client = cfg, store, make_client
         self.kitchen, self.expenses = kitchen, expenses
         self.say_admin, self.post_card, self.quiet, self.clock = say_admin, post_card, quiet, clock
+        self.register_actions()
 
     # -- fetch ---------------------------------------------------------------------------------------
     async def _fetch(self, client: Any) -> list[Receipt]:
@@ -76,6 +80,16 @@ class LidlSync:
     async def run_once(self) -> str:
         """One sync. Returns a short status line (also the /lidl sync answer)."""
         self.last = {}
+        if self.blocked is not None and (reason := self.blocked()):
+            self.last = {
+                "new_receipts": 0,
+                "proposed": 0,
+                "to_stock": 0,
+                "to_review": 0,
+                "skipped": "duplicate",
+            }
+            log.warning("lidl: %s", reason)
+            return reason
         try:
             client = self.make_client()
         except LidlError as e:
@@ -245,26 +259,40 @@ class LidlSync:
             if r is None:
                 continue
             text, card = self.card(r)
-
-            async def save(rid: str = rid) -> None:
-                e = self.save_expense(rid)
-                if e is not None and self.post_card is not None:
-                    from ..expenses.tools import entry_card
-
-                    saved_text, saved_card = entry_card(self.expenses, e)
-                    await self.post_card(saved_text, None, saved_card, make_notice("nudge", open="money"))
-
-            async def discard(rid: str = rid) -> None:
-                if self.store.expense_status(rid) != "saved":
-                    self.store.set_expense(rid, "discarded")
-
-            notice = make_notice("needs_you", open="money", inbox="money")
-            await self.post_card(
-                text + "\nSave this expense?", {"Save": save, "Discard": discard}, card, notice
+            actions = durable_choices(
+                {"Save": ("lidl.save", {"receipt": rid}), "Discard": ("lidl.discard", {"receipt": rid})}
             )
+            notice = make_notice("needs_you", open="money", inbox="money")
+            await self.post_card(text + "\nSave this expense?", actions, card, notice)
             self.store.set_expense(rid, "proposed")
             n += 1
         return n
+
+    async def save_and_confirm(self, receipt_id: str) -> None:
+        """The Save button: book the receipt, post the saved-entry card (durable: works after a restart)."""
+        e = self.save_expense(receipt_id)
+        if e is not None and self.post_card is not None:
+            from ..expenses.tools import entry_card
+
+            saved_text, saved_card = entry_card(self.expenses, e)
+            await self.post_card(saved_text, None, saved_card, make_notice("nudge", open="money"))
+
+    def discard_expense(self, receipt_id: str) -> None:
+        """The Discard button: a saved receipt stays saved."""
+        if self.store.expense_status(receipt_id) != "saved":
+            self.store.set_expense(receipt_id, "discarded")
+
+    def register_actions(self) -> None:
+        """Durable Save / Discard handlers (core/actions.py): the card's buttons survive a restart."""
+
+        async def save(p: dict[str, Any]) -> None:
+            await self.save_and_confirm(str(p.get("receipt", "")))
+
+        async def discard(p: dict[str, Any]) -> None:
+            self.discard_expense(str(p.get("receipt", "")))
+
+        register_action("lidl.save", save)
+        register_action("lidl.discard", discard)
 
     def repost(self) -> int:
         """Unanswered cards (e.g. lost in a restart) become pending again."""

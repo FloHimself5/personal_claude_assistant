@@ -17,7 +17,8 @@ from ..calendar_g.auth import CalendarAuthError
 from ..calendar_g.client import CalendarError, Event, GoogleCalendarClient
 from ..calendar_g.format import agenda, line
 from ..connections.source import CalendarSource
-from ..core.interfaces import Channel
+from ..core.actions import durable_choices, register_action
+from ..core.interfaces import Channel, send_with_actions
 
 Confirm = Callable[[str], Awaitable[bool | None]]
 """summary -> True (yes), False (no), None (no answer)."""
@@ -214,8 +215,17 @@ async def calendar_delete(client: GoogleCalendarClient, args: dict[str, Any], co
     return f"Deleted [{event_id}]."
 
 
+async def _confirm_after_restart(p: dict[str, Any]) -> None:
+    return None  # never runs: `alive` is False once the waiting write is gone
+
+
+register_action("calendar.confirm", _confirm_after_restart, alive=lambda p: False)
+
+
 def button_confirm(channel: Channel, chat_id: str, timeout: float = CONFIRM_TIMEOUT) -> Confirm:
-    """Yes/No buttons in the chat; resolves on click or None on timeout."""
+    """Yes/No buttons in the chat; resolves on click or None on timeout. Channels with `send_actions` get
+    durable buttons: answered once across channels, a clear "expired, ask again" after a restart (the
+    waiting write died with the process)."""
 
     async def ask(summary: str) -> bool | None:
         fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -224,7 +234,18 @@ def button_confirm(channel: Channel, chat_id: str, timeout: float = CONFIRM_TIME
             if not fut.done():
                 fut.set_result(label == "Yes")
 
-        await channel.ask_buttons(chat_id, f"Calendar: {summary}?", ["Yes", "No"], on_choice, timeout=timeout)
+        text = f"Calendar: {summary}?"
+        if getattr(channel, "send_actions", None) is not None:
+
+            def live(label: str) -> Callable[[], Awaitable[None]]:
+                return lambda: on_choice(label)
+
+            actions = durable_choices(
+                {o: ("calendar.confirm", {"answer": o}, live(o)) for o in ("Yes", "No")}, ttl=timeout
+            )
+            await send_with_actions(channel, chat_id, text, actions, once=True)
+        else:
+            await channel.ask_buttons(chat_id, text, ["Yes", "No"], on_choice, timeout=timeout)
         try:
             return await asyncio.wait_for(fut, timeout)
         except TimeoutError:
