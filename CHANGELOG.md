@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6 (2026-12-11) — 0.6 wave 1
+- **Quick local commands (fast path)**: lights, shopping list adds, timers/reminders and "where is X" are handled instantly without a Claude run, in German and English (replies start with ⚡); anything unsure goes to Claude as before. `/fast`, `fastpath.*` config, `docs/fastpath.md`.
+- **Sub-agent jobs survive restarts**: job state and checkpoints are saved; after a restart queued jobs start again, waiting ones keep waiting, running ones follow `on_restart: rerun|ask|drop` (default ask → Retry / Drop card); at most two runs, never twice.
+- **Kitchen**: Pantry/Vorrat labels everywhere, Lidl "Map all suggested", "Use it up" (recipes ranked by expiring stock, briefing hint), price history from receipts with a sparkline and a quiet note on price jumps.
+
 ## 0.5.5 (2026-12-11)
 - **Map looks**: Auto uses "OSM Soft" in light theme (calmer colours, close to the old CARTO Voyager look) and a brighter inverted dark look; the plain tiles stay available as "OpenStreetMap classic". Cached previews are redrawn.
 
