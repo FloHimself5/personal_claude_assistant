@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1 (2026-12-11) — fixes after the 0.7.0 survey
+- **Money fully shared**: receipts live in a shared folder and open for both partners (old attachments moved over once); contracts are a shared store with their documents; receipt photos sent in chat attach to the booked expense; "Add receipt" (camera, photo, file) in the expense sheet; contract documents open in the file viewer.
+- **Health page**: one header, Training | Sync switch, Health Connect settings in one card with the write toggle, dismissable Zepp tip, Back from trends returns to Health.
+- **Chat**: a failed send stays as "not sent" with Retry / Discard; no jump to the bottom while you read older messages.
+- **Routing**: My day and Inbox cards open the right page (never the chat for unknown targets); unavailable pages say why.
+- **Drive mode**: Talk listens inside the drive screen and the reply shows there.
+- **Small fixes**: Undo for list deletes, confirm for note deletes, Us swipe follows your finger, Interests form stays open on errors, Back on Levels returns to Jarvis did, Home empty state, lazy stock list, friendly Money errors, Post errors in the error colour + pull-to-refresh.
+- **German**: every app text now has a German version (about 100 added); a test keeps it that way.
+
 ## 0.7.0 (2026-12-11) — Jarvis does things on its own, knows what you like, and the app is reorganised
 Summary of 0.6.1–0.6.11, plus the new Apps tab and Files library.
 
