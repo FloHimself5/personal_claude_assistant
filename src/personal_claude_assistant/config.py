@@ -1034,6 +1034,15 @@ class UsConfig(BaseModel):
     """Sundays: a private "anything you appreciated this week?" prompt (nothing leaves unless you answer)."""
     today_days: int = Field(30, ge=0, le=365)
     """Countdown lines in the Today feed for dates within this many days (0: none)."""
+    bucket_match: Literal["yes", "yes_maybe"] = "yes"
+    """Bucket list: "yes" = both said yes; "yes_maybe" = nobody said no and at least one said yes. Set the same
+    on both instances. The partner never sees the individual vote, only that it is a match."""
+    date_evening: str = Field("18:30-22:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$")
+    """Date-night planner: the evening window that must be free in your own calendar."""
+    date_budget: str = ""
+    """Date-night planner: a free-text budget hint shown with every proposal (e.g. "about 60 EUR"); empty: none."""
+    date_days: int = Field(10, ge=1, le=30)
+    """Date-night planner: how many days ahead it looks."""
 
 
 class JokesFrequency(BaseModel):

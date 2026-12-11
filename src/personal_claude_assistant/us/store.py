@@ -56,8 +56,15 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS crossed (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, "
     "owner TEXT NOT NULL, visible_to TEXT NOT NULL, to_instance TEXT NOT NULL, kind TEXT NOT NULL, "
     "summary TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS bucket (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, "
+    "visible_to TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', "
+    "created TEXT NOT NULL, done_at TEXT, done_note TEXT NOT NULL DEFAULT '', done_link TEXT NOT NULL DEFAULT '')",
+    "CREATE TABLE IF NOT EXISTS swipes (owner TEXT NOT NULL, visible_to TEXT NOT NULL, item_id INTEGER NOT NULL, "
+    "vote TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (owner, item_id))",
+    "CREATE TABLE IF NOT EXISTS matches (item_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, "
+    "visible_to TEXT NOT NULL, created TEXT NOT NULL)",
 )
-TABLES = ("dates", "qasked", "qstate", "answers", "notes", "settings", "seen", "crossed")
+TABLES = ("dates", "qasked", "qstate", "answers", "notes", "settings", "seen", "crossed", "bucket", "swipes", "matches")
 
 
 def _iso(dt: datetime) -> str:
