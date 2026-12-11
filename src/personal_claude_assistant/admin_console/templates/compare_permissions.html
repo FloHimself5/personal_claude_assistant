@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_ui.html" import dot, role_pill, about, flash, pending_bars %}
+{% block title %}Permissions · Jarvis Admin{% endblock %}
+{% block heading %}Permissions{% endblock %}
+{% block sub %}models, tools and limits side by side · edit them on each person's page{% endblock %}
+{% block tools %}
+{% call about() %}<p>Models and tools apply to user instances (an admin instance may use everything); an empty budget means no cap. Values with an arrow are set by the console and apply after a restart.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  {{ pending_bars(perms) }}
+  <div class="tablewrap"><table>
+    <thead><tr><th>Setting</th>{% for p in perms %}<th>{{ dot(p.status) }} <a href="/admin/people/{{ p.name }}/permissions">{{ p.name }}</a> {{ role_pill(p.role) }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for key, field in fields %}
+      <tr><td>{{ names[key] }}<div class="note mono">{{ key }}</div></td>
+      {% for p in perms %}<td>
+        {% if p.perms is none %}<span class="muted">no data</span>{% else %}
+          {% set cur = p.perms[field] %}
+          {% if cur is iterable and cur is not string %}{% for v in cur %}<span class="pill">{{ v }}</span> {% else %}<span class="muted">none</span>{% endfor %}
+          {% elif key == "agent.daily_budget_usd" %}{{ "no cap" if cur is none else "$%.2f"|format(cur) }}
+          {% else %}{{ cur }}{% endif %}
+          {% if key in p.pending %}<div><span class="pill warn">→ {{ shown(p.pending[key]) }}</span></div>{% endif %}
+          {% if key == "agent.user_models" and p.perms.models %}<div class="note">of {{ p.perms.models|join(", ") }}</div>{% endif %}
+        {% endif %}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="row">{% for p in perms %}<a class="btn" href="/admin/people/{{ p.name }}/permissions">Edit {{ p.name }}…</a>{% endfor %}</div>
+</div>
+{% endblock %}

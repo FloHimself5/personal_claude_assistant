@@ -390,24 +390,40 @@ def _signed_in(c, svc) -> str:
     return token
 
 
+SCREENS = (
+    "/admin", "/admin/people", "/admin/people/sam", "/admin/people/sam/features",
+    "/admin/people/sam/permissions", "/admin/people/sam/connections", "/admin/people/alex/phone",
+    "/admin/compare/features", "/admin/compare/permissions", "/admin/compare/connections",
+    "/admin/activity/jobs", "/admin/activity/usage", "/admin/activity/audit",
+    "/admin/system/health", "/admin/system/updates", "/admin/system/devices",
+)  # fmt: skip
+
+
 def test_control_screens_render(tmp_path):
     app, rig = _app(tmp_path)
     with TestClient(app, client=LOCAL) as c:
-        for p in ("/admin/features", "/admin/permissions", "/admin/connections", "/admin/users"):
-            assert c.get(p, follow_redirects=False).status_code == 303  # signed out
+        for p in SCREENS:
+            assert c.get(p, follow_redirects=False).status_code == 303, p  # signed out
         _signed_in(c, rig.svc)
-        fx = c.get("/admin/features").text
-        assert "kitchen" in fx and "restart needed" in fx and "locked" in fx and "Turn off" in fx
-        perms = c.get("/admin/permissions").text
-        assert "agent.user_models" in perms and "haiku" in perms and "Reset" in perms
-        cx = c.get("/admin/connections").text
+        fx = c.get("/admin/compare/features?sel=kitchen").text
+        assert "Kitchen and shopping" in fx and "on after restart" in fx and "locked" in fx
+        assert 'role="switch" aria-checked="true"' in fx and "admin override" in fx  # inspector
+        assert "1 change waits for a restart" in fx and 'href="/admin/people/sam">Review and restart' in fx
+        perms = c.get("/admin/compare/permissions").text
+        assert "agent.user_models" in perms and "haiku" in perms and "/admin/people/sam/permissions" in perms
+        cx = c.get("/admin/compare/connections?sel=calendar").text
         assert "paused" in cx and "Resume" in cx and "Disconnect" in cx
-        users = c.get("/admin/users").text
-        assert (
-            'name="role"' in users and "Restart" in users and "Console devices" in users and "Revoke" in users
-        )
-        for p in ("/admin/features", "/admin/permissions", "/admin/connections", "/admin/users"):
-            assert SECRET not in c.get(p).text
+        sam = c.get("/admin/people/sam").text
+        assert 'name="role"' in sam and "Change role" in sam and "Kitchen and shopping → <b>on</b>" in sam
+        devices = c.get("/admin/system/devices").text
+        assert "Console devices" in devices and "Revoke" in devices
+        feats = c.get("/admin/people/sam/features").text
+        assert 'aria-label="Kitchen and shopping for sam"' in feats and "Reset" in feats
+        for p in SCREENS:
+            r = c.get(p)
+            assert r.status_code == 200 and SECRET not in r.text, p
+        assert c.get("/admin/people/nobody").status_code == 404
+        assert c.get("/admin/people/sam/nothing").status_code == 404
 
 
 def test_form_flow_with_typed_confirmation(tmp_path):
@@ -593,9 +609,12 @@ def test_restart_buttons_on_pages_and_confirm_flow(tmp_path):
     with TestClient(app, client=LOCAL) as c:
         _signed_in(c, rig.svc)
         for p in ("/admin/compare/features", "/admin/compare/permissions", "/admin/compare/connections"):
-            html = c.get(p).text
-            assert html.count("Restart to apply") == 1 and 'name="target" value="sam"' in html  # sam only
-            assert f'name="back" value="{p}"' in html
+            assert 'value="restart"' not in c.get(p).text  # compare screens link to the person instead
+        sam = c.get("/admin/people/sam/features").text  # the one restart button: sam's apply bar
+        assert sam.count('value="restart"') == 1 and "Restart sam to apply…" in sam
+        assert 'name="back" value="/admin/people/sam/features"' in sam
+        alex = c.get("/admin/people/alex").text  # nothing pending: a plain Restart… in the header
+        assert alex.count('value="restart"') == 1 and "Restart…" in alex and "to apply" not in alex
         ov = c.get("/admin").text
         assert (
             ">Restart<" not in ov and "sam</b> · 1 change waits for a restart" in ov
@@ -616,6 +635,7 @@ def test_restart_confirm_page_for_menubar(tmp_path):
         _signed_in(c, rig.svc)
         r = c.get("/admin/restart/sam")
         assert "Confirm: restart sam" in r.text and rig.restarts == []  # nothing restarts on GET
+        assert "<dialog" in r.text and "Needs attention" in r.text  # a sheet over sam's page
         bad = c.get("/admin/restart/nobody", follow_redirects=False)
         assert bad.status_code == 303 and "ok=0" in bad.headers["location"]
 
@@ -687,3 +707,78 @@ def test_popover_restart_entries_and_window_url_next():
 
     url = desktop.window_url({"url": "https://h", "token": "t"}, post=post, to="/admin/restart/sam")
     assert url == "https://h/admin/login?once=n1&next=%2Fadmin%2Frestart%2Fsam"
+
+
+# --- person pages: permissions form, options API, sheet ------------------------------------------------
+
+
+def test_permissions_form_sends_only_changed_fields(tmp_path):
+    app, rig = _app(tmp_path)
+    with TestClient(app, client=LOCAL) as c:
+        assert c.post("/admin/people/sam/permissions", data={}, follow_redirects=False).status_code == 303
+        _signed_in(c, rig.svc)
+        page = c.get("/admin/people/sam/permissions").text
+        assert 'name="models" value="haiku" checked' in page and 'name="models" value="sonnet">' in page
+        assert 'name="tools" value="Bash">' in page and "Shell commands" in page
+        assert 'name="daily_budget_usd"' in page and 'value="2.0"' in page
+        same = c.post("/admin/people/sam/permissions", follow_redirects=False,
+                      data={"models": "haiku", "daily_budget_usd": "2", "max_concurrent": "2"})  # fmt: skip
+        assert "Nothing+changed" in same.headers["location"] and rig.sent == []
+        r = c.post("/admin/people/sam/permissions", follow_redirects=False,
+                   data={"models": ["haiku", "sonnet"], "tools": ["Bash"], "custom_tools": "mcp__github__*",
+                         "daily_budget_usd": "", "max_concurrent": "2"})  # fmt: skip
+        assert r.status_code == 303 and r.headers["location"].startswith("/admin/people/sam/permissions?")
+        assert "ok=1" in r.headers["location"]
+        sets = [body["set"] for _n, action, body in rig.sent if action == "overrides"]
+        assert sets == [{"agent.user_models": ["haiku", "sonnet"]},
+                        {"delegation.user_enabled_tools": ["Bash", "mcp__github__*"]},
+                        {"agent.daily_budget_usd": None}]  # fmt: skip
+        assert [a[1] for a in rig.actions()].count("console.perm") == 3
+        bad = c.post("/admin/people/sam/permissions", follow_redirects=False,
+                     data={"models": "haiku", "daily_budget_usd": "lots", "max_concurrent": "2"})  # fmt: skip
+        assert "ok=0" in bad.headers["location"] and "Daily+budget" in bad.headers["location"]
+        assert c.post("/admin/people/nobody/permissions", data={}).status_code == 404
+
+
+def test_permission_options_api(tmp_path):
+    app, rig = _app(tmp_path)
+    with TestClient(app, client=TAILNET) as c:
+        token = _signed_in(c, rig.svc)
+        c.cookies.clear()
+        assert c.get("/admin/api/v1/permissions/options").status_code == 401
+        body = c.get("/admin/api/v1/permissions/options", headers={"Authorization": f"Bearer {token}"}).json()
+        assert "Bash" in body["tools"] and "mcp__*ssh*" in body["tools"]
+        sam = body["instances"][1]
+        assert (
+            sam["name"] == "sam" and sam["models"] == ["haiku", "sonnet"] and sam["user_models"] == ["haiku"]
+        )
+        assert sam["daily_budget_usd"] == 2.0 and sam["pending"] == {"agent.user_models": "haiku"}
+    with TestClient(app, client=("203.0.113.7", 1)) as c:
+        assert c.get("/admin/api/v1/permissions/options").status_code == 404
+
+
+def test_destructive_forms_open_a_sheet(tmp_path):
+    app, rig = _app(tmp_path)
+    with TestClient(app, client=LOCAL) as c:
+        _signed_in(c, rig.svc)
+        sam = c.get("/admin/people/sam/connections").text
+        assert "data-sheet" in sam and "Disconnect…" in sam and ">Resume<" in sam and ">Pause<" not in sam
+        r = c.post("/admin/do", headers={"X-Jarvis-Sheet": "1"},
+                   data={"action": "disconnect", "target": "sam", "service": "calendar",
+                         "back": "/admin/people/sam/connections"})  # fmt: skip
+        assert (
+            r.headers["x-sheet"] == "1"
+            and "<html" not in r.text
+            and "Type <code>sam</code> to confirm" in r.text
+        )
+        assert 'name="service" value="calendar"' in r.text and rig.sent == []
+        nonce = r.text.split('name="confirm" value="')[1].split('"')[0]
+        done = c.post("/admin/do", follow_redirects=False,
+                      data={"action": "disconnect", "target": "sam", "service": "calendar", "confirm": nonce,
+                            "typed": "sam", "back": "/admin/people/sam/connections"})  # fmt: skip
+        assert done.headers["location"].startswith("/admin/people/sam/connections?msg=")
+        assert rig.sent[-1] == ("sam", "connection", {"service": "calendar", "op": "disconnect"})
+        undo = c.post("/admin/do", follow_redirects=False,
+                      data={"action": "reset", "target": "sam", "key": "kitchen.enabled",
+                            "back": "/admin/compare/features?sel=kitchen"})  # fmt: skip
+        assert undo.headers["location"].startswith("/admin/compare/features?sel=kitchen&msg=")

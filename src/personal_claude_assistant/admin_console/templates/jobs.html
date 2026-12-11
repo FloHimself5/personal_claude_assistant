@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_ui.html" import when, about %}
+{% set t = jt.totals %}
+{% block title %}Jobs · Jarvis Admin{% endblock %}
+{% block heading %}Jobs{% endblock %}
+{% block sub %}sub-agent jobs · {{ t.running }} running · {{ t.waiting }} waiting · {{ t.queued }} queued · updates live{% endblock %}
+{% block tools %}
+<span class="seg"><a href="/admin/activity/jobs" aria-current="{{ 'page' if not person else 'false' }}">Everyone</a>{% for n in jt.people %}<a href="/admin/activity/jobs?person={{ n }}" aria-current="{{ 'page' if person == n else 'false' }}">{{ n }}</a>{% endfor %}</span>
+{% call about() %}<p>Status and metadata only. Job tasks, results, errors and chats stay on each instance.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {% set STATUS = {'running':'ok','waiting':'warn','failed':'bad','interrupted':'warn'} %}
+  <div class="tablewrap"><table>
+    <thead><tr><th>Person</th><th>Agent</th><th>Status</th><th>Mode</th><th>Started</th><th>Updated</th><th class="c">Turns</th><th class="c">Cost</th><th>Job</th></tr></thead>
+    <tbody>
+    {% for j in jt.jobs %}
+      <tr><td><a href="/admin/people/{{ j.instance }}">{{ j.instance }}</a></td><td>{{ j.agent }}</td>
+        <td><span class="pill {{ STATUS.get(j.status, '') }}">{{ j.status }}</span>{% if j.recovery %} <span class="pill {{ 'warn' if j.recovery == 'interrupted' }}" title="after a restart">{{ j.recovery }}</span>{% endif %}</td>
+        <td>{{ j.mode or "–" }}</td><td>{{ when(j.created_at) }}</td><td>{{ when(j.updated_at) }}</td>
+        <td class="c">{{ j.turns }}</td><td class="c">${{ "%.2f"|format(j.cost_usd or 0) }}</td><td class="mono muted">{{ j.id }}</td></tr>
+    {% else %}<tr><td colspan="9" class="muted">No jobs yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if jt.unknown %}<p class="note">No job data from {{ jt.unknown|join(", ") }} (down, older version or sub-agents off).</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_ui.html" import dot, act, when, about, flash %}
+{% set RESULT = {"green": ("tests green", "ok"), "red": ("tests failing", "bad"), "none": ("nothing to update", ""), "error": ("check failed", "bad")} %}
+{% block title %}Updates · Jarvis Admin{% endblock %}
+{% block heading %}Updates{% endblock %}
+{% block sub %}server version and update checks · app releases per phone{% endblock %}
+{% block tools %}
+{% call about() %}<p>Each phone is offered builds per <code>app.app_update.channel</code> (every, major, manual; default admin every, user major). A released copy is what that phone is offered until you release again. Releases ask you to type the name and are audited.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  <section class="section"><div class="st"><h2>Server</h2></div>
+    <div class="list">
+      {% for u in users %}{% set up = updates.get(u.name) %}
+      <div class="li"><div class="lab">{{ dot(u.status) }} <b>{{ u.name }}</b> {% if u.version %}<span class="muted">v{{ u.version }}</span>{% endif %}
+        <small>{% if up %}last check {{ when(up.at) }}{% if up.packages %} · {{ up.packages }} packages{% endif %}{% else %}no update check yet{% endif %}</small></div>
+        {% if up %}{% set r = RESULT.get(up.result, (up.result, "")) %}<span class="pill {{ r[1] }}">{{ r[0] }}</span>{% endif %}</div>
+      {% else %}<div class="empty">No instances.</div>{% endfor %}
+    </div>
+  </section>
+  <section class="section"><div class="st"><h2>Phone app</h2></div>
+    <div class="list">
+      {% for u in users %}
+      <div class="li"><div class="lab"><b>{{ u.name }}</b><small>offered {{ u.app_offered or "every build" }}{% if u.app_released_by %} · released by {{ u.app_released_by }}{% endif %}{% if u.app_versions %} · in use {{ u.app_versions|join(", ") }}{% endif %}</small></div>
+        <span class="val">{{ u.app_build or "no build" }}</span>
+        {{ act("apprelease", u.name, "/admin/system/updates", "Release to " ~ u.name ~ "…", sheet=true, disabled=not u.app_build) }}</div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

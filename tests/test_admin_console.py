@@ -266,7 +266,9 @@ def test_window_login_with_once_nonce(tmp_path):
         assert page.status_code == 200 and "Needs attention" in page.text and "sam" in page.text
         assert "not responding" in page.text and page.headers["x-frame-options"] == "DENY"
         users = c.get("/admin/users")
-        assert users.status_code == 200 and "Users &amp; roles" in users.text
+        assert (
+            users.status_code == 200 and "People" in users.text and str(users.url).endswith("/admin/people")
+        )
         c.cookies.clear()
         r = c.get(path, follow_redirects=False)  # the nonce works once
         assert r.headers["location"] == "/admin/welcome"

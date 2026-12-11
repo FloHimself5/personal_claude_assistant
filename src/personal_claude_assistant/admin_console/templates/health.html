@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, role_pill, status_text, act, when, about, flash %}
+{% block title %}Health · Jarvis Admin{% endblock %}
+{% block heading %}Health{% endblock %}
+{% block sub %}security scan, backup, restore test and disk per person · updates live{% endblock %}
+{% block tools %}
+{% call about() %}<p>"Scan now" and "Back up now" run on the instance and are written to the audit log; this page updates by itself when they finish (a backup can take a while). Findings and file names stay on the instance.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  {% for x in sx %}
+  {% set back = "/admin/system/health" %}
+  <section class="section">
+    <div class="st">{{ avatar(x.name, "sm") }}<h2><a href="/admin/people/{{ x.name }}" style="color:inherit">{{ x.name }}</a></h2>{{ role_pill(x.role) }}<span class="note">{{ status_text(x.status) }}</span>
+      {% if x.status == "up" %}<span style="margin-left:auto" class="row">{{ act("scan", x.name, back, "Scan now") }}{{ act("backup", x.name, back, "Back up now") }}</span>{% endif %}</div>
+    <div class="list">
+      <div class="li"><div class="lab">Security scan<small>{% if x.scan %}{{ when(x.scan.at) }} · {{ x.scan.files }} files{% if x.scan.findings is not none %} · {{ x.scan.findings }} known{% endif %}{% else %}no scan yet, or off{% endif %}</small></div>
+        {% if x.scan %}{% if x.scan.new %}<span class="pill bad">{{ x.scan.new }} new</span>{% else %}<span class="pill ok">no new findings</span>{% endif %}{% endif %}</div>
+      <div class="li"><div class="lab">Backup<small>{% if x.backup %}{% if x.backup.last_success %}last {{ when(x.backup.last_success) }}{% else %}never succeeded{% endif %}{% else %}off{% endif %}</small></div>
+        {% if x.backup %}<span class="pill {{ 'ok' if x.backup.ok else 'bad' }}">{{ "ok" if x.backup.ok else "failing" }}</span>{% endif %}</div>
+      <div class="li"><div class="lab">Restore test<small>{% if x.restore %}{{ when(x.restore.at) }}{% else %}not run yet{% endif %}</small></div>
+        {% if x.restore %}<span class="pill {{ 'ok' if x.restore.ok else 'bad' }}">{{ "passed" if x.restore.ok else "failed" }}</span>{% endif %}</div>
+      <div class="li"><div class="lab">Disk<small>{% if x.disk %}alert below {{ "%g"|format(x.disk.min_gb) }} GB{% else %}–{% endif %}</small></div>
+        {% if x.disk %}<span class="pill {{ 'bad' if x.disk.low else 'ok' }}">{{ "%.1f"|format(x.disk.free_gb) }} GB free</span>{% endif %}</div>
+    </div>
+  </section>
+  {% else %}<div class="list"><div class="empty">No instances.</div></div>{% endfor %}
+  <p class="note">Server update checks are on <a href="/admin/system/updates">Updates</a>.</p>
+</div>
+{% endblock %}

@@ -150,6 +150,10 @@ label.field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(
 .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:12.5px}
 .chip:has(input:checked){background:var(--acc-s);border-color:transparent;color:var(--acc)}
 .chip input{margin:0}
+.li:has(> .chips){flex-wrap:wrap}
+.li:has(> .chips) .lab{flex:1 1 220px}
+.li > .chips{flex:1 1 260px;justify-content:flex-end}
+.navbtn svg{width:16px;height:16px}
 
 /* ---- tabs (person page) ---- */
 .tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--sep);padding:0 var(--pad)}
@@ -232,9 +236,5 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.28)}
   .phead .acts{margin-left:0}
 }
 
-/* ---- legacy screens (until each moves to the components above) ---- */
-.head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.head .sub{color:var(--muted)}
-.card{background:var(--group);border:1px solid var(--sep);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:8px;overflow-x:auto}
-.card table th{background:transparent}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+/* ---- pairing page (dashboard login) ---- */
+.card{background:var(--group);border:1px solid var(--sep);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:8px}

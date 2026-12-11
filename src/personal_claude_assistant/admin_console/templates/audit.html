@@ -1,25 +1,30 @@
 {% extends "base.html" %}
+{% from "_ui.html" import about %}
 {% block title %}Audit log · Jarvis Admin{% endblock %}
-{% block main %}<div class="page">
-<div class="head"><h1>Audit log</h1>
-  {% if verified %}<span class="pill ok">hash chain verified</span>{% else %}<span class="pill bad">hash chain broken: a row was edited or removed</span>{% endif %}
-  <span class="sub">{{ au.entries|length }} shown</span></div>
-<form method="get" action="/admin/activity/audit" class="row">
-  <label>Actor <select name="actor"><option value="">all</option>{% for a in au.actors %}<option{% if a == actor %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
-  <label>Action <select name="action"><option value="">all</option>{% for a in au.actions %}<option{% if a == action %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
-  <label>Search <input name="q" value="{{ q }}" placeholder="instance, result…" style="font-size:13px"></label>
-  <button type="submit">Filter</button>
-  <a href="/admin/audit.csv?{{ {'q': q, 'actor': actor, 'action': action}|urlencode }}">CSV</a>
-</form>
-<section class="card">
-<table>
-  <tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Change</th><th>Result</th></tr>
-  {% for e in au.entries %}
-  <tr><td class="note">{{ e.at|ago }}</td><td>{{ e.actor }}</td><td class="mono">{{ e.action }}</td><td>{{ e.target }}</td>
-    <td class="note mono">{% for k, v in e.detail|dictsort %}{{ k }}={{ v }}{{ "; " if not loop.last }}{% else %}–{% endfor %}</td>
-    <td class="note">{{ e.result }}</td></tr>
-  {% else %}<tr><td colspan="6" class="note">No entries match.</td></tr>{% endfor %}
-</table>
-</section>
-<p class="note">Append-only; each row carries the hash of the one before. Setting names and values only, never secrets.</p>
-</div>{% endblock %}
+{% block heading %}Audit log{% endblock %}
+{% block sub %}{{ au.entries|length }} shown · {% if verified %}hash chain verified{% else %}<span class="err">hash chain broken: a row was edited or removed</span>{% endif %}{% endblock %}
+{% block tools %}
+<a class="btn" href="/admin/audit.csv?{{ {'q': q, 'actor': actor, 'action': action}|urlencode }}">Export CSV</a>
+{% call about() %}<p>Append-only; each row carries the hash of the one before. Setting names and values only, never secrets.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {% if not verified %}<p class="flash bad" role="alert">hash chain broken: a row was edited or removed</p>{% endif %}
+  <form method="get" action="/admin/activity/audit" class="row">
+    <label class="row">Actor <select name="actor"><option value="">everyone</option>{% for a in au.actors %}<option{% if a == actor %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+    <label class="row">Action <select name="action"><option value="">all</option>{% for a in au.actions %}<option{% if a == action %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+    <input type="search" name="q" value="{{ q }}" placeholder="Search instance, result…" aria-label="Search" style="width:220px">
+    <button type="submit">Filter</button>{% if q or actor or action %} <a href="/admin/activity/audit">Clear</a>{% endif %}
+  </form>
+  <div class="tablewrap"><table>
+    <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Change</th><th>Result</th></tr></thead>
+    <tbody>
+    {% for e in au.entries %}
+    <tr><td class="muted" title="{{ e.at }}">{{ e.at|ago }}</td><td>{{ e.actor }}</td><td class="mono">{{ e.action }}</td><td>{{ e.target }}</td>
+      <td class="note mono">{% for k, v in e.detail|dictsort %}{{ k }}={{ v }}{{ "; " if not loop.last }}{% else %}–{% endfor %}</td>
+      <td class="note">{{ e.result }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No entries match.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_ui.html" import act, about, flash %}
+{% block title %}This Mac & devices · Jarvis Admin{% endblock %}
+{% block heading %}This Mac &amp; devices{% endblock %}
+{% block sub %}console devices paired with this admin Jarvis{% endblock %}
+{% block tools %}
+{% call about() %}<p>Console tokens are separate from the dashboard token and the phones' tokens and are stored hashed. Revoking asks you to type the device name; the device has to pair again.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  <section class="section"><div class="st"><h2>This window</h2></div>
+    <div class="list">
+      <div class="li"><div class="lab">Signed in as</div><div class="val">{{ device }}</div></div>
+      <div class="li"><div class="lab">Console address<small>loopback and the tailnet only</small></div><div class="val mono">{{ here }}</div></div>
+    </div>
+  </section>
+  <section class="section"><div class="st"><h2>Console devices</h2><span class="note">{{ devices|length }} paired</span></div>
+    <div class="list">
+      {% for d in devices %}
+      <div class="li"><div class="lab"><b>{{ d.name }}</b>{% if d.name == device %} <span class="pill acc">this one</span>{% endif %}<small>paired {{ d.created|ago }} · {% if d.last_seen %}seen {{ d.last_seen|ago }}{% else %}never used{% endif %}</small></div>
+        {{ act("revoke", d.name, "/admin/system/devices", "Revoke…", sheet=true) }}</div>
+      {% else %}<div class="empty">No console devices.</div>{% endfor %}
+    </div>
+  </section>
+  <section class="section"><div class="st"><h2>Pair another device</h2></div>
+    <div class="list"><div class="li"><div class="lab">Send <code>/console</code> in chat, or open <a href="/admin/pairing">/admin/pairing</a> with the dashboard login, for a one-time code with a QR code (10 minutes). On a Mac: <code>uv run jarvis-admin pair &lt;link&gt;</code>.</div></div></div>
+  </section>
+</div>
+{% endblock %}

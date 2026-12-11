@@ -55,3 +55,11 @@
 {% macro flash(msg, ok) -%}
 {% if msg %}<p class="flash {{ '' if ok else 'bad' }}" role="status">{{ msg }}</p>{% endif %}
 {%- endmacro %}
+
+{# Compare screens: one bar per person with changes waiting; the restart itself lives on the person page. #}
+{% macro pending_bars(cols) -%}
+{% for i in cols if i.restart_needed %}
+<div class="applybar" role="status"><span class="what"><b>{{ i.name }}</b>: {% if i.pending_n == 1 %}1 change waits{% elif i.pending_n %}{{ i.pending_n }} changes wait{% else %}settings changed; they wait{% endif %} for a restart.</span>
+  <a class="btn" href="/admin/people/{{ i.name }}">Review and restart…</a></div>
+{% endfor %}
+{%- endmacro %}

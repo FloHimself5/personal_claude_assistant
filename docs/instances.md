@@ -84,7 +84,7 @@ Each instance's phone is offered builds per `app.app_update.channel`: `every` (a
 default: only a higher minor/major version, e.g. 0.5.x -> 0.6.0, released into the instance by itself) or `manual`
 (only what the admin released). Releasing copies the newest build (`android/app/build/outputs/apk/debug`) into
 `<instance>/data/app_release/`; the phone is offered that copy until the next release. Release with
-`uv run jarvis-instances app-release <name> [--latest]`, the console's Users & roles page ("App updates" panel,
+`uv run jarvis-instances app-release <name> [--latest]`, the console (System › Updates or the person's Phone & app tab,
 typed confirmation) or the admin chat command `/app release <name>`; all are audited (`app.release`). A user can
 ask `/app updates` to see their channel.
 
@@ -175,10 +175,28 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   findings), `devices_count`, `usage_7d` (spend per day) and `control` (pending overrides, `restart_needed`,
   the permission settings in effect: model aliases, `user_models`, `user_enabled_tools`, daily budget,
   `max_concurrent`).
-- **Control (P2)**: Users & roles (role per instance, restart, console devices with revoke), Permissions
-  (`agent.user_models`, `delegation.user_enabled_tools`, `agent.daily_budget_usd`,
-  `delegation.max_concurrent`), Features (every config section with `enabled`, plus `plugins.<name>`;
-  `dashboard` and `admin_console` are locked) and Connections (state + last sync; pause, resume, disconnect).
+- **Layout**: a Mac-style window (system font, light/dark follow the system, the accent follows macOS via
+  CSS `AccentColor` with a blue fallback): a sidebar grouped by thing, a grouped list in the middle and, on
+  the Compare screens, an inspector for the selected row. The sidebar holds **Overview** (start screen:
+  "Needs attention" first, each with a link to where it is fixed; one compact row per person with status
+  and spend against the cap; a Today strip; the Ideas list), **People** (one page per instance,
+  `/admin/people/<name>/<tab>`: header with role and the one Restart button, tabs Status, Features,
+  Permissions, Connections, Secrets, Phone & app), **Compare** (Features, Permissions, Connections side by
+  side), **Activity** (Jobs in one table with a person filter, Usage with a 7/30-day range, Audit log) and
+  **System** (Health: scan, backup, restore test, disk; Updates: server update checks and app releases;
+  This Mac & devices: console devices and pairing). Count badges show what needs the admin. The first
+  layout's paths (`/admin/users`, `/admin/features`, `/admin/permissions`, `/admin/connections`,
+  `/admin/insights`, `/admin/agents`, `/admin/security`, `/admin/secrets`, `/admin/audit`) redirect to
+  the new screens with their query kept. Footnotes moved into an "About this data" popover per screen.
+- **Control (P2)**: role per instance (person page header), Permissions (`agent.user_models`,
+  `delegation.user_enabled_tools`, `agent.daily_budget_usd`, `delegation.max_concurrent`) as a form on the
+  person page: model checkboxes from the instance's own aliases, the tool groups a user instance denies
+  (`delegation.registry.USER_DENIED_TOOLS`) as checkboxes plus a field for other patterns, the budget in
+  dollars (empty = no cap) and a number for parallel jobs; saving sends only the changed fields, each as
+  its own audited `perm` action. `GET /admin/api/v1/permissions/options` returns the same lists per
+  instance. Features (every config section with `enabled`, plus `plugins.<name>`; `dashboard` and
+  `admin_console` are locked) are switches, grouped and searchable, and Connections (state + last sync;
+  pause, resume, disconnect).
   Feature and permission changes go to `admin.overrides.yaml` in the instance's folder through the instance's
   own `POST /ops/control/overrides` (dashboard token as Bearer only; allow-listed keys and checked values);
   `load_settings` merges the file over `config.yaml` at start (an overlay that does not validate is ignored and
@@ -186,23 +204,27 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   `restart_needed` is true until the instance restarts with the new file (or a new role). A paused connection
   keeps its settings and data, shows `paused` and takes nothing in (calendar sync refused, sync log not
   updated) until resumed. Role changes use the same function as `jarvis-instances role`.
-- **Restart buttons**: every "restart needed" pill (Features, Permissions, Connections) has a "Restart to apply"
-  button next to it, and each Overview card has a Restart button (highlighted when needed). All post the same
-  `restart` action to `/admin/do` (typed name, audit log). The Mac menu-bar popover lists "Restart <name> to
-  apply" for instances that need it; it opens `/admin/restart/<name>` (the confirm page) and never restarts by
-  itself. Afterwards the page shows "Restarting <name>…", then "<name> is back · start check ok" (or the issue,
+- **Pending changes and restart**: each person page shows one apply bar while changes wait for a
+  restart (each change with Undo, which resets it to `config.yaml`) with the only Restart button for that
+  instance ("Restart <name> to apply…"); without pending changes the header has a plain "Restart…". The
+  Compare screens show one bar per person that links to the person page. All post the same `restart`
+  action to `/admin/do` (typed name, audit log). The Mac menu-bar popover lists "Restart <name> to apply…"
+  for instances that need it; it opens `/admin/restart/<name>` (the person page with the confirm sheet)
+  and never restarts by itself. Afterwards the page shows "Restarting <name>…", then "<name> is back · start check ok" (or the issue,
   or a failure after 15 min), polling `GET /admin/restart-status`; "restart needed" clears once the instance
   has started with the new settings. Restarting the admin instance from its own console answers first and
   starts the restart 1.5 s later; the page keeps polling and reconnects.
-- **Typed confirmation**: role change, restart, device revoke and connection disconnect first return a
-  one-time nonce (5 minutes, bound to action, target and value); the admin types the target's name to confirm.
+- **Typed confirmation**: role change, restart, device revoke, app release and connection disconnect first
+  return a one-time nonce (5 minutes, bound to action, target and value); the admin types the target's name to
+  confirm, in a sheet over the current screen (`POST /admin/do` with `X-Jarvis-Sheet: 1` answers the sheet
+  alone; without JavaScript the same form comes as a page).
   JSON: `POST /admin/api/v1/control {action, target, args}` answers `{ok: false, confirm: {nonce, phrase}}`;
   send it again with `confirm` and `typed`. The affected user gets one plain line through the messages share
   point ("Your admin turned kitchen off for your Jarvis (from the next restart).").
-- **Monitor (P3)**: Insights (spend, sub-agent runs and notifications sent per day, 7 or 30 days, inline SVG;
-  per instance also runs, held notifications and kind totals), Agents & jobs (queued / running / waiting and
+- **Monitor (P3)**: Activity › Usage (spend, sub-agent runs and notifications sent per day, 7 or 30 days, inline SVG;
+  per instance also runs, held notifications and kind totals), Activity › Jobs (queued / running / waiting and
   the latest jobs: id, agent, status, mode, times, turns, cost; never the task, result, error or chat),
-  Security & backups (last scan: time, files, new and known findings; last backup; restore test result
+  System › Health (last scan: time, files, new and known findings; last backup; restore test result
   without its detail; free disk space against `backup.disk_min_gb`) and Audit log (filter by actor, action and
   text, hash-chain status, CSV export with spreadsheet formulas neutralised). JSON: `/admin/api/v1/{insights,
   agents,security}`; `/admin/api/v1/audit` takes `q`, `actor`, `action`. The summary carries the new parts as
@@ -211,11 +233,14 @@ rule above holds: states, counts, versions, feature names and costs, never conte
   (`core/notice_count.py`, counts only, 120 days).
 - **Live updates**: `GET /admin/events` (console token, network guard) is a server-sent-events stream with
   `overview` (states, spend, needs, job counts changed) and `audit` (a new audit row). Console pages swap in a
-  fresh page body on an event; the Mac app's menu-bar popover refreshes on `overview` and falls back to
-  polling every 30 s when the stream is unavailable.
+  fresh page body (and the sidebar's badges) on an event; the Mac app's menu-bar popover refreshes on
+  `overview` and falls back to polling every 30 s when the stream is unavailable.
 - **Menu-bar popover**: clicking the status item opens a panel (AppKit `NSPopover` via the PyObjC that
-  pywebview already brings): each instance with status and spend today, what needs the admin, Open console
-  and Quit.
+  pywebview already brings) in sections: status ("All good" / "N need you"), spend today with a meter
+  against the caps, each person with status and spend against their cap, Needs you (with "Restart <name>
+  to apply…"), running jobs (instance, agent, status from `/admin/api/v1/menubar`'s `jobs`) and quick
+  actions: Open Jarvis Admin (Cmd-O), Back up all (one audited `backup` control action per running
+  instance), Jobs and Quit (Cmd-Q).
 - **Dashboard revoke**: Revoke on `/admin/pairing` also asks to type the device name first.
 
 ## Share points

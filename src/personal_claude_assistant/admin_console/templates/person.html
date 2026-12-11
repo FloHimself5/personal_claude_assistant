@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, dot, role_pill, status_text, act, switch, when, about, flash, hidden %}
+{% set p = person %}
+{% set back = "/admin/people/" ~ p.name ~ "/" ~ tab %}
+{% block title %}{{ p.name }} · Jarvis Admin{% endblock %}
+{% block heading %}People{% endblock %}
+{% block sub %}{{ p.name }}{% if p.person and p.person != p.name %} · {{ p.person }}{% endif %} · {{ dict(tabs)[tab] }}{% endblock %}
+{% block tools %}
+{% call about() %}<p>States, counts, versions, setting names and costs only. {{ p.name }}'s chats, memory, files, health and money never reach this window.</p>
+<p>Feature and permission changes go to <code>admin.overrides.yaml</code> in the instance's folder and apply after a restart. Every change is in the audit log and {{ p.name }} gets a one-line note.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="phead">
+  {{ avatar(p.name, "lg") }}
+  <div class="who">
+    <div class="row"><span class="n">{{ p.name }}</span>{{ role_pill(p.role) }}</div>
+    <span class="muted">{{ dot(p.status) }} {{ status_text(p.status, p.uptime) }}{% if p.version %} · v{{ p.version }}{% endif %}{% if p.port %} · port {{ p.port }}{% endif %} · {{ p.devices_count }} phone{{ "s" if p.devices_count != 1 }}</span>
+  </div>
+  <div class="acts">
+    <form method="post" action="/admin/do" class="inline row" data-sheet>{{ hidden("role", p.name, back) }}
+      <label class="sr" for="role-{{ p.name }}">Role of {{ p.name }}</label>
+      <select id="role-{{ p.name }}" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == p.role %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      <button type="submit">Change role…</button></form>
+    {% if not (p.pending or p.restart_needed) %}{{ act("restart", p.name, back, "Restart…", sheet=true) }}{% endif %}
+  </div>
+</div>
+{% if p.pending or p.restart_needed %}
+<div style="padding:0 var(--pad) 12px">
+  <div class="applybar" role="region" aria-label="Pending changes">
+    {% set n = p.pending|length %}
+    <div class="what"><b>{% if n == 1 %}1 change waits{% elif n %}{{ n }} changes wait{% else %}Settings changed; they wait{% endif %} for a restart</b>
+      <ul>{% for c in p.pending %}<li>{{ c.label }} → <b>{{ c.to }}</b> {{ act("reset", p.name, back, "Undo", {"key": c.key}, "plain", title="back to config.yaml") }}</li>
+      {% else %}<li>The role or the overrides file changed since the last start.</li>{% endfor %}</ul></div>
+    {{ act("restart", p.name, back, "Restart " ~ p.name ~ " to apply…", cls="primary", sheet=true) }}
+  </div>
+</div>
+{% endif %}
+<nav class="tabs" aria-label="{{ p.name }}">
+  {% for key, label in tabs %}<a href="/admin/people/{{ p.name }}/{{ key }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}{% if key == "status" and p.needs %}<span class="badge warn">{{ p.needs|length }}</span>{% endif %}</a>{% endfor %}
+</nav>
+<div class="page">
+{{ flash(msg, ok) }}
+
+{% if tab == "status" %}
+  {% if p.needs %}
+  <section class="section"><div class="st"><h2>Needs attention</h2></div>
+    <div class="list">{% for n in p.needs %}<div class="li"><span class="dot {{ 'down' if n.tone == 'bad' else 'warn' }}"></span><div class="lab">{{ n.line }}</div>{% if n.href != "/admin/people/" ~ p.name %}<a class="btn" href="{{ n.href }}">{{ n.go }}</a>{% endif %}</div>{% endfor %}</div>
+  </section>
+  {% endif %}
+  <section class="section"><div class="st"><h2>Today</h2></div>
+    <div class="list">
+      <div class="li"><div class="lab">Spend</div><div class="val">${{ "%.2f"|format(p.spend) }}{% if p.cap %} of ${{ "%.2f"|format(p.cap) }}{% else %} · no cap{% endif %}</div>
+        {% if p.cap %}<div class="meter {{ 'bad' if p.budget_pct >= 100 else ('warn' if p.budget_pct >= 80) }}" style="width:120px"><i style="width:{{ p.budget_pct }}%"></i></div>{% endif %}</div>
+      <div class="li"><div class="lab">Errors in 24 h</div><div class="val">{{ p.errors_24h }}</div></div>
+      <div class="li"><div class="lab">Self-checks failing</div><div class="val">{{ p.doctor_failing }}</div></div>
+      <div class="li"><div class="lab">Sub-agent jobs</div><div class="val">{{ p.jobs_active }} active · <a href="/admin/activity/jobs?person={{ p.name }}">all jobs</a></div></div>
+    </div>
+  </section>
+  <section class="section"><div class="st"><h2>Setup</h2></div>
+    <div class="list">
+      <div class="li"><div class="lab">Features</div><div class="val"><a href="/admin/people/{{ p.name }}/features">{{ p.features_on }} of {{ p.features_total }} on</a></div></div>
+      <div class="li"><div class="lab">Connections</div><div class="val"><a href="/admin/people/{{ p.name }}/connections">{% for state, n in p.connections|dictsort %}{{ n }} {{ state }}{{ ", " if not loop.last }}{% else %}none{% endfor %}</a></div></div>
+      <div class="li"><div class="lab">Share points</div><div class="val">{{ share_points|join(", ") or "–" }}</div></div>
+      <div class="li"><div class="lab">Backup</div><div class="val">{% if p.backup %}<span class="pill {{ 'ok' if p.backup.ok else 'bad' }}">{{ "ok" if p.backup.ok else "failing" }}</span> {% if p.backup.last_success %}last {{ when(p.backup.last_success) }}{% endif %}{% else %}off{% endif %}</div></div>
+      <div class="li"><div class="lab">Security scan</div><div class="val">{% if p.security %}{% if p.security.new %}<span class="pill bad">{{ p.security.new }} new</span>{% else %}<span class="pill ok">no new findings</span>{% endif %} {{ when(p.security.at) }}{% else %}not run yet{% endif %}</div></div>
+    </div>
+  </section>
+  {% if spend_bars and spend_bars.bars %}
+  <section class="section"><div class="st"><h2>Spend, last 7 days</h2><span class="note">${{ "%.2f"|format(spend_bars.total) }}</span></div>
+    {% with c=spend_bars, title="Spend per day" %}{% include "_chart.html" %}{% endwith %}</section>
+  {% endif %}
+
+{% elif tab == "features" %}
+  <div class="row"><input type="search" placeholder="Search features" aria-label="Search features" data-filter="#feats" style="width:240px"><span class="note">{{ p.features_on }} of {{ p.features_total }} on · switches apply after a restart</span></div>
+  <div id="feats" style="display:flex;flex-direction:column;gap:18px">
+  {% for g in p.features %}
+  <section class="section" data-group><div class="st"><h2>{{ g.group }}</h2></div>
+    <div class="list">
+      {% for f in g["items"] %}
+      <div class="li" data-text="{{ f.label }} {{ f.name }}">
+        <div class="lab">{{ f.label }} <small class="mono">{{ f.name }}{% if f.changes %} · <span style="color:var(--warn)">{{ "on" if f.want else "off" }} after restart</span>{% endif %}{% if f.locked %} · locked{% endif %}</small></div>
+        {% if f.override and not f.locked %}{{ act("reset", p.name, back, "Reset", {"key": f.name ~ ".enabled"}, "plain", title="back to config.yaml") }}{% endif %}
+        {{ switch(p.name, f.name, f.want, back, f.label ~ " for " ~ p.name, f.locked) }}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}<div class="list"><div class="empty">No feature data (instance down or older than this console).</div></div>{% endfor %}
+  </div>
+
+{% elif tab == "permissions" %}
+  {% set o = p.perms %}
+  {% if not o.known %}<div class="list"><div class="empty">No permission data (instance down or older than this console).</div></div>
+  {% else %}
+  <form method="post" action="/admin/people/{{ p.name }}/permissions" style="display:flex;flex-direction:column;gap:22px">
+    <section class="section"><div class="st"><h2>What {{ p.name }} may use</h2></div>
+      {% if p.role == "admin" %}<p class="help">An admin instance may use every model and tool; these apply while {{ p.name }} is a user.</p>{% endif %}
+      <div class="list">
+        <div class="li" style="align-items:flex-start"><div class="lab">Models<small>Model aliases {{ p.name }} may pick in chat.</small></div>
+          <div class="chips" role="group" aria-label="Models">{% for m in o.models %}<label class="chip"><input type="checkbox" name="models" value="{{ m }}"{% if m in o.user_models %} checked{% endif %}>{{ m }}</label>{% else %}<span class="note">no models configured</span>{% endfor %}</div></div>
+        <div class="li" style="align-items:flex-start"><div class="lab">Sub-agent tools<small>Tool groups that stay off on a user instance unless enabled here.</small></div>
+          <div class="chips" role="group" aria-label="Sub-agent tools" style="max-width:520px">{% for t in o.tools %}<label class="chip" title="{{ t.pattern }}"><input type="checkbox" name="tools" value="{{ t.pattern }}"{% if t.pattern in o.user_enabled_tools %} checked{% endif %}>{{ t.label }}</label>{% endfor %}</div></div>
+        <div class="li"><div class="lab">Other tool patterns<small>Names or globs, comma separated, e.g. <code>mcp__github__*</code></small></div>
+          <input name="custom_tools" class="mono" value="{{ o.custom_tools|join(', ') }}" aria-label="Other tool patterns" style="width:260px"></div>
+      </div>
+    </section>
+    <section class="section"><div class="st"><h2>Limits</h2></div>
+      <div class="list">
+        <div class="li"><div class="lab">Daily budget<small>Empty means no cap. Spent today: ${{ "%.2f"|format(p.spend) }}</small></div>
+          <span class="muted">$</span><input type="number" name="daily_budget_usd" min="0" max="1000" step="0.5" value="{{ '' if o.daily_budget_usd is none else o.daily_budget_usd }}" aria-label="Daily budget in dollars"></div>
+        <div class="li"><div class="lab">Sub-agents at once<small>0 to 10 jobs in parallel.</small></div>
+          <input type="number" name="max_concurrent" min="0" max="10" step="1" value="{{ o.max_concurrent if o.max_concurrent is not none else '' }}" aria-label="Sub-agents at once"></div>
+      </div>
+    </section>
+    {% if o.pending %}<section class="section"><div class="st"><h2>Set by the console</h2></div>
+      <div class="list">{% for key, v in o.pending|dictsort %}<div class="li"><div class="lab">{{ perm_names[key] }} <small class="mono">{{ key }} = {{ v }}{% if o.loaded.get(key) != v %} · now {{ o.loaded.get(key) }}{% endif %}</small></div>{{ act("reset", p.name, back, "Reset", {"key": key}, "plain", title="back to config.yaml") }}</div>{% endfor %}</div></section>{% endif %}
+    <div class="row"><button type="submit" class="primary">Save permissions</button><span class="note">Applies after a restart; only changed fields are saved.</span></div>
+  </form>
+  {% endif %}
+
+{% elif tab == "connections" %}
+  <section class="section"><div class="st"><h2>Services</h2><span class="note">state and last sync only</span></div>
+    <div class="list">
+      {% for c in p.services %}
+      <div class="li">
+        <div class="lab">{{ c.service }}<small>{% if c.last_sync %}synced {{ when(c.last_sync) }}{% else %}not synced yet{% endif %}</small></div>
+        <span class="pill {{ {'on':'ok','basic':'ok','needs_action':'warn','paused':'warn','error':'bad'}.get(c.state, '') }}">{{ c.state|replace("_", " ") }}</span>
+        <div class="acts">
+          {% if c.state == "paused" %}{{ act("resume", p.name, back, "Resume", {"service": c.service}) }}
+          {% elif c.state != "off" %}{{ act("pause", p.name, back, "Pause", {"service": c.service}) }}{% endif %}
+          {% if c.state != "off" %}{{ act("disconnect", p.name, back, "Disconnect…", {"service": c.service}, sheet=true) }}{% endif %}
+        </div>
+      </div>
+      {% else %}<div class="empty">No connection data (connections off, or the instance is down).</div>{% endfor %}
+    </div>
+    <p class="help">Pause keeps settings and data and takes nothing in. Disconnect deletes what {{ p.name }}'s Jarvis stored for that service.</p>
+  </section>
+
+{% elif tab == "secrets" %}
+  {% set x = secrets %}
+  {% if not x or not x.known %}<div class="list"><div class="empty">{{ (x.error if x else "") or "no answer" }}</div></div>
+  {% else %}
+  {% for m in x.missing %}<p class="flash bad" role="status">Missing for an enabled feature: {{ m }}</p>{% endfor %}
+  <section class="section"><div class="st"><h2>Keys and credentials</h2><span class="note">names and dates only, never values</span></div>
+    <div class="list">
+      {% for i in x.entries %}
+      <div class="li"><div class="lab"><code>{{ i.name }}</code><small>{{ i.group }} · {{ ".env" if i.kind == "env" else ("login" if i.kind == "login" else "file") }}{% if i.changed %} · changed {{ when(i.changed) }}{% endif %}</small></div>
+        <span class="pill {{ 'ok' if i.set else 'bad' }}">{% if i.kind == "login" %}{{ "logged in" if i.set else "not logged in" }}{% else %}{{ "set" if i.set else "missing" }}{% endif %}</span></div>
+      {% else %}<div class="empty">No keys reported.</div>{% endfor %}
+    </div>
+    <p class="help">A key counts as set when it is non-empty; for .env keys the date is that of the .env file; for the Claude login it is the last check (log in again from the app: Server &gt; Claude).</p>
+  </section>
+  {% endif %}
+
+{% elif tab == "phone" %}
+  <section class="section"><div class="st"><h2>Phones</h2></div>
+    <div class="list">
+      <div class="li"><div class="lab">Paired phones</div><div class="val">{{ p.devices_count }}</div></div>
+      <div class="li"><div class="lab">App versions in use</div><div class="val">{{ p.app_versions|join(", ") or "–" }}</div></div>
+    </div>
+  </section>
+  <section class="section"><div class="st"><h2>App updates</h2></div>
+    <div class="list">
+      <div class="li"><div class="lab">Offered to {{ p.name }}<small>{% if app.released_by %}released by {{ app.released_by }}{% else %}the channel decides (<code>app.app_update.channel</code>){% endif %}</small></div><div class="val">{{ app.offered or "every build" }}</div></div>
+      <div class="li"><div class="lab">Newest build</div><div class="val">{{ app.build or "–" }}</div>
+        {{ act("apprelease", p.name, back, "Release to " ~ p.name ~ "…", sheet=true, disabled=not app.build) }}</div>
+    </div>
+    <p class="help">A released copy is what that phone is offered until you release again.</p>
+  </section>
+{% endif %}
+</div>
+{% endblock %}
+{% block body %}{{ super() }}
+{% if sheet %}<dialog class="sheet" open style="position:fixed;inset:0;margin:60px auto auto;z-index:50">{% include "_sheet.html" %}</dialog>
+<div style="position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:45"></div>{% endif %}
+{% endblock %}

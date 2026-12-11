@@ -12,7 +12,7 @@
     {% elif a == "revoke" %}Revoke the console device <b>{{ t }}</b>. It has to pair again.
     {% elif a == "disconnect" %}Disconnect <b>{{ sheet.args.service }}</b> on <b>{{ t }}</b> and delete what was stored for it.
     {% else %}{{ a }} {{ t }}{% endif %}</p>
-    <label class="field">Type <code>{{ sheet.phrase }}</code> to confirm<input class="wide" name="typed" data-phrase="{{ sheet.phrase }}" autocomplete="off" spellcheck="false" autofocus required></label>
+    <label class="field"><span>Type <code>{{ sheet.phrase }}</code> to confirm</span><input class="wide" name="typed" data-phrase="{{ sheet.phrase }}" autocomplete="off" spellcheck="false" autofocus required></label>
   </div>
   <div class="sheet-foot">
     <a class="btn" href="{{ sheet.back }}" data-cancel>Cancel</a>

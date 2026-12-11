@@ -23,8 +23,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..instances.registry import ROLES
-from . import views
-from .control import PERM_LABELS, Controller
+from . import people, views
+from .control import Controller
 from .netguard import allowed, is_loopback
 from .service import ConsoleService
 
@@ -45,6 +45,7 @@ MOVED = {
     "/admin/agents": "/admin/activity/jobs",
     "/admin/audit": "/admin/activity/audit",
     "/admin/security": "/admin/system/health",
+    "/admin/secrets": "/admin/people?tab=secrets",
 }
 """Screens of the first console layout and where they live now (old links and bookmarks keep working)."""
 
@@ -240,18 +241,6 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             needs=views.attention_items(rows), ideas=collect(ctx(), rows), msg=msg[:300], ok=ok,
         )  # fmt: skip
 
-    @app.get("/admin/people", response_class=HTMLResponse)
-    async def console_people(request: Request, tab: str = "", msg: str = "", ok: int = 1) -> Response:
-        dev = device_of(request)
-        if dev is None:
-            return welcome()
-        rows = await instance_rows(ctx())
-        if tab and rows:
-            first = quote(str(rows[0].get("name", "")), safe="")
-            return RedirectResponse(f"/admin/people/{first}/{quote(tab, safe='')}", 303, headers=HEADERS)
-        return screen("users.html", dev, rows, "people", users=await users_of(rows),
-                      devices=svc.list_devices(), msg=msg[:300], ok=ok, roles=ROLES)  # fmt: skip
-
     async def users_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         from ..instances.appupdate import state as app_state
         from ..instances.registry import load_shared
@@ -266,14 +255,101 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             u.update(app_offered=s["offered"], app_released_by=s["released_by"], app_build=s["build"])
         return users
 
-    @app.get("/admin/compare/features", response_class=HTMLResponse)
-    async def console_features(request: Request, msg: str = "", ok: int = 1) -> Response:
+    @app.get("/admin/people", response_class=HTMLResponse)
+    async def console_people(request: Request, tab: str = "", msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
             return welcome()
         rows = await instance_rows(ctx())
-        return screen("features.html", dev, rows, "compare/features", fx=views.features(rows), msg=msg[:300],
-                      ok=ok)  # fmt: skip
+        if tab and rows:
+            first = quote(str(rows[0].get("name", "")), safe="")
+            return RedirectResponse(f"/admin/people/{first}/{quote(tab, safe='')}", 303, headers=HEADERS)
+        return screen("people.html", dev, rows, "people", users=await users_of(rows), msg=msg[:300], ok=ok)
+
+    async def person_screen(
+        dev: Any, name: str, tab: str, msg: str = "", ok: int = 1, sheet: dict[str, Any] | None = None
+    ) -> Response:
+        rows = await instance_rows(ctx())
+        p = people.person(rows, name)
+        if p is None or tab not in dict(people.TABS):
+            raise HTTPException(404, "no such person or tab")
+        data: dict[str, Any] = {}
+        if tab == "status":
+            u = next((u for u in await users_of(rows) if u["name"] == name), {})
+            data["share_points"] = u.get("share_points") or []
+            spend = [float(x) for x in p["usage_7d"] if isinstance(x, int | float)]
+            data["spend_bars"] = views.bars(spend, []) if spend else None
+        elif tab == "secrets":
+            found = await ctl.secrets(only=name)
+            data["secrets"] = found[0] if found else None
+        elif tab == "phone":
+            u = next((u for u in await users_of(rows) if u["name"] == name), {})
+            data["app"] = {"offered": u.get("app_offered", ""), "released_by": u.get("app_released_by", ""),
+                           "build": u.get("app_build", "")}  # fmt: skip
+        return screen("person.html", dev, rows, f"people/{name}", person=p, tab=tab, tabs=people.TABS,
+                      roles=ROLES, perm_names=views.PERM_NAMES, msg=msg[:300], ok=ok, sheet=sheet,
+                      live=tab in ("status", "connections"), **data)  # fmt: skip
+
+    @app.get("/admin/people/{name}", response_class=HTMLResponse)
+    async def console_person(request: Request, name: str, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        return await person_screen(dev, name, "status", msg, ok)
+
+    @app.get("/admin/people/{name}/{tab}", response_class=HTMLResponse)
+    async def console_person_tab(
+        request: Request, name: str, tab: str, msg: str = "", ok: int = 1
+    ) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        return await person_screen(dev, name, tab, msg, ok)
+
+    @app.post("/admin/people/{name}/permissions", response_class=HTMLResponse)
+    async def console_person_permissions(request: Request, name: str) -> Response:
+        """The permissions form: every changed field goes through the controller as its own ``perm`` action
+        (checked, written to the overlay, audited, the user told), unchanged fields send nothing."""
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        row = people.find(await instance_rows(ctx()), name)
+        if row is None:
+            raise HTTPException(404, "no such person")
+        form = await request.form()
+        values = people.form_values({
+            "models": form.getlist("models"), "tools": form.getlist("tools"),
+            "custom_tools": form.get("custom_tools", ""),
+            "daily_budget_usd": form.get("daily_budget_usd", ""),
+            "max_concurrent": form.get("max_concurrent", ""),
+        })  # fmt: skip
+        todo = people.changed(people.perm_options(row), values)
+        lines, good = [], True
+        for key, value in todo.items():
+            out = await ctl.run(f"console:{dev.name}", "perm", name, {"key": key, "value": value})
+            good = good and out.ok
+            lines.append(out.line if out.ok else f"{views.PERM_NAMES[key]}: {out.line}")
+        msg = "; ".join(lines) if lines else "Nothing changed."
+        back = f"/admin/people/{quote(name, safe='')}/permissions"
+        return RedirectResponse(_with(back, {"msg": msg[:300], "ok": int(good)}), 303, headers=HEADERS)
+
+    @app.get("/admin/compare/features", response_class=HTMLResponse)
+    async def console_features(
+        request: Request, sel: str = "", show: str = "", msg: str = "", ok: int = 1
+    ) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        fx = views.features(rows)
+        pick = next((r for r in fx["rows"] if r["feature"] == sel), None)
+        recent = []
+        if pick is not None:
+            key = f"{pick['feature']}.enabled"
+            recent = [e for e in svc.audit.recent(300) if key in json.dumps(e.as_dict()["detail"])][:5]
+        return screen("compare_features.html", dev, rows, "compare/features", fx=fx, sel=sel[:60], pick=pick,
+                      recent=recent, show=show, changed_n=sum(1 for r in fx["rows"] if r["changed"]),
+                      msg=msg[:300], ok=ok)  # fmt: skip
 
     @app.get("/admin/compare/permissions", response_class=HTMLResponse)
     async def console_permissions(request: Request, msg: str = "", ok: int = 1) -> Response:
@@ -281,17 +357,20 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         if dev is None:
             return welcome()
         rows = await instance_rows(ctx())
-        return screen("permissions.html", dev, rows, "compare/permissions", perms=views.permissions(rows),
-                      msg=msg[:300], ok=ok, labels=PERM_LABELS)  # fmt: skip
+        return screen("compare_permissions.html", dev, rows, "compare/permissions",
+                      perms=views.permissions(rows), fields=list(views.PERM_FIELDS.items()),
+                      names=views.PERM_NAMES, shown=views.shown, msg=msg[:300], ok=ok)  # fmt: skip
 
     @app.get("/admin/compare/connections", response_class=HTMLResponse)
-    async def console_connections(request: Request, msg: str = "", ok: int = 1) -> Response:
+    async def console_connections(request: Request, sel: str = "", msg: str = "", ok: int = 1) -> Response:
         dev = device_of(request)
         if dev is None:
             return welcome()
         rows = await instance_rows(ctx())
-        return screen("connections.html", dev, rows, "compare/connections", cx=views.connections(rows),
-                      msg=msg[:300], ok=ok)  # fmt: skip
+        cx = views.connections(rows)
+        pick = next((r for r in cx["rows"] if r["service"] == sel), None)
+        return screen("compare_connections.html", dev, rows, "compare/connections", cx=cx, sel=sel[:60],
+                      pick=pick, msg=msg[:300], ok=ok)  # fmt: skip
 
     @app.get("/admin/activity/usage", response_class=HTMLResponse)
     async def console_insights(request: Request, days: int = 7) -> Response:
@@ -299,32 +378,16 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         if dev is None:
             return welcome()
         rows = await instance_rows(ctx())
-        return screen("insights.html", dev, rows, "activity/usage", ins=views.insights(rows, days), live=True)
+        return screen("usage.html", dev, rows, "activity/usage", ins=views.insights(rows, days), live=True)
 
     @app.get("/admin/activity/jobs", response_class=HTMLResponse)
-    async def console_agents(request: Request) -> Response:
+    async def console_agents(request: Request, person: str = "") -> Response:
         dev = device_of(request)
         if dev is None:
             return welcome()
         rows = await instance_rows(ctx())
-        return screen("agents.html", dev, rows, "activity/jobs", ag=views.agents(rows), live=True)
-
-    @app.get("/admin/system/health", response_class=HTMLResponse)
-    async def console_security(request: Request, msg: str = "", ok: int = 1) -> Response:
-        dev = device_of(request)
-        if dev is None:
-            return welcome()
-        rows = await instance_rows(ctx())
-        return screen("security.html", dev, rows, "system/health", sx=views.security(rows), live=True,
-                      msg=msg[:300], ok=ok)  # fmt: skip
-
-    @app.get("/admin/secrets", response_class=HTMLResponse)
-    async def console_secrets(request: Request) -> Response:
-        dev = device_of(request)
-        if dev is None:
-            return welcome()
-        rows = await instance_rows(ctx())
-        return screen("secrets.html", dev, rows, "", sx=await ctl.secrets())
+        jt = people.jobs_table(rows, person[:60])
+        return screen("jobs.html", dev, rows, "activity/jobs", jt=jt, person=person[:60], live=True)
 
     @app.get("/admin/activity/audit", response_class=HTMLResponse)
     async def console_audit(
@@ -338,6 +401,34 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         return screen("audit.html", dev, rows, "activity/audit", au=au, verified=svc.audit.verify(),
                       q=q[:80], actor=actor[:40], action=action[:60], limit=limit, live=True,
                       live_events="audit")  # fmt: skip
+
+    @app.get("/admin/system/health", response_class=HTMLResponse)
+    async def console_security(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("health.html", dev, rows, "system/health", sx=views.security(rows), live=True,
+                      msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.get("/admin/system/updates", response_class=HTMLResponse)
+    async def console_updates(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        updates = {x["name"]: x["update"] for x in views.security(rows) if isinstance(x["update"], dict)}
+        return screen("updates.html", dev, rows, "system/updates", users=await users_of(rows),
+                      updates=updates, msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.get("/admin/system/devices", response_class=HTMLResponse)
+    async def console_devices(request: Request, msg: str = "", ok: int = 1) -> Response:
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        rows = await instance_rows(ctx())
+        return screen("devices.html", dev, rows, "system/devices", devices=svc.list_devices(),
+                      here=f"{base_url(request)}/admin", msg=msg[:300], ok=ok)  # fmt: skip
 
     @app.get("/admin/audit.csv")
     async def console_audit_csv(
@@ -387,11 +478,10 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             return RedirectResponse(
                 _with("/admin", {"msg": out.line, "ok": 0}), status_code=303, headers=HEADERS
             )
-        rows = await instance_rows(ctx())
         back = f"/admin/people/{quote(name, safe='')}"
         sheet = {"action": "restart", "target": name, "args": {}, "back": back,
                  "nonce": out.confirm["nonce"], "phrase": out.confirm["phrase"]}  # fmt: skip
-        return screen("confirm.html", dev, rows, f"people/{name}", sheet=sheet)
+        return await person_screen(dev, name, "status", sheet=sheet)
 
     @app.get("/admin/restart-status")
     async def console_restart_status(
@@ -602,6 +692,16 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
     async def api_permissions(request: Request) -> JSONResponse:
         require_device(request)
         return JSONResponse({"instances": views.permissions(await instance_rows(ctx()))}, headers=HEADERS)
+
+    @app.get("/admin/api/v1/permissions/options")
+    async def api_permission_options(request: Request) -> JSONResponse:
+        """What the permissions form offers per instance: model aliases, the tool groups a user instance
+        denies (and any custom patterns already enabled), current and pending values."""
+        require_device(request)
+        rows = await instance_rows(ctx())
+        found = [{"name": r.get("name", ""), **people.perm_options(r)} for r in rows]
+        body = {"tools": people.tool_options(), "instances": found}
+        return JSONResponse(body, headers=HEADERS)
 
     @app.get("/admin/api/v1/connections")
     async def api_connections(request: Request) -> JSONResponse:

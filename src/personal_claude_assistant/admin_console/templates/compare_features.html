@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, dot, switch, act, about, flash, pending_bars %}
+{% block title %}Features · Jarvis Admin{% endblock %}
+{% block heading %}Features{% endblock %}
+{% block sub %}{{ fx.instances|length }} {{ "person" if fx.instances|length == 1 else "people" }} · {{ fx.rows|length }} features{% if changed_n %} · {{ changed_n }} change{{ "s" if changed_n != 1 }} pending{% endif %}{% endblock %}
+{% block tools %}
+<span class="seg"><a href="/admin/compare/features" aria-current="{{ 'page' if show != 'changed' else 'false' }}">All</a><a href="/admin/compare/features?show=changed" aria-current="{{ 'page' if show == 'changed' else 'false' }}">Changed</a></span>
+<input type="search" placeholder="Search features" aria-label="Search features" data-filter="#fx">
+{% call about() %}<p>Config sections with an on/off switch, per person. Changes go to <code>admin.overrides.yaml</code> in the instance's folder (merged over config.yaml at start) and apply after a restart; the dashboard and the console itself are locked.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  {{ pending_bars(fx.instances) }}
+  <div class="split">
+    <div id="fx" style="display:flex;flex-direction:column;gap:18px;min-width:0">
+    {% for g in fx.groups %}
+      {% set rows = g.rows if show != "changed" else g.rows|selectattr("changed")|list %}
+      {% if rows %}
+      <section class="section" data-group>
+        <div class="tablewrap"><table>
+          <thead><tr><th>{{ g.group }}</th>{% for i in fx.instances %}<th class="c">{{ dot(i.status) }} {{ i.name }}</th>{% endfor %}</tr></thead>
+          <tbody>
+          {% for r in rows %}
+          {% set here = "/admin/compare/features?sel=" ~ r.feature %}
+          <tr data-text="{{ r.label }} {{ r.feature }}"{% if r.feature == sel %} class="sel"{% endif %}>
+            <td><a class="rowlink" href="{{ here }}">{{ r.label }}</a> <span class="note mono">{{ r.feature }}</span>{% if r.locked %} <span class="pill">locked</span>{% endif %}</td>
+            {% for c in r.cells %}<td class="c">
+              {% if not c.known %}<span class="muted">–</span>
+              {% else %}{% set want = c.on if c.pending is none else c.pending %}
+                {{ switch(c.instance, r.feature, want, here, r.label ~ " for " ~ c.instance, r.locked) }}
+                {% if want != c.on %}<div class="note" style="color:var(--warn)">{{ "on" if want else "off" }} after restart</div>{% endif %}
+              {% endif %}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+      </section>
+      {% endif %}
+    {% else %}<div class="list"><div class="empty">No feature data (instances down or older than this console).</div></div>{% endfor %}
+    </div>
+
+    <aside class="inspector" aria-label="Selected feature">
+      {% if pick %}
+      <div><div class="k">Selected</div><h2>{{ pick.label }}</h2><span class="note mono">{{ pick.feature }} · {{ pick.group }}</span></div>
+      <div class="list">
+        {% for c in pick.cells %}{% set want = c.on if c.pending is none else c.pending %}
+        <div class="li"><div class="lab"><b>{{ c.instance }}</b><small>{% if not c.known %}not in this version{% elif want != c.on %}{{ "On" if c.on else "Off" }} now · {{ "on" if want else "off" }} after restart{% else %}{{ "On" if c.on else "Off" }}{% endif %}{% if c.pending is not none %} · admin override{% else %} · config file{% endif %}</small></div>
+          {% if c.known %}{% if c.pending is not none and not pick.locked %}{{ act("reset", c.instance, "/admin/compare/features?sel=" ~ pick.feature, "Reset", {"key": pick.feature ~ ".enabled"}, "plain", title="back to config.yaml") }}{% endif %}
+          {{ switch(c.instance, pick.feature, want, "/admin/compare/features?sel=" ~ pick.feature, pick.label ~ " for " ~ c.instance, pick.locked) }}{% endif %}</div>
+        {% endfor %}
+      </div>
+      <div><div class="k">Recent changes</div>
+        {% for e in recent %}<div class="note">{{ e.at|ago }} · {{ e.target }} · {{ e.result }}</div>{% else %}<div class="note">None in the audit log.</div>{% endfor %}</div>
+      {% else %}
+      <p class="muted">Select a feature to see who has it, where the setting comes from and its recent changes.</p>
+      {% endif %}
+      <p class="note">Only names and states reach this window.</p>
+    </aside>
+  </div>
+</div>
+{% endblock %}

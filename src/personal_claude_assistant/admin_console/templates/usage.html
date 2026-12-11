@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_ui.html" import dot, role_pill, about %}
+{% block title %}Usage · Jarvis Admin{% endblock %}
+{% block heading %}Usage{% endblock %}
+{% block sub %}everyone · last {{ ins.days }} days{% endblock %}
+{% block tools %}
+<span class="seg"><a href="/admin/activity/usage?days=7" aria-current="{{ 'page' if ins.days == 7 else 'false' }}">7 days</a><a href="/admin/activity/usage?days=30" aria-current="{{ 'page' if ins.days == 30 else 'false' }}">30 days</a></span>
+{% call about() %}<p>Counts and costs only. Notification counts start with the console's P3 version; kind totals cover 30 days.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="charts">
+  {% with c=ins.spend, title="Spend per day", total_label="$%.2f total"|format(ins.spend.total) %}{% include "_chart.html" %}{% endwith %}
+  {% with c=ins.agent_runs, title="Sub-agent runs per day", total_label="%d runs"|format(ins.agent_runs.total) %}{% include "_chart.html" %}{% endwith %}
+  {% with c=ins.notices, title="Notifications sent per day", total_label="%d sent"|format(ins.notices.total) %}{% include "_chart.html" %}{% endwith %}
+  </div>
+  <section class="section"><div class="st"><h2>Per person</h2></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Person</th><th class="c">Spend</th><th class="c">Per day</th><th class="c">Runs</th><th class="c">Sub-agent runs</th><th class="c">Notifications</th><th class="c">Held</th><th>By kind</th></tr></thead>
+    <tbody>
+    {% for i in ins.instances %}
+    <tr><td>{{ dot(i.status) }} <a href="/admin/people/{{ i.name }}">{{ i.name }}</a> {{ role_pill(i.role) }}</td>
+      {% if i.has_data %}
+      <td class="c">${{ "%.2f"|format(i.spend) }}</td><td class="c">${{ "%.2f"|format(i.avg) }}</td><td class="c">{{ i.runs }}</td><td class="c">{{ i.agent_runs }}</td>
+      <td class="c">{{ i.sent }}</td><td class="c" title="held for quiet hours or a digest">{{ i.held }}</td>
+      <td class="note">{% for k, n in i.by_kind %}{{ k }} {{ n }}{{ ", " if not loop.last }}{% else %}–{% endfor %}</td>
+      {% else %}<td colspan="7" class="muted">no data (down or older version)</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div></section>
+</div>
+{% endblock %}

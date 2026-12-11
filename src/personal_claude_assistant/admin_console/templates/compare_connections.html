@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_ui.html" import dot, act, when, about, flash, pending_bars %}
+{% set TONE = {'on':'ok','basic':'ok','needs_action':'warn','paused':'warn','error':'bad'} %}
+{% block title %}Connections · Jarvis Admin{% endblock %}
+{% block heading %}Connections{% endblock %}
+{% block sub %}state and last sync per person · select a row to pause, resume or disconnect{% endblock %}
+{% block tools %}
+{% call about() %}<p>Accounts, calendars and the data itself never reach the console. Pause keeps settings and data and takes nothing in. Disconnect deletes what the instance stored for that service and asks you to type the name first.</p>{% endcall %}
+{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  {{ pending_bars(cx.instances) }}
+  <div class="split">
+    <div class="tablewrap"><table>
+      <thead><tr><th>Service</th>{% for i in cx.instances %}<th>{{ dot(i.status) }} {{ i.name }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in cx.rows %}
+        <tr{% if r.service == sel %} class="sel"{% endif %}><td><a class="rowlink" href="/admin/compare/connections?sel={{ r.service }}">{{ r.service }}</a></td>
+        {% for c in r.cells %}<td>{% if c.state is none %}<span class="muted">–</span>{% else %}<span class="pill {{ TONE.get(c.state, '') }}">{{ c.state|replace("_", " ") }}</span>{% endif %}</td>{% endfor %}</tr>
+      {% else %}<tr><td class="muted">No connection data (connections off, or instances down).</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    <aside class="inspector" aria-label="Selected connection">
+      {% if pick %}
+      {% set back = "/admin/compare/connections?sel=" ~ pick.service %}
+      <div><div class="k">Selected</div><h2>{{ pick.service }}</h2></div>
+      <div class="list">
+        {% for c in pick.cells %}
+        <div class="li" style="flex-wrap:wrap"><div class="lab"><b>{{ c.instance }}</b><small>{% if c.state is none %}not set up{% else %}{{ c.state|replace("_", " ") }}{% if c.last_sync %} · synced {{ when(c.last_sync) }}{% endif %}{% endif %}</small></div>
+          {% if c.state is not none and c.state != "off" %}<div class="acts">
+            {% if c.state == "paused" %}{{ act("resume", c.instance, back, "Resume", {"service": pick.service}) }}
+            {% else %}{{ act("pause", c.instance, back, "Pause", {"service": pick.service}) }}{% endif %}
+            {{ act("disconnect", c.instance, back, "Disconnect…", {"service": pick.service}, sheet=true) }}</div>{% endif %}</div>
+        {% endfor %}
+      </div>
+      {% else %}<p class="muted">Select a service to pause, resume or disconnect it for one person.</p>{% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}

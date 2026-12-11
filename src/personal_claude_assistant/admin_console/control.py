@@ -245,12 +245,15 @@ class Controller:
         loop.call_later(self.self_delay, fire)
         return f"Restarting {target} (this console reconnects by itself)…"
 
-    async def secrets(self) -> list[dict[str, Any]]:
-        """Per instance: which allow-listed keys and credential files are set (asked of each instance on
-        ``/ops/control/secrets``; names and times only, filtered again in ``views.secrets``)."""
+    async def secrets(self, only: str = "") -> list[dict[str, Any]]:
+        """Per instance (or just ``only``): which allow-listed keys and credential files are set (asked
+        of each instance on ``/ops/control/secrets``; names and times only, filtered again in
+        ``views.secrets``)."""
         out = []
         for row in await self.rows():
             name = str(row.get("name", ""))
+            if only and name != only:
+                continue
             entry: dict[str, Any] = {"name": name, "role": row.get("role") or "", "reply": None, "error": ""}
             inst = find(name, self.root)
             if inst is None or not row.get("enabled", True):

@@ -1,6 +1,6 @@
-{# one bar chart: c = views.bars(...); title; unit #}
-<section class="card">
-  <div class="row"><h2>{{ title }}</h2><span class="note" style="margin-left:auto">{{ total_label }}</span></div>
+{# one bar chart: c = views.bars(...); title; total_label #}
+<div class="chart-card">
+  <div class="row"><h2>{{ title }}</h2>{% if total_label %}<span class="note" style="margin-left:auto">{{ total_label }}</span>{% endif %}</div>
   {% if c.bars and c.total %}
   <svg class="chart" viewBox="0 0 {{ c.w }} {{ c.h + 16 }}" role="img" aria-label="{{ title }}, {{ c.first }} to {{ c.last }}">
     <line x1="0" x2="{{ c.w }}" y1="{{ c.h }}" y2="{{ c.h }}"/>
@@ -8,4 +8,4 @@
     <text x="0" y="{{ c.h + 13 }}">{{ c.first }}</text><text x="{{ c.w }}" y="{{ c.h + 13 }}" text-anchor="end">{{ c.last }}</text>
   </svg>
   {% else %}<p class="note">No data for this period.</p>{% endif %}
-</section>
+</div>

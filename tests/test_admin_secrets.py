@@ -175,11 +175,14 @@ def test_secrets_screen_and_security_buttons(tmp_path):
         token = _signed_in(c, rig.svc)
         page = c.get("/admin/secrets").text
         assert "Missing for an enabled feature: location: OWNTRACKS_PASSWORD missing" in page
-        assert "dashboard_token" in page and "2026-12-01 10:00" in page and "missing" in page
+        assert (
+            "dashboard_token" in page and 'datetime="2026-12-01T10:00:00+01:00"' in page and "missing" in page
+        )
+        assert c.get("/admin/people/sam/secrets").text.count("dashboard_token") == 1  # one person per page
         api = c.get("/admin/api/v1/secrets", headers={"Authorization": f"Bearer {token}"})
         assert api.status_code == 200 and VALUE not in api.text and VALUE not in page
         sec = c.get("/admin/security").text
-        assert "Scan now" in sec and "Backup now" in sec
+        assert "Scan now" in sec and "Back up now" in sec
         r = c.post("/admin/do", data={"action": "scan", "target": "sam", "back": "/admin/security"},
                    follow_redirects=False)  # fmt: skip
         assert r.status_code == 303 and r.headers["location"].startswith("/admin/system/health?msg=")

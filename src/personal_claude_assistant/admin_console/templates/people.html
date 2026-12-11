@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, role_pill, status_text, flash %}
+{% block title %}People · Jarvis Admin{% endblock %}
+{% block heading %}People{% endblock %}
+{% block sub %}from the instance registry · one admin at a time{% endblock %}
+{% block main %}
+<div class="page">
+  {{ flash(msg, ok) }}
+  <div class="list">
+    {% for u in users %}
+    <a class="li indent" href="/admin/people/{{ u.name }}">
+      {{ avatar(u.name) }}
+      <div class="lab"><div class="row" style="gap:6px"><b>{{ u.name }}</b>{{ role_pill(u.role) }}{% if u.restart_needed %}<span class="pill warn">restart pending</span>{% endif %}</div>
+        <small><span class="dot {{ u.status }}"></span> {{ status_text(u.status, u.uptime) }}{% if u.version %} · v{{ u.version }}{% endif %}{% if u.port %} · port {{ u.port }}{% endif %} · {{ u.devices_count }} phone{{ "s" if u.devices_count != 1 }}</small></div>
+      <span class="val">{{ u.share_points|join(", ") }}</span>
+    </a>
+    {% else %}<div class="empty">No instances found.</div>{% endfor %}
+  </div>
+  <p class="help note">Open a person to change their role, features, permissions and connections, or to restart their Jarvis.</p>
+</div>
+{% endblock %}

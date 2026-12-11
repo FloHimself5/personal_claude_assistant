@@ -157,7 +157,24 @@ def menubar(rows: list[dict[str, Any]], limit: int = 5) -> dict[str, Any]:
             for c in ov["instances"]
         ],
         "needs": [f"{name}: {line}" for name, line in ov["attention"][:limit]],
+        "jobs_active": max(k["jobs"], sum(a["running"] + a["waiting"] + a["queued"] for a in agents(rows))),
+        "jobs": active_jobs(rows)[:limit],
     }
+
+
+ACTIVE_JOBS = ("running", "waiting", "queued")
+
+
+def active_jobs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Running, waiting and queued jobs of every instance: id, agent, status only (for the menu bar)."""
+    out = []
+    for a in agents(rows):
+        for j in a["recent"]:
+            if j.get("status") in ACTIVE_JOBS:
+                out.append({"instance": a["name"], "id": str(j.get("id") or ""),
+                            "agent": str(j.get("agent") or ""), "status": str(j.get("status"))})  # fmt: skip
+    order = {s: i for i, s in enumerate(ACTIVE_JOBS)}
+    return sorted(out, key=lambda j: order.get(j["status"], 9))
 
 
 # ---- P2 control screens (settings names, values and states only) ---------------------------------------
@@ -171,7 +188,7 @@ def _control(row: dict[str, Any]) -> dict[str, Any]:
 def _columns(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {"name": r.get("name", ""), "role": r.get("role") or "", "status": status_of(r),
-         "restart_needed": bool(_control(r).get("restart_needed"))}
+         "restart_needed": bool(_control(r).get("restart_needed")), "pending_n": len(pending_changes(r))}
         for r in rows
     ]  # fmt: skip
 
@@ -189,8 +206,17 @@ def features(rows: list[dict[str, Any]]) -> dict[str, Any]:
             pending = (_control(r).get("overrides") or {}).get(f"{f}.enabled")
             cells.append({"instance": r.get("name", ""), "known": f in feats, "on": bool(feats.get(f)),
                           "pending": pending})  # fmt: skip
-        out_rows.append({"feature": f, "locked": f in LOCKED_FEATURES, "cells": cells})
-    return {"instances": _columns(rows), "rows": out_rows}
+        changed = any(
+            c["known"] and c["pending"] is not None and bool(c["pending"]) != c["on"] for c in cells
+        )
+        out_rows.append({"feature": f, "locked": f in LOCKED_FEATURES, "cells": cells, "changed": changed,
+                         "label": feature_label(f), "group": feature_group(f)})  # fmt: skip
+    groups = [
+        {"group": g, "rows": [r for r in out_rows if r["group"] == g]}
+        for g in GROUP_ORDER
+        if any(r["group"] == g for r in out_rows)
+    ]
+    return {"instances": _columns(rows), "rows": out_rows, "groups": groups}
 
 
 def permissions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

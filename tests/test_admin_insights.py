@@ -340,3 +340,45 @@ def test_sse_events_and_watch():
                   retry_s=0)  # fmt: skip
     assert seen == {"url": "https://h/admin/events", "headers": {"Authorization": "Bearer t"}}
     assert len(calls) >= 3  # first load, the overview event, the fallback refresh
+
+
+def test_popover_sections_jobs_and_backup_all():
+    rows = _rows()
+    rows[0]["summary"]["budget_cap_usd"] = 5.0
+    mb = views.menubar(rows)
+    assert mb["jobs_active"] == 2 and mb["jobs"] == [{"instance": "alex", "id": "j1", "agent": "coder",
+                                                      "status": "running"}]  # fmt: skip
+    assert SECRET not in json.dumps(mb)
+    m = desktop.popover_model(mb)
+    assert m["jobs"] == [{"line": "alex · coder", "status": "running"}] and m["jobs_active"] == 2
+    assert m["bars"] == {"alex": 30, "sam": None} and m["pct"] == 30 and m["spend"] == "$1.50"
+    assert m["status"] == f"{len(m['needs'])} need{'s' if len(m['needs']) == 1 else ''} you"
+    assert m["tone"] == "warn" and m["up_names"] == ["alex"] and m["restarts"] == []
+    mb["instances"][1]["restart_needed"] = True
+    assert desktop.popover_model(mb)["restarts"] == ["sam"]
+    assert desktop.popover_model({"instances": [], "needs": []})["status"] == "All good"
+    off = desktop.popover_model(None)
+    assert off["status"] == "Not reachable" and off["jobs"] == [] and off["tone"] == "bad"
+
+    sent = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        sent.append((url, json))
+        if json["target"] == "sam":
+            raise httpx.ConnectError("gone")
+        return httpx.Response(200, json={"line": "alex: backup ok"}, request=httpx.Request("POST", url))
+
+    lines = desktop.backup_all({"url": "https://h", "token": "t"}, ["alex", "sam"], post=post)
+    assert lines == ["alex: backup ok", "sam: backup not started (ConnectError)"]
+    assert sent[0] == ("https://h/admin/api/v1/control", {"action": "backup", "target": "alex"})
+
+
+def test_jobs_table_one_list_with_person_filter():
+    from personal_claude_assistant.admin_console import people
+
+    jt = people.jobs_table(_rows())
+    assert [(j["instance"], j["agent"]) for j in jt["jobs"]] == [("alex", "coder")] and "task" not in jt[
+        "jobs"
+    ][0]
+    assert jt["totals"] == {"running": 1, "waiting": 0, "queued": 1} and jt["unknown"] == ["sam"]
+    assert people.jobs_table(_rows(), "sam")["jobs"] == []
