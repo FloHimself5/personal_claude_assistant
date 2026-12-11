@@ -137,6 +137,7 @@ routines:
   # delegations:              # run now: /routine run <name>; days: daily | weekdays | weekends | mon,wed,…
   #   - {name: weekly_report, agent: research, goal: "Summarize this week's new notes.", time: "07:00", days: mon}
   #     context_exports: [research.sources]   # optional: append another agent's export as context
+  #     deferrable: true      # default: waits while the 5-hour window is above autonomy.budget_pct; false = urgent
   #   # days also take day1 (1st of the month), day1,day15 …:
   #   - {name: jobhunt_monthly, agent: jobhunt, mode: status, time: "09:00", days: day1,
   #      goal: "Send the monthly Eigenbemühungen list and the funnel per source (found → interested → applied → reply → interview). Follow instructions/status.md."}
@@ -602,3 +603,9 @@ mealplan:                     # weekly dinner plan from your own recipes (needs 
   default_cook: admin         # admin | partner | together
   # cooks: {sat: together}    # usual cook per weekday
   nudge_time: "16:00"         # the day's cook hears about missing items or long prep
+
+autonomy:                     # what Jarvis does on its own (docs/plugins.md "Autonomy"); app: /autonomy/feed, chat: /auto
+  enabled: true
+  kill_switch: false          # true pauses every automatic action (asks still come); /auto off|on
+  levels: {}                  # kind (or glob) -> off | ask | tell | silent, e.g. "kitchen.*": ask (raising stops at the kind's cap)
+  budget_pct: 90              # 5-hour window used at least this much: non-urgent background model work waits for the reset

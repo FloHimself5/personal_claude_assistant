@@ -1147,6 +1147,30 @@ see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], sou
 
 The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`.
 
+## Autonomy: `/autonomy/*` (`features.autonomy`)
+
+What Jarvis did on its own ("Jarvis did" feed), undo, the open asks, and the level per action kind
+(`core/autonomy.py`; levels `off < ask < tell < silent`; see docs/plugins.md "Autonomy").
+
+- `GET /autonomy/feed?limit=` -> `{items: [{id, kind, kind_title, title, level, state, created, expires, can_undo,
+  can_decide, source}], meta: {enabled, kill_switch, usage: {percent, threshold, deferring, resets_at, waiting[]},
+  suggestions: [kind], lowered: [kind]}}` newest first. `state`: `done | undone | failed | pending | approved |
+  denied`. `meta.usage.deferring`: the 5-hour window is at or above `autonomy.budget_pct` (90 %) and non-urgent
+  background model work waits for the reset; `suggestions` = kinds approved 10 times in a row (offer to raise
+  them; never automatic); `lowered` = kinds undone 3 times in 14 days (one level lower for now).
+- `POST /autonomy/undo/{id}` -> `{state: "undone"}`; 409 `expired` (after 24 h) / `not_undoable`, 404 unknown.
+- `POST /autonomy/approve/{id}` -> `{state: "done"}` · `POST /autonomy/deny/{id}` -> `{state: "denied"}` for a
+  `pending` ask; 409 when already decided or expired (7 days). The same asks also arrive as a chat card with
+  durable Do it / Skip buttons (inbox kind `approval`); an ask whose card was held (quiet hours) is listed in
+  `GET /inbox` as `autonomy:<id>` (open `today`).
+- `GET /autonomy/levels?instance=` -> `{instance, live, enabled, kill_switch, levels_allowed, kinds: [{name, title,
+  reversible, max_level, cap, default_level, configured, level, lowered, suggest_raise, never: []}]}`. `cap` is the
+  highest level the kind can ever get (hard-never categories `pay`, `delete_data`, `read_partner_data` -> `off`,
+  `send_external` -> `ask`).
+- `PUT /autonomy/levels {instance?, levels: {kind or glob: level | null}, kill_switch?}` -> the same shape. This
+  instance: live at once and kept in `admin.overrides.yaml`. Another instance (`instance` set): admin only (403
+  otherwise), written to that instance's overlay, `restart_needed: true`. 400 for an unknown level.
+
 ## What Jarvis learned: `/learned` (`features.learned`)
 
 New or changed long-term facts not yet answered in the weekly review (this instance's fact store only). A fact is

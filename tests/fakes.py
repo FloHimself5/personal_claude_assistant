@@ -209,3 +209,17 @@ class FakeAgent:
             raise ValueError("Unknown model 'x'. Available: haiku, sonnet, default")
         self.model = self.model_aliases()[alias]
         return self.model
+
+
+class FakeNotify:
+    """core/notify.Notify stand-in: records `send` calls as (text, actions, kwargs); `held=True` acts like the
+    notice gate took the message (returns no message ids)."""
+
+    def __init__(self, held: bool = False) -> None:
+        self.sent: list[tuple[str, dict | None, dict]] = []
+        self.held = held
+        self.gate = None
+
+    async def send(self, text: str, actions: dict | None = None, **kw) -> list[str]:
+        self.sent.append((text, actions, kw))
+        return [] if self.held else [str(len(self.sent))]

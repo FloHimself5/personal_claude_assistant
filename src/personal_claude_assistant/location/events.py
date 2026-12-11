@@ -1,31 +1,28 @@
-"""Tiny in-process event bus for zone events (``arrived`` / ``left``) — e.g. smart-home hooks later."""
+"""Zone events (``arrived`` / ``left``) on the core event bus (core/events.py).
+
+The location service keeps its own bus for its listeners (the log line, hooks); every event is also
+forwarded to the process-wide bus, where automations subscribe with ``bus().subscribe(ZoneEvent, fn)``."""
 
 from __future__ import annotations
 
-import inspect
-import logging
 from collections.abc import Awaitable, Callable
 
+from ..core import events as core_events
 from .store import ZoneEvent
-
-log = logging.getLogger(__name__)
 
 Listener = Callable[[ZoneEvent], Awaitable[None] | None]
 
 
-class EventBus:
-    def __init__(self) -> None:
-        self.listeners: list[Listener] = []
+class EventBus(core_events.EventBus):
+    def __init__(self, forward: bool = True) -> None:
+        super().__init__()
+        self.forward = forward
 
-    def subscribe(self, fn: Listener) -> None:
-        self.listeners.append(fn)
+    def subscribe(self, fn: Listener, key: type | str = ZoneEvent) -> core_events.Unsubscribe:  # type: ignore[override]
+        return super().subscribe(key, fn)
 
     async def emit(self, event: ZoneEvent) -> None:
-        """Calls every listener; one failing listener never stops the others."""
-        for fn in list(self.listeners):
-            try:
-                res = fn(event)
-                if inspect.isawaitable(res):
-                    await res
-            except Exception:
-                log.exception("zone event listener failed (%s %s)", event.kind, event.zone)
+        """Calls every listener (one failing listener never stops the others), then the core bus."""
+        await self.publish(event)
+        if self.forward:
+            await core_events.bus().publish(event)

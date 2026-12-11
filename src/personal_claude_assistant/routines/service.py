@@ -19,6 +19,7 @@ from ..config import DelegationRoutineConfig, RoutinesConfig
 from ..core.interfaces import ActionCallback, CardButton, OutgoingMessage, send_with_actions
 from ..core.limits import retry_delay
 from ..core.notice import make_notice
+from ..core.usage_gate import usage_gate
 from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
@@ -548,6 +549,8 @@ class RoutineService(Brief2Mixin):
         retried (after the usage limit resets when known, else in 30 min) up to 3 times; the error
         card is posted only after the last failure."""
         ws = self.base_ctx.workspace
+        if ws is not None and attempt < self.UPKEEP_RETRIES:  # not when run by hand
+            await usage_gate().wait("memory_upkeep")  # A32: nightly, not urgent
         if ws is None or (self.budget is not None and self.budget.reached()):
             log.info("memory upkeep skipped (no workspace or daily budget reached)")
             return
@@ -702,6 +705,8 @@ class RoutineService(Brief2Mixin):
     async def _delegate(self, d: DelegationRoutineConfig) -> None:
         """Start a scheduled delegation as a normal (announced, relayed) job."""
         assert self.manager
+        if d.deferrable:  # A32: waits while the 5-hour window is nearly used up
+            await usage_gate().wait(f"delegation:{d.name}")
         if await self._over_budget(d.name):
             return
         spec = self.manager.registry[d.agent]

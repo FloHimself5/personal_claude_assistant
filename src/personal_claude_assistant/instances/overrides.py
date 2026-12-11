@@ -31,7 +31,7 @@ HEADER = (
 LOCKED_FEATURES = frozenset({"dashboard", "admin_console", "instance"})
 """Never switched from the console: turning them off would cut the console itself off."""
 PERMISSIONS = ("agent.user_models", "delegation.user_enabled_tools", "agent.daily_budget_usd",
-               "delegation.max_concurrent")  # fmt: skip
+               "delegation.max_concurrent", "autonomy.kill_switch", "autonomy.levels")  # fmt: skip
 """The permission keys the console may set (besides ``<feature>.enabled``)."""
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _GLOB = re.compile(r"[A-Za-z0-9_*?.\-\[\]]{1,80}")
@@ -78,9 +78,33 @@ def check(key: str, value: Any) -> Any:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10:
             raise ValueError("max concurrent jobs is a whole number 0-10")
         return value
+    if key == "autonomy.kill_switch":
+        if not isinstance(value, bool):
+            raise ValueError("kill switch must be true or false")
+        return value
+    if key == "autonomy.levels":
+        return _levels(value)
     from ..usersettings.catalog import check_overlay  # user settings changed from chat (usersettings/)
 
     return check_overlay(key, value)
+
+
+_KIND = re.compile(r"[a-z][a-z0-9_]{0,40}\.[a-z0-9_*?]{1,60}|[a-z][a-z0-9_]{0,40}\.\*")
+LEVELS = ("off", "ask", "tell", "silent")
+
+
+def _levels(value: Any) -> dict[str, str]:
+    """``autonomy.levels``: {kind or glob: off|ask|tell|silent} (caps are applied at run time)."""
+    if not isinstance(value, dict) or len(value) > 200:
+        raise ValueError("autonomy.levels must be a map of kind -> level")
+    out: dict[str, str] = {}
+    for k, v in value.items():
+        if not isinstance(k, str) or not _KIND.fullmatch(k):
+            raise ValueError(f"unknown action kind {k!r}")
+        if v not in LEVELS:
+            raise ValueError(f"level of {k} must be one of {', '.join(LEVELS)}")
+        out[k] = v
+    return out
 
 
 def _str_list(value: Any, key: str) -> list[str]:

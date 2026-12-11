@@ -365,6 +365,8 @@ class DelegationRoutineConfig(_Timed):
     """daily | weekdays | weekends | mon,wed,…"""
     context_exports: list[str] = Field(default_factory=list)
     """``agent.export`` names (agents.yaml card.exports) appended to the goal as read-only context."""
+    deferrable: bool = True
+    """Not urgent: waits while the 5-hour window is nearly used (``autonomy.budget_pct``)."""
 
     @field_validator("name")
     @classmethod
@@ -1695,6 +1697,22 @@ class UpdateCanaryConfig(BaseModel):
     poll_seconds: float = Field(60.0, ge=0.05)
 
 
+class AutonomyConfig(BaseModel):
+    """What Jarvis may do on its own (core/autonomy.py, docs/plugins.md): action kinds with a level each
+    (off | ask | tell | silent). Levels set here lower a kind freely; raising stops at the kind's cap, and
+    the hard-never list (pay, delete data, read the partner's data; outside mail needs an approval) can't be
+    raised at all. The admin console's overlay may set ``autonomy.levels`` / ``autonomy.kill_switch``."""
+
+    enabled: bool = True
+    kill_switch: bool = False
+    """Pause every automatic action (asks still queue)."""
+    levels: dict[str, Literal["off", "ask", "tell", "silent"]] = Field(default_factory=dict)
+    """Kind name (or glob like ``kitchen.*``) -> level."""
+    budget_pct: float = Field(90.0, ge=1, le=100)
+    """Defer non-urgent background model work while the 5-hour window is used at least this much (A32)."""
+    feed_limit: int = Field(50, ge=1, le=500)
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1764,6 +1782,7 @@ class Settings(BaseModel):
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
     claude_login: ClaudeLoginConfig = Field(default_factory=ClaudeLoginConfig)
     update_canary: UpdateCanaryConfig = Field(default_factory=UpdateCanaryConfig)
+    autonomy: AutonomyConfig = Field(default_factory=AutonomyConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

@@ -147,10 +147,22 @@ def router_contributions(app: App, router: Any) -> None:
 
 
 def start_feature_tasks(app: App, bg: Callable[[App, Any, str], None]) -> None:
-    """Start each feature's background tasks (cancelled with the other background tasks on shutdown)."""
+    """Start each feature's background tasks (cancelled with the other background tasks on shutdown).
+    Each runs under core/supervise.py: a crashed loop is restarted with back-off (A33)."""
+    from ..core.autonomy_service import autonomy
+    from ..core.supervise import supervise
+
+    async def alert(text: str) -> None:
+        if app.notify is not None:
+            await app.notify.send(text, kind="report", tier="for_you", audience="system")
+
+    stop = app.stop
+    assert stop is not None
     for a in app.features:
         for i, run in enumerate(_guard(a.feature, "background", a.feature.background, [])):
-            bg(app, run(app.stop), f"{a.feature.name}-{i}")
+            name = f"{a.feature.name}-{i}"
+            task = supervise(name, lambda run=run: run(stop), stop, service=autonomy, alert=alert)
+            bg(app, task, name)
 
 
 def doctor_contributions(app: App, doctor: Any) -> None:

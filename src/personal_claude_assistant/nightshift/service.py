@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton, CardSection, CardStat, IncomingMessage
 from ..core.quiet import QuietHours, parse_hhmm
+from ..core.usage_gate import usage_gate
 from ..debugger.git import GitError
 from ..diagnostics.redact import redact
 from . import gitops
@@ -259,6 +260,14 @@ class NightShift:
             if self._paused_until and now < self._paused_until:
                 self.state = "paused"
                 await self._sleep(cfg.poll_seconds)
+                continue
+            gate = usage_gate()
+            if gate.deferring():  # A32: leave the rest of the 5-hour window to chat
+                resets = gate.resets_at()
+                self._note("5-hour window nearly used: waiting for the reset")
+                reset_at = datetime.fromtimestamp(resets, now.tzinfo) if resets else None
+                if not await self._wait_limit(reset_at, stop_at - reserve, key):
+                    break
                 continue
             slot = None
             if self.slots is not None:

@@ -88,6 +88,40 @@ plugins:
 Test a feature with a tiny fake registered the way `tests/test_features.py` and the boot variant in
 `tests/test_app_boot.py` do. Never use real network in tests.
 
+## Autonomy: actions Jarvis does on its own
+
+Anything a feature does without being asked goes through one policy (`core/autonomy.py`) and one log
+(`core/donelog.py`, the app's "Jarvis did" feed, docs/app-api.md). Register a kind with its inverse and propose
+the action; the policy picks the level (config `autonomy.levels`, capped by the kind and the hard-never list),
+applies the kill switch (`/auto off`), token budget and 5-hour window (`uses_model=True`), and quiet hours /
+driving for the "tell" line:
+
+```python
+from personal_claude_assistant.core.autonomy import ActionKind, register_kind
+from personal_claude_assistant.core.autonomy_service import autonomy
+
+register_kind(
+    ActionKind(
+        "kitchen.shopping_add",
+        reversible=True,
+        max_level="silent",
+        default_level="tell",
+        title="Add to the shopping list",
+    ),
+    do=add_item,
+    undo=remove_item,
+)
+
+if (auto := autonomy()) is not None:  # None while autonomy.enabled is false
+    await auto.propose("kitchen.shopping_add", {"item": "milk"}, title="Milk is out: added to the list")
+```
+
+`do(payload)` may return `{"undo": {...}}` for the inverse (default: the same payload). Kinds without an inverse
+stop at `ask` unless `harmless=True`. Events to trigger on come from `core/events.bus()` (e.g. `ZoneEvent`).
+Background work that may wait calls `await usage_gate().wait("label")` (core/usage_gate.py) before a model run.
+Every `background()` task runs supervised (core/supervise.py): a crash restarts it after 1/5/15 min, at most 3
+times an hour, then a notice goes to the admin.
+
 ## First migrated feature: parking
 
 `parking/feature.py` (`ParkingFeature`, registered in `BUILTIN`) is the reference for a built-in with a service,
