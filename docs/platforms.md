@@ -37,7 +37,7 @@ fails only when an enabled feature is missing a tool or package.
 | Tailscale watchdog (`connectivity`) | yes (starts the app, re-adds serve) | yes (checks, re-adds serve; cannot start `tailscaled`) | no | no (host or sidecar does it) |
 | Debugger self-fixes + boot rollback | yes | yes (git checkout + systemd) | no restart hook | no (no git checkout in the image) |
 | Spotify control (Web API) | yes | yes | yes¹ | yes |
-| Spotify speaker chain (Bluetooth speakers, Mac player) | yes | no | no | no |
+| Spotify speaker chain (Bluetooth speakers, local player) | yes | yes, with `bluetoothctl` (fake-tested only, not yet run on a real box; the Spotify player must already run) | no | no |
 | Library "Open on Mac" / "Show in Finder" buttons, Finder link | yes | no | no | no |
 | Desktop window (`jarvis-desktop`, pywebview) | yes | untested (needs GTK or Qt WebKit) | untested (WebView2) | no |
 | Menu-bar item, Dock icon, `Jarvis.app` bundle | yes | no | no | no |
@@ -73,11 +73,11 @@ without it; everything else only matters for the named feature.
 | 15 | Tailscale + its CLI | private HTTPS URL for the phone app/dashboard; connectivity watchdog | all (watchdog: macOS, Linux) | apt/winget; any reverse proxy with HTTPS also works | optional (needed for the phone app away from home) |
 | 16 | Node.js (`node`, `npx`) | MCP servers of sub-agents that start with npx/node | all | apt / winget `OpenJS.NodeJS.LTS` | optional |
 | 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
-| 18 | `blueutil` | connect Bluetooth speakers (`spotify.speakers`) | macOS | none yet (follow-up: `bluetoothctl`) | optional |
-| 19 | `switchaudio-osx` | route the Mac's audio output to the speaker | macOS | none yet (follow-up: `pactl`/`wpctl`) | optional |
-| 20 | `system_profiler` | read the Mac's Bluetooth address and audio devices | macOS | none | optional |
-| 21 | Spotify desktop app | local player for the speaker chain (`spotify.mac_player`) | macOS | phone fallback (`spotify.fallback: phone`) | optional |
-| 22 | `bleak` (`--extra speakers`) | BLE power-on for Ultimate Ears speakers | cross-platform library, but only used by the macOS speaker chain | — | optional |
+| 18 | `blueutil` | connect Bluetooth speakers (`spotify.speakers`) | macOS | Linux: `bluetoothctl` (BlueZ, `apt install bluez`) | optional |
+| 19 | `switchaudio-osx` | route the Mac's audio output to the speaker | macOS | Linux: `pactl` (PulseAudio or PipeWire's pulse server); without it the system's own choice is used | optional |
+| 20 | `system_profiler` | read the Mac's Bluetooth address and audio devices | macOS | Linux: `bluetoothctl show` | optional |
+| 21 | Spotify desktop app | local player for the speaker chain (`spotify.mac_player`) | macOS (started on demand); Linux (must already run and show up as a "Computer" device) | phone fallback (`spotify.fallback: phone`) | optional |
+| 22 | `bleak` (`--extra speakers`) | BLE power-on for Ultimate Ears speakers | macOS, Linux (cross-platform library) | — | optional |
 | 23 | `open` | "Open on Mac"/"Show in Finder" buttons; starting the Tailscale app | macOS | none (buttons hidden elsewhere) | optional |
 | 24 | pywebview + pyobjc/AppKit (`--extra desktop`) | desktop window; menu-bar item and Dock icon (AppKit) | window: all (untested off macOS); menu bar: macOS | GTK/Qt (Linux), WebView2 (Windows) | optional |
 | 25 | `osascript`, `iconutil` | `scripts/install_desktop_app.py`: build `Jarvis.app`, Desktop alias | macOS | none; use the dashboard PWA | optional |
@@ -106,7 +106,7 @@ without it; everything else only matters for the named feature.
 | `voice-mac` | mlx-whisper (already a default dependency on Apple Silicon) | explicit installs |
 | `voice-mlx` | mlx-audio (Qwen3-TTS) | spoken replies in the designed voice on Apple Silicon (`tts.engine: qwen3`) |
 | `secrets` | keyring | mail password from the OS secret store on Linux/Windows |
-| `speakers` | bleak | Ultimate Ears power-on (macOS speaker chain) |
+| `speakers` | bleak | Ultimate Ears power-on (speaker chain) |
 | `desktop` | pywebview, Pillow | `jarvis-desktop` window |
 | `dev` | pytest, pytest-asyncio, ruff | pip users; `uv sync` installs the equal `dev` group by default |
 
@@ -287,7 +287,7 @@ What to change in `config.yaml`:
 | `connectivity.tailscale_cli` | `/Applications/Tailscale.app/…` | delete the line (found on `PATH`); in Docker set `connectivity.enabled: false` |
 | `dashboard.public_url` | old tailnet URL | the new machine's URL |
 | `dashboard.host` | `127.0.0.1` | unchanged; Docker overrides it with `JARVIS_BIND_HOST=0.0.0.0` |
-| `spotify.speakers`, `spotify.mac_player` | Bluetooth speaker chain | remove; `spotify.fallback: phone` keeps the morning playlist |
+| `spotify.speakers`, `spotify.mac_player` | Bluetooth speaker chain | Linux with Bluetooth: keep (pair the speakers again, see docs/spotify.md); otherwise remove, `spotify.fallback: phone` keeps the morning playlist |
 | `library.finder_link`, `library.open_buttons` | Finder integration | remove |
 | `smarthome.hue.host` | `null` (mDNS) | the bridge's IP |
 | `debugger.enabled` | optional | Linux: works with a git checkout; Docker: `false` |
@@ -322,7 +322,9 @@ at most every 12 h). Failures go to the admin as system notices.
 
 ## Follow-ups (not done)
 
-- Bluetooth speaker chain on Linux (`bluetoothctl` + `pactl`/`wpctl`) behind the existing speaker interface.
+- Bluetooth speaker chain on Linux: the `bluetoothctl` + `pactl` path exists and is tested with fakes; run it
+  on a real box, and decide how a headless player (librespot/spotifyd, which shows up as "Speaker", not
+  "Computer") is picked.
 - Windows service generator (Task Scheduler XML or NSSM) and a real test run on Windows; `.venv/bin/python`
   paths in the service code are POSIX-only.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).

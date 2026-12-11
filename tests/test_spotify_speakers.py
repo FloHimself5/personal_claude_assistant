@@ -82,9 +82,113 @@ def make(connected, speakers, mac=True, fallback="phone", devices=None):
         speaker_timeout=0.05,
         after_briefing=SpotifyAfterBriefing(playlist="Morning"),
     )
-    sp = Speakers(cfg, run=run, waker=waker, sleep=sleep, which=lambda t: f"/bin/{t}")
+    sp = Speakers(cfg, run=run, waker=waker, sleep=sleep, which=lambda t: f"/bin/{t}", platform="darwin")
     svc = FakeSvc(devices if devices is not None else [{"id": "mac", "type": "Computer", "name": "Mac"}])
     return sp, svc, cmds, wakes
+
+
+BT_SHOW = "Controller 11:22:33:44:55:66 box [default]\n\tName: box\n\tPowered: yes\n"
+BT_DEVICES = "Device AA:BB:CC:DD:EE:01 Megaboom\nDevice AA:BB:CC:DD:EE:02 Charge 5\n"
+SINKS = (
+    "52\talsa_output.pci-0000_00_1f.3.analog-stereo\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n"
+    "81\tbluez_output.AA_BB_CC_DD_EE_02.1\tPipeWire\ts16le 2ch 48000Hz\tSUSPENDED\n"
+)
+
+
+def make_linux(connected, speakers, tools=("bluetoothctl", "pactl"), old_bluez=False, devices=None):
+    """Linux chain with fake `bluetoothctl`/`pactl`. connected: addresses that accept `connect`."""
+    cmds, wakes, live = [], [], set()
+
+    async def run(argv):
+        cmds.append(argv)
+        match argv:
+            case ["bluetoothctl", "info", addr]:
+                return 0, f"Device {addr}\n\tPaired: yes\n\tConnected: {'yes' if addr in live else 'no'}\n"
+            case ["bluetoothctl", "connect", addr]:
+                if addr in connected:
+                    live.add(addr)
+                    return 0, "Connection successful"
+                return 1, "Failed to connect: org.bluez.Error.Failed"
+            case ["bluetoothctl", "show"]:
+                return 0, BT_SHOW
+            case ["bluetoothctl", "devices", "Paired"]:
+                return (1, "Too many arguments") if old_bluez else (0, BT_DEVICES)
+            case ["bluetoothctl", "paired-devices"]:
+                return 0, BT_DEVICES
+            case ["pactl", "list", "short", "sinks"]:
+                return 0, SINKS
+        return 0, ""
+
+    async def waker(addr, payload):
+        wakes.append((addr, payload))
+
+    async def sleep(_):
+        await asyncio.sleep(0.001)
+
+    cfg = SpotifyConfig(
+        speakers=speakers,
+        mac_player=True,
+        speaker_timeout=0.05,
+        after_briefing=SpotifyAfterBriefing(playlist="Morning"),
+    )
+    sp = Speakers(
+        cfg,
+        run=run,
+        waker=waker,
+        sleep=sleep,
+        which=lambda t: f"/usr/bin/{t}" if t in tools else None,
+        platform="linux",
+    )
+    svc = FakeSvc(devices if devices is not None else [{"id": "pc", "type": "Computer", "name": "box"}])
+    return sp, svc, cmds, wakes
+
+
+def test_linux_parsers():
+    from personal_claude_assistant.spotify.speakers import find_sink, parse_bt_devices, parse_controller
+
+    assert (
+        parse_controller(BT_SHOW) == "11:22:33:44:55:66" and parse_controller("No default controller") is None
+    )
+    assert parse_bt_devices(BT_DEVICES) == [("Megaboom", MEGA.address), ("Charge 5", CHARGE.address)]
+    assert parse_bt_devices("nothing here") == []
+    assert find_sink(SINKS, CHARGE.address) == "bluez_output.AA_BB_CC_DD_EE_02.1"
+    assert find_sink("7\tbluez_sink.aa_bb_cc_dd_ee_02.a2dp_sink\tmodule-bluez5", CHARGE.address)  # PulseAudio
+    assert find_sink(SINKS, MEGA.address) is None
+
+
+async def test_linux_connects_routes_audio_and_plays():
+    sp, svc, cmds, wakes = make_linux({CHARGE.address}, [CHARGE])
+    assert await sp.play_morning(svc, "Morning", 30) == "🎵 Morning playlist on Charge"
+    assert ["bluetoothctl", "connect", CHARGE.address] in cmds
+    assert ["pactl", "set-default-sink", "bluez_output.AA_BB_CC_DD_EE_02.1"] in cmds
+    assert ("play", "pc", "spotify:playlist:p1") in svc.client.calls
+    assert not any(c[0] in ("blueutil", "SwitchAudioSource", "system_profiler", "open") for c in cmds)
+
+
+async def test_linux_wake_reads_controller_address_and_survives_missing_pactl():
+    auto = MEGA.model_copy(update={"host_address": "auto"})
+    sp, svc, cmds, wakes = make_linux({auto.address}, [auto], tools=("bluetoothctl",))
+    assert (await sp.play_morning(svc, "Morning", 30)).endswith("on Megaboom")
+    assert wakes == [(auto.address, PAYLOAD)] and ["bluetoothctl", "show"] in cmds
+    assert not any(c[0] == "pactl" for c in cmds)
+
+
+async def test_linux_speaker_off_or_no_player_falls_back_to_phone():
+    sp, svc, *_ = make_linux(set(), [CHARGE])
+    assert "phone" in await sp.play_morning(svc, "Morning", 30)
+    sp, svc, cmds, _ = make_linux({CHARGE.address}, [CHARGE], devices=[])  # no Spotify player running
+    assert "phone" in await sp.play_morning(svc, "Morning", 30)
+    assert ["open", "-a", "Spotify"] not in cmds
+
+
+async def test_linux_paired_listing_and_missing_bluetoothctl():
+    sp, *_ = make_linux(set(), [])
+    assert await sp.paired() == [("Megaboom", MEGA.address), ("Charge 5", CHARGE.address)]
+    sp, _, cmds, _ = make_linux(set(), [], old_bluez=True)
+    assert len(await sp.paired()) == 2 and ["bluetoothctl", "paired-devices"] in cmds
+    sp, *_ = make_linux(set(), [], tools=())
+    with pytest.raises(SpeakerError, match="bluetoothctl is missing"):
+        await sp.prepare(CHARGE)
 
 
 def test_host_address_and_payload():

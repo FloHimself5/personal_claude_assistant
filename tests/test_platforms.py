@@ -411,6 +411,17 @@ def test_platform_problems_for_enabled_features(tmp_path):
     assert "Apple Silicon" in _report(forced, platform="linux", apple_silicon=False)[2][0]
 
 
+def test_platform_bluetooth_speakers_per_os(tmp_path):
+    s = _settings(
+        tmp_path, spotify={"enabled": True, "speakers": [{"name": "Box", "address": "aa-bb-cc-dd-ee-ff"}]}
+    )
+    assert _report(s, platform="linux", apple_silicon=False) == ("linux", [], [])  # bluetoothctl present
+    _w, inactive, problems = _report(s, platform="linux", apple_silicon=False, which=lambda t: None)
+    assert inactive == [] and any("bluetoothctl" in p for p in problems)
+    _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
+    assert "Bluetooth speakers (macOS/Linux only)" in inactive and problems == []
+
+
 async def test_check_platform(tmp_path):
     kw = {"container": False, "which": lambda t: "/x", "has_module": lambda m: True, "exists": lambda p: True}
     ok = await check_platform(_settings(tmp_path), platform="linux", apple_silicon=False, **kw)

@@ -45,7 +45,12 @@ def platform_report(
 
     sp = getattr(settings, "spotify", None)
     if not mac and sp is not None and getattr(sp, "enabled", False) and getattr(sp, "speakers", None):
-        inactive.append("Bluetooth speakers (macOS only)")
+        if name != "linux":
+            inactive.append("Bluetooth speakers (macOS/Linux only)")
+        elif container:
+            inactive.append("Bluetooth speakers (no Bluetooth in the container)")
+        elif which("bluetoothctl") is None:
+            problems.append("Bluetooth speakers need bluetoothctl (install BlueZ: `apt install bluez`)")
     if not mac and getattr(getattr(settings, "library", None), "finder_link", None) is not None:
         inactive.append("library Finder link/open buttons (macOS only)")
     dbg = getattr(settings, "debugger", None)

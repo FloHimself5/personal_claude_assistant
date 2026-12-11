@@ -80,6 +80,11 @@ Setup: `brew install blueutil switchaudio-osx`; `uv sync --extra speakers` (inst
 lists paired devices (name + address) for the config. `name` should match the macOS audio output name
 (`SwitchAudioSource -a`). Without `switchaudio-osx` macOS's own auto-switch is relied on.
 
+Linux (tested with fakes only, not yet on real hardware): `apt install bluez` for `bluetoothctl`, pair each
+speaker once (`bluetoothctl pair <address>`, `trust <address>`); the same `scan` command lists them. With `pactl`
+(PulseAudio or PipeWire's pulse server) the speaker becomes the default output. Spotify is not started for you:
+a player on that computer must already run and show up as a "Computer" device.
+
 - **Megaboom (`ue_ble_wake`)**: leave it in standby (not fully switched off) with "remote on" enabled in the UE app.
   The assistant writes the Mac's Bluetooth address plus `0x01` to a vendor GATT characteristic over BLE (the same thing
   the UE app does), waits, then connects it. This protocol is reverse engineered and best effort; if the wake fails
