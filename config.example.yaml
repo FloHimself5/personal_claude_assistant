@@ -413,6 +413,20 @@ messages:                     # messages between Jarvis instances; only active f
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell
   poll_seconds: 5
 
+# Night shift (docs/nightshift.md): while you sleep, headless Claude Code (subscription login) improves the repo
+# in a git worktree on a branch night/YYYY-MM-DD; the morning card offers Merge / Discard. Never pushes.
+# Enable it on ONE instance (yours). /night, /night off, /night status.
+nightshift:
+  enabled: false
+  start: "22:30"              # shift starts here (or earlier with /night or "good night")
+  end: "07:30"                # shift ends here ...
+  wake_from: "05:00"          # ... or with your first chat message after this time
+  model: claude-fable-5-2
+  base_branch: main
+  max_turns: 60               # per CLI session; sessions repeat until the end
+  reserve_morning_minutes: 60 # no new session this close to the end (keeps the morning budget free)
+  keep_branches: 7
+
 # Shared inside jokes; only active for a member of the "jokes" share point (docs/instances.md):
 # joke_add/joke_find/... tools, /jokes, /api/v1/jokes
 jokes:

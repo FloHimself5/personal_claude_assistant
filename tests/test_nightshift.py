@@ -1,0 +1,420 @@
+"""Night shift: triggers, permission args, limit parsing/wait/resume, morning stop, report card, merge."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from personal_claude_assistant.config import NightShiftConfig
+from personal_claude_assistant.core.interfaces import IncomingMessage
+from personal_claude_assistant.nightshift import gitops
+from personal_claude_assistant.nightshift.cli import CliResult, cli_args, parse_limit
+from personal_claude_assistant.nightshift.service import NightShift
+
+LOCAL = datetime(2026, 12, 10, 12, 0).astimezone().tzinfo
+
+
+def at(day: int, hh: int, mm: int = 0) -> datetime:
+    return datetime(2026, 12, day, hh, mm, tzinfo=LOCAL)
+
+
+def sh(cwd: Path, *args: str) -> str:
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    r = tmp_path / "repo"
+    r.mkdir()
+    sh(r, "git", "init", "-q", "-b", "main")
+    sh(r, "git", "config", "user.email", "t@example.invalid")
+    sh(r, "git", "config", "user.name", "t")
+    (r / "a.txt").write_text("a\n")
+    sh(r, "git", "add", "-A")
+    sh(r, "git", "commit", "-qm", "init")
+    return r
+
+
+class Clock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += timedelta(seconds=max(seconds, 1))
+        await asyncio.sleep(0)
+
+
+class FakeRunner:
+    """Scripted CLI: each entry is a CliResult or a callable(worktree) -> CliResult (may commit)."""
+
+    def __init__(self, script: list, clock: Clock | None = None) -> None:
+        self.script, self.calls, self.clock = list(script), [], clock
+
+    async def run(self, args, cwd, prompt, stop, grace, timeout):
+        self.calls.append({"args": args, "cwd": cwd, "prompt": prompt, "at": self.clock and self.clock.now})
+        step = self.script.pop(0) if self.script else CliResult(0, json.dumps({"result": "ok"}))
+        return step(cwd) if callable(step) else step
+
+
+class FakeLock:
+    def __init__(self, free: bool = True) -> None:
+        self.free, self.held = free, False
+
+    def acquire(self) -> bool:
+        self.held = self.free
+        return self.free
+
+    def release(self) -> None:
+        self.held = False
+
+
+def commit_file(name: str, msg: str):
+    def step(wt: Path) -> CliResult:
+        (wt / name).write_text(name)
+        (wt / "NIGHT_REPORT.md").write_text("## Open questions\n- keep foo?\n")
+        sh(wt, "git", "add", name)
+        sh(wt, "git", "commit", "-qm", msg)
+        return CliResult(0, json.dumps({"result": "done"}))
+
+    return step
+
+
+def make(repo, tmp_path, runner, clock, **cfg) -> tuple[NightShift, list]:
+    posts: list = []
+
+    async def post(text, actions, card):
+        posts.append((text, actions, card))
+
+    c = NightShiftConfig(
+        enabled=True,
+        worktrees_dir=tmp_path / "wts",
+        test_command=["true"],
+        poll_seconds=60,
+        **cfg,
+    )
+    ns = NightShift(
+        c,
+        repo,
+        tmp_path / "data",
+        tmp_path / "logs",
+        post,
+        runner=runner,
+        lock=FakeLock(),
+        now_fn=clock,
+        sleep=clock.sleep,
+        diff_url="https://dash.example",
+    )
+    return ns, posts
+
+
+async def finish(ns: NightShift) -> None:
+    assert ns._task is not None
+    await asyncio.wait_for(ns._task, 10)
+
+
+# -- args ---------------------------------------------------------------------------------------
+def test_cli_args_permissions():
+    a = cli_args("claude-fable-5-2", 40)
+    assert a[:4] == ["-p", "--model", "claude-fable-5-2", "--output-format"]
+    assert a[a.index("--max-turns") + 1] == "40"
+    assert a[a.index("--permission-mode") + 1] == "acceptEdits"
+    allowed = a[a.index("--allowedTools") + 1 : a.index("--disallowedTools")]
+    denied = a[a.index("--disallowedTools") + 1 :]
+    assert "Bash(git add:*)" in allowed and "Bash(uv run pytest:*)" in allowed
+    assert not any("push" in t for t in allowed)
+    for t in ("Bash(git push:*)", "Bash(rm:*)", "Bash(curl:*)", "WebFetch"):
+        assert t in denied
+
+
+# -- limit parsing ------------------------------------------------------------------------------
+NOW = at(10, 23, 0)
+
+
+def test_parse_limit_clock_time():
+    r = CliResult(1, json.dumps({"is_error": True, "result": "5-hour limit reached. Resets at 3am"}))
+    hit = parse_limit(r, NOW)
+    assert hit and hit.reset == at(11, 3)
+
+
+def test_parse_limit_pm_and_minutes_and_in():
+    assert parse_limit(CliResult(1, "", "usage limit reached, resets 11:30 PM"), at(10, 20)).reset == at(
+        10, 23, 30
+    )
+    assert parse_limit(CliResult(1, "Usage limit reached. It resets in 2 hours 10 minutes"), NOW).reset == (
+        NOW + timedelta(hours=2, minutes=10)
+    )
+
+
+def test_parse_limit_epoch_and_json_field():
+    ts = int(at(11, 2).timestamp())
+    assert parse_limit(CliResult(1, f"Claude AI usage limit reached|{ts}"), NOW).reset == at(11, 2)
+    j = json.dumps({"is_error": True, "result": "rate limit", "rate_limit": {"resets_at": ts}})
+    assert parse_limit(CliResult(0, j), NOW).reset == at(11, 2)
+
+
+def test_parse_limit_unknown_reset_and_no_limit():
+    hit = parse_limit(CliResult(1, "", "You have hit your limit"), NOW)
+    assert hit and hit.reset is None
+    assert parse_limit(CliResult(0, json.dumps({"result": "talked about the usage limit"})), NOW) is None
+    assert parse_limit(CliResult(1, "", "some crash"), NOW) is None
+
+
+# -- start triggers -----------------------------------------------------------------------------
+async def test_starts_at_quiet_hours_start_and_not_before(repo, tmp_path):
+    clock = Clock(at(10, 21, 0))
+    runner = FakeRunner([commit_file("x.py", "add x")], clock)
+    ns, posts = make(repo, tmp_path, runner, clock, max_sessions=1)
+    await ns.tick()
+    assert not ns.running
+    clock.now = at(10, 22, 30)
+    await ns.tick()
+    assert ns.running
+    await finish(ns)
+    assert runner.calls[0]["cwd"] == tmp_path / "wts" / "2026-12-10"
+    assert "Focus this session" in runner.calls[0]["prompt"] and "Never push" in runner.calls[0]["prompt"]
+    assert "--max-turns" in runner.calls[0]["args"]
+    await ns.tick()  # done for tonight: no second start
+    assert not ns.running
+
+
+async def test_good_night_and_command_start_early_and_off_skips(repo, tmp_path):
+    clock = Clock(at(10, 21, 0))
+    ns, _ = make(repo, tmp_path, FakeRunner([]), clock, max_sessions=1)
+    await ns.on_incoming(IncomingMessage("d", "c", "u", "Good night, Jarvis"))
+    await ns.tick()
+    assert ns.running
+    await finish(ns)
+
+    clock.now = at(11, 21, 0)
+    assert "No night shift" in await ns.command(None, "off")
+    await ns.on_incoming(IncomingMessage("d", "c", "u", "gute nacht"))
+    clock.now = at(11, 22, 40)
+    await ns.tick()
+    assert not ns.running  # skipped tonight
+    await ns.command(None, "")
+    assert ns.running
+    ns.request_stop()
+    await finish(ns)
+
+
+async def test_lock_held_elsewhere_does_not_run(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    runner = FakeRunner([])
+    ns, _ = make(repo, tmp_path, runner, clock)
+    ns.lock = FakeLock(free=False)
+    await ns.tick()
+    await finish(ns)
+    assert runner.calls == [] and "lock" in ns.detail
+
+
+async def test_no_start_inside_reserve(repo, tmp_path):
+    clock = Clock(at(11, 6, 45))
+    ns, _ = make(repo, tmp_path, FakeRunner([]), clock)
+    await ns.tick()
+    assert not ns.running
+
+
+# -- limit wait + resume ------------------------------------------------------------------------
+async def test_limit_wait_until_reset_plus_two_minutes_then_resume(repo, tmp_path):
+    clock = Clock(at(10, 22, 30))
+    limit = CliResult(1, json.dumps({"is_error": True, "result": "usage limit reached, resets at 1am"}))
+    runner = FakeRunner([limit, commit_file("y.py", "add y")], clock)
+    ns, posts = make(repo, tmp_path, runner, clock, max_sessions=1)
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 2
+    assert runner.calls[1]["at"] >= at(11, 1, 2)
+    assert runner.calls[1]["at"] < at(11, 1, 5)
+    assert any("1 commit" in p[0] for p in posts)
+
+
+async def test_limit_without_reset_retries_every_30_minutes(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    limit = CliResult(1, "", "usage limit reached")
+    runner = FakeRunner([limit, limit, commit_file("z.py", "add z")], clock)
+    ns, _ = make(repo, tmp_path, runner, clock, max_sessions=1)
+    await ns.tick()
+    await finish(ns)
+    assert runner.calls[2]["at"] - runner.calls[0]["at"] >= timedelta(minutes=60)
+
+
+async def test_limit_reset_after_deadline_ends_the_night(repo, tmp_path):
+    clock = Clock(at(11, 5, 0))
+    runner = FakeRunner([CliResult(1, "", "usage limit reached, resets at 7am")], clock)
+    ns, posts = make(repo, tmp_path, runner, clock)
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 1
+    assert "nothing to show" in posts[0][0]
+
+
+async def test_reserve_morning_stops_new_sessions(repo, tmp_path):
+    clock = Clock(at(11, 5, 50))
+    runner = FakeRunner([commit_file("a1.py", "one")] * 1, clock)
+    ns, _ = make(repo, tmp_path, runner, clock, reserve_morning_minutes=60)
+    orig = runner.run
+
+    async def run(*a, **k):
+        r = await orig(*a, **k)
+        clock.now = at(11, 6, 40)  # session ends 50 minutes before the end
+        return r
+
+    runner.run = run
+    await ns.tick()
+    await finish(ns)
+    assert len(runner.calls) == 1
+
+
+# -- stop on first morning message --------------------------------------------------------------
+async def test_first_morning_message_stops_but_night_chat_does_not(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    seen = {}
+    started = asyncio.Event()
+
+    class Slow(FakeRunner):
+        async def run(self, args, cwd, prompt, stop, grace, timeout):
+            self.calls.append(1)
+            started.set()
+            await asyncio.wait_for(stop.wait(), 5)
+            seen["stopped"] = True
+            return CliResult(130, "", "", interrupted=True)
+
+    ns, posts = make(repo, tmp_path, Slow([]), clock)
+    await ns.tick()
+    await asyncio.wait_for(started.wait(), 5)
+    await ns.on_incoming(IncomingMessage("d", "c", "u", "hi at night"))  # 23:00: ignored
+    assert not ns._stop_req.is_set()
+    clock.now = at(11, 6, 10)
+    await ns.on_incoming(IncomingMessage("d", "c", "u", "good morning"))
+    await finish(ns)
+    assert seen["stopped"] and ns.state == "idle"
+    assert "nothing to show" in posts[-1][0]
+
+
+async def test_yields_when_owner_needs_the_only_slot(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    started = asyncio.Event()
+
+    class Slots:
+        def __init__(self):
+            self.free = 1
+
+        def try_acquire(self):
+            if not self.free:
+                return None
+            self.free -= 1
+            return SimpleNamespace(release=lambda: setattr(self, "free", self.free + 1))
+
+    class Waiting(FakeRunner):
+        async def run(self, args, cwd, prompt, stop, grace, timeout):
+            self.calls.append(1)
+            if len(self.calls) == 1:
+                started.set()
+                await asyncio.wait_for(stop.wait(), 5)
+                return CliResult(130, "", "", interrupted=True)
+            ns.request_stop()
+            return CliResult(0, "{}")
+
+    ns, _ = make(repo, tmp_path, Waiting([]), clock)
+    ns.slots = Slots()
+    await ns.tick()
+    await asyncio.wait_for(started.wait(), 5)
+    await ns.on_incoming(IncomingMessage("d", "c", "u", "turn please"))
+    await finish(ns)
+    assert len(ns.runner.calls) == 2  # yielded, paused, then resumed
+
+
+# -- report card, merge, discard ----------------------------------------------------------------
+async def run_one_night(repo, tmp_path):
+    clock = Clock(at(10, 23, 0))
+    ns, posts = make(repo, tmp_path, FakeRunner([commit_file("n.py", "add n")], clock), clock, max_sessions=1)
+    await ns.tick()
+    await finish(ns)
+    return ns, posts
+
+
+async def test_report_card_contents(repo, tmp_path):
+    ns, posts = await run_one_night(repo, tmp_path)
+    text, actions, card = posts[0]
+    assert card.title.endswith("night/2026-12-10") and card.chip == "tests green"
+    assert any("add n" in line for s in card.sections for line in s.lines)
+    assert any("keep foo?" in line for s in card.sections for line in s.lines)
+    assert [b.label for b in card.buttons] == ["Show diff", "Merge", "Discard"]
+    assert card.buttons[0].url == "https://dash.example/nightshift"
+    assert set(actions) == {"merge", "discard"}
+    assert "NIGHT_REPORT.md" not in sh(repo, "git", "ls-tree", "-r", "--name-only", "night/2026-12-10")
+
+
+async def test_merge_fast_forward_no_push(repo, tmp_path):
+    ns, posts = await run_one_night(repo, tmp_path)
+    msg = await posts[0][1]["merge"]()
+    assert "fast-forward" in msg
+    assert (repo / "n.py").exists()
+    assert gitops.branches(repo) == []
+    assert not (tmp_path / "wts" / "2026-12-10").exists()
+
+
+async def test_merge_refused_when_tests_fail_or_repo_dirty(repo, tmp_path):
+    ns, posts = await run_one_night(repo, tmp_path)
+    ns.cfg.test_command = ["false"]
+    assert "tests fail" in await ns.merge()
+    ns.cfg.test_command = ["true"]
+    (repo / "a.txt").write_text("dirty")
+    assert "uncommitted" in await ns.merge()
+    assert gitops.branches(repo) == ["night/2026-12-10"]
+
+
+async def test_merge_commit_when_main_moved(repo, tmp_path):
+    ns, _ = await run_one_night(repo, tmp_path)
+    (repo / "m.txt").write_text("m")
+    sh(repo, "git", "add", "-A")
+    sh(repo, "git", "commit", "-qm", "main moved")
+    assert "merge commit" in await ns.merge()
+    assert (repo / "n.py").exists() and (repo / "m.txt").exists()
+
+
+async def test_discard_removes_branch_and_worktree(repo, tmp_path):
+    ns, posts = await run_one_night(repo, tmp_path)
+    assert "Discarded" in await posts[0][1]["discard"]()
+    assert gitops.branches(repo) == [] and not (tmp_path / "wts" / "2026-12-10").exists()
+    assert (repo / "n.py").exists() is False
+
+
+async def test_prune_asks_for_old_unmerged_and_drops_merged(repo, tmp_path):
+    for d in range(1, 10):
+        sh(repo, "git", "branch", f"night/2026-12-{d:02d}")  # merged (== main)
+    sh(repo, "git", "checkout", "-q", "-b", "night/2026-11-01")
+    (repo / "u.txt").write_text("u")
+    sh(repo, "git", "add", "-A")
+    sh(repo, "git", "commit", "-qm", "unmerged")
+    sh(repo, "git", "checkout", "-q", "main")
+    clock = Clock(at(10, 23, 0))
+    ns, posts = make(repo, tmp_path, FakeRunner([]), clock)
+    await ns._prune()
+    left = gitops.branches(repo)
+    assert "night/2026-11-01" in left and len(left) == 8  # 7 newest merged + the asked one
+    assert "night/2026-11-01" in posts[0][0]
+    await posts[0][1]["prune"]()
+    assert "night/2026-11-01" not in gitops.branches(repo)
+
+
+async def test_status_and_commands(repo, tmp_path):
+    clock = Clock(at(10, 12, 0))
+    ns, _ = make(repo, tmp_path, FakeRunner([]), clock)
+    assert "idle" in await ns.command(None, "status")
+    assert "Usage" in await ns.command(None, "bogus")
+    assert "not running" in await ns.command(None, "stop")
+
+
+def test_open_questions_parser():
+    r = "## Done\n- a\n## Open questions\n- one?\n* two?\n## Next\n- x\n"
+    assert gitops.open_questions(r) == ["one?", "two?"]

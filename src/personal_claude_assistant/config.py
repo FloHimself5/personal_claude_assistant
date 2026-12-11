@@ -719,6 +719,40 @@ class NightlyDebugConfig(BaseModel):
     max_issues: int = Field(3, ge=1, le=10)
 
 
+class NightShiftConfig(BaseModel):
+    """Night shift: while the owner sleeps, Claude Code (headless, subscription login) improves the repo in a
+    git worktree on a branch `night/YYYY-MM-DD`; the morning card offers merge / discard (docs/nightshift.md).
+    Enable on ONE instance (the owner's)."""
+
+    enabled: bool = False
+    start: str = Field("22:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """Quiet-hours start: the shift begins now (or earlier with /night or "good night")."""
+    end: str = Field("07:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    wake_from: str = Field("05:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """From this time on, the first chat message of the owner stops the shift (earlier ones are ignored)."""
+    model: str = "claude-fable-5-2"
+    repo: Path | None = None
+    """Git repo to work on (default: the config directory)."""
+    base_branch: str = "main"
+    worktrees_dir: Path = Path("~/.cache/personal-claude-assistant/nightshift")
+    max_turns: int = Field(60, ge=5)
+    """`--max-turns` per CLI session; sessions repeat until the stop time."""
+    max_sessions: int = Field(12, ge=1)
+    session_timeout_minutes: int = Field(90, ge=5)
+    reserve_morning_minutes: int = Field(60, ge=0)
+    """No new session starts this long before the end (keeps the morning's 5-hour budget free)."""
+    limit_retry_minutes: int = Field(30, ge=1)
+    """Retry interval when a usage limit is hit and the CLI names no reset time."""
+    grace_seconds: int = Field(120, ge=5)
+    """After SIGINT the CLI may write its summary this long."""
+    yield_minutes: int = Field(10, ge=1)
+    """Pause this long when the owner's own turn needs the run slot."""
+    keep_branches: int = Field(7, ge=1)
+    test_command: list[str] = Field(default_factory=lambda: ["uv", "run", "pytest", "-q"])
+    test_timeout_s: int = Field(900, ge=30)
+    poll_seconds: float = Field(30.0, ge=0.05)
+
+
 class DebuggerConfig(BaseModel):
     """Debugging agent (agents.yaml entry `agent`): Investigate button on error notes, investigate tool,
     fixes in a git worktree outside the repo, Apply = merge + restart + readiness check (auto revert)."""
@@ -1153,6 +1187,7 @@ class Settings(BaseModel):
     parking: ParkingConfig = Field(default_factory=ParkingConfig)
     spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
     jokes: JokesConfig = Field(default_factory=JokesConfig)
+    nightshift: NightShiftConfig = Field(default_factory=NightShiftConfig)
     us: UsConfig = Field(default_factory=UsConfig)
     expenses: ExpensesConfig = Field(default_factory=ExpensesConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)

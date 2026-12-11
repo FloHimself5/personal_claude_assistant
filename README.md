@@ -41,6 +41,9 @@ plain code. The model is called when language is actually needed, and every call
 - **Self-maintaining.** A nightly memory upkeep consolidates daily notes into long-term memory; a daily
   `doctor` checks every integration; a nightly self-check diagnoses recent errors with a debugger agent, prepares
   fixes in a git worktree, and rolls back automatically if an applied fix fails to boot.
+- **Night shift (opt-in).** While you sleep, headless Claude Code works through portability, privacy and
+  efficiency follow-ups in a git worktree and leaves a branch plus a morning card to merge or discard
+  ([docs/nightshift.md](docs/nightshift.md)).
 - **Observable.** A FastAPI + HTMX dashboard (installable as a PWA) shows usage, plan limits, tasks, todos,
   health and errors; logs are redacted at write time.
 
@@ -342,6 +345,7 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 | [docs/app-api.md](docs/app-api.md) | Companion app API (`/api/v1`) |
 | [docs/plugins.md](docs/plugins.md) | Writing a feature or plugin |
 | [docs/debugger.md](docs/debugger.md) | Instructions for the debugger agent |
+| [docs/nightshift.md](docs/nightshift.md) | Night shift: Claude Code improves the repo in a worktree while you sleep |
 | [android/README.md](android/README.md) | Building and using the Android app |
 | [PLAN.md](PLAN.md) | Design notes and roadmap |
 
