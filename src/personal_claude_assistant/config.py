@@ -1438,6 +1438,8 @@ class FastpathIntentsConfig(BaseModel):
     """"Dentist Tuesday 3 pm": a Yes/No confirm card, then the event (needs the calendar)."""
     notes: bool = True
     """"note: buy a gift for Sam #ideas" / "notiere: ...": saved as a local note (needs notes.enabled)."""
+    ideas: bool = True
+    """"idea: smart plugs for the lamps" / "Idee: ...": saved to this instance's ideas.md."""
     lists: bool = True
     """"add socks to the packing list" / "Socken auf die Packliste": only if that list exists."""
 
@@ -1488,6 +1490,13 @@ class NotesConfig(BaseModel):
     journal_time: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     answer_window_hours: float = Field(4.0, ge=0.5, le=24)
     """How long the next plain message counts as the answer."""
+
+
+class IdeasConfig(BaseModel):
+    """Ideas inbox (ideas/): ideas and wishes for Jarvis or the app go to `<workspace>/ideas.md` of this
+    instance (never to PLAN.md or other plan files); the developer session reads the file later."""
+
+    enabled: bool = True
 
 
 class PaperworkConfig(BaseModel):
@@ -1692,6 +1701,7 @@ class Settings(BaseModel):
     birthdays: BirthdaysConfig = Field(default_factory=BirthdaysConfig)
     health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
     notes: NotesConfig = Field(default_factory=NotesConfig)
+    ideas: IdeasConfig = Field(default_factory=IdeasConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     device_actions: DeviceActionsConfig = Field(default_factory=DeviceActionsConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)

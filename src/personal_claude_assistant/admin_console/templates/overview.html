@@ -35,5 +35,13 @@
   <table>{% for name, line in ov.attention %}<tr><td><span class="pill warn">{{ name }}</span></td><td>{{ line }}</td></tr>{% endfor %}</table>
   {% else %}<p class="note">Nothing right now.</p>{% endif %}
 </section>
-<p class="note">Counts, states and versions only. Chats, memory, files, health and money of other instances are never shown here.</p>
+<section class="card">
+  <h2>Ideas</h2>
+  <p class="note">Ideas you send to the admin: each instance's own ideas list (read-only).</p>
+  {% for i in ideas|default([]) %}
+  <div class="row"><strong>{{ i.name }}</strong><span class="pill">{{ i.count }} idea{{ "s" if i.count != 1 }}</span></div>
+  {% for line in i.latest %}<div class="note">{{ line }}</div>{% endfor %}
+  {% else %}<p class="note">No instances.</p>{% endfor %}
+</section>
+<p class="note">Apart from the ideas list: counts, states and versions only. Chats, memory, files, health and money of other instances are never shown here.</p>
 {% endblock %}

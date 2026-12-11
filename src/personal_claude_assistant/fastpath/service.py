@@ -34,6 +34,7 @@ INTENTS = (
     "lists",
     "workouts",
     "settings",
+    "ideas",
 )
 MAX_ITEMS = 8
 MAX_REMINDER_MIN = 24 * 60
@@ -98,7 +99,9 @@ class FastPath:
         lists: Any = None,
         workouts: Any = None,
         settings: Any = None,
+        ideas: Any = None,
     ) -> None:
+        self.ideas = ideas
         self.home, self.kitchen, self.todos = home, kitchen, todos
         self.notes = notes
         self.lists = lists
@@ -117,6 +120,7 @@ class FastPath:
             "lists": lists,
             "workouts": workouts,
             "settings": settings,
+            "ideas": ideas,
         }
         self.intents = {i for i in intents if i in INTENTS and need.get(i, True) is not None}
         if "timers" in self.intents and not (timers_on_phone or todos is not None):
@@ -134,6 +138,11 @@ class FastPath:
             return None
         if "notes" in self.intents and (m := NOTE_PREFIX.match(text)) is not None:
             return self._note_plan(m["t"].strip(), text)
+        if "ideas" in self.intents:
+            from ..ideas.service import IDEA_PREFIX
+
+            if (im := IDEA_PREFIX.match(text)) is not None:
+                return self._idea_plan(im["t"].strip(), text, channel)
         if "lists" in self.intents:
             from . import lists_intent
 
@@ -186,6 +195,19 @@ class FastPath:
             return _t(lang, f"Noted (#{n.id}).", f"Notiert (#{n.id}).")
 
         return Plan("notes", lang, ("notes", body), run)
+
+    def _idea_plan(self, body: str, text: str, channel: str) -> Plan | None:
+        """ "idea: ..." / "Idee: ...": saved to this instance's ideas.md."""
+        if not body or len(body) > 1000:
+            return None
+        lang = "de" if re.match(r"\s*idee", text, re.I) else "en"
+        source = "app" if channel == "app" else "chat"
+
+        async def run() -> str:
+            self.ideas.add(body, source=source)
+            return _t(lang, "Saved to your ideas list.", "In deiner Ideenliste gespeichert.")
+
+        return Plan("ideas", lang, ("ideas", body), run)
 
     async def handle(self, msg: IncomingMessage) -> str | OutgoingMessage | None:
         p = await self.plan(msg.text, msg.channel, msg.chat_id)
@@ -375,6 +397,7 @@ class FastPath:
             "reminders": '"remind me in 20 minutes to call back" · "Erinnere mich in 20 Minuten an den Ofen"',
             "stock": '"where is the rice in stock?" · "Haben wir noch Eier?"',
             "notes": '"note: gift idea for Sam #ideas" · "notiere: Zahnarzt anrufen" (local note)',
+            "ideas": '"idea: smart plugs for the lamps" · "Idee: ..." (ideas list)',
             "lists": '"add socks to the packing list" · "Socken auf die Packliste" (existing lists only)',
             "calendar": '"Dentist Tuesday 3 pm" · "Zahnarzt Dienstag 15 Uhr" (asks Yes/No before saving)',
             "workouts": '"bench 3x8 @ 60" · "Kniebeuge 5×5 mit 80" · "plank 3x60s" (card with Undo)',

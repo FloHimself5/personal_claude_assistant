@@ -1,0 +1,138 @@
+"""The ideas inbox: one human-readable file, ``<instance workspace>/ideas.md``, newest at the bottom.
+
+    - 2026-12-11 14:03 — smart plugs for the lamps (tags: app; from: chat)
+
+Writes take an exclusive lock on the file itself (no side files), so nothing but ``ideas.md`` is ever
+created or changed. The developer session reads the file later; Jarvis never touches any other plan file."""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from ..util.filelock import try_lock, unlock
+
+FILE_NAME = "ideas.md"
+HEADER = (
+    "# Ideas inbox\n\n"
+    "Ideas and wishes for Jarvis or the app, one per line, newest at the bottom.\n"
+    "Format: `- YYYY-MM-DD HH:MM — idea (tags: ...; from: chat|voice|app)`\n\n"
+)
+MAX_TEXT = 1000
+SOURCES = ("chat", "voice", "app")
+LINE_RX = re.compile(
+    r"^- (?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}) — (?P<text>.*?)"
+    r"(?: \(tags: (?P<tags>[^;)]*); from: (?P<src>[^)]*)\))?$"
+)
+_TAG_RX = re.compile(r"[^\w-]+", re.UNICODE)
+
+
+@dataclass
+class Idea:
+    ts: str  # "YYYY-MM-DD HH:MM"
+    text: str
+    tags: list[str]
+    source: str
+
+    def line(self) -> str:
+        return f"- {self.ts} — {self.text} (tags: {', '.join(self.tags) or 'general'}; from: {self.source})"
+
+    def as_dict(self) -> dict[str, object]:
+        return {"ts": self.ts, "text": self.text, "tags": self.tags, "source": self.source}
+
+
+def clean_text(text: str) -> str:
+    return " ".join(text.split())[:MAX_TEXT]
+
+
+def clean_tags(tag: str) -> list[str]:
+    out: list[str] = []
+    for part in re.split(r"[,\s]+", tag.lower()):
+        t = _TAG_RX.sub("", part.lstrip("#"))[:30]
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def parse_line(line: str) -> Idea | None:
+    m = LINE_RX.match(line.strip())
+    if m is None:
+        return None
+    tags = [t.strip() for t in (m["tags"] or "").split(",") if t.strip()]
+    return Idea(m["ts"], m["text"], tags, (m["src"] or "chat").strip())
+
+
+def read_ideas(path: Path) -> list[Idea]:
+    """All ideas in the file, oldest first; [] when it is missing or unreadable (read-only)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [i for line in text.splitlines() if (i := parse_line(line)) is not None]
+
+
+class IdeasStore:
+    def __init__(self, workspace: Path | str, clock: Callable[[], datetime] = datetime.now) -> None:
+        self.path = Path(workspace) / FILE_NAME
+        self.clock = clock
+
+    def add(self, text: str, tag: str = "", source: str = "chat") -> Idea:
+        text = clean_text(text)
+        if not text:
+            raise ValueError("empty idea")
+        idea = Idea(
+            f"{self.clock():%Y-%m-%d %H:%M}", text, clean_tags(tag), source if source in SOURCES else "chat"
+        )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            self._lock(fd)
+            try:
+                size = os.fstat(fd).st_size
+                prefix = ""
+                if size == 0:
+                    prefix = HEADER
+                else:
+                    os.lseek(fd, size - 1, os.SEEK_SET)
+                    if os.read(fd, 1) != b"\n":
+                        prefix = "\n"
+                os.lseek(fd, 0, os.SEEK_END)
+                os.write(fd, (prefix + idea.line() + "\n").encode("utf-8"))
+                os.fsync(fd)
+            finally:
+                unlock(fd)
+        finally:
+            os.close(fd)
+        return idea
+
+    @staticmethod
+    def _lock(fd: int, wait: float = 3.0) -> None:
+        end = time.monotonic() + wait
+        while not try_lock(fd):
+            if time.monotonic() > end:
+                raise TimeoutError("ideas.md is busy")
+            time.sleep(0.02)
+
+    def all(self) -> list[Idea]:
+        return read_ideas(self.path)
+
+    def recent(self, n: int = 10) -> list[Idea]:
+        """The last ``n`` ideas, newest first."""
+        return list(reversed(self.all()[-max(1, n) :]))
+
+    def search(self, query: str, n: int = 10) -> list[Idea]:
+        words = query.lower().split()
+        hits = [i for i in self.all() if all(w in f"{i.text} {' '.join(i.tags)}".lower() for w in words)]
+        return list(reversed(hits[-max(1, n) :]))
+
+    def count(self) -> int:
+        return len(self.all())
+
+
+def format_ideas(ideas: list[Idea], empty: str = "No ideas saved yet.") -> str:
+    return "\n".join(i.line() for i in ideas) or empty

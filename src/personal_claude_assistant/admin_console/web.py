@@ -192,7 +192,12 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
         if dev is None:
             return RedirectResponse("/admin/welcome", status_code=303, headers=HEADERS)
         rows = await instance_rows(ctx())
-        return page("overview.html", active="overview", device=dev.name, ov=views.overview(rows), live=True)
+        from .ideas import collect
+
+        return page(
+            "overview.html", active="overview", device=dev.name, ov=views.overview(rows), live=True,
+            ideas=collect(ctx(), rows),
+        )  # fmt: skip
 
     @app.get("/admin/users", response_class=HTMLResponse)
     async def console_users(request: Request, msg: str = "", ok: int = 1) -> Response:

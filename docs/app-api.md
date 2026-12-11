@@ -1122,6 +1122,16 @@ Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/jou
 `journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
 tiers apply); the next plain message within `answer_window_hours` is saved as that day's journal entry ("skip" drops it).
 
+## Ideas inbox: `/ideas` (`features.ideas`)
+
+Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/ideas.md` (one line each, newest at the bottom;
+see `docs/ideas.md`). An idea is `{ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app"}`.
+
+- `GET /ideas?q=&limit=` -> `{ideas: [], count}` newest first; `q` filters by words.
+- `POST /ideas {text, tag?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty).
+
+The Android Notes page does not show ideas yet (chat only: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`).
+
 ## Workouts (gym log): `/workouts/...` (`features.workouts`)
 
 Active when `workouts.enabled`. Every route reads and writes this instance's own `data/workouts.db` only (no
