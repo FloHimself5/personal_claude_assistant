@@ -209,6 +209,30 @@ def test_setup_logging_levels_and_files(tmp_path, clean_root):
     assert "Dashboard" not in out.getvalue() and "<email>" in out.getvalue()
 
 
+def test_discord_network_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
+    """Regression (error #5): DNS failures during a network outage logged by discord.py's reconnect loop
+    must not open error groups; other discord errors still must."""
+    setup_logging(LoggingConfig(dir=tmp_path), stream=io.StringIO())
+    store = ErrorStore(tmp_path / "state.db")
+    tracker = ErrorTracker(store)
+    clean_root.addHandler(tracker)
+    lg = logging.getLogger("discord.client")
+
+    def log(msg: str, exc: Exception) -> None:
+        try:
+            raise exc
+        except Exception:
+            lg.exception(msg, 0.94)
+
+    log("Attempting a reconnect in %.2fs", OSError(8, "nodename nor servname provided, or not known"))
+    log("Attempting a reconnect in %.2fs", ConnectionError("No route to host"))
+    assert store.top(10) == []
+    assert "WARNING" in (tmp_path / f"assistant-{datetime.now().date().isoformat()}.log").read_text()
+    log("Attempting a reconnect in %.2fs", ValueError("bad payload"))
+    log("Gateway failed %s", OSError("down"))
+    assert len(store.top(10)) == 2
+
+
 def test_logging_config_defaults():
     s = Settings()
     assert s.logging.keep_days == 14 and s.logging.level == "INFO" and s.logging.notify_per_hour == 5

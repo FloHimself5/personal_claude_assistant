@@ -16,6 +16,32 @@ PREFIX = "assistant"
 ERRORS_FILE = "errors.log"
 NOISY = ("httpx", "httpcore", "discord", "urllib3", "hpack")
 """Loggers lowered to WARNING (httpx/httpcore request lines carry calendar ids and emails)."""
+RECONNECT_LOGGERS = ("discord.client", "discord.shard")
+"""discord.py loggers whose "Attempting a reconnect" records are downgraded on network errors."""
+
+
+class NetworkReconnectFilter(logging.Filter):
+    """Downgrades discord.py's "Attempting a reconnect" ERROR to WARNING when the cause is a network/DNS
+    failure (OSError, incl. aiohttp connector errors): the library retries by itself, so an offline
+    Mac must not open error groups. Other errors pass unchanged."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if (
+            record.levelno >= logging.ERROR
+            and isinstance(exc, OSError)
+            and str(record.msg).startswith("Attempting a reconnect")
+        ):
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+        return True
+
+
+def install_reconnect_filter() -> None:
+    """Adds NetworkReconnectFilter (once) to the discord.py reconnect loggers."""
+    for name in RECONNECT_LOGGERS:
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, NetworkReconnectFilter) for f in lg.filters):
+            lg.addFilter(NetworkReconnectFilter())
 
 
 class DailyFileHandler(logging.Handler):
@@ -118,5 +144,6 @@ def setup_logging(cfg, verbose: bool = False, stream: TextIO | None = None) -> l
     root.setLevel(logging.DEBUG if verbose else min(getattr(logging, cfg.level), logging.INFO))
     for name in NOISY:
         logging.getLogger(name).setLevel(logging.WARNING)
+    install_reconnect_filter()
     apply_redaction(root)
     return added
