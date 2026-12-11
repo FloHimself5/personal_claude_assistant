@@ -49,6 +49,20 @@ from personal_claude_assistant.doctor import build_checks
         ("mail from jane.doe@example.org failed", "jane.doe", "from <email> failed"),
         ("calendar abc123@group.calendar.google.com", "abc123@", "<email>"),
         ("key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
+        ('password="correct horse staple" user=x', "horse staple", 'password="<redacted>" user=x'),
+        ("{'secret': 'two words', 'n': 1}", "words", "'secret': '<redacted>', 'n': 1"),
+        (
+            "connect imap://bob:p4ss!w@mail.example.org:993/INBOX",
+            "p4ss",
+            "imap://bob:<redacted>@mail.example.org",
+        ),
+        ("Authorization: abcDEF123456", "abcDEF123456", "Authorization: <redacted>"),
+        ("authorization=abcDEF123456&x=1", "abcDEF123456", "&x=1"),
+        ("sent Cookie: sid=abc123; theme=dark9", "dark9", "Cookie: <redacted>"),
+        ("got Set-Cookie: sid=abc123; Path=/", "abc123", "Set-Cookie: <redacted>"),
+        ("passphrase: opensesame ok", "opensesame", "passphrase: <redacted> ok"),
+        ("GET https://api.example/route?key=AbC123&x=1", "AbC123", "?key=<redacted>&x=1"),
+        ("cb http://localhost:1/cb?state=ok&code=4/0AbCdEf-g", "0AbCdEf", "&code=<redacted>"),
     ],
 )
 def test_redact_patterns(raw, leak, kept):
@@ -58,8 +72,22 @@ def test_redact_patterns(raw, leak, kept):
 
 
 def test_redact_leaves_harmless_text():
-    for s in ("token count 5", "tokens=5 in 3 turns", "short hash abc123 ok", "path /tmp/x.log"):
+    for s in (
+        "token count 5",
+        "tokens=5 in 3 turns",
+        "short hash abc123 ok",
+        "path /tmp/x.log",
+        "exit code=2 key=home",
+        "GET https://h.example/x?q=1&page=2",
+        "cookies enabled: yes",
+        "see https://h.example/a@b for docs",
+    ):
         assert redact(s) == s
+
+
+def test_redact_keeps_auth_scheme_and_is_idempotent():
+    out = redact("Authorization: Bearer abcdef123456")
+    assert out == "Authorization: Bearer <redacted>" and redact(out) == out
 
 
 def test_filter_masks_args_and_traceback():

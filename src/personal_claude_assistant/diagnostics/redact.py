@@ -8,17 +8,27 @@ import re
 MASK = "<redacted>"
 _KEYS = (
     r"(?:access_|refresh_|id_|auth_|api_|session_|bot_)?token|password|passwd|pwd|secret|client_secret|"
-    r"api[_-]?key|apikey|hue-application-key"
+    r"api[_-]?key|apikey|hue-application-key|authorization|passphrase|private_key"
 )
-# key=value / key: value / "key": "value" (value up to whitespace, quote, &, comma or brace)
+# key=value / key: value / "key": "value". A quoted value is masked up to its closing quote (it may hold
+# spaces); a bare one up to whitespace, quote, &, comma or brace. An auth scheme is left to _BEARER.
 _KV = re.compile(
     rf"""(?ix)
     (?P<key>["']?\b(?:{_KEYS})\b["']?)
     (?P<sep>\s*[=:]\s*)
-    (?P<q>["']?)
-    (?P<val>(?!<redacted>)[^\s"'&,;}}\]]+)
+    (?:
+        (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
+      |
+        (?!<redacted>|(?:bearer|basic)\s)[^\s"'&,;}}\]]+
+    )
     """
 )
+_COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
+"""Cookie headers hold several name=value pairs: the rest of the line goes."""
+_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
+"""scheme://user:password@host"""
+_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
+"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
@@ -27,7 +37,12 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)
 
 
 def _url(m: re.Match[str]) -> str:
-    return _LONG.sub(MASK, m[0])
+    return _LONG.sub(MASK, _QUERY.sub(lambda q: q[1] + MASK, m[0]))
+
+
+def _kv(m: re.Match[str]) -> str:
+    q = m["q"] or ""
+    return f"{m['key']}{m['sep']}{q}{MASK}{q}"
 
 
 def redact(text: str) -> str:
@@ -36,7 +51,9 @@ def redact(text: str) -> str:
         return text
     text = _BEARER.sub(lambda m: f"{m[1]} {MASK}", text)
     text = _SK.sub(MASK, text)
-    text = _KV.sub(lambda m: f"{m['key']}{m['sep']}{m['q']}{MASK}", text)
+    text = _COOKIE.sub(lambda m: f"{m[1]}: {MASK}", text)
+    text = _USERINFO.sub(lambda m: f"{m[1]}{MASK}@", text)
+    text = _KV.sub(_kv, text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
 
