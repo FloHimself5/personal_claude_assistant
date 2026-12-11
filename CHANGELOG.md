@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.8 (2026-12-11)
+- **Vault**: any non-empty passphrase is accepted (no minimum length); Jarvis now knows the vault exists and explains how to add and open files.
+
 ## 0.6.7 (2026-12-11) — vault
 - **Vault**: secret files (recovery codes, keys) encrypted on the phone (PBKDF2-SHA256 600k + AES-256-GCM); the server stores ciphertext and names only, Jarvis sees names with 🔒 and can never read them; excluded from memory, search, OCR and plaintext backups. Unlock with passphrase or fingerprint, auto-lock, screenshots blocked. Send to the vault from chat ("in den Tresor", "🔒 To vault") or the "Jarvis Vault" share target. Read-only browser decrypt on the Mac at /vault. Threat model in docs/vault.md.
 

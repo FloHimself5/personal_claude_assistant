@@ -104,7 +104,8 @@ class VaultTest {
 
     @Test
     fun passphraseRules() {
-        assertEquals(VaultCrypto.PassProblem.TOO_SHORT, VaultCrypto.passphraseProblem("short".toCharArray(), "short".toCharArray()))
+        assertEquals(VaultCrypto.PassProblem.TOO_SHORT, VaultCrypto.passphraseProblem(CharArray(0), CharArray(0)))
+        assertEquals(null, VaultCrypto.passphraseProblem("a".toCharArray(), "a".toCharArray()))
         assertEquals(VaultCrypto.PassProblem.MISMATCH, VaultCrypto.passphraseProblem("long enough one".toCharArray(), "long enough two".toCharArray()))
         assertNull(VaultCrypto.passphraseProblem("long enough one".toCharArray(), "long enough one".toCharArray()))
     }

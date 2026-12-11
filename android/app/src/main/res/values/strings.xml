@@ -1529,7 +1529,7 @@
     <string name="vault_export">Save a copy</string>
     <string name="vault_export_note">The copy is not encrypted.</string>
     <string name="vault_err_offline">Can\'t reach Jarvis.</string>
-    <string name="vault_err_short">Use at least 10 characters.</string>
+    <string name="vault_err_short">Enter a passphrase.</string>
     <string name="vault_err_mismatch">The passphrases don\'t match.</string>
     <string name="vault_err_wrong">Wrong passphrase.</string>
     <string name="vault_err_quick">Fingerprint unlock is not available; use the passphrase.</string>

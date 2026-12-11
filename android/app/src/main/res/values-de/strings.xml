@@ -1483,7 +1483,7 @@
     <string name="vault_export">Kopie speichern</string>
     <string name="vault_export_note">Die Kopie ist nicht verschlüsselt.</string>
     <string name="vault_err_offline">Jarvis ist nicht erreichbar.</string>
-    <string name="vault_err_short">Mindestens 10 Zeichen verwenden.</string>
+    <string name="vault_err_short">Bitte ein Passwort eingeben.</string>
     <string name="vault_err_mismatch">Die Passwörter stimmen nicht überein.</string>
     <string name="vault_err_wrong">Falsches Passwort.</string>
     <string name="vault_err_quick">Entsperren per Fingerabdruck geht nicht; nimm das Passwort.</string>

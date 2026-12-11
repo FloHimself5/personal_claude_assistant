@@ -81,9 +81,9 @@ object VaultCrypto {
     fun openName(key: ByteArray, id: String, nonce: String, ct: String): String =
         String(decrypt(key, nonce, unb64(ct), aadName(id)), Charsets.UTF_8)
 
-    /** Passphrase rules for setup: long enough to resist offline guessing of a stolen vault.db. */
+    /** Passphrase rules for setup: any length the user likes, just not empty (user decision). */
     fun passphraseProblem(p: CharArray, confirm: CharArray): PassProblem? = when {
-        p.size < 10 -> PassProblem.TOO_SHORT
+        p.isEmpty() -> PassProblem.TOO_SHORT
         !p.contentEquals(confirm) -> PassProblem.MISMATCH
         else -> null
     }
