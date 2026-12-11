@@ -44,9 +44,19 @@ fun LazyListScope.recipesTab(ui: KitchenUi, kitchen: KitchenController) {
             }
         }
     }
+    if (ui.cookView) {
+        // "What can I cook?": the server's best-coverage list (GET /kitchen/cookable), fully cookable first
+        item(key = "cookview") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                MonoLabel(stringResource(R.string.ts_cook_title), Modifier.weight(1f), color = Jarvis.Accent)
+                Pill(stringResource(R.string.ts_cook_all)) { kitchen.showAllRecipes() }
+            }
+        }
+        if (ui.loaded && ui.cookable.isEmpty()) item(key = "cookempty") { Text(stringResource(R.string.ts_cook_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium) }
+    }
     if (ui.recipes.isEmpty()) emptyHint(if (ui.loaded) R.string.kt_recipes_empty else R.string.kt_pull_to_load)
     // Best coverage first.
-    val sorted = ui.recipes.sortedByDescending { ui.cookable[it.id]?.share ?: -1.0 }
+    val sorted = ui.recipes.filter { !ui.cookView || it.id in ui.cookable }.sortedByDescending { ui.cookable[it.id]?.share ?: -1.0 }
     items(sorted, key = { "r${it.id}" }) { RecipeCard(it, ui.cookable[it.id], kitchen) }
 }
 

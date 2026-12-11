@@ -98,18 +98,34 @@ class MessageService:
         return ", ".join(f"{p} ({n})" for n, p in self.others.items()) or "nobody"
 
     def latest(self) -> dict[str, Any]:
-        """{message: {id, person, text, at, unread} | null}: the last message received by this instance."""
+        """{message: {id, person, text, at, unread}|null, sent: {person, text, at} | null, to: [person]}: the
+        last message received by this instance, the last one it sent, and who it can write to."""
+        sent = next(
+            (m for m in self.store.recent(self.me, 20) if m.from_instance == self.me and m.kind != "system"),
+            None,
+        )
+        extra: dict[str, Any] = {
+            "sent": None
+            if sent is None
+            else {
+                "person": self.person(sent.to_instance),
+                "text": snippet(sent.text, 120),
+                "at": sent.created,
+            },
+            "to": list(self.others.values()),
+        }
         m = self.store.latest_received(self.me)
         if m is None:
-            return {"message": None}
+            return {"message": None, **extra}
         return {
+            **extra,
             "message": {
                 "id": m.id,
                 "person": self.person(m.from_instance),
                 "text": snippet(m.text, 120),
                 "at": m.delivered_at or m.created,
                 "unread": m.read_at is None,
-            }
+            },
         }
 
     def resolve(self, who: str) -> str:

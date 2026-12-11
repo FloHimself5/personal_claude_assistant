@@ -192,6 +192,7 @@ def app_api_router(
     jobs: JobControl | None = None,
     commute: Any | None = None,
     messages: Any | None = None,
+    todos: Any | None = None,
     briefing: Callable[[], dict[str, Any]] | None = None,
     brief_prefs: Any | None = None,
     extra_routes: Sequence[Callable[[APIRouter, Any], None]] = (),
@@ -299,6 +300,7 @@ def app_api_router(
                 "jobs": jobs is not None,
                 "commute": commute is not None,
                 "messages": messages is not None,
+                "todos": todos is not None,
                 "briefing": briefing is not None,
                 **(features or {}),
             },
@@ -435,6 +437,28 @@ def app_api_router(
         if messages is None:
             raise HTTPException(404, "messages are disabled (messages.enabled)")
         return messages.latest()
+
+    @router.post("/messages/send")
+    async def send_message(request: Request, device: Authed) -> dict[str, Any]:
+        """`{text, to?}` sends a message to another Jarvis (`to` = instance or person name; optional when
+        there is exactly one other member). `{ok, message, to}`; `404` unknown recipient."""
+        if messages is None:
+            raise HTTPException(404, "messages are disabled (messages.enabled)")
+        data = await read_json(request, SMALL_BODY)
+        text = str(data.get("text", "")).strip()
+        if not text:
+            raise HTTPException(400, "text required")
+        to = str(data.get("to") or "").strip()
+        if not to:
+            others = list(messages.others)
+            if len(others) != 1:
+                raise HTTPException(400, "say who the message is for")
+            to = others[0]
+        try:
+            msg, confirmation = messages.send(to, text)
+        except (ValueError, LookupError) as e:
+            raise HTTPException(404, str(e)) from None
+        return {"ok": True, "message": confirmation, "to": messages.person(msg.to_instance)}
 
     @router.post("/upload")
     async def upload(request: Request, device: Authed) -> dict[str, Any]:
@@ -833,6 +857,11 @@ def app_api_router(
         from ..kitchen.api import add_kitchen_routes
 
         add_kitchen_routes(router, kitchen, Authed, read_json, CHAT_BODY)
+
+    if todos is not None:  # todos.store.TodoStore: /todos (todos/api.py)
+        from ..todos.api import add_todo_routes
+
+        add_todo_routes(router, todos, Authed, read_json, SMALL_BODY)
 
     inbox_states: list[InboxState] = []
 

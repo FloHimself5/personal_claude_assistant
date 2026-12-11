@@ -280,6 +280,7 @@ def _mount_app_api(
             jobs=dctx.job_manager,
             commute=commute,
             messages=messages,
+            todos=dctx.todo_store,
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
             inbox_sources=[a.feature.inbox_items for a in features if overrides(a.feature, "inbox_items")],

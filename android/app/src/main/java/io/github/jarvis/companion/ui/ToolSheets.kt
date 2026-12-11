@@ -1,0 +1,73 @@
+package io.github.jarvis.companion.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.jarvis.companion.R
+
+/** The native sheets that Apps tools open instead of sending a chat message. */
+enum class ToolSheet(val id: String) {
+    TODOS("todos"), COMMUTE("commute"), MESSAGES("messages"), BRIEFING("briefing");
+
+    companion object {
+        fun of(id: String?): ToolSheet? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** The shared look of the tool sheets: a mono title above scrollable content. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolSheetFrame(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding(),
+        ) {
+            MonoLabel(title, Modifier.padding(bottom = 8.dp), color = Jarvis.Accent)
+            content()
+        }
+    }
+}
+
+/** The sheet named [sheet]; [onRunBriefing] re-runs the briefing in the chat (costs a run), so it is only offered on request. */
+@Composable
+fun ToolSheetHost(sheet: ToolSheet?, vm: AppViewModel, onRunBriefing: () -> Unit, onDismiss: () -> Unit) {
+    when (sheet) {
+        ToolSheet.TODOS -> TodosSheet(vm.toolSheets, onDismiss)
+        ToolSheet.COMMUTE -> CommuteSheet(vm.toolSheets, onDismiss)
+        ToolSheet.MESSAGES -> MessagesSheet(vm.toolSheets, onDismiss)
+        ToolSheet.BRIEFING -> BriefingSheet(vm.brief, { onDismiss(); onRunBriefing() }, onDismiss)
+        null -> {}
+    }
+}
+
+/** Today's cached briefing card (`GET /briefing/today`); "Run now" asks for a fresh one. */
+@Composable
+fun BriefingSheet(brief: BriefController, onRunNow: () -> Unit, onDismiss: () -> Unit) {
+    val ui by brief.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { brief.refresh() }
+    ToolSheetFrame(stringResource(R.string.md_brief_title), onDismiss) {
+        if (ui.hero == null) {
+            Text(stringResource(R.string.ts_brief_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            BriefSheetBody(brief)
+        }
+        Pill(stringResource(R.string.ts_brief_run), Modifier.padding(top = 12.dp), onClick = onRunNow)
+    }
+}

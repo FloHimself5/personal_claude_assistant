@@ -244,13 +244,14 @@ fun GlassCard(
 
 /** Rounded pill (chips, small buttons). `strong` = filled with the accent tint. */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Pill(text: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         modifier
             .clip(Jarvis.Pill)
             .background(if (strong) Jarvis.SurfaceStrong else Color.Transparent, Jarvis.Pill)
             .border(1.dp, if (enabled) Jarvis.Border else Jarvis.BorderSoft, Jarvis.Pill)
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {

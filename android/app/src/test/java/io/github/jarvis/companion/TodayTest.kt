@@ -30,11 +30,10 @@ class TodayTest {
     @Test
     fun shortcutsSkipTabDuplicatesAndLocalizePrompts() {
         assertEquals(
-            listOf("Briefing", "Leave by?", "Todos"),
-            QuickActions.DEFAULT.filter { it.kind != QuickAction.Kind.TOOL }.map { S.get(it.labelRes) },
+            listOf("Briefing", "Leave by?"),
+            QuickActions.DEFAULT.filter { it.kind == QuickAction.Kind.SEND || it.kind == QuickAction.Kind.SHEET }.map { S.get(it.labelRes) },
         )
-        assertEquals(listOf("voice_memo", "photo", "paperwork"), QuickActions.DEFAULT.filter { it.kind == QuickAction.Kind.TOOL }.map { it.value })
-        assertTrue(QuickActions.DEFAULT.any { it.kind == QuickAction.Kind.SEND && it.text(S) == "/todos" })
+        assertEquals(listOf("todos", "voice_memo", "photo", "paperwork"), QuickActions.DEFAULT.filter { it.kind == QuickAction.Kind.TOOL }.map { it.value })
         assertEquals("When do I have to leave for my next appointment?", QuickActions.DEFAULT[1].text(S))
     }
 }

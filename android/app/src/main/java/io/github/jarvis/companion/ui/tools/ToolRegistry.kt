@@ -2,6 +2,7 @@ package io.github.jarvis.companion.ui.tools
 
 import io.github.jarvis.companion.ui.Launch
 import io.github.jarvis.companion.ui.MorePage
+import io.github.jarvis.companion.ui.ToolSheet
 
 enum class ToolGroup(val title: String) {
     DAILY("Daily"),
@@ -12,17 +13,21 @@ enum class ToolGroup(val title: String) {
 
 /** What a tool does when opened. The host (CompanionApp) maps these onto navigation. */
 sealed interface ToolAction {
-    /** A More sub-page; [kitchenTab] picks the Kitchen tab (0 shopping, 1 stock, 2 recipes). */
-    data class Page(val page: String, val kitchenTab: Int = 0) : ToolAction
+    /** A More sub-page; [kitchenTab] picks the Kitchen tab (0 shopping, 1 stock, 2 recipes), [kitchenView] "cookable" or "scan". */
+    data class Page(val page: String, val kitchenTab: Int = 0, val kitchenView: String? = null) : ToolAction
     data class Dashboard(val path: String) : ToolAction
     data class GoTab(val tab: String) : ToolAction
-    data class Send(val text: String) : ToolAction
-    data class Prefill(val text: String) : ToolAction
+    data class Send(@androidx.annotation.StringRes val textRes: Int) : ToolAction
+    data class Prefill(@androidx.annotation.StringRes val textRes: Int) : ToolAction
     data class Start(val launch: Launch) : ToolAction
     /** The vault screen (its own secure activity). */
     data object Vault : ToolAction
     /** The big-button Drive screen (also reachable without the car). */
     data object Drive : ToolAction
+    /** A native sheet (todos, commute, messages, briefing) instead of a chat message. */
+    data class Sheet(val sheet: io.github.jarvis.companion.ui.ToolSheet) : ToolAction
+    /** All lights off, with an Undo toast. */
+    data object LightsOff : ToolAction
 }
 
 /**
@@ -46,9 +51,9 @@ data class Tool(
 object ToolRegistry {
     val ALL: List<Tool> = listOf(
         Tool("today", "Today", "📅", ToolGroup.DAILY, "Agenda, weather, what is next", ToolAction.GoTab("today"), "today"),
-        Tool("ask_today", "What's on today?", "💬", ToolGroup.DAILY, "Ask Jarvis for today's overview", ToolAction.Send("What's on today?")),
-        Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Send("/todos")),
-        Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Prefill("Message to the other Jarvis: "), "messages"),
+        Tool("ask_today", "What's on today?", "💬", ToolGroup.DAILY, "Open My day: agenda, weather, what is next", ToolAction.GoTab("today")),
+        Tool("todos", "Todos", "✅", ToolGroup.DAILY, "Your open todos", ToolAction.Sheet(ToolSheet.TODOS), "todos"),
+        Tool("messages", "Messages", "✉️", ToolGroup.DAILY, "Write to the other Jarvis", ToolAction.Sheet(ToolSheet.MESSAGES), "messages"),
         Tool("library", "Files", "🗂", ToolGroup.DAILY, "Library and reports from Jarvis", ToolAction.Page(MorePage.FILES), "files"),
         Tool("contracts", "Contracts", "📑", ToolGroup.DAILY, "Subscriptions, contracts and their notice periods", ToolAction.Page("money/contracts"), "contracts"),
         Tool("vault", "Vault", "🔒", ToolGroup.DAILY, "Encrypted files only you can open", ToolAction.Vault, "vault", hiddenUnlessKnown = true),
@@ -61,12 +66,12 @@ object ToolRegistry {
         Tool("shopping", "Shopping", "🛒", ToolGroup.HOME_KITCHEN, "The shopping list", ToolAction.Page(MorePage.KITCHEN, 0), "kitchen"),
         Tool("stock", "Stock", "🥫", ToolGroup.HOME_KITCHEN, "What is in the pantry", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
         Tool("recipes", "Recipes", "🍳", ToolGroup.HOME_KITCHEN, "Recipes and what is missing", ToolAction.Page(MorePage.KITCHEN, 2), "kitchen"),
-        Tool("scan", "Scan purchases", "🧾", ToolGroup.HOME_KITCHEN, "Add groceries by scanning", ToolAction.Page(MorePage.KITCHEN, 1), "kitchen"),
-        Tool("cook", "What can I cook?", "👨‍🍳", ToolGroup.HOME_KITCHEN, "Ask Jarvis for ideas from your stock", ToolAction.Send("What can I cook?"), "kitchen"),
+        Tool("scan", "Scan purchases", "🧾", ToolGroup.HOME_KITCHEN, "Add groceries by scanning", ToolAction.Page(MorePage.KITCHEN, 1, "scan"), "kitchen"),
+        Tool("cook", "What can I cook?", "👨‍🍳", ToolGroup.HOME_KITCHEN, "Recipes that fit your stock", ToolAction.Page(MorePage.KITCHEN, 2, "cookable"), "kitchen"),
         Tool("home", "Home", "💡", ToolGroup.HOME_KITCHEN, "Rooms, lights and scenes", ToolAction.GoTab("home"), "home"),
-        Tool("lights_off", "Lights off", "🌙", ToolGroup.HOME_KITCHEN, "Switch all lights off", ToolAction.Send("Lights off"), "home"),
+        Tool("lights_off", "Lights off", "🌙", ToolGroup.HOME_KITCHEN, "Switch all lights off", ToolAction.LightsOff, "home"),
 
-        Tool("commute", "Route to work", "🚆", ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Send("Route to work"), "commute"),
+        Tool("commute", "Route to work", "🚆", ToolGroup.ON_THE_MOVE, "Best way to work right now", ToolAction.Sheet(ToolSheet.COMMUTE), "commute"),
         Tool("car", "Car & parking", "🚗", ToolGroup.ON_THE_MOVE, "Bluetooth car, parking spot", ToolAction.Page(MorePage.CAR), "parking"),
         Tool("drive", "Drive mode", "🚘", ToolGroup.ON_THE_MOVE, "Big buttons for the car", ToolAction.Drive),
         Tool("location", "Location", "📍", ToolGroup.ON_THE_MOVE, "Tracking, zones, pause", ToolAction.Page(MorePage.LOCATION), "location"),

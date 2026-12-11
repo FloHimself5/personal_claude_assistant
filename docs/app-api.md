@@ -98,7 +98,7 @@ than 24 h are only sent after the user confirms). Each item carries a UUID: `cli
 optional `client_id` (string, ≤ 100 chars) on the shopping add and on `POST /notes`. The server ignores a repeated
 id for 24 h (kept in memory and in the feature's sqlite db, so it survives a restart): the shopping add returns
 the current list without adding again, the note add returns `{"ok": true, "duplicate": true, "note": ...}`.
-Approvals, calendar confirms and other live-only actions are never queued. Todo adds have no app endpoint yet.
+Approvals, calendar confirms and other live-only actions are never queued. Todo adds use `POST /todos` (online only).
 
 The same outbox (one queue, one "N waiting to send" chip) also carries **state uploads**: one entry per workout
 (`POST /workouts/sync`) and per list item change (`PUT /lists/{id}/items/by-client/{client_id}` or a `PATCH` of a
@@ -585,6 +585,15 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
   (`commute.arrive_by`, else 10:00); outside it no routing happens (`car` null, `trains` empty).
 - `GET /messages/latest` (this instance is a `messages` member): `{"message": {"id", "person", "text" (≤ 120
   chars), "at": ISO, "unread": true} | null}`: the last message received from another Jarvis.
+  The answer also carries `"sent": {"person", "text", "at"} | null` (the last message this instance sent) and
+  `"to": ["Person", …]` (who it can write to).
+- `POST /messages/send` (`messages` member): `{"text", "to"?}` -> `{"ok", "message": "Sent to Robert.", "to": "Robert"}`.
+  `to` is an instance or person name; it may be left out when there is exactly one other member (`400` otherwise,
+  `400` for empty text, `404` unknown recipient or messages off).
+- `GET /todos?status=open|done|all` (flag `features.todos`): `{"items": [{"id", "text", "horizon": "short|long",
+  "due": "YYYY-MM-DD[ HH:MM]"|null, "done", "overdue", "today"}], "open": n}`. `POST /todos`
+  `{"text", "due"?, "horizon"?}`, `PATCH /todos/{id}` `{"done"?, "text"?, "due"? (null clears), "horizon"?}` and
+  `DELETE /todos/{id}` answer `{"ok", "todo"?, "items", "open"}` (`400` bad text/due, `404` unknown id).
 - `GET /briefing/today` (`routines.enabled`): `{"items": ["…"], "at": ISO|null, "next_at": "08:00"|null}`: the
   numbered "What matters today" items (max 3) of today's briefing, stored when it is composed; empty before it.
   With `routines.briefing.style: brief2` the items are the three lead lines (day shape + leave-by, the one thing,

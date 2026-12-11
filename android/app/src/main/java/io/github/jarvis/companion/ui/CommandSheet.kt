@@ -48,6 +48,7 @@ class CommandHost(
     val onAllTools: () -> Unit,
     val onSend: (String) -> Unit,
     val onPrefill: (String) -> Unit,
+    val onSheet: (ToolSheet) -> Unit = {},
 ) {
     /** Runs a contextual [Suggestion]: its tool, else its command or localized prompt. */
     fun run(s: Suggestion, ctx: android.content.Context) {
@@ -89,12 +90,16 @@ fun CommandSheet(host: CommandHost, onDismiss: () -> Unit) {
                 QuickActions.DEFAULT.forEach { q ->
                     val tool = if (q.kind == QuickAction.Kind.TOOL) ToolRegistry.find(q.value) else null
                     if (q.kind == QuickAction.Kind.TOOL && tool == null) return@forEach
-                    Pill(tool?.localName(ctx) ?: stringResource(q.labelRes)) {
+                    Pill(
+                        tool?.localName(ctx) ?: stringResource(q.labelRes),
+                        onLongClick = q.longSend.takeIf { it.isNotBlank() }?.let { cmd -> { act { host.onSend(cmd) } } },
+                    ) {
                         act {
                             when (q.kind) {
                                 QuickAction.Kind.TOOL -> tool?.let(host.onTool)
                                 QuickAction.Kind.SEND -> host.onSend(q.text(strings))
                                 QuickAction.Kind.PREFILL -> host.onPrefill(q.text(strings))
+                                QuickAction.Kind.SHEET -> ToolSheet.of(q.value)?.let(host.onSheet)
                             }
                         }
                     }

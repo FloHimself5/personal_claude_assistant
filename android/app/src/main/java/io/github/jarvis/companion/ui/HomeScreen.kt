@@ -47,11 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.HomeGroup
 import io.github.jarvis.companion.data.HomeLight
+import io.github.jarvis.companion.data.HomeLogic
 import io.github.jarvis.companion.data.HomeModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}) {
+fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}, onLeaving: (() -> Unit)? = null) {
     val ui by home.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { home.refresh(force = false) }
     PullToRefreshBox(
@@ -89,6 +90,18 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnec
                     }
                 }
                 ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+            val suggestions = HomeLogic.suggestions(state, java.time.LocalTime.now().hour)
+            if (suggestions.isNotEmpty() || (onLeaving != null && state.anyOn)) {
+                item(key = "quick") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (suggestions.isNotEmpty()) MonoLabel(stringResource(R.string.ts_scene_suggest))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            suggestions.forEach { sg -> Pill("${sg.room} · ${sg.scene.name}") { home.scene(sg.scene.id) } }
+                            if (onLeaving != null && state.anyOn) Pill(stringResource(R.string.ts_leaving_home), strong = true) { onLeaving() }
+                        }
+                    }
+                }
             }
             if (state.groups.isEmpty() && state.otherLights.isEmpty()) {
                 item {

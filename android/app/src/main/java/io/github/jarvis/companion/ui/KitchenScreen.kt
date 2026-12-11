@@ -54,6 +54,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     LaunchedEffect(tab) { if (pager.currentPage != tab) pager.animateScrollToPage(tab) }
     LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }
     val scan = rememberBarcodeScanner(onCode = kitchen::lookup)
+    LaunchedEffect(ui.scanRequest) { if (ui.scanRequest) { kitchen.scanStarted(); scan() } }
     LaunchedEffect(Unit) { if (!ui.loaded) kitchen.refresh() }
 
     Column(modifier.fillMaxSize()) {

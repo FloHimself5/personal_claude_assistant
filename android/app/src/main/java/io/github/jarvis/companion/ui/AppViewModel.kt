@@ -239,6 +239,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
     val brief = BriefController(safeScope) { api }
 
+    /** Native sheets behind the Apps tools: todos, commute, messages. */
+    val toolSheets = ToolSheetsController(safeScope) { api }
+
     // ---- pairing ----
 
     fun pair(link: PairLink) = pair(link.url, link.code)

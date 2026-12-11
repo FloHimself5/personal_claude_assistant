@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.HomeLogic
 import io.github.jarvis.companion.data.HomeModel
 import io.github.jarvis.companion.data.HomeState
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,34 @@ class HomeController(
     fun setGroup(groupedLight: String, on: Boolean? = null, brightness: Int? = null, color: String? = null) {
         local { HomeModel.setGroup(it, groupedLight, on, brightness) }
         send(lightBody("grouped_light", groupedLight, on, brightness, color))
+    }
+
+    /** Every light off ("Lights off", "Leaving home"). Returns the state before, for Undo; null when the bridge was unreachable. */
+    suspend fun allOff(): HomeState? {
+        val a = api() ?: return null
+        return try {
+            val before = a.home(refresh = true)
+            var now = before
+            if (before.anyOn) for (b in HomeLogic.offBodies(before)) now = a.homeAction(b).second
+            _state.update { it.copy(home = now, error = null) }
+            before
+        } catch (e: Exception) {
+            onError(e)
+            null
+        }
+    }
+
+    /** Undo of [allOff]: the lights that were on come back with their brightness. */
+    suspend fun restore(before: HomeState) {
+        val a = api() ?: return
+        try {
+            var now: HomeState? = null
+            for (b in HomeLogic.restoreBodies(before)) now = a.homeAction(b).second
+            now?.let { n -> _state.update { it.copy(home = n, error = null) } }
+        } catch (e: Exception) {
+            onError(e)
+            refresh(force = true)
+        }
     }
 
     fun scene(id: String) = send(JSONObject().put("action", "scene").put("id", id))

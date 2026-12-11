@@ -269,6 +269,20 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun rawFeed(path: String): String = callText(request(path).build())
 
+    /** A small JSON call ([method] GET, POST, PATCH or DELETE) for the tool sheets (todos, messages). */
+    suspend fun json(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val payload = (body ?: JSONObject()).toString().toRequestBody(JSON)
+        val b = request(path)
+        val req = when (method) {
+            "GET" -> b.get()
+            "POST" -> b.post(payload)
+            "PATCH" -> b.patch(payload)
+            "DELETE" -> b.delete()
+            else -> throw IllegalArgumentException(method)
+        }.build()
+        return call(req)
+    }
+
     suspend fun rawHome(refresh: Boolean = false): String = callText(request("/home" + if (refresh) "?refresh=1" else "").build())
 
     suspend fun widgets(refresh: Boolean = false): String = callText(request("/widgets" + if (refresh) "?refresh=1" else "").build())

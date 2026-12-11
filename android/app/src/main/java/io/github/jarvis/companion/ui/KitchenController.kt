@@ -50,6 +50,10 @@ data class KitchenUi(
     val useItUp: UseItUp? = null,
     /** Recipe drafts waiting for review (Recipes tab; older servers: none). */
     val drafts: List<io.github.jarvis.companion.data.DraftSummary> = emptyList(),
+    /** Recipes tab shows only what the stock can make ("What can I cook?"). */
+    val cookView: Boolean = false,
+    /** The barcode scanner should start as soon as the Kitchen page shows ("Scan purchases"). */
+    val scanRequest: Boolean = false,
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -143,6 +147,13 @@ class KitchenController(
     fun clear() = _state.update { KitchenUi() }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+    /** Entry points of the Apps tools: the Recipes tab on the cookable view, or straight into the scanner. */
+    fun enter(view: String?) = _state.update { it.copy(cookView = view == "cookable", scanRequest = view == "scan") }
+
+    fun showAllRecipes() = _state.update { it.copy(cookView = false) }
+
+    fun scanStarted() = _state.update { it.copy(scanRequest = false) }
 
     // --- shopping ---
     fun addShopping(name: String, qty: Double?, unit: String?) {

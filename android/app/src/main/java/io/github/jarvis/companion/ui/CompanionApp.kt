@@ -111,16 +111,31 @@ fun CompanionApp(vm: AppViewModel) {
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     pins.admin = admin
     var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
+    var toolSheet by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Lights off" / "Leaving home": all lights off at once, Undo puts them back as they were.
+    val lightsDone = stringResource(R.string.ts_lights_off_done)
+    val lightsAlready = stringResource(R.string.ts_lights_already_off)
+    val undoLabel = stringResource(R.string.ts_undo)
+    val lightsOff: () -> Unit = {
+        scope.launch {
+            val before = vm.home.allOff() ?: return@launch
+            if (!before.anyOn) { snackbar.showSnackbar(lightsAlready); return@launch }
+            val r = snackbar.showSnackbar(lightsDone, actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.home.restore(before)
+        }
+    }
     val openTool: (Tool) -> Unit = { t ->
         when (val a = t.action) {
-            is ToolAction.Page -> { kitchenTab = a.kitchenTab; open(a.page) }
+            is ToolAction.Page -> { kitchenTab = a.kitchenTab; if (a.page == MorePage.KITCHEN) vm.kitchen.enter(a.kitchenView); open(a.page) }
             is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
             is ToolAction.GoTab -> open(when (a.tab) { "today" -> Sections.TODAY; "home" -> Sections.HOME; else -> Sections.JARVIS })
-            is ToolAction.Send -> { open(Sections.JARVIS); vm.send(a.text) }
-            is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(a.text) }
+            is ToolAction.Send -> { open(Sections.JARVIS); vm.send(appCtx.getString(a.textRes)) }
+            is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(appCtx.getString(a.textRes)) }
             is ToolAction.Start -> vm.launch(a.launch)
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
             ToolAction.Drive -> io.github.jarvis.companion.car.DriveMode.screen = true
+            is ToolAction.Sheet -> toolSheet = a.sheet.id
+            ToolAction.LightsOff -> lightsOff()
         }
     }
     // Cards and inbox items: every target goes through EntryPoints; unknown ones show a hint, never the chat.
@@ -207,7 +222,7 @@ fun CompanionApp(vm: AppViewModel) {
                 state, vm,
                 commands = CommandHost(
                     state.status?.features.orEmpty(), pins, openTool, openTools,
-                    onSend = vm::send, onPrefill = vm::prefill,
+                    onSend = vm::send, onPrefill = vm::prefill, onSheet = { toolSheet = it.id },
                 ),
             )
             Sections.TODAY -> TodayScreen(
@@ -218,7 +233,7 @@ fun CompanionApp(vm: AppViewModel) {
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
                 onOpen = openCard,
             )
-            Sections.HOME -> HomeScreen(vm.home, onOpenConnections = { open(MorePage.CONNECTIONS) })
+            Sections.HOME -> HomeScreen(vm.home, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = openCard)
             Sections.HOME -> HomeScreen(vm.home)
@@ -308,6 +323,7 @@ fun CompanionApp(vm: AppViewModel) {
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }
+            ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { open(Sections.JARVIS); vm.send("/routine run briefing") }) { toolSheet = null }
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }
     }
