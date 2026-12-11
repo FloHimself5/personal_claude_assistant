@@ -703,6 +703,37 @@ it is marked done; pending drafts are listed there too.
 "fields"}`. In chat, a photo/PDF the user sends can be filed with `paperwork_scan` (same draft, a confirm card with
 Save / Discard); `paperwork_deadlines`, `paperwork_find` and `paperwork_notice_deadline` (contract notice periods)
 answer questions.
+#### Meal plan (`/kitchen/mealplan`)
+
+The week's dinners (`mealplan.enabled`, needs the kitchen; `features.mealplan` in `/status`; all `404` when off).
+Proposed on `mealplan.propose_day`/`propose_time` (default Sunday 18:00, a chat card; quiet hours hold it) from the
+user's own recipes only: use-it-up ranking first, the admin's own calendar decides quick (busy evening) or eating out
+(booked evening), one leftovers day, a rough budget from receipt prices when Lidl receipts exist. Too few recipes:
+no plan, a `hint` to add recipes. The partner is never read: "Ask" sends one question through the messages share
+point and her answer (Yes / Something else / Not home) updates the day.
+
+Plan: `{"week": "YYYY-MM-DD" (Monday), "end", "status": "proposed|accepted", "days": [day], "missing": [{name, qty,
+unit, days: [date], on_list}], "missing_open", "budget": {estimate_eur, priced, unpriced, limit_eur}|null, "short_by",
+"hint"|null, "partner": name|null, "can_ask", "asks_left"}`. Day: `{"date", "weekday": "mon".."sun", "kind":
+"recipe|leftovers|out|free", "recipe": {id, title, time_min, servings}|null, "cook": "admin|partner|together|out",
+"cook_name", "quick", "reasons": [str], "partner": null|"asked|yes|no|away", "cooked", "leftovers_of": date|null,
+"servings": int|null, "missing": [{name, qty, unit}], "missing_count"}`. Every answer is `{"plan": plan|null,
+"cooks": [...]}` plus the extras named below.
+
+- `GET /kitchen/mealplan?week=` → this week's plan, else the next one (`week`: any date of a week).
+- `POST /kitchen/mealplan/propose` with `{"week"?, "regenerate"?}` → a new proposal (`regenerate` avoids the current
+  recipes); `{"plan": null, "hint"}` when there are too few recipes.
+- `POST /kitchen/mealplan/accept` with `{"week"?, "add_missing"?}` → `"added": [names]`; with `add_missing` the
+  missing items go on the shopping list once (items already on it are skipped).
+- `POST /kitchen/mealplan/add-missing` with `{"week"?}` → `"added"`.
+- `GET /kitchen/mealplan/days/<date>/alternatives` → `{"alternatives": [{recipe, missing_count, reasons}]}` (top 3).
+- `POST /kitchen/mealplan/days/<date>` with `{"action": "swap" | "recipe" (+`recipe_id`) | "swap_with" (+`with`: date)
+  | "cook" (+`cook`) | "kind" (+`kind`: out|leftovers|free) | "cooked" | "ask"}` → `"text"` (a short line for swap,
+  cooked, ask). `cooked` subtracts the recipe from stock like `/kitchen/recipes/<id>/cooked`.
+
+Tonight's dinner of an accepted plan is a `meal` row on `GET /today` and a line in the morning briefing; the day's
+cook gets one nudge at `mealplan.nudge_time` when something is missing or the recipe takes long (the partner through
+messages). Notifications of the plan carry `open: "mealplan"` (Kitchen → Week).
 
 ### `POST /location`
 

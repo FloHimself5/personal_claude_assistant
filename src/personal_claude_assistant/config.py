@@ -1523,6 +1523,47 @@ class WorkoutsConfig(BaseModel):
     """Default rest timer on the phone."""
 
 
+class MealPlanConfig(BaseModel):
+    """Weekly dinner plan (mealplan/, R20): proposed from your own recipes (`kitchen.db`), preferring what is
+    at home and expiring, fitted to this instance's own calendar (busy evening = quick recipe, booked out =
+    eating out). Needs kitchen.enabled. The partner is only asked through messages, never read."""
+
+    enabled: bool = False
+    days: int = Field(7, ge=1, le=7)
+    """Dinners per week, from Monday (5 = Mon-Fri)."""
+    propose_day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] = "sun"
+    propose_time: str = Field("18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """When next week's plan is proposed (a card in chat; quiet hours hold it)."""
+    leftovers: bool = True
+    """One evening uses up the leftovers of the day before (that day is cooked double)."""
+    budget_eur: float | None = Field(None, ge=0)
+    """Weekly hint: the estimated cost of the missing items (receipt prices) is shown against this."""
+    ask_partner: bool = True
+    """One-tap "Pasta on Tuesday?" to the partner's Jarvis (messages share point)."""
+    partner: str = ""
+    """The partner's instance name; empty = the only other member of the messages share point."""
+    ask_max: int = Field(2, ge=0, le=7)
+    """Partner questions per week at most."""
+    quick_max_min: int = Field(30, ge=5, le=240)
+    """A recipe counts as quick up to this many minutes (busy evenings get quick ones)."""
+    dinner_start: str = Field("18:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    dinner_end: str = Field("20:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """An event covering most of this window books the evening out; one running into it makes it busy."""
+    busy_after: str = Field("18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """An event ending after this time makes the evening busy (quick recipe)."""
+    default_cook: Literal["admin", "partner", "together"] = "admin"
+    cooks: dict[
+        Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], Literal["admin", "partner", "together"]
+    ] = Field(default_factory=dict)
+    """Who usually cooks per weekday (else `default_cook`); editable per day in the app."""
+    nudge_time: str = Field("16:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    """The day's cook gets a nudge at this time when something is missing or the recipe takes long."""
+    prep_min: int = Field(60, ge=10, le=600)
+    """A recipe at least this long counts as "needs prep" for the nudge."""
+    min_recipes: int = Field(3, ge=1, le=50)
+    """Fewer fitting recipes than this: no plan, a hint to add recipes instead."""
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -1585,6 +1626,7 @@ class Settings(BaseModel):
     paperwork: PaperworkConfig = Field(default_factory=PaperworkConfig)
     lists: ListsConfig = Field(default_factory=ListsConfig)
     workouts: WorkoutsConfig = Field(default_factory=WorkoutsConfig)
+    mealplan: MealPlanConfig = Field(default_factory=MealPlanConfig)
 
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")

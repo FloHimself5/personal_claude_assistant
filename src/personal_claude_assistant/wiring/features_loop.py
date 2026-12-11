@@ -50,6 +50,7 @@ def build_features(app: App) -> None:
             "smarthome": app.home,
             "health": app.health,
             "library": app.library,
+            "messages": app.messages,
         }.items()
         if v is not None
     }

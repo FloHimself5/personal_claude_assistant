@@ -5,7 +5,8 @@ Every member instance opens the same file (WAL, 5 s busy timeout). Times are UTC
 ``delivered_noted``/``read_noted``.
 
 ``kind`` is ``text`` (a message card), ``todo`` (added to the recipient's todo list, optional ``due``) or
-``system`` (a user instance's system notice for the admin instance, see core/notify.py)."""
+``system`` (a user instance's system notice for the admin instance, see core/notify.py) or ``ask`` (a
+question card with fixed answer buttons, e.g. the meal plan's "Pasta on Tuesday?")."""
 
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ CREATE INDEX IF NOT EXISTS messages_from ON messages(from_instance, delivered_no
 """,
 )
 _MIGRATIONS = {"kind": "TEXT NOT NULL DEFAULT 'text'", "due": "TEXT"}
-KINDS = ("text", "todo", "system")
+KINDS = ("text", "todo", "system", "ask")
 
 
 def iso(dt: datetime) -> str:
@@ -195,3 +196,7 @@ class MessageStore:
             "ORDER BY id DESC LIMIT ?",
             (instance, instance, limit),
         )
+
+    def replies(self, mid: int) -> list[Message]:
+        """Messages answering `mid` (oldest first)."""
+        return self._rows(f"SELECT {_COLS} FROM messages WHERE reply_to = ? ORDER BY id", (mid,))

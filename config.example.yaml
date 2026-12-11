@@ -581,3 +581,15 @@ workouts:                     # gym log: sets/reps/kg per exercise in this insta
   stale_hours: 4              # an open workout idle this long is closed at its last set
   weekly_line: true           # training line in the weekly review
   rest_seconds: 120           # the app's default rest timer
+mealplan:                     # weekly dinner plan from your own recipes (needs kitchen.enabled); app: Kitchen → Week
+  enabled: false
+  days: 7                     # dinners per week from Monday (5 = Mon-Fri)
+  propose_day: sun            # mon..sun; the proposal card waits for quiet hours to end
+  propose_time: "18:00"
+  leftovers: true             # one evening uses up the day before's leftovers
+  # budget_eur: 40            # weekly hint against the estimated cost of missing items (receipt prices)
+  ask_partner: true           # one-tap question to the partner's Jarvis (messages share point); never reads her calendar
+  partner: ""                 # partner instance; empty = the only other messages member
+  default_cook: admin         # admin | partner | together
+  # cooks: {sat: together}    # usual cook per weekday
+  nudge_time: "16:00"         # the day's cook hears about missing items or long prep

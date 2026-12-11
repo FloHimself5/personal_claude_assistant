@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 QUICK_REPLIES = ("👍", "Got it")
+ASK_REPLIES = ("Yes", "Something else", "Not home")
+"""The answer buttons of an ``ask`` message (one tap on the recipient's side)."""
 SNIPPET = 40
 
 Post = Callable[..., Awaitable[list[str]]]
@@ -178,6 +180,11 @@ class MessageService:
         msg = self.store.add(self.me, name, text, kind="todo", due=due)
         return msg, f"Sent to {self.person(name)}'s todo list."
 
+    def ask(self, to: str, text: str) -> Message:
+        """Queue a question with the fixed answer buttons (`ASK_REPLIES`); the answer comes back as a reply
+        message (`store.replies(id)`)."""
+        return self.store.add(self.me, self.resolve(to), " ".join(text.split()), kind="ask")
+
     def _todo_marker(self, m: Message) -> str:
         return f"{m.text} (from {self.person(m.from_instance)})"
 
@@ -219,14 +226,17 @@ class MessageService:
     # ---- receiving ---------------------------------------------------------------------------
 
     def _is_ack(self, m: Message) -> bool:
-        return m.reply_to is not None and m.text in QUICK_REPLIES
+        return m.reply_to is not None and (m.text in QUICK_REPLIES or m.text in ASK_REPLIES)
+
+    def _replies_for(self, m: Message) -> tuple[str, ...]:
+        return ASK_REPLIES if m.kind == "ask" else QUICK_REPLIES
 
     def card(self, m: Message) -> tuple[str, Card]:
         who = self.person(m.from_instance)
         footer = ""
         if m.reply_to is not None and (orig := self.store.get(m.reply_to)) is not None:
             footer = f"↩ {snippet(orig.text)}"
-        buttons = [] if self._is_ack(m) else [CardButton(q) for q in QUICK_REPLIES]
+        buttons = [] if self._is_ack(m) else [CardButton(q) for q in self._replies_for(m)]
         card = Card(title=f"💬 From {who}", subtitle=m.text, buttons=buttons, footer=footer)
         return f"💬 From {who}: {m.text}", card
 
@@ -237,7 +247,7 @@ class MessageService:
         actions: dict[str, Any] = {}
         if card.buttons:
             actions = durable_choices(
-                {q: ("messages.quick_reply", {"mid": m.id, "text": q}) for q in QUICK_REPLIES}
+                {q: ("messages.quick_reply", {"mid": m.id, "text": q}) for q in self._replies_for(m)}
             )
         ids = await self.post(
             text, actions or None, card=card, importance="normal", once=True, kind="conversation", open="chat"
