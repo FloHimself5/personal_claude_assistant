@@ -1486,6 +1486,10 @@ An interest is `{id, name, kind, kind_label, strength: 1|2|3, strength_label, wa
 - `POST /interests/{id}/share` -> `{ok, message, shared, waiting, declined}`: offer an interest as shared (409 without `us`).
 - `POST /interests/shared/unshare {key}` -> `{ok, shared, waiting, declined}`: withdraw my yes (400 no key, 404 unknown).
 - `POST /interests/shared/dismiss {key}` -> same shape: clean up my declined or waiting proposal.
+- `POST /interests/for-you/dismiss {interest_id, title, client_id?}` -> `{ok, dismissed}`: "not interested" on a For you line; it
+  stays out of `GET /interests/for-you` and the brief (400 without both fields). Idempotent.
+- Offline writes: `PATCH /interests/{id}` and `POST /interests/{id}/mute` (and the dismiss above) accept an optional `client_id`;
+  a repeated id is acknowledged without being applied again (last write wins by arrival, a replay never undoes a newer edit).
 - `GET /interests/{id}/why` -> `{interest, rule, sources[], events: [{type, title, ts, source, url, score, strength, weight,
   freshness, nearness, passes, shown}]}`: "Why did I get this?".
 - `GET /interests/live` -> `{matches: [{interest_id, interest, opponent, kickoff, started, finished, score, minute, last_goal, title}]}`:

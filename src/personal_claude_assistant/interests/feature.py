@@ -26,6 +26,9 @@ from .model import KINDS, SCOPES
 log = logging.getLogger("assistant")
 
 
+DISMISSED = "dismissed"  # `shown` day marker for a For you line the user dismissed
+
+
 class InterestsFeature(Feature):
     name = "interests"
     config_model = InterestsConfig
@@ -282,6 +285,18 @@ class InterestsFeature(Feature):
                 out["scope"] = data["scope"]
             return out
 
+        def replay(data: dict[str, Any]) -> bool:
+            """True when this `client_id` (a queued offline write) was applied before; else remember it.
+            Writes are last-write-wins by arrival, so a replay must not undo a newer edit."""
+            cid = data.get("client_id")
+            if not isinstance(cid, str) or not cid.strip():
+                return False
+            key = "cid:" + cid[:80]
+            if svc.store.get(key):
+                return True
+            svc.store.set(key, "1")
+            return False
+
         def one(iid: int) -> Any:
             it = svc.store.get_interest(iid)
             if it is None:
@@ -368,7 +383,26 @@ class InterestsFeature(Feature):
         @router.get("/interests/for-you")
         async def interests_for_you(device: Authed) -> dict[str, Any]:
             """Every current candidate, best first (the brief shows the top few)."""
-            return {"items": [p.as_dict() for p in svc.ranked(include_shown=True)]}
+            return {
+                "items": [
+                    p.as_dict()
+                    for p in svc.ranked(include_shown=True)
+                    if svc.store.shown_day(p.event.key) != DISMISSED
+                ]
+            }
+
+        @router.post("/interests/for-you/dismiss")
+        async def interests_for_you_dismiss(request: Request, device: Authed) -> dict[str, Any]:
+            """ "Not interested" on one For you line: it stays out of For you and the brief. Idempotent."""
+            data = await read_json(request, SMALL_BODY)
+            iid, title = data.get("interest_id"), data.get("title")
+            if not isinstance(iid, int) or not isinstance(title, str) or not title:
+                raise HTTPException(400, "interest_id and title required")
+            if replay(data):
+                return {"ok": True, "dismissed": 0}
+            keys = [e.key for e in svc.store.events(iid) if e.title == title]
+            svc.store.mark_shown(keys, DISMISSED)
+            return {"ok": True, "dismissed": len(keys)}
 
         @router.post("/interests")
         async def interests_add(request: Request, device: Authed) -> dict[str, Any]:
@@ -381,6 +415,8 @@ class InterestsFeature(Feature):
         async def interests_edit(iid: int, request: Request, device: Authed) -> dict[str, Any]:
             one(iid)
             data = await read_json(request, SMALL_BODY)
+            if replay(data):
+                return {"ok": True, "interest": one(iid).as_dict(svc.today())}
             f = fields(data)
             if data.get("status") == "active":
                 svc.unmute(iid)
@@ -391,6 +427,8 @@ class InterestsFeature(Feature):
         async def interests_mute(iid: int, request: Request, device: Authed) -> dict[str, Any]:
             one(iid)
             data = await read_json(request, SMALL_BODY)
+            if replay(data):
+                return {"ok": True, "interest": one(iid).as_dict(svc.today())}
             days = data.get("days", 7)
             if not isinstance(days, int) or not 1 <= days <= 365:
                 raise HTTPException(400, "days must be 1..365")

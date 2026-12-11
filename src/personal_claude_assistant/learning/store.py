@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS streak (id INTEGER PRIMARY KEY CHECK (id = 1), curren
 CREATE TABLE IF NOT EXISTS levels (skill TEXT PRIMARY KEY, cefr TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS known_words (word TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS review_dedupe (client_id TEXT PRIMARY KEY, ts REAL NOT NULL, result TEXT NOT NULL);
 """
 
 
@@ -103,6 +104,20 @@ class LearningStore:
         if "en" not in cols:
             with self.db:
                 self.db.execute("ALTER TABLE cards ADD COLUMN en TEXT NOT NULL DEFAULT ''")
+
+    def seen_review(self, client_id: str) -> dict | None:
+        """The answer given for an app review with this `client_id` (a queued offline retry), or None."""
+        row = self.db.execute("SELECT result FROM review_dedupe WHERE client_id=?", (client_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def remember_review(self, client_id: str, result: dict, keep_days: int = 30) -> None:
+        now = datetime.now(UTC).timestamp()
+        with self.db:
+            self.db.execute("DELETE FROM review_dedupe WHERE ts < ?", (now - keep_days * 86400,))
+            self.db.execute(
+                "INSERT OR REPLACE INTO review_dedupe(client_id, ts, result) VALUES (?,?,?)",
+                (client_id, now, json.dumps(result)),
+            )
 
     def close(self) -> None:
         self.db.close()

@@ -8,6 +8,8 @@ import io.github.jarvis.companion.data.InterestKind
 import io.github.jarvis.companion.data.InterestWhy
 import io.github.jarvis.companion.data.InterestsLogic
 import io.github.jarvis.companion.data.OfflineCache
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.SharedData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,57 @@ data class InterestsUi(
 class InterestsController(private val scope: CoroutineScope, private val api: () -> Api?, private val cache: OfflineCache? = null) {
     private val _state = MutableStateFlow(InterestsUi())
     val state: StateFlow<InterestsUi> = _state
+
+    /** The shared outbox; set by the view model (registers the interest sender). Edits made offline wait there. */
+    var offline: OfflineController? = null
+        set(v) {
+            field = v
+            v?.register(QueuedOp.INTEREST) { a, op -> sendOp(a, op) }
+        }
+
+    private suspend fun sendOp(a: Api, op: QueuedOp) {
+        val j = org.json.JSONObject(op.text)
+        val id = j.optInt("id")
+        try {
+            when (j.getString("op")) {
+                "dismiss" -> a.interestForYouDismiss(id, j.getString("title"), op.id)
+                "patch" -> a.interestPatch(id, j.getJSONObject("body").put("client_id", op.id))
+                "mute" -> a.interestMute(id, j.getInt("days"), op.id)
+                "forget" -> a.interestForget(id)
+            }
+        } catch (e: ApiException) {
+            if (e.code != 404) throw e // 404: already forgotten elsewhere, nothing left to do
+        }
+    }
+
+    /**
+     * One edit: shown at once ([local]), sent now, or (no signal) queued in the outbox with a `client_id` so a retry
+     * is applied once; edits go out in order, so the last write wins.
+     */
+    private fun write(op: org.json.JSONObject, local: (InterestsUi) -> InterestsUi) {
+        val o = offline
+        val a = api()
+        if (a == null && o == null) return
+        _state.update(local)
+        scope.launch {
+            val id = OfflineLogic.newId()
+            if (a != null) {
+                try {
+                    sendOp(a, QueuedOp(id, QueuedOp.INTEREST, op.toString(), 0))
+                    refresh()
+                    return@launch
+                } catch (e: Exception) {
+                    if (o == null || !OfflineLogic.isOffline(e)) { fail(e); refresh(); return@launch }
+                }
+            }
+            o?.enqueue(QueuedOp.INTEREST, op.toString(), id)
+        }
+    }
+
+    private fun patched(id: Int, f: (Interest) -> Interest): (InterestsUi) -> InterestsUi =
+        { u -> u.copy(detailId = null, interests = u.interests.map { if (it.id == id) f(it) else it }) }
+
+    private fun op(kind: String, id: Int) = org.json.JSONObject().put("op", kind).put("id", id)
 
     private fun fail(e: Exception) = _state.update { it.copy(loading = false, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
@@ -100,18 +153,18 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
     }
 
     fun mute(id: Int, days: Int) {
-        _state.update { it.copy(detailId = null) }
-        change { it.interestMute(id, days) }
+        val name = _state.value.interests.firstOrNull { it.id == id }?.name.orEmpty()
+        write(op("mute", id).put("days", days).put("title", name), patched(id) { it.copy(status = "muted") })
     }
 
     fun unmute(id: Int) {
-        _state.update { it.copy(detailId = null) }
-        change { it.interestPatch(id, org.json.JSONObject().put("status", "active")) }
+        val name = _state.value.interests.firstOrNull { it.id == id }?.name.orEmpty()
+        write(op("patch", id).put("body", org.json.JSONObject().put("status", "active")).put("title", name), patched(id) { it.copy(status = "active") })
     }
 
     fun forget(id: Int) {
-        _state.update { it.copy(detailId = null) }
-        change { it.interestForget(id) }
+        val name = _state.value.interests.firstOrNull { it.id == id }?.name.orEmpty()
+        write(op("forget", id).put("title", name)) { u -> u.copy(detailId = null, interests = u.interests.filter { it.id != id }) }
     }
 
     /** Offer an interest as shared; it is shared once the partner says yes too. */
@@ -137,13 +190,15 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
         }
     }
 
-    fun dismissForYou(item: ForYouItem) = _state.update { it.copy(dismissed = it.dismissed + key(item)) }
+    /** "Not interested": gone from the list now; the server keeps it out of For you (queued while offline). */
+    fun dismissForYou(item: ForYouItem) =
+        write(op("dismiss", item.interestId).put("title", item.fullTitle ?: item.title)) { it.copy(dismissed = it.dismissed + key(item)) }
 
     /** "More like this": one star more for the interest behind the line (up to the maximum). */
     fun moreLikeThis(item: ForYouItem) {
         val i = _state.value.interests.firstOrNull { it.id == item.interestId } ?: return
         if (i.strength >= InterestsLogic.MAX_STRENGTH) return
-        change { it.interestPatch(i.id, org.json.JSONObject().put("strength", i.strength + 1)) }
+        write(op("patch", i.id).put("body", org.json.JSONObject().put("strength", i.strength + 1)).put("title", i.name), patched(i.id) { it.copy(strength = it.strength + 1) })
     }
 
     fun reveal(key: String) = _state.update { it.copy(revealed = it.revealed + key) }

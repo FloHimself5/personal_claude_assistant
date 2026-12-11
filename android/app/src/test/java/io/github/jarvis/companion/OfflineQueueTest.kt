@@ -20,6 +20,13 @@ class OfflineQueueTest {
         assertEquals(listOf("a", "b", "c"), OfflineLogic.ordered(ops).map { it.id })
     }
 
+    @Test fun interestEditsAndReviewsAreStateKindsNeverAskedAboutWhenOld() {
+        val now = 10 * day
+        val ops = listOf(op("i", 0, QueuedOp.INTEREST), op("r", 0, QueuedOp.REVIEW), op("c", 0))
+        assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
+        assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now, false).map { it.id })
+    }
+
     @Test fun backoffDoublesAndCaps() {
         assertEquals(listOf(1000L, 2000L, 4000L), (0..2).map { OfflineLogic.backoffMs(it) })
         assertEquals(OfflineLogic.MAX_BACKOFF_MS, OfflineLogic.backoffMs(30))

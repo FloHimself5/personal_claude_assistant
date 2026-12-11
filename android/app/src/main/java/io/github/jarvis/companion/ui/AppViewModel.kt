@@ -186,7 +186,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** Learn page (`/learn/...`), shown when the server reports `features.learning`. */
-    val learn = LearnController(safeScope, { api }, cache = offlineCache)
+    val learn = LearnController(safeScope, { api }, cache = offlineCache).also { it.offline = offline }
 
     /** Notes and journal page (`/notes*`), shown when the server reports `features.notes`. */
     val notes = NotesController(safeScope, { api }, offlineCache).also { it.offline = offline }
@@ -198,7 +198,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
     val contracts = ContractsController(safeScope, { api })
     /** Interests page (`/interests*`), shown when the server reports `features.interests`. */
-    val interests = InterestsController(safeScope, { api }, offlineCache)
+    val interests = InterestsController(safeScope, { api }, offlineCache).also { it.offline = offline }
     /** Files page (`/library*`), shown when the server reports `features.files`; also feeds the Apps search and the Papers badge. */
     val files = FilesController(safeScope, { api }, offlineCache).also { f -> io.github.jarvis.companion.ui.AppsSearch.providers.removeAll { it is FilesController.Search }; io.github.jarvis.companion.ui.AppsSearch.providers.add(FilesController.Search(f)) }
     /** "Jarvis did" page and My day card (`/autonomy/...`), shown when the server reports `features.autonomy`. */

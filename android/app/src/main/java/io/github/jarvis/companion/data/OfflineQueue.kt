@@ -22,8 +22,14 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A list item add/tick (id `list:<item client id>` or `list:<ref>:<item id>`). */
         const val LIST = "list"
 
+        /** An Interests edit made offline (JSON `{op: dismiss|patch|mute|forget, id, ...}`), sent in order; last write wins. */
+        const val INTEREST = "interest"
+
+        /** One Learn card rating given offline (JSON `{card_id, rating, seconds}`; id = the server's dedupe `client_id`). */
+        const val REVIEW = "review"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE)
+        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW)
     }
 }
 

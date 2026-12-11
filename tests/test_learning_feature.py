@@ -416,6 +416,19 @@ async def test_api_today_review_progress_settings(client):
     ] is None
 
 
+async def test_api_review_client_id_counts_once(client):
+    c, svc = client
+    await svc.start()
+    svc.store.add_card("a", "b", now=MON - timedelta(days=3))
+    card = svc.store.all_cards()[0]
+    body = {"card_id": card.id, "rating": 3, "seconds": 60, "client_id": "r1"}
+    first = (await c.post("/api/v1/learn/review", json=body)).json()
+    again = (await c.post("/api/v1/learn/review", json=body)).json()
+    assert again == first
+    n = svc.store.db.execute("SELECT COUNT(*) FROM review_log").fetchone()[0]
+    assert n == 1
+
+
 def test_feature_contract(tmp_path):
     f = LearningFeature()
     assert f.name == "learning" and f.app_capability == "learning" and not f.enabled(LearningConfig())

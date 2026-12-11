@@ -488,7 +488,8 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun interestPatch(id: Int, body: JSONObject): JSONObject =
         call(request("/interests/$id").patch(body.toString().toRequestBody(JSON)).build())
 
-    suspend fun interestMute(id: Int, days: Int): JSONObject = call(post("/interests/$id/mute", JSONObject().put("days", days)))
+    suspend fun interestMute(id: Int, days: Int, clientId: String? = null): JSONObject =
+        call(post("/interests/$id/mute", JSONObject().put("days", days).apply { clientId?.let { put("client_id", it) } }))
 
     suspend fun interestsShared(): SharedData = InterestsLogic.shared(call(request("/interests/shared").build()))
 
@@ -497,6 +498,10 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun interestUnshare(key: String): JSONObject = call(post("/interests/shared/unshare", JSONObject().put("key", key)))
 
     suspend fun interestSharedDismiss(key: String): JSONObject = call(post("/interests/shared/dismiss", JSONObject().put("key", key)))
+
+    /** "Not interested" on a For you line (`POST /interests/for-you/dismiss`); [clientId] dedupes a queued retry. */
+    suspend fun interestForYouDismiss(interestId: Int, title: String, clientId: String? = null): JSONObject =
+        call(post("/interests/for-you/dismiss", JSONObject().put("interest_id", interestId).put("title", title).apply { clientId?.let { put("client_id", it) } }))
 
     suspend fun interestForget(id: Int): JSONObject = call(request("/interests/$id").delete().build())
 
@@ -773,8 +778,11 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun learnProgress(): LearnProgress = LearnParse.progress(call(request("/learn/progress").build()))
 
-    suspend fun learnReview(cardId: Int, rating: Int, seconds: Int): ReviewResult =
-        LearnParse.review(call(post("/learn/review", JSONObject().put("card_id", cardId).put("rating", rating).put("seconds", seconds))))
+    /** [clientId] makes a retry of a queued offline rating count once (the server remembers it). */
+    suspend fun learnReview(cardId: Int, rating: Int, seconds: Int, clientId: String? = null): ReviewResult =
+        LearnParse.review(
+            call(post("/learn/review", JSONObject().put("card_id", cardId).put("rating", rating).put("seconds", seconds).apply { clientId?.let { put("client_id", it) } })),
+        )
 
     suspend fun learnVocab(q: String, status: String?, source: String?, offset: Int): VocabPage =
         LearnParse.vocab(call(request("/learn/vocab?" + VocabLogic.query(q, status, source, offset)).build()))

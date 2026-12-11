@@ -3,7 +3,10 @@ package io.github.jarvis.companion.ui
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Cached
+import io.github.jarvis.companion.data.LearnCard
 import io.github.jarvis.companion.data.LearnLogic
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.LearnProgress
 import io.github.jarvis.companion.data.LearnSession
 import io.github.jarvis.companion.data.LearnSettings
@@ -57,6 +60,36 @@ class LearnController(
     private val _state = MutableStateFlow(LearnUi())
     val state: StateFlow<LearnUi> = _state
     private var shownAt = 0L
+
+    /** The shared outbox; set by the view model (registers the review sender). Ratings given offline wait there. */
+    var offline: OfflineController? = null
+        set(v) {
+            field = v
+            v?.register(QueuedOp.REVIEW) { a, op ->
+                val j = org.json.JSONObject(op.text)
+                a.learnReview(j.getInt("card_id"), j.getInt("rating"), j.optInt("seconds", 20), op.id)
+            }
+        }
+
+    /** Sends one rating; with no signal it is queued (id = `client_id`, so a retry counts once) and the session goes on. */
+    private suspend fun review(a: Api?, card: LearnCard?, id: Int, rating: Int, seconds: Int): ReviewResult? {
+        val o = offline
+        val cid = OfflineLogic.newId()
+        try {
+            return a?.learnReview(id, rating, seconds, cid) ?: run { queue(o, cid, id, rating, seconds, card); null }
+        } catch (e: Exception) {
+            if (o != null && OfflineLogic.isOffline(e)) { queue(o, cid, id, rating, seconds, card); return null }
+            throw e
+        }
+    }
+
+    private fun queue(o: OfflineController?, cid: String, id: Int, rating: Int, seconds: Int, card: LearnCard?) {
+        o?.enqueue(
+            QueuedOp.REVIEW,
+            org.json.JSONObject().put("card_id", id).put("rating", rating).put("seconds", seconds).put("title", card?.front.orEmpty()).toString(),
+            cid,
+        )
+    }
 
     private fun fail(e: Exception) = _state.update {
         if (e is ApiException && e.code == 404) it.copy(loading = false, off = true, error = null) else it.copy(loading = false, error = e.message ?: "$e")
@@ -115,7 +148,7 @@ class LearnController(
         val a = api()
         scope.launch {
             val result: ReviewResult? = try {
-                a?.learnReview(card.id, rating, seconds)
+                review(a, card, card.id, rating, seconds)
             } catch (e: Exception) {
                 fail(e)
                 null
@@ -132,7 +165,7 @@ class LearnController(
         val id = s.newItem?.id
         val a = api()
         scope.launch {
-            val result = if (id != null) runCatching { a?.learnReview(id, 3, LearnLogic.seconds(shownAt, now())) }.getOrNull() else null
+            val result = if (id != null) runCatching { review(a, null, id, 3, LearnLogic.seconds(shownAt, now())) }.getOrNull() else null
             _state.update { it.copy(session = it.session?.finishNew(result)) }
             refresh()
         }

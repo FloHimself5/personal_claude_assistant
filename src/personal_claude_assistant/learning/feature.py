@@ -27,6 +27,7 @@ class ReviewBody(BaseModel):
     card_id: int
     rating: int = Field(ge=1, le=4)
     seconds: float = Field(default=20.0, ge=0, le=600)
+    client_id: str | None = Field(default=None, max_length=80)  # offline retry: counted once
 
 
 class PracticeBody(BaseModel):
@@ -172,8 +173,14 @@ class LearningFeature(Feature):
 
         @router.post("/learn/review")
         async def review(body: ReviewBody, device=Depends(deps.auth)):  # noqa: B008
+            svc = service()
+            if body.client_id and (done := svc.store.seen_review(body.client_id)) is not None:
+                return done
             try:
-                return service().review(body.card_id, body.rating, body.seconds)
+                res = svc.review(body.card_id, body.rating, body.seconds)
+                if body.client_id:
+                    svc.store.remember_review(body.client_id, res)
+                return res
             except KeyError:
                 raise HTTPException(404, "unknown card") from None
 

@@ -533,3 +533,39 @@ def test_brief_sections_show_for_you_and_template():
     sec = next(s for s in build_sections(facts) if s.key == "for_you")
     assert sec.heading == "For you" and sec.lines == ["team · Example FC won 2–1"] and sec.notable
     assert "**For you**" in render_template("briefing", facts, NOW.replace(tzinfo=None))
+
+
+async def test_api_offline_replay_and_dismiss(parts, tmp_path):
+    ch, devices = parts
+    svc, _ = make(tmp_path)
+    feat = InterestsFeature()
+    feat.svc = svc
+    app = FastAPI()
+    app.include_router(
+        app_api_router(ch, devices, features={"interests": True}, extra_routes=[feat.api_routes])
+    )
+    code, _ = devices.new_code("42")
+    token, _ = devices.redeem(code, "Pixel")
+    auth = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = await c.post("/api/v1/interests", headers=auth, json={"name": "Sample Show", "kind": "show"})
+        iid = r.json()["interest"]["id"]
+        svc.store.put_events([Event(iid, "episode", "Sample Show: episode tonight", NOW.timestamp(), "e1")])
+        # the same queued write twice, with a newer edit in between: the replay must not undo it
+        up = {"strength": 3, "client_id": "c1"}
+        assert (await c.patch(f"/api/v1/interests/{iid}", headers=auth, json=up)).json()["ok"]
+        await c.patch(f"/api/v1/interests/{iid}", headers=auth, json={"strength": 1, "client_id": "c2"})
+        r = await c.patch(f"/api/v1/interests/{iid}", headers=auth, json=up)
+        assert r.json()["interest"]["strength"] == 1
+        # dismiss: idempotent, gone from For you
+        assert len((await c.get("/api/v1/interests/for-you", headers=auth)).json()["items"]) == 1
+        d = {"interest_id": iid, "title": "Sample Show: episode tonight", "client_id": "d1"}
+        assert (await c.post("/api/v1/interests/for-you/dismiss", headers=auth, json=d)).json()[
+            "dismissed"
+        ] == 1
+        assert (await c.post("/api/v1/interests/for-you/dismiss", headers=auth, json=d)).json()[
+            "dismissed"
+        ] == 0
+        assert (await c.get("/api/v1/interests/for-you", headers=auth)).json()["items"] == []
+        bad = {"interest_id": "x"}
+        assert (await c.post("/api/v1/interests/for-you/dismiss", headers=auth, json=bad)).status_code == 400
