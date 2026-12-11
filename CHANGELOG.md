@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 (2026-12-11) — after-0.6 wave 1
+- **My day** (was Today): up to 7 small cards that reorder by time of day (morning: weather, leave-by, agenda; evening: tonight, tomorrow, done today, wrap-up); empty cards disappear; "This week" card for the next 7 days; briefing opens in a sheet; cards can be hidden (⋮ or long-press); shortcuts moved under the orb on the Jarvis tab.
+- **Notes**: new "Learned" tab with an Edit dialog (edit, forget) and an "Ideas" tab (add, delete).
+- **Navigation**: "More › page" breadcrumb; re-tapping the active tab scrolls to the top; settings links from chat scroll to and highlight the section.
+- **Mail**: senders in your contacts count as known (only hashes kept on the server); new mail is sorted right when it arrives (IMAP IDLE).
+- **Workouts offline**: custom exercises and voice-logged sets ("bench press 80 kg 8 reps") work without a connection and sync later.
+
 ## 0.6.0 (2026-12-11)
 **Jarvis runs itself, anywhere — and does a lot more of daily life.** Summary of 0.5.1–0.5.10:
 
