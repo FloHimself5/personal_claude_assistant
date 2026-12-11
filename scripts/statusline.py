@@ -77,6 +77,43 @@ def _running_helpers() -> int | None:
     return sum(1 for line in text.splitlines() if line.startswith("- 🟡"))
 
 
+CLEAR_AT = 250_000  # tokens: time to /clear
+
+
+def _context_tokens(data: dict) -> int | None:
+    """Tokens currently in the context window (input + cache read + cache write)."""
+    cw = data.get("context_window") or {}
+    cu = cw.get("current_usage")
+    if isinstance(cu, dict):
+        total = sum(
+            int(cu.get(k) or 0)
+            for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        if total:
+            return total
+    t = cw.get("total_input_tokens")
+    return int(t) if isinstance(t, (int, float)) else None
+
+
+def _git_branch(data: dict) -> str | None:
+    """Current branch from .git/HEAD (no subprocess); short hash when detached."""
+    start = (data.get("workspace") or {}).get("current_dir") or data.get("cwd") or os.getcwd()
+    d = Path(start)
+    for p in (d, *d.parents):
+        git = p / ".git"
+        try:
+            if git.is_file():  # worktree: "gitdir: <path>"
+                git = Path(git.read_text().split(":", 1)[1].strip())
+            if git.is_dir():
+                head = (git / "HEAD").read_text().strip()
+                if head.startswith("ref: "):
+                    return head.removeprefix("ref: refs/heads/")
+                return head[:7]
+        except (OSError, IndexError):
+            return None
+    return None
+
+
 def main() -> None:
     try:
         data = json.loads(sys.stdin.read() or "{}")
@@ -88,9 +125,12 @@ def main() -> None:
     except OSError:
         pass
     parts = [((data.get("model") or {}).get("display_name")) or "Claude"]
-    ctx = (data.get("context_window") or {}).get("used_percentage")
-    if isinstance(ctx, (int, float)):
-        parts.append(f"ctx {ctx:.0f}%")
+    tokens = _context_tokens(data)
+    if tokens is not None:
+        parts.append(f"ctx {tokens / 1000:.0f}k" + (" ⚠ clear" if tokens >= CLEAR_AT else ""))
+    branch = _git_branch(data)
+    if branch:
+        parts.append(branch)
     helpers = _running_helpers()
     if helpers is not None:
         parts.append(f"helpers {helpers}")
