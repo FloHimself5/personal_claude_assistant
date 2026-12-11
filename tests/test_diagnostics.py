@@ -145,10 +145,46 @@ def test_redact_stays_fast_on_long_lines():
 
     n = 40_000
     lines = ["A1b2C3d4" * (n // 8), "abc.def." * (n // 8), "_".join(["abc"] * (n // 4)), "A_" * (n // 2)]
+    lines += ["a1B2c3D4" * (n // 8), "abTokenX" * (n // 8), "aKey bSecretz " * (n // 14)]
     start = time.perf_counter()
     for line in lines:
         assert redact(line) == line
     assert time.perf_counter() - start < 2.0  # linear: ~30 ms; quadratic: over 20 s
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        ("lidl: refreshToken=abc123def", "lidl: refreshToken=<redacted>"),
+        ('{"accessToken": "abc 123", "expiresIn": 3600}', '{"accessToken": "<redacted>", "expiresIn": 3600}'),
+        ("idToken: abc123 appPassword=hunter2", "idToken: <redacted> appPassword=<redacted>"),
+        ("clientSecret='abc' xApiKey=abc123", "clientSecret='<redacted>' xApiKey=<redacted>"),
+        ("headers {'apptoken': 'abc123'}", "headers {'apptoken': '<redacted>'}"),
+        ('hue {"username": "u", "clientkey": "ABC123"}', 'hue {"username": "u", "clientkey": "<redacted>"}'),
+    ],
+)
+def test_redact_camel_case_and_joined_secret_names(raw, masked):
+    out = redact(raw)
+    assert out == masked and redact(out) == out
+
+
+def test_redact_camel_case_leaves_counters_and_plain_keys():
+    for s in (
+        "maxTokens=4096 inputTokens: 12",
+        "cacheKey=today sortKey: name",
+        "tokenCount=5 secretsFound: 2",
+    ):
+        assert redact(s) == s
+
+
+def test_redact_private_key_block():
+    body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nBKcwggSjAgEAAoIBAQC7\n"
+    raw = f"loaded -----BEGIN EC PRIVATE KEY-----\n{body}-----END EC PRIVATE KEY----- ok"
+    out = redact(raw)
+    assert out == "loaded -----BEGIN EC PRIVATE KEY-----<redacted>-----END EC PRIVATE KEY----- ok"
+    assert redact(out) == out
+    cut = redact(f"pem: -----BEGIN PRIVATE KEY-----\n{body}")  # cut off before the END line
+    assert "MIIE" not in cut and "BKcw" not in cut and redact(cut) == cut
 
 
 def test_redact_keeps_auth_scheme_and_is_idempotent():

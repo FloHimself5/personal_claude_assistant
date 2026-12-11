@@ -9,7 +9,7 @@ from pathlib import Path
 MASK = "<redacted>"
 _KEYS = (
     r"token|password|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
-    r"authorization|passphrase|p256dh|code_verifier"
+    r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey"
 )
 _PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
 """A compound name counts as its last word: `DISCORD_TOKEN`, `app_password`, `refresh_token`. The
@@ -44,6 +44,24 @@ _KV = re.compile(
     )
     """
 )
+_CAMEL = re.compile(
+    r"""(?x)
+    (?P<key>["']?(?<![A-Za-z0-9_-])[a-z][A-Za-z0-9]*
+        (?:Token|Password|Secret|(?:Api|Access|Private|Secret|Client|Signing)Key)\b["']?)
+    (?P<sep>\s*[=:]\s*)
+    (?:
+        (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
+      |
+        (?!<redacted>|(?:[Bb]earer|[Bb]asic)\s)[^\s"'&,;}\]]+
+    )
+    """
+)
+"""camelCase names as web APIs send them (`refreshToken`, `"accessToken": "…"`, `appPassword=`). Case
+matters here: `maxTokens=5` and `cacheKey=` stay readable."""
+_PEM = re.compile(
+    r"-----BEGIN ([A-Z ]*)PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL
+)
+"""A PEM private key block, up to its END line (or the end of the text when it was cut off)."""
 _COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
 """Cookie headers hold several name=value pairs: the rest of the line goes."""
 _USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
@@ -82,6 +100,11 @@ def _kv(m: re.Match[str]) -> str:
     return f"{m['key']}{m['sep']}{q}{MASK}{q}"
 
 
+def _pem(m: re.Match[str]) -> str:
+    # the END line is kept (or added) so that a second pass finds the same, already masked block
+    return f"-----BEGIN {m[1]}PRIVATE KEY-----{MASK}-----END {m[1]}PRIVATE KEY-----"
+
+
 def redact(text: str) -> str:
     """Idempotent; safe on any text (log lines, tracebacks, config dumps)."""
     if not text:
@@ -93,7 +116,10 @@ def redact(text: str) -> str:
     text = _COOKIE.sub(lambda m: f"{m[1]}: {MASK}", text)
     text = _USERINFO.sub(lambda m: f"{m[1]}{MASK}@", text)
     text = _AUTH.sub(lambda m: m[1] + MASK, text)
+    if "PRIVATE KEY-----" in text:
+        text = _PEM.sub(_pem, text)
     text = _KV.sub(_kv, text)
+    text = _CAMEL.sub(_kv, text)
     text = _ENV_KEY.sub(lambda m: f"{m[1]}{m[2]}{m[3] or ''}{MASK}{m[3] or ''}", text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
