@@ -141,6 +141,25 @@ def test_feature_needs_connections(tmp_path):
     assert set(f.commands()) == {"birthdays", "gift", "gifts"} and len(f.background()) == 1
 
 
+async def test_feature_today_and_week_items(tmp_path):
+    from personal_claude_assistant.birthdays.feature import BirthdaysFeature
+
+    ctx = FeatureContext(None, {}, tmp_path, notify=object())
+    ctx.services["connections"] = FakeConnections(CONTACTS)
+    f = BirthdaysFeature()
+    f.build(ctx, BirthdaysConfig())
+    f.svc.clock = lambda: TODAY
+    assert await f.svc.sync() is None
+    today = f.today_items(TODAY)
+    assert [i["title"] for i in today] == ["🎂 Alex Sample"] and today[0]["kind"] == "birthday"
+    week = f.week_items(TODAY.date() + timedelta(1), 7)
+    assert week == [
+        {"date": "2026-12-18", "time": None, "kind": "birthday", "title": "🎂 Sam Example (turns 36)",
+         "detail": "birthday"}
+    ]  # fmt: skip
+    assert f.week_items(TODAY.date() + timedelta(1), 6) == []  # the 18th is the 7th day
+
+
 # ---- weekly health card -------------------------------------------------------------------
 
 

@@ -27,7 +27,19 @@ data class TodayItem(
         }
 }
 
-data class TodayData(val date: String, val items: List<TodayItem>)
+/** One row of the "This week" card (`week` on `/today`): [date] ISO day, [time] "HH:MM" or null. */
+data class WeekItem(val date: String, val time: String?, val kind: String, val title: String, val detail: String)
+
+/** Today's forecast (`weather` on `/today`). */
+data class DayWeather(val min: Int, val max: Int, val rainPct: Int?, val sky: String)
+
+/** [week] is null on servers without it (the card hides then). */
+data class TodayData(
+    val date: String,
+    val items: List<TodayItem>,
+    val week: List<WeekItem>? = null,
+    val weather: DayWeather? = null,
+)
 
 fun hhmm(iso: String): String? = runCatching {
     val t = OffsetDateTime.parse(iso).toLocalTime()
@@ -59,5 +71,16 @@ fun parseToday(o: JSONObject): TodayData {
             action = action,
         )
     }
-    return TodayData(o.optString("date"), items)
+    val w = o.optJSONArray("week")
+    val week = w?.let { arr2 ->
+        (0 until arr2.length()).mapNotNull { i ->
+            val x = arr2.optJSONObject(i) ?: return@mapNotNull null
+            val date = x.optString("date").ifEmpty { return@mapNotNull null }
+            WeekItem(date, if (x.isNull("time")) null else x.optString("time").ifEmpty { null }, x.optString("kind"), x.optString("title"), x.optString("detail"))
+        }
+    }
+    val weather = o.optJSONObject("weather")?.takeIf { it.has("max") }?.let {
+        DayWeather(it.optInt("min"), it.optInt("max"), if (it.isNull("rain_pct")) null else it.optInt("rain_pct"), it.optString("sky"))
+    }
+    return TodayData(o.optString("date"), items, week, weather)
 }

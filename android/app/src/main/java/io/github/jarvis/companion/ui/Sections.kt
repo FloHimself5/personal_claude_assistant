@@ -58,7 +58,7 @@ object Sections {
 
     val ALL = listOf(
         Section(JARVIS, "Jarvis", "Chat with Jarvis", null),
-        Section(TODAY, "Today", "Timeline of your day", Icons.Default.DateRange),
+        Section(TODAY, "My day", "Smart cards for your day", Icons.Default.DateRange),
         Section(HOME, "Home", "Lights", Icons.Default.Home),
         Section(MONEY, "Money", "Shared expenses, balance, analysis", WalletIcon),
         Section(INBOX, "Inbox", "Decisions waiting for you", Icons.Default.Notifications),

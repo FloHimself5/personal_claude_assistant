@@ -173,16 +173,29 @@ fun CompanionApp(vm: AppViewModel) {
     // Full-screen content of a section (shared by the pinned tabs and the More sub-pages).
     val content: @Composable (String) -> Unit = { id ->
         when (id) {
-            Sections.JARVIS -> ChatScreen(state, vm)
-            Sections.TODAY -> TodayScreen(
-                vm.today, brief = vm.brief, update = vm.update,
-                learn = if (state.status?.features?.get("learning") == true) vm.learn else null, onOpenLearn = { open(MorePage.LEARN) },
-                onChat = vm::prefill, onSend = vm::send, jobs = state.jobs, onCancelJob = vm::cancelJob, onRoute = { vm.launch(Launch.CHAT) },
+            Sections.JARVIS -> ChatScreen(
+                state, vm,
                 shortcuts = {
                     ShortcutsSection(
                         state.status?.features.orEmpty(), pins, openTool, openTools,
-                        onSend = { open(Sections.JARVIS); vm.send(it) }, onPrefill = vm::prefill,
+                        onSend = vm::send, onPrefill = vm::prefill, showLabel = false,
                     )
+                },
+            )
+            Sections.TODAY -> TodayScreen(
+                vm.today, brief = vm.brief,
+                learn = if (state.status?.features?.get("learning") == true) vm.learn else null,
+                onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },
+                jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
+                onOpen = { name ->
+                    when (name) {
+                        "mealplan" -> vm.goTo(name)
+                        "money" -> open(Sections.MONEY)
+                        "learn" -> open(MorePage.LEARN)
+                        "us" -> open(MorePage.US)
+                        "paperwork" -> open(MorePage.PAPERWORK)
+                        else -> open(Sections.JARVIS)
+                    }
                 },
             )
             Sections.HOME -> HomeScreen(vm.home)
@@ -195,8 +208,6 @@ fun CompanionApp(vm: AppViewModel) {
                 HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
                 if (state.status?.features?.get("workouts") == true) SettingsAnchor("health/training") { TrainingSection(vm.training) { HcWriteRow() } }
             }
-            MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer)
-            MorePage.HEALTH -> HealthSection(vm, state.status?.features?.get("health"), openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) })
             MorePage.NOTES -> NotesScreen(

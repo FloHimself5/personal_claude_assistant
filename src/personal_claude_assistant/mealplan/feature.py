@@ -4,7 +4,7 @@ tonight's dinner on Today and in the briefing, the cook's afternoon nudge, `/mea
 No `from __future__ import annotations`: FastAPI reads the (runtime) ``Authed`` annotation."""
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -82,6 +82,26 @@ class MealPlanFeature(Feature):
                 "done": bool(d["cooked"]),
             }
         ]
+
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        if self.svc is None:
+            return []
+        out = []
+        for n in range(days):
+            day = start + timedelta(n)
+            d = self.svc.tonight(day)
+            if d is None or d["kind"] == "free":
+                continue
+            out.append(
+                {
+                    "date": day.isoformat(),
+                    "time": self.svc.cfg.dinner_start,
+                    "kind": "meal",
+                    "title": f"Dinner: {self.svc.tonight_text(d)}",
+                    "detail": self.svc.tonight_detail(d),
+                }
+            )
+        return out
 
     def collectors(self) -> dict[str, Collector]:
         from ..routines.collectors import KINDS

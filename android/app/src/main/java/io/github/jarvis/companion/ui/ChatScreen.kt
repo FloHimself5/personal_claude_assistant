@@ -192,8 +192,8 @@ private fun rememberVoice(vm: AppViewModel, append: (String) -> Unit): VoiceCont
 }
 
 /**
- * The Jarvis tab: greeting, orb, the "Now" strip and active agents on top, the chat below. Shortcuts and pinned tools
- * live on the Today tab. The orb shrinks while you scroll back through older messages and grows again at the newest.
+ * The Jarvis tab: greeting, orb, [shortcuts] (quick chips, pinned tools), the "Now" strip and active agents on top, the
+ * chat below. The orb shrinks while you scroll back through older messages and grows again at the newest.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -201,6 +201,7 @@ fun ChatScreen(
     state: UiState,
     vm: AppViewModel,
     modifier: Modifier = Modifier,
+    shortcuts: (@Composable () -> Unit)? = null,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -273,6 +274,14 @@ fun ChatScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 GreetingLine(state, visible = !readingOlder)
                 OrbHeader(state, vm, voice, orbSize)
+                // quick chips and pinned tools sit below the orb; they fold away while reading older messages
+                if (shortcuts != null) {
+                    AnimatedVisibility(
+                        visible = !readingOlder,
+                        enter = fadeIn(tween(motionMs(200))) + expandVertically(tween(motionMs(200))),
+                        exit = fadeOut(tween(motionMs(160))) + shrinkVertically(tween(motionMs(160))),
+                    ) { shortcuts() }
+                }
             }
         }
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }

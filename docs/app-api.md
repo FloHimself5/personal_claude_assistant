@@ -317,8 +317,9 @@ Compact data for the home-screen widgets, cached on the server for 5 minutes (`r
 
 ### `GET /today?refresh=0|1`
 
-The app's *Today* tab: one time-ordered list of today's items, cached on the server for 60 s (`refresh=1`
-rebuilds it). 404 when the endpoint is off; `features.today` in `/status` says whether it exists.
+The app's *My day* tab (smart cards): one time-ordered list of today's items, the week ahead and today's
+weather, cached on the server for 60 s (`refresh=1` rebuilds it). 404 when the endpoint is off;
+`features.today` in `/status` says whether it exists.
 
 ```json
 {"generated": "2026-12-10T09:00:00+01:00", "date": "2026-12-10",
@@ -330,6 +331,11 @@ rebuilds it). 404 when the endpoint is off; `features.today` in `/status` says w
    {"time": "2026-12-10T10:12:00+01:00", "kind": "leave", "title": "Leave for Dentist",
     "detail": "U2 10:17 · +4 min", "done": false,
     "action": {"label": "Route", "kind": "url", "value": "https://www.google.com/maps/dir/?api=1&…"}}],
+ "week": [
+   {"date": "2026-12-11", "time": null, "kind": "event", "title": "Trip", "detail": ""},
+   {"date": "2026-12-11", "time": "18:30", "kind": "meal", "title": "Dinner: Soup", "detail": "Sam cooks"},
+   {"date": "2026-12-14", "time": null, "kind": "birthday", "title": "🎂 Alex (turns 36)", "detail": "birthday"}],
+ "weather": {"city": "Town", "min": 2, "max": 7, "rain_pct": 40, "sky": "cloudy"},
  "sources": {"calendar": true, "todos": true, "jobs": true, "routines": true}}
 ```
 
@@ -338,7 +344,14 @@ rebuilds it). 404 when the endpoint is off; `features.today` in `/status` says w
 - `kind`: `event` (today's calendar), `leave` (leave-by for the next two located events, from transit; car
   via driving when there is no transit plan), `todo` (open, due today or overdue), `job` (delegated job waiting
   for an answer), `decision` (today's finished job whose report has `needs_user`), `briefing`, `routine`
-  (built-in and chat routines with a slot today).
+  (built-in and chat routines with a slot today); features add their own (`Feature.today_items`): `meal`
+  (tonight's dinner), `us` (Us dates coming up), `paperwork` (letter deadline today), `birthday` (today).
+- `week`: notable items of the next 7 days (tomorrow on, max 40), by day, untimed first: `event` (calendar;
+  a multi-day all-day event once, on its first day ahead), `todo` (open, due that day) and feature items
+  (`Feature.week_items(start, days)`): `meal`, `birthday`, `paperwork`, `us`. `time` is `"HH:MM"` or `null`.
+  Older servers send no `week`; the app then hides the "This week" card.
+- `weather`: today's forecast from the briefing's weather source (`routines.weather`), cached for 30 min;
+  `null` when no place is set or it failed.
 - `action` (optional): `chat` prefills the chat composer with `value`, `action` sends `value` as a chat
   command right away, `url` opens the link.
 - `sources`: which services answered; a service that is off or failing just contributes no items. There are

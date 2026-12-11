@@ -9,7 +9,16 @@ from test_app_api import USER, Clock, make_client, pair
 from test_app_widgets import EVENTS, NOW, Ev, FakeCalendar, FakeTodos, FakeTransit, make_trip, todo
 
 from personal_claude_assistant.app_api.devices import DeviceStore
-from personal_claude_assistant.app_api.today import TodayFeed, car_item, event_items, sort_items, todo_items
+from personal_claude_assistant.app_api.today import (
+    TodayFeed,
+    car_item,
+    event_items,
+    sort_items,
+    sort_week,
+    todo_items,
+    week_event_items,
+    week_todo_items,
+)
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.routines.schedule import parse_schedule
@@ -214,3 +223,71 @@ async def test_today_endpoint_and_status(parts, tmp_path):
 def test_all_day_event_outside_today_skipped():
     ev = Ev("x", "Trip", date(2026, 12, 11), date(2026, 12, 12))
     assert event_items([ev], NOW) == []
+
+
+def test_week_event_and_todo_items():
+    evs = EVENTS + [
+        Ev("w1", "Trip", date(2026, 12, 9), date(2026, 12, 13)),  # began before: on its first day ahead
+        Ev("w2", "Concert", NOW + timedelta(days=2, hours=10), NOW + timedelta(days=2, hours=12), "Hall"),
+        Ev("w3", "Far away", NOW + timedelta(days=9), NOW + timedelta(days=9, hours=1)),
+    ]
+    week = week_event_items(evs, NOW)
+    assert {i["title"]: (i["date"], i["time"]) for i in week} == {
+        "Trip": ("2026-12-11", None),
+        "Concert": ("2026-12-12", "19:00"),
+    }
+    todos = [todo(1, "Rent", "2026-12-08"), todo(2, "Call", "2026-12-15 15:00"), todo(3, "Tax", "2026-12-17")]
+    rows = week_todo_items(todos, NOW)
+    assert [(i["title"], i["date"], i["time"]) for i in rows] == [
+        ("Call", "2026-12-15", "15:00"),
+        ("Tax", "2026-12-17", None),
+    ]
+    assert [i["title"] for i in sort_week(rows + week)] == ["Trip", "Concert", "Call", "Tax"]
+
+
+async def test_today_week_and_weather():
+    calls = []
+
+    async def weather():
+        calls.append(1)
+        return {"city": "Town", "min": 2, "max": 7, "rain_pct": 40, "sky": "cloudy"}
+
+    def meal_week(start, days):
+        assert (start, days) == (date(2026, 12, 11), 7)
+        return [{"date": "2026-12-11", "time": "18:30", "kind": "meal", "title": "Dinner: Soup"}]
+
+    def broken(start, days):
+        raise RuntimeError("db gone")
+
+    t = [0.0]
+    tomorrow = Ev("w", "Concert", NOW + timedelta(days=1), NOW + timedelta(days=1, hours=1))
+    feed = TodayFeed(
+        calendar=FakeCalendar(EVENTS + [tomorrow]),
+        todos=FakeTodos([todo(2, "Call", "2026-12-12")]),
+        week_extras=[meal_week, broken],
+        weather=weather,
+        now_fn=lambda: NOW,
+        clock=lambda: t[0],
+    )
+    d = await feed.get()
+    assert [(i["date"], i["title"]) for i in d["week"]] == [
+        ("2026-12-11", "Concert"),
+        ("2026-12-11", "Dinner: Soup"),
+        ("2026-12-12", "Call"),
+    ]
+    assert d["weather"]["max"] == 7 and feed.calendar.calls == 1  # one calendar call covers today + the week
+    assert "Concert" not in {i["title"] for i in d["items"]}
+    t[0] = 120.0
+    await feed.get()
+    assert len(calls) == 1  # the weather is cached longer than the feed
+    t[0] = 2000.0
+    await feed.get()
+    assert len(calls) == 2
+
+
+async def test_today_weather_failure_is_null():
+    async def weather():
+        raise OSError("offline")
+
+    d = await TodayFeed(weather=weather, now_fn=lambda: NOW).get()
+    assert d["weather"] is None and d["week"] == []

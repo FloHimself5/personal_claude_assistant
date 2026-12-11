@@ -208,8 +208,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
     }
 
-    /** Today tab (`/today` timeline). */
-    val today = TodayController(safeScope) { api }
+    /** My day tab (`/today`: timeline, week, weather; last copy kept for offline; money balance when on). */
+    val today = TodayController(safeScope, { api }, offlineCache) { _state.value.status?.features?.get("expenses") == true }
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
     val brief = BriefController(safeScope) { api }

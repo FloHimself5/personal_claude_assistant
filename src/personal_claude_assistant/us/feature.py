@@ -5,7 +5,7 @@ Active only for a member of ``instances.yaml shared.us`` (non-members: feature o
 instance's own ``data/us_private.db``, never in the share point."""
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -99,6 +99,9 @@ class UsFeature(Feature):
 
     def today_items(self, now: datetime) -> list[dict[str, Any]]:
         return self.svc.today_items(now) if self.svc is not None else []
+
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        return self.svc.week_items(start, days) if self.svc is not None else []
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run]

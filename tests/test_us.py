@@ -311,6 +311,9 @@ async def test_shared_date_reminds_both_and_feeds(tmp_path):
     c = p.b.countdowns()[0]
     assert c["days"] == 10 and c["years"] == 6 and c["shared"] and not c["mine"]
     items = p.b.today_items(p.clock.now)
+    assert p.b.week_items(date(2026, 12, 5), 7) == []  # the 14th is beyond the week
+    (w,) = p.b.week_items(date(2026, 12, 10), 7)
+    assert w["date"] == "2026-12-14" and w["kind"] == "us" and w["title"] == "💛 Anniversary (6.)"
     assert items[0]["title"].startswith("💛 Anniversary") and items[0]["kind"] == "us"
     p.b.set_paused(True)
     assert p.b.today_items(p.clock.now) == []

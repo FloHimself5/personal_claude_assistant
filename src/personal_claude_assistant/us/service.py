@@ -208,6 +208,16 @@ class UsService:
             )
         return out
 
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        """Dates coming up on the `days` days from `start` (the app's "This week" card)."""
+        if self.paused or days <= 0:
+            return []
+        return [
+            {"date": c["date"], "time": None, "kind": "us",
+             "title": "💛 " + c["title"] + (f" ({c['years']}.)" if c.get("years") else ""), "detail": ""}
+            for c in self.countdowns(start, days - 1)
+        ]  # fmt: skip
+
     def due_reminders(self, today: date) -> list[tuple[dict[str, Any], int, date]]:
         """(row, lead, occurrence) due today for this instance's person (own dates and shared ones)."""
         out = []

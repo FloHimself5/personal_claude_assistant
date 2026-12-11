@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.Api
@@ -88,53 +89,69 @@ class BriefController(private val scope: CoroutineScope, private val api: () -> 
     fun clear() = _state.update { BriefUi() }
 }
 
-/** The Today hero: the brief's lead line(s) (live until the moment passes, then the next), sections, "for tomorrow". */
+/** The minute, ticking every 30 s (lead lines stop being shown once their moment passes). */
 @Composable
-fun BriefHeroCard(brief: BriefController, modifier: Modifier = Modifier) {
-    val ui by brief.state.collectAsStateWithLifecycle()
-    val hero = ui.hero
+private fun rememberMinute(): LocalTime {
     var minute by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000) }
     LaunchedEffect(Unit) {
-        brief.refresh()
         while (true) {
             delay(30_000)
             minute = System.currentTimeMillis() / 60_000
         }
     }
-    val now = remember(minute) { LocalTime.now() }
-    val leads = if (hero == null) emptyList() else BriefLogic.active(hero, now)
-    val countingDown = leads.firstOrNull()?.until != null
-    LaunchedEffect(countingDown) {  // delays move: re-check the leave-by every 2 minutes while it counts down
-        while (countingDown) {
-            delay(120_000)
-            brief.refresh(live = true)
-        }
-    }
-    if (hero == null) return
-    GlassCard(modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.animateContentSize(tween(motionMs(200)))) {
-            MonoLabel(if (hero.edition == "evening") "TONIGHT" else if (hero.edition == "travel") "TRAVEL DAY" else "THE DAY")
-            leads.firstOrNull()?.let { first ->
-                val cd = BriefLogic.countdown(first.until, now, hero.leave?.delayMin ?: 0)
-                Text(first.text, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-                if (cd != null) {
-                    val d = BriefLogic.delayLabel(hero.leave?.delayMin ?: 0)
-                    Text(
-                        "Leave $cd" + (d?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if ((hero.leave?.delayMin ?: 0) > 0) Jarvis.Warn else Jarvis.Accent,
-                    )
+    return remember(minute) { LocalTime.now() }
+}
+
+@Composable
+private fun editionLabel(edition: String): String = when (edition) {
+    "evening" -> "TONIGHT"
+    "travel" -> "TRAVEL DAY"
+    else -> stringResource(R.string.md_brief_title)
+}
+
+/**
+ * My day's compact brief: the edition and the first lead line still relevant; a tap opens the full brief in a sheet.
+ * Nothing when there is no brief. The leave-by countdown lives on the leave card, not here.
+ */
+@Composable
+fun BriefLine(brief: BriefController, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val ui by brief.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { brief.refresh() }
+    val hero = ui.hero ?: return
+    val now = rememberMinute()
+    val lead = BriefLogic.active(hero, now).firstOrNull()?.text ?: hero.leads.firstOrNull()?.text
+    GlassCard(modifier.fillMaxWidth(), padding = 12.dp, onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                MonoLabel(editionLabel(hero.edition), color = Jarvis.Accent)
+                if (lead != null) {
+                    Text(lead, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            leads.drop(1).forEach { Text(it.text, style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted) }
-            hero.sections.forEach { s ->
-                BriefSectionView(s, hero.prefs[s.key], onMode = { brief.setMode(s.key, it) }, onOpened = { brief.opened(s.key) })
-            }
-            if (hero.closing.isNotEmpty()) Text(hero.closing, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
-            ForTomorrow(hero.tomorrow, ui.sent) { brief.tomorrow(it) }
+            MonoLabel(stringResource(R.string.md_brief), Modifier.padding(start = 8.dp))
         }
     }
 }
+
+/** The full brief (bottom sheet body): lead lines, sections, closing line, "for tomorrow". */
+@Composable
+fun BriefSheetBody(brief: BriefController) {
+    val ui by brief.state.collectAsStateWithLifecycle()
+    val hero = ui.hero ?: return
+    val now = rememberMinute()
+    val leads = BriefLogic.active(hero, now)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.animateContentSize(tween(motionMs(200)))) {
+        MonoLabel(editionLabel(hero.edition), color = Jarvis.Accent)
+        leads.firstOrNull()?.let { Text(it.text, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text) }
+        leads.drop(1).forEach { Text(it.text, style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted) }
+        hero.sections.forEach { s ->
+            BriefSectionView(s, hero.prefs[s.key], onMode = { brief.setMode(s.key, it) }, onOpened = { brief.opened(s.key) })
+        }
+        if (hero.closing.isNotEmpty()) Text(hero.closing, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+        ForTomorrow(hero.tomorrow, ui.sent) { brief.tomorrow(it) }
+    }
+}
+
 
 /** A collapsible brief section: tap expands (and counts as an open), long-press opens the "less / only when notable / off" menu. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -182,7 +199,7 @@ fun BriefSectionView(
 }
 
 @Composable
-private fun ForTomorrow(current: String?, sent: Boolean, onSend: (String) -> Unit) {
+fun ForTomorrow(current: String?, sent: Boolean, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(

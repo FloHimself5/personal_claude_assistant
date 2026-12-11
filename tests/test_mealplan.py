@@ -398,6 +398,9 @@ async def test_tonight_briefing_today_and_cook_nudge(env):
     feat = MealPlanFeature()
     feat.svc = svc
     (item,) = feat.today_items(clock.now)
+    week = feat.week_items(MONDAY, 7)
+    assert week[0]["date"] == MONDAY.isoformat() and week[0]["title"] == "Dinner: Spinach pasta"
+    assert week[0]["time"] == "18:30" and all(w["kind"] == "meal" for w in week)
     assert item["kind"] == "meal" and item["title"] == "Dinner: Spinach pasta"
     assert item["time"].startswith("2026-12-14T18:30") and item["detail"].startswith("Alex cooks")
     # nudge: not before 16:00, then once to the cook (Alex) because feta is missing

@@ -185,6 +185,25 @@ def _location_servers(location) -> dict:
     return {"location": create_location_server(location)}
 
 
+def _weather_fn(settings, todo_store, kv=None):
+    """`async () -> {city, min, max, rain_pct, sky} | None` (the briefing's weather collector), None when no
+    place is configured. `kv` caches the geocoded city (default: state.db)."""
+    rt = settings.routines
+    if not (rt.weather.city or (rt.weather.lat is not None and rt.weather.lon is not None)):
+        return None
+    from ..board.store import KvStore
+    from ..routines.collectors import CollectCtx
+
+    kv = kv if kv is not None else KvStore(settings.data_dir / "state.db")
+    from ..routines.collectors import weather as collect_weather
+
+    async def weather():
+        ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+        return await collect_weather(ctx, "context")
+
+    return weather
+
+
 def _make_context(settings, health, calendar, todo_store, dc, location=None):
     """ContextService (day-context line and/or glance block for Jarvis), None when both are off."""
     if not settings.context.enabled and not settings.agent.glance:
@@ -196,14 +215,7 @@ def _make_context(settings, health, calendar, todo_store, dc, location=None):
 
     rt = settings.routines
     kv = KvStore(settings.data_dir / "state.db")
-    weather = None
-    if rt.weather.city or (rt.weather.lat is not None and rt.weather.lon is not None):
-        from ..routines.collectors import CollectCtx
-        from ..routines.collectors import weather as collect_weather
-
-        async def weather():
-            ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
-            return await collect_weather(ctx, "context")
+    weather = _weather_fn(settings, todo_store, kv)
 
     log.info("day context %s, glance %s", settings.context.enabled, settings.agent.glance)
     service = ContextService(

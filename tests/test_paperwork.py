@@ -251,6 +251,11 @@ async def test_reminders_week_ahead_and_day_before(svc):
     assert await svc.check(datetime(2026, 12, 17, 10, 0)) == 1
     assert svc.posted[-1][1] == 1 and "tomorrow" in svc.posted[-1][0]
     assert await svc.check(datetime(2026, 12, 19, 10, 0)) == 0  # past
+    feat = PaperworkFeature()
+    feat.svc = svc
+    (w,) = feat.week_items(date(2026, 12, 12), 7)
+    assert w["date"] == "2026-12-18" and w["kind"] == "paperwork" and w["title"].startswith("Letter deadline")
+    assert feat.week_items(date(2026, 12, 12), 6) == []
 
 
 async def test_inbox_and_done(svc):

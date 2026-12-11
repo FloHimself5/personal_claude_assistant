@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -153,6 +153,11 @@ class Feature:
 
     def today_items(self, now: datetime) -> list[dict[str, Any]]:
         """Items for the phone Today feed (``{time, kind, title, detail, done}``); [] = none."""
+        return []
+
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        """Notable items for the phone's "This week" card, on the `days` days from `start` (tomorrow):
+        ``{date: ISO day, time: "HH:MM"|None, kind, title, detail}``; [] = none."""
         return []
 
     def inbox_items(self) -> list[dict[str, Any]]:

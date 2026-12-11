@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime
 from typing import Any
 
 from ..config import BirthdaysConfig
@@ -73,3 +74,21 @@ class BirthdaysFeature(Feature):
 
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run] if self.svc else []
+
+    def today_items(self, now: datetime) -> list[dict[str, Any]]:
+        if self.svc is None:
+            return []
+        return [
+            {"time": None, "kind": "birthday", "title": f"🎂 {p['name']}{self.svc.age_text(p, on)}",
+             "detail": "birthday today", "done": False}
+            for p, on, _ in self.svc.upcoming(0, now.date())
+        ]  # fmt: skip
+
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        if self.svc is None or days <= 0:
+            return []
+        return [
+            {"date": on.isoformat(), "time": None, "kind": "birthday",
+             "title": f"🎂 {p['name']}{self.svc.age_text(p, on)}", "detail": "birthday"}
+            for p, on, _ in self.svc.upcoming(days - 1, start)
+        ]  # fmt: skip

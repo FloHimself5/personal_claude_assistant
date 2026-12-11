@@ -189,16 +189,21 @@ def _widget_feed(settings, dctx, transit=None):
 
 
 def _today_feed(settings, dctx, transit=None, routines=None, features=()):
-    """TodayFeed for GET /api/v1/today: events (+ leave-by), due todos, decisions, routines today."""
+    """TodayFeed for GET /api/v1/today: events (+ leave-by), due todos, decisions, routines today; the week
+    ahead (``Feature.week_items``) and today's weather."""
     from zoneinfo import ZoneInfo
 
     from ..app_api.today import TodayFeed
+    from .features import _weather_fn
 
     tz = ZoneInfo(settings.routines.timezone) if settings.routines.timezone else None
     from .. import demo
 
+    demo_now = demo.now_fn(settings)
     return TodayFeed(
-        now_fn=demo.now_fn(settings) or (lambda: datetime.now(tz).astimezone(tz)),
+        week_extras=[a.feature.week_items for a in features if overrides(a.feature, "week_items")],
+        weather=None if demo_now else _weather_fn(settings, dctx.todo_store),
+        now_fn=demo_now or (lambda: datetime.now(tz).astimezone(tz)),
         todos=dctx.todo_store,
         calendar=dctx.calendar,
         transit=transit,

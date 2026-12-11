@@ -4,7 +4,7 @@ fields, file it into the library and get reminded of its deadlines (a week ahead
 No `from __future__ import annotations`: FastAPI reads the (runtime) ``Authed`` annotation."""
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -223,6 +223,15 @@ class PaperworkFeature(Feature):
             {"time": "", "kind": "paperwork", "title": f"Letter deadline: {it['what']}",
              "detail": it["letter"]["fields"]["sender"], "done": False}
             for it in self.svc.deadlines(now.date(), now.date())
+        ]  # fmt: skip
+
+    def week_items(self, start: date, days: int) -> list[dict[str, Any]]:
+        if self.svc is None or days <= 0:
+            return []
+        return [
+            {"date": it["date"], "time": None, "kind": "paperwork", "title": f"Letter deadline: {it['what']}",
+             "detail": it["letter"]["fields"]["sender"]}
+            for it in self.svc.deadlines(start, start + timedelta(days - 1))
         ]  # fmt: skip
 
     # -- chat card ------------------------------------------------------------------------------

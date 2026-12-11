@@ -7,7 +7,12 @@ and degrades to nothing; the result is cached for ``ttl`` seconds.
 
 Item: ``{time: ISO|null, kind, title, detail, done, action?: {label, kind: chat|url|action, value}}``.
 Action kinds: ``chat`` prefills the composer, ``action`` sends ``value`` as a chat command right away,
-``url`` opens a link. Untimed items (all-day, overdue, waiting) come first, then by time."""
+``url`` opens a link. Untimed items (all-day, overdue, waiting) come first, then by time.
+
+``week``: notable items of the next ``WEEK_DAYS`` days (tomorrow on) for the app's "This week" card:
+``{date: ISO day, time: "HH:MM"|null, kind, title, detail}`` from the calendar, dated todos and feature hooks
+(``Feature.week_items``: meal plan, birthdays, paperwork deadlines, Us dates). ``weather``: today's forecast
+(``{city, min, max, rain_pct, sky}``) or null, cached for ``WEATHER_TTL`` seconds."""
 
 from __future__ import annotations
 
@@ -15,7 +20,7 @@ import asyncio
 import logging
 import re
 import time as _time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -31,6 +36,10 @@ LEAVE_BY_EVENTS = 2
 """Upcoming located events per build that get a leave-by row (transit/driving calls are not free)."""
 JOB_LOOKBACK = 20
 TEXT = 80
+WEEK_DAYS = 7
+"""Days after today covered by ``week``."""
+WEEK_MAX = 40
+WEATHER_TTL = 1800.0
 
 _LEAVE = re.compile(r"leave by (\d{1,2}):(\d{2})")
 
@@ -143,6 +152,64 @@ def car_item(event: Any, line: str, now: datetime) -> dict[str, Any] | None:
         _action("Route", "url", _maps(loc, "driving")) if loc else None,
         leave <= now,
     )
+
+
+# ---- week ------------------------------------------------------------------------------------
+
+
+def week_item(day: date, clock: str | None, kind: str, title: str, detail: str = "") -> dict[str, Any]:
+    return {
+        "date": day.isoformat(),
+        "time": clock,
+        "kind": kind,
+        "title": _short(title),
+        "detail": _short(detail, 120),
+    }
+
+
+def week_event_items(events: list[Any], now: datetime, days: int = WEEK_DAYS) -> list[dict[str, Any]]:
+    """Events starting in the next ``days`` days (tomorrow on); a multi-day all-day event once, on its first
+    day in range."""
+    first, last = now.date() + timedelta(1), now.date() + timedelta(days)
+    out, seen = [], set()
+    for e in events:
+        if e.id in seen:
+            continue
+        seen.add(e.id)
+        if isinstance(e.start, datetime):
+            start = _start(e, now)
+            day, clock = start.date(), _hm(start, now)
+        else:
+            end = e.end if isinstance(e.end, date) else e.start + timedelta(1)
+            if end <= first:
+                continue
+            day, clock = max(e.start, first), None
+        if first <= day <= last:
+            loc = (getattr(e, "location", "") or "").strip()
+            out.append(week_item(day, clock, "event", e.title or "event", loc))
+    return out
+
+
+def week_todo_items(todos: list[Any], now: datetime, days: int = WEEK_DAYS) -> list[dict[str, Any]]:
+    """Open todos due in the next ``days`` days (tomorrow on)."""
+    first, last = now.date() + timedelta(1), now.date() + timedelta(days)
+    out = []
+    for t in todos:
+        if not t.due:
+            continue
+        timed = " " in t.due
+        try:
+            due = datetime.strptime(t.due, "%Y-%m-%d %H:%M" if timed else "%Y-%m-%d")
+        except ValueError:
+            continue
+        if first <= due.date() <= last:
+            out.append(week_item(due.date(), f"{due:%H:%M}" if timed else None, "todo", t.text, "due"))
+    return out
+
+
+def sort_week(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """By day, untimed first within a day, then by time; capped at ``WEEK_MAX``."""
+    return sorted(items, key=lambda i: (i["date"], i["time"] is not None, i["time"] or ""))[:WEEK_MAX]
 
 
 # ---- todos -------------------------------------------------------------------------------------
@@ -285,6 +352,8 @@ class TodayFeed:
         jobs: Any | None = None,
         routines: Any | None = None,
         extras: list[Callable[[datetime], list[dict[str, Any]]]] | None = None,
+        week_extras: list[Callable[[date, int], list[dict[str, Any]]]] | None = None,
+        weather: Callable[[], Awaitable[dict[str, Any] | None]] | None = None,
         now_fn: Callable[[], datetime] | None = None,
         clock: Callable[[], float] = _time.monotonic,
         ttl: float = TTL,
@@ -293,6 +362,10 @@ class TodayFeed:
         self.jobs, self.routines = jobs, routines
         self.extras = list(extras or [])
         """Feature hooks `(now) -> items` (``Feature.today_items``)."""
+        self.week_extras = list(week_extras or [])
+        """Feature hooks `(first day, days) -> week items` (``Feature.week_items``)."""
+        self.weather = weather
+        self._weather: tuple[float, dict[str, Any] | None] | None = None
         self._now = now_fn or (lambda: datetime.now().astimezone())
         self._clock, self.ttl = clock, ttl
         self._cached: tuple[float, dict[str, Any]] | None = None
@@ -310,8 +383,20 @@ class TodayFeed:
     async def _build(self) -> dict[str, Any]:
         now = self._now()
         items: list[dict[str, Any]] = []
+        week: list[dict[str, Any]] = []
         sources: dict[str, bool] = {}
-        items += await self._calendar(now, sources)
+        items += await self._calendar(now, sources, week)
+        if self.todos is not None:
+            try:
+                week += week_todo_items(self.todos.list("open"), now)
+            except Exception:
+                log.exception("today: week todos unavailable")
+        first = now.date() + timedelta(1)
+        for hook in self.week_extras:
+            try:
+                week += hook(first, WEEK_DAYS)
+            except Exception:
+                log.exception("today: feature week items unavailable")
         for name, src, fn in (
             ("todos", self.todos, lambda: todo_items(self.todos.list("open"), now)),
             ("jobs", self.jobs, lambda: job_items(self.jobs.list(limit=JOB_LOOKBACK), now)),
@@ -334,21 +419,42 @@ class TodayFeed:
             "generated": now.isoformat(),
             "date": now.date().isoformat(),
             "items": sort_items(items),
+            "week": sort_week(week),
+            "weather": await self._forecast(),
             "sources": sources,
         }
 
-    async def _calendar(self, now: datetime, sources: dict[str, bool]) -> list[dict[str, Any]]:
+    async def _forecast(self) -> dict[str, Any] | None:
+        """Today's weather, cached for ``WEATHER_TTL`` (a failure too: no retry storm while offline)."""
+        if self.weather is None:
+            return None
+        hit = self._weather
+        if hit is not None and self._clock() - hit[0] < WEATHER_TTL:
+            return hit[1]
+        try:
+            w = await self.weather()
+        except Exception as e:
+            log.warning("today: weather unavailable: %s", type(e).__name__)
+            w = None
+        self._weather = (self._clock(), w)
+        return w
+
+    async def _calendar(
+        self, now: datetime, sources: dict[str, bool], week: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]]:
         cal = self.calendar
         sources["calendar"] = False
         if cal is None or not getattr(getattr(cal, "tokens", None), "available", lambda: True)():
             return []
         try:
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            events = await cal.events(start, start + timedelta(days=1))
+            events = await cal.events(start, start + timedelta(days=1 + WEEK_DAYS))
         except Exception as e:
             log.warning("today: calendar unavailable: %s", type(e).__name__)
             return []
         sources["calendar"] = True
+        if week is not None:
+            week += week_event_items(events, now)
         items = event_items(events, now)
         located = sorted(
             (

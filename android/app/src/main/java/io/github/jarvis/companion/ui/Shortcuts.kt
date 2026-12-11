@@ -19,7 +19,7 @@ import io.github.jarvis.companion.ui.tools.PinnedRow
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.ToolPinStore
 
-/** Today's shortcuts (moved off the Jarvis tab): the quick chips, then the pinned tools and "All tools". */
+/** The Jarvis tab's shortcuts, below the orb: the quick chips, then the pinned tools and "All tools". */
 @Composable
 fun ShortcutsSection(
     features: Map<String, Boolean>,
@@ -29,10 +29,11 @@ fun ShortcutsSection(
     onSend: (String) -> Unit,
     onPrefill: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
 ) {
     val strings = LocalContext.current.appStrings()
     Column(modifier.fillMaxWidth()) {
-        MonoLabel(stringResource(R.string.jt_shortcuts), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (showLabel) MonoLabel(stringResource(R.string.jt_shortcuts), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
