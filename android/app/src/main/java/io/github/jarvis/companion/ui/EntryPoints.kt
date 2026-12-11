@@ -69,4 +69,21 @@ object EntryPoints {
         "health", "training" -> resolve(open)
         else -> if (open.startsWith(SCHEME)) parseLink(open) else null
     }
+
+    /** Names a My day card or Inbox item may carry that open something; goTo-style names ("mealplan", "recipes") route via the view model. */
+    private val CARD_NAMES = setOf(
+        "mealplan", "recipes", "paperwork", "money", "learn", "us", "interests", "did", "post", "today", "home", "inbox",
+        "notes", "lists", "files", "health", "training", "kitchen", "location", "car", "server", "connections", "notifications", "settings",
+    )
+
+    /**
+     * Route for a card/notice target: a name [CARD_NAMES] knows, `jarvis` for chat targets, or a `jarvis://open/..` page;
+     * null when unknown (the caller shows a hint instead of dropping the user into the chat).
+     */
+    fun cardRoute(name: String): String? = when {
+        name == "jarvis" || name == "chat" || name.startsWith("task:") -> "jarvis"
+        name in CARD_NAMES -> name
+        name.startsWith(SCHEME) -> parseLink(name)?.let { name.removePrefix(SCHEME) }
+        else -> null
+    }
 }

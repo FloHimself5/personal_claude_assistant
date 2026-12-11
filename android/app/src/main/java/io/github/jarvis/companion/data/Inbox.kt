@@ -106,13 +106,6 @@ object InboxLogic {
         else -> count.toString()
     }
 
-    /** Where a tap on an item goes: a section id for "money"/"chat"/"task:..." targets, else null. */
-    fun target(open: String): String? = when {
-        open == "money" -> "money"
-        open == "recipes" -> "recipes"
-        open == "paperwork" -> "paperwork"
-        open == "post" -> "post"
-        open == "chat" || open.startsWith("task:") -> "jarvis"
-        else -> null
-    }
+    /** Where a tap on an item goes: a route for a known page name or a chat/task target, else null (see EntryPoints.cardRoute). */
+    fun target(open: String): String? = io.github.jarvis.companion.ui.EntryPoints.cardRoute(open)
 }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -256,6 +257,8 @@ private fun InterestFormSheet(edit: Interest?, kinds: List<Pair<String, String>>
     var strength by rememberSaveable { mutableStateOf(edit?.strength ?: 2) }
     var watch by rememberSaveable { mutableStateOf(edit?.watchFor?.joinToString(", ") ?: "") }
     var spoiler by rememberSaveable { mutableStateOf(edit?.spoiler ?: false) }
+    var saving by remember { mutableStateOf(false) }
+    var formError by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = close, containerColor = Jarvis.Panel, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (edit == null) R.string.int_add else R.string.int_edit_title), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
@@ -279,11 +282,15 @@ private fun InterestFormSheet(edit: Interest?, kinds: List<Pair<String, String>>
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.cancel), Modifier.weight(1f), filled = false, onClick = close)
-                ActionButton(stringResource(if (edit == null) R.string.ui_add else R.string.ui_save), Modifier.weight(1f), filled = true, enabled = name.isNotBlank()) {
-                    c.save(edit?.id, InterestsLogic.body(name, kind, strength, watch, spoiler))
-                    close()
+                ActionButton(stringResource(if (edit == null) R.string.ui_add else R.string.ui_save), Modifier.weight(1f), filled = true, enabled = name.isNotBlank() && !saving) {
+                    saving = true; formError = null
+                    c.saveThen(edit?.id, InterestsLogic.body(name, kind, strength, watch, spoiler)) { err ->
+                        saving = false
+                        if (err == null) close() else formError = err
+                    }
                 }
             }
+            formError?.let { Text(it, color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

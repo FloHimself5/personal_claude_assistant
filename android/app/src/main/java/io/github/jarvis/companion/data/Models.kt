@@ -89,6 +89,8 @@ data class Message(
     val rating: Int = 0,
     /** Waiting in the offline queue (shown with a clock). */
     val queued: Boolean = false,
+    /** The send failed (server error, not offline): kept with a Retry instead of being dropped. */
+    val failed: Boolean = false,
 ) {
     val isUser get() = role == "user"
     /** Numeric order key; local (unsent) messages sort last. */

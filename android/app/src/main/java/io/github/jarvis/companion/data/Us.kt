@@ -95,4 +95,14 @@ object UsParse {
         dx <= -threshold -> "no"
         else -> null
     }
+
+    /** Drag progress -1..1 (left = no, right = yes) for the card tint and tilt; [dxDp] in dp. */
+    fun dragProgress(dxDp: Float, threshold: Float = 120f): Float = (dxDp / threshold).coerceIn(-1f, 1f)
+
+    /** "2026-12-07" or a full ISO timestamp as a short readable date in [locale]; the input when it is not a date. */
+    fun dateLabel(iso: String?, locale: java.util.Locale = java.util.Locale.getDefault()): String {
+        val raw = iso.orEmpty()
+        val d = runCatching { java.time.LocalDate.parse(raw.take(10)) }.getOrNull() ?: return raw
+        return d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale))
+    }
 }

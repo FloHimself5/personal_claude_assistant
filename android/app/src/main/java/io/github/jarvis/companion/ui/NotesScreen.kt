@@ -179,6 +179,16 @@ private fun LearnedEditDialog(item: LearnedItem, notes: NotesController, onClose
 
 @Composable
 private fun NoteRow(n: Note, notes: NotesController) {
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.notes_delete_title)) },
+            text = { Text(n.text.take(120)) },
+            confirmButton = { TextButton(onClick = { confirm = false; notes.delete(n) }) { Text(stringResource(R.string.notes_delete)) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
@@ -193,7 +203,7 @@ private fun NoteRow(n: Note, notes: NotesController) {
                     Icon(Icons.Default.Star, stringResource(R.string.notes_pin), tint = if (n.pinned) Jarvis.Accent else Jarvis.TextMuted)
                 }
             }
-            IconButton(onClick = { notes.delete(n) }) {
+            IconButton(onClick = { confirm = true }) {
                 Icon(Icons.Default.Delete, stringResource(R.string.notes_delete), tint = Jarvis.TextMuted)
             }
         }

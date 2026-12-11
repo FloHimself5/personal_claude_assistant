@@ -1811,4 +1811,18 @@
     <string name="lrn_surface_notifications">Benachrichtigungen</string>
     <string name="lrn_surface_widgets">Widgets</string>
     <string name="lrn_surface_voice">Sprache</string>
+    <string name="chat_send_failed">nicht gesendet</string>
+    <string name="chat_send_retry">Erneut senden</string>
+    <string name="chat_send_discard">Verwerfen</string>
+    <string name="card_open_unknown">Das lässt sich hier noch nicht öffnen.</string>
+    <string name="page_unavailable">%1$s ist nicht verfügbar (ausgeschaltet oder nicht auf diesem Server).</string>
+    <string name="drive_listening">Ich höre zu…</string>
+    <string name="us_done_note">Wie war es? (optional)</string>
+    <string name="us_kind_trip">Reise</string>
+    <string name="us_kind_restaurant">Restaurant</string>
+    <string name="us_kind_activity">Aktivität</string>
+    <string name="us_kind_try">Ausprobieren</string>
+    <string name="lists_undo">Rückgängig</string>
+    <string name="lists_item_removed">Eintrag entfernt</string>
+    <string name="notes_delete_title">Diese Notiz löschen?</string>
 </resources>

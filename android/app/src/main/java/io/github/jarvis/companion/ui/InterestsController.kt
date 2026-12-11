@@ -74,6 +74,20 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
     /** Add (id null) or edit. */
     fun save(id: Int?, body: org.json.JSONObject) = change { a -> if (id == null) a.interestAdd(body) else a.interestPatch(id, body) }
 
+    /** Like [save], but reports back: null = saved, else the error text (the form stays open on an error). */
+    fun saveThen(id: Int?, body: org.json.JSONObject, done: (String?) -> Unit) {
+        val a = api() ?: return done("Not connected")
+        scope.launch {
+            try {
+                if (id == null) a.interestAdd(body) else a.interestPatch(id, body)
+                refresh()
+                done(null)
+            } catch (e: Exception) {
+                done((e as? ApiException)?.message ?: e.message ?: "$e")
+            }
+        }
+    }
+
     fun mute(id: Int, days: Int) {
         _state.update { it.copy(detailId = null) }
         change { it.interestMute(id, days) }

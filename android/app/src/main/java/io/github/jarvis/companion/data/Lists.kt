@@ -111,6 +111,12 @@ object ListsLogic {
     fun withDone(items: List<ListItem>, id: Int, done: Boolean): List<ListItem> =
         items.map { if (it.id == id) it.copy(done = done) else it }
 
+    /** [items] with [item] back at [index] (clamped); no duplicate when it is already there. */
+    fun insertAt(items: List<ListItem>, index: Int, item: ListItem): List<ListItem> {
+        if (items.any { it.id == item.id }) return items
+        return items.toMutableList().also { it.add(index.coerceIn(0, it.size), item) }
+    }
+
     fun without(items: List<ListItem>, id: Int): List<ListItem> = items.filter { it.id != id }
 
     /** [items] with item [id] moved by [delta] places (clamped; unknown id or no move: unchanged). */

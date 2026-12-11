@@ -23,6 +23,13 @@ sealed interface ChatItem {
 
 /** Pure list shaping for the chat (unit-tested). */
 object ChatRows {
+    /** Marks [id] as failed (no longer pending) so the text stays visible with a Retry. */
+    fun markFailed(list: List<Message>, id: String): List<Message> =
+        list.map { if (it.id == id) it.copy(pending = false, queued = false, failed = true) else it }
+
+    /** Local messages that survive a reload from the server: still sending, or failed and waiting for Retry. */
+    fun localKept(list: List<Message>): List<Message> = list.filter { it.pending || it.failed }
+
     private val LEGACY = Regex("^\\[([^·\\]]+?) · ([^\\]]+)]\\s*(.*)$", RegexOption.DOT_MATCHES_ALL)
 
     /** A leave-by update lives in the notification and on Today, not in the chat. */

@@ -22,6 +22,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -29,11 +33,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,6 +108,20 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
     val s = d.summary
     var draft by rememberSaveable(s.id) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val undoLabel = stringResource(R.string.lists_undo)
+    val removedMsg = stringResource(R.string.lists_item_removed)
+    // swipe-delete: hide now, delete for real once the Undo snackbar is gone
+    val onRemove: (ListItem) -> Unit = { item ->
+        lists.hide(item.id)?.let { at ->
+            scope.launch {
+                val r = snackbar.showSnackbar(removedMsg, actionLabel = undoLabel, duration = SnackbarDuration.Short)
+                if (r == SnackbarResult.ActionPerformed) lists.restore(at) else lists.commitRemove(item.id)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -123,7 +143,7 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
             }
         }
         if (d.items.isEmpty()) item { Text(stringResource(R.string.lists_items_empty), color = Jarvis.TextMuted) }
-        items(d.items, key = { it.id }) { ItemRow(it, s.shared, lists) }
+        items(d.items, key = { it.id }) { ItemRow(it, s.shared, lists, onRemove) }
         item {
             if (ui.canShare && (s.mine || !s.shared)) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -146,6 +166,8 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
             }
         }
     }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -158,9 +180,9 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
 }
 
 @Composable
-private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController) {
+private fun ItemRow(item: ListItem, shared: Boolean, lists: ListsController, onRemove: (ListItem) -> Unit) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = {
-        if (it != SwipeToDismissBoxValue.Settled) lists.remove(item.id)
+        if (it != SwipeToDismissBoxValue.Settled) onRemove(item)
         it != SwipeToDismissBoxValue.Settled
     })
     SwipeToDismissBox(state, backgroundContent = {

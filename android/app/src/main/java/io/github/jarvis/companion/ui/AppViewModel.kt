@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import android.webkit.CookieManager
 import io.github.jarvis.companion.data.DashboardLinks
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ChatRows
 import io.github.jarvis.companion.data.MoneyOutbox
 import io.github.jarvis.companion.data.MoneyReceipt
 import io.github.jarvis.companion.data.ApiException
@@ -363,7 +364,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (msgs, last) = a.messages()
             lastEventId = last
             _state.update { s ->
-                val local = s.messages.filter { it.pending }
+                val local = ChatRows.localKept(s.messages)
                 val queued = offline.chatMessages().filter { q -> local.none { it.id == q.id } && msgs.none { it.clientMsgId == q.clientMsgId } }
                 s.copy(messages = (msgs + local + queued).sortedBy { it.order }, hasMore = msgs.size >= 50, error = null)
             }
@@ -469,11 +470,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 upsert(stored)
             } catch (e: Exception) {
                 if (io.github.jarvis.companion.data.OfflineLogic.isOffline(e)) return@launch queueChat(local)
-                _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == local.id }) }
+                _state.update { s -> s.copy(messages = ChatRows.markFailed(s.messages, local.id)) }
                 handleError(e)
             }
         }
     }
+
+    /** Retry a failed message: drop the failed copy and send its text again. */
+    fun retrySend(m: Message) {
+        if (!m.failed) return
+        _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == m.id }) }
+        send(m.text)
+    }
+
+    /** Remove a failed message without resending. */
+    fun discardFailed(m: Message) = _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == m.id }) }
 
     private fun queueChat(local: Message) {
         offline.enqueue(io.github.jarvis.companion.data.QueuedOp.CHAT, local.text, local.clientMsgId!!)

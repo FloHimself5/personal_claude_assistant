@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +53,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +65,7 @@ fun CompanionApp(vm: AppViewModel) {
     var tab by rememberSaveable { mutableStateOf(Sections.JARVIS) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val focus = remember { SettingsFocus() }
     val retap = remember { TabRetap() }
     val server = state.serverUrl
@@ -116,6 +119,15 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Start -> vm.launch(a.launch)
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
             ToolAction.Drive -> io.github.jarvis.companion.car.DriveMode.screen = true
+        }
+    }
+    // Cards and inbox items: every target goes through EntryPoints; unknown ones show a hint, never the chat.
+    val cardUnknown = stringResource(R.string.card_open_unknown)
+    val openCard: (String) -> Unit = { name ->
+        when (val route = EntryPoints.cardRoute(name)) {
+            null -> scope.launch { snackbar.showSnackbar(cardUnknown) }
+            "mealplan", "recipes", "paperwork" -> vm.goTo(route)
+            else -> open(route)
         }
     }
     val openTools = { kitchenTab = 0; open(Sections.MORE) } // the Tools screen is the Apps tab now
@@ -202,22 +214,11 @@ fun CompanionApp(vm: AppViewModel) {
                 did = if (state.status?.features?.get("autonomy") == true) vm.autonomy else null,
                 onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
-                onOpen = { name ->
-                    when (name) {
-                        "mealplan" -> vm.goTo(name)
-                        "money" -> open(Sections.MONEY)
-                        "learn" -> open(MorePage.LEARN)
-                        "us" -> open(MorePage.US)
-                        "interests" -> open(MorePage.INTERESTS)
-                        "paperwork" -> open(MorePage.PAPERWORK)
-                        "did" -> open(MorePage.DID)
-                        else -> open(Sections.JARVIS)
-                    }
-                },
+                onOpen = openCard,
             )
             Sections.HOME -> HomeScreen(vm.home, onOpenConnections = { open(MorePage.CONNECTIONS) })
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
-            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
+            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = openCard)
             Sections.POST -> PostScreen(vm.post)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })
@@ -236,7 +237,6 @@ fun CompanionApp(vm: AppViewModel) {
             )
             MorePage.INTERESTS -> InterestsScreen(vm.interests)
             MorePage.US -> UsScreen(vm.us)
-            MorePage.LOCATION -> LocationSection(vm)
             MorePage.CAR -> CarSection()
             MorePage.SERVER -> ServerScreen(vm)
             MorePage.PAPERWORK -> PaperworkScreen(vm.paperwork)
@@ -337,7 +337,11 @@ private fun MorePane(
         page == MorePage.LANGUAGE -> MoreSubPage(MorePage.title(page), back) { LanguageSection(vm) }
         Sections.byId(page) != null ->
             if (avail(page)) MoreSubPage(MorePage.title(page), back, scroll = page !in selfScroll) { content(page) }
-            else root()
+            else Column {
+                // opened by a link or notification but turned off / not on this server: say so instead of a silent jump
+                Text(stringResource(R.string.page_unavailable, MorePage.title(page)), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                root()
+            }
         else -> root()
     }
 }

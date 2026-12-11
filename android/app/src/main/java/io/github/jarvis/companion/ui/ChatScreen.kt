@@ -85,6 +85,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -211,6 +212,11 @@ fun ChatScreen(
         onPauseOrDispose { AppVisibility.chatVisible = false }
     }
 
+    // Whether the reader sits at the bottom; only changed when a scroll gesture ends (content growth must not flip it).
+    var atBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) atBottom = !list.canScrollForward }
+    }
     // Follow new messages and streaming edits, unless a notification asked for a specific message.
     LaunchedEffect(state.messages.size, last?.text, state.openMessageId) {
         val target = state.openMessageId
@@ -222,7 +228,11 @@ fun ChatScreen(
                 return@LaunchedEffect
             } // not loaded yet: show the newest until it arrives
         }
-        if (rows.isNotEmpty()) list.animateScrollToItem(rows.size)
+        // follow only when the reader is already at the bottom (or a message of their own was just added)
+        if (rows.isNotEmpty() && (atBottom || last?.isUser == true)) {
+            list.animateScrollToItem(rows.size)
+            atBottom = true
+        }
     }
     // Today rows / chips that prefill the composer.
     LaunchedEffect(state.draft) {
@@ -717,6 +727,13 @@ private fun MessageBody(m: Message, vm: AppViewModel) {
     m.audioUrl?.let { SpeakButton(m.id, vm.audioUrl(it)) }
     if (m.queued) MonoLabel(stringResource(R.string.offline_queued_label))
     else if (m.pending) MonoLabel(stringResource(R.string.ui_sending))
+    else if (m.failed) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MonoLabel(stringResource(R.string.chat_send_failed), color = MaterialTheme.colorScheme.error)
+            Pill(stringResource(R.string.chat_send_retry), strong = true) { vm.retrySend(m) }
+            Pill(stringResource(R.string.chat_send_discard)) { vm.discardFailed(m) }
+        }
+    }
 }
 
 /** Play / stop the spoken version of an assistant reply. */

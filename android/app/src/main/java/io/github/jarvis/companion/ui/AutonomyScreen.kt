@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ fun AutonomyScreen(c: AutonomyController, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var levelsOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { c.refresh() }
+    BackHandler(enabled = levelsOpen) { levelsOpen = false } // Back on Levels returns to the feed first
     LaunchedEffect(levelsOpen) { if (levelsOpen) c.refreshLevels() }
     LaunchedEffect(ui.error) {
         // with data on screen the failure is a toast; without it the page says "offline" calmly

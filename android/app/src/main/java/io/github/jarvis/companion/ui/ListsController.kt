@@ -199,6 +199,24 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         }
     }
 
+    /** Take an item off the screen only (swipe); [commitRemove] deletes it for real, [restore] puts it back. Returns its position. */
+    fun hide(id: Int): Pair<Int, io.github.jarvis.companion.data.ListItem>? {
+        val d = _state.value.detail ?: return null
+        val i = d.items.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val item = d.items[i]
+        update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
+        return i to item
+    }
+
+    fun restore(at: Pair<Int, io.github.jarvis.companion.data.ListItem>) =
+        update { cur -> withItems(cur, ListsLogic.insertAt(cur.items, at.first, at.second)) }
+
+    fun commitRemove(id: Int) {
+        val d = _state.value.detail ?: return
+        run { a -> a.listItemDelete(d.summary.id, id) }
+    }
+
     fun remove(id: Int) {
         val d = _state.value.detail ?: return
         update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
