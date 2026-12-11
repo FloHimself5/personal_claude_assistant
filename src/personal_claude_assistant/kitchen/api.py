@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from ..app_api.dedupe import ClientIds
 from .off import LookupFailed
 from .recipe_import import MAX_PHOTOS, DraftRecipe, apply_edits, parse_ingredient_line
 from .service import KitchenService
@@ -32,6 +33,7 @@ def add_kitchen_routes(
     router: APIRouter, svc: KitchenService, authed: Any, read_json: ReadJson, cap: int
 ) -> None:
     st = svc.store
+    seen = ClientIds(getattr(st, "_db", None))
 
     def shopping() -> dict[str, Any]:
         return {"items": [i.json() for i in st.shopping()]}
@@ -65,6 +67,8 @@ def add_kitchen_routes(
                 items = data.get("items")
                 if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
                     raise ValueError("items must be a non-empty list of objects")
+                if not seen.first_time("shopping", data.get("client_id")):
+                    return  # a replayed offline-queue item: already added
                 for i in items:
                     st.shopping_add(str(i.get("name") or ""), i.get("qty"), i.get("unit"))
             elif action == "check":

@@ -1,0 +1,57 @@
+package io.github.jarvis.companion
+
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OfflineQueue
+import io.github.jarvis.companion.data.QueuedOp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+
+class OfflineQueueTest {
+    private val day = OfflineLogic.OLD_MS
+    private fun op(id: String, ts: Long, kind: String = QueuedOp.CHAT) = QueuedOp(id, kind, "t-$id", ts)
+
+    @Test fun flushOrderIsOldestFirstAndStable() {
+        val ops = listOf(op("b", 20), op("a", 10), op("c", 20))
+        assertEquals(listOf("a", "b", "c"), OfflineLogic.ordered(ops).map { it.id })
+    }
+
+    @Test fun backoffDoublesAndCaps() {
+        assertEquals(listOf(1000L, 2000L, 4000L), (0..2).map { OfflineLogic.backoffMs(it) })
+        assertEquals(OfflineLogic.MAX_BACKOFF_MS, OfflineLogic.backoffMs(30))
+    }
+
+    @Test fun idsAreUniqueAndDuplicateAddsIgnored() {
+        assertTrue(OfflineLogic.newId() != OfflineLogic.newId())
+        val a = op("x", 1)
+        assertEquals(1, OfflineLogic.withOp(OfflineLogic.withOp(emptyList(), a), a.copy(text = "other")).size)
+    }
+
+    @Test fun oldItemsAskBeforeSending() {
+        val now = 10 * day
+        val ops = listOf(op("old", now - day - 1), op("fresh", now - 1000))
+        assertEquals(listOf("old"), OfflineLogic.old(ops, now).map { it.id })
+        assertEquals(listOf("fresh"), OfflineLogic.sendable(ops, now, oldApproved = false).map { it.id })
+        assertEquals(listOf("old", "fresh"), OfflineLogic.sendable(ops, now, oldApproved = true).map { it.id })
+    }
+
+    @Test fun onlyConnectionFailuresAreQueued() {
+        assertTrue(OfflineLogic.isOffline(IOException("no route")))
+        assertTrue(OfflineLogic.isOffline(ApiException(503, "starting")))
+        assertFalse(OfflineLogic.isOffline(ApiException(400, "bad")))
+        assertFalse(OfflineLogic.isOffline(ApiException(401, "unauth")))
+    }
+
+    @Test fun queueSurvivesRestartAndRemovesById() {
+        val f = File.createTempFile("offline", ".json").also { it.deleteOnExit() }
+        val q = OfflineQueue(f)
+        q.add(op("1", 1)); q.add(op("2", 2, QueuedOp.NOTE))
+        assertEquals(listOf("1", "2"), OfflineQueue(f).all().map { it.id })
+        q.remove("1")
+        assertEquals(listOf("2"), OfflineQueue(f).all().map { it.id })
+    }
+}

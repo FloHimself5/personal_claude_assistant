@@ -4,6 +4,8 @@ import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Note
 import io.github.jarvis.companion.data.NotesLogic
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,9 @@ data class NotesUi(
 class NotesController(private val scope: CoroutineScope, private val api: () -> Api?) {
     private val _state = MutableStateFlow(NotesUi())
     val state: StateFlow<NotesUi> = _state
+
+    /** Set by the view model: a note added while the server is unreachable waits there. */
+    var offline: OfflineController? = null
 
     private fun fail(e: Exception) = _state.update { it.copy(loaded = true, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
@@ -64,12 +69,14 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     fun add(text: String) {
         val a = api() ?: return
         if (text.isBlank()) return
+        val id = OfflineLogic.newId()
         scope.launch {
             try {
-                a.noteAdd(text.trim())
+                a.noteAdd(text.trim(), id)
                 refresh()
             } catch (e: Exception) {
-                fail(e)
+                val q = offline
+                if (q != null && OfflineLogic.isOffline(e)) q.enqueue(QueuedOp.NOTE, text.trim(), id) else fail(e)
             }
         }
     }

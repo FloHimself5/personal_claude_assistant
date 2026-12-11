@@ -192,3 +192,17 @@ async def test_api(parts, tmp_path):
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["notes"] is True
     async with client(parts, None) as c:
         assert (await c.get("/api/v1/notes", headers=auth)).status_code == 404
+
+
+async def test_note_add_client_id_dedupes(parts, tmp_path):
+    ch, devices = parts
+    svc, _ = make(tmp_path)
+    code, _ = devices.new_code("42")
+    token, _ = devices.redeem(code, "Pixel")
+    auth = {"Authorization": f"Bearer {token}"}
+    async with client(parts, svc) as c:
+        body = {"text": "offline thought", "client_id": "q-1"}
+        a = (await c.post("/api/v1/notes", headers=auth, json=body)).json()
+        b = (await c.post("/api/v1/notes", headers=auth, json=body)).json()
+        assert b["duplicate"] is True and b["note"]["id"] == a["note"]["id"]
+        assert len((await c.get("/api/v1/notes", headers=auth)).json()["notes"]) == 1

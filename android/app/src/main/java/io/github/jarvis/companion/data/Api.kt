@@ -502,7 +502,10 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun notesSearch(q: String): List<Note> =
         NotesLogic.parseList(call(request("/notes/search?q=" + enc(q)).build()).optJSONArray("results"))
 
-    suspend fun noteAdd(text: String): Note = NotesLogic.parse(call(post("/notes", JSONObject().put("text", text))).getJSONObject("note"))
+    /** [clientId] makes a replay from the offline queue harmless (the server ignores a repeated id). */
+    suspend fun noteAdd(text: String, clientId: String? = null) {
+        call(post("/notes", JSONObject().put("text", text).apply { clientId?.let { put("client_id", it) } }))
+    }
 
     suspend fun notePin(id: Int, pinned: Boolean) {
         call(post("/notes/$id/pin", JSONObject().put("pinned", pinned)))

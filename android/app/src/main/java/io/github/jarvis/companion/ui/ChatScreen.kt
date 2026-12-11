@@ -323,7 +323,25 @@ fun ChatScreen(
             )
         }
         if (state.recording) RecordingBar(vm)
+        OfflineChip(vm)
         Composer(state, vm, voice, input, { input = it }, focus)
+    }
+}
+
+/** "3 waiting to send" above the composer while the offline queue holds items; asks before sending items older than a day. */
+@Composable
+private fun OfflineChip(vm: AppViewModel) {
+    val q by vm.offline.state.collectAsStateWithLifecycle()
+    if (q.pending.isEmpty()) return
+    MonoLabel(stringResource(R.string.offline_waiting, q.pending.size), Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = Jarvis.Accent)
+    if (q.oldAsk > 0) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.offline_old_title, q.oldAsk)) },
+            text = { Text(stringResource(R.string.offline_old_body)) },
+            confirmButton = { TextButton(onClick = { vm.offline.answerOld(true) }) { Text(stringResource(R.string.offline_old_send)) } },
+            dismissButton = { TextButton(onClick = { vm.offline.answerOld(false) }) { Text(stringResource(R.string.offline_old_discard)) } },
+        )
     }
 }
 
@@ -816,7 +834,8 @@ private fun MessageBody(m: Message, vm: AppViewModel) {
     if (m.text.isNotEmpty()) MarkdownText(m.text)
     m.files.forEach { FileLink(it, vm) }
     m.audioUrl?.let { SpeakButton(m.id, vm.audioUrl(it)) }
-    if (m.pending) MonoLabel(stringResource(R.string.ui_sending))
+    if (m.queued) MonoLabel(stringResource(R.string.offline_queued_label))
+    else if (m.pending) MonoLabel(stringResource(R.string.ui_sending))
 }
 
 /** Play / stop the spoken version of an assistant reply. */

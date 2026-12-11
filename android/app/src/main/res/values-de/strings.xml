@@ -989,4 +989,10 @@
     <string name="journal_today">Eine Zeile zu heute</string>
     <string name="journal_save">Speichern</string>
     <string name="ui_recipe_upload">Datei hochladen</string>
+    <string name="offline_waiting">%1$d warten auf das Senden</string>
+    <string name="offline_queued_label">🕓 wartet auf Senden</string>
+    <string name="offline_old_title">%1$d alte Einträge senden?</string>
+    <string name="offline_old_body">Sie sind über einen Tag alt und entstanden, als der Server nicht erreichbar war.</string>
+    <string name="offline_old_send">Senden</string>
+    <string name="offline_old_discard">Verwerfen</string>
 </resources>

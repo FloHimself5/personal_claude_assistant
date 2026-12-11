@@ -79,6 +79,10 @@ class NotesFeature(Feature):
 
         Authed = Annotated[Any, Depends(deps.auth)]
         svc = self.svc
+        from ..app_api.dedupe import ClientIds
+
+        seen = ClientIds(getattr(svc.store, "db", None))
+        added: dict[str, int] = {}
 
         def text_of(data: dict[str, Any]) -> str:
             t = data.get("text")
@@ -101,7 +105,14 @@ class NotesFeature(Feature):
         @router.post("/notes")
         async def notes_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, 16 * 1024)
-            return {"ok": True, "note": svc.add(text_of(data)).as_dict()}
+            text, cid = text_of(data), data.get("client_id")
+            if not seen.first_time("note", cid):
+                old = svc.store.get(added[cid]) if isinstance(cid, str) and cid in added else None
+                return {"ok": True, "duplicate": True, "note": old.as_dict() if old else None}
+            note = svc.add(text)
+            if isinstance(cid, str):
+                added[cid] = note.id
+            return {"ok": True, "note": note.as_dict()}
 
         @router.post("/notes/{note_id}/pin")
         async def notes_pin(note_id: int, request: Request, device: Authed) -> dict[str, Any]:

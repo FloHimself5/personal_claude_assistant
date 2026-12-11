@@ -1035,4 +1035,10 @@
     <string name="journal_today">One line about today</string>
     <string name="journal_save">Save</string>
     <string name="ui_recipe_upload">Upload file</string>
+    <string name="offline_waiting">%1$d waiting to send</string>
+    <string name="offline_queued_label">🕓 waiting to send</string>
+    <string name="offline_old_title">Send %1$d old items?</string>
+    <string name="offline_old_body">They were made more than a day ago, while the server was unreachable.</string>
+    <string name="offline_old_send">Send</string>
+    <string name="offline_old_discard">Discard</string>
 </resources>

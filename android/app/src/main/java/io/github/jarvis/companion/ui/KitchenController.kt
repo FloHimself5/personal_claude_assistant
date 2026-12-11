@@ -148,8 +148,26 @@ class KitchenController(
             qty?.let { put("qty", it) }
             unit?.takeIf { it.isNotBlank() }?.let { put("unit", it.trim()) }
         }
-        shop(JSONObject().put("action", "add").put("items", JSONArray().put(item)))
+        val a = api() ?: return
+        val id = io.github.jarvis.companion.data.OfflineLogic.newId()
+        scope.launch {
+            try {
+                val items = a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", id))
+                _state.update { it.copy(shopping = items) }
+            } catch (e: Exception) {
+                val q = offline
+                if (q != null && io.github.jarvis.companion.data.OfflineLogic.isOffline(e)) {
+                    q.enqueue(io.github.jarvis.companion.data.QueuedOp.SHOPPING, item.toString(), id)
+                } else {
+                    onError(e)
+                    refresh()
+                }
+            }
+        }
     }
+
+    /** Set by the view model: a shopping add made while the server is unreachable waits there. */
+    var offline: OfflineController? = null
 
     /** Ticks an entry off (bought → into stock); the row disappears right away. */
     fun check(id: Int) {

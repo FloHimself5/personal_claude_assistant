@@ -90,6 +90,16 @@ appears. Before the first release, `major`/`manual` offer nothing. With the rele
 also has `channel` and `channel_label` (e.g. "updates: major only (released by admin)"), also when `available`
 is false. The `app_update` ping follows the same rule: it fires when the served file changes, not on every build.
 
+### Offline queue and `client_id`
+
+The app keeps chat texts, shopping adds (`POST /kitchen/shopping` with `action: add`) and notes (`POST /notes`)
+made while the server is unreachable, and sends them in order when it is back (backoff 1 s to 60 s; items older
+than 24 h are only sent after the user confirms). Each item carries a UUID: `client_msg_id` for `/chat`, an
+optional `client_id` (string, ≤ 100 chars) on the shopping add and on `POST /notes`. The server ignores a repeated
+id for 24 h (kept in memory and in the feature's sqlite db, so it survives a restart): the shopping add returns
+the current list without adding again, the note add returns `{"ok": true, "duplicate": true, "note": ...}`.
+Approvals, calendar confirms and other live-only actions are never queued. Todo adds have no app endpoint yet.
+
 ### `POST /chat`
 
 Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100

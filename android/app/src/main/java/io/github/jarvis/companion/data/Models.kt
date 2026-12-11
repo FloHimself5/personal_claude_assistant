@@ -87,6 +87,8 @@ data class Message(
     val notice: Notice = Notice(),
     /** Thumbs on this reply: 1, -1 or 0 (none). */
     val rating: Int = 0,
+    /** Waiting in the offline queue (shown with a clock). */
+    val queued: Boolean = false,
 ) {
     val isUser get() = role == "user"
     /** Numeric order key; local (unsent) messages sort last. */

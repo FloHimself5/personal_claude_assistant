@@ -145,11 +145,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         android.util.Log.w("Jarvis", "uncaught in view-model coroutine", e)
     }
 
+    /** What was said or added while the server was unreachable; sent in order when it is back (`OfflineController`). */
+    val offline = OfflineController(
+        safeScope, { api }, io.github.jarvis.companion.data.OfflineQueue(java.io.File(app.filesDir, "offline_queue.json")),
+        onChatSent = { upsert(it) },
+    )
+
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(safeScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }
+    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
     val money = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app) }
@@ -161,7 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val learn = LearnController(safeScope, { api })
 
     /** Notes and journal page (`/notes*`), shown when the server reports `features.notes`. */
-    val notes = NotesController(safeScope, { api })
+    val notes = NotesController(safeScope, { api }).also { it.offline = offline }
 
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }
@@ -297,6 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun start() {
         if (api == null) return
         money.flush()
+        offline.flush()
         refreshStatus()
         refreshJobs()
         if (lastEventId == null) loadLatest() else connectEvents()
@@ -309,7 +316,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             lastEventId = last
             _state.update { s ->
                 val local = s.messages.filter { it.pending }
-                s.copy(messages = (msgs + local).sortedBy { it.order }, hasMore = msgs.size >= 50, error = null)
+                val queued = offline.chatMessages().filter { q -> local.none { it.id == q.id } && msgs.none { it.clientMsgId == q.clientMsgId } }
+                s.copy(messages = (msgs + local + queued).sortedBy { it.order }, hasMore = msgs.size >= 50, error = null)
             }
             synced()
             connectEvents()
@@ -400,15 +408,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val clientId = UUID.randomUUID().toString()
         val local = Message("local:$clientId", "user", body, System.currentTimeMillis() / 1000.0, clientId, pending = true)
         _state.update { it.copy(messages = it.messages + local) }
+        // not connected: keep it on the phone and send it when the server is back
+        if (!_state.value.connected) return queueChat(local)
         viewModelScope.launch {
             try {
                 val stored = a.chat(body, clientId)
                 upsert(stored)
             } catch (e: Exception) {
+                if (io.github.jarvis.companion.data.OfflineLogic.isOffline(e)) return@launch queueChat(local)
                 _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == local.id }) }
                 handleError(e)
             }
         }
+    }
+
+    private fun queueChat(local: Message) {
+        offline.enqueue(io.github.jarvis.companion.data.QueuedOp.CHAT, local.text, local.clientMsgId!!)
+        _state.update { s -> s.copy(messages = s.messages.map { if (it.id == local.id) it.copy(queued = true) else it }) }
     }
 
     /**
@@ -797,6 +813,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backoffMs = 1_000
             _state.update { it.copy(connected = true, error = null) }
             synced()
+            offline.flush()
             io.github.jarvis.companion.connections.CommandRunner.catchUp(getApplication())
             refreshJobs()
         }
