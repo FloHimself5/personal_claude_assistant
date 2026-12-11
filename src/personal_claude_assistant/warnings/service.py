@@ -20,6 +20,8 @@ from ..config import WarningsConfig
 log = logging.getLogger(__name__)
 
 ALERTS_URL = "https://api.brightsky.dev/alerts"
+COORD_DECIMALS = 2
+"""Position sent to the API, rounded to ~1 km: warnings are per municipality, the exact spot stays local."""
 SEVERITIES = ("minor", "moderate", "severe", "extreme")
 SEEN_KEY = "warnings:seen"
 
@@ -133,7 +135,8 @@ class WarningsService:
         if loc is None:
             return []
         async with httpx.AsyncClient(timeout=10, transport=self.transport) as c:
-            r = await c.get(ALERTS_URL, params={"lat": loc[0], "lon": loc[1]})
+            params = {"lat": round(loc[0], COORD_DECIMALS), "lon": round(loc[1], COORD_DECIMALS)}
+            r = await c.get(ALERTS_URL, params=params)
             r.raise_for_status()
         return parse_alerts(r.json())
 

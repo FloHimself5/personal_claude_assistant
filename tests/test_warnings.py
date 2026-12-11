@@ -110,6 +110,20 @@ async def test_briefing_degrades_and_uses_locate(tmp_path):
     assert "Frost" in await svc.status()
 
 
+async def test_fetch_sends_only_a_coarse_position(tmp_path):
+    calls: list[httpx.Request] = []
+    svc = WarningsService(
+        WarningsConfig(enabled=True, lat=1.0, lon=2.0),
+        KvStore(tmp_path / "s.db"),
+        transport=transport(payload(), calls),
+        now_fn=lambda: NOW,
+        here=lambda: (52.123456, 13.987654),  # the phone's exact position
+    )
+    assert await svc.fetch() == []
+    assert dict(calls[0].url.params) == {"lat": "52.12", "lon": "13.99"}
+    assert await svc.where() == (52.123456, 13.987654)  # local use keeps the precision
+
+
 class FakeSvc:
     def __init__(self, line):
         self.line = line

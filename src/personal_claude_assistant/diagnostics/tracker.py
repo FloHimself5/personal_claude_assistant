@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .redact import redact
+from .redact import hide_personal, redact
 
 log = logging.getLogger(__name__)
 
@@ -164,7 +164,7 @@ class ErrorStore:
 
 def note_text(g: ErrorGroup, muted: int = 0) -> str:
     """One short plain-language line for the main channel."""
-    short = _clip(" ".join(g.message.split()), 140)
+    short = _clip(" ".join(hide_personal(g.message).split()), 140)
     extra = f" · {muted} more muted" if muted else ""
     return f"⚠️ {g.component}: {short} (×{g.count}) · error #{g.id}{extra}"
 

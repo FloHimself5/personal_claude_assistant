@@ -123,6 +123,16 @@ async def test_one_summary_card(tmp_path):
     assert await night.run_once() == "nothing"
 
 
+async def test_summary_hides_home_folder_and_coordinates(tmp_path):
+    night, _, posts, errors = _setup(tmp_path, n_errors=())
+    msg = "no route from 52.123456,13.987654 (see /home/someone/app/x.py)"
+    errors.record("driving", fingerprint("", msg), msg, now=NOW - timedelta(hours=1))
+    assert await night.run_once() == "posted"
+    text, _, card = posts[0]
+    assert "no route from <coords> (see ~/app/x.py)" in text
+    assert "someone" not in text + card.sections[0].lines[0] and "52.1234" not in text
+
+
 async def test_nothing_new_posts_nothing(tmp_path):
     night, dbg, posts, _ = _setup(tmp_path, n_errors=())
     assert await night.run_once() == "nothing"

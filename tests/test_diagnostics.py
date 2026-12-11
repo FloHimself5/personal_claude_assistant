@@ -49,6 +49,20 @@ from personal_claude_assistant.doctor import build_checks
         ("mail from jane.doe@example.org failed", "jane.doe", "from <email> failed"),
         ("calendar abc123@group.calendar.google.com", "abc123@", "<email>"),
         ("key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
+        ('password="correct horse staple" user=x', "horse staple", 'password="<redacted>" user=x'),
+        ("{'secret': 'two words', 'n': 1}", "words", "'secret': '<redacted>', 'n': 1"),
+        (
+            "connect imap://bob:p4ss!w@mail.example.org:993/INBOX",
+            "p4ss",
+            "imap://bob:<redacted>@mail.example.org",
+        ),
+        ("Authorization: abcDEF123456", "abcDEF123456", "Authorization: <redacted>"),
+        ("authorization=abcDEF123456&x=1", "abcDEF123456", "&x=1"),
+        ("sent Cookie: sid=abc123; theme=dark9", "dark9", "Cookie: <redacted>"),
+        ("got Set-Cookie: sid=abc123; Path=/", "abc123", "Set-Cookie: <redacted>"),
+        ("passphrase: opensesame ok", "opensesame", "passphrase: <redacted> ok"),
+        ("GET https://api.example/route?key=AbC123&x=1", "AbC123", "?key=<redacted>&x=1"),
+        ("cb http://localhost:1/cb?state=ok&code=4/0AbCdEf-g", "0AbCdEf", "&code=<redacted>"),
     ],
 )
 def test_redact_patterns(raw, leak, kept):
@@ -58,8 +72,58 @@ def test_redact_patterns(raw, leak, kept):
 
 
 def test_redact_leaves_harmless_text():
-    for s in ("token count 5", "tokens=5 in 3 turns", "short hash abc123 ok", "path /tmp/x.log"):
+    for s in (
+        "token count 5",
+        "tokens=5 in 3 turns",
+        "short hash abc123 ok",
+        "path /tmp/x.log",
+        "exit code=2 key=home",
+        "GET https://h.example/x?q=1&page=2",
+        "cookies enabled: yes",
+        "see https://h.example/a@b for docs",
+    ):
         assert redact(s) == s
+
+
+# Fake tokens are assembled at run time so that no secret scanner mistakes this file for a leak.
+_SHAPED = [
+    "eyJ" + "a" * 12 + "." + "eyJ" + "b" * 12 + "." + "c" * 20,  # JWT
+    "M" + "x" * 23 + "." + "y" * 6 + "." + "z" * 27,  # Discord bot token
+    "gh" + "p_" + "a1" * 18,
+    "github_" + "pat_" + "a1_" * 10,
+    "AI" + "za" + "b" * 35,
+    "ya" + "29." + "c" * 30,
+    "xo" + "xb-" + "1234-5678-abcdefgh",
+]
+
+
+@pytest.mark.parametrize("token", _SHAPED)
+def test_redact_tokens_known_by_shape(token):
+    out = redact(f"login failed with {token} (retrying)")
+    assert out == "login failed with <redacted> (retrying)" and redact(out) == out
+
+
+@pytest.mark.parametrize(
+    "iban", ["DE89370400440532013000", "DE89 3704 0044 0532 0130 00", "GB82 WEST 1234 5698 7654 32"]
+)
+def test_redact_iban(iban):
+    out = redact(f"transfer to {iban} booked")
+    assert out == "transfer to <iban> booked" and redact(out) == out
+
+
+def test_redact_shapes_leave_harmless_text():
+    for s in (
+        "personal_claude_assistant.router.handle_incoming_message_for_chat failed",
+        "2026-12-10 10:00:00 job 3f9a1c2b took 1234 ms",
+        "order AB12 shipped, 4 items",
+        "version 1.2.3 of pkg.module.name",
+    ):
+        assert redact(s) == s
+
+
+def test_redact_keeps_auth_scheme_and_is_idempotent():
+    out = redact("Authorization: Bearer abcdef123456")
+    assert out == "Authorization: Bearer <redacted>" and redact(out) == out
 
 
 def test_filter_masks_args_and_traceback():
@@ -295,6 +359,19 @@ def test_note_text_is_short():
     assert text.startswith("⚠️ mail: ") and "(×3) · error #7" in text and len(text) < 200
 
 
+def test_note_text_hides_home_folder_and_coordinates():
+    msg = r"no route from 52.123456, 13.987654; see /Users/someone/app/x.py and C:\Users\someone\y.py"
+    text = note_text(SimpleNamespace(component="drive", message=msg, count=1, id=1))  # type: ignore[arg-type]
+    assert "no route from <coords>; see ~/app/x.py and ~\\y.py" in text
+
+
+def test_hide_personal_keeps_ordinary_numbers():
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    for s in ("took 1.5 s, 2.25 MB", "version 1.2.3, build 10.0.1", "ratio 0.75/0.25", "at 10:30, 12.5 °C"):
+        assert hide_personal(s, home="/nonexistent") == s
+
+
 # --- /errors, doctor ----------------------------------------------------------------------------
 
 
@@ -309,6 +386,9 @@ def test_format_errors(tmp_path):
     assert lines[0] == "**Errors (last 24 h)** — 2 kinds, 4 events"
     assert lines[1].startswith("`#1` calendar_g ×3 · ") and "HTTPStatusError" in lines[1]
     assert format_errors([], 6) == "No errors in the last 6 h. ✓"
+    s.record("driving", "c", "no route from 52.123456,13.987654 in /home/someone/app/x.py", now=now)
+    text = format_errors(s.since(now - timedelta(hours=24)), 24, now)
+    assert "no route from <coords> in ~/app/x.py" in text and "someone" not in text
 
 
 def test_parse_hours():
@@ -357,9 +437,17 @@ def test_bundle_masks_everything(tmp_path):
             "channels": {"discord": {"allowed_users": [123456789012345678], "token": "t0k"}},
             "dashboard": {"port": 8787},
             "zepp": {"password": ""},
+            "transit": {"home": "Sample Street 7", "home_stop_id": None, "enabled": True},
+            "location": {"zones": [{"name": "home", "lat": 52.123456, "lon": 13.987654, "radius_m": 150}]},
+            "weather": {"city": "Testville"},
+            "calendar": {"calendars": ["family-cal-id"]},
         }
     )
     assert cfg["channels"]["discord"]["token"] == "<set>" and cfg["zepp"]["password"] == "<empty>"
+    assert cfg["transit"] == {"home": "<set>", "home_stop_id": "<empty>", "enabled": True}
+    assert cfg["location"]["zones"] == [{"name": "home", "lat": "<set>", "lon": "<set>", "radius_m": 150}]
+    assert cfg["weather"]["city"] == "<set>" and cfg["calendar"]["calendars"] == ["<set>"]
+    s.record("drive", "b", "route 52.123456,13.987654:52.400001,13.100002 failed in /home/someone/app/x.py")
     text = build_bundle(
         errors_log=["2026-12-10 ERROR x: GET https://h/c/a%40b.com?token=qqq failed"],
         groups=s.top(10),
@@ -370,8 +458,10 @@ def test_bundle_masks_everything(tmp_path):
         head="abc1234",
         home="/Users/someone",
     )
-    for leak in ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678"):
+    leaks = ("me@example.com", "zzz", "qqq", "abcdefghijkl", "t0k", "abc.def", "123456789012345678")
+    for leak in (*leaks, "52.1234", "13.9876", "13.1000", "someone", "Sample Street", "Testville", "family"):
         assert leak not in text, leak
+    assert "route <coords>:<coords> failed in ~/app/x.py" in text
     assert "DISCORD_TOKEN (set)" in text and "ZEPP_PASSWORD (empty)" in text
     assert "## Failed jobs" in text and "`j1` coder · mode build" in text and "y" * 201 not in text
     assert "git HEAD: abc1234" in text and "port: 8787" in text

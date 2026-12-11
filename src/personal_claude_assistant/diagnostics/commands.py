@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from .redact import hide_personal
 from .tracker import ErrorGroup, ErrorStore, _clip
 
 DEFAULT_HOURS = 24
@@ -24,7 +25,7 @@ def format_errors(groups: list[ErrorGroup], hours: float, now: datetime | None =
     total = sum(g.count for g in groups)
     lines = [f"**Errors (last {span})** — {len(groups)} kinds, {total} events"]
     for g in groups:
-        msg = _clip(" ".join(g.message.split()), 110)
+        msg = _clip(" ".join(hide_personal(g.message).split()), 110)  # posted to chat
         lines.append(f"`#{g.id}` {g.component} ×{g.count} · {_when(g.last_seen, now)} — {msg}")
     return "\n".join(lines)
 

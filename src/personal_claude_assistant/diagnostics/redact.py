@@ -1,33 +1,63 @@
-"""Masks secrets and personal data in log text: tokens, passwords, API keys, long URL secrets, emails."""
+"""Masks secrets and personal data in log text: tokens, passwords, API keys, URL secrets, emails, IBANs."""
 
 from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
 MASK = "<redacted>"
 _KEYS = (
     r"(?:access_|refresh_|id_|auth_|api_|session_|bot_)?token|password|passwd|pwd|secret|client_secret|"
-    r"api[_-]?key|apikey|hue-application-key"
+    r"api[_-]?key|apikey|hue-application-key|authorization|passphrase|private_key"
 )
-# key=value / key: value / "key": "value" (value up to whitespace, quote, &, comma or brace)
+# key=value / key: value / "key": "value". A quoted value is masked up to its closing quote (it may hold
+# spaces); a bare one up to whitespace, quote, &, comma or brace. An auth scheme is left to _BEARER.
 _KV = re.compile(
     rf"""(?ix)
     (?P<key>["']?\b(?:{_KEYS})\b["']?)
     (?P<sep>\s*[=:]\s*)
-    (?P<q>["']?)
-    (?P<val>(?!<redacted>)[^\s"'&,;}}\]]+)
+    (?:
+        (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
+      |
+        (?!<redacted>|(?:bearer|basic)\s)[^\s"'&,;}}\]]+
+    )
     """
 )
+_COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
+"""Cookie headers hold several name=value pairs: the rest of the line goes."""
+_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
+"""scheme://user:password@host"""
+_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
+"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
+# Tokens recognizable by shape alone, wherever they appear: JWT, Discord bot token, GitHub, Google
+# API key / OAuth access token, Slack.
+_SHAPES = re.compile(
+    r"""(?x)
+    \beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}
+    | \b[MNO][A-Za-z0-9_-]{22,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}
+    | \bgh[pousr]_[A-Za-z0-9]{20,}
+    | \bgithub_pat_[A-Za-z0-9_]{20,}
+    | \bAIza[A-Za-z0-9_-]{35}
+    | \bya29\.[A-Za-z0-9._-]{20,}
+    | \bxox[abprs]-[A-Za-z0-9-]{10,}
+    """
+)
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}\s?(?:[A-Z]{4}\s?)?(?:\d{4}\s?){2,6}\d{1,4}\b")
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+", re.IGNORECASE)
 _LONG = re.compile(r"[A-Za-z0-9_+-]{32,}={0,2}")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
 def _url(m: re.Match[str]) -> str:
-    return _LONG.sub(MASK, m[0])
+    return _LONG.sub(MASK, _QUERY.sub(lambda q: q[1] + MASK, m[0]))
+
+
+def _kv(m: re.Match[str]) -> str:
+    q = m["q"] or ""
+    return f"{m['key']}{m['sep']}{q}{MASK}{q}"
 
 
 def redact(text: str) -> str:
@@ -36,9 +66,31 @@ def redact(text: str) -> str:
         return text
     text = _BEARER.sub(lambda m: f"{m[1]} {MASK}", text)
     text = _SK.sub(MASK, text)
-    text = _KV.sub(lambda m: f"{m['key']}{m['sep']}{m['q']}{MASK}", text)
+    text = _SHAPES.sub(MASK, text)
+    text = _IBAN.sub("<iban>", text)
+    text = _COOKIE.sub(lambda m: f"{m[1]}: {MASK}", text)
+    text = _USERINFO.sub(lambda m: f"{m[1]}{MASK}@", text)
+    text = _KV.sub(_kv, text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
+
+
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
+_COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
+
+
+def hide_home(text: str, home: str | None = None) -> str:
+    """Home folders shown as `~` (they carry the account name); `home` defaults to this user's."""
+    home = str(Path.home()) if home is None else home
+    if home and home not in ("/", "\\"):
+        text = text.replace(home, "~")
+    return _HOME_DIR.sub("~", text)
+
+
+def hide_personal(text: str, home: str | None = None) -> str:
+    """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
+    folders become `~` and precise coordinate pairs `<coords>`. Log files keep both: they stay local."""
+    return _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
 
 
 class RedactFilter(logging.Filter):

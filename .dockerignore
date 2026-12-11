@@ -2,8 +2,17 @@
 .git
 .venv
 .env
+.env.*
+!.env.example
+docker.env
 config.yaml
+config.yaml.*
 agents.yaml
+agents.yaml.*
+instances.yaml
+*.bak
+*.db
+NIGHT_REPORT.md
 workspace/
 data/
 private/
@@ -22,6 +31,7 @@ scripts/
 .claude
 *.log
 *.pem
+*.key
 credentials*.json
 client_secret*.json
 token*.json

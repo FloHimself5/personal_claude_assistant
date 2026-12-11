@@ -157,6 +157,19 @@ async def test_weather_collector_maps_code_and_caches_geocode(tmp_path):
     assert calls.count("geocoding-api.open-meteo.com") == 1  # cached in kv
 
 
+async def test_weather_sends_only_a_coarse_position(tmp_path):
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return weather_transport().handler(req)
+
+    cfg = RoutinesConfig(weather={"lat": 52.123456, "lon": 13.987654})
+    ctx = make_ctx(tmp_path, cfg, transport=httpx.MockTransport(handler))
+    assert (await collectors.weather(ctx, "briefing"))["max"] == 14
+    assert (seen[0].url.params["latitude"], seen[0].url.params["longitude"]) == ("52.12", "13.99")
+
+
 async def test_weather_failure_and_no_city_return_none(tmp_path):
     def boom(req):
         raise httpx.ConnectError("offline")
