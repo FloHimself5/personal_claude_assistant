@@ -130,6 +130,23 @@ class ListsFeature(Feature):
             items = guard(svc.add, ref, [str(t) for t in texts], cid if isinstance(cid, str) else None)
             return {"ok": True, "items": items}
 
+        @router.put("/lists/{ref}/items/by-client/{client_id}")
+        async def items_upsert(ref: str, client_id: str, request: Request, device: Authed) -> dict[str, Any]:
+            """The phone's offline add/tick by its `client_id`: `{text?, done?}`; creates the item once."""
+            if not client_id.strip() or len(client_id) > 64:
+                raise HTTPException(400, "bad client_id")
+            data = await read_json(request, SMALL_BODY)
+            done = data.get("done")
+            text = data.get("text")
+            item = guard(
+                svc.upsert_item,
+                ref,
+                client_id,
+                None if text is None else str(text),
+                None if done is None else bool(done),
+            )
+            return {"ok": True, "item": item}
+
         @router.patch("/lists/{ref}/items/{item_id}")
         async def items_patch(ref: str, item_id: int, request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)

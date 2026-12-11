@@ -536,3 +536,111 @@ def test_empty_open_workout_is_not_a_session(svc):
     assert sum(w["sessions"] for w in svc.weeks("4w")) == 0
     svc.log_text("squat 5x5 @ 100")
     assert svc.week()["sessions"] == 1
+
+
+# -- offline sync (the phone's local session) ------------------------------------------------------
+
+
+async def test_sync_upserts_by_client_id_and_never_duplicates(api, svc, clock):
+    app, auth = api
+    bench = svc.find_exercise("bench press")
+    hooks: list[dict] = []
+
+    async def hook(s):
+        hooks.append(s)
+
+    svc.on_finish.append(hook)
+
+    def row(cid, reps, at="2026-12-07T18:05:00"):
+        return {"client_id": cid, "exercise_id": bench.id, "weight_kg": 60, "reps": reps, "done_at": at}
+
+    body = {
+        "client_id": "w-1",
+        "started_at": "2026-12-07T18:00:00",
+        "title": "Push",
+        "sets": [
+            row("s-1", 8),
+            row("s-2", 8, "2026-12-07T18:08:00"),
+            {"client_id": "s-bad", "exercise_id": 99999},
+        ],
+    }
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r1 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        r2 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()  # a retried upload
+        assert r1["created"] is True and r2["created"] is False
+        assert r1["set_ids"] == r2["set_ids"] and r1["skipped"] == ["s-bad"]
+        wid = r1["workout"]["id"]
+        assert len(svc.store.sets_of(wid)) == 2 and len(svc.store.workouts()) == 1
+        # the phone edits s-1 and deletes s-2 offline, then finishes: its version wins
+        body["sets"] = [row("s-1", 10)]
+        body["deleted"] = ["s-2"]
+        body["finished_at"] = "2026-12-07T18:40:00"
+        r3 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert r3["finished_now"] is True and [s.reps for s in svc.store.sets_of(wid)] == [10]
+        assert r3["workout"]["finished_at"] == "2026-12-07T18:40:00"
+        r4 = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert r4["finished_now"] is False and len(hooks) == 1  # finish hooks run once
+        assert (await c.post("/api/v1/workouts/sync", headers=auth, json={"sets": []})).status_code == 400
+
+
+async def test_sync_keeps_server_sets_prs_and_template(api, svc, clock):
+    app, auth = api
+    bench = svc.find_exercise("bench press")
+    svc.log_text("bench 3x5 @ 60")
+    svc.finish()
+    clock.add(days=2)
+    at = "2026-12-09T18:05:00"
+    a = {"client_id": "a", "exercise_id": bench.id, "weight_kg": 70, "reps": 5, "done_at": at}
+    body = {"client_id": "w-2", "started_at": "2026-12-09T18:00:00", "sets": [a]}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert "weight" in r["prs"]["a"]  # confirms the phone's local badge
+        wid = r["workout"]["id"]
+        svc.log_text("bench 1x3 @ 50", workout_id=wid)  # logged by chat meanwhile
+        body["finished_at"] = "2026-12-09T18:30:00"
+        body["save_template"] = "Bench day"
+        r = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert r["kept"] == 1 and len(svc.store.sets_of(wid)) == 2
+        assert r["template"]["name"] == "Bench day"
+        r = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert r["template"] is None and len(svc.store.templates()) == 1
+        pack = (await c.get("/api/v1/workouts/offline", headers=auth)).json()
+        assert pack["rest_seconds"] == 120 and pack["unit"] == "kg"
+        assert pack["records"][str(bench.id)]["weight_kg"] == 70
+        assert sorted(x["reps"] for x in pack["last"][str(bench.id)]) == [3, 5]
+        assert any(e["key"] == "bench_press" for e in pack["exercises"])
+        gone = {"client_id": "w-2", "discard": True}
+        r = (await c.post("/api/v1/workouts/sync", headers=auth, json=gone)).json()
+        assert r["deleted"] is True and svc.store.workout(wid) is None
+
+
+async def test_sync_empty_finish_and_voice_client_id(api, svc):
+    app, auth = api
+    bench = svc.find_exercise("bench press")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        body = {"client_id": "w-3", "started_at": "2026-12-07T18:00:00", "finished_at": "2026-12-07T18:10:00"}
+        r = (await c.post("/api/v1/workouts/sync", headers=auth, json=body)).json()
+        assert r["deleted"] is True and r["empty"] is True and svc.store.workouts() == []
+        w = (await c.post("/api/v1/workouts/sync", headers=auth, json={"client_id": "w-4"})).json()["workout"]
+        voice = {"text": "3x8 @ 60 kg", "exercise_id": bench.id, "client_id": "v-1"}
+        a = (await c.post(f"/api/v1/workouts/{w['id']}/log", headers=auth, json=voice)).json()
+        b = (await c.post(f"/api/v1/workouts/{w['id']}/log", headers=auth, json=voice)).json()
+        assert [x["id"] for x in a["sets"]] == [x["id"] for x in b["sets"]] and len(a["sets"]) == 3
+
+
+def test_store_migrates_workout_client_id(tmp_path):
+    import sqlite3
+
+    p = tmp_path / "old.db"
+    db = sqlite3.connect(p)
+    db.execute(
+        "CREATE TABLE workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, "
+        "finished_at TEXT, title TEXT NOT NULL DEFAULT '', template_id INTEGER, "
+        "source TEXT NOT NULL DEFAULT '')"
+    )
+    db.commit()
+    db.close()
+    st = WorkoutStore(p)
+    w = st.start("2026-12-07T18:00:00", client_id="x")
+    assert st.workout_by_client("x").id == w.id
+    st.close()

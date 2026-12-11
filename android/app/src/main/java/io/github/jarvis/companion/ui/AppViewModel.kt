@@ -151,6 +151,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onChatSent = { upsert(it) },
     )
 
+    /** Last good server answers, so Lists, Notes and Training stay readable without a connection. */
+    private val offlineCache = io.github.jarvis.companion.data.OfflineCache(java.io.File(app.filesDir, "offline_cache.json"))
+
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(safeScope, { api }, ::handleError)
 
@@ -170,19 +173,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val learn = LearnController(safeScope, { api })
 
     /** Notes and journal page (`/notes*`), shown when the server reports `features.notes`. */
-    val notes = NotesController(safeScope, { api }).also { it.offline = offline }
+    val notes = NotesController(safeScope, { api }, offlineCache).also { it.offline = offline }
 
     /** Lists page (`/lists*`), shown when the server reports `features.lists`. */
-    val lists = ListsController(safeScope, { api })
     /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
     val contracts = ContractsController(safeScope, { api })
+    val lists = ListsController(safeScope, { api }, offlineCache).also { it.offline = offline }
     /** Training in the Health page (`/workouts/...`), shown when the server reports `features.workouts`. */
     val training = TrainingController(
         safeScope, { api }, app.appStrings(),
         onRest = { end, secs -> io.github.jarvis.companion.notify.RestTimer.start(app, end, secs) },
         onRestCancel = { io.github.jarvis.companion.notify.RestTimer.cancel(app) },
         onFinished = { io.github.jarvis.companion.health.WorkoutWriter.write(app, it) },
-    )
+        local = io.github.jarvis.companion.data.LocalWorkoutStore(java.io.File(app.filesDir, "workouts_local.json")),
+        cache = offlineCache,
+    ).also { it.offline = offline }
 
     /** Post tab (`/mail*`), shown when the server reports `features.mail`. */
     val post = PostController(safeScope, { api }) { inbox.refreshSoon() }
@@ -246,6 +251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { WidgetWork.redraw(ctx) } }
         stopEvents()
         store.clear()
+        offlineCache.clear() // cached pages belong to the server just left
         CookieManager.getInstance().removeAllCookies(null)
         api = null
         lastEventId = null
@@ -373,14 +379,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshStatus() = viewModelScope.launch {
         val a = api ?: return@launch
         try {
-            val st = a.status()
+            val raw = a.statusJson()
+            offlineCache.put(STATUS_CACHE, raw)
+            val st = io.github.jarvis.companion.data.parseStatus(raw)
             _state.update { it.copy(status = st, statusError = null) }
             Appearance.updateInstanceColor(st.instanceColor)
             runCatching { LauncherIcon.apply(getApplication(), st.instanceColor) }
             syncLanguage()
             synced()
         } catch (e: Exception) {
-            _state.update { it.copy(status = null, statusError = e.message ?: "$e") }
+            // no signal: keep the last known features, so offline pages (Training, Lists, Notes) stay reachable
+            val known = if (io.github.jarvis.companion.data.OfflineLogic.isOffline(e)) {
+                _state.value.status ?: offlineCache.getJson(STATUS_CACHE)?.let { runCatching { io.github.jarvis.companion.data.parseStatus(it) }.getOrNull() }
+            } else null
+            _state.update { it.copy(status = known, statusError = e.message ?: "$e") }
             if (e is ApiException && e.code == 401) handleError(e)
         }
     }
@@ -1009,5 +1021,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val DEFAULT_UPLOAD_CAP = 20L * 1024 * 1024
+        const val STATUS_CACHE = "status"
     }
 }

@@ -193,6 +193,12 @@ class ListStore:
         self._db.commit()
         return self.item(list_id, cur.lastrowid)  # type: ignore[arg-type, return-value]
 
+    def by_client(self, list_id: int, client_id: str) -> Item | None:
+        r = self._db.execute(
+            f"SELECT {_ICOLS} FROM items WHERE list_id = ? AND client_id = ?", (list_id, client_id)
+        ).fetchone()
+        return _item(r) if r else None
+
     def find_item(self, list_id: int, query: str) -> Item | None:
         """An item by normalised text: exact first, else the one item containing the query."""
         n = norm(query)

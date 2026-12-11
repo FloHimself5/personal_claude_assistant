@@ -277,6 +277,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.ui_wo_running, w.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets)), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                    if (ui.pending > 0) Text(stringResource(R.string.ui_wo_offline_sync), style = MaterialTheme.typography.labelSmall, color = Jarvis.Warn)
                 }
                 Button(onClick = { training.finish(); onClose() }) { Text(stringResource(R.string.ui_wo_finish)) }
             }
@@ -311,6 +312,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                         onEdit = { training.setDraft(exId, it) },
                         onTick = { training.tick(exId) },
                         onDelete = training::deleteSet,
+                        onEditSet = { id, d -> training.editSet(id, d) },
                         onRemove = { training.removePlanned(exId) },
                     )
                 }
@@ -322,7 +324,6 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                         }
                         OutlinedButton(onClick = { confirmDiscard = true }) { Text(stringResource(R.string.ui_wo_discard)) }
                     }
-                    if (ui.pending > 0) Text(stringResource(R.string.ui_wo_queued), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall)
                 }
             }
             ui.snack?.let { s ->
@@ -364,7 +365,10 @@ private fun ExerciseCard(
     onTick: () -> Unit,
     onDelete: (Int) -> Unit,
     onRemove: () -> Unit,
+    onEditSet: (Int, Draft) -> Unit = { _, _ -> },
 ) {
+    var editing by remember { mutableStateOf<io.github.jarvis.companion.data.WoSet?>(null) }
+    editing?.let { e -> EditSetDialog(e, unit, timed, onSave = { onEditSet(e.id, it); editing = null }) { editing = null } }
     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -376,7 +380,7 @@ private fun ExerciseCard(
         lines.forEach { line ->
             val d = line.done
             if (d != null) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { editing = d }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${line.index + 1}", Modifier.width(24.dp), color = Jarvis.TextMuted)
                     Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = Jarvis.Ok)
                     Text(
@@ -398,6 +402,31 @@ private fun ExerciseCard(
         }
         if (!currentShown) CurrentRow(lines.size, draft, null, unit, timed, onWeight, onReps, onEdit, onTick)
     }
+}
+
+/** Change a logged set (weight and reps, or seconds); saved on the phone, synced with the workout. */
+@Composable
+private fun EditSetDialog(set: io.github.jarvis.companion.data.WoSet, unit: String, timed: Boolean, onSave: (Draft) -> Unit, onDismiss: () -> Unit) {
+    var weight by remember(set.id) { mutableStateOf(WorkoutLogic.weightField(set.weightKg, unit)) }
+    var amount by remember(set.id) { mutableStateOf(((if (timed) set.seconds else set.reps) ?: set.reps ?: set.seconds)?.toString().orEmpty()) }
+    val num = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+    fun draft(): Draft {
+        val kg = weight.replace(',', '.').toDoubleOrNull()?.let { WorkoutLogic.toKg(it, unit) }
+        val n = amount.toIntOrNull()
+        return if (timed || (set.reps == null && set.seconds != null)) Draft(kg, null, n, set.metres) else Draft(kg, n, null, set.metres)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ui_wo_edit_set)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!timed) OutlinedTextField(weight, { weight = it }, singleLine = true, keyboardOptions = num, label = { Text(stringResource(R.string.ui_wo_weight) + " ($unit)") })
+                OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, singleLine = true, keyboardOptions = num, label = { Text(stringResource(if (timed) R.string.ui_wo_seconds else R.string.ui_wo_reps)) })
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(draft()) }, enabled = WorkoutLogic.canTick(draft())) { Text(stringResource(R.string.ui_wo_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_wo_cancel)) } },
+    )
 }
 
 /** The row to fill next: last time's values as ghost text, −/+ steppers, a tick that saves the set. */

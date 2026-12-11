@@ -4,6 +4,7 @@ import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.Note
 import io.github.jarvis.companion.data.NotesLogic
+import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
@@ -24,9 +25,31 @@ data class NotesUi(
 )
 
 /** Notes page state: list, search, pin, add, and the journal by date (`/notes*`, `/journal*`). */
-class NotesController(private val scope: CoroutineScope, private val api: () -> Api?) {
+class NotesController(private val scope: CoroutineScope, private val api: () -> Api?, private val cache: OfflineCache? = null) {
     private val _state = MutableStateFlow(NotesUi())
     val state: StateFlow<NotesUi> = _state
+
+    init {
+        showCached()
+    }
+
+    /** Notes added offline, still in the outbox. */
+    private fun queuedNotes(): List<Note> =
+        NotesLogic.pending(offline?.queued(QueuedOp.NOTE)?.map { it.text to it.ts }.orEmpty())
+
+    /** The last notes and journal from the cache (no signal), with the queued notes on top. */
+    private fun showCached() {
+        val c = cache ?: return
+        val notes = c.getJson(NOTES)?.let { NotesLogic.parseList(it.optJSONArray("notes")) } ?: return
+        val journal = c.getJson(JOURNAL)?.let { NotesLogic.parseList(it.optJSONArray("notes")) }.orEmpty()
+        val tag = _state.value.tag
+        _state.update {
+            it.copy(
+                notes = queuedNotes() + if (tag.isBlank()) notes else notes.filter { n -> tag in n.tags },
+                journal = journal, loaded = true, error = null,
+            )
+        }
+    }
 
     /** Set by the view model: a note added while the server is unreachable waits there. */
     var offline: OfflineController? = null
@@ -40,9 +63,11 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
                 val tag = _state.value.tag
                 val notes = a.notes(tag)
                 val journal = a.journal()
-                _state.update { it.copy(notes = notes, journal = journal, loaded = true, error = null) }
+                if (tag.isBlank()) cache?.put(NOTES, NotesLogic.listJson(notes))
+                cache?.put(JOURNAL, NotesLogic.listJson(journal))
+                _state.update { it.copy(notes = queuedNotes() + notes, journal = journal, loaded = true, error = null) }
             } catch (e: Exception) {
-                fail(e)
+                if (OfflineLogic.isOffline(e) && cache?.get(NOTES) != null) showCached() else fail(e)
             }
         }
     }
@@ -76,7 +101,10 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
                 refresh()
             } catch (e: Exception) {
                 val q = offline
-                if (q != null && OfflineLogic.isOffline(e)) q.enqueue(QueuedOp.NOTE, text.trim(), id) else fail(e)
+                if (q != null && OfflineLogic.isOffline(e)) {
+                    q.enqueue(QueuedOp.NOTE, text.trim(), id)
+                    showCached()
+                } else fail(e)
             }
         }
     }
@@ -121,4 +149,9 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     fun clear() = _state.update { NotesUi() }
+
+    companion object {
+        const val NOTES = "notes"
+        const val JOURNAL = "journal"
+    }
 }

@@ -53,6 +53,65 @@ def _at(v: Any) -> str | None:
         raise ValueError("done_at must be ISO date-time") from e
 
 
+def _cid(v: Any) -> str | None:
+    if v is None:
+        return None
+    if not isinstance(v, str) or not v.strip() or len(v) > MAX_CLIENT_ID:
+        raise HTTPException(400, "bad client_id")
+    return v
+
+
+MAX_SYNC_SETS = 300
+
+
+def sync_call(svc: WorkoutService, d: dict[str, Any]) -> dict[str, Any]:
+    """`POST /workouts/sync` body -> `svc.sync`. A set the server cannot take (unknown exercise, no amount)
+    is skipped and named in `skipped`, so one bad row never loses the whole workout."""
+    cid = _cid(d.get("client_id"))
+    if cid is None:
+        raise ValueError("client_id required")
+    raw = d.get("sets") or []
+    if not isinstance(raw, list) or len(raw) > MAX_SYNC_SETS:
+        raise ValueError("sets must be a list")
+    known = {e.id for e in svc.store.exercises()}
+    sets: list[tuple[str, int, SetIn, str]] = []
+    skipped: list[str] = []
+    for r in raw:
+        if not isinstance(r, dict):
+            continue
+        scid = _cid(r.get("client_id"))
+        if scid is None:
+            continue
+        try:
+            eid = int(r.get("exercise_id", 0))
+            if eid not in known:
+                raise ValueError("unknown exercise")
+            sets.append(
+                (
+                    scid,
+                    eid,
+                    set_in(r),
+                    _at(r.get("done_at")) or svc.clock().replace(microsecond=0, tzinfo=None).isoformat(),
+                )
+            )
+        except (TypeError, ValueError):
+            skipped.append(scid)
+    deleted = [x for x in d.get("deleted") or [] if isinstance(x, str) and 0 < len(x) <= MAX_CLIENT_ID]
+    tid = d.get("template_id")
+    out = svc.sync(
+        cid,
+        started_at=_at(d.get("started_at")),
+        finished_at=_at(d.get("finished_at")),
+        title=str(d.get("title") or ""),
+        template_id=int(tid) if tid is not None else None,
+        sets=sets,
+        deleted=deleted,
+        discard=bool(d.get("discard", False)),
+        save_template=str(d.get("save_template") or ""),
+    )
+    return {**out, "skipped": skipped}
+
+
 def logged_payload(svc: WorkoutService, logged: Any) -> dict[str, Any]:
     return {
         "workout_id": logged.workout.id,
@@ -162,6 +221,20 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
 
         return guarded(go)
 
+    @router.get("/workouts/offline")
+    async def wo_offline(device: Authed, exclude: int | None = None) -> dict[str, Any]:
+        """Everything the phone caches to log without a connection (library, templates, ghosts, records)."""
+        return {**svc.offline_pack(exclude), "rest_seconds": rest_seconds}
+
+    @router.post("/workouts/sync")
+    async def wo_sync(request: Request, device: Authed) -> dict[str, Any]:
+        """One workout from the phone's local session, upserted by `client_id` (safe to repeat)."""
+        d = await read_json(request, SMALL_BODY * 32)
+        out = guarded(lambda: sync_call(svc, d))
+        if out.get("finished_now"):
+            await svc.finished(out["workout"])
+        return out
+
     @router.get("/workouts/{wid:int}")
     async def wo_get(wid: int, device: Authed) -> dict[str, Any]:
         return guarded(lambda: svc.summary(wid))
@@ -193,11 +266,12 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         """A spoken or typed phrase ("3x8 mit 60") for this workout; `exercise_id` from the exercise's mic."""
         d = await read_json(request, SMALL_BODY)
         eid = d.get("exercise_id")
+        cid = _cid(d.get("client_id"))
         return guarded(
             lambda: logged_payload(
                 svc,
                 svc.log_text(
-                    str(d.get("text", ""))[:200], int(eid) if eid is not None else None, wid, "voice"
+                    str(d.get("text", ""))[:200], int(eid) if eid is not None else None, wid, "voice", cid
                 ),
             )
         )

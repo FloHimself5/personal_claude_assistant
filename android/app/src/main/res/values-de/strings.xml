@@ -1284,4 +1284,8 @@
     <string name="ctr_term_line">Laufzeit: %1$s · Frist: %2$s</string>
     <string name="ctr_since">Seit %1$s</string>
     <string name="ctr_letter_linked">Verknüpfter Brief in der Bibliothek</string>
+    <string name="ui_wo_needs_connection">Braucht eine Verbindung, versuch es online noch mal.</string>
+    <string name="ui_wo_offline_sync">Offline · wird synchronisiert</string>
+    <string name="ui_wo_edit_set">Satz bearbeiten</string>
+    <string name="ui_wo_save">Speichern</string>
 </resources>

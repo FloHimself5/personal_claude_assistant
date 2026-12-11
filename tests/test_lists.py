@@ -249,6 +249,19 @@ async def test_api(parts, tmp_path):
         await c.post(f"/api/v1/lists/{ref}/items", headers=auth, json={"texts": ["rows", "dips"]})
         r = await c.patch(f"/api/v1/lists/{ref}/items/{iid}", headers=auth, json={"done": True})
         assert r.json()["item"]["done"] is True
+        # offline add + tick from the phone's outbox: upsert by client id, a replay changes nothing
+        up = f"/api/v1/lists/{ref}/items/by-client/off-1"
+        r = await c.put(up, headers=auth, json={"text": "lunges", "done": True})
+        again = await c.put(up, headers=auth, json={"text": "lunges", "done": True})
+        assert r.json()["item"]["done"] is True and again.json()["item"]["id"] == r.json()["item"]["id"]
+        r = await c.put(up, headers=auth, json={"done": False})
+        assert r.json()["item"]["done"] is False and r.json()["item"]["text"] == "lunges"
+        assert (
+            await c.put(f"/api/v1/lists/{ref}/items/by-client/off-2", headers=auth, json={})
+        ).status_code == 400
+        assert (await c.delete(f"/api/v1/lists/{ref}/items/{r.json()['item']['id']}", headers=auth)).json()[
+            "ok"
+        ]
         lst = (await c.get("/api/v1/lists", headers=auth)).json()
         assert lst["can_share"] is True and lst["partner"] == "Bob"
         assert (lst["lists"][0]["count"], lst["lists"][0]["done"]) == (3, 1)

@@ -21,6 +21,24 @@ backed up nightly with the other databases.
 
 A set logged by chat while no workout is open starts one; a workout idle for `stale_hours` closes at its last set.
 
+## Offline (no signal in the gym)
+
+The app logs a workout without the server. Starting, adding exercises, ticking, editing (tap a done row) and
+deleting sets, the rest timer and finishing work on the phone: the active workout is a local file
+(`workouts_local.json`, survives an app restart) and every change puts one snapshot of the workout in the
+app's shared outbox. When the connection is back the snapshot goes to `POST /workouts/sync`, upserted by the
+workout's and each set's client id, so a retry never adds a set twice. The logger shows "Offline · will sync"
+while a workout waits.
+
+- Ghost values, the exercise library and templates come from a cached pack (`GET /workouts/offline`, refreshed
+  whenever the app is online); last time's sets are copied into the workout when an exercise is added.
+- The ◆ PR badge is computed on the phone (same Epley formula and rules, against the cached all-time records),
+  then replaced by the server's flags after the sync.
+- History and charts show the cached server data plus the finished workouts not yet synced.
+- Conflicts (rare): the phone's values win for the sets it created; sets the server got from elsewhere (chat,
+  voice) are kept and logged. Voice logging, custom exercises, prefs and template deletes need a connection.
+- Health Connect is written once the server confirmed the finished workout (same record id as before).
+
 ## Numbers
 
 - Weights are stored in kg; `unit` (kg|lb) only changes display and the stepper (2.5 kg / 5 lb).

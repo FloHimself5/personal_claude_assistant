@@ -83,7 +83,10 @@ class Api(private val baseUrl: String, private val token: String?) {
         }
     }
 
-    suspend fun status(): Status = parseStatus(call(request("/status").build()))
+    suspend fun status(): Status = parseStatus(statusJson())
+
+    /** The raw `/status` answer (the app caches it so feature pages stay reachable offline). */
+    suspend fun statusJson(): JSONObject = call(request("/status").build())
 
     /** [replyTo]: id of a message to answer (a sub-agent's question or result goes to that task). */
     suspend fun chat(text: String, clientMsgId: String, replyTo: String? = null): Message =
@@ -656,6 +659,15 @@ class Api(private val baseUrl: String, private val token: String?) {
 
     suspend fun listItemDone(id: String, itemId: Int, done: Boolean) {
         call(request("/lists/$id/items/$itemId").patch(JSONObject().put("done", done).toString().toRequestBody(JSON)).build())
+    }
+
+    /** An offline add/tick by client id (`PUT .../items/by-client/{cid}`): creates the item once, then sets done. */
+    suspend fun listItemUpsert(id: String, clientId: String, text: String?, done: Boolean?) {
+        val body = JSONObject().apply {
+            text?.let { put("text", it) }
+            done?.let { put("done", it) }
+        }
+        call(request("/lists/$id/items/by-client/${enc(clientId)}").put(body.toString().toRequestBody(JSON)).build())
     }
 
     suspend fun listItemDelete(id: String, itemId: Int) {

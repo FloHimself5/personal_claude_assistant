@@ -148,11 +148,22 @@ class WorkoutStore:
         if str(path) != ":memory:":
             self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        self._migrate()
         self._seed()
         self._db.commit()
 
     def close(self) -> None:
         self._db.close()
+
+    def _migrate(self) -> None:
+        """Columns added after the first release: ``workouts.client_id`` (the phone's offline id)."""
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(workouts)")}
+        if "client_id" not in cols:
+            self._db.execute("ALTER TABLE workouts ADD COLUMN client_id TEXT")
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS workouts_client ON workouts(client_id) "
+            "WHERE client_id IS NOT NULL"
+        )
 
     def _seed(self) -> None:
         """Insert starter exercises that are missing (new library entries arrive with updates)."""
@@ -218,11 +229,23 @@ class WorkoutStore:
         rows = self._db.execute(sql + " ORDER BY started_at DESC, id DESC LIMIT ?", (*args, limit))
         return [_workout(r) for r in rows]
 
-    def start(self, at: str, title: str = "", template_id: int | None = None, source: str = "") -> Workout:
+    def workout_by_client(self, client_id: str) -> Workout | None:
+        r = self._db.execute(f"{self._W} WHERE client_id = ?", (client_id,)).fetchone()
+        return _workout(r) if r else None
+
+    def start(
+        self,
+        at: str,
+        title: str = "",
+        template_id: int | None = None,
+        source: str = "",
+        client_id: str | None = None,
+    ) -> Workout:
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO workouts (started_at, title, template_id, source) VALUES (?, ?, ?, ?)",
-                (at, title, template_id, source),
+                "INSERT INTO workouts (started_at, title, template_id, source, client_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (at, title, template_id, source, client_id),
             )
         w = self.workout(int(cur.lastrowid or 0))
         assert w is not None
@@ -271,6 +294,42 @@ class WorkoutStore:
         s = self.set(int(cur.lastrowid or 0))
         assert s is not None
         return s
+
+    def upsert_set(self, wid: int, eid: int, at: str, client_id: str, **fields: Any) -> SetRow:
+        """The phone's version of set ``client_id`` in workout ``wid``: inserted once, later calls overwrite
+        its values (the phone wins for the sets it created)."""
+        old = self.set_by_client(client_id)
+        if old is None:
+            return self.add_set(wid, eid, at, client_id=client_id, **fields)
+        allowed = ("weight_kg", "reps", "seconds", "metres", "rpe", "warmup")
+        vals = [int(bool(fields.get(k))) if k == "warmup" else fields.get(k) for k in allowed]
+        with self._db:
+            self._db.execute(
+                "UPDATE sets SET workout_id = ?, exercise_id = ?, weight_kg = ?, reps = ?, seconds = ?, "
+                "metres = ?, rpe = ?, warmup = ?, done_at = ? WHERE id = ?",
+                (wid, eid, *vals, at, old.id),
+            )
+        s = self.set(old.id)
+        assert s is not None
+        return s
+
+    def delete_by_client(self, wid: int, client_ids: list[str]) -> int:
+        """Delete the sets of workout ``wid`` with these client ids (a delete the phone made offline)."""
+        if not client_ids:
+            return 0
+        with self._db:
+            marks = ",".join("?" * len(client_ids))
+            return self._db.execute(
+                f"DELETE FROM sets WHERE workout_id = ? AND client_id IN ({marks})",  # noqa: S608
+                (wid, *client_ids),
+            ).rowcount
+
+    def client_ids(self, wid: int) -> dict[int, str]:
+        """set id -> client id for the sets of ``wid`` that came from the phone."""
+        rows = self._db.execute(
+            "SELECT id, client_id FROM sets WHERE workout_id = ? AND client_id IS NOT NULL", (wid,)
+        )
+        return {r[0]: r[1] for r in rows}
 
     def set(self, sid: int) -> SetRow | None:
         r = self._db.execute(f"SELECT {_SET_COLS} FROM sets WHERE id = ?", (sid,)).fetchone()

@@ -5,6 +5,9 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.ListDetail
 import io.github.jarvis.companion.data.ListSummary
 import io.github.jarvis.companion.data.ListsLogic
+import io.github.jarvis.companion.data.OfflineCache
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +28,57 @@ data class ListsUi(
     val error: String? = null,
 )
 
-/** Lists page state (`/lists*`): overview with counts, one list with tick, add, reorder, swipe delete, archive, share. */
-class ListsController(private val scope: CoroutineScope, private val api: () -> Api?) {
+/**
+ * Lists page state (`/lists*`): overview with counts, one list with tick, add, reorder, swipe delete, archive, share.
+ * Offline: the last lists are read from [cache]; ticks and adds wait in the shared outbox ([offline]) and go out by
+ * client id when the server is back (`PUT /lists/{ref}/items/by-client/{id}`), so a replay never adds twice.
+ */
+class ListsController(private val scope: CoroutineScope, private val api: () -> Api?, private val cache: OfflineCache? = null) {
     private val _state = MutableStateFlow(ListsUi())
     val state: StateFlow<ListsUi> = _state
+
+    /** The shared outbox; set by the view model (registers the list sender). */
+    var offline: OfflineController? = null
+        set(v) {
+            field = v
+            v?.register(QueuedOp.LIST) { a, op -> send(a, op) }
+        }
+
+    init {
+        cache?.getJson(OVERVIEW)?.let { o ->
+            val ov = ListsLogic.parseOverview(o)
+            _state.update { it.copy(lists = ov.lists, canShare = ov.canShare, partner = ov.partner) }
+        }
+    }
+
+    private fun pendingOps(): List<JSONObject> =
+        offline?.queued(QueuedOp.LIST)?.mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }.orEmpty()
+
+    private fun cachedDetail(ref: String): ListDetail? =
+        cache?.getJson(DETAIL + ref)?.let { ListsLogic.withPending(ListsLogic.parseDetail(it), pendingOps()) }
+
+    private fun remember(d: ListDetail?) {
+        if (d != null) cache?.put(DETAIL + d.summary.id, ListsLogic.detailJson(d))
+    }
+
+    private suspend fun send(a: Api, op: io.github.jarvis.companion.data.QueuedOp) {
+        val o = JSONObject(op.text)
+        val ref = o.optString("ref")
+        val done = if (o.has("done")) o.optBoolean("done") else null
+        val cid = o.optString("cid")
+        if (cid.isNotEmpty()) a.listItemUpsert(ref, cid, o.optString("text").ifEmpty { null }, done)
+        else if (done != null) a.listItemDone(ref, o.optInt("item_id"), done)
+        if (_state.value.detail?.summary?.id == ref) refresh()
+    }
+
+    /** Queue an item change for later (no signal); the open list shows it at once. */
+    private fun queue(ref: String, clientId: String? = null, itemId: Int? = null, text: String? = null, done: Boolean? = null) {
+        val o = offline ?: return
+        val id = ListsLogic.opId(ref, clientId, itemId)
+        val prev = o.queued(QueuedOp.LIST).firstOrNull { it.id == id }?.let { runCatching { JSONObject(it.text) }.getOrNull() }
+        val body = ListsLogic.opJson(ref, clientId, itemId, text ?: prev?.optString("text")?.ifEmpty { null }, done)
+        o.submit(QueuedOp.LIST, id, body.toString())
+    }
 
     private fun fail(e: Exception) = _state.update { it.copy(loaded = true, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
@@ -51,17 +101,40 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
                 val o = a.lists()
                 val arch = if (_state.value.showArchived) a.lists(archived = true).lists else _state.value.archived
                 val open = _state.value.detail?.summary?.id
-                val detail = open?.let { runCatching { a.listGet(it) }.getOrNull() }
-                _state.update { it.copy(lists = o.lists, archived = arch, canShare = o.canShare, partner = o.partner, detail = detail, loaded = true, error = null) }
+                val detail = open?.let { runCatching { a.listGet(it) }.getOrNull() }?.let { ListsLogic.withPending(it, pendingOps()) }
+                cache?.put(OVERVIEW, ListsLogic.overviewJson(o))
+                remember(detail)
+                _state.update { it.copy(lists = o.lists, archived = arch, canShare = o.canShare, partner = o.partner, detail = detail ?: it.detail, loaded = true, error = null) }
             } catch (e: Exception) {
-                fail(e)
+                if (OfflineLogic.isOffline(e)) offlineView() else fail(e)
             }
         }
     }
 
+    /** Without a connection: the cached overview and open list, with the outbox's changes on top. */
+    private fun offlineView() {
+        val ov = cache?.getJson(OVERVIEW)?.let(ListsLogic::parseOverview)
+        _state.update { st ->
+            val ref = st.detail?.summary?.id
+            st.copy(
+                lists = ov?.lists ?: st.lists, canShare = ov?.canShare ?: st.canShare, partner = ov?.partner ?: st.partner,
+                detail = ref?.let { cachedDetail(it) } ?: st.detail, loaded = true, error = null,
+            )
+        }
+    }
+
     fun open(s: ListSummary) {
-        _state.update { it.copy(detail = ListDetail(s, emptyList())) }
-        run { a -> _state.update { it.copy(detail = a.listGet(s.id), error = null) } }
+        _state.update { it.copy(detail = cachedDetail(s.id) ?: ListDetail(s, emptyList())) }
+        val a = api() ?: return
+        scope.launch {
+            try {
+                val d = ListsLogic.withPending(a.listGet(s.id), pendingOps())
+                remember(d)
+                _state.update { it.copy(detail = d, error = null) }
+            } catch (e: Exception) {
+                if (!OfflineLogic.isOffline(e)) fail(e)
+            }
+        }
     }
 
     fun close() {
@@ -92,16 +165,38 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         val d = _state.value.detail ?: return
         if (text.isBlank()) return
         val cid = UUID.randomUUID().toString()
-        run { a ->
-            val added = a.listItemAdd(d.summary.id, text.trim(), cid)
-            update { cur -> withItems(cur, cur.items + added) }
+        val ref = d.summary.id
+        fun later() {
+            queue(ref, clientId = cid, text = text.trim(), done = false)
+            update { cur -> ListsLogic.withPending(cur, listOf(ListsLogic.opJson(ref, cid, text = text.trim(), done = false))) }
+        }
+        val a = api() ?: return later()
+        scope.launch {
+            try {
+                val added = a.listItemAdd(ref, text.trim(), cid)
+                update { cur -> withItems(cur, cur.items + added) }
+                remember(_state.value.detail)
+            } catch (e: Exception) {
+                if (OfflineLogic.isOffline(e) && offline != null) later() else { fail(e); refresh() }
+            }
         }
     }
 
     fun tick(id: Int, done: Boolean) {
         val d = _state.value.detail ?: return
+        val ref = d.summary.id
         update { cur -> withItems(cur, ListsLogic.withDone(cur.items, id, done)) }
-        run { a -> a.listItemDone(d.summary.id, id, done) }
+        val local = d.items.firstOrNull { it.id == id }?.clientId.orEmpty()
+        if (local.isNotEmpty()) return queue(ref, clientId = local, done = done) // added offline: one upsert
+        val a = api() ?: return queue(ref, itemId = id, done = done)
+        scope.launch {
+            try {
+                a.listItemDone(ref, id, done)
+                remember(_state.value.detail)
+            } catch (e: Exception) {
+                if (OfflineLogic.isOffline(e) && offline != null) queue(ref, itemId = id, done = done) else { fail(e); refresh() }
+            }
+        }
     }
 
     fun remove(id: Int) {
@@ -142,4 +237,9 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     fun clear() = _state.update { ListsUi() }
+
+    companion object {
+        const val OVERVIEW = "lists"
+        const val DETAIL = "lists:"
+    }
 }

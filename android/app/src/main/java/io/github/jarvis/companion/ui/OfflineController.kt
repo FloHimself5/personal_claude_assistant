@@ -28,6 +28,8 @@ data class OfflineUi(
  * Things said or added while the server is unreachable (chat text, shopping adds, notes) are kept in [queue] and
  * sent in order when the connection is back, with backoff. Every item's id is the server's `client_id`, so a flush
  * that half-failed does not add anything twice. Approvals and calendar confirms are never queued.
+ * Features add state uploads with [submit] (one entry per workout or list item, latest version wins) and send
+ * them through a [Sender] registered for their kind; everything shares this one queue and its chip.
  */
 class OfflineController(
     private val scope: CoroutineScope,
@@ -63,6 +65,34 @@ class OfflineController(
         scheduleRetry()
         return op
     }
+
+    /** How a feature sends its own kind of op (workouts, lists); it runs inside the ordered flush. */
+    fun interface Sender {
+        suspend fun send(api: Api, op: QueuedOp)
+    }
+
+    private val senders = mutableMapOf<String, Sender>()
+
+    fun register(kind: String, sender: Sender) {
+        senders[kind] = sender
+    }
+
+    /** Add or replace (same [id]) a state upload and try to send it right away; it waits here while offline. */
+    fun submit(kind: String, id: String, text: String): QueuedOp {
+        val op = QueuedOp(id, kind, text, queue.get(id)?.ts ?: now())
+        queue.upsert(op)
+        refreshState()
+        flush()
+        return op
+    }
+
+    /** Take a queued op back (e.g. a workout discarded before it ever went out). */
+    fun drop(id: String) {
+        queue.remove(id)
+        refreshState()
+    }
+
+    fun queued(kind: String): List<QueuedOp> = OfflineLogic.ordered(queue.all().filter { it.kind == kind })
 
     fun enqueueShopping(name: String, qty: Double?, unit: String?) = enqueue(
         QueuedOp.SHOPPING,
@@ -104,11 +134,12 @@ class OfflineController(
                 }
                 // refused on purpose (4xx): resending cannot help, drop it
             }
-            queue.remove(op.id)
+            queue.removeSent(op) // an op changed while on the wire stays and goes again below
             refreshState()
             onSent()
         }
         failures = 0
+        if (OfflineLogic.sendable(queue.all(), now(), oldApproved).isNotEmpty()) scheduleRetry()
     }
 
     private suspend fun send(a: Api, op: QueuedOp) {
@@ -118,7 +149,7 @@ class OfflineController(
             QueuedOp.SHOPPING -> a.kitchenShoppingAction(
                 JSONObject().put("action", "add").put("items", JSONArray().put(JSONObject(op.text))).put("client_id", op.id),
             )
-            else -> throw ApiException(400, "unknown kind")
+            else -> senders[op.kind]?.send(a, op) ?: throw ApiException(400, "unknown kind")
         }
     }
 }

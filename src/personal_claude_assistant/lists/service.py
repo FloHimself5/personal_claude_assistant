@@ -163,6 +163,24 @@ class ListsService:
         except ValueError as e:
             raise ListError(str(e)) from e
 
+    def upsert_item(
+        self, ref: str, client_id: str, text: str | None = None, done: bool | None = None
+    ) -> dict[str, Any]:
+        """The phone's offline item by ``client_id``: added once (needs ``text``), then ``done`` applied.
+        Repeating the call changes nothing more, so a replayed outbox entry is harmless."""
+        store, row, _ = self._row(ref)
+        it = store.by_client(row.id, client_id)
+        if it is None:
+            if not text or not str(text).strip():
+                raise ListError("Empty text.")
+            try:
+                it = store.add(row.id, str(text), by=self.me, client_id=client_id)
+            except ValueError as e:
+                raise ListError(str(e)) from e
+        if done is not None and it.done != done:
+            store.set_done(row.id, it.id, done, by=self.me)
+        return self._item(store.item(row.id, it.id))  # type: ignore[arg-type]
+
     def _pick(self, store: ListStore, list_id: int, item: int | str) -> Item:
         found = store.item(list_id, item) if isinstance(item, int) else store.find_item(list_id, str(item))
         if found is None:

@@ -26,6 +26,8 @@ data class ListItem(
     val done: Boolean,
     val addedByName: String,
     val doneByName: String,
+    /** Set on an item added offline (negative id until the server has it); the server's `client_id`. */
+    val clientId: String = "",
 )
 
 data class ListDetail(val summary: ListSummary, val items: List<ListItem>)
@@ -60,6 +62,51 @@ object ListsLogic {
         a?.let { (0 until it.length()).map { i -> parseItem(it.getJSONObject(i)) } }.orEmpty()
 
     fun parseDetail(o: JSONObject) = ListDetail(parseSummary(o), parseItems(o.optJSONArray("items")))
+
+    fun summaryJson(s: ListSummary): JSONObject = JSONObject().put("id", s.id).put("name", s.name).put("emoji", s.emoji)
+        .put("archived", s.archived).put("shared", s.shared).put("mine", s.mine).put("owner_name", s.ownerName)
+        .put("count", s.count).put("done", s.done)
+
+    fun itemJson(i: ListItem): JSONObject = JSONObject().put("id", i.id).put("text", i.text).put("done", i.done)
+        .put("added_by_name", i.addedByName).put("done_by_name", i.doneByName)
+
+    /** Cache form of the overview (`GET /lists` shape), read back with [parseOverview]. */
+    fun overviewJson(o: ListsOverview): JSONObject = JSONObject().put("lists", JSONArray(o.lists.map(::summaryJson)))
+        .put("can_share", o.canShare).put("partner", o.partner)
+
+    fun parseOverview(o: JSONObject) = ListsOverview(parseSummaries(o.optJSONArray("lists")), o.optBoolean("can_share"), o.optString("partner"))
+
+    /** Cache form of one list (`GET /lists/{ref}` "list" shape); local (offline) items are left out. */
+    fun detailJson(d: ListDetail): JSONObject = summaryJson(d.summary).put("items", JSONArray(d.items.filter { it.id > 0 }.map(::itemJson)))
+
+    /** Outbox op of an item change: an offline add/tick by client id, or a tick of a server item by id. */
+    fun opJson(ref: String, clientId: String? = null, itemId: Int? = null, text: String? = null, done: Boolean? = null): JSONObject =
+        JSONObject().put("ref", ref).apply {
+            clientId?.let { put("cid", it) }
+            itemId?.let { put("item_id", it) }
+            text?.let { put("text", it) }
+            done?.let { put("done", it) }
+        }
+
+    fun opId(ref: String, clientId: String? = null, itemId: Int? = null) = if (clientId != null) "list:$clientId" else "list:$ref:$itemId"
+
+    /** A stable negative id for an item added offline. */
+    fun localId(clientId: String): Int = -((clientId.hashCode() and 0x3fffffff) + 1)
+
+    /** [d] with the outbox's not-yet-sent changes of this list on top (offline adds appended, ticks applied). */
+    fun withPending(d: ListDetail, ops: List<JSONObject>): ListDetail {
+        var items = d.items
+        for (o in ops.filter { it.optString("ref") == d.summary.id }) {
+            val done = if (o.has("done")) o.optBoolean("done") else null
+            val cid = o.optString("cid")
+            if (cid.isNotEmpty()) {
+                val id = localId(cid)
+                items = if (items.any { it.id == id }) items.map { if (it.id == id && done != null) it.copy(done = done) else it }
+                else items + ListItem(id, o.optString("text"), done ?: false, "", "", cid)
+            } else if (done != null && o.has("item_id")) items = withDone(items, o.optInt("item_id"), done)
+        }
+        return d.copy(items = items, summary = withCounts(d.summary, items))
+    }
 
     fun withDone(items: List<ListItem>, id: Int, done: Boolean): List<ListItem> =
         items.map { if (it.id == id) it.copy(done = done) else it }

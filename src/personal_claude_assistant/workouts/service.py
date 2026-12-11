@@ -356,7 +356,12 @@ class WorkoutService:
         return Logged(w, ex, saved, {s.id: prs[s.id] for s in saved if s.id in prs}, started)
 
     def log_text(
-        self, text: str, exercise_id: int | None = None, workout_id: int | None = None, source: str = ""
+        self,
+        text: str,
+        exercise_id: int | None = None,
+        workout_id: int | None = None,
+        source: str = "",
+        client_id: str | None = None,
     ) -> Logged:
         """Parse `text` ("Bankdrücken 3×8 mit 60"); `exercise_id` when the phrase comes from an exercise's
         mic (then the text may leave the exercise out)."""
@@ -373,7 +378,7 @@ class WorkoutService:
             ex = self.exercise_or_error(p.exercise)
         wid = workout_id if workout_id is not None else (w.id if (w := self.active()) else None)
         sets = self.resolve_sets(ex, p.sets, p.plus_kg, p.plus_reps, wid)
-        return self.log_sets(ex, sets, workout_id=workout_id, source=source)
+        return self.log_sets(ex, sets, workout_id=workout_id, source=source, client_id=client_id)
 
     def undo(self, set_ids: list[int]) -> int:
         """Delete these sets; an auto-started workout left empty goes too."""
@@ -399,6 +404,104 @@ class WorkoutService:
         ex = self.store.exercise(last.exercise_id)
         self.undo(batch)
         return f"Removed {len(batch)} set(s) of {ex.name_en if ex else '?'}."
+
+    # -- offline sync (the phone's local session) ---------------------------------------------------
+    def sync(
+        self,
+        client_id: str,
+        *,
+        started_at: str | None,
+        finished_at: str | None,
+        title: str = "",
+        template_id: int | None = None,
+        sets: list[tuple[str, int, SetIn, str]] | None = None,
+        deleted: list[str] | None = None,
+        discard: bool = False,
+        save_template: str = "",
+    ) -> dict[str, Any]:
+        """Upsert one workout the phone logged (maybe offline) by its ``client_id``; safe to repeat.
+
+        ``sets`` = [(set client id, exercise id, values, done_at)]: the phone's sets win over the server copy;
+        ``deleted`` = client ids the phone removed. Sets the server has that the phone did not create (voice,
+        chat) are kept and logged. Returns the summary, the set ids and PR kinds by client id, and whether
+        this call finished the workout (then the caller runs the finish hooks)."""
+        w = self.store.workout_by_client(client_id)
+        if discard:
+            if w is not None:
+                self.store.delete_workout(w.id)
+            return {"deleted": True, "workout": None, "finished_now": False}
+        created = w is None
+        if w is None:
+            if template_id is not None and self.store.template(template_id) is None:
+                template_id = None
+            if template_id is not None:
+                self.store.used_template(template_id)
+            w = self.store.start(started_at or self._now(), title.strip()[:80], template_id, "app", client_id)
+        elif title.strip() and title.strip()[:80] != w.title:
+            self.store.set_title(w.id, title.strip()[:80])
+        was_open = w.finished_at is None
+        ids: dict[str, int] = {}
+        for cid, eid, s, at in sets or []:
+            row = self.store.upsert_set(
+                w.id, eid, at, cid, weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds, metres=s.metres,
+                rpe=s.rpe, warmup=s.warmup,
+            )  # fmt: skip
+            ids[cid] = row.id
+        self.store.delete_by_client(w.id, [d for d in deleted or [] if d not in ids])
+        kept = [s for s in self.store.sets_of(w.id) if s.id not in ids.values()]
+        if kept:
+            log.info("workouts: sync of workout #%d kept %d set(s) the phone did not send", w.id, len(kept))
+        finished_now = False
+        if finished_at and was_open:
+            if not self.store.sets_of(w.id):
+                self.store.delete_workout(w.id)
+                return {"deleted": True, "empty": True, "workout": None, "finished_now": False}
+            self.store.finish(w.id, finished_at)
+            finished_now = True
+        template = None
+        name = " ".join(save_template.split())[:60]
+        if name and self.store.sets_of(w.id) and not any(t.name == name for t in self.store.templates()):
+            template = self.save_template(w.id, name).as_dict()
+        summary = self.summary(w.id)
+        by_id = {v: k for k, v in ids.items()}
+        prs = {
+            by_id[s["id"]]: s["pr"]
+            for b in summary["exercises"]
+            for s in b["sets"]
+            if s["id"] in by_id and s["pr"]
+        }
+        return {
+            "workout": summary,
+            "created": created,
+            "finished_now": finished_now,
+            "set_ids": ids,
+            "prs": prs,
+            "kept": len(kept),
+            "template": template,
+        }
+
+    def offline_pack(self, exclude_workout: int | None = None) -> dict[str, Any]:
+        """What the phone caches to log without a connection: the library, templates, last time's sets and
+        the all-time records (for the local PR badge) of every exercise with history."""
+        sets = [s for s in self.store.all_sets() if s.workout_id != exclude_workout]
+        _, bests = walk(sets)
+        last_wid: dict[int, int] = {}
+        for s in sets:
+            last_wid[s.exercise_id] = s.workout_id
+        last: dict[str, list[dict[str, Any]]] = {}
+        for s in sets:
+            if last_wid.get(s.exercise_id) == s.workout_id:
+                last.setdefault(str(s.exercise_id), []).append(s.as_dict())
+        return {
+            **self.prefs(),
+            "exercises": [e.as_dict() for e in self.store.exercises()],
+            "templates": self.templates(),
+            "last": last,
+            "records": {
+                str(eid): {**r.as_dict(), "reps_at": [[w, n] for w, n in sorted(r.reps_at.items())]}
+                for eid, r in bests.items()
+            },
+        }
 
     # -- questions ---------------------------------------------------------------------------------
     def last_text(self, ex: Exercise, lang: str = "en") -> str:

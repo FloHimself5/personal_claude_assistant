@@ -35,6 +35,16 @@ object NotesLogic {
     /** Pinned first, then newest (higher id), as the server orders them; used after a local change. */
     fun sorted(notes: List<Note>): List<Note> = notes.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.id })
 
+    fun toJson(n: Note): JSONObject = JSONObject().put("id", n.id).put("text", n.text).put("tags", JSONArray(n.tags))
+        .put("pinned", n.pinned).put("kind", n.kind).put("day", n.day)
+
+    /** Cache form of a notes list, read back with [parseList]. */
+    fun listJson(notes: List<Note>): JSONObject = JSONObject().put("notes", JSONArray(notes.filter { it.id > 0 }.map(::toJson)))
+
+    /** Notes still in the outbox (added offline), shown first with negative ids until the server has them. */
+    fun pending(texts: List<Pair<String, Long>>): List<Note> =
+        texts.mapIndexed { i, (text, ts) -> Note(-(i + 1), text, emptyList(), false, "note", java.time.Instant.ofEpochMilli(ts).toString().take(10)) }.reversed()
+
     fun withPin(notes: List<Note>, id: Int, pinned: Boolean): List<Note> =
         sorted(notes.map { if (it.id == id) it.copy(pinned = pinned) else it })
 }

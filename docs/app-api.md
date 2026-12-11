@@ -100,6 +100,12 @@ id for 24 h (kept in memory and in the feature's sqlite db, so it survives a res
 the current list without adding again, the note add returns `{"ok": true, "duplicate": true, "note": ...}`.
 Approvals, calendar confirms and other live-only actions are never queued. Todo adds have no app endpoint yet.
 
+The same outbox (one queue, one "N waiting to send" chip) also carries **state uploads**: one entry per workout
+(`POST /workouts/sync`) and per list item change (`PUT /lists/{id}/items/by-client/{client_id}` or a `PATCH` of a
+server item). A newer version replaces the queued one in place (the order holds), an entry edited while it was on
+the wire goes again, and these entries never wait for the "send old items?" question. Pages read the last good
+answers from a local cache while offline (lists, notes and journal, training: pack, list, weeks, history).
+
 ### `POST /chat`
 
 Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100
@@ -1078,6 +1084,8 @@ added_by_name, done_by, done_by_name, done_at}`.
 - `PATCH /lists/{id} {name?, emoji?, archived?}` -> `{ok, list}` · `DELETE /lists/{id}` -> `{ok}`.
 - `POST /lists/{id}/share {shared: bool}` -> `{ok, list}` (explicit share / undo; 400 when no partner or not the owner).
 - `POST /lists/{id}/items {text | texts[], client_id?}` -> `{ok, items: []}`; a repeated `client_id` returns the item it created the first time.
+- `PUT /lists/{id}/items/by-client/{client_id} {text?, done?}` -> `{ok, item}`: the phone's offline add/tick. Creates
+  the item once (needs `text` then; 400 without), then sets `done`; repeating it changes nothing more.
 - `PATCH /lists/{id}/items/{item_id} {done?, text?}` -> `{ok, item}` · `DELETE /lists/{id}/items/{item_id}` -> `{ok}` (400 unknown item).
 - `POST /lists/{id}/order {items: [item_id, ...]}` -> `{ok, list}` (unlisted items follow).
 
@@ -1131,7 +1139,21 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
   volume, prs, exercises: [{exercise_id, key, name, name_de, kind, sets: [set + pr]}]}`; `DELETE /workouts/{id}`.
 - `POST /workouts/{id}/sets` `{exercise_id, weight_kg?, reps?, seconds?, metres?, rpe?, warmup?, client_id?,
   done_at?}` -> `{workout_id, exercise, sets: [set + pr], started}`. Idempotent by `client_id` (offline queue).
-- `POST /workouts/{id}/log` `{text, exercise_id?}`: a typed or spoken phrase ("3x8 mit 60", "+2.5") through
+- `GET /workouts/offline?exclude=<workout id>` -> `{unit, share_partner, rest_seconds, exercises, templates,
+  last: {exercise_id: [set]} (the last workout with it), records: {exercise_id: {weight_kg, e1rm, reps, seconds,
+  metres, reps_at: [[kg, reps]]}}}`: what the app caches to log without a connection (ghosts, library, templates,
+  the records for the local PR badge).
+- `POST /workouts/sync` `{client_id, started_at?, finished_at?, title?, template_id?, sets: [{client_id,
+  exercise_id, weight_kg?, reps?, seconds?, metres?, warmup?, done_at}], deleted?: [set client_id],
+  save_template?, discard?}` -> `{workout: <summary>, created, finished_now, set_ids: {client_id: id},
+  prs: {client_id: [kind]}, kept, template, skipped: [client_id]}`. The app's offline-first logger sends the
+  whole workout on every change; the workout and each set are upserted by `client_id`, so a retry never
+  duplicates. The phone's values win for the sets it created; sets the server has from elsewhere (chat,
+  voice) are kept and counted in `kept` (logged). A set the server cannot take (unknown exercise, no amount)
+  is skipped, not the workout. `finished_at` on an open workout finishes it once (`finished_now`, finish hooks
+  run once); with no sets the workout is deleted (`{deleted: true, empty: true}`). `save_template` saves it as
+  a template once (no duplicate name). `discard: true` deletes it (`{deleted: true}`).
+- `POST /workouts/{id}/log` `{text, exercise_id?, client_id?}`: a typed or spoken phrase ("3x8 mit 60", "+2.5") through
   the same parser as chat and the fast path; same answer as `/sets`. 400 when it cannot be read.
 - `PATCH /workouts/sets/{id}` (any set field) · `DELETE /workouts/sets/{id}`.
 - `POST /workouts/{id}/finish` -> summary; an empty workout is deleted instead and answers 404.
