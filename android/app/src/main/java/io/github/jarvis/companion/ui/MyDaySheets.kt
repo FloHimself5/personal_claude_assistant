@@ -28,6 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import io.github.jarvis.companion.data.BriefLogic
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.DayCards
 import io.github.jarvis.companion.data.LiveLeave
@@ -118,8 +120,8 @@ fun ShutdownSheet(items: List<TodayItem>, brief: BriefController?, onPlan: () ->
 
 /** The full brief, opened from the brief line or the weather card. */
 @Composable
-fun BriefSheet(brief: BriefController, onDismiss: () -> Unit) {
-    DaySheetFrame(stringResource(R.string.md_brief_title), onDismiss) { BriefSheetBody(brief) }
+fun BriefSheet(brief: BriefController, onTick: (Int) -> Unit, onOpenTodos: () -> Unit, onDismiss: () -> Unit) {
+    DaySheetFrame(stringResource(R.string.md_brief_title), onDismiss) { BriefSheetBody(brief, onTick, onOpenTodos) }
 }
 
 /** The live leave-by with route, navigate and skip. */
@@ -132,7 +134,7 @@ fun LeaveSheet(live: LiveLeave, onRoute: () -> Unit, onDismiss: () -> Unit) {
 
 /** "Customize": switch the optional cards on or off. */
 @Composable
-fun CustomizeCardsSheet(store: DayCardStore, onDismiss: () -> Unit) {
+fun CustomizeCardsSheet(store: DayCardStore, brief: BriefController? = null, onDismiss: () -> Unit) {
     DaySheetFrame(stringResource(R.string.md_customize), onDismiss) {
         Text(stringResource(R.string.md_customize_hint), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, modifier = Modifier.padding(bottom = 8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -147,5 +149,39 @@ fun CustomizeCardsSheet(store: DayCardStore, onDismiss: () -> Unit) {
                 }
             }
         }
+        if (brief != null) BriefSwitchesList(brief)
     }
+}
+
+/** "Briefing sections": one switch per section of the morning brief (saved on the server, undone if it fails). */
+@Composable
+fun BriefSwitchesList(brief: BriefController) {
+    val ui by brief.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { brief.loadSwitches() }
+    if (ui.switches.keys.isEmpty()) return
+    MonoLabel(stringResource(R.string.brief_sections), Modifier.padding(top = 14.dp, bottom = 4.dp))
+    ui.switches.keys.forEach { k ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(briefSectionLabel(k)), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Jarvis.Text)
+            Switch(
+                checked = BriefLogic.isOn(ui.switches, k),
+                onCheckedChange = { brief.setSwitch(k, it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Jarvis.Accent, checkedThumbColor = Jarvis.OnAccent),
+            )
+        }
+    }
+}
+
+private fun briefSectionLabel(key: String): Int = when (key) {
+    "alerts" -> R.string.brief_sec_alerts
+    "weather" -> R.string.brief_sec_weather
+    "appointments" -> R.string.brief_sec_appointments
+    "todos" -> R.string.brief_sec_todos
+    "parcels" -> R.string.brief_sec_parcels
+    "mail" -> R.string.brief_sec_mail
+    "health" -> R.string.brief_sec_health
+    "money" -> R.string.brief_sec_money
+    "foryou" -> R.string.brief_sec_foryou
+    "app" -> R.string.brief_sec_app
+    else -> R.string.brief_sec_chat
 }

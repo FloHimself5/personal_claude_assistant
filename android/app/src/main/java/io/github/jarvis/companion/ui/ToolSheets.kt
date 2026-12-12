@@ -52,21 +52,21 @@ fun ToolSheetHost(sheet: ToolSheet?, vm: AppViewModel, onRunBriefing: () -> Unit
         ToolSheet.TODOS -> TodosSheet(vm.toolSheets, onDismiss)
         ToolSheet.COMMUTE -> CommuteSheet(vm.toolSheets, onDismiss)
         ToolSheet.MESSAGES -> MessagesSheet(vm.toolSheets, onDismiss)
-        ToolSheet.BRIEFING -> BriefingSheet(vm.brief, { onDismiss(); onRunBriefing() }, onDismiss)
+        ToolSheet.BRIEFING -> BriefingSheet(vm.brief, { onDismiss(); onRunBriefing() }, onDismiss, onTick = vm.toolSheets::tick)
         null -> {}
     }
 }
 
 /** Today's cached briefing card (`GET /briefing/today`); "Run now" asks for a fresh one. */
 @Composable
-fun BriefingSheet(brief: BriefController, onRunNow: () -> Unit, onDismiss: () -> Unit) {
+fun BriefingSheet(brief: BriefController, onRunNow: () -> Unit, onDismiss: () -> Unit, onTick: (Int) -> Unit = {}) {
     val ui by brief.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { brief.refresh() }
     ToolSheetFrame(stringResource(R.string.md_brief_title), onDismiss) {
         if (ui.hero == null) {
             Text(stringResource(R.string.ts_brief_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
         } else {
-            BriefSheetBody(brief)
+            BriefSheetBody(brief, onTick)
         }
         Pill(stringResource(R.string.ts_brief_run), Modifier.padding(top = 12.dp), onClick = onRunNow)
     }

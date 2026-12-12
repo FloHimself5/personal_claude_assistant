@@ -213,6 +213,18 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     /** Raw JSON of a small read-only feed (`/commute`, `/messages/latest`, `/car/parking`, `/briefing/today`, `/jobs`). */
     // ---- briefing (brief2: Today hero, section prefs, "for tomorrow", wake event) ----
 
+    suspend fun briefingRaw(refresh: Boolean = false): String =
+        callText(request("/briefing/today" + if (refresh) "?refresh=1" else "").build())
+
+    suspend fun briefingSwitches(): String = callText(request("/briefing/prefs").build())
+
+    suspend fun briefingSetSwitch(key: String, on: Boolean) {
+        call(request("/briefing/prefs").put(JSONObject().put("sections", JSONObject().put(key, on)).toString().toRequestBody(JSON)).build())
+    }
+
+    /** The `text` of `GET /briefing/spoken`; "" before today's brief. */
+    suspend fun briefingSpoken(): String = JSONObject(callText(request("/briefing/spoken").build())).optString("text")
+
     suspend fun briefing(refresh: Boolean = false): BriefHero =
         BriefLogic.parse(callText(request("/briefing/today" + if (refresh) "?refresh=1" else "").build()))
 

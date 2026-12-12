@@ -1981,4 +1981,17 @@
     <string name="hs_source_value">Health Connect (this phone)</string>
     <string name="md_card_health">Health</string>
     <string name="md_health_steps">%1$s steps</string>
+    <string name="brief_read">Read it to me</string>
+    <string name="brief_sections">Briefing sections</string>
+    <string name="brief_sec_alerts">Alerts</string>
+    <string name="brief_sec_weather">Weather</string>
+    <string name="brief_sec_appointments">Appointments</string>
+    <string name="brief_sec_todos">To-dos</string>
+    <string name="brief_sec_parcels">Parcels</string>
+    <string name="brief_sec_mail">Mail</string>
+    <string name="brief_sec_health">Health</string>
+    <string name="brief_sec_money">Money</string>
+    <string name="brief_sec_foryou">For you</string>
+    <string name="brief_sec_app">Today in the app</string>
+    <string name="brief_sec_chat">Also send it to the chat</string>
 </resources>

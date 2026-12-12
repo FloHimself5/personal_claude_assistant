@@ -1980,4 +1980,17 @@
     <string name="hs_source_value">Health Connect (dieses Handy)</string>
     <string name="md_card_health">Gesundheit</string>
     <string name="md_health_steps">%1$s Schritte</string>
+    <string name="brief_read">Vorlesen</string>
+    <string name="brief_sections">Briefing-Abschnitte</string>
+    <string name="brief_sec_alerts">Warnungen</string>
+    <string name="brief_sec_weather">Wetter</string>
+    <string name="brief_sec_appointments">Termine</string>
+    <string name="brief_sec_todos">Aufgaben</string>
+    <string name="brief_sec_parcels">Pakete</string>
+    <string name="brief_sec_mail">Post</string>
+    <string name="brief_sec_health">Gesundheit</string>
+    <string name="brief_sec_money">Geld</string>
+    <string name="brief_sec_foryou">Für dich</string>
+    <string name="brief_sec_app">Heute in der App</string>
+    <string name="brief_sec_chat">Auch in den Chat senden</string>
 </resources>

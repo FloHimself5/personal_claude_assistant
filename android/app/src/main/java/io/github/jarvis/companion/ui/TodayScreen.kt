@@ -272,9 +272,9 @@ fun TodayScreen(
         DaySheet.AGENDA -> AgendaSheet(data?.items.orEmpty(), runAction, onInterests = { sheet = null; onOpen("interests") }) { sheet = null }
         DaySheet.WEEK -> WeekSheet(data?.week.orEmpty(), now.toLocalDate()) { sheet = null }
         DaySheet.SHUTDOWN -> ShutdownSheet(data?.items.orEmpty(), brief, onPlan = { sheet = null; onAsk(ctx.getString(R.string.md_shutdown_plan_prompt)) }) { sheet = null }
-        DaySheet.BRIEF -> if (brief != null) BriefSheet(brief) { sheet = null } else sheet = null
+        DaySheet.BRIEF -> if (brief != null) BriefSheet(brief, onTick = { onTickTodo(it); today.refreshSoon() }, onOpenTodos = { sheet = null; onTodos() }) { sheet = null } else sheet = null
         DaySheet.LEAVE -> if (live != null) LeaveSheet(live, onRoute) { sheet = null } else sheet = null
-        DaySheet.CUSTOMIZE -> CustomizeCardsSheet(store) { sheet = null }
+        DaySheet.CUSTOMIZE -> CustomizeCardsSheet(store, brief) { sheet = null }
         null -> {}
     }
 
