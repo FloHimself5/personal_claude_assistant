@@ -461,6 +461,7 @@ app:
 plugs:
   enabled: false
   timeout_seconds: 4
+  readings_interval_seconds: 60   # poll every plug and keep ALL readings in data/plugs.db (never deleted); 0 = off
   devices: []                 # e.g. [{name: "Desk lamp", host: "192.0.2.10", gen: null, aliases: ["lamp"],
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
   #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true

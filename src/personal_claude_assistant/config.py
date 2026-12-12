@@ -1970,6 +1970,7 @@ class PlugsConfig(BaseModel):
     enabled: bool = False
     devices: list[PlugDeviceConfig] = Field(default_factory=list)
     timeout_seconds: float = Field(4.0, gt=0, le=30)
+    readings_interval_seconds: int = Field(60, ge=0)  # poll + store every reading in plugs.db; 0 = off
 
 
 class Settings(BaseModel):

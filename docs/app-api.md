@@ -446,6 +446,14 @@ Shelly smart plugs (`plugs.enabled`; routes exist only then). `GET` returns
 toggle) and returns the new state of that plug; `{"confirm": true}` is required to switch a `critical` plug off
 (`409` otherwise). `404` unknown plug, `400` bad `on`, `502` device unreachable.
 
+### `GET /plugs/readings`
+
+Every stored electricity reading (`plugs.readings_interval_seconds`, default 60 s, 0 = off; kept forever in
+`plugs.db`). Query: `plug` (name), `since`/`until` (ISO 8601, UTC), `limit` (default 1000, max 10000), `format=csv`
+for a CSV export. Newest first: `{"readings": [{"id", "ts", "plug", "is_on", "power_w", "voltage_v", "current_a",
+"energy_wh" (lifetime counter), "reachable"}]}`; unreachable polls have `reachable: false` and null values.
+`400` bad timestamp.
+
 ### `POST /home`
 
 ```json

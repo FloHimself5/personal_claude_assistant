@@ -8,12 +8,15 @@ from ..config import PlugsConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
 from .service import ALL_NAMES, PlugService
+from .readings import ReadingsStore, register_routes
+from .sampler import make_runner
+from .service import PlugService
 from .shelly import PlugError
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
 
-USAGE = "/plug [status [name]] · /plug on|off|toggle <name> [confirm]"
+USAGE = "/plug [status [name]] · /plug readings [name] · /plug on|off|toggle <name> [confirm]"
 
 
 class PlugsFeature(Feature):
@@ -24,10 +27,19 @@ class PlugsFeature(Feature):
     def __init__(self) -> None:
         self.svc: PlugService | None = None
         self.transport: Any = None  # tests: an httpx.MockTransport
+        self.store: ReadingsStore | None = None
+        self.interval = 0
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
+        self.store = ReadingsStore(ctx.data_dir / "plugs.db")
+        self.interval = cfg.readings_interval_seconds
         return self.svc
+
+    def background(self) -> list[Any]:
+        if not (self.svc and self.store and self.interval > 0):
+            return []
+        return [make_runner(self.svc, self.store, self.interval)]
 
     def prompt(self) -> str | None:
         from .tools import PLUGS_PROMPT
@@ -52,6 +64,8 @@ class PlugsFeature(Feature):
             verb = words[0].lower() if words else "status"
             name = " ".join(words[1:])
             try:
+                if verb == "readings" and self.store:
+                    return self.store.summary_text(svc.resolve(name).name if name else "")
                 if verb == "status":
                     rows = [await svc.status(name)] if name else await svc.list()
                     return "\n".join(svc.line(r) for r in rows) or "no plugs configured"
@@ -72,6 +86,9 @@ class PlugsFeature(Feature):
         svc = self.svc
         if svc is None:
             return
+
+        if self.store:
+            register_routes(router, deps, self.store)
 
         @router.get("/plugs")
         async def get_plugs(device: Authed) -> dict[str, Any]:
