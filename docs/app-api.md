@@ -1234,6 +1234,8 @@ added_by_name, done_by, done_by_name, done_at}`.
   the item once (needs `text` then; 400 without), then sets `done`; repeating it changes nothing more.
 - `PATCH /lists/{id}/items/{item_id} {done?, text?}` -> `{ok, item}` · `DELETE /lists/{id}/items/{item_id}` -> `{ok}` (400 unknown item).
 - `POST /lists/{id}/order {items: [item_id, ...]}` -> `{ok, list}` (unlisted items follow).
+  The phone queues reorder, rename, archive and share offline (one outbox entry per list and kind, latest wins; replays
+  are idempotent; a 404 counts as done, a refused share, e.g. not the owner, stays visible as "refused").
 
 Chat: tools `lists_show`, `list_create`, `list_add`, `list_remove_item`, `list_tick`, `list_rename`, `list_archive`,
 `list_delete` (needs `confirm=true` after the user said yes), `list_share`; `/list` (`/list help`); fast path "add socks to the packing

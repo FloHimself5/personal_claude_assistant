@@ -96,8 +96,11 @@ object ListsLogic {
     /** [d] with the outbox's not-yet-sent changes of this list on top (offline adds appended, ticks applied). */
     fun withPending(d: ListDetail, ops: List<JSONObject>): ListDetail {
         var items = d.items
+        var summary = d.summary
         for (o in ops.filter { it.optString("ref") == d.summary.id }) {
-            when (o.optString("op")) { // an item edit/delete made offline (queued as `list_edit`)
+            when (o.optString("op")) { // an edit made offline (queued as `list_edit`)
+                "order" -> { items = ordered(items, o.optJSONArray("items")); continue }
+                "rename", "archive", "share" -> { summary = withStructure(summary, o); continue }
                 "delete" -> { items = without(items, o.optInt("item_id")); continue }
                 "text" -> { items = items.map { if (it.id == o.optInt("item_id")) it.copy(text = o.optString("text")) else it }; continue }
             }
@@ -109,8 +112,27 @@ object ListsLogic {
                 else items + ListItem(id, o.optString("text"), done ?: false, "", "", cid)
             } else if (done != null && o.has("item_id")) items = withDone(items, o.optInt("item_id"), done)
         }
-        return d.copy(items = items, summary = withCounts(d.summary, items))
+        return d.copy(items = items, summary = withCounts(summary, items))
     }
+
+    /** [s] with a queued rename / archive / share change applied. */
+    fun withStructure(s: ListSummary, o: JSONObject): ListSummary = when (o.optString("op")) {
+        "rename" -> s.copy(name = o.optString("name"))
+        "archive" -> s.copy(archived = o.optBoolean("on"))
+        "share" -> s.copy(shared = o.optBoolean("on"))
+        else -> s
+    }
+
+    /** The overview's active lists with queued list-level edits on top (archived ones leave the list). */
+    fun withPendingOverview(lists: List<ListSummary>, ops: List<JSONObject>): List<ListSummary> =
+        lists.map { l -> ops.filter { it.optString("ref") == l.id }.fold(l) { acc, o -> withStructure(acc, o) } }.filter { !it.archived }
+
+    /** [items] in the order of [ids]; items not listed follow (like the server). */
+    fun ordered(items: List<ListItem>, ids: JSONArray?): List<ListItem> {
+        val order = ids?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
+        return items.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    }
+
 
     fun withDone(items: List<ListItem>, id: Int, done: Boolean): List<ListItem> =
         items.map { if (it.id == id) it.copy(done = done) else it }

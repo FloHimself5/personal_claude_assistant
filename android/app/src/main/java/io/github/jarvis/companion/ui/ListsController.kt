@@ -48,7 +48,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
     init {
         cache?.getJson(OVERVIEW)?.let { o ->
             val ov = ListsLogic.parseOverview(o)
-            _state.update { it.copy(lists = ov.lists, canShare = ov.canShare, partner = ov.partner) }
+            _state.update { it.copy(lists = ListsLogic.withPendingOverview(ov.lists, pendingOps()), canShare = ov.canShare, partner = ov.partner) }
         }
     }
 
@@ -80,15 +80,19 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
             when (o.optString("op")) {
                 "delete" -> a.listItemDelete(ref, o.optInt("item_id"))
                 "text" -> a.listItemText(ref, o.optInt("item_id"), o.optString("text"))
+                "order" -> a.listOrder(ref, o.optJSONArray("items")?.let { x -> (0 until x.length()).map { x.getInt(it) } }.orEmpty())
+                "rename" -> a.listPatch(ref, JSONObject().put("name", o.optString("name")))
+                "archive" -> a.listPatch(ref, JSONObject().put("archived", o.optBoolean("on")))
+                "share" -> a.listShare(ref, o.optBoolean("on")) // owner only: a 403 stays as "refused" for Retry / Discard
             }
         } catch (e: ApiException) {
-            if (e.code != 404) throw e // item already gone
+            if (e.code != 404) throw e // list or item already gone
         }
     }
 
     /** Item edit/delete: sent now, or (no signal) kept in the outbox, one entry per item and kind, latest wins. */
-    private suspend fun editOrQueue(a: Api, ref: String, kind: String, itemId: Int, text: String? = null) {
-        val body = JSONObject().put("op", kind).put("ref", ref).put("item_id", itemId).apply { text?.let { put("text", it) } }
+    private suspend fun editOrQueue(a: Api, ref: String, kind: String, itemId: Int = 0, text: String? = null, extra: JSONObject.() -> Unit = {}) {
+        val body = JSONObject().put("op", kind).put("ref", ref).put("item_id", itemId).apply { text?.let { put("text", it) } }.apply(extra)
         val id = "le:$kind:$ref:$itemId"
         try {
             sendEdit(a, QueuedOp(id, QueuedOp.LIST_EDIT, body.toString(), 0))
@@ -132,7 +136,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
                 val detail = open?.let { runCatching { a.listGet(it) }.getOrNull() }?.let { ListsLogic.withPending(it, pendingOps()) }
                 cache?.put(OVERVIEW, ListsLogic.overviewJson(o))
                 remember(detail)
-                _state.update { it.copy(lists = o.lists, archived = arch, canShare = o.canShare, partner = o.partner, detail = detail ?: it.detail, loaded = true, error = null) }
+                _state.update { it.copy(lists = ListsLogic.withPendingOverview(o.lists, pendingOps()), archived = arch, canShare = o.canShare, partner = o.partner, detail = detail ?: it.detail, loaded = true, error = null) }
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e)) offlineView() else fail(e)
             }
@@ -145,7 +149,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         _state.update { st ->
             val ref = st.detail?.summary?.id
             st.copy(
-                lists = ov?.lists ?: st.lists, canShare = ov?.canShare ?: st.canShare, partner = ov?.partner ?: st.partner,
+                lists = ov?.lists?.let { ListsLogic.withPendingOverview(it, pendingOps()) } ?: st.lists, canShare = ov?.canShare ?: st.canShare, partner = ov?.partner ?: st.partner,
                 detail = ref?.let { cachedDetail(it) } ?: st.detail, loaded = true, error = null,
             )
         }
@@ -256,13 +260,16 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         val moved = ListsLogic.move(d.items, id, delta)
         if (moved == d.items) return
         update { it.copy(items = moved) }
-        run { a -> a.listOrder(d.summary.id, moved.map { it.id }) }
+        val ids = moved.filter { it.id > 0 }.map { it.id } // items added offline have no server id yet
+        run { a -> editOrQueue(a, d.summary.id, "order") { put("items", org.json.JSONArray(ids)) } }
     }
 
     fun rename(name: String) {
         val d = _state.value.detail ?: return
         if (name.isBlank() || name.trim() == d.summary.name) return
-        run { a -> _state.update { it.copy(detail = a.listPatch(d.summary.id, JSONObject().put("name", name.trim())), error = null) } }
+        val n = name.trim()
+        update { it.copy(summary = it.summary.copy(name = n)) }
+        run { a -> editOrQueue(a, d.summary.id, "rename") { put("name", n) } }
     }
 
     fun editItem(id: Int, text: String) {
@@ -276,7 +283,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
     fun archive(on: Boolean) {
         val d = _state.value.detail ?: return
         run { a ->
-            a.listPatch(d.summary.id, JSONObject().put("archived", on))
+            editOrQueue(a, d.summary.id, "archive") { put("on", on) }
             _state.update { it.copy(detail = null) }
             refresh()
         }
@@ -284,7 +291,11 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
 
     fun share(on: Boolean) {
         val d = _state.value.detail ?: return
-        run { a -> _state.update { it.copy(detail = a.listShare(d.summary.id, on), error = null) } }
+        update { it.copy(summary = it.summary.copy(shared = on)) }
+        run { a ->
+            editOrQueue(a, d.summary.id, "share") { put("on", on) }
+            refresh()
+        }
     }
 
     fun deleteList() {

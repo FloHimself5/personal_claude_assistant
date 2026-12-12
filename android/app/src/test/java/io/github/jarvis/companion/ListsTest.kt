@@ -80,4 +80,22 @@ class ListsTest {
         assertEquals(listOf(2), out.items.map { it.id })
         assertEquals("b2", out.items.single().text)
     }
+
+    @Test
+    fun queuedStructureEditsShowInTheListAndOverview() {
+        val d = ListsLogic.parseDetail(JSONObject("""{"id":"l1","name":"Old","items":[{"id":1,"text":"a"},{"id":2,"text":"b"},{"id":3,"text":"c"}]}"""))
+        val ops = listOf(
+            JSONObject("""{"op":"order","ref":"l1","items":[3,1]}"""),
+            JSONObject("""{"op":"rename","ref":"l1","name":"New"}"""),
+            JSONObject("""{"op":"share","ref":"l1","on":true}"""),
+            JSONObject("""{"op":"rename","ref":"other","name":"Nope"}"""),
+        )
+        val out = ListsLogic.withPending(d, ops)
+        assertEquals(listOf(3, 1, 2), out.items.map { it.id })
+        assertEquals("New", out.summary.name)
+        assertTrue(out.summary.shared)
+        val ov = ListsLogic.withPendingOverview(listOf(d.summary, d.summary.copy(id = "l2")), ops + JSONObject("""{"op":"archive","ref":"l2","on":true}"""))
+        assertEquals(listOf("l1"), ov.map { it.id })
+        assertEquals("New", ov.single().name)
+    }
 }
