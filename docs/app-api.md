@@ -1358,7 +1358,7 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
   line with this week's session count to the other members of the `messages` share point after each finished
   workout (counts only; off by default).
 - `GET /workouts/exercises` -> `{exercises: [{id, key, name_en, name_de, kind (weight|bodyweight|time|distance),
-  aliases, custom}]}`; `POST /workouts/exercises` `{name, kind?, aliases?, name_de?, client_id?}` adds a custom one (idempotent by name; a replayed `client_id` answers with `duplicate: true`). A set row of `POST /workouts/sync` may carry `exercise: {name, kind?}` instead of a known `exercise_id`: the server creates or finds it by name (custom exercise made offline).
+  aliases, custom, muscle, equipment}]}` (muscle: chest|back|shoulders|biceps|triceps|legs|glutes|core|full_body|cardio|other or ""; equipment: barbell|dumbbell|machine|cable|bodyweight|band|kettlebell|none|other or ""; unknown values -> 400); `POST /workouts/exercises` `{name, kind?, muscle?, equipment?, aliases?, name_de?, client_id?}` adds a custom one (idempotent by name; a replayed `client_id` answers with `duplicate: true`). A set row of `POST /workouts/sync` may carry `exercise: {name, kind?, muscle?, equipment?}` instead of a known `exercise_id`: the server creates or finds it by name (custom exercise made offline).
 - `GET /workouts/exercises/{id}/last?exclude=<workout id>` -> `{date, sets}`: ghost values from the last
   other workout with this exercise.
 - `GET /workouts/exercises/{id}/history?range=4w|3m|1y|all` -> `{exercise, range, points: [{workout_id, date,

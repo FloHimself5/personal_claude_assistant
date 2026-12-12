@@ -15,6 +15,7 @@ from ..util.db import connect
 from .library import STARTER, keys_for
 
 BUSY_MS = 5000
+_EX = "SELECT id, key, name_en, name_de, kind, aliases, custom, muscle, equipment FROM exercises"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS exercises (
@@ -24,7 +25,9 @@ CREATE TABLE IF NOT EXISTS exercises (
     name_de TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'weight',
     aliases TEXT NOT NULL DEFAULT '[]',
-    custom INTEGER NOT NULL DEFAULT 0
+    custom INTEGER NOT NULL DEFAULT 0,
+    muscle TEXT NOT NULL DEFAULT '',
+    equipment TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS workouts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,6 +73,8 @@ class Exercise:
     kind: str
     aliases: list[str] = field(default_factory=list)
     custom: bool = False
+    muscle: str = ""
+    equipment: str = ""
 
     def name(self, lang: str = "en") -> str:
         return self.name_de if lang == "de" else self.name_en
@@ -134,7 +139,9 @@ def _workout(r: Any) -> Workout:
 
 
 def _exercise(r: Any) -> Exercise:
-    return Exercise(r[0], r[1], r[2], r[3], r[4], json.loads(r[5] or "[]"), bool(r[6]))
+    return Exercise(
+        r[0], r[1], r[2], r[3], r[4], json.loads(r[5] or "[]"), bool(r[6]), r[7] or "", r[8] or ""
+    )
 
 
 class WorkoutStore:
@@ -157,6 +164,10 @@ class WorkoutStore:
 
     def _migrate(self) -> None:
         """Columns added after the first release: ``workouts.client_id`` (the phone's offline id)."""
+        ecols = {r[1] for r in self._db.execute("PRAGMA table_info(exercises)")}
+        for col in ("muscle", "equipment"):
+            if col not in ecols:
+                self._db.execute(f"ALTER TABLE exercises ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(workouts)")}
         if "client_id" not in cols:
             self._db.execute("ALTER TABLE workouts ADD COLUMN client_id TEXT")
@@ -179,15 +190,15 @@ class WorkoutStore:
             )
 
     # -- exercises ---------------------------------------------------------------------------------
+
     def exercises(self) -> list[Exercise]:
-        rows = self._db.execute(
-            "SELECT id, key, name_en, name_de, kind, aliases, custom FROM exercises ORDER BY id"
-        )
+        rows = self._db.execute(_EX + " ORDER BY id")
         return [_exercise(r) for r in rows]
 
     def exercise(self, eid: int) -> Exercise | None:
         r = self._db.execute(
-            "SELECT id, key, name_en, name_de, kind, aliases, custom FROM exercises WHERE id = ?", (eid,)
+            _EX + " WHERE id = ?",
+            (eid,),
         ).fetchone()
         return _exercise(r) if r else None
 
@@ -199,12 +210,21 @@ class WorkoutStore:
                 out[k] = e.id
         return out
 
-    def add_exercise(self, key: str, name_en: str, name_de: str, kind: str, aliases: list[str]) -> Exercise:
+    def add_exercise(
+        self,
+        key: str,
+        name_en: str,
+        name_de: str,
+        kind: str,
+        aliases: list[str],
+        muscle: str = "",
+        equipment: str = "",
+    ) -> Exercise:
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO exercises (key, name_en, name_de, kind, aliases, custom) "
-                "VALUES (?, ?, ?, ?, ?, 1)",
-                (key, name_en, name_de, kind, json.dumps(aliases, ensure_ascii=False)),
+                "INSERT INTO exercises (key, name_en, name_de, kind, aliases, custom, muscle, equipment) "
+                "VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+                (key, name_en, name_de, kind, json.dumps(aliases, ensure_ascii=False), muscle, equipment),
             )
         e = self.exercise(int(cur.lastrowid or 0))
         assert e is not None

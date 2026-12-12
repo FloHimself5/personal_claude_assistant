@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from .library import KINDS, norm
+from .library import EQUIPMENT, KINDS, MUSCLES, norm
 from .parse import SetIn, parse
 from .stats import (
     RANGES,
@@ -147,13 +147,23 @@ class WorkoutService:
         )
 
     def add_exercise(
-        self, name: str, kind: str = "weight", aliases: list[str] | None = None, name_de: str = ""
+        self,
+        name: str,
+        kind: str = "weight",
+        aliases: list[str] | None = None,
+        name_de: str = "",
+        muscle: str = "",
+        equipment: str = "",
     ) -> Exercise:
         name = " ".join(name.split())[:60]
         if not name:
             raise ValueError("name the exercise")
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+        if muscle and muscle not in MUSCLES:
+            raise ValueError(f"muscle must be one of {', '.join(MUSCLES)}")
+        if equipment and equipment not in EQUIPMENT:
+            raise ValueError(f"equipment must be one of {', '.join(EQUIPMENT)}")
         if (old := self.find_exercise(name)) is not None:
             return old
         key = "custom_" + (norm(name).replace(" ", "_") or "x")
@@ -161,7 +171,7 @@ class WorkoutService:
         while any(e.key == key for e in self.store.exercises()):
             n, key = n + 1, f"{base}_{n + 1}"
         al = [a.strip() for a in (aliases or []) if a.strip()][:10]
-        return self.store.add_exercise(key, name, name_de.strip() or name, kind, al)
+        return self.store.add_exercise(key, name, name_de.strip() or name, kind, al, muscle, equipment)
 
     # -- workouts ----------------------------------------------------------------------------------
     def active(self) -> Workout | None:

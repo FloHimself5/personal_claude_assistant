@@ -673,3 +673,53 @@ async def test_sync_creates_offline_exercise_for_unknown_id(api, svc):
     ex = svc.find_exercise("cable fly")
     assert ex is not None and [s.exercise_id for s in svc.store.sets_of(r1["workout"]["id"])] == [ex.id]
     assert sum(1 for e in svc.store.exercises() if e.name_en == "Cable fly") == 1
+
+
+async def test_custom_exercise_muscle_equipment(api, svc):
+    app, auth = api
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        url = "/api/v1/workouts/exercises"
+        body = {"name": "Landmine press", "kind": "weight", "muscle": "shoulders", "equipment": "barbell"}
+        e = (await c.post(url, headers=auth, json=body)).json()
+        assert e["muscle"] == "shoulders" and e["equipment"] == "barbell"
+        lst = (await c.get(url, headers=auth)).json()["exercises"]
+        assert next(x for x in lst if x["id"] == e["id"])["muscle"] == "shoulders"
+        assert all("muscle" in x and "equipment" in x for x in lst)
+        plain = (await c.post(url, headers=auth, json={"name": "Plain one"})).json()
+        assert plain["muscle"] == "" and plain["equipment"] == ""
+        assert (await c.post(url, headers=auth, json={"name": "X1", "muscle": "pinky"})).status_code == 400
+        assert (await c.post(url, headers=auth, json={"name": "X2", "equipment": "magic"})).status_code == 400
+        row = {
+            "client_id": "s-m", "exercise_id": -4, "reps": 10, "weight_kg": 20,
+            "done_at": "2026-12-07T18:05:00",
+            "exercise": {"name": "Cable curl x", "muscle": "biceps", "equipment": "bogus"},
+        }  # fmt: skip
+        sync = {"client_id": "w-m", "started_at": "2026-12-07T18:00:00", "sets": [row]}
+        assert (await c.post("/api/v1/workouts/sync", headers=auth, json=sync)).status_code == 200
+    ex = svc.find_exercise("cable curl x")
+    assert ex.muscle == "biceps" and ex.equipment == ""
+
+
+def test_store_migrates_old_exercises_table(tmp_path):
+    import sqlite3
+
+    p = tmp_path / "old.db"
+    db = sqlite3.connect(p)
+    db.executescript(
+        "CREATE TABLE exercises (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, "
+        "name_en TEXT NOT NULL, name_de TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'weight', "
+        "aliases TEXT NOT NULL DEFAULT '[]', custom INTEGER NOT NULL DEFAULT 0);"
+        "INSERT INTO exercises (key, name_en, name_de, kind, aliases, custom) "
+        "VALUES ('custom_old', 'Old move', 'Alte Uebung', 'time', '[\"om\"]', 1);"
+    )
+    db.commit()
+    db.close()
+    for _ in range(2):  # second open: the migration is idempotent
+        s = WorkoutStore(p)
+        old = next(e for e in s.exercises() if e.key == "custom_old")
+        assert (old.name_en, old.name_de, old.kind, old.aliases, old.custom) == (
+            "Old move", "Alte Uebung", "time", ["om"], True,
+        )  # fmt: skip
+        assert old.muscle == "" and old.equipment == ""
+        assert len(s.exercises()) > 5
+        s.close()

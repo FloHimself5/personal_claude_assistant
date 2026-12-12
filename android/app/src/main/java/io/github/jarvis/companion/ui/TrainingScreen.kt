@@ -333,7 +333,7 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 LaunchedEffect(s.nonce) { delay(6000); training.dismissSnack() }
             }
         }
-        if (picker) ExercisePicker(ui.exercises, de, onPick = { training.addExercise(it); picker = false }, onCustom = { n, k -> training.addCustomExercise(n, k); picker = false }) { picker = false }
+        if (picker) ExercisePicker(ui.exercises, de, onPick = { training.addExercise(it); picker = false }, onCustom = { n, k, m, eq -> training.addCustomExercise(n, k, m, eq); picker = false }) { picker = false }
         if (confirmDiscard) {
             AlertDialog(
                 onDismissRequest = { confirmDiscard = false },
@@ -502,11 +502,13 @@ private fun ExercisePicker(
     all: List<io.github.jarvis.companion.data.WoExercise>,
     de: Boolean,
     onPick: (Int) -> Unit,
-    onCustom: (String, String) -> Unit,
+    onCustom: (String, String, String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var q by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("weight") }
+    var muscle by remember { mutableStateOf("") }
+    var equipment by remember { mutableStateOf("") }
     val norm = q.trim().lowercase()
     val hits = all.filter { norm.isEmpty() || it.nameEn.lowercase().contains(norm) || it.nameDe.lowercase().contains(norm) || it.key.contains(norm.replace(' ', '_')) }
         .sortedBy { it.name(de) }
@@ -515,20 +517,50 @@ private fun ExercisePicker(
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(stringResource(R.string.ui_wo_search)) })
             LazyColumn(Modifier.weight(1f)) {
                 items(hits, key = { it.id }) { e ->
-                    ClearListItem(modifier = Modifier.clickable { onPick(e.id) }, headlineContent = { Text(e.name(de)) }, supportingContent = { Text(e.name(!de), color = Jarvis.TextMuted) })
+                    ClearListItem(modifier = Modifier.clickable { onPick(e.id) }, headlineContent = { Text(e.name(de)) }, supportingContent = { Text(exerciseSubtitle(e, de), color = Jarvis.TextMuted) })
                 }
                 if (q.isNotBlank() && hits.none { it.name(de).equals(q.trim(), ignoreCase = true) }) {
                     item {
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("weight" to R.string.ui_wo_kind_weight, "bodyweight" to R.string.ui_wo_kind_bodyweight, "time" to R.string.ui_wo_kind_time)
-                                .forEach { (k, r) -> Pill(stringResource(r), strong = kind == k) { kind = k } }
+                        ChipRow {
+                            WO_KINDS.forEach { (k, r) -> Pill(stringResource(r), strong = kind == k) { kind = k } }
                         }
-                        TextButton(onClick = { onCustom(q.trim(), kind) }) { Text(stringResource(R.string.ui_wo_custom_add, q.trim())) }
+                        Text(stringResource(R.string.ui_wo_muscle), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 6.dp))
+                        ChipRow {
+                            WO_MUSCLES.forEach { (k, r) -> Pill(stringResource(r), strong = muscle == k) { muscle = if (muscle == k) "" else k } }
+                        }
+                        Text(stringResource(R.string.ui_wo_equipment), color = Jarvis.TextMuted, modifier = Modifier.padding(top = 6.dp))
+                        ChipRow {
+                            WO_EQUIPMENT.forEach { (k, r) -> Pill(stringResource(r), strong = equipment == k) { equipment = if (equipment == k) "" else k } }
+                        }
+                        TextButton(onClick = { onCustom(q.trim(), kind, muscle, equipment) }) { Text(stringResource(R.string.ui_wo_custom_add, q.trim())) }
                     }
                 }
             }
         }
     }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+}
+
+private val WO_KINDS = listOf("weight" to R.string.ui_wo_kind_weight, "bodyweight" to R.string.ui_wo_kind_bodyweight, "time" to R.string.ui_wo_kind_time, "distance" to R.string.ui_wo_kind_distance)
+private val WO_MUSCLES = listOf(
+    "chest" to R.string.ui_wo_muscle_chest, "back" to R.string.ui_wo_muscle_back, "shoulders" to R.string.ui_wo_muscle_shoulders, "biceps" to R.string.ui_wo_muscle_biceps,
+    "triceps" to R.string.ui_wo_muscle_triceps, "legs" to R.string.ui_wo_muscle_legs, "glutes" to R.string.ui_wo_muscle_glutes, "core" to R.string.ui_wo_muscle_core,
+    "full_body" to R.string.ui_wo_muscle_full_body, "cardio" to R.string.ui_wo_muscle_cardio, "other" to R.string.ui_wo_other,
+)
+private val WO_EQUIPMENT = listOf(
+    "barbell" to R.string.ui_wo_eq_barbell, "dumbbell" to R.string.ui_wo_eq_dumbbell, "machine" to R.string.ui_wo_eq_machine, "cable" to R.string.ui_wo_eq_cable,
+    "bodyweight" to R.string.ui_wo_kind_bodyweight, "band" to R.string.ui_wo_eq_band, "kettlebell" to R.string.ui_wo_eq_kettlebell, "none" to R.string.ui_wo_eq_none, "other" to R.string.ui_wo_other,
+)
+
+@Composable
+private fun exerciseSubtitle(e: io.github.jarvis.companion.data.WoExercise, de: Boolean): String {
+    val tags = listOf(e.muscle to WO_MUSCLES, e.equipment to WO_EQUIPMENT).mapNotNull { (k, list) -> list.firstOrNull { it.first == k }?.let { stringResource(it.second) } }
+    return (listOf(e.name(!de)) + tags).joinToString(" · ")
 }
 
 @Composable

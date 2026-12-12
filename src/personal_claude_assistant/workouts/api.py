@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..app_api.dedupe import ClientIds
 from ..core.feature import ApiDeps
-from .library import KINDS
+from .library import EQUIPMENT, KINDS, MUSCLES
 from .parse import SetIn
 from .service import WorkoutService
 from .stats import RANGES
@@ -119,7 +119,13 @@ def sync_call(svc: WorkoutService, d: dict[str, Any]) -> dict[str, Any]:
 def _offline_exercise(svc: WorkoutService, d: dict[str, Any]) -> int:
     """`{name, kind?}` of an exercise made offline -> its id (the existing one when the name matches)."""
     kind = str(d.get("kind") or "weight")
-    return svc.add_exercise(str(d.get("name", "")), kind if kind in KINDS else "weight").id
+    muscle, equipment = str(d.get("muscle") or ""), str(d.get("equipment") or "")
+    return svc.add_exercise(
+        str(d.get("name", "")),
+        kind if kind in KINDS else "weight",
+        muscle=muscle if muscle in MUSCLES else "",
+        equipment=equipment if equipment in EQUIPMENT else "",
+    ).id
 
 
 def logged_payload(svc: WorkoutService, logged: Any) -> dict[str, Any]:
@@ -180,6 +186,11 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         kind = str(d.get("kind") or "weight")
         if kind not in KINDS:
             raise HTTPException(400, f"kind must be one of {', '.join(KINDS)}")
+        muscle, equipment = str(d.get("muscle") or ""), str(d.get("equipment") or "")
+        if muscle and muscle not in MUSCLES:
+            raise HTTPException(400, f"muscle must be one of {', '.join(MUSCLES)}")
+        if equipment and equipment not in EQUIPMENT:
+            raise HTTPException(400, f"equipment must be one of {', '.join(EQUIPMENT)}")
         aliases = d.get("aliases") or []
         if not isinstance(aliases, list):
             raise HTTPException(400, "aliases must be a list")
@@ -187,7 +198,12 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         replay = cid is not None and not seen.first_time("exercise", cid)
         out = guarded(
             lambda: svc.add_exercise(
-                str(d.get("name", "")), kind, [str(a) for a in aliases], str(d.get("name_de", ""))
+                str(d.get("name", "")),
+                kind,
+                [str(a) for a in aliases],
+                str(d.get("name_de", "")),
+                muscle,
+                equipment,
             ).as_dict()
         )
         return {**out, "duplicate": True} if replay else out

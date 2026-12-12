@@ -35,7 +35,7 @@ import org.json.JSONObject
 import java.time.ZoneId
 
 /** A custom exercise made without a connection: negative [id], replaced by the server's once it exists. */
-private data class LocalEx(val cid: String, val id: Int, val name: String, val kind: String)
+private data class LocalEx(val cid: String, val id: Int, val name: String, val kind: String, val muscle: String = "", val equipment: String = "")
 
 data class TrainingSnack(val message: String, val undoSetIds: List<Int> = emptyList(), val nonce: Long = System.nanoTime())
 
@@ -126,7 +126,7 @@ class TrainingController(
     private fun loadCached() {
         cache.getJson(PACK)?.let { pack = WorkoutOffline.pack(it) }
         localEx = cache.getJson(LOCAL_EX)?.optJSONArray("items")?.let { a ->
-            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { LocalEx(it.optString("cid"), it.optInt("id"), it.optString("name"), it.optString("kind", "weight")) }
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { LocalEx(it.optString("cid"), it.optInt("id"), it.optString("name"), it.optString("kind", "weight"), it.optString("muscle"), it.optString("equipment")) }
         }.orEmpty()
         val st = cache.getJson(STATE)?.let(WorkoutParse::state)
         serverList = cache.getJson(LIST)?.let(WorkoutParse::list).orEmpty()
@@ -139,11 +139,11 @@ class TrainingController(
         }
     }
 
-    private fun localExercises() = localEx.map { WoExercise(it.id, "custom_local", it.name, it.name, it.kind, true) }
+    private fun localExercises() = localEx.map { WoExercise(it.id, "custom_local", it.name, it.name, it.kind, true, it.muscle, it.equipment) }
 
     private fun saveLocalEx() = cache.put(
         LOCAL_EX,
-        JSONObject().put("items", JSONArray(localEx.map { JSONObject().put("cid", it.cid).put("id", it.id).put("name", it.name).put("kind", it.kind) })),
+        JSONObject().put("items", JSONArray(localEx.map { JSONObject().put("cid", it.cid).put("id", it.id).put("name", it.name).put("kind", it.kind).put("muscle", it.muscle).put("equipment", it.equipment) })),
     )
 
     /** The sync body of [w]; sets of an exercise made offline carry its name so the server can create it. */
@@ -586,29 +586,29 @@ class TrainingController(
     }
 
     /** A custom exercise; without a connection it is made on the phone and queued (`client_id`, deduped by the server). */
-    fun addCustomExercise(name: String, kind: String) {
+    fun addCustomExercise(name: String, kind: String, muscle: String = "", equipment: String = "") {
         val n = name.trim()
         if (n.isEmpty()) return
-        val a = api() ?: return addCustomLocal(n, kind)
+        val a = api() ?: return addCustomLocal(n, kind, muscle, equipment)
         scope.launch {
             try {
-                val e = WorkoutParse.exercise(a.workoutsPost("/exercises", JSONObject().put("name", n).put("kind", kind).put("client_id", OfflineLogic.newId())))
+                val e = WorkoutParse.exercise(a.workoutsPost("/exercises", JSONObject().put("name", n).put("kind", kind).put("muscle", muscle).put("equipment", equipment).put("client_id", OfflineLogic.newId())))
                 _state.update { it.copy(exercises = (it.exercises.filter { x -> x.id != e.id } + e)) }
                 pack = pack.copy(exercises = pack.exercises.filter { x -> x.id != e.id } + e)
                 addExercise(e.id)
             } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) addCustomLocal(n, kind) else fail(e)
+                if (OfflineLogic.isOffline(e)) addCustomLocal(n, kind, muscle, equipment) else fail(e)
             }
         }
     }
 
-    private fun addCustomLocal(name: String, kind: String) {
+    private fun addCustomLocal(name: String, kind: String, muscle: String = "", equipment: String = "") {
         _state.value.exercises.firstOrNull { sameName(it.nameEn, name) || sameName(it.nameDe, name) }?.let { return addExercise(it.id) }
-        val lx = LocalEx(OfflineLogic.newId(), local.newLocalId(), name, kind)
+        val lx = LocalEx(OfflineLogic.newId(), local.newLocalId(), name, kind, muscle, equipment)
         localEx = localEx + lx
         saveLocalEx()
         _state.update { it.copy(exercises = it.exercises + localExercises().filter { x -> x.id == lx.id }) }
-        offline?.submit(QueuedOp.EXERCISE, "ex:${lx.cid}", JSONObject().put("name", name).put("kind", kind).put("client_id", lx.cid).toString())
+        offline?.submit(QueuedOp.EXERCISE, "ex:${lx.cid}", JSONObject().put("name", name).put("kind", kind).put("muscle", muscle).put("equipment", equipment).put("client_id", lx.cid).toString())
         addExercise(lx.id)
     }
 

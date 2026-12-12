@@ -7,7 +7,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Gym log (`/workouts/...`, `features.workouts`; docs/app-api.md "Workouts"). Weights are kg on the wire. */
-data class WoExercise(val id: Int, val key: String, val nameEn: String, val nameDe: String, val kind: String, val custom: Boolean) {
+data class WoExercise(val id: Int, val key: String, val nameEn: String, val nameDe: String, val kind: String, val custom: Boolean, val muscle: String = "", val equipment: String = "") {
     fun name(de: Boolean) = if (de) nameDe else nameEn
 }
 
@@ -102,7 +102,7 @@ object WorkoutParse {
     private fun strs(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
     private fun objs(a: JSONArray?): List<JSONObject> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 
-    fun exercise(o: JSONObject) = WoExercise(o.optInt("id"), o.optString("key"), o.optString("name_en"), o.optString("name_de"), o.optString("kind", "weight"), o.optBoolean("custom"))
+    fun exercise(o: JSONObject) = WoExercise(o.optInt("id"), o.optString("key"), o.optString("name_en"), o.optString("name_de"), o.optString("kind", "weight"), o.optBoolean("custom"), o.optString("muscle"), o.optString("equipment"))
 
     fun exercises(o: JSONObject) = objs(o.optJSONArray("exercises")).map(::exercise)
 

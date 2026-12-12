@@ -86,6 +86,20 @@ STARTER: tuple[Entry, ...] = (
 )  # fmt: skip
 
 KINDS = ("weight", "bodyweight", "time", "distance")
+MUSCLES = (
+    "chest",
+    "back",
+    "shoulders",
+    "biceps",
+    "triceps",
+    "legs",
+    "glutes",
+    "core",
+    "full_body",
+    "cardio",
+    "other",
+)
+EQUIPMENT = ("barbell", "dumbbell", "machine", "cable", "bodyweight", "band", "kettlebell", "none", "other")
 _FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 

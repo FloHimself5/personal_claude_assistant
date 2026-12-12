@@ -150,4 +150,14 @@ class WorkoutsTest {
         assertEquals(listOf(7 to listOf(Draft(60.0, 8))), st.templates[0].items)
         assertEquals(1, st.week.sessions)
     }
+
+    @Test
+    fun exerciseMuscleEquipmentAndOldServers() {
+        val e = WorkoutParse.exercise(JSONObject("""{"id":5,"key":"custom_x","name_en":"Sled","name_de":"Schlitten","kind":"distance","custom":true,"muscle":"legs","equipment":"other"}"""))
+        assertEquals("legs", e.muscle)
+        assertEquals("other", e.equipment)
+        val old = WorkoutParse.exercise(JSONObject("""{"id":6,"key":"k","name_en":"A","name_de":"B","kind":"weight","custom":false}"""))
+        assertEquals("", old.muscle)
+        assertEquals("", old.equipment)
+    }
 }

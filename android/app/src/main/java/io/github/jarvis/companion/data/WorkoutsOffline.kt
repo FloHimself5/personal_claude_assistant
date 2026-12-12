@@ -215,7 +215,7 @@ object WorkoutOffline {
                 put("client_id", s.cid)
                 put("exercise_id", s.exerciseId)
                 // a custom exercise made offline has no server id yet: the server creates it by name
-                if (s.exerciseId < 0) custom(s.exerciseId)?.let { put("exercise", JSONObject().put("name", it.nameEn).put("kind", it.kind)) }
+                if (s.exerciseId < 0) custom(s.exerciseId)?.let { put("exercise", JSONObject().put("name", it.nameEn).put("kind", it.kind).apply { if (it.muscle.isNotEmpty()) put("muscle", it.muscle); if (it.equipment.isNotEmpty()) put("equipment", it.equipment) }) }
                 s.weightKg?.let { put("weight_kg", it) }
                 s.reps?.let { put("reps", it) }
                 s.seconds?.let { put("seconds", it) }
