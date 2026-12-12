@@ -643,7 +643,7 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     sections are omitted, never filler), plus `"context"` (one line: day + what matters most), `"switches"`
     `{key: bool}` and `"card_sections"` (the previous `sections` shape `{key,heading,lines,why}`; `leads`, `closing`,
     `leave` etc. are unchanged). `todos` has `"items": [{"id","text","due","priority","project","overdue"}]` (the
-    focus top 3; tick them with `POST /todos/{id}/done` semantics via `PATCH /todos/{id}`); icon names: alert,
+    focus top 3; tick one with `PATCH /todos/{id}` `{"done": true}`); icon names: alert,
     weather, calendar, check, box, mail, heart, coins, star, sun. Adaptive by day: weekend = max 2 lines, no mail or
     money, work-tagged events skipped, sections without change since the last run dropped (alerts, appointments,
     todos, mail, app stay); travel day = alerts, weather (destination), timetable, parcels, app only.
