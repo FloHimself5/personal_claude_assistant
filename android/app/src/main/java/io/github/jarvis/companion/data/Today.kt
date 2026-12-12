@@ -42,6 +42,9 @@ data class TodayData(
     val items: List<TodayItem>,
     val week: List<WeekItem>? = null,
     val weather: DayWeather? = null,
+    /** The top 3 open todos (`focus`) and how many more are open (`more`). */
+    val focus: List<TodoRow> = emptyList(),
+    val moreTodos: Int = 0,
 )
 
 fun hhmm(iso: String): String? = runCatching {
@@ -87,5 +90,6 @@ fun parseToday(o: JSONObject): TodayData {
     val weather = o.optJSONObject("weather")?.takeIf { it.has("max") }?.let {
         DayWeather(it.optInt("min"), it.optInt("max"), if (it.isNull("rain_pct")) null else it.optInt("rain_pct"), it.optString("sky"))
     }
-    return TodayData(o.optString("date"), items, week, weather)
+    val (focus, more) = TodosLogic.parseFocus(o)
+    return TodayData(o.optString("date"), items, week, weather, focus, more)
 }

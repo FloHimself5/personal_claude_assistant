@@ -249,7 +249,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val brief = BriefController(safeScope) { api }
 
     /** Native sheets behind the Apps tools: todos, commute, messages. */
-    val toolSheets = ToolSheetsController(safeScope) { api }
+    val toolSheets = ToolSheetsController(safeScope, { api }, offlineCache).also { it.offline = offline }
 
     // ---- pairing ----
 

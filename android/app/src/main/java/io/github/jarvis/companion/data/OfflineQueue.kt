@@ -34,8 +34,11 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A list item edit/delete made offline (JSON `{op, ref, item_id, text?}`; id `le:<op>:<ref>:<item id>`). */
         const val LIST_EDIT = "list_edit"
 
+        /** A todo add/complete/edit/delete made offline (JSON `{op, ...}`; id `td:<op>:<todo id>`; see TodosLogic). */
+        const val TODO = "todo"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT)
+        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
     }
 }
 

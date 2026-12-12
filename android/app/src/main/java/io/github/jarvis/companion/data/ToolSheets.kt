@@ -1,34 +1,110 @@
 package io.github.jarvis.companion.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
-/** One open todo (`GET /todos`). [due] is `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`. */
-data class TodoRow(val id: Int, val text: String, val due: String?, val done: Boolean, val overdue: Boolean, val today: Boolean)
+/**
+ * One todo (`GET /todos`). [due] is `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`; [remindAt] is `YYYY-MM-DD HH:MM`;
+ * [priority] none|low|normal|high; [repeat] none|daily|weekly|monthly|weekdays. Negative ids are todos added offline
+ * that the server does not know yet.
+ */
+data class TodoRow(
+    val id: Int,
+    val text: String,
+    val due: String?,
+    val done: Boolean,
+    val overdue: Boolean,
+    val today: Boolean,
+    val project: String? = null,
+    val priority: String = "none",
+    val repeat: String = "none",
+    val remindAt: String? = null,
+)
+
+/** The project chip row of the sheet: everything, one project, or the todos without one. */
+sealed interface TodoFilter {
+    data object All : TodoFilter
+    data object NoProject : TodoFilter
+    data class Project(val name: String) : TodoFilter
+}
 
 object TodosLogic {
+    val REPEATS = listOf("none", "daily", "weekly", "monthly", "weekdays")
+    val LEVELS = listOf("none", "low", "normal", "high")
+
     fun parse(o: JSONObject): List<TodoRow> {
         val a = o.optJSONArray("items") ?: return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let {
-                TodoRow(
-                    it.optInt("id"), it.optString("text"), if (it.isNull("due")) null else it.optString("due").ifEmpty { null },
-                    it.optBoolean("done"), it.optBoolean("overdue"), it.optBoolean("today"),
-                )
-            }
-        }
+        return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let(::parseOne) }
     }
 
-    /** The due date a quick chip stands for: 0 = none, 1 = today, 2 = tomorrow. */
+    private fun str(o: JSONObject, k: String): String? = if (o.isNull(k)) null else o.optString(k).ifEmpty { null }
+
+    fun parseOne(it: JSONObject) = TodoRow(
+        it.optInt("id"), it.optString("text"), str(it, "due"), it.optBoolean("done"), it.optBoolean("overdue"), it.optBoolean("today"),
+        str(it, "project"), str(it, "priority") ?: "none", str(it, "repeat") ?: "none", str(it, "remind_at"),
+    )
+
+    fun toJson(items: List<TodoRow>): JSONObject = JSONObject().put(
+        "items",
+        JSONArray(
+            items.map { t ->
+                JSONObject().put("id", t.id).put("text", t.text).put("due", t.due ?: JSONObject.NULL).put("done", t.done)
+                    .put("overdue", t.overdue).put("today", t.today).put("project", t.project ?: JSONObject.NULL)
+                    .put("priority", t.priority).put("repeat", t.repeat).put("remind_at", t.remindAt ?: JSONObject.NULL)
+            },
+        ),
+    )
+
+    /** The top-3 focus todos of `GET /today` (`focus`) and the count of the others (`more`). */
+    fun parseFocus(o: JSONObject): Pair<List<TodoRow>, Int> {
+        val a = o.optJSONArray("focus")
+        val rows = (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i)?.let(::parseOne) }
+        return rows to o.optInt("more", 0)
+    }
+
+    /** The due date a quick chip stands for: 0 = none, 1 = today, 2 = tomorrow, 3 = in a week. */
     fun dueFor(choice: Int, today: LocalDate): String? = when (choice) {
         1 -> today.toString()
         2 -> today.plusDays(1).toString()
+        3 -> today.plusDays(7).toString()
         else -> null
+    }
+
+    /** The reminder a chip stands for: 0 = none, 1 = in an hour, 2 = 18:00 today (null when passed), 3 = 09:00 tomorrow. */
+    fun remindFor(choice: Int, now: LocalDateTime): String? {
+        val f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        return when (choice) {
+            1 -> now.plusHours(1).withSecond(0).withNano(0).format(f)
+            2 -> now.toLocalDate().atTime(18, 0).takeIf { it.isAfter(now) }?.format(f)
+            3 -> now.toLocalDate().plusDays(1).atTime(9, 0).format(f)
+            else -> null
+        }
     }
 
     fun addBody(text: String, due: String?): JSONObject = JSONObject().put("text", text.trim()).apply { due?.let { put("due", it) } }
 
+    /** Body of `POST /todos` with every optional field that is set. */
+    fun addBody(text: String, due: String?, project: String?, priority: String = "none", repeat: String = "none", remindAt: String? = null): JSONObject =
+        addBody(text, due).apply {
+            project?.takeIf { it.isNotBlank() }?.let { put("project", it.trim()) }
+            if (priority != "none") put("priority", priority)
+            if (repeat != "none") put("repeat", repeat)
+            remindAt?.let { put("remind_at", it) }
+        }
+
     fun canAdd(text: String) = text.isNotBlank()
+
+    /** A project the quick line can carry as `#name` (one word); other names go through the plain add. */
+    fun hashable(project: String) = project.isNotBlank() && project.none { it.isWhitespace() || it == '#' }
+
+    /** The natural-language line for `POST /todos/quick`, with the list's project as `#project` unless the line names one. */
+    fun quickText(text: String, project: String?): String {
+        val t = text.trim()
+        return if (project != null && hashable(project) && !t.contains('#')) "$t #$project" else t
+    }
 
     /** "12.12." or "12.12. 14:30" for a due string. */
     fun dueLabel(due: String): String {
@@ -40,6 +116,88 @@ object TodosLogic {
 
     /** The list without [id] (ticked or deleted), shown at once while the request runs. */
     fun without(items: List<TodoRow>, id: Int) = items.filter { it.id != id }
+
+    // ---- projects ----
+
+    /** Open projects with their counts; names differing only in case are one project (the first spelling shows). */
+    fun projects(items: List<TodoRow>): List<Pair<String, Int>> =
+        items.filter { !it.done && it.project != null }.groupBy { it.project!!.lowercase() }
+            .map { (_, v) -> v.first().project!! to v.size }.sortedBy { it.first.lowercase() }
+
+    fun noneOpen(items: List<TodoRow>) = items.count { !it.done && it.project == null }
+
+    fun forFilter(items: List<TodoRow>, f: TodoFilter): List<TodoRow> = when (f) {
+        TodoFilter.All -> items
+        TodoFilter.NoProject -> items.filter { it.project == null }
+        is TodoFilter.Project -> items.filter { it.project.equals(f.name, ignoreCase = true) }
+    }
+
+    /** A filter whose project has no open todo left falls back to All. */
+    fun validFilter(items: List<TodoRow>, f: TodoFilter): TodoFilter =
+        if (f is TodoFilter.Project && items.none { it.project.equals(f.name, ignoreCase = true) }) TodoFilter.All else f
+
+    /** The project an add on this list uses. */
+    fun projectOf(f: TodoFilter): String? = (f as? TodoFilter.Project)?.name
+
+    // ---- offline ops (JSON in the outbox, ids `td:<op>:<id>`) ----
+
+    const val ADD = "add"
+    const val QUICK = "quick"
+    const val DONE = "done"
+    const val EDIT = "edit"
+    const val DEL = "del"
+
+    fun opId(op: String, id: Int) = "td:$op:$id"
+
+    fun isLocal(id: Int) = id < 0
+
+    /** A fresh negative id for a todo made offline. */
+    fun tempId(seed: Long): Int = -((Math.abs(seed % 1_000_000_000L)).toInt() + 1)
+
+    fun addOp(tid: Int, text: String, quick: Boolean, project: String?, fields: JSONObject = JSONObject()): JSONObject =
+        JSONObject().put("op", if (quick) QUICK else ADD).put("tid", tid).put("text", text.trim())
+            .apply { project?.let { put("project", it) } }.also { o -> fields.keys().forEach { o.put(it, fields.get(it)) } }
+
+    /** [prev] with [fields] on top (null = clear); the fields of one queued edit or of a todo not sent yet. */
+    fun mergeFields(prev: JSONObject?, fields: JSONObject): JSONObject {
+        val out = JSONObject(prev?.toString() ?: "{}")
+        fields.keys().forEach { out.put(it, fields.get(it)) }
+        return out
+    }
+
+    private val EDIT_KEYS = listOf("text", "due", "project", "priority", "repeat", "remind_at", "horizon")
+
+    /** The row with the edited [f] applied (`due`, `project`, `remind_at` may be null to clear). */
+    fun applyFields(t: TodoRow, f: JSONObject): TodoRow {
+        fun s(k: String, old: String?) = if (f.has(k)) (if (f.isNull(k)) null else f.optString(k).ifEmpty { null }) else old
+        return t.copy(
+            text = if (f.has("text")) f.optString("text") else t.text,
+            due = s("due", t.due), project = s("project", t.project),
+            priority = if (f.has("priority")) f.optString("priority") else t.priority,
+            repeat = if (f.has("repeat")) f.optString("repeat") else t.repeat,
+            remindAt = s("remind_at", t.remindAt),
+        )
+    }
+
+    /** The edit fields of [f] only (what `PATCH /todos/{id}` accepts besides `done`). */
+    fun editBody(f: JSONObject): JSONObject = JSONObject().also { o -> EDIT_KEYS.filter { f.has(it) }.forEach { o.put(it, f.get(it)) } }
+
+    /** The server's list with the queued changes on top, in queue order (adds are appended, done/del remove, edits patch). */
+    fun withPending(items: List<TodoRow>, ops: List<JSONObject>): List<TodoRow> {
+        var l = items
+        for (o in ops) {
+            val id = o.optInt("id")
+            when (o.optString("op")) {
+                ADD, QUICK -> l = l + applyFields(TodoRow(o.optInt("tid"), o.optString("text"), null, false, false, false), o)
+                DONE, DEL -> l = without(l, id)
+                EDIT -> l = l.map { if (it.id == id) applyFields(it, o) else it }
+            }
+        }
+        return l
+    }
+
+    /** True when the row has something to show under its text (a chip). */
+    fun hasMeta(t: TodoRow) = t.due != null || t.project != null || t.repeat != "none" || t.remindAt != null
 }
 
 /** `GET /messages/latest`: the last message received, the last one sent, and who can be written to. */

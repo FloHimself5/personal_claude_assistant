@@ -234,7 +234,7 @@ fun CompanionApp(vm: AppViewModel) {
                 did = if (state.status?.features?.get("autonomy") == true) vm.autonomy else null,
                 onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
-                onOpen = openCard, onTodos = { toolSheet = ToolSheet.TODOS.id },
+                onOpen = openCard, onTodos = { toolSheet = ToolSheet.TODOS.id }, onTickTodo = vm.toolSheets::tick,
             )
             Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)

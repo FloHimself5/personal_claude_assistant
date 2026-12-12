@@ -187,12 +187,15 @@ fun TodayScreen(
     /** Opens a tab or page by its goTo name (`jarvis`, `money`, `learn`, `us`, `paperwork`, `mealplan`). */
     onOpen: (String) -> Unit = {},
     onTodos: () -> Unit = { onAsk("/todos") },
+    /** Ticks a focus todo off (the todos controller); the card drops it at once. */
+    onTickTodo: (Int) -> Unit = {},
     onRoute: () -> Unit = {},
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val store = remember(ctx) { DayCardStore(ctx) }
     var sheet by rememberSaveable { mutableStateOf<DaySheet?>(null) }
+    var ticked by remember { mutableStateOf(setOf<Int>()) }
     LaunchedEffect(Unit) { today.refresh(force = false) }
     LaunchedEffect(learn) { learn?.refresh() }
     LaunchedEffect(health) { health?.refresh() }
@@ -217,6 +220,8 @@ fun TodayScreen(
                 items = data.items,
                 week = data.week,
                 weather = data.weather,
+                focus = data.focus.filter { it.id !in ticked },
+                moreTodos = data.moreTodos,
                 liveLeaveAt = live?.let { Instant.ofEpochMilli(it.departAt).atZone(ZoneId.systemDefault()).toLocalTime() },
                 liveLeaveTitle = live?.title,
                 jobsRunning = jobs.count { it.active && !it.needsYou },
@@ -321,13 +326,13 @@ fun TodayScreen(
                         }
                     }
                 }
-                else -> items(cards.chunked(2), key = { row -> row.joinToString { it.kind.key } }) { row ->
+                else -> items(DayCards.rows(cards), key = { row -> row.joinToString { it.kind.key } }) { row ->
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).animateContentSize(tween(motionMs(200))),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         row.forEach { c ->
-                            SmartCard(c, Modifier.weight(1f), onClick = { tap(c) }, onLongClick = if (c.kind.hideable) ({ sheet = DaySheet.CUSTOMIZE }) else null)
+                            SmartCard(c, Modifier.weight(1f), onClick = { tap(c) }, onTick = { id -> ticked = ticked + id; onTickTodo(id); today.refreshSoon() }, onLongClick = if (c.kind.hideable) ({ sheet = DaySheet.CUSTOMIZE }) else null)
                         }
                     }
                 }
@@ -382,7 +387,7 @@ private fun StatusChip(ui: TodayUi) {
 
 /** A small card: mono label, one big number or word, one line below. */
 @Composable
-private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onTick: (Int) -> Unit, onLongClick: (() -> Unit)?) {
     GlassCard(
         modifier.heightIn(min = 104.dp),
         border = if (c.alert) Jarvis.Warn.copy(alpha = 0.7f) else Jarvis.BorderSoft,
@@ -390,6 +395,7 @@ private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onLon
         onLongClick = onLongClick,
     ) {
         MonoLabel(stringResource(c.kind.label), color = if (c.alert) Jarvis.Warn else Jarvis.TextMuted)
+        if (c.focus.isNotEmpty()) return@GlassCard FocusTodos(c, onTick)
         Text(
             c.value,
             Modifier.padding(top = 6.dp),
@@ -401,6 +407,22 @@ private fun SmartCard(c: DayCard, modifier: Modifier, onClick: () -> Unit, onLon
         Text(c.line, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         c.sub?.let { Text(it, style = Jarvis.Label, color = Jarvis.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
+}
+
+/** The To-dos card: the focus top 3 with a tick each, and "and N more" (the card tap opens the sheet). */
+@Composable
+private fun FocusTodos(c: DayCard, onTick: (Int) -> Unit) {
+    c.focus.forEach { t ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { onTick(t.id) })
+            TodoPriorityDot(t.priority)
+            Text(
+                DayCards.clean(t.text), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                color = if (t.overdue) Jarvis.Warn else Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (c.more > 0) Text(stringResource(R.string.md_todos_more, c.more), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.Accent)
 }
 
 /** "This week": the next few days' notable items, a tap opens the whole list. */

@@ -36,7 +36,10 @@ enum class CardKind(val key: String, val hideable: Boolean, val label: Int) {
 }
 
 /** One card: a big [value] (a number or a word) and one [line] below; [alert] tints it (something waits on you); [sub] = an optional small extra line. */
-data class DayCard(val kind: CardKind, val value: String, val line: String, val alert: Boolean = false, val sub: String? = null)
+data class DayCard(val kind: CardKind, val value: String, val line: String, val alert: Boolean = false, val sub: String? = null,
+    /** The focus todos of the To-dos card (tickable) and "and N more". */
+    val focus: List<TodoRow> = emptyList(), val more: Int = 0,
+)
 
 /** Everything the cards are made from; all optional, a missing source just means fewer cards. */
 data class DayInput(
@@ -60,6 +63,9 @@ data class DayInput(
     /** Autonomous actions of the last 24 h and asks waiting (the "Jarvis did" card shows when the first is above 0). */
     val didCount: Int = 0,
     val didPending: Int = 0,
+    /** Focus top 3 todos and the number of other open ones (from `/today`); empty = the card counts the todo items. */
+    val focus: List<TodoRow> = emptyList(),
+    val moreTodos: Int = 0,
 )
 
 object DayCards {
@@ -101,6 +107,22 @@ object DayCards {
         return ranked.mapNotNull { cards[it] }.take(MAX)
     }
 
+    /** The grid rows: two small cards side by side; the To-dos card with its focus list takes a whole row. */
+    fun rows(cards: List<DayCard>): List<List<DayCard>> {
+        val rows = mutableListOf<List<DayCard>>()
+        var pending: DayCard? = null
+        for (c in cards) {
+            if (c.focus.isNotEmpty()) {
+                pending?.let { rows += listOf(it) }
+                pending = null
+                rows += listOf(c)
+            } else if (pending == null) pending = c
+            else { rows += listOf(pending, c); pending = null }
+        }
+        pending?.let { rows += listOf(it) }
+        return rows
+    }
+
     fun cards(input: DayInput, hidden: Set<String>, s: Strings): List<DayCard> =
         select(build(input, s), mode(input.now.toLocalTime()), hidden)
 
@@ -128,7 +150,10 @@ object DayCards {
         }
 
         val todos = open.filter { it.kind == "todo" }
-        if (todos.isNotEmpty()) {
+        if (i.focus.isNotEmpty()) {
+            val overdue = i.focus.count { it.overdue }
+            put(DayCard(CardKind.TODOS, "${i.focus.size + i.moreTodos}", clean(i.focus.first().text), overdue > 0, focus = i.focus, more = i.moreTodos))
+        } else if (todos.isNotEmpty()) {
             val overdue = todos.count { it.detail.startsWith("overdue") }
             put(DayCard(CardKind.TODOS, "${todos.size}", if (overdue > 0) s.get(R.string.md_todos_overdue, overdue) else clean(todos.first().title), overdue > 0))
         }
