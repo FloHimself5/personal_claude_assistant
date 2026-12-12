@@ -114,7 +114,7 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
     val scope = rememberCoroutineScope()
     var grid by remember { mutableStateOf(gridPref(ctx).getBoolean("grid", false)) }
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { c.refresh() }
+    LaunchedEffect(Unit) { c.refresh(); c.loadKept(ctx) }
     BackHandler(enabled = ui.view != FilesView.HOME || ui.query.isNotEmpty() || ui.detail != null) { if (ui.detail != null) c.show(null) else c.back() }
 
     val undoText = ui.undo?.let { stringResource(undoRes(it.kind)) }
@@ -148,7 +148,7 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
             )
             if (ui.offline) Text(stringResource(R.string.files_offline), Modifier.padding(horizontal = 20.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall)
             ui.error?.let { e -> Text(e, Modifier.clickable { c.errorShown() }.padding(horizontal = 20.dp, vertical = 4.dp), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
-            if (ui.selected.isNotEmpty()) SelectionBar(c, ui)
+            if (ui.selected.isNotEmpty()) SelectionBar(c, ui, ctx)
             PullToRefreshBox(isRefreshing = ui.loading, onRefresh = { c.refresh(); if (ui.view == FilesView.KIND) c.loadList() }, modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 ui.results != null -> ResultsList(c, ui.results.orEmpty(), ui.query) { c.show(it) }
@@ -497,10 +497,12 @@ private fun TextDialog(title: String, initial: String, label: String, onDismiss:
 /** Bulk bar: how many files are ticked; move or delete them, or cancel. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectionBar(c: FilesController, ui: FilesUi) {
+private fun SelectionBar(c: FilesController, ui: FilesUi, ctx: android.content.Context) {
     var dialog by remember { mutableStateOf<String?>(null) } // move | delete
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.files_selected, ui.selected.size), Modifier.weight(1f), color = Jarvis.Text, style = MaterialTheme.typography.titleSmall)
+        val unkeep = FilesLogic.allKept(FilesLogic.keepTargets(ui.selected, c.known()), ui.kept)
+        TextButton(onClick = { c.keepSelected(ctx) }) { Text(stringResource(if (unkeep) R.string.files_unkeep_offline else R.string.files_keep_offline)) }
         TextButton(onClick = { dialog = "move" }) { Text(stringResource(R.string.files_move)) }
         TextButton(onClick = { dialog = "delete" }) { Text(stringResource(R.string.files_delete), color = Jarvis.Error) }
         TextButton(onClick = { c.clearSelection() }) { Text(stringResource(R.string.files_cancel)) }

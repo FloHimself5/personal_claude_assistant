@@ -503,7 +503,8 @@ class Api(private val baseUrl: String, private val token: String?) {
     suspend fun interestForYouDismiss(interestId: Int, title: String, clientId: String? = null): JSONObject =
         call(post("/interests/for-you/dismiss", JSONObject().put("interest_id", interestId).put("title", title).apply { clientId?.let { put("client_id", it) } }))
 
-    suspend fun interestForget(id: Int): JSONObject = call(request("/interests/$id").delete().build())
+    suspend fun interestForget(id: Int, clientId: String? = null): JSONObject =
+        call(request("/interests/$id" + (clientId?.let { "?client_id=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")).delete().build())
 
     // --- Jarvis did (`/autonomy/...`, `features.autonomy`) ---
 

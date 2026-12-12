@@ -57,6 +57,22 @@ object NotesLogic {
     fun pending(texts: List<Pair<String, Long>>): List<Note> =
         texts.mapIndexed { i, (text, ts) -> Note(-(i + 1), text, emptyList(), false, "note", java.time.Instant.ofEpochMilli(ts).toString().take(10)) }.reversed()
 
+    /** [notes] with the queued offline edits laid over them (JSON `{op: pin|edit|delete, id, pinned?, text?}`, oldest first). */
+    fun applyEdits(notes: List<Note>, edits: List<org.json.JSONObject>): List<Note> {
+        if (edits.isEmpty()) return notes
+        var out = notes
+        for (e in edits) {
+            val id = e.optInt("id")
+            out = when (e.optString("op")) {
+                "pin" -> out.map { if (it.id == id) it.copy(pinned = e.optBoolean("pinned")) else it }
+                "edit" -> out.map { if (it.id == id) it.copy(text = e.optString("text")) else it }
+                "delete" -> out.filter { it.id != id }
+                else -> out
+            }
+        }
+        return sorted(out)
+    }
+
     fun withPin(notes: List<Note>, id: Int, pinned: Boolean): List<Note> =
         sorted(notes.map { if (it.id == id) it.copy(pinned = pinned) else it })
 }

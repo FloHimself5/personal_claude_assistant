@@ -54,4 +54,23 @@ class NotesTest {
         assertEquals(LearnedItem("c3", "Likes tea", "2026-12-01"), learned.single())
         assertTrue(NotesLogic.parseIdeas(null).isEmpty())
     }
+
+    @Test
+    fun queuedEditsAreLaidOverTheNotes() {
+        val notes = listOf(
+            io.github.jarvis.companion.data.Note(3, "c", emptyList(), false, "note", "2026-12-01"),
+            io.github.jarvis.companion.data.Note(2, "b", emptyList(), false, "note", "2026-12-01"),
+            io.github.jarvis.companion.data.Note(1, "a", emptyList(), false, "note", "2026-12-01"),
+        )
+        val edits = listOf(
+            JSONObject("""{"op":"pin","id":1,"pinned":true}"""),
+            JSONObject("""{"op":"edit","id":2,"text":"b2"}"""),
+            JSONObject("""{"op":"delete","id":3}"""),
+        )
+        val out = NotesLogic.applyEdits(notes, edits)
+        assertEquals(listOf(1, 2), out.map { it.id })
+        assertTrue(out[0].pinned)
+        assertEquals("b2", out[1].text)
+        assertEquals(notes, NotesLogic.applyEdits(notes, emptyList()))
+    }
 }

@@ -51,6 +51,13 @@ enum class LibSort(val key: String) { DATE("date"), ADDED("added"), TITLE("title
 
 /** Parsing and pure list logic of the Files screen (unit tested). */
 object FilesLogic {
+    /** The ticked items to keep offline (or drop again): never a vault file, nothing unknown. */
+    fun keepTargets(selected: Collection<String>, known: Map<String, LibItem>): List<LibItem> =
+        selected.mapNotNull { known[it] }.filter { it.source != "vault" }
+
+    /** True when every target is kept already (the bar then offers to remove the copies). */
+    fun allKept(targets: List<LibItem>, kept: Set<String>) = targets.isNotEmpty() && targets.all { it.id in kept }
+
     /** First-level folders in display order; Vault is last and locked. */
     val KINDS = listOf("Letters", "Receipts", "Contracts", "Reports", "Photos", "Documents", "Learning", "Other")
     const val VAULT = "Vault"

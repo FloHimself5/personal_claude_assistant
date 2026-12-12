@@ -62,6 +62,8 @@ data class FilesUi(
     val busy: Boolean = false,
     /** Ids ticked for a bulk action (long-press starts it); empty = not selecting. */
     val selected: Set<String> = emptySet(),
+    /** Library ids kept as offline copies on this phone (never vault files). */
+    val kept: Set<String> = emptySet(),
 ) {
     val filtering get() = sender != null || year != null || tag != null
 }
@@ -312,6 +314,38 @@ class FilesController(private val scope: CoroutineScope, private val api: () -> 
 
     fun toggleSelect(item: LibItem) = _state.update { s ->
         if (item.source == "vault") s else s.copy(selected = if (item.id in s.selected) s.selected - item.id else s.selected + item.id)
+    }
+
+    /** Everything seen so far, by id. */
+    fun known(): Map<String, LibItem> = index
+
+    fun loadKept(ctx: android.content.Context) {
+        scope.launch { _state.update { it.copy(kept = withContext(Dispatchers.IO) { io.github.jarvis.companion.files.KeptFiles.of(ctx).ids() }) } }
+    }
+
+    /** Keeps the ticked files on the phone (or removes the copies when all are kept already). The vault is skipped. */
+    fun keepSelected(ctx: android.content.Context) {
+        val targets = FilesLogic.keepTargets(_state.value.selected, index)
+        if (targets.isEmpty()) return
+        val drop = FilesLogic.allKept(targets, _state.value.kept)
+        val a = api()
+        if (a == null && !drop) return
+        _state.update { it.copy(busy = true, selected = emptySet()) }
+        scope.launch {
+            val store = io.github.jarvis.companion.files.KeptFiles.of(ctx)
+            try {
+                withContext(Dispatchers.IO) {
+                    targets.forEach { t ->
+                        if (drop) store.remove(t.id)
+                        else if (t.id !in store.ids()) store.keep(t.id, io.github.jarvis.companion.files.FileKinds.safe(t.filename.ifBlank { t.title })) { f -> a!!.libraryDownload(t.id, f) }
+                    }
+                }
+                _state.update { it.copy(busy = false, kept = store.ids()) }
+            } catch (e: Exception) {
+                fail(e)
+                _state.update { it.copy(kept = store.ids()) }
+            }
+        }
     }
 
     fun clearSelection() = _state.update { it.copy(selected = emptySet()) }

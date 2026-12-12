@@ -407,6 +407,8 @@ class InterestsFeature(Feature):
         @router.post("/interests")
         async def interests_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, SMALL_BODY)
+            if replay(data):  # a queued offline add that already arrived: do not add it twice
+                return {"ok": True, "duplicate": True}
             f = fields({"name": data.get("name"), **{k: v for k, v in data.items() if k != "name"}})
             it = svc.add(f.pop("name"), f.pop("kind", None), f.pop("strength", 2), origin="app", **f)
             return {"ok": True, "interest": it.as_dict(svc.today())}
@@ -435,7 +437,9 @@ class InterestsFeature(Feature):
             return {"ok": True, "interest": svc.mute(iid, days).as_dict(svc.today())}
 
         @router.delete("/interests/{iid}")
-        async def interests_forget(iid: int, device: Authed) -> dict[str, Any]:
+        async def interests_forget(iid: int, device: Authed, client_id: str | None = None) -> dict[str, Any]:
+            if replay({"client_id": client_id}):
+                return {"ok": True}
             one(iid)
             svc.forget(iid)
             return {"ok": True}

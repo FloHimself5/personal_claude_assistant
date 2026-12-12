@@ -1472,11 +1472,11 @@ An interest is `{id, name, kind, kind_label, strength: 1|2|3, strength_label, wa
 `author`, `game`, `tech`, `product`, `place`, `show`, `stock`, `hobby`, `person` (public figures only).
 
 - `GET /interests` -> `{interests: [], kinds: [{key, label}]}` (strongest first).
-- `POST /interests {name, kind?, strength?, watch_for?, spoiler?}` -> `{ok, interest}` (origin `app`; kind guessed when omitted;
+- `POST /interests {name, kind?, strength?, watch_for?, spoiler?, client_id?}` -> `{ok, interest}` (origin `app`; kind guessed when omitted;
   the same name again updates it). 400 on an empty name, an unknown kind or a strength outside 1..3.
 - `PATCH /interests/{id} {name?, kind?, strength?, watch_for?, spoiler?, status: "active"?}` -> `{ok, interest}` (`status: active` unmutes).
 - `POST /interests/{id}/mute {days: 1..365}` -> `{ok, interest}` (quiet through `muted_until`, then active again).
-- `DELETE /interests/{id}` -> `{ok}`: forget: the row and its saved events are deleted at once (the name is kept only so it is
+- `DELETE /interests/{id}[?client_id=]` -> `{ok}` (a replayed `client_id` is a no-op; a replayed add -> `{ok, duplicate}`): forget: the row and its saved events are deleted at once (the name is kept only so it is
   never suggested again).
 - `GET /interests/shared` -> `{enabled, partner, shared: [{key, name, kind}], waiting: [...], declined: [...]}`: interests shared
   with the partner (needs the `us` feature and a partner; otherwise `enabled: false` and empty lists). Shared = both said yes;

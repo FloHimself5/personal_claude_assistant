@@ -67,4 +67,17 @@ class ListsTest {
         assertTrue(Sections.byId(MorePage.LISTS) != null)
         assertTrue(Sections.titleRes(MorePage.LISTS) != null)
     }
+
+    @Test
+    fun queuedItemEditsAndDeletesShowInTheList() {
+        val d = ListsLogic.parseDetail(JSONObject("""{"id":"l1","name":"Groceries","items":[{"id":1,"text":"a","done":false},{"id":2,"text":"b","done":false}]}"""))
+        val ops = listOf(
+            JSONObject("""{"op":"delete","ref":"l1","item_id":1}"""),
+            JSONObject("""{"op":"text","ref":"l1","item_id":2,"text":"b2"}"""),
+            JSONObject("""{"op":"delete","ref":"other","item_id":2}"""),
+        )
+        val out = ListsLogic.withPending(d, ops)
+        assertEquals(listOf(2), out.items.map { it.id })
+        assertEquals("b2", out.items.single().text)
+    }
 }

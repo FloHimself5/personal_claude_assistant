@@ -1691,6 +1691,8 @@
     <string name="files_rename">Umbenennen</string>
     <string name="files_retag">Tags</string>
     <string name="files_move">Verschieben</string>
+    <string name="files_keep_offline">Offline behalten</string>
+    <string name="files_unkeep_offline">Offline-Kopie entfernen</string>
     <string name="files_delete">Löschen</string>
     <string name="files_cancel">Abbrechen</string>
     <string name="files_save">Speichern</string>

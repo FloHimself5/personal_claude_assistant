@@ -59,7 +59,8 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
                 "dismiss" -> a.interestForYouDismiss(id, j.getString("title"), op.id)
                 "patch" -> a.interestPatch(id, j.getJSONObject("body").put("client_id", op.id))
                 "mute" -> a.interestMute(id, j.getInt("days"), op.id)
-                "forget" -> a.interestForget(id)
+                "forget" -> a.interestForget(id, op.id)
+                "add" -> a.interestAdd(j.getJSONObject("body").put("client_id", op.id))
             }
         } catch (e: ApiException) {
             if (e.code != 404) throw e // 404: already forgotten elsewhere, nothing left to do
@@ -135,19 +136,26 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
 
     fun errorShown() = _state.update { it.copy(error = null) }
 
-    /** Add (id null) or edit. */
-    fun save(id: Int?, body: org.json.JSONObject) = change { a -> if (id == null) a.interestAdd(body) else a.interestPatch(id, body) }
+    /** Add (id null) or edit; with no signal the add or edit waits in the outbox (client_id: applied once). */
+    fun save(id: Int?, body: org.json.JSONObject) = saveThen(id, body) { }
 
-    /** Like [save], but reports back: null = saved, else the error text (the form stays open on an error). */
+    /** Like [save], but reports back: null = saved (or queued), else the error text (the form stays open on an error). */
     fun saveThen(id: Int?, body: org.json.JSONObject, done: (String?) -> Unit) {
         val a = api() ?: return done("Not connected")
         scope.launch {
+            val qid = OfflineLogic.newId()
+            val op = (if (id == null) org.json.JSONObject().put("op", "add") else op("patch", id))
+                .put("body", body).put("title", body.optString("name"))
             try {
-                if (id == null) a.interestAdd(body) else a.interestPatch(id, body)
+                sendOp(a, QueuedOp(qid, QueuedOp.INTEREST, op.toString(), 0))
                 refresh()
                 done(null)
             } catch (e: Exception) {
-                done((e as? ApiException)?.message ?: e.message ?: "$e")
+                val o = offline
+                if (o != null && OfflineLogic.isOffline(e)) {
+                    o.enqueue(QueuedOp.INTEREST, op.toString(), qid)
+                    done(null)
+                } else done((e as? ApiException)?.message ?: e.message ?: "$e")
             }
         }
     }

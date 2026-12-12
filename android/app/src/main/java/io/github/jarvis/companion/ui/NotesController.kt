@@ -41,6 +41,9 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     private fun queuedNotes(): List<Note> =
         NotesLogic.pending(offline?.queued(QueuedOp.NOTE)?.map { it.text to it.ts }.orEmpty())
 
+    private fun edited(notes: List<Note>): List<Note> =
+        NotesLogic.applyEdits(notes, offline?.queued(QueuedOp.NOTE_EDIT)?.mapNotNull { runCatching { org.json.JSONObject(it.text) }.getOrNull() }.orEmpty())
+
     /** The last notes and journal from the cache (no signal), with the queued notes on top. */
     private fun showCached() {
         val c = cache ?: return
@@ -49,7 +52,7 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
         val tag = _state.value.tag
         _state.update {
             it.copy(
-                notes = queuedNotes() + if (tag.isBlank()) notes else notes.filter { n -> tag in n.tags },
+                notes = queuedNotes() + edited(if (tag.isBlank()) notes else notes.filter { n -> tag in n.tags }),
                 journal = journal, loaded = true, error = null,
             )
         }
@@ -57,6 +60,39 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
 
     /** Set by the view model: a note added while the server is unreachable waits there. */
     var offline: OfflineController? = null
+        set(v) {
+            field = v
+            v?.register(QueuedOp.NOTE_EDIT) { a, op -> sendEdit(a, op) }
+        }
+
+    private suspend fun sendEdit(a: Api, op: QueuedOp) {
+        val j = org.json.JSONObject(op.text)
+        val id = j.getInt("id")
+        try {
+            when (j.getString("op")) {
+                "pin" -> a.notePin(id, j.getBoolean("pinned"))
+                "edit" -> a.noteEdit(id, j.getString("text"))
+                "delete" -> a.noteDelete(id)
+            }
+        } catch (e: ApiException) {
+            if (e.code != 404) throw e // 404: deleted elsewhere meanwhile
+        }
+    }
+
+    /** Send an edit now; with no signal it waits in the outbox (one entry per note and kind, the latest wins). */
+    private suspend fun sendOrQueue(a: Api, op: org.json.JSONObject) {
+        val kind = op.getString("op")
+        val id = "ne:$kind:${op.getInt("id")}"
+        try {
+            sendEdit(a, QueuedOp(id, QueuedOp.NOTE_EDIT, op.toString(), 0))
+        } catch (e: Exception) {
+            val q = offline
+            if (q == null || !OfflineLogic.isOffline(e)) throw e
+            q.submit(QueuedOp.NOTE_EDIT, id, op.toString())
+        }
+    }
+
+    private fun editOp(kind: String, n: Note) = org.json.JSONObject().put("op", kind).put("id", n.id).put("title", n.text.take(40))
 
     private fun fail(e: Exception) = _state.update { it.copy(loaded = true, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
@@ -69,7 +105,7 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
                 val journal = a.journal()
                 if (tag.isBlank()) cache?.put(NOTES, NotesLogic.listJson(notes))
                 cache?.put(JOURNAL, NotesLogic.listJson(journal))
-                _state.update { it.copy(notes = queuedNotes() + notes, journal = journal, loaded = true, error = null) }
+                _state.update { it.copy(notes = queuedNotes() + edited(notes), journal = journal, loaded = true, error = null) }
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e) && cache?.get(NOTES) != null) showCached() else fail(e)
             }
@@ -115,10 +151,11 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
 
     fun pin(n: Note) {
         val a = api() ?: return
+        if (n.id < 0) return
         _state.update { it.copy(notes = NotesLogic.withPin(it.notes, n.id, !n.pinned)) }
         scope.launch {
             try {
-                a.notePin(n.id, !n.pinned)
+                sendOrQueue(a, editOp("pin", n).put("pinned", !n.pinned))
             } catch (e: Exception) {
                 fail(e)
                 refresh()
@@ -133,7 +170,7 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
         _state.update { s -> s.copy(notes = s.notes.map { x -> if (x.id == n.id) x.copy(text = t) else x }, results = s.results.map { x -> if (x.id == n.id) x.copy(text = t) else x }) }
         scope.launch {
             try {
-                a.noteEdit(n.id, t)
+                sendOrQueue(a, editOp("edit", n).put("text", t))
                 refresh()
             } catch (e: Exception) {
                 fail(e)
@@ -144,10 +181,11 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
 
     fun delete(n: Note) {
         val a = api() ?: return
+        if (n.id < 0) return
         _state.update { it.copy(notes = it.notes.filter { x -> x.id != n.id }, results = it.results.filter { x -> x.id != n.id }) }
         scope.launch {
             try {
-                a.noteDelete(n.id)
+                sendOrQueue(a, editOp("delete", n))
             } catch (e: Exception) {
                 fail(e)
                 refresh()

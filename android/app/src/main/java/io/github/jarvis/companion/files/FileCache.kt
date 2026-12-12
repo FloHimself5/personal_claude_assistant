@@ -32,6 +32,7 @@ object FileCache {
 
     /** Cached copy of a library file (`/library/{id}/download`, needs the device token); [id] is the library id. */
     suspend fun getLibrary(ctx: Context, api: Api, id: String, name: String): File {
+        KeptFiles.of(ctx).fileFor(id)?.let { return it } // kept offline by the user
         val f = File(dir(ctx), FileKinds.cacheName("/library/$id/download", name))
         if (f.isFile && f.length() > 0) {
             f.setLastModified(System.currentTimeMillis())

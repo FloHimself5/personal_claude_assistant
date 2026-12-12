@@ -28,8 +28,14 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** One Learn card rating given offline (JSON `{card_id, rating, seconds}`; id = the server's dedupe `client_id`). */
         const val REVIEW = "review"
 
+        /** A note pin/edit/delete made offline (JSON `{op, id, ...}`; id `ne:<op>:<note id>`, the latest one wins). */
+        const val NOTE_EDIT = "note_edit"
+
+        /** A list item edit/delete made offline (JSON `{op, ref, item_id, text?}`; id `le:<op>:<ref>:<item id>`). */
+        const val LIST_EDIT = "list_edit"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW)
+        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT)
     }
 }
 

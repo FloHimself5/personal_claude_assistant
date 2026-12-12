@@ -1737,6 +1737,8 @@
     <string name="files_rename">Rename</string>
     <string name="files_retag">Tags</string>
     <string name="files_move">Move</string>
+    <string name="files_keep_offline">Keep offline</string>
+    <string name="files_unkeep_offline">Remove offline copy</string>
     <string name="files_delete">Delete</string>
     <string name="files_cancel">Cancel</string>
     <string name="files_save">Save</string>

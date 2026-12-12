@@ -42,6 +42,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         set(v) {
             field = v
             v?.register(QueuedOp.LIST) { a, op -> send(a, op) }
+            v?.register(QueuedOp.LIST_EDIT) { a, op -> sendEdit(a, op) }
         }
 
     init {
@@ -52,7 +53,8 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     private fun pendingOps(): List<JSONObject> =
-        offline?.queued(QueuedOp.LIST)?.mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }.orEmpty()
+        (offline?.queued(QueuedOp.LIST).orEmpty() + offline?.queued(QueuedOp.LIST_EDIT).orEmpty())
+            .mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }
 
     private fun cachedDetail(ref: String): ListDetail? =
         cache?.getJson(DETAIL + ref)?.let { ListsLogic.withPending(ListsLogic.parseDetail(it), pendingOps()) }
@@ -69,6 +71,32 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (cid.isNotEmpty()) a.listItemUpsert(ref, cid, o.optString("text").ifEmpty { null }, done)
         else if (done != null) a.listItemDone(ref, o.optInt("item_id"), done)
         if (_state.value.detail?.summary?.id == ref) refresh()
+    }
+
+    private suspend fun sendEdit(a: Api, op: QueuedOp) {
+        val o = JSONObject(op.text)
+        val ref = o.optString("ref")
+        try {
+            when (o.optString("op")) {
+                "delete" -> a.listItemDelete(ref, o.optInt("item_id"))
+                "text" -> a.listItemText(ref, o.optInt("item_id"), o.optString("text"))
+            }
+        } catch (e: ApiException) {
+            if (e.code != 404) throw e // item already gone
+        }
+    }
+
+    /** Item edit/delete: sent now, or (no signal) kept in the outbox, one entry per item and kind, latest wins. */
+    private suspend fun editOrQueue(a: Api, ref: String, kind: String, itemId: Int, text: String? = null) {
+        val body = JSONObject().put("op", kind).put("ref", ref).put("item_id", itemId).apply { text?.let { put("text", it) } }
+        val id = "le:$kind:$ref:$itemId"
+        try {
+            sendEdit(a, QueuedOp(id, QueuedOp.LIST_EDIT, body.toString(), 0))
+        } catch (e: Exception) {
+            val q = offline
+            if (q == null || !OfflineLogic.isOffline(e)) throw e
+            q.submit(QueuedOp.LIST_EDIT, id, body.toString())
+        }
     }
 
     /** Queue an item change for later (no signal); the open list shows it at once. */
@@ -214,13 +242,13 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
 
     fun commitRemove(id: Int) {
         val d = _state.value.detail ?: return
-        run { a -> a.listItemDelete(d.summary.id, id) }
+        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
     }
 
     fun remove(id: Int) {
         val d = _state.value.detail ?: return
         update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
-        run { a -> a.listItemDelete(d.summary.id, id) }
+        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
     }
 
     fun move(id: Int, delta: Int) {
@@ -242,7 +270,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (text.isBlank() || id < 0) return
         val t = text.trim()
         update { cur -> withItems(cur, cur.items.map { if (it.id == id) it.copy(text = t) else it }) }
-        run { a -> a.listItemText(d.summary.id, id, t) }
+        run { a -> editOrQueue(a, d.summary.id, "text", id, t) }
     }
 
     fun archive(on: Boolean) {

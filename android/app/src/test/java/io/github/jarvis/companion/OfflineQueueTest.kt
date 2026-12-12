@@ -35,6 +35,11 @@ class OfflineQueueTest {
         assertTrue(q.all().isEmpty())
         assertTrue(OfflineQueue(f).all().isEmpty())
         f.delete()
+    @Test fun noteAndListEditsAreStateKinds() {
+        val now = 10 * day
+        val ops = listOf(op("n", 0, QueuedOp.NOTE_EDIT), op("l", 0, QueuedOp.LIST_EDIT), op("c", 0))
+        assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
+        assertEquals(listOf("n", "l"), OfflineLogic.sendable(ops, now, false).map { it.id })
     }
 
     @Test fun backoffDoublesAndCaps() {

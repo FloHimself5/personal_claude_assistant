@@ -97,6 +97,10 @@ object ListsLogic {
     fun withPending(d: ListDetail, ops: List<JSONObject>): ListDetail {
         var items = d.items
         for (o in ops.filter { it.optString("ref") == d.summary.id }) {
+            when (o.optString("op")) { // an item edit/delete made offline (queued as `list_edit`)
+                "delete" -> { items = without(items, o.optInt("item_id")); continue }
+                "text" -> { items = items.map { if (it.id == o.optInt("item_id")) it.copy(text = o.optString("text")) else it }; continue }
+            }
             val done = if (o.has("done")) o.optBoolean("done") else null
             val cid = o.optString("cid")
             if (cid.isNotEmpty()) {

@@ -153,4 +153,30 @@ class FilesTest {
         // the existing sources still work
         assertEquals(RowBadge.NEEDS_YOU, BadgeLogic.spaces(mapOf(MorePage.PAPERWORK to RowBadge.NEEDS_YOU), 0)[Spaces.PAPERS])
     }
+
+    @Test
+    fun keepOfflineSkipsTheVaultAndUnknownIds() {
+        val lib = item()
+        val vault = lib.copy(id = "vault:1", source = "vault")
+        val known = mapOf(lib.id to lib, vault.id to vault)
+        val targets = FilesLogic.keepTargets(listOf(lib.id, vault.id, "nope"), known)
+        assertEquals(listOf(lib.id), targets.map { it.id })
+        assertFalse(FilesLogic.allKept(targets, emptySet()))
+        assertTrue(FilesLogic.allKept(targets, setOf(lib.id)))
+        assertFalse(FilesLogic.allKept(emptyList(), setOf(lib.id)))
+    }
+
+    @Test
+    fun keptFilesAreStoredListedAndRemoved() { kotlinx.coroutines.runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("kept").toFile()
+        val k = io.github.jarvis.companion.files.KeptFiles(dir)
+        assertNull(k.fileFor("lib:1"))
+        k.keep("lib:1", "a.pdf") { it.writeText("x") }
+        assertEquals(setOf("lib:1"), io.github.jarvis.companion.files.KeptFiles(dir).ids())
+        assertEquals("x", k.fileFor("lib:1")!!.readText())
+        k.remove("lib:1")
+        assertTrue(k.ids().isEmpty())
+        dir.deleteRecursively()
+        }
+    }
 }

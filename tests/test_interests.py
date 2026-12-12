@@ -567,5 +567,15 @@ async def test_api_offline_replay_and_dismiss(parts, tmp_path):
             "dismissed"
         ] == 0
         assert (await c.get("/api/v1/interests/for-you", headers=auth)).json()["items"] == []
+        # add with a client_id: a replay adds nothing; forget with a client_id: a replay is ok
+        n0 = len((await c.get("/api/v1/interests", headers=auth)).json()["interests"])
+        a = {"name": "Other Show", "kind": "show", "client_id": "a1"}
+        await c.post("/api/v1/interests", headers=auth, json=a)
+        assert (await c.post("/api/v1/interests", headers=auth, json=a)).json()["duplicate"]
+        lst = (await c.get("/api/v1/interests", headers=auth)).json()["interests"]
+        assert len(lst) == n0 + 1
+        oid = next(i["id"] for i in lst if i["name"] == "Other Show")
+        assert (await c.delete(f"/api/v1/interests/{oid}?client_id=f1", headers=auth)).json()["ok"]
+        assert (await c.delete(f"/api/v1/interests/{oid}?client_id=f1", headers=auth)).json()["ok"]
         bad = {"interest_id": "x"}
         assert (await c.post("/api/v1/interests/for-you/dismiss", headers=auth, json=bad)).status_code == 400
