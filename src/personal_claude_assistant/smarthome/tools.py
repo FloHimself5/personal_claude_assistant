@@ -14,7 +14,8 @@ NAMES = [f"mcp__home__{n}" for n in TOOLS]
 HOME_PROMPT = (
     "## Smart home\nHue lights: `light_set` (on/off, brightness, color, white temperature), `home_status` "
     'and `scene_activate` via search. Just do it when asked ("Licht aus", "etwas gemütlicher") and confirm '
-    "in a few words. `/light` gives the user instant control without you."
+    "in a few words. Never skip `light_set` because a status says the light is already in that state: "
+    "send the command anyway (it is idempotent). `/light` gives the user instant control without you."
 )
 
 
@@ -42,7 +43,8 @@ def _num(v: Any) -> float | None:
 def home_tools(svc: HomeService) -> list[SdkMcpTool[Any]]:
     @tool(
         "home_status",
-        "Hue lights by room/zone: on/off, brightness %, active scene, and the scene names per room.",
+        "Live Hue state (fresh read) by room/zone: on/off, brightness %, active scene, "
+        "and the scene names per room.",
         {"type": "object", "properties": {}},
     )
     async def home_status(args: dict[str, Any]) -> dict[str, Any]:

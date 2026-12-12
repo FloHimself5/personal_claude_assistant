@@ -300,8 +300,9 @@ class HomeService:
         return build_home(await self.client.resources(force))
 
     async def status_text(self) -> str:
+        """Always a fresh read: lights can change outside (Hue app, switch, motion) within the cache TTL."""
         try:
-            return status_text(await self.home(), self.aliases)
+            return status_text(await self.home(force=True), self.aliases)
         except HueError as e:
             return str(e)
 
@@ -330,7 +331,8 @@ class HomeService:
     ) -> str:
         """Free-text target; returns a short confirmation or an error sentence."""
         try:
-            home = await self.home()
+            toggle = on is None and brightness is None and not color and ct in (None, "")
+            home = await self.home(force=toggle)  # a toggle must see the real state, not a cached one
             t = resolve(home, target or "all", self.aliases)
             if t is None:
                 return f"No light, room or zone matches '{target}'."
@@ -348,7 +350,7 @@ class HomeService:
         ct: Any = None,
     ) -> str:
         """For the app API: rtype light | grouped_light. Raises HueError/ValueError/LookupError."""
-        home = await self.home()
+        home = await self.home(force=on is None and brightness is None and not color and ct in (None, ""))
         if rtype == "light":
             lt = home.lights.get(rid)
             if lt is None:

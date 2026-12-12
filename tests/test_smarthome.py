@@ -486,3 +486,24 @@ async def test_api_home(api, bridge):
     async with client(home=None) as c:
         assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["home"] is False
         assert (await c.get("/api/v1/home", headers=auth)).status_code == 404
+
+
+def _set_floor_spot(bridge: FakeBridge, on: bool) -> None:
+    for d in bridge.res["light"]:
+        if d["metadata"]["name"] == "Floor Spot":
+            d["on"] = {"on": on}
+
+
+async def test_status_is_fresh_and_toggle_sees_outside_changes(svc, bridge):
+    """Regression: a light switched on outside Jarvis within the cache TTL must not read as off."""
+    _set_floor_spot(bridge, False)
+    await svc.home()  # fills the 30 s cache
+    _set_floor_spot(bridge, True)  # switched on in the Hue app, bypassing our PUTs
+    assert "Floor Spot: on" in await svc.status_text()
+    _set_floor_spot(bridge, False)
+    await svc.home()
+    _set_floor_spot(bridge, True)
+    assert await svc.set("floor spot") == "Floor Spot: off."  # toggle used a fresh read
+    n = len(bridge.puts)
+    assert await svc.set("floor spot", on=False) == "Floor Spot: off."
+    assert len(bridge.puts) == n + 1  # explicit off is always sent
