@@ -1312,6 +1312,15 @@ Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/jou
 `journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
 tiers apply); the next plain message within `answer_window_hours` is saved as that day's journal entry ("skip" drops it).
 
+## Developer inbox: `/dev/inbox` (`features.devbridge`, admin instance only)
+
+Two-way inbox with the Claude Code dev session (`docs/devbridge.md`); the routes exist only on the admin instance with
+`devbridge.enabled`. Entry: `{id, ts, kind: hint|task|question, text, priority: low|normal|high,
+status: new|seen|working|done|wontdo, answer, updated, by: jarvis|app|dev}`; text is secret-masked.
+
+- `GET /dev/inbox?status=&limit=` -> `{entries: [], count}` newest first; `status=open` = new/seen/working.
+- `POST /dev/inbox {text, kind?, priority?}` -> `{ok, entry}` (kind default hint; 400 for empty text or bad kind/priority).
+
 ## Ideas inbox: `/ideas` (`features.ideas`)
 
 Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/ideas.md` (one line each, newest at the bottom;

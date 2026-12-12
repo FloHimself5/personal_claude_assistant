@@ -15,8 +15,8 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("On the go", ("driving", "commute", "location", "transit", "parking", "travel_auto", "warnings")),
     ("Jarvis", ("delegation", "inbox", "autonomy", "overview", "context", "credits", "fastpath",
                 "usersettings", "nightshift", "feedback", "regression", "claude_login", "dashboard",
-                "admin_console", "connections", "device_actions", "app", "notify", "notifications",
-                "discord_board", "desktop", "instance")),
+                "admin_console", "devbridge", "connections", "device_actions", "app", "notify",
+                "notifications", "discord_board", "desktop", "instance")),
     ("System", ("security", "backup", "logging", "debugger", "doctor", "connectivity", "diagnostics",
                 "usage", "update_canary")),
 )  # fmt: skip
@@ -29,7 +29,8 @@ FEATURE_LABELS = {
     "usersettings": "Settings from chat", "nightshift": "Night shift", "claude_login": "Claude login",
     "update_canary": "Update canary", "admin_console": "Admin console", "warnings": "Weather warnings",
     "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
-    "context": "Day facts", "credits": "Credits", "fastpath": "Fast path", "notify": "Web push",
+    "context": "Day facts", "devbridge": "Developer inbox", "credits": "Credits",
+    "fastpath": "Fast path", "notify": "Web push",
 }  # fmt: skip
 GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
 
@@ -53,7 +54,8 @@ LABELS_DE = {
     "device_actions": "Handy-Aktionen", "health_weekly": "Wochen-Gesundheit", "health": "Gesundheit",
     "usersettings": "Einstellungen per Chat", "nightshift": "Nachtschicht", "warnings": "Wetterwarnungen",
     "lidl": "Lidl-Kassenbons", "us": "Gemeinsamer Bereich", "app": "Handy-App", "delegation": "Sub-Agenten",
-    "context": "Tagesfakten", "location": "Standort", "calendar": "Kalender", "notes": "Notizen",
+    "context": "Tagesfakten", "devbridge": "Entwickler-Postfach", "location": "Standort",
+    "calendar": "Kalender", "notes": "Notizen",
     "lists": "Listen", "workouts": "Training", "birthdays": "Geburtstage", "expenses": "Ausgaben",
     "contracts": "Verträge", "paperwork": "Papierkram", "learning": "Sprachenlernen", "jokes": "Witze",
     "backup": "Backup", "security": "Sicherheit", "autonomy": "Automatik", "overview": "Übersicht",

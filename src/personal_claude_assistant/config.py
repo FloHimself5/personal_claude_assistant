@@ -1632,6 +1632,13 @@ class NotesConfig(BaseModel):
     """How long the next plain message counts as the answer."""
 
 
+class DevbridgeConfig(BaseModel):
+    """Developer inbox (devbridge/, admin instance only): hints, tasks and questions between Jarvis and the
+    Claude Code dev session in `<workspace>/dev-inbox.jsonl`. Reads and writes that file only."""
+
+    enabled: bool = False
+
+
 class IdeasConfig(BaseModel):
     """Ideas inbox (ideas/): ideas and wishes for Jarvis or the app go to `<workspace>/ideas.md` of this
     instance (never to PLAN.md or other plan files); the developer session reads the file later."""
@@ -2045,6 +2052,7 @@ class Settings(BaseModel):
     health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
     notes: NotesConfig = Field(default_factory=NotesConfig)
     ideas: IdeasConfig = Field(default_factory=IdeasConfig)
+    devbridge: DevbridgeConfig = Field(default_factory=DevbridgeConfig)
     interests: InterestsConfig = Field(default_factory=InterestsConfig)
     care: CareConfig = Field(default_factory=CareConfig)
     checkups: CheckupsConfig = Field(default_factory=CheckupsConfig)

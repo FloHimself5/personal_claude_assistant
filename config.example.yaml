@@ -456,6 +456,11 @@ app:
   max_upload_mb: 20
   keep_events: 200            # events kept for Last-Event-ID resume
 
+# Developer inbox (admin instance only): hints/tasks/questions between Jarvis and the Claude Code dev session
+# in workspace/dev-inbox.jsonl. Tools dev_note / dev_status, `/dev`, GET/POST /api/v1/dev/inbox (docs/devbridge.md).
+devbridge:
+  enabled: false
+
 # Shelly smart plugs (Gen2+/Gen3 local HTTP RPC, Gen1 fallback): Jarvis tools plug_status / plug_set, `/plug`,
 # GET /api/v1/plugs and POST /api/v1/plugs/<name> {"on": true|false, "confirm": true}.
 plugs:
