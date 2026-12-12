@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3 (2026-12-12) — smart plugs, media pause, fresher light state
+- **Smart plugs**: Shelly plugs (Gen2+/Gen3, Gen1 fallback) with chat tools, `/plug`, a Plugs card in the Home tab, "all lights off" includes plugs (critical plugs stay on), and every electricity reading kept in a database (`/plug readings`, CSV export).
+- **Recording**: music and media pause while you record a voice message (Settings switch, on by default).
+- **Lights**: Jarvis reads fresh light state, so it no longer says "already off" for a light that is on.
+- **Money and lists**: native Lidl receipt card; list changes work offline; quiet connection notification; custom exercises get muscle group and equipment.
+
 ## 0.7.2 (2026-12-12) — works offline, buttons act directly, Health dashboard
 - **Offline**: the app keeps a copy of what it last loaded (with an "as of" marker), queues your changes in one outbox with a sync chip (Retry / Discard), uploads in the background and keeps the chat history; widgets show their age. Mail is never cached.
 - **Buttons act directly**: todos, commute, messages and briefing open their own sheets; lights off with Undo; cookable recipes view; scan entry; Home scene suggestions. New `/todos` endpoints and `POST /messages/send`.
