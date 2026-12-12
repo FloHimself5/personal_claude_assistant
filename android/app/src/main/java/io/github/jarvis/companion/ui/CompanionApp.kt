@@ -118,6 +118,7 @@ fun CompanionApp(vm: AppViewModel) {
     val undoLabel = stringResource(R.string.ts_undo)
     val lightsOff: () -> Unit = {
         scope.launch {
+            launch { vm.plugs.allOff() }
             val before = vm.home.allOff() ?: return@launch
             if (!before.anyOn) { snackbar.showSnackbar(lightsAlready); return@launch }
             val r = snackbar.showSnackbar(lightsDone, actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Long)
@@ -235,10 +236,10 @@ fun CompanionApp(vm: AppViewModel) {
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
                 onOpen = openCard, onTodos = { toolSheet = ToolSheet.TODOS.id },
             )
-            Sections.HOME -> HomeScreen(vm.home, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
+            Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = openCard)
-            Sections.HOME -> HomeScreen(vm.home)
+            Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt, onOpenContractDoc = vm::openContractDoc)
             Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)

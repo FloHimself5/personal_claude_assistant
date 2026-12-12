@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 class ApiException(val code: Int, message: String) : IOException(message)
 
 /** Thin client for the server's `/api/v1` (see docs/app-api.md). */
-class Api(private val baseUrl: String, private val token: String?) {
+class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     private fun url(path: String) = baseUrl.trimEnd('/') + "/api/v1" + path
 
@@ -736,6 +736,18 @@ class Api(private val baseUrl: String, private val token: String?) {
         val o = call(post("/home", body))
         return o.optString("text") to parseHome(o.getJSONObject("home"))
     }
+
+    /** Shelly plugs (`GET /plugs`); 404 (ApiException) when the feature is off. */
+    override suspend fun plugs(): List<Plug> = parsePlugs(call(request("/plugs").build()))
+
+    /** `POST /plugs/<name>`; 409 means a critical plug needs `confirm`. */
+    override suspend fun setPlug(name: String, on: Boolean, confirm: Boolean): Plug {
+        val seg = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        return parsePlug(call(post("/plugs/$seg", JSONObject().put("on", on).put("confirm", confirm))))
+    }
+
+    /** `POST /plugs/all`: every non-critical plug off. */
+    override suspend fun plugsAllOff(): List<Plug> = parsePlugs(call(post("/plugs/all", JSONObject().put("on", false))))
 
     /** Live sub-agent jobs (`GET /jobs`): active first, then finished in the last 2 h. */
     suspend fun jobs(activeOnly: Boolean = false, receivedAt: Long = 0L): List<LiveJob> =

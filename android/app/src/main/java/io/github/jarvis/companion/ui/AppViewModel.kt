@@ -166,6 +166,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(safeScope, { api }, ::handleError)
 
+    /** Plugs section of the Home tab (Shelly), hidden when the server has no `/plugs`. */
+    val plugs = PlugsController(safeScope, { api }, ::handleError)
+
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
     val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
@@ -295,6 +298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api = null
         lastEventId = null
         home.clear()
+        plugs.clear()
         kitchen.clear()
         money.clear()
         today.clear()

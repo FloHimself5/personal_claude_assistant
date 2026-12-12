@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,17 +50,29 @@ import io.github.jarvis.companion.data.HomeGroup
 import io.github.jarvis.companion.data.HomeLight
 import io.github.jarvis.companion.data.HomeLogic
 import io.github.jarvis.companion.data.HomeModel
+import io.github.jarvis.companion.data.Plug
+import io.github.jarvis.companion.data.PlugModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}, onLeaving: (() -> Unit)? = null) {
+fun HomeScreen(home: HomeController, plugs: PlugsController? = null, modifier: Modifier = Modifier, onOpenConnections: () -> Unit = {}, onLeaving: (() -> Unit)? = null) {
     val ui by home.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { home.refresh(force = false) }
+    val plugsUi = plugs?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(Unit) { home.refresh(force = false); plugs?.refresh() }
     PullToRefreshBox(
         isRefreshing = ui.loading,
-        onRefresh = { home.refresh(force = true) },
+        onRefresh = { home.refresh(force = true); plugs?.refresh() },
         modifier = modifier.fillMaxSize(),
     ) {
+        plugsUi?.confirm?.let { name ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { plugs?.dismissConfirm() },
+                title = { Text(name) },
+                text = { Text(stringResource(R.string.ui_plug_confirm_off)) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { plugs?.confirmOff() }) { Text(stringResource(R.string.ui_plug_switch_off)) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { plugs?.dismissConfirm() }) { Text(stringResource(R.string.cancel)) } },
+            )
+        }
         val state = ui.home
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         ScrollToTopOnRetap(listState)
@@ -114,6 +127,10 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnec
                     }
                 }
             }
+            val plugList = plugsUi?.plugs
+            if (plugs != null && !plugList.isNullOrEmpty()) {
+                item(key = "plugs") { PlugsCard(plugList, plugsUi.error, plugs) }
+            }
             items(state.groups, key = { it.id }) { g -> GroupCard(g, home) }
             if (state.otherLights.isNotEmpty()) {
                 item {
@@ -123,6 +140,26 @@ fun HomeScreen(home: HomeController, modifier: Modifier = Modifier, onOpenConnec
                             state.otherLights.forEach { LightRow(it, home) }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlugsCard(list: List<Plug>, error: String?, plugs: PlugsController) {
+    GlassCard(Modifier.fillMaxWidth(), padding = 12.dp) {
+        Column {
+            Text(stringResource(R.string.ui_plugs), style = MaterialTheme.typography.titleMedium)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            list.forEach { p ->
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).alpha(if (p.reachable) 1f else 0.5f)) {
+                        Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val sub = if (!p.reachable) p.error ?: stringResource(R.string.ui_plug_unreachable) else PlugModel.powerLabel(p)
+                        sub?.let { MonoLabel(it) }
+                    }
+                    Switch(checked = p.on, enabled = p.reachable, onCheckedChange = { plugs.set(p.name, it) })
                 }
             }
         }

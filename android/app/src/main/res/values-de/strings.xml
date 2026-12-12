@@ -1816,6 +1816,10 @@
     <string name="ui_no_app_for_link">Keine App kann diesen Link öffnen</string>
     <string name="ui_home_all_on">Alle an</string>
     <string name="ui_home_all_off">Alle aus</string>
+    <string name="ui_plugs">Steckdosen</string>
+    <string name="ui_plug_unreachable">Nicht erreichbar</string>
+    <string name="ui_plug_confirm_off">Diese Steckdose ist als kritisch markiert. Trotzdem ausschalten?</string>
+    <string name="ui_plug_switch_off">Ausschalten</string>
     <string name="ui_home_no_lights">Keine Lampen gefunden</string>
     <string name="ui_home_no_lights_hint">Koppel deine Hue-Bridge unter Verbindungen, dann erscheinen hier deine Räume.</string>
     <string name="ui_home_open_connections">Verbindungen öffnen</string>

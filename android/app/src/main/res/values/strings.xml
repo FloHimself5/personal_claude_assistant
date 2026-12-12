@@ -1817,6 +1817,10 @@
     <string name="ui_no_app_for_link">No app can open this link</string>
     <string name="ui_home_all_on">All on</string>
     <string name="ui_home_all_off">All off</string>
+    <string name="ui_plugs">Plugs</string>
+    <string name="ui_plug_unreachable">Unreachable</string>
+    <string name="ui_plug_confirm_off">This plug is marked critical. Switch it off anyway?</string>
+    <string name="ui_plug_switch_off">Switch off</string>
     <string name="ui_home_no_lights">No lights found</string>
     <string name="ui_home_no_lights_hint">Pair your Hue bridge under Connections and your rooms show up here.</string>
     <string name="ui_home_open_connections">Open Connections</string>
