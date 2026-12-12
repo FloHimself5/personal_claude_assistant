@@ -120,6 +120,7 @@ class CreditStore:
                 five_hour_util REAL, seven_day_util REAL, period_resets_at REAL,
                 window TEXT, window_resets_at REAL)"""
         )
+        self._db.execute("CREATE INDEX IF NOT EXISTS credit_state_ts ON credit_state (ts, id)")
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS credit_calibrations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -270,9 +271,22 @@ class CreditStore:
         row = self._db.execute("SELECT * FROM credit_state ORDER BY id DESC LIMIT 1").fetchone()
         return dict(row) if row else None
 
-    def _states(self, until: float) -> list[sqlite3.Row]:
+    def _states(self, since: float, until: float) -> list[sqlite3.Row]:
+        """The states that can shape an interval reaching past `since`: from the last 'not using' state
+        at or before `since` on. Whatever came before that state ended before it, so the minute poll
+        does not load the whole history (the table gains a row with every change of a percentage)."""
+        first = self._db.execute(
+            "SELECT ts, id FROM credit_state WHERE ts <= ? AND COALESCE(is_using_overage, 0) = 0 "
+            "ORDER BY ts DESC, id DESC LIMIT 1",
+            (since,),
+        ).fetchone()
+        if first is None:
+            return self._db.execute(
+                "SELECT * FROM credit_state WHERE ts <= ? ORDER BY ts, id", (until,)
+            ).fetchall()
         return self._db.execute(
-            "SELECT * FROM credit_state WHERE ts <= ? ORDER BY ts, id", (until,)
+            "SELECT * FROM credit_state WHERE ts <= ? AND (ts > ? OR (ts = ? AND id >= ?)) ORDER BY ts, id",
+            (until, first["ts"], first["ts"], first["id"]),
         ).fetchall()
 
     def overage_intervals(self, since: datetime | float, until: datetime | float) -> list[Interval]:
@@ -289,7 +303,7 @@ class CreditStore:
                 raw.append((cur[0], end, is_open, cur[2]))
             cur = None
 
-        for s in self._states(t1):
+        for s in self._states(t0, t1):
             using = _is_using(s)
             wr = s["window_resets_at"]
             if cur is not None and cur[1] is not None and s["ts"] >= cur[1]:

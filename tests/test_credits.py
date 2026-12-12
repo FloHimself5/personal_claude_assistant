@@ -65,6 +65,36 @@ def test_intervals_mixed_states(tmp_path):
     assert s.current_state()["is_using_overage"] == 1
 
 
+def test_intervals_from_a_late_start_match_the_full_history(tmp_path):
+    """`overage_intervals` loads only the states from the last 'not using' one before `since`;
+    the result must be what the whole history gives, for any start."""
+    import random
+
+    rng = random.Random(7)
+    s = CreditStore(tmp_path / "s.db")
+    minute = 0
+    for i in range(300):
+        minute += rng.choice([0, 0, 1, 3, 20])  # equal timestamps happen (poll and bot event)
+        using = rng.random() < 0.4
+        wr = at(minute + rng.choice([5, 40, 400])) if using and rng.random() < 0.7 else None
+        state(s, at(minute), using, wr=wr, five=i / 1000, enabled=rng.choice([True, None]))
+    end = at(minute + 30)
+    full = s.overage_intervals(0.0, end)  # nothing is at or before 0, so every state is read
+    assert len(full) > 20
+    for _ in range(200):
+        t0 = at(rng.uniform(-10, minute + 40))
+        want = [
+            (max(i.start, t0), i.end, i.open, i.window)
+            for i in full
+            if i.end > t0 and i.end >= max(i.start, t0)
+        ]
+        got = [(i.start, i.end, i.open, i.window) for i in s.overage_intervals(t0, end)]
+        assert got == want
+    # and it reads less: a start after the last 'not using' state skips everything before that state
+    last_idle = max(r["ts"] for r in s._states(0.0, end) if not r["is_using_overage"])
+    assert len(s._states(last_idle + 1, end)) < len(s._states(0.0, end)) / 10
+
+
 def test_record_bot_raw(tmp_path):
     s = CreditStore(tmp_path / "s.db")
     raw = {
