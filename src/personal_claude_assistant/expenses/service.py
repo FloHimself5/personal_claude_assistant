@@ -103,6 +103,7 @@ class ExpenseService:
         self.clock: Callable[[], float] = time.time
         self.on_added: Callable[[ExpenseService, dict[str, Any]], None] | None = None
         """Trigger for automations (expenses/automations.py): called with every new non-import entry."""
+        self._booked: set[str] = set()  # ids of recurring entries known to exist (rows are never removed)
         self.ensure_household()
 
     # -- basics ----------------------------------------------------------------------------------
@@ -520,28 +521,34 @@ class ExpenseService:
         )  # fmt: skip
 
     def materialise(self, today: date | None = None) -> int:
-        """Create the due recurring entries (one per definition and month, idempotent by a derived id)."""
+        """Create the due recurring entries (one per definition and month, idempotent by a derived id).
+        Looks at the last ``MAX_CATCHUP`` months up to today, and asks the store about a month only
+        until its entry is known to exist: this runs on every poll."""
         today = today or self.today()
+        this_month = today.year * 12 + today.month - 1
         made = 0
         for r in self.store.recurring():
             start = date.fromisoformat(r["start"])
-            y, m = start.year, start.month
-            for _ in range(MAX_CATCHUP):
+            first = max(start.year * 12 + start.month - 1, this_month - MAX_CATCHUP + 1)
+            for index in range(first, this_month + 1):
+                y, m = index // 12, index % 12 + 1
                 last = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).day
                 due = date(y, m, min(r["day"], last))
                 if due > today:
                     break
-                if due >= start:
-                    period = f"{y:04d}-{m:02d}"
-                    ref = f"rec:{r['id']}:{period}"
-                    eid = str(uuid.uuid5(NS, f"{r['group_id']}:{ref}"))
-                    res = self.add(
-                        r["description"], r["amount_cents"], group=r["group_id"], day=due, category=r["category"],
-                        payer=r["payer"], currency=r["currency"], split_spec=json.loads(r["split"] or "null"),
-                        source="recurring", uuid_=eid, import_ref=ref, created_by=r["created_by"], notify=False,
-                    )  # fmt: skip
-                    made += 0 if res.get("duplicate") else 1
-                y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+                if due < start:
+                    continue
+                ref = f"rec:{r['id']}:{y:04d}-{m:02d}"
+                eid = str(uuid.uuid5(NS, f"{r['group_id']}:{ref}"))
+                if eid in self._booked:
+                    continue
+                res = self.add(
+                    r["description"], r["amount_cents"], group=r["group_id"], day=due, category=r["category"],
+                    payer=r["payer"], currency=r["currency"], split_spec=json.loads(r["split"] or "null"),
+                    source="recurring", uuid_=eid, import_ref=ref, created_by=r["created_by"], notify=False,
+                )  # fmt: skip
+                self._booked.add(eid)
+                made += 0 if res.get("duplicate") else 1
         return made
 
     # -- questions (E53), export (E50) -----------------------------------------------------------

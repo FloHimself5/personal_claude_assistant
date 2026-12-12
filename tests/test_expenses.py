@@ -231,6 +231,40 @@ def test_recurring_idempotent(tmp_path):
     assert len(s.store.list_entries(None, 50)) == before
 
 
+def test_recurring_keeps_booking_after_two_years(tmp_path):
+    s = svc(tmp_path)
+    s.clock = lambda: 1_792_000_000.0  # 2026-10-14
+    s.add_recurring("Rent", 90000, 5)
+    assert s.materialise(date(2028, 9, 30)) == 23  # 2026-11 .. 2028-09
+    assert s.materialise(date(2029, 3, 11)) == 6  # it used to stop 24 months after the start
+    dates = {e["date"] for e in s.store.list_entries(None, 50)}
+    assert {"2028-10-05", "2029-03-05"} <= dates and len(dates) == 29
+
+
+def test_recurring_catches_up_at_most_24_months(tmp_path):
+    s = svc(tmp_path)
+    s.clock = lambda: 1_792_000_000.0  # 2026-10-14
+    s.add_recurring("Rent", 90000, 5)
+    assert s.materialise(date(2030, 3, 4)) == 23  # 2028-04 .. 2030-02; March the 5th is not here yet
+    dates = sorted(e["date"] for e in s.store.list_entries(None, 50))
+    assert (dates[0], dates[-1]) == ("2028-04-05", "2030-02-05")
+
+
+def test_recurring_poll_asks_the_store_once_per_month(tmp_path, monkeypatch):
+    s = svc(tmp_path)
+    s.clock = lambda: 1_792_000_000.0  # 2026-10-14
+    s.add_recurring("Internet", 3999, 5)
+    asked = []
+    real = s.store.entry
+    monkeypatch.setattr(s.store, "entry", lambda eid: asked.append(eid) or real(eid))
+    assert s.materialise(date(2026, 12, 11)) == 2
+    asked.clear()
+    assert s.materialise(date(2026, 12, 11)) == 0
+    assert asked == []  # both months are known: the poll does not look them up again
+    assert s.materialise(date(2027, 1, 5)) == 1  # a new month is still booked
+    assert len(asked) == 1
+
+
 def test_query_aggregates_and_export(tmp_path):
     s = svc(tmp_path)
     s.add("Rewe", 3000, day="2026-11-03")
