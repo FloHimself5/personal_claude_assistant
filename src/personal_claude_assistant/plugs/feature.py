@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException
 from ..config import PlugsConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
+from .push import PlugPush
 from .readings import ReadingsStore, register_routes
 from .rules import PlugRules
 from .sampler import make_rules_runner, make_runner
@@ -32,12 +33,15 @@ class PlugsFeature(Feature):
         self.interval = 0
         self.rules_poll = 1.0
         self.rules: PlugRules | None = None
+        self.rules_push = True
+        self.ws_connect: Any = None  # tests: a fake websocket connector
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
         self.store = ReadingsStore(ctx.data_dir / "plugs.db")
         self.interval = cfg.readings_interval_seconds
         self.rules_poll = cfg.rules_poll_seconds
+        self.rules_push = cfg.rules_push
         if cfg.rules:
             self.rules = PlugRules(cfg.rules, ctx.get("smarthome"))
         return self.svc
@@ -49,7 +53,14 @@ class PlugsFeature(Feature):
         if self.store and self.interval > 0:
             tasks.append(make_runner(self.svc, self.store, self.interval))
         if self.rules:  # the plugs that drive lights are checked every second or so, apart from the log
-            tasks.append(make_rules_runner(self.svc, self.rules, self.rules_poll))
+            push = None
+            if self.rules_push:
+                try:
+                    plugs = sorted({self.svc.resolve(r.plug).name for r in self.rules.rules})
+                    push = PlugPush(self.svc, self.rules, plugs, self.ws_connect)
+                except LookupError:
+                    push = None
+            tasks.append(make_rules_runner(self.svc, self.rules, self.rules_poll, push))
         return tasks
 
     def prompt(self) -> str | None:

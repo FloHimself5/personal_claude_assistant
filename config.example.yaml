@@ -462,6 +462,7 @@ plugs:
   enabled: false
   timeout_seconds: 4
   rules_poll_seconds: 1.0         # how often plugs used by `rules` are checked (fast, nothing stored)
+  rules_push: true                # Gen2+/Gen3 without password: websocket push (near-instant); polling then only every 5 s
   readings_interval_seconds: 60   # poll every plug and keep ALL readings in data/plugs.db (never deleted); 0 = off
   devices: []                 # e.g. [{name: "Desk lamp", host: "192.0.2.10", gen: null, aliases: ["lamp"],
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]

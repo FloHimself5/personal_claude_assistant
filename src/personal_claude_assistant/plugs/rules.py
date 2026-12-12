@@ -52,6 +52,7 @@ class PlugRules:
         self.home = home
         self.clock = clock
         self._st = [_State() for _ in rules]
+        self.triggers = 0  # light switches attempted (push latency logging)
 
     def find(self, key: str) -> int | None:
         k = key.strip().lower()
@@ -106,6 +107,7 @@ class PlugRules:
         st.device_on, st.pending = seen, None
         if st.paused_until > now or self.home is None:
             return
+        self.triggers += 1
         word = "on" if seen else "off"
         log.info("plug rule #%d: device %s -> lights %s", i + 1, word, word)
         try:
