@@ -1580,3 +1580,13 @@ opened (download or `POST .../seen`).
 default ask): one card, nothing happens until the user confirms, then it is in "Jarvis did" with Undo
 (rename back, move back, restore from trash). Vault items (name only, never content): rename by `name`
 through the same kind; delete is its own kind `files.vault_remove` (cannot be undone, always asks).
+
+## Background connection notification (push without Google)
+
+The app has no FCM/UnifiedPush: it keeps one SSE connection (`EventStream`) open. Android only lets a process
+do that reliably as a foreground service, and a foreground service must show a notification, so it cannot be
+removed without losing pushes. The app therefore posts the quietest legal variant (Settings > Notifications >
+"Quiet connection notification", default on): channel `connection_quiet` (IMPORTANCE_MIN: no status-bar icon,
+collapsed at the bottom of the shade), no badge, hidden on the lock screen, title only, no time. Switching it off
+uses the older `connection` channel with the explanatory second line. Logic: `notify/ConnectionNotificationLogic.kt`.
+While location sharing runs, `TrackerService` is the foreground service instead (one notification, not two).

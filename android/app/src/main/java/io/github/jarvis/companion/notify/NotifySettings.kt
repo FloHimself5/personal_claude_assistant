@@ -25,6 +25,11 @@ class NotifySettings private constructor(context: Context) {
         _state.update { it.copy(enabled = on) }
     }
 
+    /** Quietest foreground notification for the background connection (default on). */
+    var quietNotification: Boolean
+        get() = prefs.getBoolean("quiet_notification", true)
+        set(v) = prefs.edit().putBoolean("quiet_notification", v).apply()
+
     var lastEventId: Long?
         get() = prefs.getLong("last_event_id", -1).takeIf { it >= 0 }
         set(v) = prefs.edit().putLong("last_event_id", v ?: -1).apply()

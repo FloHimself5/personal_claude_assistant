@@ -20,13 +20,19 @@ class EventService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Notifier.ensureChannels(this)
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(this, Notifier.CONNECTION_CHANNEL)
+        val spec = ConnectionNotificationLogic.spec(NotifySettings.get(this).quietNotification)
+        val res = io.github.jarvis.companion.ui.AppLocale.wrap(this)
+        val n = NotificationCompat.Builder(this, spec.channelId)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
-            .setContentTitle(io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.nf_connected))
-            .setContentText(io.github.jarvis.companion.ui.AppLocale.wrap(this).getString(io.github.jarvis.companion.R.string.nf_connected_sub))
+            .setContentTitle(res.getString(R.string.nf_connected))
+            .apply { if (spec.showText) setContentText(res.getString(R.string.nf_connected_sub)) }
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setShowWhen(spec.showTime)
+            .setVisibility(if (spec.secret) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         try {
             ServiceCompat.startForeground(

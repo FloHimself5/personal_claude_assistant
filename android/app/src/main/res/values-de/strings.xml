@@ -145,6 +145,8 @@
     <string name="nt_wake">Morgenbriefing beim Aufwachen</string>
     <string name="nt_wake_sub">Das Briefing kommt, wenn du den Wecker ausmachst oder das Handy morgens zum ersten Mal entsperrst. Nur \"aufgewacht um\" geht an Jarvis, sonst nichts.</string>
     <string name="nt_bg">Hintergrundverbindung</string>
+    <string name="nt_bg_quiet">Leise Verbindungs-Benachrichtigung</string>
+    <string name="nt_bg_quiet_sub">Android verlangt eine Benachrichtigung, solange Jarvis ohne Google-Dienste verbunden bleibt. Leise: kein Statusleisten-Symbol, kein Badge, auf dem Sperrbildschirm versteckt.</string>
     <string name="nt_bg_off">Aus: neue Nachrichten siehst du nur bei geöffneter App</string>
     <string name="nt_bg_on">Verbunden</string>
     <string name="nt_bg_event"> · letztes Ereignis %1$s</string>

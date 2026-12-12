@@ -191,6 +191,8 @@
     <string name="nt_wake">Morning brief on wake-up</string>
     <string name="nt_wake_sub">Deliver the brief when you dismiss the alarm or first unlock the phone in the morning. Only \"woke at\" is sent to Jarvis, nothing else.</string>
     <string name="nt_bg">Background connection</string>
+    <string name="nt_bg_quiet">Quiet connection notification</string>
+    <string name="nt_bg_quiet_sub">Android requires one notification while Jarvis stays connected without Google services. Quiet: no status-bar icon, no badge, hidden on the lock screen.</string>
     <string name="nt_bg_off">Off: you only see new messages when the app is open</string>
     <string name="nt_bg_on">Connected</string>
     <string name="nt_bg_event"> · last event %1$s</string>

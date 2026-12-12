@@ -87,6 +87,14 @@ fun NotificationsSection(vm: AppViewModel) {
         },
         trailingContent = { Switch(checked = conn.enabled, onCheckedChange = { vm.setBackgroundConnection(it) }) },
     ) }
+    if (conn.enabled) {
+        var quietNf by remember { mutableStateOf(settings.quietNotification) }
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_bg_quiet)) },
+            supportingContent = { Text(stringResource(R.string.nt_bg_quiet_sub)) },
+            trailingContent = { Switch(checked = quietNf, onCheckedChange = { quietNf = it; vm.setQuietConnectionNotification(it) }) },
+        )
+    }
     SettingsAnchor("notifications/quiet") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { QuietHoursCard(vm) } }
     SettingsAnchor("notifications/channels") { Text(stringResource(R.string.nt_channels), style = MaterialTheme.typography.titleSmall) }
     Notifier.CHANNEL_NAMES.forEach { (id, name) ->

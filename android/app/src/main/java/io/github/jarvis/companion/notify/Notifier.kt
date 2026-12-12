@@ -38,7 +38,7 @@ import io.github.jarvis.companion.notify.NotifyRules.Layout
 object Notifier {
     const val EXTRA_MESSAGE_ID = "io.github.jarvis.companion.MESSAGE_ID"
     const val EXTRA_OPEN = "io.github.jarvis.companion.OPEN"
-    const val CONNECTION_CHANNEL = "connection"
+    const val CONNECTION_CHANNEL = ConnectionNotificationLogic.LOUD_CHANNEL
     private const val GROUP_PREFIX = "jarvis-"
     private val shown = LinkedHashSet<String>()
     private val titles = HashMap<String, LinkedHashMap<String, String>>() // channel -> message id -> title
@@ -73,6 +73,16 @@ object Notifier {
         make(NotifyRules.WHENEVER, "Irgendwann", NotificationManager.IMPORTANCE_LOW, "Lernen, Berichte und Kleinigkeiten: still", quiet = true)
         make(NotifyRules.JOBS, "Aufgaben (Fortschritt)", NotificationManager.IMPORTANCE_LOW, "Laufende Aufgaben, still", quiet = true)
         make(CONNECTION_CHANNEL, "Background connection", NotificationManager.IMPORTANCE_MIN, "Shown while the app stays connected to Jarvis")
+        if (nm.getNotificationChannel(ConnectionNotificationLogic.QUIET_CHANNEL) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(ConnectionNotificationLogic.QUIET_CHANNEL, "Background connection (quiet)", NotificationManager.IMPORTANCE_MIN).apply {
+                    description = "Required by Android while the app stays connected to Jarvis; no icon, no badge, hidden on the lock screen"
+                    setShowBadge(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+                    setSound(null, null); enableVibration(false)
+                },
+            )
+        }
     }
 
     /** "Car connected": a notification that opens the Drive screen (big buttons). */

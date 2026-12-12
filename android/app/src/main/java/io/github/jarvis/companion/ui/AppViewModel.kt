@@ -351,6 +351,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ConnectionController.apply(ctx)
     }
 
+    fun setQuietConnectionNotification(on: Boolean) {
+        val ctx = getApplication<Application>()
+        NotifySettings.get(ctx).quietNotification = on
+        ConnectionController.apply(ctx) // EventService re-posts with the matching channel
+    }
+
     /** Sync now (and start the periodic sync + backfill after permissions were granted). */
     fun healthSyncNow() {
         val ctx = getApplication<Application>()
