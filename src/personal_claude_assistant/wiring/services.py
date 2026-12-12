@@ -248,6 +248,18 @@ def _make_kitchen(settings):
     return svc
 
 
+def _briefing_servers(settings, routine_store) -> dict:
+    """Chat tool `briefing_sections` (on/off per brief section); only with routines on."""
+    if routine_store is None:
+        return {}
+    from ..board.store import KvStore
+    from ..routines.brief_prefs import BriefPrefs
+    from ..routines.brief_tools import create_briefing_server
+
+    prefs = BriefPrefs(KvStore(settings.data_dir / "state.db"))
+    return {"briefing": create_briefing_server(prefs, settings.routines.briefing.sections)}
+
+
 def _kitchen_servers(kitchen) -> dict:
     if kitchen is None:
         return {}

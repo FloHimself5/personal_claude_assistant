@@ -83,6 +83,8 @@ KINDS: dict[str, list[str]] = {
         "football",
         "news",
         "mail",
+        "parcels",
+        "money",
         "jobs",
         "context",
         "selfcheck",
@@ -892,3 +894,6 @@ async def destination_weather(ctx: CollectCtx, place: str) -> dict[str, Any] | N
     except Exception as e:  # network, bad payload: no destination line
         log.warning("destination weather unavailable: %s", type(e).__name__)
         return None
+
+
+from . import brief_collectors  # noqa: E402,F401  (registers `parcels` and `money`)

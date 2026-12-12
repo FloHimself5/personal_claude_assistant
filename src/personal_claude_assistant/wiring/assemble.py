@@ -18,6 +18,7 @@ from .features_loop import (
     started_features,
 )
 from .services import (
+    _briefing_servers,
     _commute_servers,
     _driving_turn_servers,
     _extra_servers,
@@ -80,6 +81,10 @@ def _features(app: App) -> None:
         from ..kitchen.tools import KITCHEN_PROMPT
 
         fragments.append(KITCHEN_PROMPT)
+    if app.routine_store is not None:
+        from ..routines.brief_tools import BRIEFING_PROMPT
+
+        fragments.append(BRIEFING_PROMPT)
     app.messages = _make_messages(settings, app.notify, todos=app.todo_store)
     if app.messages is not None:
         from ..messages.tools import messages_prompt
@@ -133,6 +138,7 @@ def _agent(app: App) -> None:
                 **_home_servers(app.home),
                 **_kitchen_servers(app.kitchen),
                 **_messages_servers(app.messages),
+                **_briefing_servers(settings, app.routine_store),
             },
         ),
         context_provider=chain_context(app, app.provider),
