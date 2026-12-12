@@ -103,6 +103,8 @@ data class UiState(
     val voiceHint: String? = null,
     /** In-app file viewer (null = closed). */
     val viewer: ViewerState? = null,
+    /** Native receipt card (a synced shop receipt's json); null = closed. */
+    val receiptCard: io.github.jarvis.companion.data.ReceiptCardData? = null,
     /** Text to put into the chat composer once (Today rows, chips). */
     val draft: String? = null,
     /** Sub-agent jobs for the agents strip: active ones plus just-finished ones (✓ for a few seconds). */
@@ -890,7 +892,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens a receipt of an expense in the file viewer. */
-    fun openMoneyReceipt(entryId: String, r: MoneyReceipt) = openFile("", r.name, r.mime, moneyEntry = entryId)
+    fun openMoneyReceipt(entryId: String, r: MoneyReceipt) {
+        if (!io.github.jarvis.companion.data.ReceiptCardLogic.isCardName(r.name)) return openFile("", r.name, r.mime, moneyEntry = entryId)
+        val a = api ?: return setError(str(R.string.vm_not_paired))
+        viewModelScope.launch {
+            val card = try {
+                io.github.jarvis.companion.data.ReceiptCardLogic.parse(FileCache.getMoneyReceipt(getApplication(), a, entryId, r.name).readText())
+            } catch (e: Exception) {
+                null
+            }
+            if (card != null) _state.update { it.copy(receiptCard = card) } else openFile("", r.name, r.mime, moneyEntry = entryId)
+        }
+    }
+
+    fun closeReceiptCard() = _state.update { it.copy(receiptCard = null) }
 
     /** Opens a contract's shared document in the file viewer. */
     fun openContractDoc(id: Int, d: io.github.jarvis.companion.data.ContractDoc) = openFile("", d.name, d.mime, contractDoc = id)

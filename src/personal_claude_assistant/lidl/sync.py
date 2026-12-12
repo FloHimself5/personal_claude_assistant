@@ -323,7 +323,7 @@ class LidlSync:
         return e
 
     def attach_receipts(self) -> int:
-        """Put each booked receipt into the shared ledger folder as a text receipt, so the partner sees it
+        """Put each booked receipt into the shared ledger folder as a text receipt plus a structured json twin (the app's receipt card), so the partner sees it
         too (the receipt record itself lives only in this instance's lidl.db). Idempotent."""
         if self.expenses is None:
             return 0
@@ -334,11 +334,25 @@ class LidlSync:
             for rid in self.store.receipt_ids():
                 r = self.store.receipt(rid)
                 e = self.expenses.store.entry(ledger_uuid(rid)) if r is not None else None
-                if r is None or e is None or receipts.names_of(e):
+                if r is None or e is None:
                     continue
-                text = receipts.receipt_text(r.store, r.date, r.total_cents, r.items, e["currency"])
-                if receipts.attach(self.expenses.store, e["id"], f"receipt-{r.date}.txt", text.encode()):
+                names = receipts.names_of(e)
+                if names and not (f"receipt-{r.date}.txt" in names and f"receipt-{r.date}.json" not in names):
+                    continue  # a photo/PDF/own file, or both twins already there
+                args = (r.store, r.date, r.total_cents, r.items, e["currency"])
+                if not names and receipts.attach(
+                    self.expenses.store,
+                    e["id"],
+                    f"receipt-{r.date}.txt",
+                    receipts.receipt_text(*args).encode(),
+                ):
                     n += 1
+                receipts.attach(
+                    self.expenses.store,
+                    e["id"],
+                    f"receipt-{r.date}.json",
+                    receipts.receipt_json(*args).encode(),
+                )
         except Exception:  # noqa: BLE001 - a missing receipt copy must never stop a sync
             log.exception("lidl: could not copy receipts to the shared ledger")
         return n

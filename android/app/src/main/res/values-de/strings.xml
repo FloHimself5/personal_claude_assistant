@@ -582,6 +582,8 @@
     <string name="ui_close_search">Suche schließen</string>
     <string name="ui_only_name">Nur %1$s</string>
     <string name="ui_money_receipt_open">Beleg: %1$s</string>
+    <string name="ui_receipt_total">Summe</string>
+    <string name="ui_receipt_items_count">%1$d Artikel</string>
     <string name="ui_money_receipt_missing">Die Belegdatei fehlt im gemeinsamen Speicher. Bitte den Partner, sie erneut zu scannen.</string>
     <string name="ui_money_detail">%1$s %2$s · bezahlt von %3$s</string>
     <string name="ui_delete_text">„%1$s“ wird entfernt. Du kannst es direkt danach rückgängig machen.</string>

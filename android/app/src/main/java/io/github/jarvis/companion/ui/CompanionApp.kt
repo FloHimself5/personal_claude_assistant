@@ -325,6 +325,7 @@ fun CompanionApp(vm: AppViewModel) {
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }
+            state.receiptCard?.let { ReceiptCardSheet(it, vm::closeReceiptCard) }
             ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { open(Sections.JARVIS); vm.send("/routine run briefing") }) { toolSheet = null }
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }

@@ -8,6 +8,7 @@ idempotent."""
 
 from __future__ import annotations
 
+import json
 import logging
 import mimetypes
 import re
@@ -110,6 +111,34 @@ def receipt_text(shop: str, day: str, total_cents: int, items: list[Any], curren
         lines.append(f"{name}{q}{p}")
     lines += ["", f"Total  {total_cents / 100:.2f} {currency}"]
     return "\n".join(lines) + "\n"
+
+
+def receipt_json(shop: str, day: str, total_cents: int, items: list[Any], currency: str = "EUR") -> str:
+    """The structured twin of `receipt_text` (`receipt-<date>.json`, schema v1) the app renders as a card."""
+    rows: list[dict[str, Any]] = []
+    for it in items:
+        name = getattr(it, "name", "")
+        if not name:
+            continue
+        qty = getattr(it, "qty", None)
+        price = getattr(it, "price_cents", None)
+        row: dict[str, Any] = {"name": name, "qty": qty if isinstance(qty, (int, float)) and qty > 0 else 1}
+        if isinstance(price, int):
+            row["total_cents"] = price
+            if row["qty"] != 1:
+                row["unit_cents"] = round(price / row["qty"])
+        else:
+            row["total_cents"] = 0
+        rows.append(row)
+    doc = {
+        "v": 1,
+        "store": shop,
+        "date": day,
+        "currency": currency,
+        "total_cents": total_cents,
+        "items": rows,
+    }
+    return json.dumps(doc, ensure_ascii=False)
 
 
 def migrate_legacy(store: Any) -> int:

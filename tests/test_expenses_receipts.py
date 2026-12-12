@@ -1,5 +1,6 @@
 """Receipts of shared expenses: stored in the shared folder, served by entry id to either partner."""
 
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -92,6 +93,15 @@ def test_lidl_receipt_text_lands_in_shared_ledger(tmp_path):
     assert LidlSync.attach_receipts(fake) == 1
     assert LidlSync.attach_receipts(fake) == 0
     e = ledger.store.entry(ledger_uuid("T1"))
+    assert receipts.names_of(e) == ["receipt-2026-12-10.txt", "receipt-2026-12-10.json"]
+    doc = json.loads(receipts.receipt_path(ledger.store, e, "receipt-2026-12-10.json").read_text())
+    assert doc == {
+        "v": 1, "store": "Lidl", "date": "2026-12-10", "currency": "EUR", "total_cents": 350,
+        "items": [
+            {"name": "Milk", "qty": 2, "total_cents": 250, "unit_cents": 125},
+            {"name": "Bread", "qty": 1, "total_cents": 100},
+        ],
+    }  # fmt: skip
     text = receipts.receipt_path(ledger.store, e, "receipt-2026-12-10.txt").read_text()
     assert "Milk x2  2.50" in text and "Total  3.50 EUR" in text
 
@@ -128,3 +138,17 @@ def test_attach_photo_ignores_files_outside_the_inbox(tmp_path):
     assert receipts.attach_photo(s.store, e["id"], "../secret.txt", inbox) is None
     assert receipts.attach_photo(s.store, e["id"], "missing.jpg", inbox) is None
     assert receipts.attach_photo(s.store, e["id"], "x.jpg", None) is None
+
+
+def test_lidl_json_backfilled_for_txt_only_entry(tmp_path):
+    ledger = _svc(tmp_path / "shared" / "expenses.db", "sam")
+    store = LidlStore(tmp_path / "lidl.db")
+    store.add(Receipt("T2", "2026-12-09", "Shop", 100, [Item("Tea", 1, None, 100)]))
+    e = ledger.add("Lidl", 100, day="2026-12-09", uuid_=ledger_uuid("T2"), import_ref="lidl:T2")
+    receipts.attach(ledger.store, e["id"], "receipt-2026-12-09.txt", b"old")
+    fake = SimpleNamespace(expenses=ledger, store=store)
+    assert LidlSync.attach_receipts(fake) == 0
+    names = receipts.names_of(ledger.store.entry(e["id"]))
+    assert names == ["receipt-2026-12-09.txt", "receipt-2026-12-09.json"]
+    LidlSync.attach_receipts(fake)
+    assert receipts.names_of(ledger.store.entry(e["id"])) == names

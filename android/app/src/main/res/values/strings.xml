@@ -628,6 +628,8 @@
     <string name="ui_close_search">Close search</string>
     <string name="ui_only_name">Only %1$s</string>
     <string name="ui_money_receipt_open">Receipt: %1$s</string>
+    <string name="ui_receipt_total">Total</string>
+    <string name="ui_receipt_items_count">%1$d items</string>
     <string name="ui_money_receipt_missing">The receipt file is missing from the shared storage. Ask your partner to scan it again.</string>
     <string name="ui_money_detail">%1$s %2$s · paid by %3$s</string>
     <string name="ui_delete_text">\"%1$s\" will be removed. You can undo it right after.</string>

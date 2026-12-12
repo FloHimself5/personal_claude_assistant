@@ -1047,7 +1047,7 @@ type (expense|income|transfer), payer, payer_name, amount_cents, currency, creat
   attached them. `GET /money/entries/{id}/receipts/{name}` serves one (inline, auth required; 404 "missing from the
   shared storage" when the file is gone); `POST /money/entries/{id}/receipts?name=` (raw body, max 25 MB) attaches one
   -> `{ok, entry}`. A receipt photo sent in chat is attached when `expense_propose` books it (`photo` = the inbox
-  file name). Synced shop receipts (Lidl) are attached as a text receipt. On start, attachments that still point
+  file name). Synced shop receipts (Lidl) are attached as a text receipt `receipt-<date>.txt` plus a structured twin `receipt-<date>.json` (`application/json`, `{v:1, store, date, currency, total_cents, items:[{name, qty, unit_cents?, total_cents}]}`); older entries get the json backfilled on the next sync. The app renders the json as a receipt card and hides the txt. On start, attachments that still point
   at a path on one instance's disk are copied into the shared folder (idempotent).
 - `POST /money/entries` body `{uuid (client-generated, required), description, amount | amount_cents, date?,
   category?, type?, payer?, currency?, group?, split?, source?}` or `{uuid, text}` (a chat sentence, parsed on

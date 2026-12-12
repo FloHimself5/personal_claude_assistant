@@ -495,8 +495,8 @@ private fun DetailSheet(r: MoneyRow, split: Map<String, Long>?, receipts: MoneyR
                     }
                 }
             }
-            receipts.files.forEach { f ->
-                ActionButton(stringResource(R.string.ui_money_receipt_open, f.name), Modifier.fillMaxWidth().padding(top = 8.dp), filled = false) { onOpenReceipt(r.id, f) }
+            io.github.jarvis.companion.data.ReceiptCardLogic.listed(receipts.files).forEach { f ->
+                ActionButton(stringResource(R.string.ui_money_receipt_open, if (io.github.jarvis.companion.data.ReceiptCardLogic.isCardName(f.name)) f.name.removeSuffix(".json") else f.name), Modifier.fillMaxWidth().padding(top = 8.dp), filled = false) { onOpenReceipt(r.id, f) }
             }
             AddReceiptRow(receiptBusy, onAddReceipt)
             if (receipts.missing > 0) Text(stringResource(R.string.ui_money_receipt_missing), Modifier.padding(top = 8.dp), color = Jarvis.Error, style = MaterialTheme.typography.bodySmall)
