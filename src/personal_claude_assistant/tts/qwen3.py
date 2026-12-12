@@ -77,7 +77,7 @@ class SubprocessBackend:
         if self.proc is not None and self.proc.poll() is None:
             return self.proc
         self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        with self.log_file.open("w") as err:
+        with self.log_file.open("w", encoding="utf-8") as err:
             self.proc = subprocess.Popen(
                 self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, bufsize=1
             )

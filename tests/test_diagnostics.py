@@ -298,6 +298,8 @@ def test_discord_network_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
     log("Attempting a reconnect in %.2fs", ValueError("bad payload"))
     log("Gateway failed %s", OSError("down"))
     assert len(store.top(10)) == 2
+
+
 def test_log_files_are_readable_by_the_owner_only(tmp_path, clean_root):
     """Logs name devices, people and actions: other accounts on the machine must not read them. A file
     left world-readable by an older version is narrowed when it is opened again."""

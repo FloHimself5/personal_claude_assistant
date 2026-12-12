@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 def main() -> None:
-    reply = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
+    reply = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1, encoding="utf-8")
     sys.stdout = sys.stderr  # keep model/library chatter off the reply channel
     from .qwen3_runtime import Qwen3Runtime
 

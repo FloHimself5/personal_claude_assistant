@@ -149,17 +149,17 @@ def svg(p: dict[str, str]) -> str:
 
 
 def main() -> None:
-    (RES / "drawable/ic_orb_monochrome.xml").write_text(monochrome())
+    (RES / "drawable/ic_orb_monochrome.xml").write_text(monochrome(), encoding="utf-8")
     preview = Path(sys.argv[sys.argv.index("--preview") + 1]) if "--preview" in sys.argv else None
     for name, hue in ACCENTS.items():
         p = pal(hue)
-        (RES / f"drawable/ic_orb_{name}_background.xml").write_text(background(p))
-        (RES / f"drawable/ic_orb_{name}_foreground.xml").write_text(foreground(p))
+        (RES / f"drawable/ic_orb_{name}_background.xml").write_text(background(p), encoding="utf-8")
+        (RES / f"drawable/ic_orb_{name}_foreground.xml").write_text(foreground(p), encoding="utf-8")
         for rnd in ("", "_round"):
-            (RES / f"mipmap-anydpi-v26/ic_orb_{name}{rnd}.xml").write_text(adaptive(name))
+            (RES / f"mipmap-anydpi-v26/ic_orb_{name}{rnd}.xml").write_text(adaptive(name), encoding="utf-8")
         if preview:
             preview.mkdir(parents=True, exist_ok=True)
-            (preview / f"{name}.svg").write_text(svg(p))
+            (preview / f"{name}.svg").write_text(svg(p), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ def load_token(path: Path, environ: MutableMapping[str, str] | None = None) -> b
     if env.get(TOKEN_VAR):
         return False
     try:
-        t = path.read_text().strip()
+        t = path.read_text(encoding="utf-8").strip()
     except OSError:
         return False
     try:

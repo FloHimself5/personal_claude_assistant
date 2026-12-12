@@ -48,14 +48,14 @@ def claim(path: Path, kind: str, window: float = CLAIM_SECONDS, now: float | Non
         else:
             return False
         try:
-            data = json.loads(path.read_text()) if path.exists() else {}
+            data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         except (OSError, ValueError):
             data = {}
         t = time.time() if now is None else now
         if t - float(data.get(kind, 0) or 0) < window:
             return False
         data[kind] = t
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return True
     finally:
         unlock(fd)

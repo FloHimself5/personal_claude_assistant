@@ -103,9 +103,9 @@ def _git_branch(data: dict) -> str | None:
         git = p / ".git"
         try:
             if git.is_file():  # worktree: "gitdir: <path>"
-                git = Path(git.read_text().split(":", 1)[1].strip())
+                git = Path(git.read_text(encoding="utf-8").split(":", 1)[1].strip())
             if git.is_dir():
-                head = (git / "HEAD").read_text().strip()
+                head = (git / "HEAD").read_text(encoding="utf-8").strip()
                 if head.startswith("ref: "):
                     return head.removeprefix("ref: refs/heads/")
                 return head[:7]
