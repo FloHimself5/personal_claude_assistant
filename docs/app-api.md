@@ -438,6 +438,14 @@ and the `scenes` of the room the lights are in. Switching the entry switches eve
 
 `404` when `smarthome.enabled` is off, `502` when the bridge is unreachable or refuses (message in `detail`).
 
+### `GET /plugs`, `POST /plugs/{name}`
+
+Shelly smart plugs (`plugs.enabled`; routes exist only then). `GET` returns
+`{"plugs": [{"name", "critical", "reachable", "on", "power_w", "voltage_v", "current_a", "energy_wh", "error"?}]}`
+(`reachable: false` plus `error` when a device does not answer). `POST {"on": true|false}` switches (omit `on` to
+toggle) and returns the new state of that plug; `{"confirm": true}` is required to switch a `critical` plug off
+(`409` otherwise). `404` unknown plug, `400` bad `on`, `502` device unreachable.
+
 ### `POST /home`
 
 ```json

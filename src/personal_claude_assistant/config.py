@@ -1949,6 +1949,29 @@ class AutonomyConfig(BaseModel):
     feed_limit: int = Field(50, ge=1, le=500)
 
 
+class PlugDeviceConfig(BaseModel):
+    name: str
+    host: str
+    """Hostname/IP on the LAN (no scheme)."""
+    gen: Literal[1, 2, 3] | None = None
+    """Shelly generation; null = auto-detect (Gen2+/Gen3 RPC first, Gen1 fallback)."""
+    user_env: str = ""
+    """NAME of the env var holding the auth user (never the user itself)."""
+    password_env: str = ""
+    """NAME of the env var holding the password; empty = no auth."""
+    critical: bool = False
+    """Fridge/freezer etc.: switching off needs an explicit confirm."""
+    aliases: list[str] = Field(default_factory=list)
+
+
+class PlugsConfig(BaseModel):
+    """Shelly smart plugs, local HTTP API: tools plug_status / plug_set, `/plug`, GET/POST /api/v1/plugs."""
+
+    enabled: bool = False
+    devices: list[PlugDeviceConfig] = Field(default_factory=list)
+    timeout_seconds: float = Field(4.0, gt=0, le=30)
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -2006,6 +2029,7 @@ class Settings(BaseModel):
     regression: RegressionConfig = Field(default_factory=RegressionConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
+    plugs: PlugsConfig = Field(default_factory=PlugsConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
     messages: MessagesConfig = Field(default_factory=MessagesConfig)
     instance: InstanceConfig = Field(default_factory=InstanceConfig)

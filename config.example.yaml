@@ -456,6 +456,16 @@ app:
   max_upload_mb: 20
   keep_events: 200            # events kept for Last-Event-ID resume
 
+# Shelly smart plugs (Gen2+/Gen3 local HTTP RPC, Gen1 fallback): Jarvis tools plug_status / plug_set, `/plug`,
+# GET /api/v1/plugs and POST /api/v1/plugs/<name> {"on": true|false, "confirm": true}.
+plugs:
+  enabled: false
+  timeout_seconds: 4
+  devices: []                 # e.g. [{name: "Desk lamp", host: "192.0.2.10", gen: null, aliases: ["lamp"],
+  #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
+  #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true
+  #                           # (fridge...) = switching off needs an explicit confirm
+
 # Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
 # for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,
 # POST /api with generateclientkey) and save {"username", "clientkey"} to data/hue/credentials.json.

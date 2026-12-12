@@ -53,6 +53,7 @@ BUILTIN: list[str] = [
     "mail_triage.feature:MailTriageFeature",  # Post tab: local mail sorting, redacted summaries/drafts
     "smarthome.feature:SmarthomeAutoFeature",  # lights follow you: on after dark at home, off when all left
     "smarthome.feature:SmarthomeGroupsFeature",  # light group aliases from chat (admin, Undo)
+    "plugs.feature:PlugsFeature",  # Shelly smart plugs: plug_status / plug_set, /plug, GET/POST /plugs
     "mail_auto.feature:MailAutoFeature",  # mail automations: parcels, appointments, invoices, rules, drafts
     "travel_auto.feature:TravelAutoFeature",  # travel blocks, commute check, trip prep, gift prep
     "usersettings.feature:UserSettingsFeature",  # settings from chat (allow-list, Undo, deep links)

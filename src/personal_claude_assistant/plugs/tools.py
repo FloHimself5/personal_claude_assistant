@@ -1,0 +1,67 @@
+"""In-process MCP server "plugs": plug_status, plug_set (Shelly)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
+
+from .service import PlugService
+from .shelly import PlugError
+
+TOOLS = ("plug_status", "plug_set")
+NAMES = [f"mcp__plugs__{n}" for n in TOOLS]
+
+PLUGS_PROMPT = (
+    "## Smart plugs\nShelly plugs: `plug_status` (on/off, power now, energy total) and `plug_set` "
+    "(on/off/toggle). Plugs marked critical (fridge...) are only switched off with confirm=true, and only "
+    "after the user explicitly said so."
+)
+
+
+def _text(s: str) -> dict[str, Any]:
+    return {"content": [{"type": "text", "text": s}]}
+
+
+def plug_tools(svc: PlugService) -> list[SdkMcpTool[Any]]:
+    @tool(
+        "plug_status",
+        "Shelly plug state: on/off, power now (W), energy total. Without name: all plugs.",
+        {"type": "object", "properties": {"name": {"type": "string"}}},
+    )
+    async def plug_status(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            name = str(args.get("name") or "")
+            rows = [await svc.status(name)] if name else await svc.list()
+        except LookupError as e:
+            return _text(str(e))
+        return _text("\n".join(svc.line(r) for r in rows) or "no plugs configured")
+
+    @tool(
+        "plug_set",
+        "Switch a Shelly plug on/off; omit `on` to toggle. confirm=true only when the user explicitly "
+        "confirmed switching off a critical plug.",
+        {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "on": {"type": "boolean"},
+                "confirm": {"type": "boolean"},
+            },
+            "required": ["name"],
+        },
+    )
+    async def plug_set(args: dict[str, Any]) -> dict[str, Any]:
+        on = args.get("on")
+        name = str(args.get("name") or "")
+        try:
+            r = await svc.set(name, None if on is None else bool(on), bool(args.get("confirm")))
+        except (LookupError, PermissionError, PlugError) as e:
+            return _text(str(e))
+        return _text(svc.line(r))
+
+    return [plug_status, plug_set]
+
+
+def create_plugs_server(svc: PlugService) -> tuple[McpSdkServerConfig, list[str]]:
+    return create_sdk_mcp_server(name="plugs", tools=plug_tools(svc)), list(NAMES)

@@ -1,0 +1,102 @@
+"""PlugService: named plugs, status/on/off/toggle with a confirm guard for `critical` ones."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import httpx
+
+from ..config import PlugDeviceConfig, PlugsConfig
+from .shelly import PlugError, PlugStatus, ShellyClient
+
+
+class PlugService:
+    def __init__(self, cfg: PlugsConfig, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self.cfg = cfg
+        self.devices = {d.name: d for d in cfg.devices}
+        self._clients: dict[str, ShellyClient] = {}
+        self._transport = transport
+
+    def resolve(self, name: str) -> PlugDeviceConfig:
+        key = name.strip().lower()
+        if not key and len(self.devices) == 1:
+            return next(iter(self.devices.values()))
+        for d in self.devices.values():
+            if key in (d.name.lower(), *(a.lower() for a in d.aliases)):
+                return d
+        for d in self.devices.values():
+            if key and key in d.name.lower():
+                return d
+        raise LookupError(f"unknown plug '{name}' (known: {', '.join(self.devices) or 'none'})")
+
+    def _client(self, d: PlugDeviceConfig) -> ShellyClient:
+        c = self._clients.get(d.name)
+        if c is None:
+            user = os.environ.get(d.user_env, "") if d.user_env else ""
+            pw = os.environ.get(d.password_env, "") if d.password_env else ""
+            c = self._clients[d.name] = ShellyClient(
+                d.host,
+                gen=d.gen,
+                user=user,
+                password=pw,
+                timeout=self.cfg.timeout_seconds,
+                transport=self._transport,
+            )
+        return c
+
+    async def aclose(self) -> None:
+        for c in self._clients.values():
+            await c.aclose()
+
+    @staticmethod
+    def to_dict(d: PlugDeviceConfig, s: PlugStatus | None, error: str = "") -> dict[str, Any]:
+        out: dict[str, Any] = {"name": d.name, "critical": d.critical, "reachable": s is not None}
+        if s is not None:
+            out.update(
+                on=s.on,
+                power_w=s.power_w,
+                voltage_v=s.voltage_v,
+                current_a=s.current_a,
+                energy_wh=s.energy_wh,
+            )
+        if error:
+            out["error"] = error
+        return out
+
+    async def status(self, name: str = "") -> dict[str, Any]:
+        d = self.resolve(name)
+        try:
+            return self.to_dict(d, await self._client(d).status())
+        except PlugError as e:
+            return self.to_dict(d, None, str(e))
+
+    async def list(self) -> list[dict[str, Any]]:
+        return [await self.status(n) for n in self.devices]
+
+    async def set(self, name: str, on: bool | None, confirm: bool = False) -> dict[str, Any]:
+        """on=None toggles. Raises PermissionError (critical off without confirm), PlugError, LookupError."""
+        d = self.resolve(name)
+        c = self._client(d)
+        if d.critical and not confirm:
+            turning_off = on is False or (on is None and (await c.status()).on)
+            if turning_off:
+                raise PermissionError(
+                    f"'{d.name}' is marked critical: switching it off needs an explicit confirmation"
+                )
+        if on is None:
+            await c.toggle()
+        else:
+            await c.set(on)
+        return self.to_dict(d, await c.status())
+
+    @staticmethod
+    def line(r: dict[str, Any]) -> str:
+        if not r["reachable"]:
+            return f"{r['name']}: {r.get('error') or 'unreachable'}"
+        parts = ["on" if r["on"] else "off"]
+        if r.get("power_w") is not None:
+            parts.append(f"{r['power_w']:.1f} W")
+        if r.get("energy_wh") is not None:
+            parts.append(f"{r['energy_wh'] / 1000:.2f} kWh total")
+        return f"{r['name']}: " + ", ".join(parts)

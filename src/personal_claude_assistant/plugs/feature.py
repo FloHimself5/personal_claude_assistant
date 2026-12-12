@@ -1,0 +1,90 @@
+"""The plugs feature: Shelly smart plugs (tools plug_status/plug_set, `/plug`, GET/POST /api/v1/plugs)."""
+
+from typing import TYPE_CHECKING, Annotated, Any
+
+from fastapi import Depends, HTTPException
+
+from ..config import PlugsConfig
+from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
+from ..core.interfaces import CommandHandler, IncomingMessage
+from .service import PlugService
+from .shelly import PlugError
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
+
+USAGE = "/plug [status [name]] · /plug on|off|toggle <name> [confirm]"
+
+
+class PlugsFeature(Feature):
+    name = "plugs"
+    config_model = PlugsConfig
+    config_section = "plugs"
+
+    def __init__(self) -> None:
+        self.svc: PlugService | None = None
+        self.transport: Any = None  # tests: an httpx.MockTransport
+
+    def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
+        self.svc = PlugService(cfg, self.transport)
+        return self.svc
+
+    def prompt(self) -> str | None:
+        from .tools import PLUGS_PROMPT
+
+        return PLUGS_PROMPT
+
+    def mcp_servers(self) -> dict[str, McpServer]:
+        from .tools import create_plugs_server
+
+        return {"plugs": create_plugs_server(self.svc)} if self.svc else {}
+
+    def commands(self) -> dict[str, CommandHandler]:
+        svc = self.svc
+        if svc is None:
+            return {}
+
+        async def plug(msg: IncomingMessage, arg: str) -> str:
+            words = arg.split()
+            confirm = bool(words) and words[-1].lower() == "confirm"
+            if confirm:
+                words = words[:-1]
+            verb = words[0].lower() if words else "status"
+            name = " ".join(words[1:])
+            try:
+                if verb == "status":
+                    rows = [await svc.status(name)] if name else await svc.list()
+                    return "\n".join(svc.line(r) for r in rows) or "no plugs configured"
+                if verb in ("on", "off", "toggle"):
+                    return svc.line(await svc.set(name, {"on": True, "off": False}.get(verb), confirm))
+            except PermissionError as e:
+                return f"{e}. Repeat with: /plug off {name} confirm"
+            except (LookupError, PlugError) as e:
+                return str(e)
+            return USAGE
+
+        return {"plug": plug}
+
+    def api_routes(self, router: "APIRouter", deps: ApiDeps) -> None:
+        Authed = Annotated[Any, Depends(deps.auth)]
+        svc = self.svc
+        if svc is None:
+            return
+
+        @router.get("/plugs")
+        async def get_plugs(device: Authed) -> dict[str, Any]:
+            return {"plugs": await svc.list()}
+
+        @router.post("/plugs/{name}")
+        async def post_plug(name: str, body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            on = body.get("on")
+            if on is not None and not isinstance(on, bool):
+                raise HTTPException(400, "on must be true or false")
+            try:
+                return await svc.set(name, on, body.get("confirm") is True)
+            except LookupError as e:
+                raise HTTPException(404, str(e)) from e
+            except PermissionError as e:
+                raise HTTPException(409, str(e)) from e
+            except PlugError as e:
+                raise HTTPException(502, str(e)) from e
