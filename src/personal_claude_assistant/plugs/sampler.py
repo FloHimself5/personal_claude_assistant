@@ -39,3 +39,20 @@ def make_runner(
                 await asyncio.wait_for(stop.wait(), interval)
 
     return run
+
+
+def make_rules_runner(svc: PlugService, rules: PlugRules, interval: float) -> BackgroundTask:
+    """Fast loop for the plugs that drive lights: only those plugs are polled, nothing is stored."""
+    names = sorted({r.plug for r in rules.rules})
+
+    async def run(stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            for name in names:
+                try:
+                    await rules.observe(await svc.status(name))
+                except Exception:  # an unreachable plug must not stop the loop
+                    log.debug("plug rule poll failed for %s", name, exc_info=True)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), interval)
+
+    return run

@@ -168,3 +168,23 @@ async def test_disabled_rule_and_failing_home():
 def test_config_band_validated():
     with pytest.raises(ValueError):
         PlugRuleConfig(plug="TV", lights="x", on_above_w=2, off_below_w=5)
+
+
+async def test_fast_rules_runner_switches_lights_without_delay():
+    import asyncio
+
+    from personal_claude_assistant.plugs.sampler import make_rules_runner
+
+    tv, home, _clock, svc, rules = setup(off_delay_seconds=0)
+    tv.power = 50
+    stop = asyncio.Event()
+    task = asyncio.create_task(make_rules_runner(svc, rules, 0.01)(stop))
+    await asyncio.sleep(0.05)  # initialised as on, no action
+    assert home.calls == []
+    tv.power = 0.5
+    await asyncio.sleep(0.1)
+    tv.power = 50
+    await asyncio.sleep(0.1)
+    stop.set()
+    await task
+    assert home.calls == [("TV lights", False), ("TV lights", True)]

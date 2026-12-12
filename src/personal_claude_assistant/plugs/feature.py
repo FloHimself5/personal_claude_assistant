@@ -9,7 +9,7 @@ from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
 from .readings import ReadingsStore, register_routes
 from .rules import PlugRules
-from .sampler import make_runner
+from .sampler import make_rules_runner, make_runner
 from .service import ALL_NAMES, PlugService
 from .shelly import PlugError
 
@@ -30,12 +30,14 @@ class PlugsFeature(Feature):
         self.transport: Any = None  # tests: an httpx.MockTransport
         self.store: ReadingsStore | None = None
         self.interval = 0
+        self.rules_poll = 1.0
         self.rules: PlugRules | None = None
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
         self.store = ReadingsStore(ctx.data_dir / "plugs.db")
         self.interval = cfg.readings_interval_seconds
+        self.rules_poll = cfg.rules_poll_seconds
         if cfg.rules:
             self.rules = PlugRules(cfg.rules, ctx.get("smarthome"))
         return self.svc
@@ -43,11 +45,12 @@ class PlugsFeature(Feature):
     def background(self) -> list[Any]:
         if not self.svc:
             return []
+        tasks: list[Any] = []
         if self.store and self.interval > 0:
-            return [make_runner(self.svc, self.store, self.interval, self.rules)]
-        if self.rules:  # readings off: a light poll just for the rules
-            return [make_runner(self.svc, None, 30, self.rules)]
-        return []
+            tasks.append(make_runner(self.svc, self.store, self.interval))
+        if self.rules:  # the plugs that drive lights are checked every second or so, apart from the log
+            tasks.append(make_rules_runner(self.svc, self.rules, self.rules_poll))
+        return tasks
 
     def prompt(self) -> str | None:
         from .tools import PLUGS_PROMPT

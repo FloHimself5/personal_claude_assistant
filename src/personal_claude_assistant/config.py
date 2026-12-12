@@ -1990,6 +1990,7 @@ class PlugsConfig(BaseModel):
     timeout_seconds: float = Field(4.0, gt=0, le=30)
     readings_interval_seconds: int = Field(60, ge=0)  # poll + store every reading in plugs.db; 0 = off
     rules: list[PlugRuleConfig] = Field(default_factory=list)  # plug power drives lights (needs smarthome)
+    rules_poll_seconds: float = Field(1.0, ge=0.5, le=30)  # how often the rules' plugs are checked
 
 
 class Settings(BaseModel):
