@@ -287,6 +287,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stopEvents()
         store.clear()
         offlineCache.clear() // cached pages belong to the server just left
+        offline.clear() // queued chat/note/list writes too
+        uploads.clearAll()
         CookieManager.getInstance().removeAllCookies(null)
         api = null
         lastEventId = null

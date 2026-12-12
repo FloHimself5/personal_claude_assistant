@@ -23,10 +23,10 @@ class HealthPageLogicTest {
     }
 
     @Test
-    fun healthOnlyShowsTodayAndSync() {
+    fun healthOnlyShowsTodayWithoutSync() {
         val tabs = HealthPageLogic.tabs(health = true, workouts = false)
-        assertEquals(listOf(Tab.TODAY, Tab.SYNC), tabs)
-        assertTrue(HealthPageLogic.showSwitch(tabs))
+        assertEquals(listOf(Tab.TODAY), tabs)
+        assertFalse(HealthPageLogic.showSwitch(tabs))
     }
 
     @Test

@@ -408,3 +408,13 @@ async def test_message_payload_carries_importance(api):
 
     (mid,) = await ch.send(OutgoingMessage(ch.chat_id, "❌ Your connection was cancelled"))
     assert ch.present(ch.log.message(ch.chat_id, mid))["importance"] == "alert"
+
+
+async def test_health_summary_zepp_provider(api, clock, archive):
+    from personal_claude_assistant.health.query import summary
+
+    ch, devices, auth = api
+    async with _client(ch, devices, clock, health_summary=lambda: summary(archive)) as c:
+        j = (await c.get("/api/v1/health/summary", headers=auth)).json()
+        assert j["enabled"] is True and j["steps"] is None
+        assert (await c.get("/api/v1/status", headers=auth)).json()["features"]["health"] is False

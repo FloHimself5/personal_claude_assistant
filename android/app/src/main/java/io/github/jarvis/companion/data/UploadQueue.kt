@@ -145,6 +145,9 @@ class UploadQueue private constructor(private val ctx: Context) : OutboxSource {
         index.remove(id)?.files?.forEach { File(dir, it.path).delete() }
     }
 
+    /** Unpair: cancel and forget every queued upload. */
+    fun clearAll() = index.all().forEach { discard(it.id) }
+
     override fun items() = index.all().map { OutboxItem(name, it.id, it.kind, UploadLogic.label(it), it.ts, it.failed) }
 
     override fun retry(id: String) {

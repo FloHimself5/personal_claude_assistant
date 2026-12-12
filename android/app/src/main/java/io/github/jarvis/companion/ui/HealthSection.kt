@@ -40,9 +40,9 @@ import io.github.jarvis.companion.health.HealthSync
 object HealthPageLogic {
     enum class Tab { TODAY, TRAINING, SYNC }
 
-    /** Today (summary cards) and Sync need the health feature; Training needs workouts. */
+    /** Today needs the health feature; Training needs workouts; Sync needs both (it carries the workout write-back). */
     fun tabs(health: Boolean, workouts: Boolean): List<Tab> =
-        listOfNotNull(if (health) Tab.TODAY else null, if (workouts) Tab.TRAINING else null, if (health) Tab.SYNC else null)
+        listOfNotNull(if (health) Tab.TODAY else null, if (workouts) Tab.TRAINING else null, if (health && workouts) Tab.SYNC else null)
 
     /** The page needs a switch only when both parts exist. */
     fun showSwitch(tabs: List<Tab>) = tabs.size > 1

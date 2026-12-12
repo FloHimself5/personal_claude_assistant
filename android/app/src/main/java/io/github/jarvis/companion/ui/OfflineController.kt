@@ -68,6 +68,14 @@ class OfflineController(
 
     override fun discard(id: String) = drop(id)
 
+    /** Unpair: drop the whole queue and stop retrying. */
+    fun clear() {
+        retry?.cancel()
+        failures = 0
+        queue.clear()
+        refreshState()
+    }
+
     /** Queued chat texts as local bubbles (shown with a clock until sent). */
     fun chatMessages(): List<Message> = queue.all().filter { it.kind == QueuedOp.CHAT }.map {
         Message("local:${it.id}", "user", it.text, it.ts / 1000.0, it.id, pending = true, queued = true)

@@ -27,6 +27,16 @@ class OfflineQueueTest {
         assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now, false).map { it.id })
     }
 
+    @Test fun clearForgetsEverythingAndPersists() {
+        val f = File.createTempFile("queue", ".json")
+        val q = OfflineQueue(f)
+        q.add(op("a", 1)); q.add(op("b", 2))
+        q.clear()
+        assertTrue(q.all().isEmpty())
+        assertTrue(OfflineQueue(f).all().isEmpty())
+        f.delete()
+    }
+
     @Test fun backoffDoublesAndCaps() {
         assertEquals(listOf(1000L, 2000L, 4000L), (0..2).map { OfflineLogic.backoffMs(it) })
         assertEquals(OfflineLogic.MAX_BACKOFF_MS, OfflineLogic.backoffMs(30))

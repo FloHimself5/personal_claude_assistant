@@ -1368,7 +1368,7 @@
     <string name="ctr_per_year">%1$s / year</string>
     <string name="ctr_term_line">Term: %1$s · notice: %2$s</string>
     <string name="ctr_since">Since %1$s</string>
-    <string name="ctr_letter_linked">Linked letter in the library</string>
+    <string name="ctr_letter_linked">Linked document</string>
     <string name="ui_wo_needs_connection">Needs a connection, try again when online.</string>
     <string name="ui_wo_offline_sync">Offline · will sync</string>
     <string name="ui_wo_edit_set">Edit set</string>

@@ -123,6 +123,10 @@ class OfflineQueue(private val file: File) {
         if (i >= 0 && l[i].failed != failed) { l[i] = l[i].copy(failed = failed); save() }
     }
 
+    /** Forget every queued op (unpair: they belong to the server just left). */
+    @Synchronized
+    fun clear() = replace(emptyList())
+
     private fun replace(n: List<QueuedOp>) {
         val l = load()
         l.clear()

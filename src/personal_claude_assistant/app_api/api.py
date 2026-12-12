@@ -187,6 +187,7 @@ def app_api_router(
     features: dict[str, bool] | None = None,
     dashboard: DashboardLogin | None = None,
     health: HealthSink | None = None,
+    health_summary: Callable[[], dict[str, Any]] | None = None,
     widgets: WidgetSource | None = None,
     today: TodaySource | None = None,
     home: HomeControl | None = None,
@@ -549,9 +550,11 @@ def app_api_router(
         """Sleep / steps / resting HR / weight for the Health cards; no data -> null fields."""
         from ..health.query import summary
 
-        if health is None:
-            return {**summary(None), "enabled": False}
-        return {**health.summary(), "enabled": True}
+        if health is not None:
+            return {**health.summary(), "enabled": True}
+        if health_summary is not None:  # provider zepp: no upload sink, but the archive holds the cloud days
+            return {**health_summary(), "enabled": True}
+        return {**summary(None), "enabled": False}
 
     def need_location() -> Any:
         if location is None:

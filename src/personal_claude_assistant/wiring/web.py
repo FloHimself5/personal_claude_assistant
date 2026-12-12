@@ -174,6 +174,16 @@ def _health_sink(settings, health):
     return HealthIngest(health.archive, health.store)
 
 
+def _health_summary(settings, health):
+    """Read-only summary for provider zepp (no upload sink): the archive filled by the Zepp fetches."""
+    archive = getattr(health, "archive", None)
+    if archive is None or settings.health.provider != "zepp":
+        return None
+    from ..health.query import summary
+
+    return lambda: summary(archive)
+
+
 def _widget_feed(settings, dctx, transit=None):
     """WidgetFeed for GET /api/v1/widgets: todos, next calendar event (+ leave-by), job-hunt line."""
     from .. import demo
@@ -273,6 +283,7 @@ def _mount_app_api(
             },
             dashboard=dctx.web_sessions,
             health=_health_sink(settings, health),
+            health_summary=_health_summary(settings, health),
             widgets=_widget_feed(settings, dctx, transit),
             today=_today_feed(settings, dctx, transit, routines, features),
             home=home,

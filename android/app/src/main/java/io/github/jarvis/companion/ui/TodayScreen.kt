@@ -186,6 +186,7 @@ fun TodayScreen(
     health: HealthSummaryController? = null,
     /** Opens a tab or page by its goTo name (`jarvis`, `money`, `learn`, `us`, `paperwork`, `mealplan`). */
     onOpen: (String) -> Unit = {},
+    onTodos: () -> Unit = { onAsk("/todos") },
     onRoute: () -> Unit = {},
 ) {
     val ui by today.state.collectAsStateWithLifecycle()
@@ -249,7 +250,7 @@ fun TodayScreen(
             CardKind.AGENDA, CardKind.TONIGHT, CardKind.DONE, CardKind.ROUTINES -> sheet = DaySheet.AGENDA
             CardKind.TOMORROW -> sheet = DaySheet.WEEK
             CardKind.SHUTDOWN -> sheet = DaySheet.SHUTDOWN
-            CardKind.TODOS -> onAsk("/todos")
+            CardKind.TODOS -> onTodos()
             CardKind.JARVIS -> onOpen("jarvis")
             CardKind.DINNER -> onOpen("mealplan")
             CardKind.LEARN -> onOpen("learn")
