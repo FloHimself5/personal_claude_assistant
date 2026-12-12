@@ -11,6 +11,7 @@ from typing import Any
 
 from ..board.store import KvStore
 from .brief_rules import IMPORTANCE, MODES
+from .brief_sections import SWITCHES
 
 SECTIONS = tuple(IMPORTANCE)
 DEFAULT_PERSON = "default"
@@ -50,6 +51,24 @@ class BriefPrefs:
 
     def set(self, section: str, mode: str, person: str = DEFAULT_PERSON) -> dict[str, str]:
         return self.put({**self.get(person), section: mode}, person)
+
+    # --- per-section on/off switches of the sectioned brief (routines/brief_sections.py) -------------
+
+    def switches(self, person: str = DEFAULT_PERSON) -> dict[str, bool]:
+        """The person's explicit switches only (the caller layers config and defaults under them)."""
+        raw = _load(self.kv.get(f"brief:switches:{person}"), {})
+        return {k: v for k, v in raw.items() if k in SWITCHES and isinstance(v, bool)}
+
+    def put_switches(self, switches: dict[str, bool], person: str = DEFAULT_PERSON) -> dict[str, bool]:
+        """Merge `switches` into the person's; unknown keys or non-booleans raise ValueError."""
+        for k, v in switches.items():
+            if k not in SWITCHES:
+                raise ValueError(f"unknown section {k!r} (one of: {', '.join(SWITCHES)})")
+            if not isinstance(v, bool):
+                raise ValueError(f"switch {k!r} must be true or false")
+        merged = {**self.switches(person), **switches}
+        self.kv.set(f"brief:switches:{person}", json.dumps(merged))
+        return merged
 
     # --- "for tomorrow" free text ------------------------------------------------------------------
 
@@ -160,7 +179,7 @@ class BriefPrefs:
 
     def opened(self, section: str) -> None:
         """A section was opened (app: expanded; Discord: a button of the section pressed)."""
-        if section not in SECTIONS:
+        if section not in SECTIONS and section not in SWITCHES:
             raise ValueError(f"unknown section {section!r}")
         st = self._stats()
         row = st.setdefault(section, {"shown": 0, "opened": 0})

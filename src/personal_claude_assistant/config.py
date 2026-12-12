@@ -308,6 +308,9 @@ class BriefingConfig(BaseModel):
     """Non-urgent notices are held (notice gate) until this time on a calm morning."""
     person: str = "default"
     """Whose section prefs apply (per-person profile)."""
+    sections: dict[str, bool] = Field(default_factory=dict)
+    """Sectioned brief switches (alerts, weather, appointments, todos, parcels, mail, health, money, foryou,
+    app, chat). Default: all on, `chat` (full text in chat) off; the app and `/brief on|off` override."""
 
     @field_validator("weekdays", "weekends", "work_start", "work_end", "prepare_at", "calm_hold_until")
     @classmethod

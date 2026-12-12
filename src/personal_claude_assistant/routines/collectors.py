@@ -22,7 +22,7 @@ import httpx
 from ..board.store import KvStore
 from ..config import RoutinesConfig, WebConfig
 from ..delegation.store import JobStore
-from ..todos.format import group_todos
+from ..todos.format import focus_todos, group_todos
 from ..todos.store import TodoStore
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore, combine, read_plan_file
@@ -333,10 +333,20 @@ async def todos(ctx: CollectCtx, kind: str) -> Any:
     open_ = ctx.todos.list("open")
     groups = group_todos(open_, now)
     if kind == "briefing":
+        top, more = focus_todos(open_, now)
+        overdue_ids = {t.id for t in groups["Overdue"]}
         return {
             "overdue": [_todo(t) for t in groups["Overdue"]],
             "today": [_todo(t) for t in groups["Today"]],
-        }
+            "focus": [
+                {
+                    "id": t.id, "text": t.text, "due": t.due, "priority": t.priority,
+                    "project": t.project, "overdue": t.id in overdue_ids,
+                }
+                for t in top
+            ],
+            "more": more,
+        }  # fmt: skip
     done = ctx.todos.list("done")
     if kind == "evening":
         tomorrow = (now + timedelta(days=1)).date().isoformat()

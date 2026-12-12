@@ -287,7 +287,9 @@ class Brief2Mixin:
                     "date": now.date().isoformat(), "at": now.isoformat(timespec="minutes"),
                     "edition": edition, "title": brief.card.title, "leads": brief.lead_meta,
                     "leave": brief.leave, "closing": brief.closing,
-                    "sections": [
+                    "sections": brief.sections, "context": brief.context, "spoken": brief.spoken,
+                    "switches": brief.switches,
+                    "card_sections": [
                         {"key": s.key, "heading": s.heading, "lines": s.lines, "why": s.why}
                         for s in brief.card.sections
                     ],
@@ -369,6 +371,8 @@ class Brief2Mixin:
         snap = self.prefs.last(now.date())
         out.update(
             leads=snap.get("leads", []), sections=snap.get("sections", []), closing=snap.get("closing", ""),
+            context=snap.get("context", ""), card_sections=snap.get("card_sections", []),
+            switches=snap.get("switches", {}),
             edition=snap.get("edition", ""), leave=snap.get("leave"), prefs=self.prefs.get(self.person()),
             tomorrow=self.prefs.tomorrow(now.date() + timedelta(days=1)),
             delivered=self.day_state.get(now.date()).delivered,
@@ -383,6 +387,11 @@ class Brief2Mixin:
                     **live, "delay_min": mins(live["time"]) - mins(str(snap["leave"]["time"])),
                 }  # fmt: skip
         return out
+
+    def briefing_spoken(self) -> dict[str, Any]:
+        """``GET /briefing/spoken``: today's brief as short spoken sentences ("" before it exists)."""
+        snap = self.prefs.last(self._now().date())
+        return {"text": snap.get("spoken", ""), "at": snap.get("at")}
 
     def set_tomorrow(self, text: str) -> str:
         return self.prefs.set_tomorrow(text, self._now())

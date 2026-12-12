@@ -653,6 +653,14 @@ def app_api_router(
             raise HTTPException(404, "routines are disabled (routines.enabled)")
         return brief_prefs
 
+    @router.get("/briefing/spoken")
+    async def get_briefing_spoken(device: Authed) -> dict[str, Any]:
+        """{text, at}: today's brief as short spoken sentences for the app's TTS (never auto-played)."""
+        svc = need_brief()
+        if not hasattr(svc, "briefing_spoken"):
+            raise HTTPException(404, "routines are disabled (routines.enabled)")
+        return svc.briefing_spoken()
+
     @router.get("/briefing/prefs")
     async def get_brief_prefs(device: Authed, person: str = "default") -> dict[str, Any]:
         """{sections, modes, prefs: {section: less|notable|off}} of the brief2 style."""
@@ -664,12 +672,23 @@ def app_api_router(
         svc = need_brief()
         data = await read_json(request, CHAT_BODY)
         prefs = data.get("prefs")
-        if not isinstance(prefs, dict) or not all(
-            isinstance(k, str) and isinstance(v, str) for k, v in prefs.items()
+        switches = data.get("sections")
+        if prefs is None and switches is None:
+            raise HTTPException(400, "send prefs and/or sections")
+        if prefs is not None and (
+            not isinstance(prefs, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in prefs.items())
         ):
             raise HTTPException(400, "prefs must be an object of section -> mode")
+        if switches is not None and (
+            not isinstance(switches, dict)
+            or not all(isinstance(k, str) and isinstance(v, bool) for k, v in switches.items())
+        ):
+            raise HTTPException(400, "sections must be an object of section -> true|false")
         try:
-            return svc.set_brief_prefs(prefs, person[:40])
+            if switches is None:
+                return svc.set_brief_prefs(prefs, person[:40])
+            return svc.set_brief_prefs(prefs, person[:40], switches)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
 

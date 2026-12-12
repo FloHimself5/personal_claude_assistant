@@ -14,6 +14,7 @@ from ..config import BriefingConfig
 from ..core.interfaces import SAY_PREFIX, Card, CardAccent, CardButton, CardSection
 from . import brief_editions as editions
 from . import brief_rules as rules
+from . import brief_sections as bs
 from .brief_prefs import BriefPrefs
 from .brief_rules import Sec
 from .compose import (
@@ -87,6 +88,15 @@ class Brief:
     """One per lead line: {text, kind, until: "HH:MM"|None}; the Today hero swaps a line out at `until`."""
     leave: dict[str, Any] | None = None
     closing: str = ""
+    sections: list[dict[str, Any]] = field(default_factory=list)
+    """The sectioned brief (routines/brief_sections.py): [{key, title, icon, lines, priority, items?}]."""
+    context: str = ""
+    """One line at the top: the day and what matters most."""
+    spoken: str = ""
+    """The same content as short spoken sentences (``GET /briefing/spoken``)."""
+    card_text: str = ""
+    """The previous long text (lead lines + every card section)."""
+    switches: dict[str, bool] = field(default_factory=dict)
 
 
 # --- sections ------------------------------------------------------------------------------------
@@ -272,6 +282,18 @@ def one_line_draft(
 
 # --- build ---------------------------------------------------------------------------------------
 
+SECTION_WHY = {
+    "alerts": WHY["alerts"], "weather": "Today's forecast and what to wear.",
+    "appointments": "Your first appointment today and the leave-by.",
+    "todos": WHY["todos"], "parcels": "Parcels on their way (from the mail sort).",
+    "mail": WHY["mail"], "health": WHY["health"], "money": "Money alerts and big market moves.",
+    "foryou": WHY["for_you"], "app": "The one thing, the week's shape and what happened overnight.",
+}  # fmt: skip
+
+
+def bs_why(key: str) -> str:
+    return SECTION_WHY.get(key, "")
+
 
 def _text(title: str, leads: list[str], secs: list[CardSection], closing: str) -> str:
     parts = [f"**{title}**", *leads]
@@ -336,6 +358,7 @@ async def build_brief(
         leads.append(f"{w['sky']}, {w['min']}–{w['max']}°C, rain {w['rain_pct']}%")
     if len(leads) > len(meta):
         meta.append({"text": leads[-1], "kind": "weather", "until": None})
+    weather_line = leads[-1] if meta[-1]["kind"] == "weather" else ""
 
     # sections: scoring, budget, prefs, folds
     secs = build_sections(facts, absorbed, report_url, week, travel_lines)
@@ -344,7 +367,24 @@ async def build_brief(
     budget = rules.line_budget(now, len(rules.timed(events)), overnight)
     if calm:  # A27: after a short night, fewer lines
         budget = max(4, round(budget * 0.6))
-    shown, folds = rules.apply_budget(secs, budget, prefs.changed(contents, today), prefs.get(person))
+    sc_text, sc_failed = _selfcheck(facts)
+    switches = bs.resolve_switches(cfg.sections, prefs.switches(person))
+    sec_lines = {s.key: s.lines for s in secs}
+    sect_args: dict[str, Any] = {
+        "one_line": leads[1] if one else "",
+        "weather_line": weather_line,
+        "week": week,
+        "slept": [*sec_lines.get("slept", []), *sec_lines.get("tasks", []), *sec_lines.get("jobs", [])],
+        "alerts": [*sec_lines.get("alerts", []), *([sc_text] if sc_failed and sc_text else [])],
+        "switches": switches,
+        "travel": bool(travel),
+        "travel_lines": travel_lines,
+    }  # fmt: skip
+    first = bs.build(facts, now, **sect_args)
+    contents_all = {**contents, **{f"s:{x.key}": x.lines for x in first}}
+    changed = prefs.changed(contents_all, today)
+    sections = bs.build(facts, now, changed={k[2:] for k in changed if k.startswith("s:")}, **sect_args)
+    shown, folds = rules.apply_budget(secs, budget, changed, prefs.get(person))
     cards = [
         CardSection(s.heading, s.lines, collapsed=s.key != "alerts", key=s.key, why=s.why) for s in shown
     ]
@@ -382,7 +422,7 @@ async def build_brief(
 
     if one:
         prefs.record_pick(one["key"], today)
-    prefs.remember(contents, today)
+    prefs.remember(contents_all, today)
     prefs.shown([s.key for s in shown])
 
     _, failed = _selfcheck(facts)
@@ -396,8 +436,9 @@ async def build_brief(
         buttons=buttons,
         footer=footer,
     )
+    context = bs.context_line(now, shape, leads[1] if one else "", bool(travel))
     return Brief(
-        _text(title, leads, [c for c in cards if c.key != "more"], closing_text),
+        bs.chat_text(context, sections, switches),
         card,
         actions,
         one,
@@ -407,4 +448,9 @@ async def build_brief(
         meta,
         leave,
         closing_text,
+        [x.as_dict(bs_why(x.key)) for x in sections],
+        context,
+        bs.spoken(context, sections),
+        _text(title, leads, [c for c in cards if c.key != "more"], closing_text),
+        switches,
     )

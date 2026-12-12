@@ -26,6 +26,7 @@ from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_
 from ..delegation.store import ACTIVE
 from .brief import Action
 from .brief_prefs import MODES, SECTIONS, BriefPrefs
+from .brief_sections import SWITCHES, resolve_switches
 from .brief_service import Brief2Mixin
 from .collectors import CHIEF_ONLY, CollectCtx, collect
 from .compose import (
@@ -488,10 +489,19 @@ class RoutineService(Brief2Mixin):
             "sections": list(SECTIONS),
             "modes": list(MODES),
             "prefs": self.prefs.get(self.person(person)),
+            "switch_keys": list(SWITCHES),
+            "switches": resolve_switches(
+                self.cfg.briefing.sections, self.prefs.switches(self.person(person))
+            ),
         }
 
-    def set_brief_prefs(self, prefs: dict[str, str], person: str = "default") -> dict[str, Any]:
-        self.prefs.put(prefs, self.person(person))
+    def set_brief_prefs(
+        self, prefs: dict[str, str] | None, person: str = "default", switches: dict[str, bool] | None = None
+    ) -> dict[str, Any]:
+        if prefs is not None:
+            self.prefs.put(prefs, self.person(person))
+        if switches:
+            self.prefs.put_switches(switches, self.person(person))
         return self.brief_prefs(person)
 
     def brief_command(self, arg: str, person: str = "default") -> str:
@@ -506,16 +516,22 @@ class RoutineService(Brief2Mixin):
             day = self.prefs.set_tomorrow(rest, self._now())
             return f"Noted for the briefing on {day}."
         modes = {"less": "less", "notable": "notable", "off": "off", "on": "normal"}
-        if verb in modes and rest.lower() in SECTIONS:
-            self.prefs.set(rest.lower(), modes[verb], person)
-            return f"{rest.lower()}: {modes[verb]}."
+        key = rest.lower()
+        if verb in ("on", "off") and key in SWITCHES:  # the sectioned brief's switches (money, chat, ...)
+            self.prefs.put_switches({key: verb == "on"}, person)
+            if key in SECTIONS:
+                self.prefs.set(key, modes[verb], person)
+            return f"{key}: {verb}."
+        if verb in modes and key in SECTIONS:
+            self.prefs.set(key, modes[verb], person)
+            return f"{key}: {modes[verb]}."
         if verb in ("", "prefs"):
             cur = self.prefs.get(person)
             return "Sections: " + ", ".join(f"{k}{'=' + cur[k] if k in cur else ''}" for k in SECTIONS)
         return (
             "Usage: /brief tomorrow <text> · /brief goal <text> · /brief less|notable|off|on <section> · "
             "/brief prefs "
-            f"(sections: {', '.join(SECTIONS)})"
+            f"(sections: {', '.join(SECTIONS)}; on/off also: {', '.join(SWITCHES)})"
         )
 
     def _remember_top(self, text: str, now: datetime) -> None:

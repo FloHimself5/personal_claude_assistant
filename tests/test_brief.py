@@ -274,7 +274,7 @@ async def test_build_brief_card_shape(tmp_path):
     assert {"Plan my day"} <= labels and any(x.startswith("Remind me at ") for x in labels)
     assert [a.label for a in brief.actions] == ["Block it", "Add to list"]
     assert brief.actions[0].data["title"] == "research: pick a venue"
-    assert "Pay invoice 4711" in brief.text and "While you slept" in brief.text
+    assert "Pay invoice 4711" in brief.card_text and "While you slept" in brief.card_text
 
 
 async def test_build_empty_sections_vanish_and_template_only(tmp_path):

@@ -220,7 +220,8 @@ async def test_briefing_todo_buckets_and_empty_sections_dropped(tmp_path):
     ctx.todos.add("late", due="2026-03-09")
     ctx.todos.add("today", due="2026-03-10 17:00")
     facts = await collect("briefing", ctx)
-    assert facts["todos"] == {"overdue": ["late"], "today": ["today (17:00)"]}
+    assert facts["todos"]["overdue"] == ["late"] and facts["todos"]["today"] == ["today (17:00)"]
+    assert [x["id"] for x in facts["todos"]["focus"]] == [1, 2] and facts["todos"]["focus"][0]["overdue"]
     assert set(facts) == {"todos"}  # weather/calendar/plan/tasks/news/mail all empty -> omitted
 
 

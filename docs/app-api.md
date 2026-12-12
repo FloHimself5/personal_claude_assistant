@@ -637,6 +637,27 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     clears one); `400` for an unknown section or mode. Answers like the GET.
   - `POST /briefing/opened` with `{"section": key}`: report that the user expanded a section. The server counts
     opens (and button presses) and once a month asks "drop sections you never open?" (a `Drop <section>` button).
+  - Sectioned brief (always built with `style: brief2`): `GET /briefing/today` carries
+    `"sections": [{"key","title","heading"(=title),"icon","lines":[str],"priority":int,"why","items"?}]` in fixed
+    order `alerts, weather, appointments, todos, parcels, mail, health, money, foryou, app` (empty and switched-off
+    sections are omitted, never filler), plus `"context"` (one line: day + what matters most), `"switches"`
+    `{key: bool}` and `"card_sections"` (the previous `sections` shape `{key,heading,lines,why}`; `leads`, `closing`,
+    `leave` etc. are unchanged). `todos` has `"items": [{"id","text","due","priority","project","overdue"}]` (the
+    focus top 3; tick them with `POST /todos/{id}/done` semantics via `PATCH /todos/{id}`); icon names: alert,
+    weather, calendar, check, box, mail, heart, coins, star, sun. Adaptive by day: weekend = max 2 lines, no mail or
+    money, work-tagged events skipped, sections without change since the last run dropped (alerts, appointments,
+    todos, mail, app stay); travel day = alerts, weather (destination), timetable, parcels, app only.
+  - Switches: `GET /briefing/prefs` also returns `"switch_keys": [...alerts..app, "chat"]` and `"switches": {key: bool}`
+    (defaults all true, `chat` false; `routines.briefing.sections` overrides, the person's prefs override that).
+    `PUT /briefing/prefs` accepts `{"sections": {key: bool}}` (merged) next to or instead of `{"prefs": {...}}`; `400`
+    for an unknown key or a non-boolean. Chat: `/brief off money`, `/brief on chat` (also still sets the old mode for
+    keys like mail/health/todos).
+  - Delivery: unchanged wake-window delivery. The message sent to the chat is `<context line>\nOpen the app for the
+    card.` (the card, with its Done buttons, is attached; nothing is repeated); with `chat` on it is the sections as
+    plain lines.
+  - `GET /briefing/spoken` -> `{"text": "Good morning. Tuesday: ... Your focus: ...", "at": ISO|null}`: short
+    sentences, no emoji or markdown, for the app's TTS behind a "Read it to me" button; `""` before today's brief.
+    Never played automatically.
   - "For tomorrow": `POST /briefing/tomorrow` with `{"text": "…"}` -> `{"ok": true, "for": "YYYY-MM-DD"}` (also
     `/brief tomorrow <text>` in chat); `/brief less|notable|off|on <section>` sets prefs.
   - `GET /app/notifications` -> `{"quiet": "22:00-07:00"|"", "digests": ["12:30", ...]}` (the app's saved values, else the

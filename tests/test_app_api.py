@@ -603,6 +603,31 @@ async def test_briefing_prefs_endpoints(parts, clock, tmp_path):
         assert (await c.get("/api/v1/briefing/prefs")).status_code == 401
 
 
+async def test_briefing_spoken_and_switches_endpoints(parts, clock, tmp_path):
+    class Svc:
+        got = None
+
+        def set_brief_prefs(self, prefs, person="default", switches=None):
+            self.got = (prefs, switches)
+            return {"switches": switches}
+
+        def briefing_spoken(self):
+            return {"text": "Good morning.", "at": None}
+
+    ch, devices = parts
+    auth = pair(devices)
+    svc = Svc()
+    async with make_client(ch, devices, clock, tmp_path, brief_prefs=svc) as c:
+        r = await c.get("/api/v1/briefing/spoken", headers=auth)
+        assert r.json() == {"text": "Good morning.", "at": None}
+        r = await c.put("/api/v1/briefing/prefs", headers=auth, json={"sections": {"money": False}})
+        assert r.json() == {"switches": {"money": False}} and svc.got == (None, {"money": False})
+        bad = await c.put("/api/v1/briefing/prefs", headers=auth, json={"sections": {"money": "no"}})
+        assert bad.status_code == 400
+        assert (await c.put("/api/v1/briefing/prefs", headers=auth, json={})).status_code == 400
+        assert (await c.get("/api/v1/briefing/spoken")).status_code == 401
+
+
 async def test_briefing_wake_tomorrow_and_hero_endpoints(parts, clock, tmp_path):
     class Svc:
         def __init__(self):
