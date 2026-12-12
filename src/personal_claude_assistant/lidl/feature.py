@@ -241,6 +241,17 @@ class LidlFeature(Feature):
     def background(self) -> list[BackgroundTask]:
         return [self._nightly, self._proposer] if self.sync else []
 
+    def prompt(self) -> str | None:
+        from .tools import PROMPT
+
+        return PROMPT if self.sync else None
+
+    def mcp_servers(self) -> dict[str, Any]:
+        """The chat tool; it answers "not connected" itself until a Lidl account is linked."""
+        from .tools import create_lidl_server
+
+        return {"lidl": create_lidl_server(self)} if self.sync else {}
+
     def commands(self) -> dict[str, CommandHandler]:
         from .commands import lidl_command
 

@@ -883,6 +883,7 @@
     <string name="cs_lidl_res_review">%1$d to review</string>
     <string name="cs_lidl_res_none">Nothing new</string>
     <string name="cs_lidl_res_wait">Just synced; try again in a minute</string>
+    <string name="cs_lidl_res_running">A sync is already running; check back shortly</string>
     <string name="cs_lidl_loading">Loading...</string>
     <string name="cs_lidl_done">Lidl Plus connected (%1$s)</string>
     <string name="cs_lidl_failed">Could not connect Lidl Plus</string>

@@ -775,3 +775,30 @@ def test_keyring_entry_is_per_instance(tmp_path):
     from personal_claude_assistant.lidl.token import _account
 
     assert _account(tmp_path / "a") != _account(tmp_path / "b")
+
+
+async def test_chat_tool_sync_status_gate_and_cooldown(app_rig, tmp_path, monkeypatch):
+    from personal_claude_assistant.lidl import tools as T
+
+    feature, *_ = app_rig
+    seen = {}
+    monkeypatch.setattr(
+        T, "create_sdk_mcp_server", lambda name, tools: seen.update({t.name: t for t in tools})
+    )
+    _, names = feature.mcp_servers()["lidl"]
+    assert names == ["mcp__lidl__lidl"] and feature.prompt()
+
+    async def call(**a):
+        return (await seen["lidl"].handler(a))["content"][0]["text"]
+
+    assert "not connected" in await call(action="sync")
+    tokmod.save_token(tmp_path, ROTATED)
+    now = [1000.0]
+    feature.clock = lambda: now[0]
+    out = await call(action="sync")
+    assert "1 new receipts" in out and "T1" not in out and ROTATED not in out
+    assert "try again" in await call(action="sync")
+    now[0] += 61
+    async with feature.sync_lock:
+        assert "already running" in await call(action="sync")
+    assert "1 receipts" in await call(action="status") and "Error" in await call(action="x")

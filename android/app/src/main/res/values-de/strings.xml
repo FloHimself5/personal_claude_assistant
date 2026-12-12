@@ -837,6 +837,7 @@
     <string name="cs_lidl_res_review">%1$d zu prüfen</string>
     <string name="cs_lidl_res_none">Nichts Neues</string>
     <string name="cs_lidl_res_wait">Gerade erst synchronisiert; versuche es in einer Minute erneut</string>
+    <string name="cs_lidl_res_running">Eine Synchronisierung läuft bereits; schau gleich noch mal nach</string>
     <string name="cs_lidl_loading">Lädt...</string>
     <string name="cs_lidl_done">Lidl Plus verbunden (%1$s)</string>
     <string name="cs_lidl_failed">Lidl Plus konnte nicht verbunden werden</string>

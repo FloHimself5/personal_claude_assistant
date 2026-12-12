@@ -103,8 +103,12 @@ class ConnectionsController(
                     _state.update { it.copy(lidlResult = line) }
                 }
                 .onFailure { e ->
-                    val wait = (e as? ApiException)?.code == 429
-                    _state.update { it.copy(lidlResult = if (wait) text(R.string.cs_lidl_res_wait, emptyArray()) else (e.message ?: text(R.string.cs_lidl_failed, emptyArray()))) }
+                    val line = when (LidlLogic.failureKey((e as? ApiException)?.code)) {
+                        "wait" -> text(R.string.cs_lidl_res_wait, emptyArray())
+                        "running" -> text(R.string.cs_lidl_res_running, emptyArray())
+                        else -> e.message ?: text(R.string.cs_lidl_failed, emptyArray())
+                    }
+                    _state.update { it.copy(lidlResult = line) }
                 }
             _state.update { it.copy(lidlSyncing = false) }
             refresh()

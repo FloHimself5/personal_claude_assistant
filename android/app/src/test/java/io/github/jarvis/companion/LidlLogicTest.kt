@@ -41,4 +41,11 @@ class LidlLogicTest {
         assertEquals(listOf("new_one" to 1, "review" to 3), LidlLogic.resultParts(1, 0, 3))
         assertEquals(listOf("none" to 0), LidlLogic.resultParts(0, 0, 0))
     }
+
+    @Test fun syncFailureKeys() {
+        assertEquals("wait", LidlLogic.failureKey(429))
+        assertEquals("running", LidlLogic.failureKey(409))
+        assertEquals(null, LidlLogic.failureKey(502))
+        assertEquals(null, LidlLogic.failureKey(null))
+    }
 }

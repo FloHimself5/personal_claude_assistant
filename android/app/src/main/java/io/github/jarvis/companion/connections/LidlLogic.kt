@@ -47,4 +47,11 @@ object LidlLogic {
         if (toReview > 0) out += "review" to toReview
         return if (out.isEmpty()) listOf("none" to 0) else out
     }
+
+    /** Failure key of "Sync now" for an HTTP code: 429 = cooldown ("wait"), 409 = already running ("running"). */
+    fun failureKey(code: Int?): String? = when (code) {
+        429 -> "wait"
+        409 -> "running"
+        else -> null
+    }
 }
