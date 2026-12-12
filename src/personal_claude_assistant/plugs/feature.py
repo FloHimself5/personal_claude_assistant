@@ -7,10 +7,9 @@ from fastapi import Depends, HTTPException
 from ..config import PlugsConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
-from .service import ALL_NAMES, PlugService
 from .readings import ReadingsStore, register_routes
 from .sampler import make_runner
-from .service import PlugService
+from .service import ALL_NAMES, PlugService
 from .shelly import PlugError
 
 if TYPE_CHECKING:
