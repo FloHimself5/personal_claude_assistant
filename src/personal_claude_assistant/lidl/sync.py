@@ -323,8 +323,8 @@ class LidlSync:
         return e
 
     def attach_receipts(self) -> int:
-        """Put each booked receipt into the shared ledger folder as a text receipt plus a structured json twin (the app's receipt card), so the partner sees it
-        too (the receipt record itself lives only in this instance's lidl.db). Idempotent."""
+        """Put each booked receipt into the shared ledger folder (text + json twin for the app's card), so
+        the partner sees it too (the record itself lives only in this instance's lidl.db). Idempotent."""
         if self.expenses is None:
             return 0
         from ..expenses import receipts
