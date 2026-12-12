@@ -606,10 +606,24 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
 - `POST /messages/send` (`messages` member): `{"text", "to"?}` -> `{"ok", "message": "Sent to Robert.", "to": "Robert"}`.
   `to` is an instance or person name; it may be left out when there is exactly one other member (`400` otherwise,
   `400` for empty text, `404` unknown recipient or messages off).
-- `GET /todos?status=open|done|all` (flag `features.todos`): `{"items": [{"id", "text", "horizon": "short|long",
-  "due": "YYYY-MM-DD[ HH:MM]"|null, "done", "overdue", "today"}], "open": n}`. `POST /todos`
-  `{"text", "due"?, "horizon"?}`, `PATCH /todos/{id}` `{"done"?, "text"?, "due"? (null clears), "horizon"?}` and
-  `DELETE /todos/{id}` answer `{"ok", "todo"?, "items", "open"}` (`400` bad text/due, `404` unknown id).
+- Todos (flag `features.todos`). Todo object: `{"id", "text", "horizon": "short|long", "due": "YYYY-MM-DD[ HH:MM]"|null,
+  "done", "overdue", "today", "project": str|null, "priority": "none|low|normal|high", "repeat":
+  "none|daily|weekly|monthly|weekdays", "remind_at": "YYYY-MM-DD HH:MM"|null}`.
+  - `GET /todos?status=open|done|all&project=Name` -> `{"items": [todo], "open": n}` (`project` case-insensitive).
+  - `GET /todos/projects` -> `{"projects": [{"name", "open"}], "none_open": n}` (only projects with open todos;
+    projects are free names, created by using them, no areas).
+  - `POST /todos` `{"text", "due"?, "horizon"?, "project"?, "priority"?, "repeat"?, "remind_at"?}`;
+    `POST /todos/quick` `{"text": "buy milk tomorrow 18:00 !high every week #errands"}` (day/time EN+DE, `!high|!low`,
+    `wichtig`, `every day|week|month|weekday|<weekday>`, `jeden Tag`, `#project`, `remind 17:30`) both answer
+    `{"ok", "todo", "items", "open"}`.
+  - `PATCH /todos/{id}` `{"done"?, "text"?, "due"? (null clears), "horizon"?, "project"? (null clears), "priority"?,
+    "repeat"?, "remind_at"? (null clears)}` -> `{"ok", "todo", "next", "items", "open"}`; completing a repeating
+    todo creates the next occurrence (returned as `next`, else `null`). `DELETE /todos/{id}` -> `{"ok", "items", "open"}`.
+    `400` bad text/due/priority/repeat/remind_at, `404` unknown id.
+  - `remind_at` sends one notification (push + chat) when reached, once, also after a restart.
+  - `GET /today` carries `"focus": [todo]` (top 3 open: overdue > priority > due today > soonest reminder) and
+    `"more": n` (other open todos). In chat, `/todos` posts the same top 3 as a card with a durable `Done #id`
+    button each (`/todos all` = full overview, `/todos <project>` = one project).
 - `GET /briefing/today` (`routines.enabled`): `{"items": ["…"], "at": ISO|null, "next_at": "08:00"|null}`: the
   numbered "What matters today" items (max 3) of today's briefing, stored when it is composed; empty before it.
   With `routines.briefing.style: brief2` the items are the three lead lines (day shape + leave-by, the one thing,

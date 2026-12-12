@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from .actions import durable, register_action
 from .agent import AgentRunner
 from .interfaces import (
     ActionCallback,
@@ -154,6 +155,7 @@ class Router:
             "help": self._cmd_help,
         }
         if todo_store is not None:
+            register_action("todos.done", self._done_action)
             self.commands["todos"] = self._cmd_todos
             self.commands["done"] = self._cmd_done
         if routines is not None:
@@ -485,11 +487,26 @@ class Router:
     async def _cmd_help(self, msg: IncomingMessage, arg: str) -> str:
         return help_text(self.hidden_commands() | ADMIN_COMMANDS) if self.is_user else HELP
 
+    async def _done_action(self, payload: dict) -> None:
+        """Durable "Done" button of the /todos card (survives restarts)."""
+        assert self.todo_store
+        self.todo_store.update(int(payload["id"]), status="done")
+
     async def _cmd_todos(self, msg: IncomingMessage, arg: str) -> str:
-        from ..todos.format import format_overview
+        """`/todos`: compact focus card (top 3 + "and N more") with Done buttons; `/todos all`: full overview;
+        `/todos <project>`: the card for one project."""
+        from ..todos.format import format_card, format_overview
 
         assert self.todo_store
-        return format_overview(self.todo_store.list("open"), datetime.now())
+        now = datetime.now()
+        if arg.strip().lower() == "all":
+            return format_overview(self.todo_store.list("open"), now)
+        text, top = format_card(self.todo_store.list("open", project=arg.strip() or None), now)
+        if not top:
+            return text
+        actions = {f"Done #{t.id}": durable("todos.done", {"id": t.id}) for t in top}
+        await send_with_actions(self.channels[msg.channel], msg.chat_id, text, actions, msg.message_id)
+        return ""
 
     async def _cmd_done(self, msg: IncomingMessage, arg: str) -> str:
         assert self.todo_store

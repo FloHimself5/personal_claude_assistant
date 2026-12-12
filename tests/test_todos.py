@@ -109,8 +109,8 @@ async def test_router_todos_and_done(store):
     await router.handle(msg("/done 9"))
     texts = [m.text for m in ch.sent]
     assert texts[0] == "No open todos."
-    assert "pay rent" in texts[1]
-    assert texts[2:] == ["Done: pay rent", "Usage: /done <id>", "No such todo."]
+    assert "pay rent" in ch.actions[0][0]  # the focus card (with a Done button)
+    assert texts[1:] == ["Done: pay rent", "Usage: /done <id>", "No such todo."]
     assert agent.prompts == []
 
 

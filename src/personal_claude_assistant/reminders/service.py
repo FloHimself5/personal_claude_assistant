@@ -23,7 +23,7 @@ SentKey = tuple[str, str]
 @dataclass(frozen=True)
 class Reminder:
     todo_id: int
-    kind: str  # "lead" | "at" | "due_today" | "overdue"
+    kind: str  # "lead" | "at" | "remind" | "due_today" | "overdue"
     text: str
     key: SentKey
 
@@ -56,6 +56,11 @@ def due_reminders(
     lead = timedelta(minutes=cfg.timed_lead_minutes)
     out: list[Reminder] = []
     for t in todos:
+        if t.status == "open" and t.remind_at:  # explicit "remind me at": once, even after a restart
+            at = parse_due(t.remind_at)
+            key = ("remind", f"{t.id}|{t.remind_at}")
+            if at <= now < at + timedelta(days=1) and key not in already_sent:
+                out.append(Reminder(t.id, "remind", f"⏰ {t.text} (#{t.id})", key))
         if t.status != "open" or not t.due:
             continue
         due = parse_due(t.due)
@@ -166,9 +171,9 @@ class ReminderService:
     async def tick(self, now: datetime) -> None:
         sent = self.store.sent_keys()
         due = due_reminders(self.todos.list("open"), now, self.cfg, sent)
-        for r in (r for r in due if r.kind in ("lead", "at")):
+        for r in (r for r in due if r.kind in ("lead", "at", "remind")):
             await self._deliver(r.text, [r], now)
-        morning = [r for r in due if r.kind not in ("lead", "at")]
+        morning = [r for r in due if r.kind not in ("lead", "at", "remind")]
         if morning:
             await self._deliver(format_morning(morning), morning, now)
         self.store.prune(now)

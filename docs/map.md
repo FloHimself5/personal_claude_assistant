@@ -21,7 +21,7 @@ status), watchdog, report/reports/results/items (report cards), dynamic (on-dema
 routines (briefing: collectors → compose; memory_upkeep nightly) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
 messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) · plugs (Shelly plugs: shelly.py client, service, tools, `/plug`, GET/POST /plugs; readings.py plugs.db store + GET /plugs/readings, sampler.py background polling, `/plug readings`) ·
 transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · checkups (A25 doctor/long-interval reminders) · calendar_g · mail_listener
-(IMAP IDLE; system-Python bridge) · library (file library; `library/vault.py` E2E vault: ciphertext + names only, `docs/vault.md`) · media (voice/photo/PDF intake) · todos · reminders · board ·
+(IMAP IDLE; system-Python bridge) · library (file library; `library/vault.py` E2E vault: ciphertext + names only, `docs/vault.md`) · media (voice/photo/PDF intake) · todos (projects, priority, repeat, remind_at, quick add `todos/parse.py`, focus card `todos/format.py`; reminders fire `remind_at` once) · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
 notify (web push) · context (day facts) · util/qr
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·

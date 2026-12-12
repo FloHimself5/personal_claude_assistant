@@ -235,6 +235,15 @@ def todo_items(todos: list[Any], now: datetime) -> list[dict[str, Any]]:
     return out
 
 
+def focus_block(todos: list[Any], now: datetime) -> dict[str, Any]:
+    """`{focus: top 3 open todos (overdue > priority > due today > reminder), more: how many others}`."""
+    from ..todos.api import todo_dicts
+    from ..todos.format import focus_todos
+
+    top, more = focus_todos(todos, now)
+    return {"focus": todo_dicts(top), "more": more}
+
+
 # ---- jobs --------------------------------------------------------------------------------------
 
 
@@ -397,6 +406,12 @@ class TodayFeed:
                 week += hook(first, WEEK_DAYS)
             except Exception:
                 log.exception("today: feature week items unavailable")
+        focus: dict[str, Any] = {"focus": [], "more": 0}
+        if self.todos is not None:
+            try:
+                focus = focus_block(self.todos.list("open"), now)
+            except Exception:
+                log.exception("today: focus todos unavailable")
         for name, src, fn in (
             ("todos", self.todos, lambda: todo_items(self.todos.list("open"), now)),
             ("jobs", self.jobs, lambda: job_items(self.jobs.list(limit=JOB_LOOKBACK), now)),
@@ -418,6 +433,8 @@ class TodayFeed:
         return {
             "generated": now.isoformat(),
             "date": now.date().isoformat(),
+            "focus": focus["focus"],
+            "more": focus["more"],
             "items": sort_items(items),
             "week": sort_week(week),
             "weather": await self._forecast(),
