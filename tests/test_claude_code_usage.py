@@ -126,3 +126,97 @@ async def test_cached_scanner(tmp_path):
     assert await s.get(SINCE) is first
     s.ttl = 0
     assert len(await s.get(SINCE)) == 2
+
+
+def counting(monkeypatch):
+    """Record which logs are actually read."""
+    read: list[str] = []
+    real = cc._parse_file
+
+    def spy(path, classify):
+        read.append(path.name)
+        return real(path, classify)
+
+    monkeypatch.setattr(cc, "_parse_file", spy)
+    return read
+
+
+def test_scan_cache_reads_only_changed_logs(tmp_path, monkeypatch):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    write(a, [line(T0, mid="a1")])
+    write(b, [line(T0, mid="b1")])
+    read = counting(monkeypatch)
+    cache = cc.ScanCache()
+    first = cc.scan(tmp_path, SINCE, ident, cache)
+    assert sorted(read) == ["a.jsonl", "b.jsonl"]
+    read.clear()
+    assert cc.scan(tmp_path, SINCE, ident, cache) == first
+    assert read == []  # nothing changed: nothing read
+    write(b, [line(T0, mid="b1"), line(T0 + timedelta(minutes=1), mid="b2")])  # the log grew
+    again = cc.scan(tmp_path, SINCE, ident, cache)
+    assert read == ["b.jsonl"]
+    assert again == cc.scan(tmp_path, SINCE, ident)  # same as a scan without a cache
+    assert len(again) == 3
+
+
+def test_scan_cache_same_size_new_mtime_is_read_again(tmp_path, monkeypatch):
+    a = tmp_path / "a.jsonl"
+    write(a, [line(T0, mid="a1", out=5)])
+    cache = cc.ScanCache()
+    assert cc.scan(tmp_path, SINCE, ident, cache)[0].output == 5
+    write(a, [line(T0, mid="a1", out=7)])  # same length, other content
+    st = a.stat()
+    os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    assert cc.scan(tmp_path, SINCE, ident, cache)[0].output == 7
+
+
+def test_scan_cache_filters_by_since_on_every_call(tmp_path):
+    write(tmp_path / "a.jsonl", [line(T0 - timedelta(days=2), mid="old"), line(T0, mid="new")])
+    cache = cc.ScanCache()
+    assert len(cc.scan(tmp_path, SINCE, ident, cache)) == 2
+    assert [e.ts for e in cc.scan(tmp_path, T0 - timedelta(hours=1), ident, cache)] == [T0]
+    assert len(cc.scan(tmp_path, SINCE, ident, cache)) == 2  # the older row is still cached
+
+
+def test_scan_cache_dedupes_across_logs_like_an_uncached_scan(tmp_path):
+    write(tmp_path / "a.jsonl", [line(T0, mid="m", rid="r", out=1)])
+    write(tmp_path / "b.jsonl", [line(T0, mid="m", rid="r", out=2)])
+    cache = cc.ScanCache()
+    plain = cc.scan(tmp_path, SINCE, ident)
+    assert cc.scan(tmp_path, SINCE, ident, cache) == plain
+    assert cc.scan(tmp_path, SINCE, ident, cache) == plain
+    assert len(plain) == 1
+
+
+def test_scan_cache_forgets_deleted_and_old_logs(tmp_path):
+    gone, old, keep = tmp_path / "gone.jsonl", tmp_path / "old.jsonl", tmp_path / "keep.jsonl"
+    for p in (gone, old, keep):
+        write(p, [line(T0, mid=p.stem)])
+    cache = cc.ScanCache()
+    assert len(cc.scan(tmp_path, SINCE, ident, cache)) == 3
+    gone.unlink()
+    m = (T0 - timedelta(days=30)).timestamp()
+    os.utime(old, (m, m))
+    assert [e.ts for e in cc.scan(tmp_path, T0 - timedelta(days=1), ident, cache)] == [T0]
+    assert set(cache.files) == {keep}
+
+
+def test_scan_cache_does_not_keep_a_log_it_could_not_read(tmp_path, monkeypatch):
+    write(tmp_path / "a.jsonl", [line(T0)])
+    monkeypatch.setattr(cc, "_parse_file", lambda path, classify: ([], False))
+    cache = cc.ScanCache()
+    assert cc.scan(tmp_path, SINCE, ident, cache) == []
+    assert cache.files == {}  # read again next time
+
+
+async def test_cached_scanner_keeps_one_result_and_reads_logs_once(tmp_path, monkeypatch):
+    write(tmp_path / "a.jsonl", [line(T0)])
+    read = counting(monkeypatch)
+    s = cc.CachedScanner(tmp_path, ident, ttl_seconds=60)
+    first = await s.get(SINCE)
+    later = SINCE + timedelta(days=1)  # the window start moves on at midnight
+    assert await s.get(later) == first
+    assert s._last is not None and s._last[0] == later  # the previous day's result is dropped
+    s.ttl = 0
+    await s.get(later)
+    assert read == ["a.jsonl"]  # three scans, the unchanged log was parsed once

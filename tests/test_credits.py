@@ -280,3 +280,34 @@ def test_config_defaults():
     c = CreditsConfig()
     assert c.currency == "EUR" and c.usd_rate_fallback == 0.92 and c.prices["claude-haiku-5-5"].long_context
     assert Path
+
+
+async def test_minute_poll_reads_an_unchanged_session_log_once(tmp_path, monkeypatch):
+    import json
+
+    from personal_claude_assistant.usage import claude_code
+
+    now = datetime.now(UTC)
+    ts = now.timestamp()
+    row = {
+        "type": "assistant",
+        "timestamp": (now - timedelta(minutes=4)).isoformat(),
+        "cwd": "/x",
+        "requestId": "r",
+        "message": {"id": "m", "model": "claude-sonnet-5-5", "usage": {"output_tokens": 1_000_000}},
+    }
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    (projects / "s.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    read = []
+    real = claude_code._parse_file
+    monkeypatch.setattr(claude_code, "_parse_file", lambda p, c: read.append(p.name) or real(p, c))
+
+    cs = CreditStore(tmp_path / "s.db")
+    cs.add_topup(100, ts=ts - 3600)
+    state(cs, ts - 300, True, wr=ts + 3600, five=1.0)
+    svc = CreditService(cs, None, PRICES, tmp_path / "none", projects, lambda c: "you", currency="USD")
+    first = await svc.aestimate(now, fresh=True)
+    assert first["by_source"]["claude_code"] == 10.0  # the log's entry is counted
+    assert (await svc.aestimate(now, fresh=True))["by_source"]["claude_code"] == 10.0
+    assert read == ["s.jsonl"]  # the second estimate did not parse the log again

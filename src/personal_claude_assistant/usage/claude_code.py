@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -52,59 +53,109 @@ def _int(v: object) -> int:
     return v if isinstance(v, int) else 0
 
 
-def scan(projects_dir: Path, since: datetime, classify: Callable[[str], str]) -> list[Entry]:
+Row = tuple[tuple[str, str] | None, Entry]  # (message id, request id) when both are known, and the entry
+
+
+class ScanCache:
+    """Parsed rows per session log, kept between scans. A log is read again only when its size or
+    modification time changed, so a repeated scan costs one `stat` per file instead of parsing
+    every line of every recent log. One cache belongs to one classifier (rows hold its result)."""
+
+    def __init__(self) -> None:
+        self.files: dict[Path, tuple[int, int, list[Row]]] = {}  # path -> (mtime_ns, size, rows)
+        self.lock = threading.Lock()  # scans run in worker threads; one at a time per cache
+
+
+def _parse_file(path: Path, classify: Callable[[str], str]) -> tuple[list[Row], bool]:
+    """All usage rows of one log (timestamps as written, not yet filtered), and whether it was read
+    to the end."""
+    rows: list[Row] = []
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                    if obj.get("type") != "assistant":
+                        continue
+                    msg = obj["message"]
+                    usage = msg["usage"]
+                    ts = _parse_ts(obj["timestamp"])
+                    if ts is None or not isinstance(usage, dict):
+                        continue
+                    cwd = str(obj.get("cwd") or "")
+                    entry = Entry(
+                        ts=ts,
+                        cwd=cwd,
+                        source=classify(cwd),
+                        model=str(msg.get("model") or "unknown"),
+                        input=_int(usage.get("input_tokens")),
+                        cache_creation=_int(usage.get("cache_creation_input_tokens")),
+                        cache_read=_int(usage.get("cache_read_input_tokens")),
+                        output=_int(usage.get("output_tokens")),
+                    )
+                    cc = usage.get("cache_creation")
+                    if isinstance(cc, dict):
+                        entry = replace(entry, cache_creation_1h=_int(cc.get("ephemeral_1h_input_tokens")))
+                    mid, rid = msg.get("id"), obj.get("requestId")
+                    rows.append(((mid, rid) if mid and rid else None, entry))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return rows, False
+    return rows, True
+
+
+def scan(
+    projects_dir: Path, since: datetime, classify: Callable[[str], str], cache: ScanCache | None = None
+) -> list[Entry]:
+    """Usage entries since `since` from all session logs changed since then. With a `cache`,
+    unchanged logs are not read again (see `ScanCache`)."""
     if not projects_dir.is_dir():
         return []
+    if cache is None:
+        return _scan(projects_dir, since, classify, None)
+    with cache.lock:
+        return _scan(projects_dir, since, classify, cache)
+
+
+def _scan(
+    projects_dir: Path, since: datetime, classify: Callable[[str], str], cache: ScanCache | None
+) -> list[Entry]:
     since_ts = since.timestamp()
     found: dict[tuple[str, str] | int, Entry] = {}
     anon = 0
+    seen: set[Path] = set()
     for path in projects_dir.rglob("*.jsonl"):
         try:
-            if path.stat().st_mtime < since_ts:
-                continue
-            with path.open(encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if '"usage"' not in line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                        if obj.get("type") != "assistant":
-                            continue
-                        msg = obj["message"]
-                        usage = msg["usage"]
-                        ts = _parse_ts(obj["timestamp"])
-                        if ts is None or not isinstance(usage, dict):
-                            continue
-                        if ts.tzinfo is None:
-                            ts = ts.replace(tzinfo=since.tzinfo)
-                        if ts < since:
-                            continue
-                        cwd = str(obj.get("cwd") or "")
-                        entry = Entry(
-                            ts=ts,
-                            cwd=cwd,
-                            source=classify(cwd),
-                            model=str(msg.get("model") or "unknown"),
-                            input=_int(usage.get("input_tokens")),
-                            cache_creation=_int(usage.get("cache_creation_input_tokens")),
-                            cache_read=_int(usage.get("cache_read_input_tokens")),
-                            output=_int(usage.get("output_tokens")),
-                        )
-                        cc = usage.get("cache_creation")
-                        if isinstance(cc, dict):
-                            entry = replace(
-                                entry, cache_creation_1h=_int(cc.get("ephemeral_1h_input_tokens"))
-                            )
-                        mid, rid = msg.get("id"), obj.get("requestId")
-                        if mid and rid:
-                            found[(mid, rid)] = entry
-                        else:
-                            anon += 1
-                            found[anon] = entry
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        continue
+            st = path.stat()
         except OSError:
             continue
+        if st.st_mtime < since_ts:
+            continue
+        hit = cache.files.get(path) if cache is not None else None
+        if hit is not None and hit[:2] == (st.st_mtime_ns, st.st_size):
+            rows = hit[2]
+            seen.add(path)
+        else:
+            rows, complete = _parse_file(path, classify)
+            if cache is not None and complete:
+                cache.files[path] = (st.st_mtime_ns, st.st_size, rows)
+                seen.add(path)
+        for key, entry in rows:
+            if entry.ts.tzinfo is None:
+                entry = replace(entry, ts=entry.ts.replace(tzinfo=since.tzinfo))
+            if entry.ts < since:
+                continue
+            if key is not None:
+                found[key] = entry
+            else:
+                anon += 1
+                found[anon] = entry
+    if cache is not None:
+        for gone in cache.files.keys() - seen:  # deleted, or last changed before `since`
+            del cache.files[gone]
     return sorted(found.values(), key=lambda e: e.ts)
 
 
@@ -180,12 +231,13 @@ class CachedScanner:
         self.projects_dir = projects_dir
         self.classify = classify
         self.ttl = ttl_seconds
-        self._cache: dict[datetime, tuple[float, list[Entry]]] = {}
+        self._last: tuple[datetime, float, list[Entry]] | None = None  # since, when, result
+        self._files = ScanCache()
 
     async def get(self, since: datetime) -> list[Entry]:
-        hit = self._cache.get(since)
-        if hit and time.monotonic() - hit[0] < self.ttl:
-            return hit[1]
-        entries = await asyncio.to_thread(scan, self.projects_dir, since, self.classify)
-        self._cache[since] = (time.monotonic(), entries)
+        hit = self._last
+        if hit and hit[0] == since and time.monotonic() - hit[1] < self.ttl:
+            return hit[2]
+        entries = await asyncio.to_thread(scan, self.projects_dir, since, self.classify, self._files)
+        self._last = (since, time.monotonic(), entries)  # one result only: `since` moves on every day
         return entries

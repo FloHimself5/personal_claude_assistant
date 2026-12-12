@@ -20,7 +20,7 @@ from typing import Any
 from personal_claude_assistant.util.db import connect as locked_connect
 
 from ..config import ModelPrice
-from .claude_code import Entry, scan
+from .claude_code import Entry, ScanCache, scan
 from .events import UsageStore
 from .plan import read_plan_file
 
@@ -517,6 +517,7 @@ class CreditService:
         self.rate_fallback = rate_fallback
         self.rate_fetcher = rate_fetcher or _fetch_rate
         self._cache: tuple[float, dict[str, Any]] | None = None
+        self._scan_cache = ScanCache()
         self._last_updated = 0
         self._next_fetch = 0.0
 
@@ -580,7 +581,7 @@ class CreditService:
         scan_from = datetime.fromtimestamp(calib["ts"], UTC) if calib else start
         entries: list[Entry] = []
         if self.store.overage_intervals(scan_from, now):
-            entries = scan(self.projects_dir, scan_from, self.classify)
+            entries = scan(self.projects_dir, scan_from, self.classify, self._scan_cache)
         rate, fb = self.rate(now)
         return estimate(
             self.store, self.usage_store, entries, self.prices, start, now, end, rate, self.currency, fb
