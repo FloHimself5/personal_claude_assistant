@@ -661,13 +661,27 @@ async def test_sync_now_endpoint_and_cooldown(app_rig, tmp_path):
     tokmod.save_token(tmp_path, REFRESH)
     r = await http.post("/api/v1/connections/lidl/sync")
     assert r.status_code == 200
-    assert set(r.json()) == {"new_receipts", "proposed", "to_stock", "to_review"}
+    assert set(r.json()) == {"ok", "needs_review", "new_receipts", "proposed", "to_stock", "to_review"}
     assert r.json()["new_receipts"] == 1
     again = await http.post("/api/v1/connections/lidl/sync")
     assert again.status_code == 429 and int(again.headers["Retry-After"]) >= 1
     now[0] += 61
     ok = await http.post("/api/v1/connections/lidl/sync")
     assert ok.status_code == 200 and ok.json()["new_receipts"] == 0
+
+
+async def test_sync_now_conflicts_while_running_and_status_has_last_ok(app_rig, tmp_path):
+    feature, _, http, _ = app_rig
+    tokmod.save_token(tmp_path, REFRESH)
+    await feature.sync_lock.acquire()
+    try:
+        r = await http.post("/api/v1/connections/lidl/sync")
+        assert r.status_code == 409 and "already running" in r.json()["detail"]
+    finally:
+        feature.sync_lock.release()
+    assert (await http.post("/api/v1/connections/lidl/sync")).json()["ok"] is True
+    st = (await http.get("/api/v1/connections")).json()["connections"]["lidl"]["settings"]
+    assert st["last_ok"] and st["syncing"] is False
 
 
 async def test_sync_now_reports_failure(app_rig):

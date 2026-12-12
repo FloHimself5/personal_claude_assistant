@@ -40,6 +40,8 @@ class LidlConnection:
             state = "error" if err else "on"
         extra = {"account": f.sync.store.meta("account"), "receipts": f.sync.store.count(), "last_error": err}
         extra["review"] = len(f.sync.store.review_groups())
+        extra["last_ok"] = f.sync.store.meta("last_ok")
+        extra["syncing"] = f.sync_lock.locked()
         if state != "off" and (others := f.accounts.others()):
             from .accounts import WARNING
 
@@ -220,7 +222,8 @@ class LidlFeature(Feature):
             if await self._wait(stop, self.seconds_until(datetime.now(tz))):
                 return
             try:
-                await self.sync.run_once()
+                async with self.sync_lock:
+                    await self.sync.run_once()
             except Exception:
                 log.exception("lidl: nightly sync failed")
 
@@ -277,13 +280,16 @@ class LidlFeature(Feature):
                 raise HTTPException(
                     429, f"Try again in {int(wait) + 1} s", headers={"Retry-After": str(int(wait) + 1)}
                 )
+            if feature.sync_lock.locked():
+                raise HTTPException(409, "A Lidl sync is already running")
             feature.synced_at = feature.clock()
             async with feature.sync_lock:
                 await feature.sync.run_once()
             err = feature.sync.store.meta("last_error")
             if err:
                 raise HTTPException(502, err)
-            return dict(feature.sync.last)
+            res = dict(feature.sync.last)
+            return {"ok": True, "needs_review": res.get("to_review", 0), **res}
 
         @router.get("/lidl/review")
         async def lidl_review(device: Authed) -> dict[str, Any]:

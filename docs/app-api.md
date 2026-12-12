@@ -1211,6 +1211,10 @@ When the same Lidl account is connected on another instance, `settings` also has
 Lidl card) and `duplicate: {instances, skipped}`; the instance that connected later skips its sync
 (`POST /connections/lidl/sync` then answers `{..., "skipped": "duplicate"}`).
 
+`POST /connections/lidl/sync` (any paired device; "Sync now") -> `{ok: true, needs_review, new_receipts, proposed, to_stock,
+to_review}`. 429 within 60 s of the last run, 409 while a sync (also the nightly one) is running, 502 `{detail}` when the
+sync stopped. `settings` also has `last_ok` (ISO time) and `syncing`.
+
 ### Driving without a key
 Without `TOMTOM_API_KEY`, `driving.enabled` uses a keyless estimate (OSRM `connections.osrm_url` + Nominatim
 `geocode_url`, plus `rush_margin_percent` on weekday rush hours), marked "no live traffic"; `GET /connections`

@@ -37,7 +37,10 @@ def lidl_command(feature: Any) -> CommandHandler:
             head = f"Lidl sync: {'ok' if ok else 'not ok'} ({detail})"
             return f"{head}; {sync.store.count()} receipts, {review} to review."
         if verb == "sync":
-            return await sync.run_once()
+            if feature.sync_lock.locked():
+                return "A Lidl sync is already running."
+            async with feature.sync_lock:
+                return await sync.run_once()
         if verb == "review":
             lines = sync.store.review()
             if not lines:
