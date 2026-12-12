@@ -63,6 +63,15 @@ fun NotificationsSection(vm: AppViewModel) {
             trailingContent = { Switch(checked = autoPlay, onCheckedChange = { spoken.setAutoPlay(it) }) },
         )
     }
+    val recFocus = remember { io.github.jarvis.companion.voice.RecordingFocusSettings.get(ctx) }
+    var pauseMedia by remember { mutableStateOf(recFocus.enabled) }
+    SettingsAnchor("notifications/pause-media") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_pause_media)) },
+            supportingContent = { Text(stringResource(R.string.nt_pause_media_sub)) },
+            trailingContent = { Switch(checked = pauseMedia, onCheckedChange = { pauseMedia = it; recFocus.enabled = it }) },
+        )
+    }
     val wake = remember { io.github.jarvis.companion.briefing.WakeSettings.get(ctx) }
     var wakeOn by remember { mutableStateOf(wake.enabled) }
     SettingsAnchor("notifications/wake") {

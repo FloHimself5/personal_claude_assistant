@@ -20,6 +20,7 @@ class VoiceRecorder(private val ctx: Context) {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
     private var startedAt = 0L
+    private val focus = RecordingFocus(ctx)
 
     val recording get() = recorder != null
 
@@ -29,10 +30,16 @@ class VoiceRecorder(private val ctx: Context) {
         val name = "voice-memo-" + SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(Date()) + ".m4a"
         val f = File(Staging.dir(ctx), name)
         // VOICE_RECOGNITION (no AGC/noise effects) is best for whisper; some phones refuse it, so fall back to MIC.
+        focus.begin()
         val r = try {
-            open(f, MediaRecorder.AudioSource.VOICE_RECOGNITION)
-        } catch (_: Exception) {
-            open(f, MediaRecorder.AudioSource.MIC)
+            try {
+                open(f, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            } catch (_: Exception) {
+                open(f, MediaRecorder.AudioSource.MIC)
+            }
+        } catch (e: Exception) {
+            focus.end()
+            throw e
         }
         recorder = r
         file = f
@@ -66,6 +73,7 @@ class VoiceRecorder(private val ctx: Context) {
     /** Stops and returns the memo, or null when it failed or was shorter than [MIN_MS] (accidental press). */
     fun stop(): File? {
         val r = recorder ?: return null
+        focus.end()
         val f = file
         recorder = null
         file = null
@@ -101,6 +109,7 @@ class SpeechInput(
     private val onLevel: (Float) -> Unit = {},
 ) {
     private var recognizer: SpeechRecognizer? = null
+    private val focus = RecordingFocus(ctx)
 
     val available: Boolean
         get() = (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) ||
@@ -145,6 +154,7 @@ class SpeechInput(
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         recognizer = r
+        focus.begin()
         r.startListening(intent)
     }
 
@@ -154,6 +164,7 @@ class SpeechInput(
             it.destroy()
         }
         recognizer = null
+        focus.end()
     }
 
     private fun best(b: Bundle?): String? =

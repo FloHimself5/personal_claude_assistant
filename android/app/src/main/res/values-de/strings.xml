@@ -142,6 +142,8 @@
     <string name="nt_title">Benachrichtigungen</string>
     <string name="nt_autoplay">Gesprochene Antworten automatisch abspielen</string>
     <string name="nt_autoplay_sub">Jarvis\' Antwort nach einer Push-to-Talk-Frage vorlesen (braucht gesprochene Antworten auf dem Server)</string>
+    <string name="nt_pause_media">Medien beim Aufnehmen pausieren</string>
+    <string name="nt_pause_media_sub">Musik und Videos pausieren, solange du eine Sprachnachricht aufnimmst, und laufen danach weiter.</string>
     <string name="nt_wake">Morgenbriefing beim Aufwachen</string>
     <string name="nt_wake_sub">Das Briefing kommt, wenn du den Wecker ausmachst oder das Handy morgens zum ersten Mal entsperrst. Nur \"aufgewacht um\" geht an Jarvis, sonst nichts.</string>
     <string name="nt_bg">Hintergrundverbindung</string>
