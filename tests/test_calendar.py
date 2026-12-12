@@ -115,6 +115,15 @@ def make_client(google, calendars=None, ok=True) -> GoogleCalendarClient:
 # --- client + format ---------------------------------------------------------------------------
 
 
+async def test_transport_error_becomes_calendar_error(google):
+    def boom(req):
+        raise httpx.ConnectTimeout("handshake timed out")
+
+    c = GoogleCalendarClient(FakeTokens(True), None, TZ, httpx.MockTransport(boom))
+    with pytest.raises(CalendarError, match="unreachable: ConnectTimeout"):
+        await c.day(DAY)
+
+
 async def test_day_merges_selected_calendars_sorted_all_day_first(google):
     c = make_client(google)
     events = await c.day(DAY)

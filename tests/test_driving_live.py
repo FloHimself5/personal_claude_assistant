@@ -1,7 +1,9 @@
+import asyncio
+import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from personal_claude_assistant.calendar_g.client import Event
+from personal_claude_assistant.calendar_g.client import CalendarError, Event
 from personal_claude_assistant.config import DrivingConfig
 from personal_claude_assistant.core.notice import live_notice
 from personal_claude_assistant.driving.client import Route, Spot
@@ -97,6 +99,27 @@ async def test_keyless_estimate_marked_no_live_traffic():
 async def test_skips_online_unlocated_and_transit_tracked_events():
     live, sent = make(events=[event(""), event("Online"), event(eid="e2")], elsewhere=lambda e: e.id == "e2")
     assert await live.tick(at(9, 0)) == 0 and not sent
+
+
+async def test_run_logs_calendar_outage_as_warning_and_keeps_going(caplog):
+    class Down:
+        calls = 0
+
+        async def events(self, start, end):
+            Down.calls += 1
+            raise CalendarError("Google Calendar unreachable: ConnectTimeout")
+
+    live, _ = make()
+    live.calendar, live.interval = Down(), 0.01
+    stop = asyncio.Event()
+    with caplog.at_level(logging.WARNING):
+        task = asyncio.create_task(live.run(stop))
+        await asyncio.sleep(0.1)
+        stop.set()
+        await task
+    assert Down.calls >= 2
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("unreachable" in r.getMessage() for r in caplog.records)
 
 
 async def test_bot_down_past_departure_stays_quiet():

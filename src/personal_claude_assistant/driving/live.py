@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from ..calendar_g.client import CalendarError
 from ..core.notice import LIVE_LEAD_MINUTES
 from .service import DrivingService, route_text
 
@@ -138,6 +139,8 @@ class DrivingLive:
                 await self.tick()
             except httpx.HTTPError as e:  # transient network trouble: no traceback
                 log.warning("driving live tick: network error (%s)", type(e).__name__)
+            except CalendarError as e:
+                log.warning("driving live tick skipped: %s", e)
             except Exception:
                 log.exception("driving live tick failed")
             try:

@@ -117,7 +117,10 @@ class GoogleCalendarClient:
     async def _req(self, method: str, path: str, **kw: Any) -> Any:
         headers = {"Authorization": f"Bearer {await self.tokens.token()}"}
         async with httpx.AsyncClient(timeout=10, transport=self.transport) as c:
-            r = await c.request(method, API + path, headers=headers, **kw)
+            try:
+                r = await c.request(method, API + path, headers=headers, **kw)
+            except httpx.TransportError as e:
+                raise CalendarError(f"Google Calendar unreachable: {type(e).__name__}") from e
         if r.status_code >= 400:
             try:
                 msg = r.json()["error"]["message"]
