@@ -35,7 +35,7 @@ Notify = Callable[..., Awaitable[Any]]
 
 def read_state(data_dir: Path) -> LoginStatus | None:
     try:
-        return LoginStatus.from_dict(json.loads((Path(data_dir) / STATE_FILE).read_text(encoding="utf-8")()))
+        return LoginStatus.from_dict(json.loads((Path(data_dir) / STATE_FILE).read_text(encoding="utf-8")))
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -74,7 +74,7 @@ class ClaudeLoginService:
         path = self.data_dir / STATE_FILE
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text((json.dumps(self.status.as_dict())), encoding="utf-8", encoding="utf-8")
+            path.write_text(json.dumps(self.status.as_dict()), encoding="utf-8")
         except OSError:
             log.warning("claude login: could not save the status")
 
