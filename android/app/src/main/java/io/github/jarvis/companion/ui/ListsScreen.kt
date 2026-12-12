@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,20 +66,15 @@ fun ListsScreen(lists: ListsController) {
 
 @Composable
 private fun Overview(ui: ListsUi, lists: ListsController) {
-    var draft by rememberSaveable { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var creating by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
+    ) {
+        item { Text(stringResource(R.string.lists_header), color = Jarvis.Text, style = MaterialTheme.typography.titleLarge) }
         ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    draft, { draft = it }, Modifier.weight(1f), singleLine = true,
-                    placeholder = { Text(stringResource(R.string.lists_new_hint), color = Jarvis.TextMuted) },
-                )
-                IconButton(onClick = { lists.create(draft); draft = "" }, enabled = draft.isNotBlank()) {
-                    Icon(Icons.Default.Add, stringResource(R.string.lists_new), tint = Jarvis.Accent)
-                }
-            }
-        }
         if (ui.lists.isEmpty()) item { Text(stringResource(if (ui.loaded) R.string.lists_empty else R.string.lists_loading), color = Jarvis.TextMuted) }
         items(ui.lists, key = { it.id }) { SummaryRow(it) { s -> lists.open(s) } }
         item {
@@ -87,6 +84,35 @@ private fun Overview(ui: ListsUi, lists: ListsController) {
         }
         if (ui.showArchived) items(ui.archived, key = { "a" + it.id }) { SummaryRow(it) { s -> lists.open(s) } }
     }
+    FloatingActionButton(
+        onClick = { creating = true },
+        Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        containerColor = Jarvis.Accent,
+    ) { Icon(Icons.Default.Add, stringResource(R.string.lists_new)) }
+    }
+    if (creating) NewListDialog({ creating = false }) { lists.create(it) }
+}
+
+/** Name dialog for a new list (max 60 chars, create disabled while blank). */
+@Composable
+private fun NewListDialog(onClose: () -> Unit, onCreate: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.lists_new)) },
+        text = {
+            OutlinedTextField(
+                text, { text = it.take(60) }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text(stringResource(R.string.lists_new_hint), color = Jarvis.TextMuted) },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(text); onClose() }, enabled = text.isNotBlank()) {
+                Text(stringResource(R.string.lists_create))
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.lists_cancel)) } },
+    )
 }
 
 @Composable
@@ -127,11 +153,12 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { lists.close() }) { Text(stringResource(R.string.lists_back)) }
-                Text(s.title, Modifier.weight(1f).clickable { renaming = true }, color = Jarvis.Text, style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { lists.close() }) { Text("\u2190 " + stringResource(R.string.lists_back)) }
+                Spacer(Modifier.weight(1f))
                 Text("${s.done}/${s.count}", color = Jarvis.TextMuted)
             }
         }
+        item { Text(s.title, Modifier.fillMaxWidth().clickable { renaming = true }, color = Jarvis.Text, style = MaterialTheme.typography.headlineSmall) }
         ui.error?.let { e -> item { Text(e, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
