@@ -10,6 +10,8 @@ import httpx
 from ..config import PlugDeviceConfig, PlugsConfig
 from .shelly import PlugError, PlugStatus, ShellyClient
 
+ALL_NAMES = {"all", "alle", "alles", "everything", "every", "*"}
+
 
 class PlugService:
     def __init__(self, cfg: PlugsConfig, transport: httpx.AsyncBaseTransport | None = None) -> None:
@@ -89,6 +91,20 @@ class PlugService:
         else:
             await c.set(on)
         return self.to_dict(d, await c.status())
+
+    async def set_all(self, on: bool) -> list[dict[str, Any]]:
+        """Switch every plug ("all lights off"). Critical plugs are never switched off; unreachable ones
+        are reported, not raised."""
+        out: list[dict[str, Any]] = []
+        for d in self.devices.values():
+            if d.critical and not on:
+                out.append({**self.to_dict(d, None, "critical: left on"), "skipped": True})
+                continue
+            try:
+                out.append(await self.set(d.name, on))
+            except PlugError as e:
+                out.append(self.to_dict(d, None, str(e)))
+        return out
 
     @staticmethod
     def line(r: dict[str, Any]) -> str:

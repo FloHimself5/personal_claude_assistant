@@ -165,3 +165,14 @@ def test_api_routes():
     fake.down = True
     assert c.get("/plugs").json()["plugs"][0]["reachable"] is False
     assert c.post("/plugs/desk", json={"on": True}).status_code == 502
+
+
+async def test_set_all_skips_critical_off_and_reports_down():
+    fake = FakeShelly()
+    svc = svc_for(fake)
+    rows = await svc.set_all(True)
+    assert [r["reachable"] for r in rows] == [True, True]
+    rows = await svc.set_all(False)
+    assert rows[0]["on"] is False and rows[1].get("skipped") is True
+    down = svc_for(FakeShelly(down=True))
+    assert all(not r["reachable"] for r in await down.set_all(True))

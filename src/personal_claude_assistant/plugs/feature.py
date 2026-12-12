@@ -7,7 +7,7 @@ from fastapi import Depends, HTTPException
 from ..config import PlugsConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
-from .service import PlugService
+from .service import ALL_NAMES, PlugService
 from .shelly import PlugError
 
 if TYPE_CHECKING:
@@ -55,6 +55,8 @@ class PlugsFeature(Feature):
                 if verb == "status":
                     rows = [await svc.status(name)] if name else await svc.list()
                     return "\n".join(svc.line(r) for r in rows) or "no plugs configured"
+                if verb in ("on", "off") and name.lower() in ALL_NAMES:
+                    return "\n".join(svc.line(r) for r in await svc.set_all(verb == "on"))
                 if verb in ("on", "off", "toggle"):
                     return svc.line(await svc.set(name, {"on": True, "off": False}.get(verb), confirm))
             except PermissionError as e:
@@ -80,6 +82,8 @@ class PlugsFeature(Feature):
             on = body.get("on")
             if on is not None and not isinstance(on, bool):
                 raise HTTPException(400, "on must be true or false")
+            if name.lower() in ALL_NAMES and on is not None:
+                return {"plugs": await svc.set_all(on)}
             try:
                 return await svc.set(name, on, body.get("confirm") is True)
             except LookupError as e:
