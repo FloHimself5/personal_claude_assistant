@@ -19,7 +19,7 @@ status), watchdog, report/reports/results/items (report cards), dynamic (on-dema
 **Jarvis tools (MCP):** `tools/` + `<feature>/tools.py` · direct commands: `<feature>/commands.py`
 **Features (one package each):** app_api (phone API: api, today, widgets, devices, pairing) · dashboard (FastAPI+HTMX) ·
 routines (briefing: collectors → compose; memory_upkeep nightly) · kitchen (kitchen.db: stock/shopping/recipes, Open Food Facts) ·
-messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) · plugs (Shelly plugs: shelly.py client, service, tools, `/plug`, GET/POST /plugs; readings.py plugs.db store + GET /plugs/readings, sampler.py background polling, `/plug readings`) ·
+messages (between instances: shared messages.db, `send_message`, `/tell`) · smarthome (Hue) · plugs (Shelly plugs: shelly.py client, service, tools, `/plug`, GET/POST /plugs; readings.py plugs.db store + GET /plugs/readings, sampler.py background polling, `/plug readings`; rules.py plug power drives lights, edge-triggered, `/plug rules|pause|resume`, tool plug_rule_pause) ·
 transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · checkups (A25 doctor/long-interval reminders) · calendar_g · mail_listener
 (IMAP IDLE; system-Python bridge) · library (file library; `library/vault.py` E2E vault: ciphertext + names only, `docs/vault.md`) · media (voice/photo/PDF intake) · todos (projects, priority, repeat, remind_at, quick add `todos/parse.py`, focus card `todos/format.py`; reminders fire `remind_at` once) · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·

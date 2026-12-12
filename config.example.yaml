@@ -466,6 +466,11 @@ plugs:
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
   #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true
   #                           # (fridge...) = switching off needs an explicit confirm
+  rules: []                   # plug power drives lights (edge-triggered, needs smarthome): e.g.
+  #                           # [{plug: "TV", lights: "TV lights", on_above_w: 8.0, off_below_w: 3.0,
+  #                           #   off_delay_seconds: 30, on_delay_seconds: 0, enabled: true}]
+  #                           # lights = any light_set target (light, room, zone, alias group); power between
+  #                           # the two thresholds keeps the previous state; `/plug rules` shows the state
 
 # Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
 # for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,

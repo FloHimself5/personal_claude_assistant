@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from .util.osinfo import log_root
 
@@ -1964,6 +1964,24 @@ class PlugDeviceConfig(BaseModel):
     aliases: list[str] = Field(default_factory=list)
 
 
+class PlugRuleConfig(BaseModel):
+    """Plug power drives lights: the device behind `plug` going off/on switches `lights` (edge-triggered)."""
+
+    plug: str
+    lights: str  # anything light_set resolves: light, room, zone or alias group
+    on_above_w: float = Field(8.0, ge=0)
+    off_below_w: float = Field(3.0, ge=0)
+    off_delay_seconds: float = Field(30.0, ge=0)
+    on_delay_seconds: float = Field(0.0, ge=0)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def _band(self) -> PlugRuleConfig:
+        if self.off_below_w > self.on_above_w:
+            raise ValueError("plugs.rules: off_below_w must be <= on_above_w")
+        return self
+
+
 class PlugsConfig(BaseModel):
     """Shelly smart plugs, local HTTP API: tools plug_status / plug_set, `/plug`, GET/POST /api/v1/plugs."""
 
@@ -1971,6 +1989,7 @@ class PlugsConfig(BaseModel):
     devices: list[PlugDeviceConfig] = Field(default_factory=list)
     timeout_seconds: float = Field(4.0, gt=0, le=30)
     readings_interval_seconds: int = Field(60, ge=0)  # poll + store every reading in plugs.db; 0 = off
+    rules: list[PlugRuleConfig] = Field(default_factory=list)  # plug power drives lights (needs smarthome)
 
 
 class Settings(BaseModel):

@@ -8,6 +8,7 @@ from ..config import PlugsConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler, IncomingMessage
 from .readings import ReadingsStore, register_routes
+from .rules import PlugRules
 from .sampler import make_runner
 from .service import ALL_NAMES, PlugService
 from .shelly import PlugError
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
 
 USAGE = "/plug [status [name]] · /plug readings [name] · /plug on|off|toggle <name> [confirm]"
+USAGE += "\n/plug rules · /plug pause <rule> [hours] · /plug resume <rule>"
 
 
 class PlugsFeature(Feature):
@@ -28,17 +30,24 @@ class PlugsFeature(Feature):
         self.transport: Any = None  # tests: an httpx.MockTransport
         self.store: ReadingsStore | None = None
         self.interval = 0
+        self.rules: PlugRules | None = None
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
         self.store = ReadingsStore(ctx.data_dir / "plugs.db")
         self.interval = cfg.readings_interval_seconds
+        if cfg.rules:
+            self.rules = PlugRules(cfg.rules, ctx.get("smarthome"))
         return self.svc
 
     def background(self) -> list[Any]:
-        if not (self.svc and self.store and self.interval > 0):
+        if not self.svc:
             return []
-        return [make_runner(self.svc, self.store, self.interval)]
+        if self.store and self.interval > 0:
+            return [make_runner(self.svc, self.store, self.interval, self.rules)]
+        if self.rules:  # readings off: a light poll just for the rules
+            return [make_runner(self.svc, None, 30, self.rules)]
+        return []
 
     def prompt(self) -> str | None:
         from .tools import PLUGS_PROMPT
@@ -48,7 +57,7 @@ class PlugsFeature(Feature):
     def mcp_servers(self) -> dict[str, McpServer]:
         from .tools import create_plugs_server
 
-        return {"plugs": create_plugs_server(self.svc)} if self.svc else {}
+        return {"plugs": create_plugs_server(self.svc, self.rules)} if self.svc else {}
 
     def commands(self) -> dict[str, CommandHandler]:
         svc = self.svc
@@ -63,6 +72,17 @@ class PlugsFeature(Feature):
             verb = words[0].lower() if words else "status"
             name = " ".join(words[1:])
             try:
+                if verb == "rules":
+                    return "\n".join(self.rules.lines()) if self.rules else "no plug rules configured"
+                if verb in ("pause", "resume") and self.rules:
+                    hours = 1.0
+                    if verb == "pause" and len(words) > 2:
+                        try:
+                            hours = float(words[-1].lower().rstrip("h"))
+                            words = words[:-1]
+                        except ValueError:
+                            pass
+                    return self.rules.pause(" ".join(words[1:]), hours * 3600 if verb == "pause" else 0)
                 if verb == "readings" and self.store:
                     return self.store.summary_text(svc.resolve(name).name if name else "")
                 if verb == "status":
