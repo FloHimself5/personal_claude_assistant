@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
-import aiohttp  # ships with discord.py
 import discord
 
 from ..config import DiscordConfig
