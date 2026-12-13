@@ -13,6 +13,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from ..util.db import read_only_uri
 from .control import audit_cli, set_role
 from .home import instance_dir, jarvis_root, valid_name
 from .launchd import REPO
@@ -38,7 +39,7 @@ def active_jobs(home: Path) -> int:
     if not db.exists():
         return 0
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5) as con:
+        with sqlite3.connect(read_only_uri(db), uri=True, timeout=5) as con:
             q = f"SELECT COUNT(*) FROM jobs WHERE status IN ({', '.join('?' * len(ACTIVE))})"
             return int(con.execute(q, ACTIVE).fetchone()[0])
     except sqlite3.Error:

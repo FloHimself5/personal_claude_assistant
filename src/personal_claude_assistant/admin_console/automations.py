@@ -22,6 +22,7 @@ from ..core.donelog import STATES, DoneLog
 from ..core.feature_labels import feature_label
 from ..instances import overrides
 from ..instances.home import instance_dir
+from ..util.db import read_only_uri
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ def open_log(base: Path) -> DoneLog | None:
     if not p.is_file():
         return None
     try:
-        db = sqlite3.connect(f"file:{p}?mode=ro", uri=True, check_same_thread=False, timeout=2)
+        db = sqlite3.connect(read_only_uri(p), uri=True, check_same_thread=False, timeout=2)
         db.execute("SELECT 1 FROM done LIMIT 1")
     except sqlite3.Error:
         return None

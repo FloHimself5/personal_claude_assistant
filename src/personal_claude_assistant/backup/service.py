@@ -17,6 +17,7 @@ from ..config import BackupConfig
 from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
 from ..util.clock import seconds_until
+from ..util.db import read_only_uri
 
 log = logging.getLogger("assistant")
 
@@ -32,7 +33,7 @@ def _skip_state(p: Path, data_dir: Path) -> bool:
 
 
 def _sqlite_copy(src: Path, dst: Path) -> None:
-    s = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    s = sqlite3.connect(read_only_uri(src), uri=True)
     d = sqlite3.connect(dst)
     try:
         s.backup(d)
@@ -165,7 +166,7 @@ class BackupService:
         for p in sorted(folder.rglob("*.db")) if folder else []:
             n += 1
             try:
-                con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+                con = sqlite3.connect(read_only_uri(p), uri=True)
                 try:
                     res = con.execute("PRAGMA integrity_check").fetchone()
                     if not res or res[0] != "ok":

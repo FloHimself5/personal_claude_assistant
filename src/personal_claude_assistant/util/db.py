@@ -14,6 +14,18 @@ import threading
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
+
+
+def file_uri(posix_path: str) -> str:
+    """``file:`` URI of an absolute path written with forward slashes, percent-encoded (drive colon kept)."""
+    return "file:" + quote(posix_path, safe="/:")
+
+
+def read_only_uri(path: str | Path) -> str:
+    """``file:`` URI that opens `path` read-only with ``sqlite3.connect(..., uri=True)``. A raw path in
+    the URI would end at the first ``?`` or ``#`` of a folder name, and ``%41`` would be read as ``A``."""
+    return file_uri(Path(path).absolute().as_posix()) + "?mode=ro"
 
 
 class Result:

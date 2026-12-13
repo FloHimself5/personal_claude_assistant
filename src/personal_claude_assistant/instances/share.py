@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..util.db import read_only_uri
 from .home import instance_dir
 from .registry import find, load, load_shared, save
 from .shared import FEATURES, feature_dir
@@ -168,7 +169,7 @@ def contract_sources(names: list[str], root: Path) -> list:
             rel = doc
             if doc.startswith("paperwork:"):
                 try:
-                    con = sqlite3.connect(f"file:{base / 'data' / 'paperwork.db'}?mode=ro", uri=True)
+                    con = sqlite3.connect(read_only_uri(base / "data" / "paperwork.db"), uri=True)
                     try:
                         r = con.execute("SELECT path FROM letters WHERE id=?", (int(doc[10:]),)).fetchone()
                     finally:
