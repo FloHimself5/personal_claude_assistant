@@ -105,18 +105,6 @@ def walk(sets: list[SetRow]) -> tuple[dict[int, list[str]], dict[int, Records]]:
     return prs, bests
 
 
-def records_before(sets: list[SetRow], workout_id: int) -> tuple[Records, bool]:
-    """Records from the sets of other (earlier) workouts, and whether there were any."""
-    best = Records()
-    seen = False
-    for s in sets:
-        if s.workout_id == workout_id:
-            continue
-        seen = True
-        absorb(s, best)
-    return best, seen
-
-
 def session_points(sets: list[SetRow], prs: dict[int, list[str]]) -> list[dict[str, Any]]:
     """One exercise's sets -> per-workout points, oldest first:
     {workout_id, date, top_weight, e1rm, volume, best_reps, sets, pr}."""

@@ -335,9 +335,3 @@ class Policy:
             "suggest_raise": self.suggest_raise(name),
             "never": k.never,
         }
-
-
-def check_level(value: Any) -> str:
-    if value not in LEVELS:
-        raise ValueError(f"level must be one of {', '.join(LEVELS)}")
-    return str(value)
