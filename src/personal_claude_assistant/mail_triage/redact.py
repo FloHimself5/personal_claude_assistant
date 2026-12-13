@@ -13,7 +13,10 @@ from dataclasses import dataclass, field
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _URL = re.compile(r"(?i)(?:https?://|(?<![\w@./-])www\.(?=[\w-]+\.))[^\s<>\"')\]]+")
 """Links, also in capitals and without a scheme (`www.example.org/kunde/4711`)."""
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
+_IBAN = re.compile(
+    r"\b(?:[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?|[a-z]{2}\d{2}(?: ?\d{4}){3,7}(?: ?\d{1,3})?)\b"
+)
+"""A lower-case country code counts only in front of digits alone (`de89 3704 …`), so prose stays."""
 _PHONE = re.compile(
     r"(?<![\w/])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
     r"(?:(?:[ \t]?[./-][ \t]?|\s)?\d{2,}){1,4}(?![\w/])"
@@ -24,6 +27,13 @@ _STREET = re.compile(
     r"\s+\d+\s?[a-zA-Z]?\b|\b[A-ZÄÖÜ][a-zäöüß]+ (?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring)\s+\d+\s?[a-zA-Z]?\b"
     r"|\b\d+\s+[A-Z][a-z]+(?:\s[A-Z][a-z]+)*\s(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Way)\b"
 )
+_STREET_LINE = re.compile(
+    r"(?m)(?:^|(?<=[,;:|•·]))[ \t]*((?:[A-ZÄÖÜ][\w.-]*)(?: [\w.-]+){0,3} \d{1,3}(?: ?[a-zA-Z])?)"
+    r"(?=[ \t]*[,;|•·\n][ \t]*(?:D-)?\d{5}\s+[A-ZÄÖÜ])"
+)
+"""A street without a telling ending, known by the postcode and town that follow it (`Am Markt 5, 12345 Town`,
+`Unter den Linden 77` on the line above). Only at the start of a line or after a separator, and with a house
+number of up to three digits: a year in front of a postcode is a date, which the model needs."""
 _POSTCODE = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)*\b")
 _WORD = "[A-ZÀ-ÖØ-ÞĀ-ſ][a-zß-öø-ÿĀ-ſ]+"
 """A capitalised word; Latin letters with accents count too (René, Çelik, Łukasz)."""
@@ -113,6 +123,7 @@ class Redactor:
         text = self._sub(_EMAIL, "EMAIL", text)
         text = self._sub(_IBAN, "IBAN", text)
         text = self._sub(_STREET, "ADRESSE", text)
+        text = self._sub(_STREET_LINE, "ADRESSE", text, group=1)
         text = self._sub(_POSTCODE, "PLZ", text)
         text = self._sub(_PHONE, "TEL", text)
         found = [m.group(1) for p in _NAME_PATTERNS for m in p.finditer(text) if m.group(1) not in _NOT_NAMES]

@@ -203,6 +203,26 @@ def test_redaction_masks_a_sender_name_written_with_punctuation(shown):
     assert r.restore(r.text) == text
 
 
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("Am Markt 5, 12345 Beispielstadt", "[ADRESSE_1], [PLZ_1]"),
+        ("Firma | Unter den Linden 77 | 12345 Beispielstadt", "Firma | [ADRESSE_1] | [PLZ_1]"),
+        ("Alex\nAuf der Höhe 3b\nD-12345 Beispielstadt", "[NAME_1]\n[ADRESSE_1]\nD-[PLZ_1]"),
+        ("IBAN de89 3704 0044 0532 0130 00", "IBAN [IBAN_1]"),
+    ],
+)
+def test_redaction_masks_a_street_line_above_a_postcode_and_a_lower_case_iban(text, masked):
+    r = redact(text, ["Alex"])
+    assert r.text == masked
+    assert r.restore(r.text) == text
+
+
+def test_redaction_keeps_a_date_in_front_of_a_postcode():
+    r = redact("Termin am 5. Mai 2026\n12345 Beispielstadt, xy12 mehr text hier und dort")
+    assert r.text == "Termin am 5. Mai 2026\n[PLZ_1], xy12 mehr text hier und dort"
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b
