@@ -85,6 +85,16 @@ class Headers:
         return len(self.to) + len(self.cc)
 
 
+def own_names(raw: bytes, me: set[str]) -> list[str]:
+    """What the sender calls the user: the display names next to the user's own addresses in To/Cc. They are
+    masked before the mail goes to the model, so the user's name is covered without any configuration."""
+    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+    fields = [str(v) for k in ("To", "Cc") for v in msg.get_all(k, [])]
+    # split first, decode after: an encoded name may hold a comma ("Last, First")
+    names = [_text(n).strip() for n, a in getaddresses(fields) if a.strip().lower() in me]
+    return list(dict.fromkeys(n for n in names if n and "@" not in n))
+
+
 def parse_headers(raw: bytes) -> Headers:
     msg = email.message_from_bytes(raw, policy=email.policy.compat32)
     name, sender = parseaddr(_text(msg.get("From", "")))

@@ -290,6 +290,20 @@ async def test_appointment_model_fallback_is_redacted(env):
     assert_no_content(env, "0170 1234567", "freuen uns")
 
 
+async def test_appointment_model_call_masks_the_name_from_the_to_line(env):
+    body = "Robin Beispiel\nKundennr. 12\n\nWir freuen uns auf Sie nächste Woche, wie besprochen.\n"
+    mail = raw(
+        sender="Spa <team@spa.example>",
+        to=f"Robin Beispiel <{ME}>",
+        subject="Ihre Buchung ist bestätigt",
+        body=body,
+    )
+    env.server.put("INBOX", 1, mail)
+    await sync(env)
+    (prompt,) = env.claude.prompts
+    assert "Robin" not in prompt and "Beispiel" not in prompt and "nächste Woche" in prompt
+
+
 async def test_appointment_model_off_or_over_budget(env):
     env.svc.cfg = MailAutoConfig(appointment_model=False)
     body = "Wir freuen uns auf Sie nächste Woche.\n"

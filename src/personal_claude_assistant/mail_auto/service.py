@@ -34,7 +34,7 @@ from ..mail_listener.rules import match, parse_rules
 from ..mail_triage import unsubscribe as unsub
 from ..mail_triage.events import MailArrived, MailMoved
 from ..mail_triage.redact import redact_many, restore
-from ..mail_triage.triage import BULK, REPLY
+from ..mail_triage.triage import BULK, REPLY, own_names
 from . import parse as P
 from .store import AutoStore
 
@@ -174,8 +174,10 @@ class MailAuto:
             return None
         return await auto.propose(kind, payload, title=title, source=source)
 
-    def _names(self, row: dict[str, Any]) -> list[str]:
-        return [n for n in [row["name"], *self.triage.cfg.redact_names] if n and "@" not in n]
+    def _names(self, row: dict[str, Any], raw: bytes = b"") -> list[str]:
+        """Names always masked: the sender, the configured ones and what this mail calls the user."""
+        own = own_names(raw, getattr(self.triage, "me", set())) if raw else []
+        return [n for n in [row["name"], *self.triage.cfg.redact_names, *own] if n and "@" not in n]
 
     # ---- triggers ------------------------------------------------------------------------------
     async def on_arrived(self, e: MailArrived) -> None:
@@ -219,7 +221,7 @@ class MailAuto:
         if want_invoice and await self._invoice(row, raw, text, source):
             return
         if want_appt:
-            await self._appointment(row, text, source)
+            await self._appointment(row, text, source, raw)
 
     async def _delivery(self, d: P.Delivery, source: str, today: date) -> None:
         cur = self.store.delivery(d.key)
@@ -238,14 +240,14 @@ class MailAuto:
             DELIVERY, payload, f"Package from {d.shop} · expected {_wd(d.expected, today)}", source
         )
 
-    async def _appointment(self, row: dict[str, Any], text: str, source: str) -> None:
+    async def _appointment(self, row: dict[str, Any], text: str, source: str, raw: bytes = b"") -> None:
         key = f"appt:{row['message_id'] or row['id']}"
         if not self.store.mark(key):
             return
         now = self.now()
         appt = P.parse_appointment(row["subject"], row["name"], text, now)
         if appt is None:
-            appt = await self._appointment_by_model(row, text, now)
+            appt = await self._appointment_by_model(row, text, now, raw)
         if appt is None:
             return
         payload = {"title": appt.title, "start": appt.start, "location": appt.place}
@@ -254,7 +256,7 @@ class MailAuto:
         await self._propose(CALENDAR, payload, title, source)
 
     async def _appointment_by_model(
-        self, row: dict[str, Any], text: str, now: datetime
+        self, row: dict[str, Any], text: str, now: datetime, raw: bytes = b""
     ) -> P.Appointment | None:
         """One redacted call, only for a confirmation the local parser couldn't read."""
         auto = autonomy()
@@ -265,7 +267,7 @@ class MailAuto:
             return None
         if auto.policy.model_blocked():
             return None
-        (subject, body), mapping = redact_many([row["subject"], text[:BODY_TO_MODEL]], self._names(row))
+        (subject, body), mapping = redact_many([row["subject"], text[:BODY_TO_MODEL]], self._names(row, raw))
         prompt = P.APPOINTMENT_PROMPT.replace("{today}", now.date().isoformat())
         try:
             answer = await oneshot(f"{prompt}Subject: {subject}\n\n{body}", f"appointment {row['id']}")

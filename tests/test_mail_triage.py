@@ -28,6 +28,7 @@ from personal_claude_assistant.mail_triage.triage import (
     Known,
     addr_hash,
     classify,
+    own_names,
     parse_headers,
 )
 
@@ -406,6 +407,37 @@ async def test_summary_is_redacted_and_restored(tmp_path):
     assert out["redacted"]["TEL"] == 2
     assert svc.overview(REPLY)["mails"][0]["summary"] == out["summary"]
     assert len(claude.prompts) == 1  # exactly one call
+
+
+def test_own_names_are_what_the_mail_calls_the_user():
+    to = f'"Beispiel, Robin" <{ME}>, Pat Example <pat@example.net>'
+    assert own_names(raw(to=to), {ME}) == ["Beispiel, Robin"]
+    assert own_names(raw(to=f"=?utf-8?q?Beispiel=2C_Ren=C3=A9?= <{ME.upper()}>"), {ME}) == ["Beispiel, René"]
+    assert own_names(raw(to=ME, extra=f"Cc: Robin Beispiel <{ME}>\r\n"), {ME}) == ["Robin Beispiel"]
+    assert own_names(raw(to=ME), {ME}) == []
+    assert own_names(raw(to=f"{ME} <{ME}>"), {ME}) == []  # an address as the name is no name
+
+
+async def test_the_users_own_name_is_masked_without_configuration(tmp_path):
+    # no greeting and no redact_names: the name is known only from the To line
+    body = "Robin Beispiel\nRathaus\n\nDie Unterlagen für Beispiel liegen ab Montag bereit.\n"
+    server = FakeServer()
+    server.put("Sent", 1, raw(sender=ME, to="info@amt.example", mid="<s1@example.org>"))
+    server.put(
+        "INBOX",
+        1,
+        raw(sender="Amt <info@amt.example>", to=f"Robin Beispiel <{ME}>", subject="Unterlagen", body=body),
+    )
+    claude = FakeClaude("Die Unterlagen für [NAME_2] liegen bereit.")
+    svc = make(tmp_path, server, claude)
+    svc.sync()
+    mid = svc.overview()["mails"][0]["id"]
+    await svc.summarize(mid)
+    await svc.draft(mid)
+    assert len(claude.prompts) == 2
+    for sent in claude.prompts:
+        assert "Robin" not in sent and "Beispiel" not in sent
+        assert "Unterlagen" in sent and "Montag" in sent
 
 
 async def test_draft_never_sends_and_send_needs_review(tmp_path):
