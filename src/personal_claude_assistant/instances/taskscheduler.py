@@ -33,7 +33,7 @@ RESTART_COUNT = 999
 
 def _run(*argv: str) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(list(argv), capture_output=True, text=True)
+        return subprocess.run(list(argv), capture_output=True, text=True, errors="replace")
     except OSError as e:  # not Windows, or the tool is missing
         return subprocess.CompletedProcess(argv, 127, "", f"{argv[0]} not available ({type(e).__name__})")
 

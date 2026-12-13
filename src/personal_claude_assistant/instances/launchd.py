@@ -23,7 +23,7 @@ Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True, errors="replace")
 
 
 @dataclass

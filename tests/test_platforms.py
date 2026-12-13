@@ -639,3 +639,16 @@ def test_platform_security_permission_checks_are_listed_on_windows(tmp_path):
     assert not any("permission" in i for i in _report(s, platform="linux", apple_silicon=False)[1])
     off = _settings(tmp_path, security={"enabled": False})
     assert not any("permission" in i for i in _report(off, platform="win32", apple_silicon=False)[1])
+
+
+@pytest.mark.parametrize("module", ["launchd", "systemd", "taskscheduler"])
+def test_service_tool_output_in_another_encoding_does_not_raise(module, monkeypatch):
+    # e.g. schtasks answers in the console code page: bytes the system encoding cannot read
+    import importlib
+
+    mod = importlib.import_module(f"personal_claude_assistant.instances.{module}")
+    code = "import sys; sys.stderr.buffer.write(b'ung\\x81ltig \\xff end'); sys.exit(1)"
+    real = subprocess.run
+    monkeypatch.setattr(mod.subprocess, "run", lambda argv, **kw: real([sys.executable, "-c", code], **kw))
+    r = mod._run("query")
+    assert r.returncode == 1 and r.stderr.startswith("ung") and r.stderr.endswith(" end")
