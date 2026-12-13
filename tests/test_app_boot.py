@@ -82,6 +82,10 @@ def route_paths(app) -> set[str]:
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     root = tmp_path / "root"
+    user_home = tmp_path / "userhome"  # the boot must not read the developer's own ~/.claude (usage files)
+    user_home.mkdir()
+    monkeypatch.setenv("HOME", str(user_home))
+    monkeypatch.setenv("USERPROFILE", str(user_home))
     monkeypatch.setenv("JARVIS_ROOT", str(root))
     home = root / "instances" / "alice"
     (home / "data" / "hue").mkdir(parents=True)
@@ -129,6 +133,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
     monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
     settings = load_settings("config.yaml")
+    assert home.parents[2] in settings.dashboard.plan_usage_file.parents  # "~" is the temp home, not ours
     devices = DeviceStore(settings.data_dir / "app.db")  # a paired phone: proactive posts need a target
     assert devices.redeem(devices.new_code("owner1")[0], "test phone") is not None
     devices.close()
