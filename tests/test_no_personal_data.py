@@ -98,3 +98,62 @@ def test_findings_catch_real_looking_data_and_accept_placeholders():
         "icon@2x.png, DE89 3704 0044 0532 0130 00",
     ):
         assert findings(ok) == [], ok
+
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+TECHNICAL = {
+    "dpi", "gamma", "transparency", "background", "duration", "loop", "version", "extension", "interlace",
+    "srgb", "chromaticity", "icc_profile", "jfif", "jfif_version", "jfif_unit", "jfif_density", "progressive",
+    "progression", "timestamp", "default_image", "blend", "disposal", "bbox",
+}  # fmt: skip
+"""Keys of `Image.info` that describe the encoding, not who made the picture or where."""
+ENCODER_COMMENTS = {b"gif.ski"}
+"""Comments an encoder writes into every file it makes (its own name)."""
+
+
+def image_metadata(path: Path) -> list[str]:
+    """Names of the descriptive metadata in an image (EXIF tags, text chunks, XMP), empty when it has none."""
+    from PIL import ExifTags, Image
+
+    with Image.open(path) as im:
+        out = [
+            f"info:{k}"
+            for k, v in im.info.items()
+            if str(k).lower() not in TECHNICAL
+            and k != "exif"
+            and not (k == "comment" and v in ENCODER_COMMENTS)
+        ]
+        out += [f"exif:{ExifTags.TAGS.get(tag, tag)}" for tag in im.getexif()]
+    return sorted(out)
+
+
+def test_tracked_images_carry_no_metadata():
+    """A screenshot or photo can name its author, device, program or GPS position in data nobody sees."""
+    bad = [
+        f"{path.relative_to(ROOT)}: {', '.join(found)}"
+        for path in _tracked()
+        if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file() and (found := image_metadata(path))
+    ]
+    assert not bad, "metadata in tracked images (re-save them without it):\n" + "\n".join(bad)
+
+
+def test_image_metadata_is_found(tmp_path):
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    plain, text, photo = tmp_path / "a.png", tmp_path / "b.png", tmp_path / "c.jpg"
+    Image.new("RGB", (2, 2)).save(plain, dpi=(72, 72))
+    chunk = PngInfo()
+    chunk.add_text("Author", "someone")
+    Image.new("RGB", (2, 2)).save(text, pnginfo=chunk)
+    exif = Image.Exif()
+    exif[0x010F] = "PhoneMaker"
+    exif[0x8825] = {1: "N"}
+    Image.new("RGB", (2, 2)).save(photo, exif=exif)
+    note, tool = tmp_path / "d.gif", tmp_path / "e.gif"
+    Image.new("P", (2, 2)).save(note, comment=b"made at home")
+    Image.new("P", (2, 2)).save(tool, comment=b"gif.ski")
+    assert image_metadata(plain) == [] == image_metadata(tool)
+    assert image_metadata(note) == ["info:comment"]
+    assert image_metadata(text) == ["info:Author"]
+    assert image_metadata(photo) == ["exif:GPSInfo", "exif:Make"]
