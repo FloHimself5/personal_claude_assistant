@@ -17,6 +17,7 @@ from ..core.interfaces import Card, CardButton, CardSection, CardStat, IncomingM
 from ..core.quiet import QuietHours, parse_hhmm
 from ..core.usage_gate import usage_gate
 from ..debugger.git import GitError
+from ..diagnostics.logsetup import open_private
 from ..diagnostics.redact import redact
 from . import gitops
 from .cli import CliResult, CliRunner, cli_args, is_max_turns, parse_limit, result_text
@@ -139,7 +140,7 @@ class NightShift:
         log.info("nightshift: %s", line)
         try:
             self.log_dir.mkdir(parents=True, exist_ok=True)
-            with open(self.log_dir / f"nightshift-{self.key or 'idle'}.log", "a", encoding="utf-8") as f:
+            with open_private(self.log_dir / f"nightshift-{self.key or 'idle'}.log") as f:
                 f.write(line + "\n")
         except OSError:
             pass
@@ -359,7 +360,9 @@ class NightShift:
         with contextlib.suppress(OSError):
             self.log_dir.mkdir(parents=True, exist_ok=True)
             out = redact(result_text(res) + "\n" + res.stderr)[:20000]
-            (self.log_dir / f"nightshift-{key}-session{n + 1}.txt").write_text(out, encoding="utf-8")
+            # what the session said about the code and the machine: owner-only, like the other logs
+            with open_private(self.log_dir / f"nightshift-{key}-session{n + 1}.txt", mode="w") as f:
+                f.write(out)
         return res
 
     # -- morning ---------------------------------------------------------------------------------

@@ -46,12 +46,13 @@ def install_reconnect_filter() -> None:
             lg.addFilter(NetworkReconnectFilter())
 
 
-def open_private(path: Path, encoding: str = "utf-8", errors: str | None = None) -> TextIO:
-    """Opens a log file for appending, readable by its owner only. Logs are masked for secrets but still
-    name devices, people and what was done, so other accounts on the machine should not read them. A file
-    from before this rule is narrowed too. (Windows keeps access rules in ACLs: no effect there.)"""
+def open_private(path: Path, encoding: str = "utf-8", errors: str | None = None, mode: str = "a") -> TextIO:
+    """Opens a log file for appending (`mode="w"`: replacing), readable by its owner only. Logs are masked
+    for secrets but still name devices, people and what was done, so other accounts on the machine should
+    not read them. A file from before this rule is narrowed too. (Windows keeps access rules in ACLs: no
+    effect there.)"""
     stream = open(  # noqa: SIM115 - the handler keeps it open
-        path, "a", encoding=encoding, errors=errors, opener=lambda p, flags: os.open(p, flags, 0o600)
+        path, mode, encoding=encoding, errors=errors, opener=lambda p, flags: os.open(p, flags, 0o600)
     )
     with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
