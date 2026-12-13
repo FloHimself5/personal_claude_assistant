@@ -192,6 +192,58 @@ async def test_agent_injects_glance_and_flag_off(tmp_path, monkeypatch):
     assert "[glance" not in Client.instances[-1].prompt
 
 
+async def test_context_is_looked_up_while_the_client_starts(tmp_path, monkeypatch):
+    """A slow context source must not delay the start of the Claude process: both run side by side, and
+    the line still lands in the prompt."""
+    started, connected = asyncio.Event(), asyncio.Event()
+
+    class Slow:
+        async def line(self, key, now, *, is_dm=False):
+            started.set()
+            await asyncio.wait_for(connected.wait(), 2)  # times out when the client waits for the line
+            return "[context: late]"
+
+    class Client(FakeSDKClient):
+        async def __aenter__(self):
+            await asyncio.wait_for(started.wait(), 2)  # the lookup is already under way
+            connected.set()
+            return self
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Client)
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"), SessionStore(tmp_path / "s.db"), context_provider=Slow()
+    )
+    reply = await agent.run("discord:1", "hi", user_turn=True, is_dm=True)
+    assert not reply.is_error and connected.is_set()
+    assert Client.instances[-1].prompt.endswith("] [context: late]\nhi")
+
+
+async def test_context_lookup_stops_when_the_client_cannot_start(tmp_path, monkeypatch):
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    class Hanging:
+        async def line(self, key, now, *, is_dm=False):
+            started.set()
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                stopped.set()
+                raise
+
+    class Broken(FakeSDKClient):
+        async def __aenter__(self):
+            await asyncio.wait_for(started.wait(), 2)
+            raise RuntimeError("no CLI")
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Broken)
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"), SessionStore(tmp_path / "s.db"), context_provider=Hanging()
+    )
+    reply = await agent.run("discord:1", "hi", user_turn=True, is_dm=True)
+    assert reply.is_error
+    await asyncio.wait_for(stopped.wait(), 1)
+
+
 async def test_turn_log_has_timings_and_tools_and_usage_row(tmp_path, monkeypatch, caplog):
     msgs = [
         AssistantMessage(

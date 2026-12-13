@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections import Counter
@@ -426,17 +427,30 @@ class MasterAgent:
             options.include_partial_messages = True
         partial = ""
         t0 = time.perf_counter()
-        line = await self._context_line(session_key, now, is_dm) if user_turn else None
-        context_ms = _ms(t0)
-        head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
-        if not resume:  # fresh session: profile, open items and notes ride in the user turn
-            head = self._memory_block(now) + head
+        context_ms = 0
+
+        async def timed_context() -> str | None:
+            nonlocal context_ms
+            try:
+                return await self._context_line(session_key, now, is_dm)
+            finally:
+                context_ms = _ms(t0)
+
+        # looked up while the client starts: a slow source no longer delays the start of the turn
+        context = asyncio.create_task(timed_context()) if user_turn else None
         tools: Counter[str] = Counter()
         order: list[str] = []
         first_text_ms: int | None = None
         t1 = time.perf_counter()
-        async with ClaudeSDKClient(options=options) as client:
+        async with contextlib.AsyncExitStack() as stack:
+            if context is not None:
+                stack.callback(context.cancel)  # no-op once done; stops the lookup when the start fails
+            client = await stack.enter_async_context(ClaudeSDKClient(options=options))
             connect_ms = _ms(t1)
+            line = await context if context is not None else None
+            head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
+            if not resume:  # fresh session: profile, open items and notes ride in the user turn
+                head = self._memory_block(now) + head
             content = user_content(head + prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
