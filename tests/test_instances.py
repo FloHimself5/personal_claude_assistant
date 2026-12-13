@@ -53,6 +53,13 @@ def test_resolve_name_and_dir(tmp_path):
         instance_dir("Bad Name")
 
 
+def test_resolve_takes_a_forward_slash_path_where_the_separator_is_a_backslash(tmp_path, monkeypatch):
+    """Windows: ``os.sep`` is the backslash, but ``C:/Users/x/inst`` is a path too, not an instance name."""
+    monkeypatch.setattr("personal_claude_assistant.instances.home.os.sep", "\\")
+    spec = (tmp_path / "not-there-yet").as_posix()
+    assert resolve_instance(spec) == (tmp_path / "not-there-yet").resolve()
+
+
 def test_activate_sets_home_and_cwd(tmp_path):
     home = make_instance(tmp_path / "root", "alice")
     assert active_home() is None
