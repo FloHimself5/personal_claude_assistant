@@ -633,8 +633,26 @@ def test_bundle_masks_everything(tmp_path):
             },
             "instance": {"name": "main", "person": "Firstname", "admin_name": "Othername", "role": "user"},
             "dashboard_links": {"public_url": "https://box.tail-sample.ts.net"},
+            "mail_triage": {
+                "redact_names": ["Firstname", "Kidname"],
+                "known_senders": ["@employer.example"],
+                "addresses": ["second@mail.example"],
+                "folders": ["INBOX", "Lawyer"],
+                "archive_folders": ["Archive"],
+            },
+            "mealplan": {"partner": "othername", "ask_partner": True},
+            "us": {"presence": {"partner_zone": "Othername's flat", "share": False}},
         }
     )
+    assert cfg["mail_triage"] == {
+        "redact_names": "<2 entries>",
+        "known_senders": "<1 entries>",
+        "addresses": "<1 entries>",
+        "folders": "<2 entries>",
+        "archive_folders": ["Archive"],
+    }
+    assert cfg["mealplan"] == {"partner": "<set>", "ask_partner": True}
+    assert cfg["us"]["presence"] == {"partner_zone": "<set>", "share": False}
     assert cfg["instance"] == {"name": "main", "person": "<set>", "admin_name": "<set>", "role": "user"}
     assert cfg["spotify"]["speakers"] == [{"name": "box", "address": "<set>", "host_address": "<set>"}]
     assert cfg["dashboard_links"]["public_url"] == "<set>"

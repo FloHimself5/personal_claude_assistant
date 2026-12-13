@@ -36,14 +36,16 @@ def tail(path: Path, n: int = 80) -> list[str]:
 
 PERSONAL_KEY = re.compile(
     r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars"
-    r"|default_device|person|admin_name|host_address|public_url)$"
+    r"|default_device|person|admin_name|host_address|public_url|partner|partner_zone)$"
 )
 """Where the owner lives, goes and who they are: not secret, but nothing a bug report needs."""
 PERSONAL_BLOCK = re.compile(
-    r"(?i)^(extra_patterns|senders|company_aliases|item_map|category_rules|stocks|football|delegations)$"
+    r"(?i)^(extra_patterns|senders|company_aliases|item_map|category_rules|stocks|football|delegations"
+    r"|redact_names|known_senders|addresses|folders)$"
 )
-"""Lists and maps of personal entries (private patterns, companies, clubs, holdings, task texts): only their
-size is shown, since names sit in their keys and free text."""
+"""Lists and maps of personal entries (private patterns, companies, clubs, holdings, task texts, the names
+the mail redactor hides, known mail senders, own addresses, mail folders): only their size is shown, since
+names sit in their keys and free text."""
 
 
 def mask_config(value: Any, key: str = "") -> Any:
