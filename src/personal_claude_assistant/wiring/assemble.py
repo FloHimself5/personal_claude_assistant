@@ -156,18 +156,12 @@ def _agent(app: App) -> None:
 
         app.bridge.auto_answer = AutoAnswerer(app.agent.oneshot, app.registry)
     if app.kitchen is not None:
-        from ..kitchen.recipe_import import RecipeImporter
-
-        agent = app.agent
-
-        async def extract(prompt: str, images: list) -> str:
-            out = await agent.oneshot(prompt, source="recipe_import", ref="recipe", images=images or None)
-            return out or ""
+        from ..kitchen.recipe_import import RecipeImporter, model_extractor
 
         lib = app.library
         app.kitchen.importer = RecipeImporter(
             app.kitchen.store,
-            extract,
+            model_extractor(app.agent),
             lib.root if lib is not None else None,
             settings.data_dir / "inbox",
             lib.resolve if lib is not None else None,
