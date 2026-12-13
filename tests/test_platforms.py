@@ -184,6 +184,18 @@ def test_systemd_unit_text(tmp_path):
     assert "JARVIS_HOME" not in classic.build_unit("/opt/uv/bin/uv")
 
 
+def test_systemd_unit_keeps_dollar_and_percent_in_an_instance_folder(tmp_path):
+    """``Environment=`` does not expand ``$`` (doubling it would change the value); ``%`` is a specifier
+    everywhere, also in the unquoted path settings."""
+    home = tmp_path / "my $HOME 50%"
+    unit = SystemdService("bob", home, repo=tmp_path / "repo", unit_dir=tmp_path / "units").build_unit(
+        "/u/uv"
+    )
+    assert f'Environment="JARVIS_HOME={tmp_path}/my $HOME 50%%"' in unit
+    assert f"WorkingDirectory={tmp_path}/my $HOME 50%%" in unit
+    assert quote("a$b", command=False) == '"a$b"' and quote("a$b") == '"a$$b"'
+
+
 def test_systemd_quote_disables_expansion():
     assert quote('a "b" 100% $HOME') == '"a \\"b\\" 100%% $$HOME"'
 

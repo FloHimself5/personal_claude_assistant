@@ -36,10 +36,18 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args, 127, "", f"systemctl not available ({type(e).__name__})")
 
 
-def quote(value: str) -> str:
-    """One unit-file word: double-quoted, with systemd's ``%`` and ``$`` expansions switched off."""
-    v = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+def quote(value: str, *, command: bool = True) -> str:
+    """One unit-file word: double-quoted, with systemd's ``%`` specifiers switched off. In a command line
+    (``ExecStart=``) ``$`` is doubled too; ``Environment=`` does not expand ``$`` and would keep both."""
+    v = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    if command:
+        v = v.replace("$", "$$")
     return f'"{v}"'
+
+
+def plain_path(path: Path) -> str:
+    """A path for ``WorkingDirectory=`` / ``append:`` (taken whole, not quoted): only ``%`` is special."""
+    return str(path).replace("%", "%%")
 
 
 def _default_unit_dir() -> Path:
@@ -100,15 +108,15 @@ class SystemdService:
             "",
             "[Service]",
             "Type=simple",
-            f"WorkingDirectory={workdir}",
-            *(f"Environment={quote(f'{k}={v}')}" for k, v in env.items()),
+            f"WorkingDirectory={plain_path(workdir)}",
+            *(f"Environment={quote(f'{k}={v}', command=False)}" for k, v in env.items()),
             # bootguard first (stdlib only): rolls back a just-applied debugger fix that keeps failing.
             f"ExecStart={quote(str(self.repo / '.venv/bin/python'))} -c {quote(ENTRY)}",
             "Restart=on-failure",  # restart after crashes, not after a clean stop (exit 0)
             "RestartSec=15",
             "TimeoutStopSec=30",
-            f"StandardOutput=append:{self.log}",
-            f"StandardError=append:{self.log}",
+            f"StandardOutput=append:{plain_path(self.log)}",
+            f"StandardError=append:{plain_path(self.log)}",
             "",
             "[Install]",
             "WantedBy=default.target",
