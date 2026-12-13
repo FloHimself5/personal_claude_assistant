@@ -632,6 +632,17 @@ def test_platform_lists_macos_only_features_on_linux(tmp_path):
         assert part in text
 
 
+def test_platform_names_the_missing_pdf_renderer_off_macos(tmp_path):
+    note = "library thumbnails of text PDFs (no pdftoppm: install poppler-utils)"
+    s = _settings(tmp_path)
+    for name in ("linux", "win32"):
+        assert note in _report(s, platform=name, apple_silicon=False, which=lambda t: None)[1]
+        assert note not in _report(s, platform=name, apple_silicon=False)[1]  # pdftoppm installed
+    assert note not in _report(s, platform="darwin", apple_silicon=True, which=lambda t: None)[1]  # QuickLook
+    off = _settings(tmp_path, library={"enabled": False})
+    assert note not in _report(off, platform="linux", apple_silicon=False, which=lambda t: None)[1]
+
+
 def test_platform_problems_for_enabled_features(tmp_path):
     s = _settings(
         tmp_path,
@@ -660,7 +671,7 @@ def test_platform_bluetooth_speakers_per_os(tmp_path):
     )
     assert _report(s, platform="linux", apple_silicon=False) == ("linux", [], [])  # bluetoothctl present
     _w, inactive, problems = _report(s, platform="linux", apple_silicon=False, which=lambda t: None)
-    assert inactive == [] and any("bluetoothctl" in p for p in problems)
+    assert not any("Bluetooth" in i for i in inactive) and any("bluetoothctl" in p for p in problems)
     _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
     assert "Bluetooth speakers (macOS/Linux only)" in inactive and problems == []
 
