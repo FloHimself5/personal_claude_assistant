@@ -35,7 +35,7 @@ fails only when an enabled feature is missing a tool or package.
 | Run as a service | launchd | systemd user unit | Task Scheduler task (generated)¹ | `restart: unless-stopped` |
 | `jarvis-instances` (several instances) | yes | yes | yes¹ | one container per instance |
 | Tailscale watchdog (`connectivity`) | yes (starts the app, re-adds serve) | yes (checks, re-adds serve; cannot start `tailscaled`) | no | no (host or sidecar does it) |
-| Debugger self-fixes + boot rollback | yes | yes (git checkout + systemd) | no restart hook | no (no git checkout in the image) |
+| Debugger self-fixes + boot rollback | yes | yes (git checkout + systemd) | yes¹ (git checkout + a helper that restarts the task) | no (no git checkout in the image) |
 | Spotify control (Web API) | yes | yes | yes¹ | yes |
 | Spotify speaker chain (Bluetooth speakers, local player) | yes | yes, with `bluetoothctl` (fake-tested only, not yet run on a real box; the Spotify player must already run) | no | no |
 | Library "Open on Mac" / "Show in Finder" buttons, Finder link | yes | no | no | no |
@@ -69,7 +69,7 @@ without it; everything else only matters for the named feature.
 | 11b | Qwen3-TTS models + reference clips | Base + VoiceDesign models (~4 GB, `~/.cache/huggingface`) on first use or `/voice redesign`; designed reference clips in `data/tts/qwen3` | Apple Silicon only | copy both to skip the download/redesign | optional |
 | 12 | `security` (Keychain CLI) | mail password (`mail_listener.password_keychain`) | macOS | `keyring` library (`--extra secrets`) or `password_env` | optional |
 | 13 | `/usr/bin/python3` (system Python, LibreSSL) | IMAP bridge for servers that reject the venv's OpenSSL (`imap_via: system_python`) | macOS | not needed; use `imap_via: native` | optional |
-| 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler task on Windows (generated, no debugger restart) | optional |
+| 14 | launchd / `launchctl` | service per instance, debugger restart | macOS | systemd user units (generated); Task Scheduler task on Windows (generated) | optional |
 | 15 | Tailscale + its CLI | private HTTPS URL for the phone app/dashboard; connectivity watchdog | all (watchdog: macOS, Linux) | apt/winget; any reverse proxy with HTTPS also works | optional (needed for the phone app away from home) |
 | 16 | Node.js (`node`, `npx`) | MCP servers of sub-agents that start with npx/node | all | apt / winget `OpenJS.NodeJS.LTS` | optional |
 | 17 | `dns-sd` | Hue bridge mDNS discovery | macOS | Linux: `avahi-browse` (`apt install avahi-utils`); or set `smarthome.hue.host`; Philips' discovery service is the built-in fallback | optional |
@@ -196,7 +196,9 @@ found), has no time limit and is restarted by the scheduler one minute after a f
 `pythonw.exe` (no console window); output goes to `%LOCALAPPDATA%\personal-claude-assistant[-<name>].log`, the
 task definition is kept in `%LOCALAPPDATA%\personal-claude-assistant\`. Two differences from launchd and
 systemd: stopping or restarting ends the process without a graceful shutdown (`schtasks /End`), and the
-debugger cannot restart the assistant by itself (restart with `jarvis-instances restart <name>`).
+debugger restarts the assistant through a detached helper process (ending the task ends the assistant, so
+it cannot run the task again itself). If the helper cannot start, the chat says so: restart with
+`jarvis-instances restart <name>`.
 
 By hand instead, with NSSM: `nssm install Jarvis C:\path\to\repo\.venv\Scripts\assistant.exe`, set
 `AppDirectory` to the repo (or an instance folder plus `AppEnvironmentExtra JARVIS_HOME=<folder>`), and set the
@@ -313,7 +315,8 @@ What to change in `config.yaml`:
 - `media/transcribe.py`: `media.stt_backend` (`auto` | `mlx` | `faster-whisper`).
 - `mail_listener/imap.py`: `password_keychain` goes through `keyring` off macOS.
 - `connectivity/tailscale.py`: the watchdog also runs on Linux.
-- `debugger/service.py`: restart through `systemctl --user` on Linux.
+- `debugger/service.py`: restart through `systemctl --user` on Linux, through a detached helper
+  (`TaskSchedulerService.restart`) on Windows.
 - `security/scan.py`: the nightly scan skips its file-mode checks (world-writable, secret file readable by
   others, executable) on Windows, where access rules live in ACLs and every file reports mode 666; the
   content and repo-leak scans run everywhere.
@@ -339,8 +342,9 @@ at most every 12 h). Failures go to the admin as system notices.
   on a real box, and decide how a headless player (librespot/spotifyd, which shows up as "Speaker", not
   "Computer") is picked.
 - Windows: a real test run, including the generated Task Scheduler task (`instances/taskscheduler.py`: XML
-  import, state query through PowerShell, `pythonw.exe` with output sent to the log). Still missing there: a
-  graceful stop, and the debugger's restart after an applied fix.
+  import, state query through PowerShell, `pythonw.exe` with output sent to the log, and the
+  detached helpers that restart the task: do they get out of the task's job?). Still missing there: a
+  graceful stop.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses

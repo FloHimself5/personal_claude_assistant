@@ -14,10 +14,16 @@ from types import SimpleNamespace
 import pytest
 
 from personal_claude_assistant.config import KeychainItem, MailListenerConfig, MediaConfig, Settings
-from personal_claude_assistant.debugger.service import restart_command
+from personal_claude_assistant.debugger.service import WINDOWS_RESTART, launchd_restart, restart_command
 from personal_claude_assistant.doctor.platform import check_platform, platform_report
 from personal_claude_assistant.instances import cli
-from personal_claude_assistant.instances.home import log_file, task_name, unit_for_label, unit_name
+from personal_claude_assistant.instances.home import (
+    instance_for_label,
+    log_file,
+    task_name,
+    unit_for_label,
+    unit_name,
+)
 from personal_claude_assistant.instances.launchd import Service
 from personal_claude_assistant.instances.service import NO_SERVICE_HINT, NoService, make_service, service_kind
 from personal_claude_assistant.instances.systemd import SystemdService, quote
@@ -407,6 +413,65 @@ def test_restart_command_per_os():
         restart_command("x", "win32")
 
 
+def test_instance_for_label():
+    assert instance_for_label("com.personal-claude-assistant.bot") is None
+    assert instance_for_label("com.personal-claude-assistant.bob") == "bob"
+    assert instance_for_label(task_name(None)) is None and instance_for_label(task_name("bob")) == "bob"
+    for foreign in ("x", "com.example.bot", "com.personal-claude-assistant.", "personal-claude-assistant-"):
+        with pytest.raises(ValueError, match="not a service"):
+            instance_for_label(foreign)
+
+
+async def test_debugger_restart_on_windows_starts_a_detached_helper(tmp_path):
+    calls = []
+    await launchd_restart(
+        "com.personal-claude-assistant.bob", "win32", lambda *a, **kw: calls.append((a, kw))
+    )
+    ((argv,), kw) = calls[0]
+    assert argv[0] == sys.executable and argv[1] == "-c" and argv[3] == "bob"
+    assert kw["creationflags"] & 0x01000000  # out of the task's job, else /End would stop the helper too
+    assert kw["stdout"] == kw["stderr"] == kw["stdin"] == subprocess.DEVNULL
+    await launchd_restart("com.personal-claude-assistant.bot", "win32", lambda *a, **kw: calls.append(a))
+    assert calls[1][0][3] == ""  # the classic single task
+
+    # what the helper runs: end the task, wait until the scheduler saw it stop, run it again
+    ran, state = [], {"running": True}
+
+    def run(*argv):
+        ran.append(argv[:2])
+        if argv[:2] == ("schtasks", "/End"):
+            state["running"] = False
+        out = "state=Running\n" if state["running"] else "state=Ready\n"
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    seen = {}
+
+    class Task(TaskSchedulerService):
+        def __init__(self, name=None):
+            super().__init__(name=name, run=run, task_dir=tmp_path, sleep=lambda s: None)
+            (tmp_path / f"{self.label}.xml").write_text("<Task/>", encoding="utf-8")
+            seen["label"] = self.label
+
+    scope = {"__name__": "helper"}
+    fake_sys = SimpleNamespace(argv=["-c", "bob"], exit=lambda code: seen.setdefault("exit", code))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("personal_claude_assistant.instances.taskscheduler.TaskSchedulerService", Task)
+        mp.setitem(sys.modules, "sys", fake_sys)
+        exec(WINDOWS_RESTART, scope)
+    assert seen == {"label": "personal-claude-assistant-bob", "exit": 0}
+    assert [c[1] for c in ran if c[0] == "schtasks"] == ["/End", "/Run"]
+
+
+async def test_debugger_restart_on_windows_reports_what_it_cannot_do():
+    def no_breakaway(*a, **kw):
+        raise OSError("access denied")
+
+    with pytest.raises(RuntimeError, match="helper failed to start"):
+        await launchd_restart("com.personal-claude-assistant.bob", "win32", no_breakaway)
+    with pytest.raises(RuntimeError, match="by hand"):
+        await launchd_restart("some-other-task", "win32", lambda *a, **kw: None)
+
+
 # --- speech-to-text backend ---------------------------------------------------------------------
 
 
@@ -582,13 +647,13 @@ def test_platform_bluetooth_speakers_per_os(tmp_path):
     assert "Bluetooth speakers (macOS/Linux only)" in inactive and problems == []
 
 
-def test_platform_debugger_restart_is_listed_on_windows(tmp_path):
+def test_platform_debugger_restart_is_listed_without_a_service_manager(tmp_path):
     s = _settings(tmp_path, debugger={"enabled": True})
-    _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
+    _w, inactive, problems = _report(s, platform="freebsd14", apple_silicon=False)
     assert any("debugger restart" in i and "by hand" in i for i in inactive) and problems == []
-    for platform in ("darwin", "linux"):
+    for platform in ("darwin", "linux", "win32"):
         assert not any("debugger" in i for i in _report(s, platform=platform, apple_silicon=False)[1])
-    assert not any("debugger" in i for i in _report(_settings(tmp_path), platform="win32")[1])  # off
+    assert not any("debugger" in i for i in _report(_settings(tmp_path), platform="freebsd14")[1])  # off
 
 
 async def test_check_platform(tmp_path):

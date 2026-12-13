@@ -84,6 +84,18 @@ def unit_for_label(label: str) -> str:
     return unit_name(None if name == "bot" else name)
 
 
+def instance_for_label(label: str) -> str | None:
+    """The instance name behind a launchd label or a Task Scheduler task name (None: the classic single
+    service). Raises ValueError for a name that is not one of ours."""
+    for prefix, classic in (("com.personal-claude-assistant.", "bot"), ("personal-claude-assistant-", "")):
+        if label.startswith(prefix) and label != prefix:
+            name = label[len(prefix) :]
+            return None if name == classic else name
+    if label == task_name(None):
+        return None
+    raise ValueError(f"{label!r} is not a service of this assistant")
+
+
 def log_file(name: str | None) -> Path:
     suffix = f"-{name}" if name else ""
     return log_root().expanduser() / f"personal-claude-assistant{suffix}.log"

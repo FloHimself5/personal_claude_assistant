@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -109,8 +110,45 @@ def restart_command(label: str, platform: str = sys.platform) -> list[str]:
     raise RuntimeError("no service manager on this OS: restart the assistant by hand")
 
 
-async def launchd_restart(label: str, platform: str = sys.platform) -> None:
-    """Restart our service (this process is killed when it is the service)."""
+WINDOWS_RESTART = (
+    "import sys; "
+    "from personal_claude_assistant.instances.taskscheduler import TaskSchedulerService; "
+    "sys.exit(1 if TaskSchedulerService(name=sys.argv[1] or None).restart() else 0)"
+)
+"""Helper process on Windows: end the task (which is us), wait until it stopped, run it again."""
+
+
+def windows_restart_args(label: str) -> list[str]:
+    """The detached helper that restarts our Task Scheduler task (``label``: launchd label or task name)."""
+    from ..instances.home import instance_for_label
+
+    try:
+        name = instance_for_label(label)
+    except ValueError as e:
+        raise RuntimeError(f"{e}: restart the assistant by hand") from None
+    return [sys.executable, "-c", WINDOWS_RESTART, name or ""]
+
+
+async def launchd_restart(
+    label: str, platform: str = sys.platform, popen: Callable[..., Any] = subprocess.Popen
+) -> None:
+    """Restart our service (this process is killed when it is the service). Windows has no restart
+    command: ending the task ends us, so a helper outside the task's job does it (tested with fakes, not
+    yet run on Windows)."""
+    if platform == "win32":
+        from ..instances.ops import detach_kwargs
+
+        try:
+            popen(
+                windows_restart_args(label),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **detach_kwargs(platform),
+            )
+        except OSError as e:
+            raise RuntimeError(f"restart helper failed to start ({e})") from e
+        return
     cmd = restart_command(label, platform)
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
