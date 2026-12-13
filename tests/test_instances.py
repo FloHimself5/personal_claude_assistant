@@ -574,3 +574,24 @@ def test_share_contracts_dry_run_then_apply(tmp_path, fake_lc, capsys):
     assert sorted(c.name for c in st.all()) == ["Gym", "Power"]
     st.close()
     assert (root / "instances/alice/data/contracts.db").exists()  # originals stay
+
+
+def test_share_apply_with_an_older_pre_share_copy_in_the_way(tmp_path, fake_lc, monkeypatch):
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    a, b = root / "instances/alice/data", root / "instances/bob/data"
+    _kitchen_db(a / "kitchen.db", "Milch")
+    _kitchen_db(b / "kitchen.db", "Eier")
+    (b / "kitchen.db.pre-share").write_bytes(b"left by an earlier share")
+
+    def windows_rename(self, target):  # Windows refuses to rename onto an existing file
+        if Path(target).exists():
+            raise FileExistsError(183, "Cannot create a file when that file already exists", str(target))
+        return os.rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", windows_rename)
+    assert cli.main(["share", "kitchen", "alice", "bob", "--apply"]) == 0
+    assert not (b / "kitchen.db").exists()
+    assert (b / "kitchen.db.pre-share").read_bytes().startswith(b"SQLite format 3")
+    assert registry.load_shared(root) == {"kitchen": ["alice", "bob"]}

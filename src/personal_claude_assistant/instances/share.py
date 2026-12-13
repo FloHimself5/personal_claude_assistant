@@ -263,8 +263,8 @@ def apply(p: SharePlan, root: Path) -> Path | None:
             checkpoint(f)
             for side in _sidecars(f):
                 if side.exists():
-                    side.rename(side.with_name(side.name + PRE))
-        f.rename(f.with_name(f.name + PRE))
+                    side.replace(side.with_name(side.name + PRE))
+        f.replace(f.with_name(f.name + PRE))  # replace: Windows' rename refuses an existing target
     if p.feature == "ideas":
         if not p.target.exists():
             p.target.write_text(IDEAS_HEADER, encoding="utf-8")
