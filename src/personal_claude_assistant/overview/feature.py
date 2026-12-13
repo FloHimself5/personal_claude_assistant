@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
 from ..config import OverviewConfig
 from ..core.feature import ApiDeps, ChatRef, Feature, FeatureContext, McpServer
@@ -85,10 +85,10 @@ class OverviewFeature(Feature):
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from fastapi import Depends
 
-        Authed = Annotated[Any, Depends(deps.auth)]
-
-        @router.get("/status/overview")
-        async def status_overview(device: Authed, lang: str = "") -> dict[str, Any]:
+        # Not `device: Annotated[Any, Depends(deps.auth)]`: this module postpones annotations, so FastAPI
+        # could not resolve the local alias, took `device` for a query parameter and never checked the token.
+        @router.get("/status/overview", dependencies=[Depends(deps.auth)])
+        async def status_overview(lang: str = "") -> dict[str, Any]:
             """Grouped on/off overview of this instance (summary + detail lines per group)."""
             assert self.src is not None
             lg = lang if lang in ("en", "de") else self.lang()

@@ -329,3 +329,80 @@ async def test_registered_feature_contributes_everywhere_and_stops_cleanly(home,
     app.stop.set()
     assert await asyncio.wait_for(task, 5) == 0
     assert Ping.closed and all(t.done() for t in app.background)
+
+
+OPEN_ROUTES = {
+    # the browser fetches the PWA shell without our cookie; none of these carries personal data
+    ("GET", "/manifest.webmanifest"),
+    ("GET", "/sw.js"),
+    ("GET", "/offline"),
+    ("GET", "/favicon.ico"),
+    ("GET", "/healthz"),
+    # pairing: a one-time code is the credential (rate limited)
+    ("POST", "/api/v1/pair"),
+    ("POST", "/admin/api/v1/pair"),
+    ("GET", "/admin/pair"),
+    ("POST", "/admin/pair"),
+    ("GET", "/admin/welcome"),  # the admin console's "not paired" page
+}
+
+
+def http_routes(app) -> set[tuple[str, str]]:
+    """(method, path) of every HTTP route, also those of included routers."""
+
+    def walk(routes) -> set[tuple[str, str]]:
+        out: set[tuple[str, str]] = set()
+        for r in routes:
+            if hasattr(r, "original_router"):
+                out |= walk(r.original_router.routes)
+            else:
+                out |= {
+                    (m, r.path) for m in getattr(r, "methods", None) or () if m not in ("HEAD", "OPTIONS")
+                }
+        return out
+
+    return walk(app.routes)
+
+
+async def test_every_route_refuses_a_request_without_credentials(home, monkeypatch):
+    """A route whose auth dependency is not wired answers 200/422/500 instead of 401: a new route must either
+    check the token or be listed in OPEN_ROUTES on purpose."""
+    import re
+
+    import uvicorn
+    from httpx import ASGITransport, AsyncClient
+
+    from personal_claude_assistant.tts.service import TtsService
+
+    monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
+    monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
+    # hundreds of requests without a token would trip the guessing brake (429) and hide what is behind it
+    monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
+    settings = load_settings("config.yaml")
+    devices = DeviceStore(settings.data_dir / "app.db")
+    token, _ = devices.redeem(devices.new_code("owner1")[0], "test phone")
+    devices.close()
+    app = build_core(settings)
+    build_tools(app)
+    build_agent(app)
+    task = asyncio.create_task(run_app(app))
+    for _ in range(200):
+        if app.dash_server is not None and app.stop is not None:
+            break
+        await asyncio.sleep(0.01)
+    asgi = app.dash_server.config.app
+    routes = http_routes(asgi)
+    assert len(routes) > 200 and OPEN_ROUTES <= routes  # the walk sees the feature routers; no stale entry
+    answered: list[tuple[str, str, int]] = []
+    async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as c:
+        for method, path in sorted(routes - OPEN_ROUTES):
+            resp = await c.request(method, re.sub(r"\{[^}]+\}", "1", path))
+            to_sign_in = resp.status_code == 303 and resp.headers["location"] == "/admin/welcome"
+            if resp.status_code not in (401, 403) and not to_sign_in:
+                answered.append((method, path, resp.status_code))
+        assert answered == []
+        # and the token opens them: the overview route once took `device` for a query parameter
+        ok = await c.get("/api/v1/status/overview", headers={"Authorization": f"Bearer {token}"})
+        assert ok.status_code == 200 and ok.json()["groups"]
+    app.stop.set()
+    assert await asyncio.wait_for(task, 5) == 0
