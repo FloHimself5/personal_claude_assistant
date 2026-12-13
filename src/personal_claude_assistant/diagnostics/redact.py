@@ -127,7 +127,9 @@ def redact(text: str) -> str:
     return _URL.sub(_url, text)
 
 
-_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\]+(?:Users|home)[/\\]+[^/\\\s\"'<>:]+")
+"""`/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`; also with the doubled backslashes of a Python repr
+(`'C:\\\\Users\\\\<name>\\\\x'`, the form Windows paths take in error messages)."""
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
 _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
@@ -144,6 +146,8 @@ def hide_home(text: str, home: str | None = None) -> str:
     home = str(Path.home()) if home is None else home
     if home and home not in ("/", "\\"):
         text = text.replace(home, "~")
+        if "\\" in home:  # the same folder as a Python repr shows it
+            text = text.replace(home.replace("\\", "\\\\"), "~")
     return _HOME_DIR.sub("~", text)
 
 

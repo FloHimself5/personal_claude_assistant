@@ -484,6 +484,21 @@ def test_note_text_hides_home_folder_and_coordinates():
     assert "no route from <coords>; see ~/app/x.py and ~\\y.py" in text
 
 
+def test_hide_home_covers_windows_paths_as_error_messages_show_them():
+    from personal_claude_assistant.diagnostics.redact import hide_home
+
+    # OSError puts the repr of the path into its text: every backslash doubled
+    err = str(FileNotFoundError(2, "No such file or directory", r"C:\Users\someone\app\x.py"))
+    assert "\\\\" in err
+    assert hide_home(err, home="/nonexistent") == r"[Errno 2] No such file or directory: '~\\app\\x.py'"
+    # a home folder outside C:\Users is only known through `home`
+    other = repr(r"D:\Profiles\someone\app")
+    assert hide_home(other, home=r"D:\Profiles\someone") == r"'~\\app'"
+    assert hide_home(r"D:\Profiles\someone\app", home=r"D:\Profiles\someone") == r"~\app"
+    for same in ("see //example.org/home", "a\\\\b", "https://example.org/Users"):
+        assert hide_home(same, home="/nonexistent") == same
+
+
 def test_hide_personal_keeps_ordinary_numbers():
     from personal_claude_assistant.diagnostics.redact import hide_personal
 
