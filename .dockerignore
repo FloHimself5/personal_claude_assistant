@@ -1,17 +1,26 @@
 # Keep personal data and build output out of the image (only *.example templates go in).
+# A pattern without a slash only matches at the top of the build context; `**/` also covers a stray file
+# inside a copied folder (src/, workspace.example/).
 .git
 .venv
 .env
 .env.*
 !.env.example
+**/.env
 docker.env
 config.yaml
 config.yaml.*
 agents.yaml
 agents.yaml.*
 instances.yaml
-*.bak
-*.db
+**/*.bak
+**/*.orig
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
 NIGHT_REPORT.md
 workspace/
 data/
@@ -29,11 +38,11 @@ scripts/
 .pytest_cache
 .ruff_cache
 .claude
-*.log
-*.pem
-*.key
-credentials*.json
-client_secret*.json
-token*.json
-.DS_Store
+**/*.log
+**/*.pem
+**/*.key
+**/credentials*.json
+**/client_secret*.json
+**/token*.json
+**/.DS_Store
 jarvis-data/
