@@ -9,7 +9,7 @@ from pathlib import Path
 MASK = "<redacted>"
 _KEYS = (
     r"token|password|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
-    r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey"
+    r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey|otp|psk"
 )
 _PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
 """A compound name counts as its last word: `DISCORD_TOKEN`, `app_password`, `refresh_token`. The
@@ -66,8 +66,9 @@ _COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
 """Cookie headers hold several name=value pairs: the rest of the line goes."""
 _USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
 """scheme://user:password@host"""
-_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
-"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
+_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code|auth|sid|pin|pass)=)(?!<redacted>)[^&\s#]+")
+"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code, login); URLs
+only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
 # Tokens recognizable by shape alone, wherever they appear: JWT, Discord bot token, GitHub, Google

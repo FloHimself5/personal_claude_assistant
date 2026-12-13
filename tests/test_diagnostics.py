@@ -77,6 +77,11 @@ from personal_claude_assistant.doctor import build_checks
         ("pkce code_verifier=abcDEF123456&x=1", "abcDEF123456", "code_verifier=<redacted>&x=1"),
         ("Authorization: Token abcdef123456 sent", "abcdef123456", "Authorization: <redacted> sent"),
         ('{"Authorization": "ApiKey abc.def12"}', "abc.def12", '"Authorization": "<redacted>"'),
+        ("login otp=987654 ok", "987654", "otp=<redacted> ok"),
+        ("wifi psk: sup3rs3cret ssid=HomeNet", "sup3rs3cret", "psk: <redacted> ssid=HomeNet"),
+        ("GET https://h.example/v1?auth=AbC123&x=1", "AbC123", "?auth=<redacted>&x=1"),
+        ("GET https://h.example/v1?u=x&pass=hunter7&sid=zz99", "hunter7", "&pass=<redacted>&sid=<redacted>"),
+        ("GET https://h.example/unlock?pin=4711", "4711", "?pin=<redacted>"),
     ],
 )
 def test_redact_patterns(raw, leak, kept):
@@ -99,6 +104,8 @@ def test_redact_leaves_harmless_text():
         "token_count=5 token_file missing, password_env unset",
         "cache_key=today sort_key=name dedupe-key=7",
         "PRIMARY KEY (id), KEY_COUNT=3",
+        "auth: failed, pin=17 high, pass=3 fail=0",
+        "GET https://h.example/x?session=12&passes=2",
     ):
         assert redact(s) == s
 
