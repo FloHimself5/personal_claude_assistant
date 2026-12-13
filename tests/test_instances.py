@@ -151,6 +151,22 @@ def test_bootguard_flag_in_instance_reverts_code_repo(tmp_path, monkeypatch):
 # --- registry + ports ------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_new_instance_folder_is_for_the_owner_only(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".env.example").write_text("DISCORD_TOKEN=\n", encoding="utf-8")
+    old = os.umask(0o022)
+    try:
+        made = cli.create_folder(tmp_path / "root" / "instances" / "kim", 8801, repo=repo)
+    finally:
+        os.umask(old)
+    home = tmp_path / "root" / "instances" / "kim"
+    assert made == [".env", "data/"] and (home / "workspace").is_dir()
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert (home / ".env").stat().st_mode & 0o777 == 0o600
+
+
 def test_registry_roundtrip_and_ports(tmp_path):
     root = tmp_path / "root"
     assert registry.load(root) == [] and registry.next_free_port([]) == 8787
