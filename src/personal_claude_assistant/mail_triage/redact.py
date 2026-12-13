@@ -26,8 +26,10 @@ _POSTCODE = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a
 _NAME = r"[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)?"
 _GREETING = re.compile(
     r"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello)\s+|\bSehr geehrte[rs]?\s+(?:Frau|Herr)\s+|"
-    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.)\s+)(" + _NAME + r")"
+    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.|Prof\.)\s+)(?:(?:Prof|Dr)\.\s+)*(" + _NAME + r")"
 )
+"""A name after a greeting or a form of address; academic titles in between are skipped
+(`Frau Dr. Beispiel`, `Herr Prof. Dr. Beispiel`)."""
 _SIGNOFF = re.compile(
     r"(?:Grüße|Grüßen|Gruß|Greetings|Regards|Best|Cheers|Danke|Thanks|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*("
     + _NAME

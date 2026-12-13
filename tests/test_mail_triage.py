@@ -151,6 +151,20 @@ def test_redaction_bracketed_phone_numbers_and_bare_links(raw, kind, leak):
     assert r.restore(r.text) == raw
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Bitte wenden Sie sich an Frau Dr. Beispiel, sie hilft.",
+        "Sehr geehrter Herr Prof. Dr. Beispiel,\nanbei der Bericht.",
+        "Prof. Beispiel hat zugesagt.",
+    ],
+)
+def test_redaction_finds_the_name_behind_academic_titles(raw):
+    r = redact(raw)
+    assert "Beispiel" not in r.text and list(r.kinds()) == ["NAME"]
+    assert r.restore(r.text) == raw
+
+
 def test_redaction_keeps_dates_amounts_and_plain_words():
     raw = "Am 01.02.2026 (Mo) 1.234,56 EUR, Raum (012), siehe www, Zeile 0 von 12."
     assert redact(raw).text == raw
