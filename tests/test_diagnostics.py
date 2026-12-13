@@ -169,6 +169,25 @@ def test_redact_camel_case_and_joined_secret_names(raw, masked):
     assert out == masked and redact(out) == out
 
 
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        # the other kind of quote and an escaped quote are part of the value, not its end
+        ('{"password": "it\'s my dog", "n": 1}', '{"password": "<redacted>", "n": 1}'),
+        ("{'password': \"it's my dog\", 'n': 1}", "{'password': \"<redacted>\", 'n': 1}"),
+        ('{"password": "a\\"b c", "n": 1}', '{"password": "<redacted>", "n": 1}'),
+        ("{'secret': 'a\\'b c', 'n': 1}", "{'secret': '<redacted>', 'n': 1}"),
+        ('{"accessToken": "it\'s x", "n": 1}', '{"accessToken": "<redacted>", "n": 1}'),
+        ('MAPS_KEY="it\'s x" next', 'MAPS_KEY="<redacted>" next'),
+        ('{"password": "", "user": "bob"}', '{"password": "", "user": "bob"}'),
+        ('password=\'cut off, "x": 1', "password='<redacted>'"),
+    ],
+)
+def test_redact_quoted_value_ends_at_its_own_quote(raw, masked):
+    out = redact(raw)
+    assert out == masked and redact(out) == out
+
+
 def test_redact_camel_case_leaves_counters_and_plain_keys():
     for s in (
         "maxTokens=4096 inputTokens: 12",
