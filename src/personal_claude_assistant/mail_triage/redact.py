@@ -67,7 +67,8 @@ _NAME_PATTERNS = (_GREETING, _SIGNOFF, _SIGNOFF_INLINE, _QUOTE_HEAD, _QUOTE_WROT
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
               "Grüße", "Freundliche", "Viele", "Beste", "Liebe", "Prof", "Ihre", "Ihren", "Wir", "Ich", "Vielen",
-              "Danke", "Bitte", "Anbei", "Der", "Die", "Das", "The", "Your", "Thanks", "Please", "She", "They", "You"}  # fmt: skip
+              "Danke", "Bitte", "Anbei", "Der", "Die", "Das", "The", "Your", "Thanks", "Please", "She", "They", "You", "Sir", "Madam",
+              "All", "Everyone", "Alle", "Zusammen", "Kolleginnen", "Kollegen", "Nachbarn", "Eltern"}  # fmt: skip
 
 
 @dataclass

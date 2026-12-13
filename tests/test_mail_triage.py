@@ -186,6 +186,21 @@ def test_redaction_finds_names_behind_titles_accents_and_quote_lines(text, maske
     assert r.restore(r.text) == text
 
 
+@pytest.mark.parametrize(
+    "greeting",
+    [
+        "Dear Sir or Madam,",
+        "Hello Everyone,",
+        "Hallo Alle,",
+        "Liebe Kolleginnen und Kollegen,",
+        "Liebe Eltern,",
+    ],
+)
+def test_redaction_takes_no_group_greeting_for_a_name(greeting):
+    text = f"{greeting}\nAlle Unterlagen liegen bei. All good, Sir.\n"
+    assert redact(text).text == text
+
+
 def test_redaction_leaves_ordinary_words_alone():
     text = "Hallo zusammen,\nDie Rechnung liegt bei. She wrote: ok\nVielen Dank\nAnbei die Liste\n"
     assert redact(text).text == text
