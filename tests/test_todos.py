@@ -101,7 +101,9 @@ def test_tool_functions(store):
     assert "#1 a" in list_todos(store, {})
     assert update_todo(store, {"id": 1, "status": "done"}) == "Updated #1."
     assert list_todos(store, {}) == "No todos."
-    assert "#1" in list_todos(store, {"status": "all"})
+    assert add_todo(store, {"text": "c"}) == "Added #2."
+    assert list_todos(store, {"status": "all"}) == "#1 a (due Sat 12.12.) [done]\n#2 c"  # told apart
+    assert update_todo(store, {"id": 2, "status": "deleted"}) == "Deleted #2."
     assert update_todo(store, {"id": 1, "due": "2026-12-13"}) == "Updated #1."
     assert update_todo(store, {"id": 1, "due": ""}) == "Updated #1."
     assert store.get(1).due is None
