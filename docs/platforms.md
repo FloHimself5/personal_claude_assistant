@@ -167,6 +167,11 @@ loginctl enable-linger "$USER"              # keep user services running without
 systemctl --user status personal-claude-assistant-alice.service
 ```
 
+Time zone: a fresh server or Raspberry Pi image is often on UTC. Reminders, briefings and the times in
+answers follow the machine's clock, so set it once: `sudo timedatectl set-timezone Europe/Berlin` (your
+zone). When `routines.timezone` is set and the machine is at another UTC offset, `/doctor` reports it under
+"Platform".
+
 Tailscale: `sudo tailscale up`, then `sudo tailscale set --operator=$USER` so the service user may run
 `tailscale serve --bg 8787`; the connectivity watchdog finds `tailscale` on `PATH`.
 Mail password in the keyring: `uv run keyring set <service> <account>` (needs a running Secret Service such as
@@ -340,7 +345,9 @@ at most every 12 h). Failures go to the admin as system notices.
   "Computer") is picked.
 - Windows: a real test run, including the generated Task Scheduler task (`instances/taskscheduler.py`: XML
   import, state query through PowerShell, `pythonw.exe` with output sent to the log). Still missing there: a
-  graceful stop, and the debugger's restart after an applied fix.
+  graceful stop, and the debugger's restart after an applied fix. The source always names UTF-8 when it
+  opens a text file, but many test fixtures write theirs in the default encoding: before Python 3.15 run
+  the suite there with `PYTHONUTF8=1`.
 - Run the Linux path on a real box (systemd user unit, Tailscale operator mode, keyring on a desktop session).
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses
