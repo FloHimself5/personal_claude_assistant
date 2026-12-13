@@ -195,6 +195,14 @@ def test_redaction_masks_links_without_scheme_and_in_capitals():
     assert r.restore(r.text) == text
 
 
+@pytest.mark.parametrize("shown", ["Beispiel, Alex", "Alex Beispiel (Firma)", "Alex Beispiel | Firma"])
+def test_redaction_masks_a_sender_name_written_with_punctuation(shown):
+    text = "Hier ist Alex Beispiel, Beispiel am Apparat"
+    r = redact(text, [shown])
+    assert "Alex" not in r.text and "Beispiel" not in r.text
+    assert r.restore(r.text) == text
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b

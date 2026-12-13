@@ -52,6 +52,7 @@ _QUOTE_HEAD = re.compile(
 )
 """The line above a quoted mail: `Am … schrieb Erika Muster <…>:`, `Von: Erika Muster <…>`."""
 _QUOTE_WROTE = re.compile(rf"\b({_FULL_NAME})[ \t]+(?:<[^>\n]*>[ \t]*)?wrote:")
+_NAME_PART = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 _NAME_PATTERNS = (_GREETING, _SIGNOFF, _SIGNOFF_INLINE, _QUOTE_HEAD, _QUOTE_WROTE)
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
@@ -116,7 +117,8 @@ class Redactor:
         text = self._sub(_PHONE, "TEL", text)
         found = [m.group(1) for p in _NAME_PATTERNS for m in p.finditer(text) if m.group(1) not in _NOT_NAMES]
         for name in sorted({*self.names, *found}, key=len, reverse=True):
-            for part in dict.fromkeys([name, *name.split()]):
+            # the words of the name without its punctuation: a sender shown as "Muster, Erika" is both words
+            for part in dict.fromkeys([name, *_NAME_PART.findall(name)]):
                 if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
                     continue
                 text = re.sub(
