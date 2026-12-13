@@ -495,3 +495,22 @@ def test_service_plist_runs_bootguard_first(tmp_path):
     spec.loader.exec_module(mod)
     code = mod.build_plist("/usr/bin/uv", tmp_path)["ProgramArguments"][-1]
     assert code.index("bootguard.run()") < code.index("personal_claude_assistant.main")
+
+
+BAD_BYTES = "import sys; sys.stdout.buffer.write(b'caf\\xe9 \\x81 ok'); sys.exit(3)"
+
+
+def test_run_survives_output_that_is_not_utf8(tmp_path):
+    r = git.run([sys.executable, "-c", BAD_BYTES], tmp_path)
+    assert r.code == 3 and r.out.startswith("caf") and r.out.endswith(" ok")
+
+
+def test_bootguard_revert_survives_output_that_is_not_utf8(tmp_path, monkeypatch):
+    real = subprocess.run
+
+    def fake_git(argv, **kw):
+        return real([sys.executable, "-c", BAD_BYTES], **kw)
+
+    monkeypatch.setattr(bootguard.subprocess, "run", fake_git)
+    ok, err = bootguard.revert(tmp_path, "abc123")
+    assert not ok and err.startswith("caf") and err.endswith(" ok")
