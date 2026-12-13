@@ -284,7 +284,8 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
             raise HTTPException(400, "bad client_id")
 
         def go() -> dict[str, Any]:
-            ex = svc.store.exercise(int(d.get("exercise_id", 0)))
+            eid = d.get("exercise_id")
+            ex = svc.store.exercise(int(eid)) if isinstance(eid, int | str) and str(eid).isdigit() else None
             if ex is None:
                 raise LookupError("no such exercise")
             logged = svc.log_sets(ex, [set_in(d)], workout_id=wid, client_id=cid, at=_at(d.get("done_at")))

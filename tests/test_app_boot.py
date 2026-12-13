@@ -459,3 +459,35 @@ async def test_tokens_positions_and_texts_stay_out_of_the_log(home, monkeypatch,
     assert "paired device" in log  # the capture works: this line is written on pairing
     for secret in (token, dash_token, code, "MARK", "48.77", "48.78", "9.777"):  # also a rounded position
         assert secret not in log, [ln for ln in log.splitlines() if secret in ln][:3]
+
+
+async def test_malformed_bodies_are_refused_not_crashed_on(home, monkeypatch):
+    """A field of the wrong JSON type once raised inside the handler: a 500 for the app and a traceback in
+    the log that repeats what was sent. Each of these must be a plain 4xx."""
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    for name in MORE_ROUTES:
+        cfg[name] = {**(cfg.get(name) or {}), "enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    cases = [
+        ("/api/v1/kitchen/mealplan/accept", {"week": "next week"}, 400),
+        ("/api/v1/kitchen/mealplan/accept", {"week": {"a": 1}}, 400),
+        ("/api/v1/kitchen/mealplan/add-missing", {"week": "2026-13-45"}, 400),
+        ("/api/v1/kitchen/recipes", {"title": "Soup", "ingredients": [], "servings": [2]}, 400),
+        ("/api/v1/lists/1/order", {"items": 5}, 400),
+        ("/api/v1/money/settle", {"to": "bob", "group": 5}, 400),
+        ("/api/v1/money/settle", {"to": "bob", "from": ["alice"]}, 400),
+        ("/api/v1/todos", {"text": "call", "due": []}, 400),
+        ("/api/v1/todos", {"text": "call", "project": {"a": 1}}, 400),
+        ("/api/v1/todos", {"text": None}, 400),
+        ("/api/v1/workouts/1/sets", {"exercise_id": None, "reps": 5}, 404),
+        ("/api/v1/contracts", {"name": "Gym", "amount": 1e308}, 400),
+        ("/api/v1/contracts", {"name": "Gym", "amount": "inf"}, 400),
+        ("/api/v1/contracts", {"name": "Gym", "amount_cents": 10**30}, 400),
+    ]
+    async with running_app(monkeypatch) as (app, c, code):
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
+        auth = {"Authorization": f"Bearer {token}"}
+        got = [(p, body, (await c.post(p, headers=auth, json=body)).status_code) for p, body, _ in cases]
+        assert got == cases
+        ok = await c.post("/api/v1/todos", headers=auth, json={"text": "call", "due": "2026-12-24"})
+        assert ok.status_code == 200 and ok.json()["todo"]["due"] == "2026-12-24"  # valid input still works

@@ -52,6 +52,10 @@ def _same(a: str, b: str) -> bool:
     return bool(a and b and (a == b or a in b or b in a))
 
 
+MAX_CENTS = 10**12
+"""Ten billion per interval: far above any contract, far below what the database can store."""
+
+
 def _cents(data: dict[str, Any]) -> int | None:
     if data.get("amount_cents") is not None:
         return int(data["amount_cents"])
@@ -108,12 +112,14 @@ def clean(base: Contract, data: dict[str, Any]) -> Contract:
             c.end_of_month = bool(data["end_of_month"])
         if "active" in data:
             c.active = bool(data["active"])
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError, OverflowError) as e:
         raise ContractError(str(e)) from None
     if not c.name:
         raise ContractError("a contract needs a name")
     if c.amount_cents < 0:
         raise ContractError("the amount cannot be negative")
+    if c.amount_cents > MAX_CENTS:
+        raise ContractError("the amount is too large")
     return c
 
 

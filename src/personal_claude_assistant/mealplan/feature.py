@@ -273,6 +273,14 @@ def _logged(kind: str, fn: Any) -> Any:
     return run
 
 
+def _day(value: Any) -> date:
+    """The `week` field of a request body; the error does not repeat what was sent."""
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("week must be a date (YYYY-MM-DD)") from None
+
+
 def _err(fn: Any) -> Any:
     try:
         return fn()
@@ -306,7 +314,7 @@ def add_routes(router: APIRouter, svc: Any, auth: Any) -> None:
 
     def week_of(data: dict[str, Any]) -> Any:
         w = data.get("week")
-        plan = svc.store.get(monday_of(date.fromisoformat(str(w))).isoformat()) if w else svc.current()
+        plan = _err(lambda: svc.store.get(monday_of(_day(w)).isoformat())) if w else svc.current()
         if plan is None:
             raise HTTPException(404, "no meal plan")
         return plan

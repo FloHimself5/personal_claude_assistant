@@ -40,6 +40,16 @@ def todo_dicts(rows: list[Todo]) -> list[dict[str, Any]]:
     return [todo_json(t, flags) for t in rows]
 
 
+TEXT_FIELDS = ("text", "horizon", "due", "project", "priority", "repeat", "remind_at")
+
+
+def _texts(data: dict[str, Any]) -> None:
+    """The store expects text (or null) in these fields; a list or number from a client is a 400."""
+    for key in TEXT_FIELDS:
+        if data.get(key) is not None and not isinstance(data[key], str):
+            raise HTTPException(400, f"{key} must be text")
+
+
 def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json: ReadJson, cap: int) -> None:
     def listing(status: str | None = "open", project: str | None = None) -> dict[str, Any]:
         return {"items": todo_dicts(store.list(status, project=project)), "open": len(store.list("open"))}
@@ -81,9 +91,10 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
     async def post_todo(request: Request, device: authed) -> dict[str, Any]:
         """`{text, due?, horizon?, project?, priority?, repeat?, remind_at?}` -> `{ok, todo, items, open}`."""
         data = await read_json(request, cap)
+        _texts(data)
         try:
             t = store.add(
-                str(data.get("text", "")),
+                str(data.get("text") or ""),
                 str(data.get("horizon") or "short"),
                 data.get("due"),
                 data.get("project"),
@@ -103,6 +114,7 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
         done = data.get("done")
         if done is not None and not isinstance(done, bool):
             raise HTTPException(400, "done must be a boolean")
+        _texts(data)
         try:
             t = store.update(
                 todo_id,
