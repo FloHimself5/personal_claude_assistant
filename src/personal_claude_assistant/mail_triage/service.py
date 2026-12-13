@@ -93,6 +93,9 @@ def _re(subject: str) -> str:
 
 
 class MailTriage:
+    poke_settle_s: float = 2.0
+    """Wait between a new-mail poke and the sync it triggers (tests set 0)."""
+
     def __init__(
         self,
         store: TriageStore,
@@ -285,8 +288,9 @@ class MailTriage:
             finally:
                 for w in waiters:
                     w.cancel()
-            if self._poke.is_set():
-                await asyncio.sleep(2)  # the mail server needs a moment before it lists the new mail
+            if self._poke.is_set() and not stop.is_set():
+                # the mail server needs a moment before it lists the new mail
+                await asyncio.sleep(self.poke_settle_s)
 
     # -- views ---------------------------------------------------------------------------------
     def _row(self, mail_id: int) -> dict[str, Any]:

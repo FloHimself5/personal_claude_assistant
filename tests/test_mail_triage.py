@@ -518,15 +518,18 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
         if syncs:
             break
     assert len(syncs) == 1
+    svc.poke_settle_s = 0.05  # production: 2 s for the server to list the new mail
     svc.poke()
     for _ in range(300):
         await asyncio.sleep(0.02)
         if len(syncs) == 2:
             break
     assert len(syncs) == 2  # woken long before the 60 min poll
+    svc.poke_settle_s = 60  # a shutdown does not wait for the settle time
     stop.set()
     svc.poke()
     await asyncio.wait_for(task, 5)
+    assert len(syncs) == 2
 
 
 async def test_poke_ignored_when_flag_off(tmp_path):
