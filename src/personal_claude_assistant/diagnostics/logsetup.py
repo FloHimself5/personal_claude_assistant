@@ -22,6 +22,12 @@ RECONNECT_LOGGERS = ("discord.client", "discord.shard")
 """discord.py loggers whose "Attempting a reconnect" records are downgraded on network errors."""
 
 
+def _is_server_error(exc: BaseException | None) -> bool:
+    """True for aiohttp handshake/response errors carrying a 5xx `status` (Discord gateway outage)."""
+    status = getattr(exc, "status", None)
+    return isinstance(status, int) and 500 <= status < 600
+
+
 class NetworkReconnectFilter(logging.Filter):
     """Downgrades discord.py's "Attempting a reconnect" ERROR to WARNING when the cause is a network/DNS
     failure (OSError, incl. aiohttp connector errors): the library retries by itself, so an offline
@@ -31,7 +37,7 @@ class NetworkReconnectFilter(logging.Filter):
         exc = record.exc_info[1] if record.exc_info else None
         if (
             record.levelno >= logging.ERROR
-            and isinstance(exc, OSError)
+            and (isinstance(exc, OSError) or _is_server_error(exc))
             and str(record.msg).startswith("Attempting a reconnect")
         ):
             record.levelno, record.levelname = logging.WARNING, "WARNING"
