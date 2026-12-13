@@ -78,10 +78,12 @@ def test_filelock_excludes_second_holder(tmp_path):
 
 def test_filelock_windows_path_uses_msvcrt(tmp_path, monkeypatch):
     calls: list[tuple[int, int]] = []
+    at: list[int] = []
     held: set[str] = set()
 
     def locking(fd: int, mode: int, nbytes: int) -> None:
         calls.append((mode, nbytes))
+        at.append(os.lseek(fd, 0, os.SEEK_CUR))
         if mode == 2:  # LK_NBLCK
             if "x" in held:
                 raise OSError("locked")
@@ -96,6 +98,10 @@ def test_filelock_windows_path_uses_msvcrt(tmp_path, monkeypatch):
         assert filelock.try_lock(fd) and not filelock.try_lock(fd, shared=True)
         filelock.unlock(fd)
         assert filelock.try_lock(fd)
+        # the byte lock is mandatory on Windows: it lies far behind the content, so a reader of the file is
+        # never shut out; the position is back at the start and the file has not grown
+        assert set(at) == {filelock.WINDOWS_LOCK_OFFSET} and filelock.WINDOWS_LOCK_OFFSET >= 1 << 30
+        assert os.lseek(fd, 0, os.SEEK_CUR) == 0 and os.fstat(fd).st_size == 0
     finally:
         os.close(fd)
     assert calls[0] == (2, 1) and (0, 1) in calls
