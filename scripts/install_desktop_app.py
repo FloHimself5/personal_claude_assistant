@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,13 +38,14 @@ def plist_dict() -> dict:
 def launcher_text(repo: Path, python: Path, uv_dir: str | None, home: Path | None = None) -> str:
     """Shell launcher; `home` (an instance folder) is exported as JARVIS_HOME so the app opens it."""
     path = ":".join(p for p in (uv_dir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin") if p)
-    env = f'export JARVIS_HOME="{home}"\n' if home else ""
+    q = shlex.quote  # a folder name with a space, $, quote or backtick must reach bash as one plain word
+    env = f"export JARVIS_HOME={q(str(home))}\n" if home else ""
     return (
         "#!/bin/bash\n"
-        f'export PATH="{path}:$PATH"\n'
+        f'export PATH={q(path)}:"$PATH"\n'
         f"{env}"
-        f'cd "{repo}" || exit 1\n'
-        f'exec "{python}" -m personal_claude_assistant.desktop\n'
+        f"cd {q(str(repo))} || exit 1\n"
+        f"exec {q(str(python))} -m personal_claude_assistant.desktop\n"
     )
 
 
