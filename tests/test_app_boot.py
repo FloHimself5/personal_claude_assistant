@@ -5,6 +5,7 @@ that piecemeal tests miss. Keep it green: when a feature is added, add its tools
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 
 import pytest
@@ -364,11 +365,9 @@ def http_routes(app) -> set[tuple[str, str]]:
     return walk(app.routes)
 
 
-async def test_every_route_refuses_a_request_without_credentials(home, monkeypatch):
-    """A route whose auth dependency is not wired answers 200/422/500 instead of 401: a new route must either
-    check the token or be listed in OPEN_ROUTES on purpose."""
-    import re
-
+@contextlib.asynccontextmanager
+async def running_app(monkeypatch):
+    """The full app behind an in-process HTTP client: yields (app, client, pairing code)."""
     import uvicorn
     from httpx import ASGITransport, AsyncClient
 
@@ -376,11 +375,9 @@ async def test_every_route_refuses_a_request_without_credentials(home, monkeypat
 
     monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
     monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
-    # hundreds of requests without a token would trip the guessing brake (429) and hide what is behind it
-    monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
     settings = load_settings("config.yaml")
     devices = DeviceStore(settings.data_dir / "app.db")
-    token, _ = devices.redeem(devices.new_code("owner1")[0], "test phone")
+    code = devices.new_code("owner1")[0]
     devices.close()
     app = build_core(settings)
     build_tools(app)
@@ -390,11 +387,26 @@ async def test_every_route_refuses_a_request_without_credentials(home, monkeypat
         if app.dash_server is not None and app.stop is not None:
             break
         await asyncio.sleep(0.01)
-    asgi = app.dash_server.config.app
-    routes = http_routes(asgi)
-    assert len(routes) > 200 and OPEN_ROUTES <= routes  # the walk sees the feature routers; no stale entry
-    answered: list[tuple[str, str, int]] = []
-    async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as c:
+    try:
+        asgi = app.dash_server.config.app
+        async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as client:
+            yield app, client, code
+    finally:
+        app.stop.set()
+        assert await asyncio.wait_for(task, 5) == 0
+
+
+async def test_every_route_refuses_a_request_without_credentials(home, monkeypatch):
+    """A route whose auth dependency is not wired answers 200/422/500 instead of 401: a new route must either
+    check the token or be listed in OPEN_ROUTES on purpose."""
+    import re
+
+    # hundreds of requests without a token would trip the guessing brake (429) and hide what is behind it
+    monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
+    async with running_app(monkeypatch) as (app, c, code):
+        routes = http_routes(app.dash_server.config.app)
+        assert len(routes) > 200 and OPEN_ROUTES <= routes  # the walk sees feature routers; no stale entry
+        answered: list[tuple[str, str, int]] = []
         for method, path in sorted(routes - OPEN_ROUTES):
             resp = await c.request(method, re.sub(r"\{[^}]+\}", "1", path))
             to_sign_in = resp.status_code == 303 and resp.headers["location"] == "/admin/welcome"
@@ -402,7 +414,41 @@ async def test_every_route_refuses_a_request_without_credentials(home, monkeypat
                 answered.append((method, path, resp.status_code))
         assert answered == []
         # and the token opens them: the overview route once took `device` for a query parameter
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
         ok = await c.get("/api/v1/status/overview", headers={"Authorization": f"Bearer {token}"})
         assert ok.status_code == 200 and ok.json()["groups"]
-    app.stop.set()
-    assert await asyncio.wait_for(task, 5) == 0
+
+
+async def test_tokens_positions_and_texts_stay_out_of_the_log(home, monkeypatch, caplog):
+    """What the phone sends is stored, not logged: no token, pairing code, coordinate or entered text may
+    show up in a log line at any level (logs are kept for weeks and parts of them go into debug bundles)."""
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    async with running_app(monkeypatch) as (app, c, code):
+        dash_token = app.dash_server.ctx.token
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
+        auth = {"Authorization": f"Bearer {token}"}
+        sent = [
+            await c.post("/api/v1/todos/quick", headers=auth, json={"text": "QUICKMARK call the dentist"}),
+            await c.post("/api/v1/notes", headers=auth, json={"title": "NOTEMARK", "text": "BODYMARK"}),
+            await c.post("/api/v1/capture", headers=auth, json={"text": "CAPTUREMARK remember the milk"}),
+            await c.post(
+                "/api/v1/location",
+                headers=auth,
+                json={"_type": "location", "lat": 48.77713, "lon": 9.77713, "acc": 10, "tst": 1765321800},
+            ),
+            await c.post("/api/v1/dashboard-session", headers=auth),
+        ]
+        assert [r.status_code for r in sent] == [200] * len(sent)
+        assert "QUICKMARK" in sent[0].text and "BODYMARK" in sent[1].text  # the requests did arrive
+        assert (
+            await c.get("/api/v1/status", headers={"Authorization": "Bearer BADTOKENMARK"})
+        ).status_code == 401
+        assert (await c.get("/login", params={"token": "BADLOGINMARK"})).status_code == 401
+        assert (await c.get("/login", params={"token": dash_token})).status_code == 303
+        await asyncio.sleep(0.1)  # background handlers (zone check, card posts) log after the response
+    log = caplog.text
+    assert "paired device" in log  # the capture works: this line is written on pairing
+    for secret in (token, dash_token, code, "MARK", "48.77", "48.78", "9.777"):  # also a rounded position
+        assert secret not in log, [ln for ln in log.splitlines() if secret in ln][:3]
