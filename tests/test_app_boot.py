@@ -31,6 +31,11 @@ def _no_real_claude(monkeypatch):
 
     monkeypatch.setattr(MasterAgent, "oneshot", offline)
 
+    def no_rate(currency):  # the credits estimate falls back to the configured rate
+        raise OSError("offline test: no rate fetch")
+
+    monkeypatch.setattr("personal_claude_assistant.usage.credits._fetch_rate", no_rate)
+
 
 AGENTS_YAML = """
 agents:
