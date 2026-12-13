@@ -32,7 +32,16 @@ from ..core.limits import DailyBudget, Hold, RunSlots, run_slot
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
-from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, describe_tool, input_summary, short
+from .live import (
+    WAIT_ANSWER,
+    WAIT_APPROVAL,
+    LiveJobs,
+    Pending,
+    describe_tool,
+    input_summary,
+    scrub,
+    short,
+)
 from .preapprove import TrashDraft
 from .registry import (
     Action,
@@ -157,7 +166,7 @@ def describe_error(e: BaseException) -> str:
     stderr = getattr(e, "stderr", None)
     if stderr:
         text += f" ({' '.join(str(stderr).split())})"
-    return text[:ERROR_MAX]
+    return scrub(text)[:ERROR_MAX]  # shown in chat ("failed: …"): no secrets, home folder as ~
 
 
 def job_spec(spec: AgentSpec, job: Job) -> AgentSpec:

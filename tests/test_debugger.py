@@ -340,6 +340,17 @@ async def test_diagnosis_card_buttons(env):
     assert list(bridge.posts[-1]["actions"]) == ["Prepare fix", "Dismiss"]
 
 
+async def test_bundle_error_in_chat_hides_the_home_folder(env):
+    svc, *_ = env
+
+    def broken(**kw):
+        raise OSError("[Errno 13] Permission denied: '/Users/" + "erika/Jarvis/data/debug'")
+
+    svc.bundle_writer = broken
+    job, reason = await svc.start_investigation("chat", "1", error_id=1)
+    assert job is None and reason.endswith("Permission denied: '~/Jarvis/data/debug'")
+
+
 async def test_fix_flow_commits_only_when_tests_pass(env, tmp_path):
     svc, manager, bridge, store, repo, restarts = env
     await svc.investigate("chat", "1", error_id=1)

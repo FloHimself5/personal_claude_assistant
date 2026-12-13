@@ -353,7 +353,7 @@ class DebuggerService:
             )
         except Exception as e:
             log.exception("could not write the debug bundle")
-            return None, f"Could not write the debug bundle: {e}"
+            return None, hide_home(redact(f"Could not write the debug bundle: {e}"))
         focus = []
         if error_id is not None:
             focus.append(f"error #{error_id}")

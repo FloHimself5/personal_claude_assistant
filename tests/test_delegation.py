@@ -573,6 +573,15 @@ def test_describe_error_unwraps_groups():
     assert describe_error(e) == "ProcErr: exit 1 (auth expired)"
 
 
+def test_describe_error_masks_secrets_and_the_home_folder():
+    class ProcErr(Exception):
+        stderr = "cwd /Users/" + "erika/wt missing"
+
+    assert describe_error(ProcErr("exit 1, api_key=abc123")) == (
+        "ProcErr: exit 1, api_key=<redacted> (cwd ~/wt missing)"
+    )
+
+
 class _Budget:
     def __init__(self, reached):
         self.is_reached = reached

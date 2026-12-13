@@ -24,6 +24,7 @@ from ..delegation.exports import with_context
 from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
+from ..diagnostics.redact import hide_personal
 from .brief import Action
 from .brief_prefs import MODES, SECTIONS, BriefPrefs
 from .brief_sections import SWITCHES, resolve_switches
@@ -582,7 +583,8 @@ class RoutineService(Brief2Mixin):
         except Exception as e:
             log.exception("memory upkeep failed (attempt %d)", attempt + 1)
             if attempt >= self.UPKEEP_RETRIES:
-                await self._post(f"Memory upkeep failed: {type(e).__name__}: {e}")
+                # chat: an OSError names a file under the home folder, an HTTP error may quote a URL
+                await self._post(hide_personal(f"Memory upkeep failed: {type(e).__name__}: {e}"))
                 return
             delay = retry_delay(getattr(self.agent, "rate_limit_store", None))
             log.info("memory upkeep: retry %d/%d in %s", attempt + 1, self.UPKEEP_RETRIES, delay)
