@@ -229,6 +229,17 @@ async def test_cancel_letter_asks_then_drafts_and_undo_removes(contracts_rig, au
     assert lib.list("paperwork") == [] and c.id
 
 
+async def test_cancel_letter_for_a_contract_name_with_a_slash_or_dots(contracts_rig, auto):
+    """The library refuses file names with a separator or '..'; the draft must not fail on such a name."""
+    cs, pw, lib = contracts_rig
+    add_contract(cs, "cancel this", name="Power/Gas ..\\Home")
+    await cs.check(NOW)
+    assert await auto.approve(auto.log.pending()[0]["id"]) == "done"
+    (entry,) = lib.list("paperwork")
+    assert entry.path == "paperwork/cancellation-power-gas-home-2027-01-15.txt"
+    assert "Power/Gas ..\\Home" in lib.read_text(entry)  # the letter keeps the real name
+
+
 async def test_cancel_letter_needs_mark_deadline_and_level(contracts_rig, auto):
     cs, _, _ = contracts_rig
     add_contract(cs, "keep it")  # not marked
