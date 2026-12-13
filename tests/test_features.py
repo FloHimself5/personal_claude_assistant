@@ -350,3 +350,13 @@ def test_builtin_feature_registered(name, shared, monkeypatch):
     assert name in [f.name for f in features] or name in reg.share_points(features)
     if shared:
         assert name in reg.share_points(features) and name in FEATURES
+
+
+def test_every_builtin_feature_closes_asynchronously(monkeypatch):
+    """Shutdown awaits `close()`: a plain method still runs, but the await then fails and every stop logs
+    "close failed" with a traceback."""
+    import inspect
+
+    monkeypatch.undo()  # the real registry
+    plain = [f.name for f in reg.load_features() if not inspect.iscoroutinefunction(f.close)]
+    assert plain == []
