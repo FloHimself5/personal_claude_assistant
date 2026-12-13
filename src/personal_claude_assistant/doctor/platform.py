@@ -6,9 +6,11 @@ from __future__ import annotations
 import shutil
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta, tzinfo
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..util.osinfo import in_container, is_apple_silicon, os_name
 from .checks import Check
@@ -23,6 +25,35 @@ def _has_module(name: str) -> bool:
         return False
 
 
+def _offset(dt: datetime) -> str:
+    minutes = int((dt.utcoffset() or timedelta()).total_seconds() // 60)
+    sign = "-" if minutes < 0 else "+"
+    return f"UTC{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+def clock_mismatch(
+    zone: str | None, now: datetime | None = None, machine: tzinfo | None = None
+) -> str | None:
+    """A problem text when ``routines.timezone`` is set and this machine's own time zone is at another
+    UTC offset right now (a fresh Raspberry Pi or server image is often on UTC). Much of the app reads
+    the machine's local time, so the two must agree. ``machine=None``: the system's zone."""
+    if not zone:
+        return None
+    try:
+        want = ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    now = now or datetime.now(UTC)
+    local = now.astimezone(machine)
+    if now.astimezone(want).utcoffset() == local.utcoffset():
+        return None
+    return (
+        f"this machine's clock is on {_offset(local)} but routines.timezone is {zone} "
+        f"({_offset(now.astimezone(want))}): set the machine's time zone "
+        f"(Linux: `sudo timedatectl set-timezone {zone}`, Docker: `TZ={zone}`)"
+    )
+
+
 def platform_report(
     settings: Any,
     *,
@@ -32,6 +63,8 @@ def platform_report(
     which: Callable[[str], str | None] = shutil.which,
     has_module: Callable[[str], bool] = _has_module,
     exists: Callable[[Path], bool] = Path.exists,
+    now: datetime | None = None,
+    machine_tz: tzinfo | None = None,
 ) -> tuple[str, list[str], list[str]]:
     """``(where, inactive, problems)``: ``inactive`` are configured macOS-only features that switch
     themselves off here; ``problems`` are enabled features that can't work until something is installed."""
@@ -100,6 +133,9 @@ def platform_report(
                 inactive.append(
                     "Qwen3 voice (mlx-audio missing, `uv sync --extra voice-mlx`: Piper speaks instead)"
                 )
+    zone = getattr(getattr(settings, "routines", None), "timezone", None)
+    if clock := clock_mismatch(zone, now, machine_tz):
+        problems.append(clock)
     return where, inactive, problems
 
 
