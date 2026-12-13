@@ -134,6 +134,28 @@ def test_redaction_round_trip():
     assert restore("[NAME_99] bleibt", r.mapping) == "[NAME_99] bleibt"
 
 
+@pytest.mark.parametrize(
+    ("raw", "kind", "leak"),
+    [
+        ("Ruf an: +49 (0)30 1234567, danke", "TEL", "1234567"),
+        ("Ruf an: +49 (0) 30 1234567, danke", "TEL", "1234567"),
+        ("Tel.: (030) 1234567 ab 9 Uhr", "TEL", "1234567"),
+        ("Tel. (0211) 12 34 56.", "TEL", "12 34"),
+        ("Siehe www.shop.example/kunde/4711 dort", "LINK", "4711"),
+        ("Portal: www.shop.example", "LINK", "shop.example"),
+    ],
+)
+def test_redaction_bracketed_phone_numbers_and_bare_links(raw, kind, leak):
+    r = redact(raw)
+    assert leak not in r.text and list(r.kinds()) == [kind]
+    assert r.restore(r.text) == raw
+
+
+def test_redaction_keeps_dates_amounts_and_plain_words():
+    raw = "Am 01.02.2026 (Mo) 1.234,56 EUR, Raum (012), siehe www, Zeile 0 von 12."
+    assert redact(raw).text == raw
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b
