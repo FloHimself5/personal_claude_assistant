@@ -509,6 +509,19 @@ def test_hide_personal_keeps_ordinary_numbers():
         assert hide_personal(s, home="/nonexistent") == s
 
 
+def test_hide_home_masks_windows_paths_also_with_doubled_backslashes():
+    """An error text shows a Windows path as its repr (`'C:\\\\Users\\\\name\\\\x'`), JSON does the same."""
+    from personal_claude_assistant.diagnostics.redact import hide_home
+
+    name = "sample" + "user"
+    plain = f"C:\\Users\\{name}\\app\\x.py"
+    assert hide_home(f"open {plain}", home="/nonexistent") == "open ~\\app\\x.py"
+    escaped = str(FileNotFoundError(2, "No such file", plain))  # "[Errno 2] No such file: 'C:\\\\Users…'"
+    assert "\\\\" in escaped and name not in hide_home(escaped, home="/nonexistent")
+    assert hide_home(f"C:/Users/{name}/app", home="/nonexistent") == "~/app"
+    assert hide_home("see /api/homes/x", home="/nonexistent") == "see /api/homes/x"
+
+
 def test_hide_personal_masks_hardware_addresses():
     from personal_claude_assistant.diagnostics.redact import hide_personal
 

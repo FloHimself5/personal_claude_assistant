@@ -129,7 +129,9 @@ def redact(text: str) -> str:
     return _URL.sub(_url, text)
 
 
-_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\]{1,2}(?:Users|home)[/\\]{1,2}[^/\\\s\"'<>:]+")
+"""`/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`; also with doubled backslashes, which is how a
+Windows path looks inside the repr of an error or in JSON."""
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
 _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
