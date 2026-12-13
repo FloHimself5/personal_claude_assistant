@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
@@ -43,6 +44,27 @@ def test_registry_load_and_missing(tmp_path):
     f.write_text(f"agents:\n  a:\n    path: {d}/missing\n")
     with pytest.raises(ValueError):
         load_registry(f)
+
+
+def test_default_claude_json_is_not_read_in_tests(tmp_path, monkeypatch):
+    """conftest guard: the developer's own ~/.claude.json stays unread, whatever it holds."""
+    from personal_claude_assistant.delegation import registry
+
+    opened: list[Path] = []
+    real_read = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        opened.append(self)
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    d = make_folder(tmp_path)
+    assert resolve_mcp_servers(AgentSpec(name="a", path=d)) == {}
+    assert registry._read_json(Path.home() / ".claude.json") == {}
+    assert Path.home() / ".claude.json" not in opened and d / ".mcp.json" in opened
+    given = tmp_path / "given.json"
+    given.write_text(json.dumps({"projects": {str(d): {"mcpServers": {"loc": {"command": "b"}}}}}))
+    assert set(resolve_mcp_servers(AgentSpec(name="a", path=d), given)) == {"loc"}  # a given path is read
 
 
 def test_resolve_mcp_servers(tmp_path):
