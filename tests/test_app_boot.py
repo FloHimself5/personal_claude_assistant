@@ -32,6 +32,14 @@ def _no_real_claude(monkeypatch):
     monkeypatch.setattr(MasterAgent, "oneshot", offline)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_rate_fetch(monkeypatch):
+    """The usage credits service asks a public API for the USD rate at boot; keep the boot offline."""
+    from personal_claude_assistant.usage import credits
+
+    monkeypatch.setattr(credits, "_fetch_rate", lambda currency: 0.9)
+
+
 AGENTS_YAML = """
 agents:
   helper:
