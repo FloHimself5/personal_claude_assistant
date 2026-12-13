@@ -188,6 +188,13 @@ def test_redaction_leaves_ordinary_words_alone():
     assert redact(text).text == text
 
 
+def test_redaction_masks_links_without_scheme_and_in_capitals():
+    text = "Siehe www.shop.example/kunde/4711 oder HTTPS://SHOP.EXAMPLE/X und Mail an info@www.shop.example. www. ist kurz."
+    r = redact(text)
+    assert r.text == "Siehe [LINK_1] oder [LINK_2] und Mail an [EMAIL_1]. www. ist kurz."
+    assert r.restore(r.text) == text
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b

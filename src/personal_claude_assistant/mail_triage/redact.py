@@ -11,7 +11,8 @@ import re
 from dataclasses import dataclass, field
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-_URL = re.compile(r"https?://[^\s<>\"')\]]+")
+_URL = re.compile(r"(?i)(?:https?://|(?<![\w@./-])www\.(?=[\w-]+\.))[^\s<>\"')\]]+")
+"""Links, also in capitals and without a scheme (`www.example.org/kunde/4711`)."""
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
 _PHONE = re.compile(
     r"(?<![\w/])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
