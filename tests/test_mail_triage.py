@@ -134,6 +134,29 @@ def test_redaction_round_trip():
     assert restore("[NAME_99] bleibt", r.mapping) == "[NAME_99] bleibt"
 
 
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "(030) 1234567",
+        "+49 (0) 151 2345678",
+        "+49 (0)30 123456-78",
+        "030 / 123 45 67",
+        "+49.151.2345678",
+        "0151/2345678",
+    ],
+)
+def test_redaction_masks_phone_numbers_as_signatures_write_them(phone):
+    text = f"Tel. {phone}\nTermin am 01.02.2026 um 08:30"
+    r = redact(text)
+    assert r.text == "Tel. [TEL_1]\nTermin am 01.02.2026 um 08:30"
+    assert r.restore(r.text) == text
+
+
+def test_redaction_keeps_dates_amounts_and_versions():
+    text = "am 05.12. und 10.02.2026 09:00, Bestellung 12345, 0,50 EUR, 100.000 Stück, v0.12.3, Raum 0.12"
+    assert redact(text).text == text
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b

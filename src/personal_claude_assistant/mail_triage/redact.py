@@ -13,7 +13,11 @@ from dataclasses import dataclass, field
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
-_PHONE = re.compile(r"(?<![\w/])(?:\+\d{1,3}[\s/-]?|0)\d{2,5}(?:[\s/-]?\d{2,}){1,4}(?![\w/])")
+_PHONE = re.compile(
+    r"(?<![\w/])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
+    r"(?:(?:[ \t]?[./-][ \t]?|\s)?\d{2,}){1,4}(?![\w/])"
+)
+"""Also the forms signatures use: `(030) 1234567`, `+49 (0) 151 2345678`, `030 / 123 45 67`, `+49.151.2345678`."""
 _STREET = re.compile(
     r"\b[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ]?[a-zäöüß]+)*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)"
     r"\s+\d+\s?[a-zA-Z]?\b|\b[A-ZÄÖÜ][a-zäöüß]+ (?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring)\s+\d+\s?[a-zA-Z]?\b"
