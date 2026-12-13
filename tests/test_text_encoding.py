@@ -4,6 +4,7 @@ is cp1252 on Windows: a config or note with an umlaut would be read as garbage o
 from __future__ import annotations
 
 import ast
+import functools
 from pathlib import Path
 
 import yaml
@@ -12,6 +13,12 @@ from personal_claude_assistant.config import load_settings
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "personal_claude_assistant"
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+@functools.cache
+def _tree(source: str) -> ast.Module:
+    """Both guards walk every source file: parse each one once."""
+    return ast.parse(source)
 
 
 def _mode(call: ast.Call, pos: int) -> str | None:
@@ -27,7 +34,7 @@ def _mode(call: ast.Call, pos: int) -> str | None:
 def implicit_encoding(source: str) -> list[int]:
     """Line numbers of text-mode file calls that rely on the default encoding."""
     out: list[int] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(_tree(source)):
         if not isinstance(node, ast.Call) or any(k.arg in ("encoding", None) for k in node.keywords):
             continue
         f = node.func
@@ -94,7 +101,7 @@ def strict_locale_output(source: str) -> list[int]:
     output is then decoded strictly in the locale's code page, and one odd byte raises UnicodeDecodeError
     (on Windows an umlaut in a console tool's message is enough)."""
     out: list[int] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(_tree(source)):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         owner = node.func.value
