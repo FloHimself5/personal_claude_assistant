@@ -18,7 +18,7 @@ from ..core.interfaces import Card, CardButton, CardSection, CardStat
 from ..core.quiet import parse_hhmm
 from ..debugger import git as g
 from ..debugger.git import GitError
-from ..diagnostics.redact import redact
+from ..diagnostics.redact import hide_home, redact
 from . import advisory, gitops, lockdiff
 
 if TYPE_CHECKING:
@@ -118,7 +118,9 @@ class UpdateCanary:
         left = deadline - time.monotonic()
         if left <= 0:
             return g.Run(124, "", "runtime cap reached")
-        return await asyncio.to_thread(self.execf, cmd, cwd, left)
+        r = await asyncio.to_thread(self.execf, cmd, cwd, left)
+        # tool output ends up on the card and in "Show details" (chat): no secrets, no home folder name
+        return g.Run(r.code, hide_home(redact(r.out)), hide_home(redact(r.err)))
 
     # -- out-of-schedule security update ---------------------------------------------------------
     def advisory_due(self, now: datetime) -> bool:
@@ -252,6 +254,7 @@ class UpdateCanary:
         await self.post(card.title, durable_choices(choices), card)
 
     async def _say(self, text: str) -> None:
+        text = hide_home(redact(text))  # may quote a git error or tool output
         await self.post(text, None, Card(title=text, kind="quiet"))
 
     # -- buttons ---------------------------------------------------------------------------------
