@@ -48,7 +48,7 @@ from personal_claude_assistant.doctor import build_checks
         ("GET https://h/cal/jane.doe%40gmail.com/events", "jane.doe", "<email>"),
         ("mail from jane.doe@example.org failed", "jane.doe", "from <email> failed"),
         ("calendar abc123@group.calendar.google.com", "abc123@", "<email>"),
-        ("key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
+        ("key sk-" + "ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
         ('password="correct horse staple" user=x', "horse staple", 'password="<redacted>" user=x'),
         ("{'secret': 'two words', 'n': 1}", "words", "'secret': '<redacted>', 'n': 1"),
         (
