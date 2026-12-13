@@ -345,7 +345,10 @@ OPEN_ROUTES = {
     ("GET", "/admin/pair"),
     ("POST", "/admin/pair"),
     ("GET", "/admin/welcome"),  # the admin console's "not paired" page
+    ("GET", "/spotify/callback"),  # the browser comes back from Spotify's login; checks the one-time state
 }
+MORE_ROUTES = ("expenses", "mealplan", "spotify", "lidl", "plugs", "devbridge", "nightshift")
+"""Features with routes that the shared boot config leaves off; the route check switches them on too."""
 
 
 def http_routes(app) -> set[tuple[str, str]]:
@@ -403,9 +406,13 @@ async def test_every_route_refuses_a_request_without_credentials(home, monkeypat
 
     # hundreds of requests without a token would trip the guessing brake (429) and hide what is behind it
     monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    for name in MORE_ROUTES:
+        cfg[name] = {**(cfg.get(name) or {}), "enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
     async with running_app(monkeypatch) as (app, c, code):
         routes = http_routes(app.dash_server.config.app)
-        assert len(routes) > 200 and OPEN_ROUTES <= routes  # the walk sees feature routers; no stale entry
+        assert len(routes) > 340 and OPEN_ROUTES <= routes  # the walk sees feature routers; no stale entry
         answered: list[tuple[str, str, int]] = []
         for method, path in sorted(routes - OPEN_ROUTES):
             resp = await c.request(method, re.sub(r"\{[^}]+\}", "1", path))
