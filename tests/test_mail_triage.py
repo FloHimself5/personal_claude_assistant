@@ -531,6 +531,33 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
     await asyncio.wait_for(task, 1)
 
 
+async def test_poke_during_a_sync_is_not_lost(tmp_path):
+    import asyncio
+
+    svc = make(tmp_path, FakeServer(), poll_minutes=60)
+    svc.poke_settle_seconds = 0.01
+    syncs: list[int] = []
+    real = svc.sync
+
+    def sync_with_new_mail():
+        syncs.append(1)
+        if len(syncs) == 1:  # the listener reports new mail while the first sync is still running
+            svc._loop.call_soon_threadsafe(svc.poke)
+        return real()
+
+    svc.sync = sync_with_new_mail  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    task = asyncio.create_task(svc.run(stop))
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if len(syncs) == 2:
+            break
+    assert len(syncs) == 2  # sorted right away, not at the next 60 min poll
+    stop.set()
+    svc.poke()
+    await asyncio.wait_for(task, 1)
+
+
 async def test_poke_ignored_when_flag_off(tmp_path):
     svc = make(tmp_path, FakeServer(), on_new_mail=False)
     import asyncio

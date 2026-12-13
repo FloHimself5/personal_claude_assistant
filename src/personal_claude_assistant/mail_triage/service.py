@@ -270,6 +270,7 @@ class MailTriage:
         self._poke = asyncio.Event()
         self._loop = asyncio.get_running_loop()
         while not stop.is_set():
+            self._poke.clear()  # before the sync: mail that arrives while it runs triggers another round
             try:
                 await self.refresh_contacts()
             except Exception as e:  # noqa: BLE001 - the phone may be away; retried next round
@@ -278,7 +279,6 @@ class MailTriage:
                 await asyncio.to_thread(self.sync)
             except Exception as e:  # noqa: BLE001 - retried next round
                 log.warning("mail triage: sync failed (%s)", type(e).__name__)
-            self._poke.clear()
             waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self._poke.wait())]
             try:
                 await asyncio.wait(
