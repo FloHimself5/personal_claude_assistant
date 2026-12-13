@@ -42,6 +42,12 @@ def quote(value: str) -> str:
     return f'"{v}"'
 
 
+def plain_path(path: Path | str) -> str:
+    """A path for a setting that takes the rest of the line (``WorkingDirectory=``, ``append:``): no
+    quoting there, but systemd still expands ``%`` specifiers, so a ``%`` in a folder name is doubled."""
+    return str(path).replace("%", "%%")
+
+
 def _default_unit_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
 
@@ -100,15 +106,15 @@ class SystemdService:
             "",
             "[Service]",
             "Type=simple",
-            f"WorkingDirectory={workdir}",
+            f"WorkingDirectory={plain_path(workdir)}",
             *(f"Environment={quote(f'{k}={v}')}" for k, v in env.items()),
             # bootguard first (stdlib only): rolls back a just-applied debugger fix that keeps failing.
             f"ExecStart={quote(str(self.repo / '.venv/bin/python'))} -c {quote(ENTRY)}",
             "Restart=on-failure",  # restart after crashes, not after a clean stop (exit 0)
             "RestartSec=15",
             "TimeoutStopSec=30",
-            f"StandardOutput=append:{self.log}",
-            f"StandardError=append:{self.log}",
+            f"StandardOutput=append:{plain_path(self.log)}",
+            f"StandardError=append:{plain_path(self.log)}",
             "",
             "[Install]",
             "WantedBy=default.target",

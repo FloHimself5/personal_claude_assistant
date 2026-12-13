@@ -172,6 +172,15 @@ def test_systemd_unit_text(tmp_path):
     assert "JARVIS_HOME" not in classic.build_unit("/opt/uv/bin/uv")
 
 
+def test_systemd_unit_doubles_a_percent_sign_in_unquoted_paths(tmp_path):
+    home = tmp_path / "100% mine/instances/bob"
+    unit = SystemdService(name="bob", home=home, repo=tmp_path / "repo", unit_dir=tmp_path / "u").build_unit(
+        "/opt/uv/bin/uv"
+    )
+    assert f"WorkingDirectory={tmp_path}/100%% mine/instances/bob" in unit
+    assert "100% mine" not in unit  # every place the folder appears has the specifier switched off
+
+
 def test_systemd_quote_disables_expansion():
     assert quote('a "b" 100% $HOME') == '"a \\"b\\" 100%% $$HOME"'
 
