@@ -221,6 +221,14 @@ async def test_one_click_needs_confirm():
     assert out["open"] == "https://x.example" and len(posted) == 1  # links are only opened by the phone
 
 
+@pytest.mark.parametrize("host", ["127.0.0.1:8787", "192.168.1.1", "10.0.0.7", "[::1]", "169.254.169.254"])
+async def test_one_click_never_posts_to_this_machine_or_the_home_network(host):
+    # the URL comes from a mail header; the real poster refuses before any connection is made
+    u = unsub.Unsubscribe(unsub.ONE_CLICK, f"https://{host}/api/unsubscribe")
+    out = await unsub.run(u, True)
+    assert out == {"kind": unsub.ONE_CLICK, "url": u.url, "done": False, "error": "NotPublicAddress"}
+
+
 # -- service with a fake mail server -------------------------------------------------------------
 
 

@@ -55,9 +55,22 @@ def prepared_mailto(url: str) -> str:
     return f"{url}{sep}subject=unsubscribe"
 
 
+class NotPublicAddress(ValueError):
+    """The unsubscribe URL names this machine or a host in a private network."""
+
+
 async def httpx_post(url: str) -> int:
+    """The URL is whatever the mail's header says: a sender must not be able to make this machine post to
+    itself or to a device in the home network, so only public addresses are contacted (as in tools/web)."""
+    import asyncio
+
     import httpx
 
+    from ..tools.web import is_public_address
+
+    host = urlsplit(url).hostname or ""
+    if not await asyncio.to_thread(is_public_address, host):
+        raise NotPublicAddress(host)
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
         r = await c.post(
             url,
