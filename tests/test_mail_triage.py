@@ -418,6 +418,19 @@ def test_own_names_are_what_the_mail_calls_the_user():
     assert own_names(raw(to=f"{ME} <{ME}>"), {ME}) == []  # an address as the name is no name
 
 
+def test_example_config_shows_redact_names_and_is_valid():
+    from pathlib import Path
+
+    import yaml
+
+    from personal_claude_assistant.config import Settings
+
+    text = (Path(__file__).parent.parent / "config.example.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    assert "redact_names" in data["mail_triage"]
+    assert Settings.model_validate(data).mail_triage.redact_names == []
+
+
 async def test_the_users_own_name_is_masked_without_configuration(tmp_path):
     # no greeting and no redact_names: the name is known only from the To line
     body = "Robin Beispiel\nRathaus\n\nDie Unterlagen für Beispiel liegen ab Montag bereit.\n"
