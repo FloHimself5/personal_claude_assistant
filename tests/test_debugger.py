@@ -107,6 +107,20 @@ def test_path_rule_without_path_falls_through(tmp_path):
     assert decide(spec, "mcp__x__y", {}, "confirm") == "confirm"
 
 
+def test_path_globs_match_windows_paths_like_posix_ones():
+    from personal_claude_assistant.delegation.registry import _glob_hit
+
+    for sep, root in (("/", "/agents/x"), ("\\", r"C:\agents\x")):
+        glob = sep.join([root, "private", "**"])
+        deep = sep.join([root, "docs", "**", "notes.md"])
+        assert _glob_hit(sep.join([root, "private", "a", "b.txt"]), glob, sep)
+        assert _glob_hit(sep.join([root, "private"]), glob, sep)  # the folder itself
+        assert _glob_hit(sep.join([root, "docs", "notes.md"]), deep, sep)  # `**` may be empty
+        assert _glob_hit(sep.join([root, "docs", "a", "notes.md"]), deep, sep)
+        assert not _glob_hit(sep.join([root, "privateer"]), glob, sep)
+        assert not _glob_hit(sep.join([root, "docs", "other.md"]), deep, sep)
+
+
 def test_path_rules_follow_symlinks(tmp_path):
     (tmp_path / "private").mkdir()
     (tmp_path / "private" / "notes.md").write_text("x")
