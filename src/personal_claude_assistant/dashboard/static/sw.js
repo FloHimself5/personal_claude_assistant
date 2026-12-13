@@ -19,11 +19,11 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function networkFirst(request, cacheName, key) {
+async function networkFirst(request, cacheName, key, keep = true) {
   const cache = await caches.open(cacheName);
   try {
     const res = await fetch(request);
-    if (res.ok) cache.put(key || request, res.clone());
+    if (res.ok && keep) cache.put(key || request, res.clone());
     return res;
   } catch (err) {
     const hit = await cache.match(key || request);
@@ -41,8 +41,10 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/sw.js") return;
 
   if (req.mode === "navigate") {
+    // Only the start page is kept as the offline copy "/". Any other page (health data, the admin console,
+    // the vault) would replace it, and the Cache API stores a response even when it says no-store.
     event.respondWith(
-      networkFirst(req, CACHE, "/").catch(async () => (await caches.match("/offline")) || Response.error())
+      networkFirst(req, CACHE, "/", url.pathname === "/").catch(async () => (await caches.match("/offline")) || Response.error())
     );
     return;
   }

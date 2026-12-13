@@ -81,6 +81,84 @@ def test_service_worker(anon):
     assert "/events" not in r.text.split("const SHELL")[1].split("\n")[0]  # not precached either
     assert "addAll(SHELL)" in r.text and '"/offline"' in r.text
     assert "notificationclick" in r.text and '"push"' in r.text
+    assert 'networkFirst(req, CACHE, "/", url.pathname === "/")' in r.text  # only the start page is kept
+
+
+SW_HARNESS = r"""
+const src = require("fs").readFileSync(0, "utf8");
+const store = {}, listeners = {};
+const key = (k) => (typeof k === "string" ? k : new URL(k.url).pathname);
+const hit = (n, k) => (store[n] && key(k) in store[n] ? { body: store[n][key(k)] } : undefined);
+const caches = {
+  open: async (n) => ({
+    put: async (k, v) => { (store[n] = store[n] || {})[key(k)] = v.body; },
+    match: async (k) => hit(n, k),
+    addAll: async () => {},
+  }),
+  match: async (k) => Object.keys(store).map((n) => hit(n, k)).find(Boolean),
+  keys: async () => Object.keys(store),
+  delete: async () => true,
+};
+let online = true;
+const fetch = async (req) => {
+  if (!online) throw new Error("offline");
+  return { ok: true, body: "page " + new URL(req.url).pathname, clone() { return this; } };
+};
+const self = { location: { origin: "http://dash" }, addEventListener: (n, f) => { listeners[n] = f; } };
+const Response = { error: () => ({ body: "error" }) };
+new Function("self", "caches", "fetch", "Response", src)(self, caches, fetch, Response);
+async function go(path, mode) {
+  let out;
+  const request = { method: "GET", url: "http://dash" + path, mode };
+  listeners.fetch({ request, respondWith: (p) => { out = p; } });
+  return out === undefined ? "not handled" : (await out).body;
+}
+(async () => {
+  const seen = [];
+  for (const p of ["/", "/health-data", "/admin/users", "/vault"]) seen.push(await go(p, "navigate"));
+  seen.push(await go("/panel/todos", "cors"), await go("/files/3/view", "navigate"));
+  online = false;
+  const offline = [await go("/", "navigate"), await go("/health-data", "navigate")];
+  offline.push(await go("/panel/todos", "cors"));
+  console.log(JSON.stringify({ seen, offline, kept: Object.values(store).flatMap(Object.keys).sort() }));
+})();
+"""
+
+
+def test_service_worker_keeps_only_the_start_page_and_panels(anon):
+    """Runs the real worker in node against a fake Cache API: a visit to the health page or the admin
+    console must not become the offline copy of the start page."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    run = subprocess.run(
+        [node, "-e", SW_HARNESS],
+        input=anon.get("/sw.js").text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    got = json.loads(run.stdout)
+    assert got["seen"] == [
+        "page /",
+        "page /health-data",
+        "page /admin/users",
+        "page /vault",
+        "page /panel/todos",
+        "not handled",  # /files: the worker stays out of it
+    ]
+    assert got["kept"] == ["/", "/panel/todos"]
+    assert got["offline"] == [
+        "page /",
+        "page /",
+        "page /panel/todos",
+    ]  # the start page, not the last one seen
 
 
 def test_offline_page_public(anon):
