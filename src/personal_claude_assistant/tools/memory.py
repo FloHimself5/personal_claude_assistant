@@ -83,13 +83,26 @@ def update_memory(ws: Path, old: str, new: str) -> str:
     return f"Updated {', '.join(p.relative_to(ws).as_posix() for p, _ in hits)}."
 
 
-def read_daily(ws: Path, date_str: str) -> str:
+NOTES_MAX_CHARS = 12_000
+"""One answer of `read_notes`; a longer day comes in parts (`offset`), cut at a line end."""
+
+
+def _part(text: str, offset: int) -> str:
+    end = offset + NOTES_MAX_CHARS
+    if end >= len(text):
+        return text[offset:]
+    cut = text.rfind("\n", offset, end) + 1
+    end = cut if cut > offset else end
+    return f"{text[offset:end]}[cut: {len(text)} characters in all; call read_notes with offset={end}]"
+
+
+def read_daily(ws: Path, date_str: str, offset: int = 0) -> str:
     date_str = date_str.strip()
     if not _DATE_RE.match(date_str):
         return "Error: date must be YYYY-MM-DD."
     for path in (ws / "memory" / f"{date_str}.md", ws / "memory" / "archive" / f"{date_str}.md"):
         if path.is_file():
-            return path.read_text(encoding="utf-8")
+            return _part(path.read_text(encoding="utf-8"), max(0, offset))
     return f"No notes for {date_str}."
 
 
@@ -181,12 +194,19 @@ def create_memory_server(
         "Read a past daily note (also archived ones).",
         {
             "type": "object",
-            "properties": {"date": {"type": "string", "description": "YYYY-MM-DD"}},
+            "properties": {
+                "date": {"type": "string", "description": "YYYY-MM-DD"},
+                "offset": {"type": "integer", "description": "continue a long note from here"},
+            },
             "required": ["date"],
         },
     )
     async def read_notes(args: dict[str, Any]) -> dict[str, Any]:
-        return _text(read_daily(ws, str(args.get("date", ""))))
+        try:
+            offset = int(args.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        return _text(read_daily(ws, str(args.get("date", "")), offset))
 
     @tool(
         "recall",

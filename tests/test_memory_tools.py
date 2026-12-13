@@ -57,6 +57,30 @@ def test_read_daily_validation(tmp_path):
     assert "Error" in read_daily(tmp_path, "../MEMORY")
 
 
+def test_read_daily_gives_a_long_day_in_parts(tmp_path):
+    from personal_claude_assistant.tools.memory import NOTES_MAX_CHARS
+
+    lines = [f"- 10:00 entry {i} " + "x" * 80 for i in range(400)]
+    full = "# 2026-03-04\n\n" + "\n".join(lines) + "\n"
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "memory" / "2026-03-04.md").write_text(full, encoding="utf-8")
+    seen, offset = "", 0
+    for _ in range(10):
+        part = read_daily(tmp_path, "2026-03-04", offset)
+        body, _, note = part.partition("[cut: ")
+        assert len(body) <= NOTES_MAX_CHARS
+        seen += body
+        if not note:
+            break
+        assert body.endswith("\n") and f"{len(full)} characters" in note  # whole lines only
+        offset = int(note.rsplit("offset=", 1)[1].rstrip("]"))
+    assert seen == full and offset > 0
+    assert read_daily(tmp_path, "2026-03-04", len(full) + 5) == ""
+    short = "# 2026-03-05\n\n- 09:00 one\n"
+    (tmp_path / "memory" / "2026-03-05.md").write_text(short, encoding="utf-8")
+    assert read_daily(tmp_path, "2026-03-05") == read_daily(tmp_path, "2026-03-05", -3) == short
+
+
 def test_server_tool_names(tmp_path):
     _, names = create_memory_server(tmp_path)
     assert len(names) == 4 and "mcp__memory__recall" in names
