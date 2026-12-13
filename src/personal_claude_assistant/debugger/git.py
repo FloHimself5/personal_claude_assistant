@@ -118,13 +118,3 @@ def merge(repo: Path, branch: str, message: str) -> str:
         run(["git", "-C", str(repo), "merge", "--abort"], repo)
         raise
     return head(repo)
-
-
-def revert_merge(repo: Path, merge_commit: str) -> str:
-    """Revert a merge commit (keeps history); aborts and raises on conflict."""
-    try:
-        git(repo, "revert", "--no-edit", "-m", "1", merge_commit)
-    except GitError:
-        run(["git", "-C", str(repo), "revert", "--abort"], repo)
-        raise
-    return head(repo)
