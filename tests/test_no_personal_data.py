@@ -90,7 +90,7 @@ def test_findings_catch_real_looking_data_and_accept_placeholders():
     assert findings("C:\\Users\\" + "erika\\x") == ["home folder of 'erika'"]
     assert findings("cd /home/" + "erika") == ["home folder of 'erika'"]
     assert findings("key gh" + "p_" + "a1" * 18) == ["token-like text ghp_a1…"]
-    assert findings("pay DE02 1203 0000 0000 2020 51 now") == ["IBAN DE02…"]
+    assert findings("pay DE02 1203 " + "0000 0000 2020 51 now") == ["IBAN DE02…"]
     for ok in (
         "pat@shop.example, pat@example.org, a@sub.example.com, x@host.invalid",
         "/Users/someone/x and /home/jarvis/app and C:\\Users\\someone",
