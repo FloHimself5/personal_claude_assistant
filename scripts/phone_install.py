@@ -90,7 +90,9 @@ class PhoneState:
 
 def make_runner(adb: str, serial: str) -> Runner:
     def run(args: list[str]) -> str:
-        proc = subprocess.run([adb, "-s", serial, *args], capture_output=True, text=True, timeout=180)
+        proc = subprocess.run(  # adb prints UTF-8 on every OS
+            [adb, "-s", serial, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=180
+        )
         return (proc.stdout or "") + (proc.stderr or "")
 
     return run
