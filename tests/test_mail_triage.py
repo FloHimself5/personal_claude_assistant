@@ -156,6 +156,8 @@ def test_redaction_masks_phone_numbers_as_signatures_write_them(phone):
 def test_redaction_keeps_dates_amounts_and_versions():
     text = "am 05.12. und 10.02.2026 09:00, Bestellung 12345, 0,50 EUR, 100.000 Stück, v0.12.3, Raum 0.12"
     assert redact(text).text == text
+    text = "Kaufpreis 1.050.000 EUR, Zählerstand 2.045.300, Faktor 3,0125"
+    assert redact(text).text == text
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,7 @@ _IBAN = re.compile(
 )
 """A lower-case country code counts only in front of digits alone (`de89 3704 …`), so prose stays."""
 _PHONE = re.compile(
-    r"(?<![\w/])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
+    r"(?<![\w/])(?<!\d[.,])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
     r"(?:(?:[ \t]?[./-][ \t]?|\s)?\d{2,}){1,4}(?![\w/])"
 )
 """Also the forms signatures use: `(030) 1234567`, `+49 (0) 151 2345678`, `030 / 123 45 67`, `+49.151.2345678`."""
