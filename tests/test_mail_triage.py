@@ -170,6 +170,19 @@ def test_redaction_keeps_dates_amounts_and_plain_words():
     assert redact(raw).text == raw
 
 
+def test_redaction_of_a_sender_name_with_punctuation_particles_or_capitals():
+    # "Last, First" from the From header: the comma stuck to the surname, which then stayed readable
+    raw = "Rückfragen an A. Beispiel oder an PAT BEISPIEL."
+    r = redact(raw, ["Beispiel, Pat"])
+    assert "Beispiel" not in r.text and "BEISPIEL" not in r.text and "PAT" not in r.text
+    assert r.restore(r.text) == raw
+    # name particles and joining words are ordinary words: masking them hid half the text from the model
+    raw = "Die Antwort von Pat kommt mit der Post und für den Verein."
+    r = redact(raw, ["Pat von der Beispiel", "Pat und Kim Beispiel (Verein)"])
+    assert r.text == "Die Antwort von [NAME_1] kommt mit der Post und für den [NAME_2]."
+    assert r.restore(r.text) == raw
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b

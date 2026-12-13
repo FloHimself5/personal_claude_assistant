@@ -38,6 +38,12 @@ _SIGNOFF = re.compile(
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
               "Grüße", "Freundliche", "Viele", "Beste", "Liebe"}  # fmt: skip
+_WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
+"""The words of a display name without the punctuation around them (`Beispiel, Pat` / `Pat Beispiel (Firma)`)."""
+_PARTICLES = {"von", "van", "der", "den", "dem", "des", "del", "zur", "zum", "ten", "ter", "bin", "dos", "das",
+              "los", "las", "les", "und", "and", "the", "for", "für", "bei", "mit"}  # fmt: skip
+"""Name particles and joining words in display names: ordinary words, never masked on their own (the whole
+name still is)."""
 
 
 @dataclass
@@ -102,12 +108,14 @@ class Redactor:
             if m.group(1) not in _NOT_NAMES
         ]
         for name in sorted({*self.names, *found}, key=len, reverse=True):
-            for part in dict.fromkeys([name, *name.split()]):
-                if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
+            for part in dict.fromkeys([name, *_WORD.findall(name)]):
+                if len(part) < 3 or part in _NOT_NAMES or part.lower() in _PARTICLES or part.startswith("["):
                     continue
-                text = re.sub(
-                    rf"(?<![\w\[]){re.escape(part)}(?!\w)", lambda _m, p=part: self._ph("NAME", p), text
-                )
+                # forms and letterheads write names in capitals
+                for form in dict.fromkeys([part, part.upper()]):
+                    text = re.sub(
+                        rf"(?<![\w\[]){re.escape(form)}(?!\w)", lambda m: self._ph("NAME", m.group(0)), text
+                    )
         return text
 
 
