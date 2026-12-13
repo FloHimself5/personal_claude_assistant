@@ -81,7 +81,7 @@ without it; everything else only matters for the named feature.
 | 23 | `open` | "Open on Mac"/"Show in Finder" buttons; starting the Tailscale app | macOS | none (buttons hidden elsewhere) | optional |
 | 24 | pywebview + pyobjc/AppKit (`--extra desktop`) | desktop window; menu-bar item and Dock icon (AppKit) | window: all (untested off macOS); menu bar: macOS | GTK/Qt (Linux), WebView2 (Windows) | optional |
 | 25 | `osascript`, `iconutil` | `scripts/install_desktop_app.py`: build `Jarvis.app`, Desktop alias | macOS | none; use the dashboard PWA | optional |
-| 26 | Fonts for the usage chart | Helvetica/SF/Arial, DejaVu Sans as fallback | all | apt `fonts-dejavu-core`; Pillow's built-in font otherwise | optional |
+| 26 | Fonts for the usage chart | Helvetica/SF/Arial (macOS), DejaVu Sans (Linux), Segoe UI/Arial (Windows) | all | apt `fonts-dejavu-core`; Pillow's built-in font otherwise | optional |
 | 27 | Sub-agent folders and their own tools | each `agents.yaml` entry is a Claude Code project with its own dependencies (for example a job-hunt agent's fastembed/onnxruntime scripts) | per agent | install per agent folder; not part of this repo | optional |
 
 ### Development only

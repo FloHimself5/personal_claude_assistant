@@ -22,6 +22,11 @@ _FONTS = (
     "/System/Library/Fonts/SFNS.ttf",
     "/Library/Fonts/Arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    # bare names: Pillow searches the OS font folders itself (C:\Windows\Fonts; the XDG font folders,
+    # which covers distributions that keep DejaVu somewhere else than Debian does)
+    "segoeui.ttf",
+    "arial.ttf",
+    "DejaVuSans.ttf",
 )
 
 

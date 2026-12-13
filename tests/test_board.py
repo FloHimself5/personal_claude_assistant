@@ -117,6 +117,26 @@ def test_rate_limit_alerts():
     assert len(plan_alerts(view(85, 50), rl[:1], 80, NOW)) == 1
 
 
+def test_chart_font_tries_every_os_then_the_built_in_one(monkeypatch):
+    from personal_claude_assistant.board import chart
+
+    tried, real = [], chart.ImageFont.truetype
+
+    def missing(path, size, **kw):
+        if not isinstance(path, str):  # the built-in font is loaded from memory through truetype, too
+            return real(path, size, **kw)
+        tried.append(path)
+        raise OSError("cannot open resource")
+
+    monkeypatch.setattr(chart.ImageFont, "truetype", missing)
+    assert chart._font(22) is not None  # Pillow's built-in font
+    assert tried[0].startswith("/System/Library/Fonts/")  # macOS
+    assert any(p.startswith("/usr/share/fonts/") for p in tried)  # Debian/Ubuntu, Docker image
+    assert {"segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"} <= set(tried)  # Windows, other Linux layouts
+    monkeypatch.setattr(chart.ImageFont, "truetype", lambda path, size: (path, size))
+    assert chart._font(22) == (tried[0], 22)
+
+
 @pytest.mark.parametrize("with_data", [False, True])
 def test_chart_png(tmp_path, with_data):
     store = UsageStore(tmp_path / "s.db")
