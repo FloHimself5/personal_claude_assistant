@@ -132,7 +132,10 @@ def market(tmp_path, quote, **kw):
     async def fetch(sym):
         return quote(sym)
 
-    return svc, MarketSource(svc.store, QuoteService(fetch=fetch), **kw)
+    async def search(name):  # a company name resolves to one made-up listing, never over the network
+        return [{"symbol": "".join(w[0] for w in name.split()).upper() + "X.DE", "exchange": "GER"}]
+
+    return svc, MarketSource(svc.store, QuoteService(fetch=fetch, search=search), **kw)
 
 
 async def test_stock_move_threshold_and_52w(tmp_path):
