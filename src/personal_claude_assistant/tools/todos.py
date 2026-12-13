@@ -45,6 +45,10 @@ def add_todo(store: TodoStore, args: dict[str, Any]) -> str:
     return f"Added #{t.id}."
 
 
+DONE_SHOWN = 30
+"""Done todos pile up for good (every repeat leaves one), so a listing shows only the latest ones."""
+
+
 def list_todos(store: TodoStore, args: dict[str, Any]) -> str:
     status = args.get("status") or "open"
     if status not in ("open", "done", "all"):
@@ -56,7 +60,13 @@ def list_todos(store: TodoStore, args: dict[str, Any]) -> str:
     rows = store.list(None if status == "all" else status, horizon, project)
     if status == "open" and not horizon:
         return format_card(rows, datetime.now())[0].replace("No open todos.", "No todos.")
-    return format_compact(rows)
+    done = sorted((t for t in rows if t.status == "done"), key=lambda t: (t.done_at or "", t.id))
+    older = done[:-DONE_SHOWN]
+    if not older:
+        return format_compact(rows)
+    hidden = {t.id for t in older}
+    shown = format_compact([t for t in rows if t.id not in hidden])
+    return f"{shown}\n[{len(older)} older done todos not shown]"
 
 
 def update_todo(store: TodoStore, args: dict[str, Any]) -> str:

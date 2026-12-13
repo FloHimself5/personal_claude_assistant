@@ -78,6 +78,23 @@ def test_format_overview_groups(store):
     assert only.startswith("**No date — short-term**") and "Overdue" not in only
 
 
+def test_listing_shows_only_the_latest_done_todos(store):
+    from personal_claude_assistant.tools.todos import DONE_SHOWN
+
+    for i in range(DONE_SHOWN + 5):
+        store.update(store.add(f"old {i}").id, status="done")
+    still_open = store.add("still open")
+    for status in ("done", "all"):
+        lines = list_todos(store, {"status": status}).splitlines()
+        assert lines[-1] == "[5 older done todos not shown]"
+        ids = {int(line.split()[0][1:]) for line in lines[:-1]}
+        assert ids - {still_open.id} == set(range(6, DONE_SHOWN + 6))  # the latest, not the first
+        assert (still_open.id in ids) == (status == "all")
+    store.add("x", "long")
+    assert "not shown" not in list_todos(store, {"horizon": "long"})
+    assert list_todos(store, {"status": "done", "project": "none"}) == "No todos."
+
+
 def test_tool_functions(store):
     assert add_todo(store, {"text": "a", "due": "2026-12-12"}) == "Added #1."
     assert add_todo(store, {"text": "b", "due": "bad"}).startswith("Error")
