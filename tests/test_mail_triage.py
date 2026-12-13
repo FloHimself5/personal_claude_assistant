@@ -508,6 +508,7 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
 
     server = FakeServer()
     svc = make(tmp_path, server, poll_minutes=60)
+    svc.poke_settle_seconds = 0.05
     syncs: list[int] = []
     real = svc.sync
     svc.sync = lambda: syncs.append(1) or real()  # type: ignore[method-assign]
@@ -524,9 +525,10 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
         if len(syncs) == 2:
             break
     assert len(syncs) == 2  # woken long before the 60 min poll
+    svc.poke_settle_seconds = 30  # stopping must not wait for the settle pause
     stop.set()
     svc.poke()
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 1)
 
 
 async def test_poke_ignored_when_flag_off(tmp_path):

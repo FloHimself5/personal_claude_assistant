@@ -259,6 +259,8 @@ class MailTriage:
         self._contacts_at = t
         return self.store.replace_known([addr_hash(e) for e in emails if "@" in e][:5000], CONTACTS_SOURCE)
 
+    poke_settle_seconds = 2.0
+
     def poke(self) -> None:
         """New mail arrived (called by the IDLE listener, on the event loop): sort now, not at the next poll."""
         if self._poke is not None and self.cfg.on_new_mail:
@@ -285,8 +287,9 @@ class MailTriage:
             finally:
                 for w in waiters:
                     w.cancel()
-            if self._poke.is_set():
-                await asyncio.sleep(2)  # the mail server needs a moment before it lists the new mail
+            if self._poke.is_set() and not stop.is_set():
+                # the mail server needs a moment before it lists the new mail
+                await asyncio.sleep(self.poke_settle_seconds)
 
     # -- views ---------------------------------------------------------------------------------
     def _row(self, mail_id: int) -> dict[str, Any]:
