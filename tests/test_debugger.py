@@ -133,6 +133,14 @@ def test_rules_relative_to_workdir(tmp_path):
 # --- bundle focus + confidence --------------------------------------------------------------
 
 
+def test_git_error_message_hides_the_home_folder(tmp_path, monkeypatch):
+    err = "fatal: '/Users/" + "erika/.cache/wt' already exists"
+    monkeypatch.setattr(git, "run", lambda *a, **k: git.Run(128, "", err))
+    with pytest.raises(git.GitError) as e:
+        git.git(tmp_path, "worktree", "add", "x")
+    assert str(e.value) == "fatal: '~/.cache/wt' already exists"
+
+
 def test_focus_section_error_and_job(tmp_path):
     store = ErrorStore(tmp_path / "state.db")
     group, _ = store.record("calendar_g", "fp1", "fetch failed", "Traceback: boom")
@@ -350,6 +358,13 @@ async def test_fix_flow_commits_only_when_tests_pass(env, tmp_path):
     await svc.on_finished(fix_job)
     assert "tests fail" in bridge.posts[-1]["text"] and list(bridge.posts[-1]["actions"]) == ["Discard"]
     assert git.head(wt) == git.head(repo)
+    # the test output quoted in chat carries no home folder name and no secret
+    leaky = "import sys; print('/Users/' + 'erika/wt/x.py:3: password=hunter22'); sys.exit(1)"
+    svc.test_cmd, passing = [sys.executable, "-c", leaky], svc.test_cmd
+    await svc.on_finished(fix_job)
+    svc.test_cmd = passing
+    shown = bridge.posts[-1]["text"]
+    assert "~/wt/x.py:3" in shown and "erika" not in shown and "hunter22" not in shown
 
     # tests pass -> committed on the branch, patch attached, Apply/Discard
     (wt / "ok.txt").write_text("ok\n")

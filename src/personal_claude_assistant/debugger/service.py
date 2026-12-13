@@ -22,6 +22,7 @@ from ..delegation.manager import DelegationError
 from ..delegation.registry import AgentSpec, ModeLimit
 from ..delegation.report import Report
 from ..delegation.store import ACTIVE, Job
+from ..diagnostics.redact import hide_home, redact
 from . import git
 from .git import GitError
 
@@ -576,7 +577,8 @@ class DebuggerService:
             return
         tests = await asyncio.to_thread(git.run, self.test_cmd, fix.worktree, self.cfg.test_timeout_s)
         if not tests.ok:
-            tail = "\n".join((tests.out + tests.err).strip().splitlines()[-15:])
+            # goes to chat: no secrets, no home folder name (pytest prints absolute paths)
+            tail = hide_home(redact("\n".join((tests.out + tests.err).strip().splitlines()[-15:])))
             await post(
                 job,
                 f"❌ tests fail in the worktree; nothing committed.\n```\n{tail[-1500:]}\n```",
