@@ -157,6 +157,37 @@ def test_redaction_keeps_dates_amounts_and_versions():
     assert redact(text).text == text
 
 
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("Hallo Herr Dr. Beispiel,\nok", "Hallo Herr Dr. [NAME_1],\nok"),
+        ("Sehr geehrter Herr Prof. Dr. Beispiel,", "Sehr geehrter Herr Prof. Dr. [NAME_1],"),
+        ("Sehr geehrte Frau von Beispielfeld,", "Sehr geehrte Frau von [NAME_1],"),
+        ("Guten Tag Frau Beispiel-Muster,\nok", "Guten Tag Frau [NAME_1],\nok"),
+        ("Guten Morgen Alex,\nok", "Guten Morgen [NAME_1],\nok"),
+        ("Hallo René,\nok", "Hallo [NAME_1],\nok"),
+        ("Hallo André Çelik,\nok", "Hallo [NAME_1],\nok"),
+        ("Viele Grüsse\nAlex Beispiel\n", "Viele Grüsse\n[NAME_1]\n"),
+        ("Mit freundlichen Grüßen\ni. A. Alex Beispiel\n", "Mit freundlichen Grüßen\ni. A. [NAME_1]\n"),
+        ("Liebe Grüße,\nDeine Oma Erna\n", "Liebe Grüße,\nDeine [NAME_1]\n"),
+        ("Sincerely,\nPat Example\n", "Sincerely,\n[NAME_1]\n"),
+        ("Bestellung ist da. Gruß Alex", "Bestellung ist da. Gruß [NAME_1]"),
+        ("Am 01.02.2026 schrieb Alex Beispiel:", "Am 01.02.2026 schrieb [NAME_1]:"),
+        ("Von: Alex Beispiel <alex@beispiel.example>", "Von: [NAME_1] <[EMAIL_1]>"),
+        ("On Mon, Jan 5, 2026 Pat Example wrote:", "On Mon, Jan 5, 2026 [NAME_1] wrote:"),
+    ],
+)
+def test_redaction_finds_names_behind_titles_accents_and_quote_lines(text, masked):
+    r = redact(text)
+    assert r.text == masked
+    assert r.restore(r.text) == text
+
+
+def test_redaction_leaves_ordinary_words_alone():
+    text = "Hallo zusammen,\nDie Rechnung liegt bei. She wrote: ok\nVielen Dank\nAnbei die Liste\n"
+    assert redact(text).text == text
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b

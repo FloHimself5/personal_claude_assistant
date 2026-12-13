@@ -24,19 +24,38 @@ _STREET = re.compile(
     r"|\b\d+\s+[A-Z][a-z]+(?:\s[A-Z][a-z]+)*\s(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Way)\b"
 )
 _POSTCODE = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)*\b")
-_NAME = r"[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)?"
+_WORD = "[A-ZÀ-ÖØ-ÞĀ-ſ][a-zß-öø-ÿĀ-ſ]+"
+"""A capitalised word; Latin letters with accents count too (René, Çelik, Łukasz)."""
+_NAME = rf"{_WORD}(?:[- ]{_WORD})?"
+_FULL_NAME = rf"{_WORD}(?:[- ]{_WORD}){{0,2}}"
+_SALUTATION = r"(?:Frau|Herrn|Herr|Mrs\.?|Mr\.?|Ms\.?)"
+_TITLE = r"(?:(?:Prof|Dr|Dipl|Ing|Mag|med|rer|nat|jur|phil)\.?(?:-|\s+))*"
+"""Titles in front of a name are skipped so that the name behind them is found (`Herr Prof. Dr. Muster`)."""
+_PARTICLE = r"(?:(?:von|van|de|del|der|den|zu|zur|vom|ten)\s+){0,2}"
 _GREETING = re.compile(
-    r"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello)\s+|\bSehr geehrte[rs]?\s+(?:Frau|Herr)\s+|"
-    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.)\s+)(" + _NAME + r")"
+    rf"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello|Guten (?:Morgen|Tag|Abend))\s+(?:{_SALUTATION}\s+)?"
+    rf"|\bSehr geehrte[rs]?\s+{_SALUTATION}\s+|\b{_SALUTATION}\s+|\b(?=(?:Prof|Dr)\.?\s))"
+    rf"{_TITLE}{_PARTICLE}({_NAME})"
 )
 _SIGNOFF = re.compile(
-    r"(?:Grüße|Grüßen|Gruß|Greetings|Regards|Best|Cheers|Danke|Thanks|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*("
-    + _NAME
-    + r")[ \t]*(?:\n|$)"
+    r"\b(?:Grüße|Grüßen|Grüsse|Grüssen|Gruesse|Gruessen|Gruß|Gruss|Greetings|Regards|Best|Cheers|Danke|Thanks"
+    r"|Sincerely|Herzlichst|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*(?:i\.\s?[AV]\.\s+)?"
+    rf"(?:(?:Dein|Deine|Euer|Eure|Ihr|Ihre)\s+)?{_TITLE}({_NAME})[ \t]*(?:\n|$)"
 )
+_SIGNOFF_INLINE = re.compile(
+    rf"\b(?:Grüße|Grüsse|Gruesse|Gruß|Gruss|LG|VG)[,!.]?[ \t]+({_NAME})[ \t]*(?:\n|$)"
+)
+"""`Gruß Max` at the end of a line."""
+_QUOTE_HEAD = re.compile(
+    rf"""(?m)(?:\bschrieb\s+|^(?:Von|From|An|To|Cc):[ \t]*"?)({_FULL_NAME})"?[ \t]*[<:\[]"""
+)
+"""The line above a quoted mail: `Am … schrieb Erika Muster <…>:`, `Von: Erika Muster <…>`."""
+_QUOTE_WROTE = re.compile(rf"\b({_FULL_NAME})[ \t]+(?:<[^>\n]*>[ \t]*)?wrote:")
+_NAME_PATTERNS = (_GREETING, _SIGNOFF, _SIGNOFF_INLINE, _QUOTE_HEAD, _QUOTE_WROTE)
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
-              "Grüße", "Freundliche", "Viele", "Beste", "Liebe"}  # fmt: skip
+              "Grüße", "Freundliche", "Viele", "Beste", "Liebe", "Prof", "Ihre", "Ihren", "Wir", "Ich", "Vielen",
+              "Danke", "Bitte", "Anbei", "Der", "Die", "Das", "The", "Your", "Thanks", "Please", "She", "They", "You"}  # fmt: skip
 
 
 @dataclass
@@ -94,12 +113,7 @@ class Redactor:
         text = self._sub(_STREET, "ADRESSE", text)
         text = self._sub(_POSTCODE, "PLZ", text)
         text = self._sub(_PHONE, "TEL", text)
-        found = [
-            m.group(1)
-            for p in (_GREETING, _SIGNOFF)
-            for m in p.finditer(text)
-            if m.group(1) not in _NOT_NAMES
-        ]
+        found = [m.group(1) for p in _NAME_PATTERNS for m in p.finditer(text) if m.group(1) not in _NOT_NAMES]
         for name in sorted({*self.names, *found}, key=len, reverse=True):
             for part in dict.fromkeys([name, *name.split()]):
                 if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
