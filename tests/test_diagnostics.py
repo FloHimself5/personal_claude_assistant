@@ -515,6 +515,8 @@ def test_hide_personal_masks_hardware_addresses():
         ("login for +49 151 2345678 failed", "login for <phone> failed"),
         ("sms to +4915123456789, retry", "sms to <phone>, retry"),
         ("call (+1 555-010-9999)", "call (<phone>)"),
+        ("sms to 0151 2345678 failed", "sms to <phone> failed"),
+        ("call 0171/2345678, then 016012345678.", "call <phone>, then <phone>."),
     ],
 )
 def test_hide_personal_masks_named_coordinates_and_phone_numbers(raw, masked):
@@ -522,6 +524,18 @@ def test_hide_personal_masks_named_coordinates_and_phone_numbers(raw, masked):
 
     out = hide_personal(raw, home="/nonexistent")
     assert out == masked and hide_personal(out, home="/nonexistent") == out
+
+
+def test_hide_personal_leaves_numbers_that_only_resemble_a_mobile_number():
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    for s in (
+        "2026-12-13 01:59:23 job 0151 took 2345678 ms",
+        "run 20260115 123456 rows, ratio 0.0160123456",
+        "order 0301 2345678 and code 0151 234",
+        "file build-0151-2345678.log at 12:0151234567",
+    ):
+        assert hide_personal(s, home="/nonexistent") == s
 
 
 # --- /errors, doctor ----------------------------------------------------------------------------
