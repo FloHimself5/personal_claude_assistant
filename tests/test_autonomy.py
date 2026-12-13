@@ -263,7 +263,8 @@ async def test_approval_streak_and_undo_counts(svc):
 # ---- usage gate (A32) ---------------------------------------------------------------------------
 
 
-async def test_usage_gate_defers_at_90_until_reset():
+async def test_usage_gate_defers_at_90_until_reset(monkeypatch):
+    monkeypatch.setattr("personal_claude_assistant.core.usage_gate.MIN_DELAY", 0.001)
     clock = Clock(1000.0)
     reading = {"pct": 92.0, "reset": 1003.0}
     noted = []
