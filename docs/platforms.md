@@ -173,6 +173,14 @@ Tailscale: `sudo tailscale up`, then `sudo tailscale set --operator=$USER` so th
 Mail password in the keyring: `uv run keyring set <service> <account>` (needs a running Secret Service such as
 GNOME Keyring; on a headless box use `password_env` instead).
 
+ARM boards (Raspberry Pi 4/5 and the like): use a **64-bit** OS with glibc (Raspberry Pi OS 64-bit, Debian or
+Ubuntu arm64). The lock file has `aarch64` wheels for every compiled dependency, the same set as for Windows
+and x86-64 Linux: the Agent SDK with its bundled Claude Code CLI, pydantic-core, cryptography, lxml, Pillow,
+numpy, onnxruntime and Piper, and ctranslate2 + PyAV for `--extra voice`. A 32-bit OS (`armv7l`) or a musl
+system (Alpine) has no wheel for onnxruntime (Piper needs it, and Piper is a default dependency) or
+ctranslate2, and no SDK wheel with the bundled CLI, so `uv sync` cannot finish there. Read off the lock file;
+not yet run on a Pi.
+
 ### Windows
 
 Recommended: Docker Desktop (next section) or WSL2 with the Linux steps. Native, untested:
