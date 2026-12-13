@@ -31,7 +31,11 @@ def run(args: list[str], cwd: Path, timeout: float = GIT_TIMEOUT) -> Run:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     env.pop("VIRTUAL_ENV", None)  # `uv run` in a worktree must use the worktree's own venv
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+        # UTF-8 with replacement, not the locale's code page: git and test output is UTF-8 on every OS,
+        # and a stray byte must not turn into a UnicodeDecodeError.
+        r = subprocess.run(
+            args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, env=env
+        )
     except subprocess.TimeoutExpired as e:
         out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         return Run(124, out, f"timed out after {timeout:.0f}s")

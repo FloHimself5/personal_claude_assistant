@@ -639,3 +639,47 @@ def test_platform_security_permission_checks_are_listed_on_windows(tmp_path):
     assert not any("permission" in i for i in _report(s, platform="linux", apple_silicon=False)[1])
     off = _settings(tmp_path, security={"enabled": False})
     assert not any("permission" in i for i in _report(off, platform="win32", apple_silicon=False)[1])
+
+
+# --- output of other programs: never a UnicodeDecodeError ------------------------------------------
+
+ODD_BYTES = "import sys; sys.stdout.buffer.write(b'ok \\xc3\\xa4 \\x81\\xff'); sys.exit(3)"
+"""A child that prints valid UTF-8, then bytes that are invalid in UTF-8 (and 0x81: also in cp1252)."""
+
+
+def _odd_child(monkeypatch, module):
+    """Route the module's subprocess.run to a child that prints odd bytes; the decoding stays real."""
+    real = subprocess.run
+
+    def run(argv, **kw):
+        kw.pop("cwd", None)
+        return real([sys.executable, "-c", ODD_BYTES], **kw)
+
+    fake = SimpleNamespace(**vars(subprocess))
+    fake.run = run
+    monkeypatch.setattr(module, "subprocess", fake)
+
+
+def test_debugger_run_decodes_utf8_and_survives_odd_bytes(tmp_path):
+    from personal_claude_assistant.debugger import git
+
+    r = git.run([sys.executable, "-c", ODD_BYTES], tmp_path)
+    assert r.code == 3 and r.out.startswith("ok ä ") and "�" in r.out
+
+
+def test_bootguard_revert_survives_odd_bytes(tmp_path, monkeypatch):
+    from personal_claude_assistant import bootguard
+
+    _odd_child(monkeypatch, bootguard)
+    ok, err = bootguard.revert(tmp_path, "abc123")
+    assert not ok and err.startswith("ok ä ")
+
+
+@pytest.mark.parametrize("name", ["launchd", "systemd", "taskscheduler"])
+def test_service_manager_output_survives_odd_bytes(name, monkeypatch):
+    import importlib
+
+    module = importlib.import_module(f"personal_claude_assistant.instances.{name}")
+    _odd_child(monkeypatch, module)
+    r = module._run("status")
+    assert r.returncode == 3 and r.stdout.startswith("ok ")
