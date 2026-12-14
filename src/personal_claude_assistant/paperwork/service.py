@@ -19,6 +19,7 @@ from .schema import (
     fields_from_json,
     filing_relpath,
     iso_day,
+    material_block,
     parse_extraction,
     redact_ids,
     title_of,
@@ -171,7 +172,7 @@ class PaperworkService:
         if self.extract is None:
             raise ValueError("reading letters needs the model, which is not available here")
         text, blocks = await self.material(paths)
-        answer = await self.extract(f"{EXTRACT_PROMPT}\n\n<material>\n{text}\n</material>", blocks)
+        answer = await self.extract(f"{EXTRACT_PROMPT}\n\n{material_block(text)}", blocks)
         fields = parse_extraction(answer or "")
         d = Draft(did, self.clock().isoformat(timespec="seconds"), fields, [str(p) for p in paths], origin)
         self.store.put_draft(d)
