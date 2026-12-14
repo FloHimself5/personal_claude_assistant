@@ -36,6 +36,32 @@ async def test_sampling_writes_rows_and_unreachable_row():
     assert len(store.query()) == 4  # nothing deleted
 
 
+def test_readings_file_uses_the_write_ahead_log_and_keeps_older_rows(tmp_path):
+    """The busiest writer (a commit per plug per minute) syncs once per commit with the write-ahead log;
+    a file written in the old journal mode is switched on open and keeps its rows."""
+    import sqlite3
+
+    path = tmp_path / "plugs.db"
+    old = sqlite3.connect(path)
+    old.execute("PRAGMA journal_mode=DELETE")
+    old.execute(
+        "CREATE TABLE readings (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, plug TEXT NOT NULL,"
+        " is_on INTEGER, power_w REAL, voltage_v REAL, current_a REAL, energy_wh REAL,"
+        " reachable INTEGER NOT NULL DEFAULT 1)"
+    )
+    old.execute("INSERT INTO readings(ts, plug, power_w) VALUES ('2026-01-01T00:00:00+00:00', 'Desk', 5.0)")
+    old.commit()
+    old.close()
+    store = ReadingsStore(path)
+    assert store.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    store.add({"name": "Desk", "reachable": True, "on": True, "power_w": 7.0})
+    assert [r["power_w"] for r in store.query("Desk")] == [7.0, 5.0]
+    store.close()
+    again = ReadingsStore(path)  # and it stays that way
+    assert again.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal" and len(again.query()) == 2
+    again.close()
+
+
 async def test_runner_samples_until_stopped():
     store = ReadingsStore(":memory:")
     stop = asyncio.Event()
