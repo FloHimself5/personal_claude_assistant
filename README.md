@@ -20,12 +20,18 @@ plain code. The model is called when language is actually needed, and every call
 ## Highlights
 
 - **Chief-of-staff briefings.** Morning briefing, evening wrap-up and weekly review are assembled from local
-  collectors (calendar, todos, transit, traffic, weather warnings, health, portfolio, agent pipelines) without
-  tokens; one small model call phrases them, leading with at most three prioritised "what matters" items.
+  collectors (calendar, todos, transit, traffic, weather warnings, health, parcels, money, portfolio, agent
+  pipelines) without tokens; one small model call phrases them, leading with at most three prioritised "what
+  matters" items. In the app the briefing is one sectioned card (fixed order, per-section switches, adaptive
+  for weekday, weekend and travel) with a "Read it to me" button; a chat tool switches sections.
+- **Todos.** Projects, priority, repeat, timed reminders, quick add, a focus top 3 on Today and a chat card
+  with Done buttons; reminders fire without a model call and changes queue offline.
 - **Supervised sub-agents.** Tasks are delegated to Claude Code project folders listed in `agents.yaml`. Every
   tool call passes a per-agent `allow | confirm | deny` rule set; confirmations, questions and results arrive as
   interactive cards with buttons. A zero-token watchdog reminds about and cancels stuck jobs.
-- **Native Android app.** Kotlin/Jetpack Compose client with live streaming chat (SSE), Today and Home tabs,
+- **Native, offline-first Android app.** Kotlin/Jetpack Compose client that keeps a copy of what it last loaded
+  (with an "as of" marker) and queues changes in one outbox with a sync chip; live streaming chat (SSE), My day
+  and Home tabs,
   kitchen screens with barcode scanning, a share target, an in-app file viewer, twelve Glance home-screen widgets,
   a quick settings tile, location sharing with geofences and a Health Connect sync.
 - **Voice in and out, locally.** Voice memos are transcribed on-device with Whisper (mlx-whisper on Apple
@@ -47,7 +53,7 @@ plain code. The model is called when language is actually needed, and every call
 - **Notifications that respect you.** Every message has a kind and a tier (act now, for you, whenever); quiet
   hours, digests and a driving hold keep the phone calm ([docs/notifications.md](docs/notifications.md)).
 - **Connections from the phone.** Calendar sync and writes, contacts lookup, music control, home, Hue pairing and
-  a mail wizard are set up in the app; disconnecting deletes the data again. More tab, action Inbox, setup card.
+  a mail wizard are set up in the app; disconnecting deletes the data again. Apps tab, action Inbox, setup card.
 - **Roles.** One admin instance, the others are users: admin-only commands, system notices go to the admin
   ([docs/instances.md](docs/instances.md)).
 - **Memory that scales.** A stable prompt, SDK tool search (a small core tool set instead of every schema), a
@@ -61,6 +67,9 @@ plain code. The model is called when language is actually needed, and every call
 - **Guarded operations.** A nightly local security check, nightly backups with a monthly restore test, a smoke
   test after start, a weekly tool-choice regression set and a weekly review of thumbs-down replies.
 - **Self-updating app.** The app finds a new APK on the server, verifies its checksum and installs it.
+- **Developer inbox.** An admin-only, off-by-default two-way inbox (`dev_note`, `/dev`,
+  `scripts/dev_inbox.py`) lets you send hints and tasks from the phone to a Claude Code dev session
+  ([docs/devbridge.md](docs/devbridge.md)); nothing in it can merge, push or restart.
 - **Observable.** A FastAPI + HTMX dashboard (installable as a PWA) shows usage, plan limits, tasks, todos,
   health and errors; logs are redacted at write time.
 
@@ -208,8 +217,15 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 - **Admin console with an audit trail.** The admin instance serves `/admin` (loopback/tailnet only, own hashed
   tokens) and the Mac app wraps it; every change (roles, features, permissions, restarts, releases) is written to an
   append-only, hash-chained audit log. It shows settings and metadata, never chats or secrets.
-- **Offline-first phone.** The app keeps an outbox with client ids; the server de-duplicates, so workouts, list
-  ticks, notes and messages made without a connection sync exactly once.
+- **Offline-first phone.** The app caches what it last loaded (shown with an "as of" marker; mail is never
+  cached) and keeps one outbox with client ids; the server de-duplicates, so workouts, list ticks, notes, todos
+  and messages made without a connection sync exactly once. Failed items offer Retry / Discard.
+- **Sectioned briefing.** `routines/brief_sections.py` builds the briefing from collectors in a fixed section
+  order with per-section switches and a weekday / weekend / travel variant; the app renders it as one card
+  and can read it aloud.
+- **Developer inbox.** The admin-only `devbridge` feature appends hints and tasks to a JSONL file in the
+  workspace; the dev session reads it with `scripts/dev_inbox.py`. It never runs code or git, and inbox text is
+  treated as untrusted data.
 - **Durable work.** Card buttons, sub-agent jobs and approvals survive restarts (`data/actions.db`, job
   checkpoints); per-instance app update channels decide which build each phone is offered.
 - **Autonomy framework.** Everything Jarvis does on its own is a named *kind* (for example `kitchen.shopping_add`)
@@ -346,7 +362,8 @@ See also [PRIVACY.md](PRIVACY.md).
 | Learning | French cards (FSRS), lessons, immersion, vocabulary list with search, Learn widget |
 | Lidl Plus (unofficial) | Receipt sync into stock and expenses; off by default ([docs/lidl.md](docs/lidl.md)) |
 | Day context | One computed line per day (short night, busy day, …) and a compact glance of todos and next events |
-| Todos and reminders | Deadlines, timed reminders and a morning list without model calls |
+| Todos and reminders | Projects, priority, repeat, timed reminders, quick add, focus top 3 and a chat card with Done buttons; no model calls |
+| Briefing | One sectioned card with per-section switches, weekday / weekend / travel variants, parcels and money sections, "Read it to me" |
 | Calendar | Google Calendar read access; writes only after confirmation |
 | Web | Search (DuckDuckGo by default, Brave or SearXNG) and readable page extraction |
 | Media and library | Voice memos, photos and PDFs as input; a categorised file library with Finder link and trash |
@@ -358,12 +375,13 @@ See also [PRIVACY.md](PRIVACY.md).
 | Feature | What it does |
 |---|---|
 | Chat | Live SSE stream with resume, cards and buttons, push-to-talk, spoken replies, attachments |
-| Today / Home | Day overview; Hue rooms, lights and scenes |
+| My day / Home | Day overview with focus todos and the briefing card; Hue rooms, lights and scenes |
+| Offline-first | Cached screens with an "as of" marker, one outbox with a sync chip (Retry / Discard), background upload, "needs Tailscale" banner when the server link is down |
 | Widgets | Next up, Todos, Today, Ask, Shopping, Scenes, Rooms, Agents, Messages, Parking, Briefing, Job hunt |
 | System integration | Share target, quick settings tile, shortcuts, notifications over its own background connection |
 | Sensors | Location sharing with geofences, car Bluetooth events for parking, Health Connect sync |
 | Connections | Calendar, contacts, music, home, Hue, mail and health linked from the phone; disconnect deletes the data |
-| More and Inbox | Areas / Settings / Help groups, setup card, settings search, one Inbox of everything waiting for you |
+| Apps and Inbox | Six spaces (Household, Papers, Us, Me, On the go, Jarvis), search, one Settings page, one Inbox of everything waiting for you |
 | Maps and look | Route-card map preview, map styles, accent colours, theme mode, English and German |
 | Driving mode | Drive screen on car Bluetooth, short answers, held notices, live leave-by notification |
 
@@ -420,6 +438,7 @@ See also [PRIVACY.md](PRIVACY.md).
 | Regression set | Weekly dry run of sample requests through the real agent; reports only changes in tool choice |
 | Feedback | Thumbs on replies; a weekly model review of the thumbs-down turns, to the admin only |
 | Night shift | Opt-in overnight repo work on a branch, merge or discard in the morning |
+| Dev inbox | Admin-only, off by default: hints and tasks from the phone to the dev session (`/dev`, `scripts/dev_inbox.py`) |
 | Self-update | App update check and install from the server (`GET /app/update`) |
 | Messages | Messages and todos between household instances with delivery and read receipts |
 
