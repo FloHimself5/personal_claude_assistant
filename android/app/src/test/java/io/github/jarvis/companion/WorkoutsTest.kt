@@ -160,4 +160,13 @@ class WorkoutsTest {
         assertEquals("", old.muscle)
         assertEquals("", old.equipment)
     }
+
+    @Test fun elapsedClockOfARunningWorkout() {
+        val z = java.time.ZoneOffset.UTC
+        val start = java.time.LocalDateTime.parse("2026-12-07T18:00:00").toInstant(z).toEpochMilli()
+        assertEquals("0:00", WorkoutLogic.elapsed("2026-12-07T18:00:00", start - 5000, z))
+        assertEquals("42:10", WorkoutLogic.elapsed("2026-12-07T18:00:00", start + (42 * 60 + 10) * 1000L, z))
+        assertEquals("1:05:09", WorkoutLogic.elapsed("2026-12-07T18:00:00.123456", start + (3600 + 5 * 60 + 9) * 1000L, z))
+        assertNull(WorkoutLogic.elapsed("garbage", start, z))
+    }
 }

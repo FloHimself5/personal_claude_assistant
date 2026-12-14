@@ -236,13 +236,14 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var picker by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmEmpty by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf<Int?>(null) }
     var partial by remember { mutableStateOf("") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(ui.restEndMs) {
-        while (ui.restEndMs != null) {
+    LaunchedEffect(Unit) {
+        while (true) {
             nowMs = System.currentTimeMillis()
-            delay(500)
+            delay(1000)
         }
     }
     val speech = remember {
@@ -271,13 +272,13 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Jarvis.BgBottom)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_minimize)) }
                 Column(Modifier.weight(1f)) {
                     Text(w.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.ui_wo_running, w.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets)), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                    val sets = androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets)
+                    Text(listOfNotNull(WorkoutLogic.elapsed(w.startedAt, nowMs), sets).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                     if (ui.pending > 0) Text(stringResource(R.string.ui_wo_offline_sync), style = MaterialTheme.typography.labelSmall, color = Jarvis.Warn)
                 }
-                Button(onClick = { training.finish(); onClose() }) { Text(stringResource(R.string.ui_wo_finish)) }
             }
             ui.restEndMs?.let { end ->
                 val left = WorkoutLogic.restLeft(end, nowMs)
@@ -314,15 +315,19 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                         onRemove = { training.removePlanned(exId) },
                     )
                 }
-                item {
-                    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { picker = true }) {
-                            Icon(Icons.Default.Add, null)
-                            Text(stringResource(R.string.ui_wo_add_exercise))
-                        }
-                        OutlinedButton(onClick = { confirmDiscard = true }) { Text(stringResource(R.string.ui_wo_discard)) }
-                    }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+            Row(
+                Modifier.fillMaxWidth().background(Jarvis.SurfaceStrong).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { confirmDiscard = true }) { Icon(Icons.Default.Delete, stringResource(R.string.ui_wo_discard), tint = Jarvis.TextMuted) }
+                FilledTonalButton(onClick = { picker = true }, Modifier.weight(1f)) {
+                    Icon(Icons.Default.Add, null)
+                    Text(stringResource(R.string.ui_wo_add_exercise))
                 }
+                Button(onClick = { if (w.sets == 0) confirmEmpty = true else { training.finish(); onClose() } }, Modifier.weight(1f)) { Text(stringResource(R.string.ui_wo_finish)) }
             }
             ui.snack?.let { s ->
                 Row(Modifier.fillMaxWidth().background(Jarvis.Panel).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -340,6 +345,14 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                 confirmButton = { TextButton(onClick = { confirmDiscard = false; training.discard(); onClose() }) { Text(stringResource(R.string.ui_wo_discard)) } },
                 dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.ui_wo_cancel)) } },
                 text = { Text(stringResource(R.string.ui_wo_discard)) },
+            )
+        }
+        if (confirmEmpty) {
+            AlertDialog(
+                onDismissRequest = { confirmEmpty = false },
+                confirmButton = { TextButton(onClick = { confirmEmpty = false; training.discard(); onClose() }) { Text(stringResource(R.string.ui_wo_discard)) } },
+                dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(R.string.ui_wo_keep_going)) } },
+                text = { Text(stringResource(R.string.ui_wo_finish_empty)) },
             )
         }
         ui.history?.let { ExerciseHistoryDialog(it, ui.historyRange, ui.metric, ui.unit, training) }

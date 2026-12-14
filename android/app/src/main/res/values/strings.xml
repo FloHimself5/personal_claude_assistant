@@ -1166,6 +1166,9 @@
     <string name="ui_wo_share_hint">Sessions per week only; never exercises, weights or sets.</string>
     <string name="ui_wo_unit">Unit</string>
     <string name="ui_wo_finish">Finish</string>
+    <string name="ui_wo_minimize">Back to overview (the workout keeps running)</string>
+    <string name="ui_wo_keep_going">Keep going</string>
+    <string name="ui_wo_finish_empty">No sets logged yet. Discard this workout instead?</string>
     <string name="ui_wo_discard">Discard workout</string>
     <string name="ui_wo_add_exercise">Add exercise</string>
     <string name="ui_wo_search">Search exercises</string>

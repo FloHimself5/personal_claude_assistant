@@ -240,6 +240,13 @@ object WorkoutLogic {
     /** "1:45" for a rest countdown or a timed set. */
     fun clock(seconds: Int): String = "%d:%02d".format(java.util.Locale.ROOT, max(0, seconds) / 60, max(0, seconds) % 60)
 
+    /** Elapsed time of a running workout as "42:10" or "1:05:09" (from its local `startedAt` stamp); null when it cannot be read. */
+    fun elapsed(startedAt: String, nowMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+        val start = runCatching { java.time.LocalDateTime.parse(startedAt.take(19)).atZone(zone).toInstant().toEpochMilli() }.getOrNull() ?: return null
+        val s = max(0L, (nowMs - start) / 1000).toInt()
+        return if (s >= 3600) "%d:%02d:%02d".format(java.util.Locale.ROOT, s / 3600, s / 60 % 60, s % 60) else clock(s)
+    }
+
     fun restLeft(endMs: Long?, nowMs: Long): Int = if (endMs == null) 0 else max(0, ((endMs - nowMs + 999) / 1000).toInt())
 
     /** "9.8 t" or "640 kg" (lb: "21,600 lb"). */

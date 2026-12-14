@@ -1120,6 +1120,9 @@
     <string name="ui_wo_share_hint">Nur Einheiten pro Woche, nie Übungen, Gewichte oder Sätze.</string>
     <string name="ui_wo_unit">Einheit</string>
     <string name="ui_wo_finish">Beenden</string>
+    <string name="ui_wo_minimize">Zur Übersicht (das Training läuft weiter)</string>
+    <string name="ui_wo_keep_going">Weitermachen</string>
+    <string name="ui_wo_finish_empty">Noch kein Satz eingetragen. Stattdessen das Training verwerfen?</string>
     <string name="ui_wo_discard">Training verwerfen</string>
     <string name="ui_wo_add_exercise">Übung hinzufügen</string>
     <string name="ui_wo_search">Übungen suchen</string>
