@@ -550,6 +550,34 @@ def test_share_ideas_moves_merges_and_links(tmp_path, fake_lc, capsys):
     assert target.read_text().count("(Bob, y)") == 1
 
 
+def test_share_ideas_refuses_before_moving_when_symlinks_are_not_allowed(
+    tmp_path, fake_lc, capsys, monkeypatch
+):
+    from personal_claude_assistant.instances import share
+
+    root = tmp_path / "root"
+    for n in ("alice", "bob"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+        plans = root / f"instances/{n}/workspace/plans"
+        plans.mkdir(parents=True, exist_ok=True)
+        (plans / "ideas.md").write_text(f"# Ideas\n\n- {n}\n")
+    assert share.can_symlink(root) and not list(root.glob(".linkcheck-*"))
+
+    def no_links(self, target, target_is_directory=False):  # Windows without Developer Mode
+        raise OSError(1314, "A required privilege is not held by the client")
+
+    monkeypatch.setattr(Path, "symlink_to", no_links)
+    assert not share.can_symlink(root)
+    capsys.readouterr()
+    assert cli.main(["share", "ideas", "alice", "bob", "--apply"]) == 1
+    assert "cannot create symbolic links" in capsys.readouterr().out
+    for n in ("alice", "bob"):
+        assert (root / f"instances/{n}/workspace/plans/ideas.md").read_text() == f"# Ideas\n\n- {n}\n"
+    assert not (root / "shared/ideas/ideas.md").exists() and not (root / "backups").exists()
+    assert registry.load_shared(root) == {}
+    assert cli.main(["share", "kitchen", "alice", "--apply"]) == 0  # no links needed: unaffected
+
+
 def test_share_contracts_dry_run_then_apply(tmp_path, fake_lc, capsys):
     from datetime import datetime
 

@@ -25,6 +25,7 @@ import os
 import shutil
 import sqlite3
 import tarfile
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -212,6 +213,17 @@ def merge_lines(target: Path, extra: Path) -> int:
     return len(new)
 
 
+def can_symlink(folder: Path) -> bool:
+    """Whether this user may create symlinks under ``folder`` (Windows: only with Developer Mode or as
+    administrator; some network and FAT volumes: never)."""
+    try:
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".linkcheck-") as tmp:
+            (Path(tmp) / "link").symlink_to("target")
+    except (OSError, NotImplementedError):
+        return False
+    return True
+
+
 def _link(link: Path, target: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     if link.is_symlink():
@@ -310,6 +322,13 @@ def run(
             echo(f"would stop and restart: {', '.join(running)}")
         echo("dry run; add --apply to do it")
         return 0
+    if p.links and not can_symlink(root):
+        # Checked before anything is stopped or moved: the links are the last step of the migration.
+        echo(
+            f"error: cannot create symbolic links under {root}; nothing was changed. "
+            "On Windows turn on Developer Mode (or run as administrator) and try again."
+        )
+        return 1
     for n in running:
         service(n).stop()  # type: ignore[attr-defined]
         echo(f"{n}: stopped")
