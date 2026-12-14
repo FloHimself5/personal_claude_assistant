@@ -145,6 +145,12 @@
     <string name="nt_autoplay_sub">Jarvis\' Antwort nach einer Push-to-Talk-Frage vorlesen (braucht gesprochene Antworten auf dem Server)</string>
     <string name="nt_pause_media">Medien beim Aufnehmen pausieren</string>
     <string name="nt_pause_media_sub">Musik und Videos pausieren, solange du eine Sprachnachricht aufnimmst, und laufen danach weiter.</string>
+    <string name="nt_ring_others">Andere dürfen mein Handy klingeln lassen</string>
+    <string name="nt_ring_others_sub">Standardmäßig aus. Jarvis lässt dieses Handy nur für dich klingeln; ist das an, darf es auch auf Wunsch einer anderen Person klingeln (zum Beispiel des Admins).</string>
+    <string name="ring_channel">Handy finden</string>
+    <string name="ring_title">Jarvis lässt dein Handy klingeln</string>
+    <string name="ring_text">Tippe auf Stopp, um es auszuschalten. Es hört nach einer Minute von selbst auf.</string>
+    <string name="ring_stop">Stopp</string>
     <string name="nt_wake">Morgenbriefing beim Aufwachen</string>
     <string name="nt_wake_sub">Das Briefing kommt, wenn du den Wecker ausmachst oder das Handy morgens zum ersten Mal entsperrst. Nur \"aufgewacht um\" geht an Jarvis, sonst nichts.</string>
     <string name="nt_bg">Hintergrundverbindung</string>

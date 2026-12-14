@@ -191,6 +191,12 @@
     <string name="nt_autoplay_sub">Play Jarvis\'s answer aloud after you ask by push-to-talk (needs spoken replies on the server)</string>
     <string name="nt_pause_media">Pause media while recording</string>
     <string name="nt_pause_media_sub">Music and videos are paused while you record a voice message, then resume.</string>
+    <string name="nt_ring_others">Let others ring my phone</string>
+    <string name="nt_ring_others_sub">Off by default. Jarvis only rings this phone for you; when this is on, it may also ring it on request of another person (for example the admin).</string>
+    <string name="ring_channel">Find my phone</string>
+    <string name="ring_title">Jarvis is ringing your phone</string>
+    <string name="ring_text">Tap Stop to silence it. It stops by itself after a minute.</string>
+    <string name="ring_stop">Stop</string>
     <string name="nt_wake">Morning brief on wake-up</string>
     <string name="nt_wake_sub">Deliver the brief when you dismiss the alarm or first unlock the phone in the morning. Only \"woke at\" is sent to Jarvis, nothing else.</string>
     <string name="nt_bg">Background connection</string>

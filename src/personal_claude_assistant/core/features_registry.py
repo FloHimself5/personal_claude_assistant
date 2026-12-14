@@ -43,6 +43,7 @@ BUILTIN: list[str] = [
     "memo.feature:MemoFeature",
     "learned.feature:LearnedFeature",
     "birthdays.feature:BirthdaysFeature",  # after connections: asks the phone for birthdays
+    "findphone.feature:FindPhoneFeature",  # after connections: rings the phone (command channel)
     "health_weekly.feature:HealthWeeklyFeature",
     "kitchen.drafts_feature:RecipeDraftsFeature",  # recipe draft confirm card + inbox (kitchen on)
     "notes.feature:NotesFeature",

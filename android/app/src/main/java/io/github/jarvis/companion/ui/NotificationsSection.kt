@@ -83,6 +83,15 @@ fun NotificationsSection(vm: AppViewModel) {
             trailingContent = { Switch(checked = wakeOn, onCheckedChange = { wakeOn = it; wake.enabled = it }) },
         )
     }
+    val ringPrefs = remember { ctx.getSharedPreferences("ring", android.content.Context.MODE_PRIVATE) }
+    var ringOthers by remember { mutableStateOf(ringPrefs.getBoolean("ring.allow_others", false)) }
+    SettingsAnchor("notifications/ring") {
+        ClearListItem(
+            headlineContent = { Text(stringResource(R.string.nt_ring_others)) },
+            supportingContent = { Text(stringResource(R.string.nt_ring_others_sub)) },
+            trailingContent = { Switch(checked = ringOthers, onCheckedChange = { ringOthers = it; ringPrefs.edit().putBoolean("ring.allow_others", it).apply() }) },
+        )
+    }
     SettingsAnchor("notifications/background") { ClearListItem(
         headlineContent = { Text(stringResource(R.string.nt_bg)) },
         supportingContent = {

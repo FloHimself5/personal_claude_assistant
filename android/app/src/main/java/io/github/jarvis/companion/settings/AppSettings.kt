@@ -37,6 +37,7 @@ object AppSettings {
         AppSettingSpec("app.language", listOf("en", "de")),
         AppSettingSpec("updates.notify"),
         AppSettingSpec("health.write_workouts"),
+        AppSettingSpec("ring.allow_others"),
     ).associateBy { it.key }
 
     /** The cleaned value for [key], or null when the key or value is not allowed. */
@@ -90,6 +91,7 @@ class PrefsBackend(private val ctx: Context) : SettingsBackend {
         "app.language" -> AppLocale.current(app)
         "updates.notify" -> app.getSharedPreferences("updates", Context.MODE_PRIVATE).getBoolean("notify", false)
         "health.write_workouts" -> WorkoutWriter.enabled(app)
+        "ring.allow_others" -> app.getSharedPreferences("ring", Context.MODE_PRIVATE).getBoolean("ring.allow_others", false)
         else -> null
     }
 
@@ -103,6 +105,7 @@ class PrefsBackend(private val ctx: Context) : SettingsBackend {
             "app.language" -> AppLocale.setFromBackground(app, value as String)
             "updates.notify" -> app.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putBoolean("notify", value as Boolean).apply()
             "health.write_workouts" -> WorkoutWriter.setEnabled(app, value as Boolean)
+            "ring.allow_others" -> app.getSharedPreferences("ring", Context.MODE_PRIVATE).edit().putBoolean("ring.allow_others", value as Boolean).apply()
         }
     }
 }

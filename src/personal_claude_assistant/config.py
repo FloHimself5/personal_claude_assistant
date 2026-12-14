@@ -1611,6 +1611,19 @@ class BirthdaysConfig(BaseModel):
     """How old the saved birthday list may get before the phone is asked again."""
 
 
+class FindPhoneConfig(BaseModel):
+    """"Find my phone": make a paired phone ring (findphone/). Needs the app event stream to be open; a phone
+    that is offline or unreachable cannot ring, and Jarvis says so."""
+
+    enabled: bool = True
+    min_interval_seconds: float = Field(10.0, ge=0, le=600)
+    """At most one ring per this many seconds."""
+    ack_seconds: float = Field(8.0, ge=1, le=60)
+    """How long to wait for the phone to confirm that it is ringing."""
+    auto_stop_seconds: int = Field(60, ge=10, le=300)
+    """The phone stops ringing by itself after this long."""
+
+
 class HealthWeeklyConfig(BaseModel):
     """One calm weekly card (steps, sleep, activity vs the previous week; no scores, no streaks), from the
     health archive (health_weekly/). Needs health.enabled."""
@@ -2054,6 +2067,7 @@ class Settings(BaseModel):
     memo: MemoConfig = Field(default_factory=MemoConfig)
     learned: LearnedConfig = Field(default_factory=LearnedConfig)
     birthdays: BirthdaysConfig = Field(default_factory=BirthdaysConfig)
+    findphone: FindPhoneConfig = Field(default_factory=FindPhoneConfig)
     health_weekly: HealthWeeklyConfig = Field(default_factory=HealthWeeklyConfig)
     notes: NotesConfig = Field(default_factory=NotesConfig)
     ideas: IdeasConfig = Field(default_factory=IdeasConfig)

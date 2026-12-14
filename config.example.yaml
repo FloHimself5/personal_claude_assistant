@@ -649,6 +649,12 @@ birthdays:                    # birthdays from the phone contacts (name + birthd
   lead_days: 7                # reminder this many days ahead, and on the day
   hour: 9                     # local hour the daily check starts (quiet hours still apply)
 
+findphone:                    # "find my phone": chat/voice//findphone makes the paired phone ring (app must be connected)
+  enabled: true
+  min_interval_seconds: 10    # at most one ring per this many seconds
+  ack_seconds: 8              # wait this long for the phone to confirm it is ringing
+  auto_stop_seconds: 60       # the phone stops by itself
+
 health_weekly:                # one calm weekly health card (steps, sleep, activity vs last week); needs health.enabled
   enabled: true
   day: sun                    # mon..sun

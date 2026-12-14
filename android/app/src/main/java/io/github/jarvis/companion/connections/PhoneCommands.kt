@@ -77,6 +77,9 @@ object CommandRunner {
         "contacts.lookup" to { p -> Contacts.lookup(ctx, p.optString("name")) },
         "contacts.birthdays" to { _ -> Contacts.birthdays(ctx) },
         "contacts.emails" to { _ -> Contacts.emails(ctx) },
+        // find my phone: loud alarm-stream ring, acked once it rings; refused for other devices / by others when off
+        "phone.ring" to { p -> PhoneRing.handleRing(ctx, p) },
+        "phone.ring_stop" to { p -> PhoneRing.handleStop(ctx, p) },
         "media.control" to { p -> Media.control(ctx, p.optString("action")) },
         "media.now_playing" to { _ -> Media.nowPlaying(ctx) },
         "media.open" to { p -> Media.open(ctx, p.optString("uri")) },

@@ -178,3 +178,34 @@ class ConnectionsLogicTest {
         assertFalse(TrackMode.ZONES in TrackModes.FULL)
     }
 }
+
+class PhoneRingLogicTest {
+    private fun p(json: String) = org.json.JSONObject(json)
+    private val l = io.github.jarvis.companion.connections.RingLogic
+    private val ring = io.github.jarvis.companion.connections.RingDecision.Ring::class.java
+
+    @org.junit.Test fun ringsForOwnWithoutDevice() {
+        val d = l.decide(p("""{"seconds":60,"by":"self"}"""), "Pixel", false)
+        org.junit.Assert.assertEquals(io.github.jarvis.companion.connections.RingDecision.Ring(60), d)
+    }
+
+    @org.junit.Test fun deviceNameMustMatch() {
+        org.junit.Assert.assertTrue(ring.isInstance(l.decide(p("""{"device":"pixel"}"""), "Pixel", false)))
+        org.junit.Assert.assertFalse(ring.isInstance(l.decide(p("""{"device":"Tablet"}"""), "Pixel", false)))
+    }
+
+    @org.junit.Test fun othersNeedTheSetting() {
+        org.junit.Assert.assertFalse(ring.isInstance(l.decide(p("""{"by":"other"}"""), "Pixel", false)))
+        org.junit.Assert.assertTrue(ring.isInstance(l.decide(p("""{"by":"other"}"""), "Pixel", true)))
+    }
+
+    @org.junit.Test fun secondsAreClamped() {
+        org.junit.Assert.assertEquals(io.github.jarvis.companion.connections.RingDecision.Ring(120), l.decide(p("""{"seconds":99999}"""), null, false))
+        org.junit.Assert.assertEquals(io.github.jarvis.companion.connections.RingDecision.Ring(5), l.decide(p("""{"seconds":-3}"""), null, false))
+    }
+
+    @org.junit.Test fun stopTargeting() {
+        org.junit.Assert.assertTrue(l.stopApplies(p("{}"), "Pixel"))
+        org.junit.Assert.assertFalse(l.stopApplies(p("""{"device":"Tablet"}"""), "Pixel"))
+    }
+}

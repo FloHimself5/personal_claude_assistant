@@ -1228,10 +1228,24 @@ while it was offline, expire after `connections.command_ttl_hours`).
 | `media.now_playing` | `{}` | `{ok, title?, artist?, playing?, app?}` | Same. |
 | `media.open` | `{uri}` (`spotify:playlist:...`) | `{ok}` | Playlist by link or alias (S02). |
 | `settings.set` | `{key, value}` | `{ok, key, value, old}` | Settings from chat (docs/settings.md). Only keys on the app's allow-list (`settings/AppSettings.kt`: `voice.autoplay`, `wake.brief`, `theme.mode`, `theme.accent`, `map.style`, `app.language`, `updates.notify`, `health.write_workouts`) with a value from their schema; anything else acks `{ok: false, error}`. Not queued: offline -> "the app is offline". |
+| `phone.ring` | `{seconds (default 60, phone clamps 5-120), by: "self", device?}` | `{ok, device}` / `{ok: false, error}` | Find my phone: loud alarm on the alarm stream (max alarm volume, restored afterwards), vibration, high-priority full-screen notification with a Stop button; auto-stops. Acked once it rings. `device` = a paired device's name (others ack `not this device`); `by` other than `self` is refused unless the app setting "Let others ring my phone" (`ring.allow_others`, default off) is on. Not queued: offline -> no ring. |
+| `phone.ring_stop` | `{device?}` | `{ok}` | Stops the alarm. Not queued. |
 | `settings.get` | `{keys: [...]}` (empty = all) | `{ok, values: {key: value}}` | Same allow-list. |
 
 Jarvis tools: `calendar_add/update/delete` (phone source), `contact_lookup`, `media_control`,
 `media_now_playing`, `media_play`, `media_alias` (aliases in `data/connections.json`).
+
+### Find my phone: `POST /devices/ring`, `POST /devices/ring/stop`
+Body `{device?}` (paired device name; none = all of your phones that are connected). `/devices/ring` sends
+`phone.ring` and answers `{ok: true, message}` only after a phone acked that it is ringing; otherwise an HTTP error
+with a plain text `detail`: 502 phone offline/unreachable or the phone refused, 429 (max one ring per
+`findphone.min_interval_seconds`, 10), 403 (`user` in the body names someone else: nobody, the admin included, may
+ring another user's phone unless that user allowed it on the phone). `/devices/ring/stop` sends `phone.ring_stop`.
+Chat: tool `find_phone(device?, stop?)` and `/findphone [device|stop]`. Limits: the app has no FCM, so the phone
+only rings while its event stream is connected (Background connection on); there is no wake-up push, and an
+offline phone cannot ring. Android's alarm stream rings through silent and normal Do Not Disturb; a full-screen
+notification needs the notification permission. The server cannot tell which of several phones answered first.
+Instances do not reach each other's phones: only the instance's own user is rung.
 
 ### Home: `POST /home {lat, lon, label}`
 Sets the instance's weather location, DWD warnings area and transit home stop (nearest stop via the EFA
