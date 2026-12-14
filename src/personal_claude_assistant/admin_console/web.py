@@ -451,7 +451,21 @@ def register(app: FastAPI, svc: ConsoleService, controller: Controller | None = 
             return welcome()
         rows = await instance_rows(ctx())
         return screen("devices.html", dev, rows, "system/devices", devices=svc.list_devices(),
-                      here=f"{base_url(request)}/admin", msg=msg[:300], ok=ok)  # fmt: skip
+                      here=f"{base_url(request)}/admin", ring=svc.findphone is not None,
+                      msg=msg[:300], ok=ok)  # fmt: skip
+
+    @app.post("/admin/findphone")
+    async def console_findphone(request: Request) -> Response:
+        """Ring / stop this instance's own phone(s); the real result comes back as the page's flash line."""
+        dev = device_of(request)
+        if dev is None:
+            return welcome()
+        form = await request.form()
+        ok, text = await svc.ring(
+            f"console:{dev.name}", str(form.get("device", ""))[:100], stop=form.get("action") == "stop"
+        )
+        back = _back(str(form.get("back", "")))
+        return RedirectResponse(_with(back, {"msg": text, "ok": int(ok)}), status_code=303, headers=HEADERS)
 
     @app.get("/admin/audit.csv")
     async def console_audit_csv(

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Admin console**: a "Find my phone" control (Ring / Stop, optional device name) on System > This Mac & devices; it calls the findphone service in-process, rings only this instance's own user's phones and shows the real result (ringing, not reachable, rate limit). Audited as `console.ring`.
+
 ## 0.7.4 (2026-12-14) — briefing, todos, IR plugs, chat delete
 - **Briefing**: one sectioned card (fixed order, per-section switches, weekday / weekend / travel adaptive) with parcels and money sections, a "Read it to me" button, a short chat pointer and a chat tool to switch sections.
 - **Todos**: projects, priority, repeat, reminders, quick add, focus top 3 on Today, offline queue; chat card with Done buttons.

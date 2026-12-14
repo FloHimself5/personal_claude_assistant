@@ -23,6 +23,10 @@
       {% else %}<div class="empty">No console devices.</div>{% endfor %}
     </div>
   </section>
+  {% if ring %}<section class="section"><div class="st"><h2>Find my phone</h2></div>
+    <div class="list"><div class="li"><div class="lab">Rings the phone(s) of this instance's own user at alarm volume, and says whether it really rang.<small>Optional: the paired device's name when there are several. It stops by itself.</small></div>
+      <form method="post" action="/admin/findphone" class="inline"><input type="hidden" name="back" value="/admin/system/devices"><input type="text" name="device" maxlength="100" placeholder="device (optional)" aria-label="Device name"> <button type="submit" name="action" value="ring">Ring</button> <button type="submit" name="action" value="stop">Stop</button></form></div></div>
+  </section>{% endif %}
   <section class="section"><div class="st"><h2>Pair another device</h2></div>
     <div class="list"><div class="li"><div class="lab">Send <code>/console</code> in chat, or open <a href="/admin/pairing">/admin/pairing</a> with the dashboard login, for a one-time code with a QR code (10 minutes). On a Mac: <code>uv run jarvis-admin pair &lt;link&gt;</code>.</div></div></div>
   </section>

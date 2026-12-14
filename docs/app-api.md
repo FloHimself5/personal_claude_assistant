@@ -1241,6 +1241,8 @@ Body `{device?}` (paired device name; none = all of your phones that are connect
 with a plain text `detail`: 502 phone offline/unreachable or the phone refused, 429 (max one ring per
 `findphone.min_interval_seconds`, 10), 403 (`user` in the body names someone else: nobody, the admin included, may
 ring another user's phone unless that user allowed it on the phone). `/devices/ring/stop` sends `phone.ring_stop`.
+Admin console: `POST /admin/findphone` (form `action=ring|stop`, `device?`, `back`; console login) calls the same service
+in-process from System > This Mac & devices; it has no `user` parameter, so it only reaches this instance's own phones.
 Chat: tool `find_phone(device?, stop?)` and `/findphone [device|stop]`. Limits: the app has no FCM, so the phone
 only rings while its event stream is connected (Background connection on); there is no wake-up push, and an
 offline phone cannot ring. Android's alarm stream rings through silent and normal Do Not Disturb; a full-screen

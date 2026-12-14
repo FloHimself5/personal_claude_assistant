@@ -1612,7 +1612,7 @@ class BirthdaysConfig(BaseModel):
 
 
 class FindPhoneConfig(BaseModel):
-    """"Find my phone": make a paired phone ring (findphone/). Needs the app event stream to be open; a phone
+    """ "Find my phone": make a paired phone ring (findphone/). Needs the app event stream to be open; a phone
     that is offline or unreachable cannot ring, and Jarvis says so."""
 
     enabled: bool = True

@@ -16,6 +16,7 @@ class AdminConsoleFeature(Feature):
     name = "admin_console"
     config_model = AdminConsoleConfig
     config_section = "admin_console"
+    after = ("findphone",)
 
     def __init__(self) -> None:
         self.svc: Any = None
@@ -31,6 +32,7 @@ class AdminConsoleFeature(Feature):
 
         local = f"http://127.0.0.1:{settings.dashboard.port}"
         self.svc = ConsoleService(cfg, ctx.data_dir, AuditLog(audit_path(settings)), local_url=local)
+        self.svc.findphone = ctx.get("findphone")  # in-process "find my phone" (this instance's own user)
         log.info("admin console on (/admin, %d allowed networks)", len(self.svc.networks))
         return self.svc
 

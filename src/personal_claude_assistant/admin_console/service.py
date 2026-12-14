@@ -47,6 +47,8 @@ class ConsoleService:
         self.notify_user: Callable[[str, str], None] | None = None
         """(instance, line): tell the affected user about a console change (wired to the messages share)."""
         self._failed: list[float] = []
+        self.findphone: Any = None
+        """findphone.service.FindPhoneService of this instance (None when that feature is off)."""
 
     # ---- pairing ------------------------------------------------------------------------------
 
@@ -96,6 +98,16 @@ class ConsoleService:
         if item is None or item[1] < self.clock():
             return None
         return item[0]
+
+    async def ring(self, actor: str, device: str = "", stop: bool = False) -> tuple[bool, str]:
+        """Ring (or silence) this instance's own phone(s) via the findphone service; (ok, honest text).
+        No requester/owner is passed on purpose: the command queue only reaches this instance's own phones."""
+        if self.findphone is None:
+            return False, "Find my phone is not available on this instance."
+        res = await (self.findphone.stop(device) if stop else self.findphone.ring(device))
+        self.audit.record(actor, "console.ring_stop" if stop else "console.ring", device or "my phone",
+                          result=res.text[:200])  # fmt: skip
+        return res.ok, res.text
 
     # ---- hooks ----------------------------------------------------------------------------------
 
