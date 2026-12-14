@@ -11,7 +11,7 @@ Status of each path, honestly:
 |---|---|
 | macOS (Apple Silicon) | The reference setup; everything works. |
 | Docker (Linux container) | Image builds; a container with a throwaway config answers `/healthz` and stops cleanly. |
-| Linux (Debian/Ubuntu) | The whole test suite passes on Linux (in a container). The systemd unit generator is unit-tested, not yet run on a real box. |
+| Linux (Debian/Ubuntu) | The whole test suite passes on Linux (in a container, and in CI on Ubuntu). The systemd unit generator is unit-tested, not yet run on a real box. |
 | Windows (native) | Code paths exist (file locks, signals, log folders) and are unit-tested with fakes, but nothing has run on Windows yet. Prefer Docker Desktop or WSL2 + the Linux path. |
 
 `/doctor` has a **Platform** check: it names the OS, lists configured features that are inactive there, and
@@ -351,4 +351,5 @@ at most every 12 h). Failures go to the admin as system notices.
 - Desktop window on Linux/Windows (pywebview backends) and a tray icon replacing the macOS menu-bar item.
 - Hue mDNS discovery on Windows (`zeroconf`), currently `smarthome.hue.host` or cloud discovery. Linux uses
   `avahi-browse` (tested with fakes; not yet run against a real bridge).
-- CI job that builds the image and runs the suite on Linux.
+- CI: the suite already runs on Ubuntu for every push and pull request (`.github/workflows/ci.yml`). Still
+  missing: a job that builds the Docker image, and a Windows runner for the suite.
