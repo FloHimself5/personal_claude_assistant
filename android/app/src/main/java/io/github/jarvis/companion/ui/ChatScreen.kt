@@ -35,6 +35,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -333,6 +334,7 @@ fun ChatScreen(
         if (state.recording) RecordingBar(vm)
         ChatActionRow(state, vm)
         OfflineChip(vm)
+        FollowUpRow(state, vm)
         if (commands != null) SuggestionRow(commands, vm)
         Composer(state, vm, voice, input, { input = it }, focus, commands)
     }
@@ -680,7 +682,14 @@ private val UserShape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
 
 @Composable
 private fun MessageRow(m: Message, vm: AppViewModel) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.isUser) Alignment.End else Alignment.Start) {
+    var deleteMenu by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { deleteMenu = true }),
+        horizontalAlignment = if (m.isUser) Alignment.End else Alignment.Start,
+    ) {
+        DropdownMenu(expanded = deleteMenu, onDismissRequest = { deleteMenu = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.chat_delete_message)) }, onClick = { deleteMenu = false; vm.deleteMessage(m) })
+        }
         val card = m.card
         when {
             card != null && card.isQuiet -> QuietLine(card, m)

@@ -440,6 +440,14 @@ def app_api_router(
             "last_event_id": channel.log.last_event_id(),
         }
 
+    @router.delete("/messages/{message_id}")
+    async def delete_chat_message(message_id: int, device: Authed) -> dict[str, Any]:
+        """Remove one chat message (soft delete, all devices get `message.deleted`). Idempotent: a
+        message that is already gone answers `{"ok": true, "deleted": false}`."""
+        existed = channel.log.message(channel.chat_id, message_id) is not None
+        await channel.delete_message(channel.chat_id, str(message_id))
+        return {"ok": True, "deleted": existed}
+
     @router.get("/messages/latest")
     async def latest_message(device: Authed) -> dict[str, Any]:
         """Last message received from another Jarvis: {message: {id, person, text, at, unread}|null}."""

@@ -103,6 +103,20 @@ async def test_feedback_endpoint_stores_and_validates(parts, tmp_path):
         assert [m["rating"] for m in msgs] == [0, -1]
 
 
+async def test_delete_message_endpoint_is_idempotent(parts, tmp_path):
+    ch, devices, clock = parts
+    mid = ch.log.add_message(USER, "user", "oops", {})
+    keep = ch.log.add_message(USER, "assistant", "fine", {})
+    h = pair(devices)
+    async with make_client(ch, devices, clock, tmp_path) as c:
+        r = await c.delete(f"/api/v1/messages/{mid}", headers=h)
+        assert r.json() == {"ok": True, "deleted": True}
+        assert (await c.delete(f"/api/v1/messages/{mid}", headers=h)).json()["deleted"] is False
+        msgs = (await c.get("/api/v1/messages", headers=h)).json()["messages"]
+        assert [m["id"] for m in msgs] == [str(keep)]
+        assert (await c.delete(f"/api/v1/messages/{mid}")).status_code == 401
+
+
 class FakeLlm:
     def __init__(self, answer: str) -> None:
         self.answer, self.prompts = answer, []

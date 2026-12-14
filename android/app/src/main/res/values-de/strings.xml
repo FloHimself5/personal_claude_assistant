@@ -1878,6 +1878,12 @@
     <string name="chat_stop">Stopp</string>
     <string name="chat_regenerate">Neu generieren</string>
     <string name="chat_copy">Kopieren</string>
+    <string name="chat_delete_message">Nachricht löschen</string>
+    <string name="fu_yes">Ja</string>
+    <string name="fu_no">Nein</string>
+    <string name="fu_more">Erzähl mir mehr</string>
+    <string name="fu_shorter">Bitte kürzer</string>
+    <string name="fu_thanks">Danke</string>
     <string name="chat_chip_yes">Ja</string>
     <string name="chat_chip_no">Nein</string>
     <string name="chat_chip_more">Erzähl mehr</string>

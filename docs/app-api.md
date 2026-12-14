@@ -1155,6 +1155,12 @@ paperwork (draft or letter to act on): Review (opens the page); any other kind: 
 Cancels the chat turn(s) running now (the app's Stop button). `{"ok": true, "stopped": <count>}`; 503 while starting.
 Regenerate has no endpoint: the app resends the last user message with a new `client_msg_id`.
 
+## Delete a message: `DELETE /messages/{id}`
+
+Removes one chat message (soft delete) and sends `message.deleted` to every device. Idempotent: an id that is already gone
+answers `{"ok": true, "deleted": false}`. The app long-presses a bubble to delete; offline, the delete waits in the offline queue
+(kind `chat_delete`) and the message stays hidden. Quick replies under the last reply ("Yes", "No", "Tell me more") are local.
+
 ## Thumbs: `POST /chat/feedback`
 
 Body `{message_id, rating: 1 | -1 | 0, note?}` (0 clears). Only assistant replies; kept in the instance's `app.db`. Messages carry

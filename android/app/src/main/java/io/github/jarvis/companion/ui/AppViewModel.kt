@@ -157,6 +157,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onSent = { outbox.markSynced() },
     )
 
+    init {
+        offline.register(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE) { a, op -> a.chatDelete(op.text) }
+    }
+
+    /** Ids of messages deleted on this phone whose delete has not reached the server yet (kept out of the list). */
+    private fun hiddenIds(): Set<String> =
+        offline.queued(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE).map { it.text }.toSet()
+
     /** Durable uploads (photo, document, paperwork scan, voice memo) sent by WorkManager once there is a connection. */
     val uploads = io.github.jarvis.companion.data.UploadQueue.get(app)
 
@@ -403,7 +411,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { s ->
                 val local = ChatRows.localKept(s.messages)
                 val queued = offline.chatMessages().filter { q -> local.none { it.id == q.id } && msgs.none { it.clientMsgId == q.clientMsgId } }
-                s.copy(messages = (msgs + local + queued).sortedBy { it.order }, hasMore = msgs.size >= 50, error = null)
+                s.copy(messages = (msgs + local + queued).filterNot { it.id in hiddenIds() }.sortedBy { it.order }, hasMore = msgs.size >= 50, error = null)
             }
             synced()
             connectEvents()
@@ -421,7 +429,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val msgs = runCatching { a.parseMessagesPage(raw).first }.getOrNull() ?: return
         _state.update { s ->
             val queued = offline.chatMessages().filter { q -> msgs.none { it.clientMsgId == q.clientMsgId } }
-            s.copy(messages = (msgs + queued).sortedBy { it.order })
+            s.copy(messages = (msgs + queued).filterNot { it.id in hiddenIds() }.sortedBy { it.order })
         }
     }
 
@@ -551,6 +559,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!m.failed) return
         _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == m.id }) }
         send(m.text)
+    }
+
+    /**
+     * Delete one message. Unsent local ones (queued or failed) just disappear, a stored one goes through the
+     * offline queue (`DELETE /messages/{id}`, sent now or when the server is back) and vanishes at once.
+     */
+    fun deleteMessage(m: Message) {
+        _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == m.id }) }
+        if (m.id.startsWith("local:")) {
+            m.clientMsgId?.let { offline.drop(it) }
+            return
+        }
+        offline.submit(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE, "cd:${m.id}", m.id)
     }
 
     /** Remove a failed message without resending. */

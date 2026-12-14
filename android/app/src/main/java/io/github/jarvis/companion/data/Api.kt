@@ -133,6 +133,11 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(post("/inbox/read", JSONObject().put("id", id)))
     }
 
+    /** `DELETE /messages/{id}`: removes one chat message on every device; repeating it is harmless. */
+    suspend fun chatDelete(messageId: String) {
+        call(request("/messages/${enc(messageId)}").delete().build())
+    }
+
     /** Thumbs on a reply: [rating] 1, -1 or 0 (clear). */
     suspend fun chatFeedback(messageId: String, rating: Int, note: String? = null) {
         call(post("/chat/feedback", JSONObject().put("message_id", messageId).put("rating", rating).apply { if (!note.isNullOrBlank()) put("note", note) }))

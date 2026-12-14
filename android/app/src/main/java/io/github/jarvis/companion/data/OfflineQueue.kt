@@ -37,8 +37,11 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A todo add/complete/edit/delete made offline (JSON `{op, ...}`; id `td:<op>:<todo id>`; see TodosLogic). */
         const val TODO = "todo"
 
+        /** A chat message deleted while offline (id `cd:<message id>`, text = message id); the server's delete is idempotent. */
+        const val CHAT_DELETE = "chat_delete"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
     }
 }
 
