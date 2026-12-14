@@ -10,7 +10,7 @@ import pytest
 
 from personal_claude_assistant.calendar_g import auth
 from personal_claude_assistant.calendar_g.auth import CalendarAuthError, TokenProvider, save_token
-from personal_claude_assistant.calendar_g.client import GoogleCalendarClient
+from personal_claude_assistant.calendar_g.client import CalendarError, GoogleCalendarClient
 from personal_claude_assistant.calendar_g.format import agenda, day_lines
 from personal_claude_assistant.config import load_settings
 from personal_claude_assistant.routines.collectors import collect
@@ -223,6 +223,16 @@ async def test_update_keeps_duration_and_delete_uses_listed_calendar(google):
     assert await tools.calendar_delete(c, {"id": "ev3"}, yes) == "Deleted [ev3]."
     assert ("DELETE", "/calendars/work@group/events/ev3") in google.calls
     assert (await tools.calendar_delete(c, {"id": "nope"}, yes)).startswith("Error: Google Calendar 404")
+
+
+async def test_error_text_from_google_is_masked():
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"message": "No access to calendar me@example.com"}})
+
+    c = GoogleCalendarClient(FakeTokens(), [], TZ, httpx.MockTransport(handler))
+    with pytest.raises(CalendarError) as err:
+        await c.calendar_list()
+    assert str(err.value) == "Google Calendar 403: No access to calendar <email>"
 
 
 async def test_button_confirm_uses_channel_buttons():

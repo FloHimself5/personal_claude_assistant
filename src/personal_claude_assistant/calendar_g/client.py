@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 import httpx
 
+from ..diagnostics.redact import redact
+
 API = "https://www.googleapis.com/calendar/v3"
 CACHE_SECONDS = 120
 
@@ -104,7 +106,8 @@ class GoogleCalendarClient:
                 msg = r.json()["error"]["message"]
             except Exception:
                 msg = r.text[:200]
-            raise CalendarError(f"Google Calendar {r.status_code}: {msg}")
+            # this text reaches the chat and the model; Google may quote a calendar id (an address) in it
+            raise CalendarError(f"Google Calendar {r.status_code}: {redact(str(msg))[:200]}")
         return r.json() if r.content else None
 
     # --- calendars -----------------------------------------------------------------------------
