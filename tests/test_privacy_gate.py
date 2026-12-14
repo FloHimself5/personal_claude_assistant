@@ -127,3 +127,38 @@ def test_scan_repo_and_cli(tmp_path):
 def test_repo_itself_is_clean():
     root = Path(__file__).resolve().parent.parent
     assert pg.scan_repo(root, "") == []
+
+
+def test_files_an_instance_writes_into_its_folder_are_git_ignored():
+    """A dev instance may live in the repo root: nothing it writes there may show up in `git status`."""
+    from personal_claude_assistant.instances import overrides, registry
+
+    root = Path(__file__).resolve().parent.parent
+    names = [
+        "config.yaml",
+        "agents.yaml",
+        ".env",
+        registry.FILE_NAME,
+        overrides.FILE_NAME,
+        Path(overrides.FILE_NAME).with_suffix(".tmp").name,
+        "data/state.db",
+        "workspace/MEMORY.md",
+        "private/notes.md",
+        "logs/assistant.log",
+        "NIGHT_REPORT.md",
+    ]
+    res = subprocess.run(
+        ["git", "check-ignore", "--no-index", *names], cwd=root, capture_output=True, text=True, check=False
+    )
+    if res.returncode == 128:  # not a git checkout (a source archive)
+        return
+    assert sorted(res.stdout.split()) == sorted(names)
+    templates = ["config.example.yaml", "agents.example.yaml", ".env.example"]
+    res = subprocess.run(
+        ["git", "check-ignore", "--no-index", *templates],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.stdout.split() == []

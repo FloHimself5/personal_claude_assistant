@@ -36,6 +36,8 @@ workspace/
 config.yaml
 agents.yaml
 instances.yaml
+admin.overrides.yaml
+admin.overrides.tmp
 # copies and backups of the above, stray databases, the night shift's report
 config.yaml.*
 agents.yaml.*
