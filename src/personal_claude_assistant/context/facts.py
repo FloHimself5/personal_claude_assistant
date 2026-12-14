@@ -114,7 +114,8 @@ def next_event_fact(events: list[Any], now: datetime) -> Fact | None:
         start = e.start.astimezone(now.tzinfo) if now.tzinfo else e.start
         if now < start <= now + NEXT_EVENT_WINDOW:
             mins = int((start - now).total_seconds() // 60)
-            title = (e.title or "event").strip()[:30]
+            # no square brackets: a title from an invitation must not close the `[context: …]` line
+            title = (e.title or "event").strip()[:30].translate(str.maketrans("[]", "()"))
             text = f"{title} {start:%H:%M} (in {hm(mins)})"
             return Fact("next_event", text, "calendar", f"next_event:{e.id}")
     return None

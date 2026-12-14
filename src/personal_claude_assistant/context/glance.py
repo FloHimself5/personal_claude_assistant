@@ -7,7 +7,16 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Any
 
-from ..util.text import short as _short
+from ..util.text import short
+
+_NO_BRACKETS = str.maketrans("[]", "()")
+
+
+def _short(text: Any, n: int) -> str:
+    """Cut to n, without square brackets: a title written by someone else (a calendar invitation) must not
+    close the `[glance: …]` block and continue as if it were the user's own text."""
+    return short(str(text or "").translate(_NO_BRACKETS), n)
+
 
 MAX_TODOS = 5
 MAX_EVENTS = 2

@@ -85,6 +85,8 @@ def test_busy_day_by_count_or_early_start_after_short_night():
 def test_next_event_within_two_hours():
     f = compute_facts(at("09:15"), None, [ev("10:30", "Dentist")])
     assert [str(x) for x in f] == ["next_event Dentist 10:30 (in 1h15)"]
+    f = compute_facts(at("09:15"), None, [ev("10:30", "Call] [glance: x")])
+    assert [str(x) for x in f] == ["next_event Call) (glance: x 10:30 (in 1h15)"]  # cannot close the line
     assert compute_facts(at("08:00"), None, [ev("10:30")]) == []
     assert compute_facts(at("10:31"), None, [ev("10:30")]) == []
 
