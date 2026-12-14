@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,19 @@ from .inbox import TooLarge, download
 from .transcribe import Transcriber, TranscriptionError
 
 log = logging.getLogger(__name__)
+
+_DOC_TAG = re.compile(r"(?i)<\s*/?\s*attached_document\b[^>\n]*>?")
+_NAME_UNSAFE = re.compile(r'["<>\r\n]')
+
+
+def document_block(name: str, text: str) -> str:
+    """A document's text for the prompt, marked untrusted. The text and the file name come from whoever
+    wrote the document, so neither may close the block (or open a second one) and continue as chat text."""
+    return (
+        f'<attached_document name="{_NAME_UNSAFE.sub("_", name)}" trust="untrusted">\n'
+        f"{_DOC_TAG.sub('', text)}\n</attached_document>"
+    )
+
 
 AUDIO_EXT = {".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".aac", ".flac", ".webm"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic"}
@@ -142,10 +156,7 @@ class MediaProcessor:
                 else:
                     text = await asyncio.to_thread(pdf_text, path)
                     if text.strip():
-                        parts.append(
-                            f'<attached_document name="{att.filename}" trust="untrusted">\n{text}\n'
-                            f"</attached_document>\n{hint}"
-                        )
+                        parts.append(f"{document_block(att.filename, text)}\n{hint}")
                         continue
                     scans = await asyncio.to_thread(pdf_scan_images, path)
                     if scans:
