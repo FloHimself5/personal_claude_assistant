@@ -242,7 +242,9 @@ def create_app(ctx: DashboardContext) -> FastAPI:
 
     def render(request: Request, name: str, **data) -> HTMLResponse:
         in_app = APP_UA in request.headers.get("user-agent", "")  # companion app WebView: own nav chips
-        return templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})
+        resp = templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})
+        resp.headers.update(NO_STORE)  # pages and panels hold personal data: not for the browser's disk cache
+        return resp
 
     app.state.render = render
 

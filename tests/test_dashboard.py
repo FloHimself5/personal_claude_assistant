@@ -122,6 +122,14 @@ def test_index(authed):
         assert f'hx-get="/panel/{p}"' in html and f"sse:{p}" in html
 
 
+def test_pages_and_panels_are_not_kept_by_the_browser(authed):
+    for path in ("/", "/panel/glance", "/panel/todos", "/health-data"):
+        r = authed.get(path)
+        assert r.status_code == 200 and "no-store" in r.headers["cache-control"], path
+    assert "max-age" in authed.get("/favicon.ico").headers["cache-control"]  # public assets stay cacheable
+    assert "no-store" not in authed.get("/static/dashboard.css").headers.get("cache-control", "")
+
+
 def test_glance(authed):
     html = authed.get("/panel/glance").text
     assert "$1.75" in html  # jarvis 1.25 + agent 0.5
