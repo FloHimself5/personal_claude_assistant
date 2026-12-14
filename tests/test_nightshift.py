@@ -535,3 +535,61 @@ async def test_real_errors_still_fail(repo, tmp_path):
     await ns.tick()
     await finish(ns)
     assert len(runner.calls) == 3
+
+
+# --- the real subprocess runner, with a small Python script standing in for the CLI ----------------
+
+_CHILD = """
+import pathlib, sys, time
+prompt = sys.stdin.read()
+print("got " + prompt, flush=True)
+if prompt == "wait":
+    try:
+        pathlib.Path(sys.argv[1]).write_text("up")
+        time.sleep(30)
+    except KeyboardInterrupt:
+        print("summary", flush=True)
+"""
+
+
+async def _run_child(tmp_path: Path, prompt: str, stop: asyncio.Event) -> CliResult:
+    import sys
+
+    from personal_claude_assistant.nightshift.cli import SubprocessRunner
+
+    runner = SubprocessRunner(cli=sys.executable)
+    return await runner.run(
+        ["-c", _CHILD, str(tmp_path / "ready")], tmp_path, prompt, stop, grace=10, timeout=20
+    )
+
+
+async def _stop_when_ready(tmp_path: Path, stop: asyncio.Event) -> None:
+    while not (tmp_path / "ready").exists():
+        await asyncio.sleep(0.01)
+    stop.set()
+
+
+async def test_subprocess_runner_passes_the_prompt_and_returns_the_output(tmp_path):
+    res = await _run_child(tmp_path, "hello", asyncio.Event())
+    assert (res.code, res.stdout.strip(), res.interrupted) == (0, "got hello", False)
+
+
+async def test_subprocess_runner_interrupts_on_stop_and_keeps_the_summary(tmp_path):
+    stop = asyncio.Event()
+    res, _ = await asyncio.gather(_run_child(tmp_path, "wait", stop), _stop_when_ready(tmp_path, stop))
+    assert res.interrupted
+    assert res.stdout.split() == ["got", "wait", "summary"]  # SIGINT let the child finish its output
+
+
+async def test_subprocess_runner_terminates_on_windows_where_sigint_cannot_be_sent(tmp_path, monkeypatch):
+    from personal_claude_assistant.nightshift import cli as cli_mod
+
+    stop = asyncio.Event()
+
+    async def stop_as_windows() -> None:
+        await _stop_when_ready(tmp_path, stop)
+        monkeypatch.setattr(cli_mod.sys, "platform", "win32")
+
+    res, _ = await asyncio.gather(_run_child(tmp_path, "wait", stop), stop_as_windows())
+    assert res.interrupted
+    assert res.stdout.split() == ["got", "wait"]  # ended by terminate(): no summary, but no hang either
