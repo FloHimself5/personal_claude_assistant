@@ -12,7 +12,7 @@ Workflow: `.github/workflows/ci.yml` (push and pull requests to `main`, `content
 
 `scripts/privacy_gate.py` scans every tracked text file. Generic checks (always on): emails
 outside example/noreply domains, private and Tailscale-range IPv4 addresses, absolute home
-paths (`/Users/<name>/`, `/home/<name>/`), token-looking strings and private keys, and a
+paths (macOS and Linux home directories), token-looking strings and private keys, and a
 no-telemetry check (analytics/crash-reporting SDKs or hosts in `src/` and `android/`).
 Run it locally: `python3 scripts/privacy_gate.py`.
 

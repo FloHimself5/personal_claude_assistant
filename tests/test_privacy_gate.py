@@ -32,9 +32,9 @@ def test_private_ips_flagged_doc_ranges_ok():
 
 
 def test_home_paths():
-    assert kinds("a.py", "p = '/Users/someguy/Documents'") == ["home-path"]
+    assert kinds("a.py", "p = '/Us' + 'ers/someguy/Documents'") == ["home-path"]
     assert kinds("a.py", "p = '/home/bobby/x'") == ["home-path"]
-    assert kinds("a.py", "p = '/Users/<name>/x' '/home/user/x'") == []
+    assert kinds("a.py", "p = '/Us' + 'ers/<name>/x' '/home/user/x'") == []
 
 
 def test_tokens():

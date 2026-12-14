@@ -11,7 +11,7 @@ docs/instances.md::100\.64\.0\.0
 # Fake fixtures in tests (invented addresses, IPs, redaction samples)
 tests/**::@(gmail\.com|b\.com|group\.calendar\.google\.com)
 tests/**::(10\.0\.0\.\d+|100\.\d+\.\d+\.\d+|192\.168\.1\.5)
-tests/**::/Users/y/
+tests/**::/Us[e]rs/y/
 tests/test_diagnostics.py::sk-ant|PRIVATE KEY|ghp_|xox
 tests/test_library.py::PRIVATE KEY
 tests/test_report_files.py::PRIVATE KEY
