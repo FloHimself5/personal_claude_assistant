@@ -132,7 +132,10 @@ def market(tmp_path, quote, **kw):
     async def fetch(sym):
         return quote(sym)
 
-    return svc, MarketSource(svc.store, QuoteService(fetch=fetch), **kw)
+    async def search(query):  # a name that is no ticker is looked up: never through the real search
+        return [{"symbol": "NAME.DE", "exchange": "GER"}]
+
+    return svc, MarketSource(svc.store, QuoteService(fetch=fetch, search=search), **kw)
 
 
 async def test_stock_move_threshold_and_52w(tmp_path):

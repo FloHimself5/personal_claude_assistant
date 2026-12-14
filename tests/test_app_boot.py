@@ -32,6 +32,17 @@ def _no_real_claude(monkeypatch):
     monkeypatch.setattr(MasterAgent, "oneshot", offline)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_exchange_rate(monkeypatch):
+    """The credit estimate fetches a USD rate on boot; keep it off the network (the fallback rate is used)."""
+    from personal_claude_assistant.usage import credits
+
+    def offline(currency):
+        raise OSError("offline test: no rate fetch")
+
+    monkeypatch.setattr(credits, "_fetch_rate", offline)
+
+
 AGENTS_YAML = """
 agents:
   helper:
