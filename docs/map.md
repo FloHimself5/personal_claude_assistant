@@ -25,7 +25,7 @@ messages (between instances: shared messages.db, `send_message`, `/tell`) · sma
 transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntracks) · health · checkups (A25 doctor/long-interval reminders) · calendar_g · mail_listener
 (IMAP IDLE; system-Python bridge) · library (file library; `library/vault.py` E2E vault: ciphertext + names only, `docs/vault.md`) · media (voice/photo/PDF intake) · todos (projects, priority, repeat, remind_at, quick add `todos/parse.py`, focus card `todos/format.py`; reminders fire `remind_at` once) · reminders · board ·
 portfolio · football · warnings (DWD) · connectivity · debugger · doctor · diagnostics (logs, redaction, errors) · usage ·
-notify (web push) · context (day facts) · util/qr
+findphone (`phone.ring` command, `find_phone` tool, `/findphone`, POST /devices/ring[/stop]; app: connections/PhoneRing.kt) · notify (web push) · context (day facts) · util/qr
 devbridge (admin-only dev inbox `workspace/dev-inbox.jsonl`: store.py JSONL + lock, tools `dev_note`/`dev_status`, `/dev`, GET/POST /dev/inbox; dev side `scripts/dev_inbox.py`, `docs/devbridge.md`)
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·
 notifications (digest loop) + `core/notice.py` (kinds, tiers, texts) + `core/noticegate.py` (quiet hours, digests, driving hold) ·
