@@ -64,8 +64,8 @@ _PEM = re.compile(
 """A PEM private key block, up to its END line (or the end of the text when it was cut off)."""
 _COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
 """Cookie headers hold several name=value pairs: the rest of the line goes."""
-_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+:)[^\s/@"'<>]+@""")
-"""scheme://user:password@host"""
+_USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+(?:@[^\s/:@"'<>]+)?:)[^\s/@"'<>]+@""")
+"""scheme://user:password@host, also with an address as the user (`name@domain:password@host`)."""
 _QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
 """Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
