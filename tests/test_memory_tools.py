@@ -57,6 +57,22 @@ def test_read_daily_validation(tmp_path):
     assert "Error" in read_daily(tmp_path, "../MEMORY")
 
 
+def test_read_daily_caps_a_very_long_note(tmp_path):
+    from personal_claude_assistant.tools.memory import MAX_NOTE_CHARS
+
+    (tmp_path / "memory").mkdir()
+    lines = [f"- 09:{i % 60:02d} note number {i} " + "x" * 80 for i in range(400)]
+    full = "# 2026-03-04\n\n" + "\n".join(lines) + "\n"
+    (tmp_path / "memory/2026-03-04.md").write_text(full, encoding="utf-8")
+    out = read_daily(tmp_path, "2026-03-04")
+    body, note = out.rsplit("\n", 1)
+    assert len(full) > MAX_NOTE_CHARS >= len(body) and full.startswith(body + "\n")
+    assert body.splitlines()[-1] in lines  # cut at a line end, not inside a note
+    assert f"({len(full) - len(body)} more characters not shown" in note and "recall" in note
+    (tmp_path / "memory/2026-03-05.md").write_text("# 2026-03-05\n\n- short\n", encoding="utf-8")
+    assert read_daily(tmp_path, "2026-03-05") == "# 2026-03-05\n\n- short\n"
+
+
 def test_server_tool_names(tmp_path):
     _, names = create_memory_server(tmp_path)
     assert len(names) == 4 and "mcp__memory__recall" in names

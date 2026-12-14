@@ -15,6 +15,8 @@ from ..memory.store import TIERS, Fact, FactStore, default_db, format_hits
 log = logging.getLogger(__name__)
 
 MAX_LEN = 2000
+MAX_NOTE_CHARS = 20_000
+"""Most of one daily note `read_notes` puts into a turn (about 5k tokens); the rest is found with `recall`."""
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -89,7 +91,13 @@ def read_daily(ws: Path, date_str: str) -> str:
         return "Error: date must be YYYY-MM-DD."
     for path in (ws / "memory" / f"{date_str}.md", ws / "memory" / "archive" / f"{date_str}.md"):
         if path.is_file():
-            return path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
+            if len(text) <= MAX_NOTE_CHARS:
+                return text
+            head = text[:MAX_NOTE_CHARS].rsplit("\n", 1)[0]
+            return (
+                f"{head}\n… ({len(text) - len(head)} more characters not shown; use `recall` to search them)"
+            )
     return f"No notes for {date_str}."
 
 
