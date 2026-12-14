@@ -132,6 +132,22 @@ def test_chart_png(tmp_path, with_data):
         assert im.size == (1000, 600)
 
 
+def test_chart_font_falls_back_to_os_font_names(monkeypatch):
+    from personal_claude_assistant.board import chart
+
+    tried: list[str] = []
+
+    def truetype(path, size):
+        tried.append(path)
+        if "/" in path:  # none of the absolute macOS/Debian paths exist (other Linux layout, Windows)
+            raise OSError(path)
+        return (path, size)
+
+    monkeypatch.setattr(chart.ImageFont, "truetype", truetype)
+    assert chart._font(12) == ("DejaVuSans.ttf", 12)  # found by name in the OS font folders
+    assert tried[-1] == "DejaVuSans.ttf" and len(tried) > 1
+
+
 class BoardChannel:
     def __init__(self):
         self.found: str | None = "99"

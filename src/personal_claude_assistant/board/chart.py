@@ -22,6 +22,10 @@ _FONTS = (
     "/System/Library/Fonts/SFNS.ttf",
     "/Library/Fonts/Arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    # bare names: Pillow searches the OS font folders (other Linux layouts, Windows)
+    "DejaVuSans.ttf",
+    "arial.ttf",
+    "segoeui.ttf",
 )
 
 
