@@ -32,9 +32,10 @@ def instance_dir(name: str, root: Path | None = None) -> Path:
 
 
 def resolve_instance(spec: str | Path) -> Path:
-    """A folder path (contains a separator, starts with ~ or ., or exists) or a registry name."""
+    """A folder path (contains a separator, starts with ~ or ., or exists) or a registry name.
+    A forward slash counts on every OS: Windows accepts it in paths, but ``os.sep`` is the backslash there."""
     s = str(spec)
-    if os.sep in s or s.startswith(("~", ".")) or Path(s).is_dir():
+    if "/" in s or os.sep in s or s.startswith(("~", ".")) or Path(s).is_dir():
         return Path(s).expanduser().resolve()
     return instance_dir(s)
 

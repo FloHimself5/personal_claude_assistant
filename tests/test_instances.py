@@ -53,6 +53,14 @@ def test_resolve_name_and_dir(tmp_path):
         instance_dir("Bad Name")
 
 
+def test_resolve_takes_a_forward_slash_path_where_the_separator_is_a_backslash(tmp_path, monkeypatch):
+    import personal_claude_assistant.instances.home as home_mod
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(home_mod.os, "sep", "\\")  # as on Windows
+    assert resolve_instance("sub/new") == (tmp_path / "sub" / "new").resolve()
+
+
 def test_activate_sets_home_and_cwd(tmp_path):
     home = make_instance(tmp_path / "root", "alice")
     assert active_home() is None
