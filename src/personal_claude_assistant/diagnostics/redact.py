@@ -85,7 +85,9 @@ _SHAPES = re.compile(
     """
 )
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}\s?(?:[A-Z]{4}\s?)?(?:\d{4}\s?){2,6}\d{1,4}\b")
-_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,30}://[^\s\"'<>]+", re.IGNORECASE)
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]{0,30}://(?:[^\s\"'<>]|<(?:redacted|email|iban)>)+", re.IGNORECASE)
+"""A URL up to whitespace, a quote or an angle bracket. The masks the earlier passes put in do not end
+it: `?user=<email>&key=…` is still one URL, so the `key` after the mask is found."""
 _LONG = re.compile(r"[A-Za-z0-9_+-]{32,}={0,2}")
 _EMAIL = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"

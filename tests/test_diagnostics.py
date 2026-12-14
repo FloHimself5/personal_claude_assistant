@@ -195,6 +195,22 @@ def test_redact_keeps_auth_scheme_and_is_idempotent():
     assert out == "Authorization: Bearer <redacted>" and redact(out) == out
 
 
+def test_redact_url_secrets_after_an_earlier_mask():
+    # a mask put into a URL by an earlier pass (address, token) must not end the URL for the later ones
+    key, long = "k3y-s3cr3t", "A1b2C3d4" * 5
+    for url in (
+        f"https://api.example/v1/users/sam%40mail.example/items?key={key}",
+        f"https://api.example/find?user=sam@mail.example&key={key}",
+        f"https://api.example/cb?token=abc123&code={key}",
+        f"https://api.example/a?token=abc123&state={long}",
+        f"https://api.example/pay?to=DE89370400440532013000&sig={key}",
+    ):
+        out = redact(f"GET {url} failed")
+        assert key not in out and long not in out and "sam" not in out, out
+        assert out.startswith("GET https://api.example/") and out.endswith(" failed")
+        assert redact(out) == out
+
+
 def test_filter_masks_args_and_traceback():
     stream = io.StringIO()
     h = logging.StreamHandler(stream)
