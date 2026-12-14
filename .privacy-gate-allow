@@ -1,0 +1,24 @@
+# Allow-list for scripts/privacy_gate.py. Generic false positives only; never personal data.
+# Format: `glob` skips the whole file, `glob::regex` skips matching lines. Documented in docs/ci.md.
+
+# Public HTTP route /home/hue/... (not a filesystem path)
+**::/home/hue/
+# Android emulator host alias
+scripts/screenshots/*::10\.0\.2\.2
+# CGNAT range constants / docs
+src/personal_claude_assistant/config.py::100\.64\.0\.0
+docs/instances.md::100\.64\.0\.0
+# Fake fixtures in tests (invented addresses, IPs, redaction samples)
+tests/**::@(gmail\.com|b\.com|group\.calendar\.google\.com)
+tests/**::(10\.0\.0\.\d+|100\.\d+\.\d+\.\d+|192\.168\.1\.5)
+tests/**::/Users/y/
+tests/test_diagnostics.py::sk-ant|PRIVATE KEY|ghp_|xox
+tests/test_library.py::PRIVATE KEY
+tests/test_report_files.py::PRIVATE KEY
+tests/test_security_check.py::PRIVATE KEY|sk-
+tests/test_soft_failures.py::sk-|PRIVATE KEY
+# Fake German sample addresses in code/tests
+src/personal_claude_assistant/mail_listener/rules.py::a@b\.de
+android/app/src/test/**::a@x\.de
+# git SSH clone URL in setup docs
+docs/setup.md::git@github\.com

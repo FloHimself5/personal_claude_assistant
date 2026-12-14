@@ -1,0 +1,18 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please do not open a public issue for security problems. Report privately to
+`<security-contact: to be set by the maintainer, e.g. GitHub private vulnerability reporting>`
+and include steps to reproduce, the affected version (`VERSION`) and the impact. Expect an
+acknowledgement within a few days.
+
+## Scope and design notes
+
+- The assistant is self-hosted; secrets live in git-ignored `.env` / `config.yaml` and are
+  never logged unmasked.
+- The app API is token-authenticated and meant for a private network (for example a VPN),
+  not the open internet.
+- The repo is public: CI runs gitleaks and a personal-data gate (`docs/ci.md`). If you
+  find personal data or a credential in the history, report it the same way.
+- There is no telemetry; see `PRIVACY.md`.

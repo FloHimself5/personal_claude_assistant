@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **Backup**: optional off-machine copy (`backup.offsite`): the newest backup is packed with a checksum manifest, encrypted with `age` and copied to an external disk (skipped while unmounted) and/or an rclone-style command, 7 daily / 4 weekly kept; `/backup verify` decrypts the newest remote copy and checks checksums and databases; failures use the normal backup notice path. See docs/backup-offsite.md.
+- **CI**: GitHub Actions workflow (ruff, pytest, Android unit tests + debug APK artifact), a privacy gate (gitleaks plus `scripts/privacy_gate.py` with optional `PRIVACY_PATTERNS` secret and a no-telemetry check), CONTRIBUTING.md, SECURITY.md and `docs/ci.md`.
 - **Admin console**: a "Find my phone" control (Ring / Stop, optional device name) on System > This Mac & devices; it calls the findphone service in-process, rings only this instance's own user's phones and shows the real result (ringing, not reachable, rate limit). Audited as `console.ring`.
 
 ## 0.7.4 (2026-12-14) — briefing, todos, IR plugs, chat delete

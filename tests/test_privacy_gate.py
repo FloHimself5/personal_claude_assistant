@@ -1,0 +1,89 @@
+"""Tests for scripts/privacy_gate.py (fake data only)."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location(
+    "privacy_gate", Path(__file__).resolve().parent.parent / "scripts" / "privacy_gate.py"
+)
+pg = importlib.util.module_from_spec(_SPEC)
+sys.modules["privacy_gate"] = pg
+_SPEC.loader.exec_module(pg)
+
+
+def kinds(path: str, text: str, **kw) -> list[str]:
+    return [f.kind for f in pg.scan_text(path, text, **kw)]
+
+
+def test_email_flagged_but_examples_ok():
+    assert kinds("a.md", "write to jane.doe@realmail.org") == ["email"]
+    assert kinds("a.md", "a@example.com b@mail.example noreply@foo.io 1+x@users.noreply.github.com") == []
+
+
+def test_private_ips_flagged_doc_ranges_ok():
+    assert kinds("a.md", "host 192.168.1.20 and 100.100.1.2 and 10.1.2.3") == ["private-ip"] * 3
+    assert kinds("a.md", "172.20.0.1") == ["private-ip"]
+    assert kinds("a.md", "192.0.2.5 203.0.113.9 8.8.8.8 172.32.0.1 1.2.3.4.5") == []
+
+
+def test_home_paths():
+    assert kinds("a.py", "p = '/Users/someguy/Documents'") == ["home-path"]
+    assert kinds("a.py", "p = '/home/bobby/x'") == ["home-path"]
+    assert kinds("a.py", "p = '/Users/<name>/x' '/home/user/x'") == []
+
+
+def test_tokens():
+    fake = "ghp_" + "a" * 36
+    assert kinds("a.py", f"t = '{fake}'") == ["token"]
+    assert kinds("a.py", "-----BEGIN RSA PRIVATE KEY-----") == ["token"]
+    assert kinds("a.py", "nothing here") == []
+
+
+def test_telemetry_only_in_src_and_android():
+    assert kinds("src/x.py", "import sentry_sdk") == ["telemetry"]
+    assert kinds(
+        "android/app/build.gradle.kts", 'implementation("com.google.firebase:firebase-analytics")'
+    ) == ["telemetry"]
+    assert kinds("docs/privacy.md", "we never use sentry_sdk") == []
+
+
+def test_extra_patterns_do_not_leak_match():
+    rx = [re.compile(r"secretname\d+")]
+    out = pg.scan_text("a.md", "hi secretname42", extra=rx)
+    assert [f.kind for f in out] == ["personal-pattern"]
+    assert "secretname" not in str(out[0])
+
+
+def test_allowlist_file_and_line_rules():
+    rules = pg.load_allow("# c\nfoo/*.md\nbar.py::10\\.0\\.0\\.1\n")
+    assert kinds("foo/x.md", "10.9.9.9", rules=rules) == []
+    assert kinds("bar.py", "10.0.0.1", rules=rules) == []
+    assert kinds("bar.py", "10.0.0.2", rules=rules) == ["private-ip"]
+
+
+def test_scan_repo_and_cli(tmp_path):
+    def git(*a):
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "ok.txt").write_text("nothing\n")
+    (tmp_path / "bad.txt").write_text("mail me: x@realdomain.org\nfoo mypattern here\n")
+    git("add", ".")
+    found = pg.scan_repo(tmp_path, "mypattern")
+    assert {(f.path, f.kind) for f in found} == {
+        ("bad.txt", "email"),
+        ("bad.txt", "personal-pattern"),
+    }
+    (tmp_path / pg.ALLOWFILE).write_text("bad.txt\n")
+    git("add", ".")
+    assert pg.scan_repo(tmp_path, "") == []
+
+
+def test_repo_itself_is_clean():
+    root = Path(__file__).resolve().parent.parent
+    assert pg.scan_repo(root, "") == []
