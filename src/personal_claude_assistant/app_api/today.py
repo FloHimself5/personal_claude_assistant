@@ -28,6 +28,7 @@ from urllib.parse import quote
 from ..context.glance import _local, _start
 from ..delegation.report import Report
 from ..routines.schedule import parse_schedule
+from ..util.text import short
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +46,7 @@ _LEAVE = re.compile(r"leave by (\d{1,2}):(\d{2})")
 
 
 def _short(text: Any, n: int = TEXT) -> str:
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    return short(text or "", n)
 
 
 def _action(label: str, kind: str, value: str) -> dict[str, str]:

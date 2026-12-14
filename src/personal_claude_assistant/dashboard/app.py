@@ -29,6 +29,7 @@ from fastapi.templating import Jinja2Templates
 from ..delegation.reports import default_title, report_markdown, report_text
 from ..library.commands import find_files
 from ..library.store import CATEGORIES, slug
+from ..util.text import short
 from . import files as lib_files
 from . import markdown, panels
 from .context import DashboardContext
@@ -150,8 +151,7 @@ def _due(due: str | None) -> str:
 
 
 def _short(text: str, n: int = 90) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    return short(text, n)
 
 
 APP_UA = "JarvisCompanion/"

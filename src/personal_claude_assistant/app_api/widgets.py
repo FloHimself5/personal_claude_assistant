@@ -15,6 +15,7 @@ from typing import Any
 
 from ..context.glance import _start, _upcoming
 from ..todos.format import group_todos
+from ..util.text import short
 
 log = logging.getLogger(__name__)
 
@@ -26,8 +27,7 @@ PipelineLine = Callable[[date], Awaitable[str | None]]
 
 
 def _short(text: str, n: int = TEXT_CHARS) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    return short(text, n)
 
 
 def _hm(dt: datetime | None, now: datetime) -> str | None:

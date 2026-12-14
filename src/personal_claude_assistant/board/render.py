@@ -9,6 +9,7 @@ from ..todos.format import group_todos
 from ..todos.store import Todo, parse_due
 from ..usage.credits import money
 from ..usage.plan import PlanView, WindowView
+from ..util.text import short
 
 MAX_CHARS = 1800
 BAR_WIDTH = 10
@@ -46,11 +47,6 @@ def bar(percent: float | None, width: int = BAR_WIDTH) -> str:
     if p > 0 and filled == 0:
         filled = 1
     return "▰" * filled + "▱" * (width - filled) + f" {p:.0f}%"
-
-
-def short(text: str, n: int = 50) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def fmt_reset(ts: int | None, now: datetime) -> str:

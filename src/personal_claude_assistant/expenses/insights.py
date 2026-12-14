@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from ..util.text import short as _clip
 from . import analysis
 from .analysis import Filters
 from .categories import categorize, is_weak
@@ -82,11 +83,6 @@ def name_of(svc: ExpenseService, key: str) -> str:
 
 
 # -- text tables ---------------------------------------------------------------------------------
-def _clip(s: str, n: int) -> str:
-    s = " ".join(s.split())
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
 def entries_table(svc: ExpenseService, page: dict[str, Any]) -> str:
     if not page["rows"]:
         return "No matching entries."

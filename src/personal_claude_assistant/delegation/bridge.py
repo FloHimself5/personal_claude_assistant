@@ -33,6 +33,7 @@ from ..core.interfaces import (
 )
 from ..core.notice import DEFAULT_LANGUAGE, make_notice, t
 from ..core.quiet import QuietHours
+from ..util.text import short
 from .exports import with_context
 from .hold import ResultHold
 from .items import (
@@ -117,11 +118,6 @@ def _notice_dict(n: Notice) -> dict[str, str]:
     if n.inbox_id:
         d["inbox_id"] = n.inbox_id
     return d
-
-
-def short(text: str, n: int) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def elapsed(seconds: float) -> str:

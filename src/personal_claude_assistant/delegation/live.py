@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ..diagnostics.redact import hide_home, redact
+from ..util.text import short
 from .store import ACTIVE, Job
 
 log = logging.getLogger(__name__)
@@ -33,11 +34,6 @@ WAIT_ANSWER = "waiting for your answer"
 Listener = Callable[[str, dict[str, Any]], None]
 Resolve = Callable[[str], Awaitable[None]]
 """(event type, data)."""
-
-
-def short(text: str, n: int) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def scrub(text: str) -> str:

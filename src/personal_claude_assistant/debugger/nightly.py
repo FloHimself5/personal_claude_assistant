@@ -23,6 +23,7 @@ from ..diagnostics.redact import hide_personal, redact
 from ..diagnostics.tracker import ErrorStore, fingerprint
 from ..util.clock import seconds_until
 from ..util.filelock import try_lock
+from ..util.text import short
 
 if TYPE_CHECKING:
     from ..config import NightlyDebugConfig
@@ -194,8 +195,7 @@ def collect(
 
 
 def _short(text: str, n: int = 110) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= n else text[: n - 1] + "…"
+    return short(text, n)
 
 
 class NightlyDebug:

@@ -7,16 +7,13 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Any
 
+from ..util.text import short as _short
+
 MAX_TODOS = 5
 MAX_EVENTS = 2
 MAX_CHARS = 400
 TODO_CHARS = 40
 EVENT_CHARS = 30
-
-
-def _short(text: str, n: int) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def _due(due: str, now: datetime) -> str:
