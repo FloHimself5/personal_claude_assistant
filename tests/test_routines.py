@@ -930,3 +930,27 @@ async def test_classic_briefing_prompt_unchanged(tmp_path):
     prompt = agent.prompts[0][0]
     assert "chief of staff" not in prompt and "send the invoice" not in prompt
     assert prompt.startswith("Morning briefing for Discord")
+
+
+async def test_transit_line_is_looked_up_once_per_collect_run(tmp_path):
+    """`transit` and `leave` need the same leave-by line: one lookup per run, a new one on the next run."""
+
+    class Transit:
+        calls = 0
+
+        async def briefing(self):
+            self.calls += 1
+            await asyncio.sleep(0)
+            return "Dentist 10:00: leave by 09:12 (S1)"
+
+    svc = Transit()
+    ctx = make_ctx(tmp_path, extra={"transit": svc})
+    facts = await collect("briefing", ctx, extra=("leave",), only=("transit", "leave"))
+    assert facts == {
+        "transit": "Dentist 10:00: leave by 09:12 (S1)",
+        "leave": {"time": "09:12", "via": "train"},
+    }
+    assert svc.calls == 1 and ctx.shared is None
+    await collect("briefing", ctx, extra=("leave",), only=("transit", "leave"))
+    assert svc.calls == 2  # nothing is kept between runs
+    assert await collectors.transit(ctx, "briefing") and svc.calls == 3  # on its own: a plain call

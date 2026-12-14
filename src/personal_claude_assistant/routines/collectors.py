@@ -12,7 +12,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
@@ -124,6 +124,18 @@ class CollectCtx:
     workspace: Path | None = None
     """Agent workspace (memory/open.md for the chief-of-staff briefing); None = no follow-ups."""
     extra: dict[str, Any] = field(default_factory=dict)
+    shared: dict[str, asyncio.Future[Any]] | None = None
+    """Calls that several collectors of one `collect()` run need (see `once`); None outside a run."""
+
+    def once(self, key: str, call: Callable[[], Awaitable[Any]]) -> Awaitable[Any]:
+        """`call()`, made once per `collect()` run and shared by every collector that asks for `key`.
+        Outside a run (a collector called on its own) it is a plain call."""
+        if self.shared is None:
+            return call()
+        task = self.shared.get(key)
+        if task is None:
+            task = self.shared[key] = asyncio.ensure_future(call())
+        return asyncio.shield(task)  # one collector giving up must not cancel it for the other
 
     def local(self, iso: str | None) -> datetime | None:
         """UTC ISO timestamp -> naive local time."""
@@ -169,6 +181,7 @@ async def collect(
     names = [n for n in KINDS[kind] if n not in skip] + [n for n in extra if n not in KINDS[kind]]
     if only is not None:
         names = [n for n in names if n in only]
+    ctx = replace(ctx, shared={})  # a fresh set of shared calls for this run only
 
     async def one(name: str) -> Any:
         fn = REGISTRY.get(name)
@@ -305,7 +318,7 @@ async def warnings(ctx: CollectCtx, kind: str) -> Any:
 async def transit(ctx: CollectCtx, kind: str) -> Any:
     """One final-text leave-by line for today's first located appointment (transit.service)."""
     svc = ctx.extra.get("transit")
-    return await svc.briefing() if svc is not None else None
+    return await ctx.once("transit", svc.briefing) if svc is not None else None
 
 
 @collector("commute")
@@ -751,7 +764,7 @@ async def leave(ctx: CollectCtx, kind: str) -> Any:
 
     svc = ctx.extra.get("transit")
     if svc is not None:
-        line = await svc.briefing()
+        line = await ctx.once("transit", svc.briefing)  # the same lookup as the `transit` collector
         if line and (t := first_time(str(line).split("leave by", 1)[-1])):
             return {"time": t, "via": "train"}
     com = ctx.extra.get("commute")
