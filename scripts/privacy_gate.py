@@ -86,8 +86,9 @@ def load_allow(text: str) -> list[Rule]:
     return rules
 
 
-def _allowed(path: str, text: str, rules: list[Rule]) -> bool:
-    return any(fnmatch.fnmatch(path, g) and (rx is None or rx.search(text)) for g, rx in rules)
+def _rules_for(path: str, rules: list[Rule]) -> list[re.Pattern[str] | None]:
+    """The line patterns of the rules whose glob matches this file (None = the whole file is allowed)."""
+    return [rx for g, rx in rules if fnmatch.fnmatch(path, g)]
 
 
 def scan_text(
@@ -96,12 +97,14 @@ def scan_text(
     extra: list[re.Pattern[str]] | None = None,
     rules: list[Rule] | None = None,
 ) -> list[Finding]:
-    rules = rules or []
+    allow = _rules_for(path, rules or [])  # matched once per file, not once per line
+    if None in allow:
+        return []
     extra = extra or []
     out: list[Finding] = []
     telemetry = path.startswith(TELEMETRY_DIRS)
     for no, line in enumerate(content.splitlines(), 1):
-        if _allowed(path, line, rules):
+        if any(rx.search(line) for rx in allow):
             continue
         if any(rx.search(line) for rx in extra):
             out.append(Finding(path, no, "personal-pattern", "matches a PRIVACY_PATTERNS entry"))
