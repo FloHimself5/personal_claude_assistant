@@ -10,6 +10,9 @@ from .service import MessageService
 
 TOOLS = ("send_message", "add_todo_for", "recent_messages")
 NAMES = [f"mcp__messages__{n}" for n in TOOLS]
+RECENT_DEFAULT = 10
+RECENT_MAX = 50
+"""Most messages `recent_messages` returns in one call (each can be up to 4000 characters)."""
 
 
 def messages_prompt(svc: MessageService) -> str:
@@ -55,7 +58,12 @@ def messages_tools(svc: MessageService) -> list[SdkMcpTool[Any]]:
         return _text(confirmation)
 
     async def _recent(args: dict[str, Any]) -> dict[str, Any]:
-        return _text(svc.recent_text(int(args.get("limit") or 10)))
+        try:
+            limit = int(args.get("limit") or RECENT_DEFAULT)
+        except (TypeError, ValueError):
+            limit = RECENT_DEFAULT
+        # A negative LIMIT means "all rows" to SQLite: keep the answer bounded.
+        return _text(svc.recent_text(max(1, min(limit, RECENT_MAX))))
 
     send_desc = (
         f"Send a message to another person's Jarvis (members: {svc.others_text()}); it shows up there as "

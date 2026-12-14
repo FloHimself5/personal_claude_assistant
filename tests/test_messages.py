@@ -360,3 +360,21 @@ async def test_message_tools_report_errors_instead_of_raising(pair):
     assert (await text(send, {"to": "nobody", "text": "hi"})).startswith("Error:")
     assert (await text(send, {"to": "bob", "text": "hi", "reply_to": "abc"})).startswith("Error:")
     assert (await text(todo, {"to": "nobody", "text": "milk"})).startswith("Error:")
+
+
+async def test_recent_messages_tool_bounds_the_limit(pair):
+    from personal_claude_assistant.messages import tools as mt
+
+    a, _b, _pa, _pb = pair
+    for i in range(mt.RECENT_MAX + 5):
+        a.send("bob", f"note {i}", None, None)
+    recent = next(t.handler for t in mt.messages_tools(a) if t.name.endswith("recent_messages"))
+
+    async def lines(args):
+        return (await recent(args))["content"][0]["text"].splitlines()
+
+    assert len(await lines({})) == mt.RECENT_DEFAULT
+    assert len(await lines({"limit": "many"})) == mt.RECENT_DEFAULT  # was a ValueError out of the tool
+    assert len(await lines({"limit": 3})) == 3
+    assert len(await lines({"limit": 100000})) == mt.RECENT_MAX
+    assert len(await lines({"limit": -1})) == 1  # was every message ever (SQLite: LIMIT -1 = no limit)
