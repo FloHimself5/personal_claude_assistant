@@ -329,8 +329,10 @@ The `backup` feature (default on, `backup:` in `config.yaml`) is the same on eve
 with the sqlite3 backup API, plus small JSON/YAML state files. Secret-looking files are skipped. Target:
 `<jarvis root>/backups/<instance>/` (`backup.dir` overrides; folders 0700, files 0600); 7 daily and 4 weekly
 copies are kept. Once a month a restore test opens the copies; `/backup` (admin) shows the status, `/backup now`
-runs it and the restore test. The doctor has a "Backup: last success" check. The copy is local only; an
-off-machine encrypted copy is not built yet.
+runs it and the restore test. The doctor has a "Backup: last success" check. The copy is local unless
+`backup.offsite` is set ([backup-offsite.md](backup-offsite.md)): that needs the `age` binary (brew/apt `age`,
+winget `FiloSottile.age`); its `*_keychain` settings read the macOS Keychain, elsewhere `keyring`
+(`--extra secrets`).
 
 Two quiet checks run beside it: a smoke test 20 s after start (state db, `/healthz`, the public Tailscale URL
 when configured, the agent object; it posts only on failure) and a disk watch (alert below `backup.disk_min_gb`,

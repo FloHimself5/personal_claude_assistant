@@ -11,7 +11,9 @@ needs `list_command` and `prune_command`).
 
 Keys: encryption needs only the public recipient (`recipient` or `recipient_keychain`). The private identity
 (`identity_file` or `identity_keychain`) is needed only for the restore test; keep it off the machine's backup disk.
-Nothing is printed or stored in the repo.
+Nothing is printed or stored in the repo. The `*_keychain` settings read the macOS Keychain; on Linux and
+Windows the same service/account is read through `keyring` (`uv sync --extra secrets`, store it with
+`uv run keyring set <service> <account>`).
 
 - `/backup` shows the off-machine status; `/backup verify` decrypts the newest remote copy into a temp dir,
   checks the manifest checksums and opens every database (integrity_check).

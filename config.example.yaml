@@ -553,7 +553,6 @@ backup:                       # nightly local backup of all *.db (sqlite backup 
   smoke_test: true           # quick self-check after start; one quiet line only on failure
   disk_min_gb: 5              # alert below this free space (max once per 12 h); 0 = off
   disk_check_minutes: 30
-  # offsite copy: planned
 
 nightshift:
   enabled: false

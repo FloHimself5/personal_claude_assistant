@@ -143,3 +143,54 @@ def test_keychain_recipient_not_in_config(tmp_path):
     seen = []
     off = Offsite(cfg, FakeRun(tmp_path), keychain=lambda s, a: seen.append((s, a)) or "age1kc")
     assert off.configured() and off._recipient() == "age1kc" and seen == [("s", "a")]
+
+
+def test_keychain_get_uses_security_on_macos_and_keyring_elsewhere():
+    import pytest
+
+    from personal_claude_assistant.backup.offsite import OffsiteError, keychain_get
+
+    calls: list[list[str]] = []
+
+    def security(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "age1mac\n", "")
+
+    assert keychain_get("s", "a", platform="darwin", run=security) == "age1mac"
+    assert calls[0][:2] == ["security", "find-generic-password"]
+
+    def missing(argv, **kw):
+        raise FileNotFoundError(argv[0])
+
+    with pytest.raises(OffsiteError, match="Keychain lookup failed"):
+        keychain_get("s", "a", platform="darwin", run=missing)
+
+    for platform in ("linux", "win32"):  # never starts the macOS tool there
+        got = keychain_get("s", "a", platform=platform, run=missing, keyring=lambda s, a: f"age1-{s}-{a}")
+        assert got == "age1-s-a"
+
+
+def test_keyring_get_reports_missing_package_and_empty_item(monkeypatch):
+    import sys
+    import types
+
+    import pytest
+
+    from personal_claude_assistant.backup.offsite import OffsiteError, keyring_get
+
+    monkeypatch.setitem(sys.modules, "keyring", None)  # import fails: package not installed
+    with pytest.raises(OffsiteError, match="--extra secrets"):
+        keyring_get("s", "a")
+    store = {("s", "a"): " age1ring\n"}
+    fake = types.SimpleNamespace(get_password=lambda s, a: store.get((s, a)))
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    assert keyring_get("s", "a") == "age1ring"
+    with pytest.raises(OffsiteError, match="not readable"):
+        keyring_get("s", "other")
+
+    def locked(s, a):
+        raise RuntimeError("store locked: details that must not leak")
+
+    monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(get_password=locked))
+    with pytest.raises(OffsiteError, match=r"keyring lookup failed \(RuntimeError\)$"):
+        keyring_get("s", "a")

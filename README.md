@@ -340,7 +340,7 @@ the same `Feature` contract, and third parties add theirs through entry points (
   only, never chat, memory, health or money.
 - **Security check and backups.** A nightly local scan (no model) looks for secrets in new files, loose
   permissions, repo leaks and symlinks leaving the workspace. Nightly backups stay on the machine, skip secret
-  files, and are restore-tested monthly; an off-machine copy is not built yet.
+  files, and are restore-tested monthly; an encrypted off-machine copy is optional (docs/backup-offsite.md).
 - **Unofficial integrations.** The Lidl Plus sync is off by default and documented as a risk.
 - **Least privilege for agents.** Every sub-agent tool call is matched against its rules; unmatched calls need
   confirmation by default. Bash rules match command globs and never match commands containing shell

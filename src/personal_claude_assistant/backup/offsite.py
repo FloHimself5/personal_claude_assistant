@@ -2,8 +2,9 @@
 
 The dated backup folder becomes one tar.gz (with a sha256 manifest), encrypted with the `age` binary to a
 recipient, and is copied to an external-disk path and/or handed to a configured command (rclone style).
-The key never lives in the repo: the recipient and the restore identity come from config or the macOS
-Keychain and are never logged. Everything external goes through `run`, so tests inject a fake."""
+The key never lives in the repo: the recipient and the restore identity come from config or the OS
+secret store (macOS Keychain, elsewhere `keyring`) and are never logged.
+Everything external goes through `run`, so tests inject a fake."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import json
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import tempfile
 from collections.abc import Callable
@@ -39,13 +41,44 @@ def default_run(argv: list[str]) -> subprocess.CompletedProcess[str]:
         raise OffsiteError(f"`{argv[0]}` timed out") from e
 
 
-def keychain_get(service: str, account: str) -> str:
-    r = subprocess.run(
-        ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def keyring_get(service: str, account: str) -> str:
+    """The OS secret store through ``keyring`` (extra ``secrets``): Secret Service/KWallet on Linux,
+    Credential Manager on Windows."""
+    try:
+        import keyring
+    except ImportError:
+        raise OffsiteError(
+            "offsite: *_keychain needs the keyring package on this OS (`uv sync --extra secrets`)"
+        ) from None
+    try:
+        value = keyring.get_password(service, account)
+    except Exception as e:  # noqa: BLE001 - backend errors (no secret service, locked store, …)
+        raise OffsiteError(f"offsite: keyring lookup failed ({type(e).__name__})") from None
+    if not value or not value.strip():
+        raise OffsiteError(f"Keyring item {service}/{account} not readable")
+    return value.strip()
+
+
+def keychain_get(
+    service: str,
+    account: str,
+    *,
+    platform: str = sys.platform,
+    run: Callable[..., Any] = subprocess.run,
+    keyring: Callable[[str, str], str] = keyring_get,
+) -> str:
+    """A secret from the macOS Keychain (``security``); on other systems from ``keyring``."""
+    if platform != "darwin":
+        return keyring(service, account)
+    try:
+        r = run(
+            ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as e:
+        raise OffsiteError(f"offsite: Keychain lookup failed ({type(e).__name__})") from None
     if r.returncode != 0 or not r.stdout.strip():
         raise OffsiteError(f"Keychain item {service}/{account} not readable")
     return r.stdout.strip()
