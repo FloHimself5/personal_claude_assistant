@@ -20,8 +20,10 @@ OWN_KEYS: tuple[str, ...] = (
     "ZEPP_PASSWORD",
     "OWNTRACKS_USER",
     "OWNTRACKS_PASSWORD",
+    "TS_AUTHKEY",
 )
-"""Keys only this process reads (instances/secrets_state.py lists the same names for the console)."""
+"""Keys only this process reads (instances/secrets_state.py lists the same names for the console), and the
+Tailscale sidecar's key, which docker-compose.yml has the user put into the same container env file."""
 
 KEEP_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
 """Never withheld, even when config.yaml names such a variable: the CLI signs in with these."""

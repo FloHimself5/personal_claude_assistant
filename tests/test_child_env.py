@@ -28,8 +28,14 @@ def clean(monkeypatch):
 
 
 def test_only_keys_that_are_set_are_handed_over_empty():
-    env = {"DISCORD_TOKEN": "abc", "ZEPP_EMAIL": "", "PATH": "/bin", "ANTHROPIC_API_KEY": "k"}
-    assert child_env.withheld_env(env) == {"DISCORD_TOKEN": ""}
+    env = {
+        "DISCORD_TOKEN": "abc",
+        "ZEPP_EMAIL": "",
+        "PATH": "/bin",
+        "ANTHROPIC_API_KEY": "k",
+        "TS_AUTHKEY": "t",
+    }
+    assert child_env.withheld_env(env) == {"DISCORD_TOKEN": "", "TS_AUTHKEY": ""}
     assert child_env.withheld_env({}) == {}
 
 
