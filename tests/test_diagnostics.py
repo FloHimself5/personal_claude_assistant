@@ -41,6 +41,8 @@ from personal_claude_assistant.doctor import build_checks
         ("Authorization: Bearer eyJhbGciOi.abc-def", "eyJhbGciOi", "Bearer <redacted>"),
         ("login password=hunter22 user=x", "hunter22", "user=x"),
         ("passwd: letmein", "letmein", "passwd: <redacted>"),
+        ("Passwort: geheim1", "geheim1", "Passwort: <redacted>"),
+        ("app_kennwort=geheim2 x", "geheim2", "app_kennwort=<redacted> x"),
         ('{"api_key": "AKIA123", "n": 1}', "AKIA123", '"n": 1'),
         ("client_secret=abc123&x=1", "abc123", "&x=1"),
         ("headers hue-application-key: AbCd1234", "AbCd1234", "hue-application-key"),

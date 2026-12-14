@@ -8,7 +8,7 @@ from pathlib import Path
 
 MASK = "<redacted>"
 _KEYS = (
-    r"token|password|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
+    r"token|password|passwort|kennwort|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
     r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey"
 )
 _PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
