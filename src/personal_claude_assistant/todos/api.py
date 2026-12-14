@@ -46,7 +46,7 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
     added: dict[str, int] = {}
 
     def replay(cid: Any) -> dict[str, Any] | None:
-        """A repeated `client_id` (an offline add the phone re-sent) returns the first result, no second todo."""
+        """A repeated `client_id` (an offline add the phone re-sent) returns the first result."""
         if seen.first_time("todo", cid):
             return None
         old = store.get(added[cid]) if isinstance(cid, str) and cid in added else None
