@@ -188,7 +188,7 @@ uv run assistant -v
 Service (a Task Scheduler task; generated, tested with fakes, not yet run on a real Windows machine):
 
 ```powershell
-python scripts\install_service.py            # classic single instance: task personal-claude-assistant
+uv run python scripts\install_service.py     # classic single instance: task personal-claude-assistant
 uv run jarvis-instances new alice            # or one task per instance: personal-claude-assistant-alice
 schtasks /Query /TN personal-claude-assistant-alice
 ```

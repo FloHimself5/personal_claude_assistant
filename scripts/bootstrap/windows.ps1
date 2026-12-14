@@ -55,5 +55,7 @@ Done. Next steps:
      than %LOCALAPPDATA%\personal-claude-assistant.
   2. Claude login for this user:   uv run jarvis-claude auth login     (or set ANTHROPIC_API_KEY in .env)
   3. Try it:                       uv run assistant -v
-  4. Start it at logon:            Task Scheduler or NSSM, see docs\platforms.md ("Windows service")
+  4. Start it at logon:            uv run python scripts\install_service.py   (a Task Scheduler task)
+     Several instances:            uv run jarvis-instances new <name>         (docs\instances.md)
+     Details and NSSM by hand:     docs\platforms.md, section "Windows"
 "@
