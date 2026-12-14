@@ -1,23 +1,18 @@
 # Extends the default rules. Test fixtures use fake tokens/keys on purpose.
+# Single [allowlist] block: CI pins gitleaks 8.21.2, which predates [[allowlists]].
 title = "personal_claude_assistant"
 
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Fake fixtures and docs"
+[allowlist]
+description = "Fake fixtures, docs and known false positives"
 paths = [
   '''^tests/''',
   '''^docs/''',
   '''\.example(\.[a-z]+)?$''',
   '''^scripts/privacy_gate\.py$''',
-]
-
-# Source lines that merely look like keys (a pref-key constant, a size expression).
-[[allowlists]]
-description = "generic-api-key false positives in source"
-targetRules = ["generic-api-key"]
-paths = [
+  # Source lines that merely look like keys (a pref-key constant, a size expression).
   '''^android/app/src/.*\.kt$''',
   '''^src/personal_claude_assistant/(main|wiring/web)\.py$''',
 ]
