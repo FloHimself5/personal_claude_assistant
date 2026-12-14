@@ -81,6 +81,14 @@ def make(repo: Path, tmp_path: Path, execf: Exec, now: datetime | None = None, *
     return svc, posts
 
 
+async def test_chat_lines_hide_the_home_folder(repo, tmp_path):
+    svc, posts = make(repo, tmp_path, Exec())
+    home = str(Path.home())
+    said = await svc._reply(f"Not applied: fatal: cannot lock {home}/proj/.git/index (pat@mail.example)")
+    assert said == "Not applied: fatal: cannot lock ~/proj/.git/index (<email>)"
+    assert posts[-1][0] == said and posts[-1][2].title == said
+
+
 def test_lockdiff_headline_and_failed():
     cs = lockdiff.changes(LOCK_OLD, LOCK_NEW)
     assert [c.line() for c in cs] == ["a 1.2.3 -> 1.2.4", "b 2.0.0 -> 2.1.0"]

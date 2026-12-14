@@ -17,7 +17,7 @@ from ..core.interfaces import Card, CardButton, CardSection, CardStat, IncomingM
 from ..core.quiet import QuietHours, parse_hhmm
 from ..core.usage_gate import usage_gate
 from ..debugger.git import GitError
-from ..diagnostics.redact import redact
+from ..diagnostics.redact import hide_personal, redact
 from . import gitops
 from .cli import CliResult, CliRunner, cli_args, is_max_turns, parse_limit, result_text
 
@@ -440,8 +440,12 @@ class NightShift:
             )
         await self._prune()
 
-    async def _say(self, text: str) -> None:
+    async def _say(self, text: str) -> str:
+        """Post a plain line to chat. Test output and git errors quote paths below the home folder (the
+        account name) and whatever a failing test printed: masked first. Returns what was posted."""
+        text = hide_personal(text)
         await self.post(text, None, Card(title=text, kind="quiet"))
+        return text
 
     def latest(self) -> str | None:
         try:
@@ -494,8 +498,7 @@ class NightShift:
         register_action("nightshift.discard", discard)
 
     async def _reply(self, text: str) -> str:
-        await self._say(text)
-        return text
+        return await self._say(text)
 
     async def _prune(self) -> None:
         """Keep the newest `keep_branches`; old merged ones go silently, old unmerged ones after asking."""

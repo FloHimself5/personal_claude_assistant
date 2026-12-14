@@ -363,6 +363,19 @@ async def test_merge_refused_when_tests_fail_or_repo_dirty(repo, tmp_path):
     assert gitops.branches(repo) == ["night/2026-12-10"]
 
 
+async def test_chat_lines_hide_the_home_folder_and_addresses(repo, tmp_path):
+    import sys
+    from pathlib import Path
+
+    ns, posts = await run_one_night(repo, tmp_path)
+    home = str(Path.home())
+    script = f"import sys; print(r'{home}/proj/t.py:3: failed for pat@mail.example'); sys.exit(1)"
+    ns.cfg.test_command = [sys.executable, "-c", script]
+    msg = await ns.merge()
+    assert "tests fail" in msg and "~/proj/t.py:3: failed for <email>" in msg
+    assert home not in msg and posts[-1][0] == msg and home not in posts[-1][2].title
+
+
 async def test_merge_commit_when_main_moved(repo, tmp_path):
     ns, _ = await run_one_night(repo, tmp_path)
     (repo / "m.txt").write_text("m")

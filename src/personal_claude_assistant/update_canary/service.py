@@ -18,7 +18,7 @@ from ..core.interfaces import Card, CardButton, CardSection, CardStat
 from ..core.quiet import parse_hhmm
 from ..debugger import git as g
 from ..debugger.git import GitError
-from ..diagnostics.redact import redact
+from ..diagnostics.redact import hide_personal, redact
 from . import advisory, gitops, lockdiff
 
 if TYPE_CHECKING:
@@ -251,8 +251,12 @@ class UpdateCanary:
             choices = {"apply": ("update_canary.apply", {"branch": branch}), **choices}
         await self.post(card.title, durable_choices(choices), card)
 
-    async def _say(self, text: str) -> None:
+    async def _say(self, text: str) -> str:
+        """Post a plain line to chat; paths below the home folder and secrets in test or git output are
+        masked first. Returns what was posted."""
+        text = hide_personal(text)
         await self.post(text, None, Card(title=text, kind="quiet"))
+        return text
 
     # -- buttons ---------------------------------------------------------------------------------
     def _wt_of(self, branch: str) -> Path:
@@ -298,8 +302,7 @@ class UpdateCanary:
         return text
 
     async def _reply(self, text: str) -> str:
-        await self._say(text)
-        return text
+        return await self._say(text)
 
     def _register_actions(self) -> None:
         def reg(name: str, fn: Callable[[str], Awaitable[str]]) -> None:
