@@ -473,6 +473,10 @@ plugs:
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
   #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true
   #                           # (fridge...) = switching off needs an explicit confirm
+  #                           # IR/RF blaster (no state feedback, optimistic on/off): provider: http_ir, host = the
+  #                           # blaster, commands = HTTP request per learned code (GET path or {method, path, json}):
+  #                           # {name: "Fan", host: "192.0.2.20", provider: http_ir,
+  #                           #  commands: {on: "/cm?cmnd=IRSend%20...", off: "/cm?cmnd=IRSend%20...", toggle: "/send/fan"}}
   rules: []                   # plug power drives lights (edge-triggered, needs smarthome): e.g.
   #                           # [{plug: "TV", lights: "TV lights", on_above_w: 8.0, off_below_w: 3.0,
   #                           #   off_delay_seconds: 30, on_delay_seconds: 0, enabled: true}]

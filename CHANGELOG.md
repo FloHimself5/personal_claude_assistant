@@ -4,6 +4,7 @@
 - **Briefing**: one sectioned card (fixed order, per-section switches, weekday / weekend / travel adaptive) with parcels and money sections, a "Read it to me" button, a short chat pointer and a chat tool to switch sections.
 - **Todos**: projects, priority, repeat, reminders, quick add, focus top 3 on Today, offline queue; chat card with Done buttons.
 - **Plugs**: plug power can drive lights (rules with hysteresis and off delay), checked every second; Shelly websocket push feeds the rules at once.
+- **Plugs**: IR/RF-controlled devices via a generic HTTP blaster provider (`provider: http_ir`, per-device on/off/toggle requests, optimistic state); see docs/plugins.md.
 - **Dev inbox**: admin-only notes from the phone to the dev session (`dev_note`, `/dev`, `scripts/dev_inbox.py`).
 - **Fixes**: a feature shutdown error in travel_auto; network timeouts in the live driving updates now log one line instead of a traceback; `aiohttp` is declared as a dependency.
 

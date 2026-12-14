@@ -196,3 +196,12 @@ the briefing line. It is never applied to, and never translates:
 Rules: `learning.immersion.rescue: false` always wins over the stored setting (logged when they differ), the
 streak rescue ends at local midnight, `/learn off today` or "heute kein Französisch" works at any time including
 mid-rescue, and each instance keeps its own `learning.db`.
+
+## Plugs: IR/RF devices (`provider: http_ir`)
+
+A plug device with `provider: http_ir` is an IR/RF blaster reached over HTTP (Tasmota `IRsend`, a Broadlink
+REST bridge, ...). `host` is the blaster; `commands` maps `on`/`off`/`toggle` to a learned-code request
+(`"/path?query"` for GET, or `{method, path, json}`). There is no state feedback: the state shown is what
+Jarvis last sent (starts "off"), and no power readings exist. With only `toggle` configured, on/off send it
+only when the optimistic state differs. Example in `config.example.yaml`. MQTT blasters are not supported
+(would need a new dependency).

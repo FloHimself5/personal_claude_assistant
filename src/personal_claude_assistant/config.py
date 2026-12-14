@@ -1972,6 +1972,11 @@ class PlugDeviceConfig(BaseModel):
     critical: bool = False
     """Fridge/freezer etc.: switching off needs an explicit confirm."""
     aliases: list[str] = Field(default_factory=list)
+    provider: Literal["shelly", "http_ir"] = "shelly"
+    """`http_ir`: an IR/RF blaster behind an HTTP endpoint (Tasmota IRsend, Broadlink REST bridge, ...);
+    no state feedback, so the state is tracked optimistically."""
+    commands: dict[str, str | dict[str, Any]] = Field(default_factory=dict)
+    """http_ir only: keys on/off/toggle -> "/path?query" (GET) or {method, path, json}."""
 
 
 class PlugRuleConfig(BaseModel):

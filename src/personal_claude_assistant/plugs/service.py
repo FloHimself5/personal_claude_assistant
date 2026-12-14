@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from ..config import PlugDeviceConfig, PlugsConfig
+from .http_ir import HttpIrClient
 from .shelly import PlugError, PlugStatus, ShellyClient
 
 ALL_NAMES = {"all", "alle", "alles", "everything", "every", "*"}
@@ -17,7 +18,7 @@ class PlugService:
     def __init__(self, cfg: PlugsConfig, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.cfg = cfg
         self.devices = {d.name: d for d in cfg.devices}
-        self._clients: dict[str, ShellyClient] = {}
+        self._clients: dict[str, ShellyClient | HttpIrClient] = {}
         self._transport = transport
 
     def resolve(self, name: str) -> PlugDeviceConfig:
@@ -32,9 +33,13 @@ class PlugService:
                 return d
         raise LookupError(f"unknown plug '{name}' (known: {', '.join(self.devices) or 'none'})")
 
-    def _client(self, d: PlugDeviceConfig) -> ShellyClient:
+    def _client(self, d: PlugDeviceConfig) -> ShellyClient | HttpIrClient:
         c = self._clients.get(d.name)
-        if c is None:
+        if c is None and d.provider == "http_ir":
+            c = self._clients[d.name] = HttpIrClient(
+                d.host, d.commands, timeout=self.cfg.timeout_seconds, transport=self._transport
+            )
+        elif c is None:
             user = os.environ.get(d.user_env, "") if d.user_env else ""
             pw = os.environ.get(d.password_env, "") if d.password_env else ""
             c = self._clients[d.name] = ShellyClient(
