@@ -16,6 +16,9 @@ sys.modules["privacy_gate"] = pg
 _SPEC.loader.exec_module(pg)
 
 
+MAC_HOME = "/Us" + "ers"  # built in two parts so the literal path never appears in the repo
+
+
 def kinds(path: str, text: str, **kw) -> list[str]:
     return [f.kind for f in pg.scan_text(path, text, **kw)]
 
@@ -32,9 +35,9 @@ def test_private_ips_flagged_doc_ranges_ok():
 
 
 def test_home_paths():
-    assert kinds("a.py", "p = '/Us' + 'ers/someguy/Documents'") == ["home-path"]
+    assert kinds("a.py", f"p = '{MAC_HOME}/someguy/Documents'") == ["home-path"]
     assert kinds("a.py", "p = '/home/bobby/x'") == ["home-path"]
-    assert kinds("a.py", "p = '/Us' + 'ers/<name>/x' '/home/user/x'") == []
+    assert kinds("a.py", f"p = '{MAC_HOME}/<name>/x' '/home/user/x'") == []
 
 
 def test_tokens():
