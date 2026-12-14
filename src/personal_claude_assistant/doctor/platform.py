@@ -76,6 +76,14 @@ def platform_report(
         if ml.imap_via == "system_python" and which(ml.system_python) is None:
             problems.append(f"mail imap_via system_python: {ml.system_python} not found")
 
+    bk = getattr(settings, "backup", None)
+    off = getattr(bk, "offsite", None)
+    if off is not None and getattr(bk, "enabled", False):
+        if which("age") is None:
+            problems.append("off-machine backup needs the age tool (brew/apt `age`, winget FiloSottile.age)")
+        if not mac and (off.recipient_keychain or off.identity_keychain) and not has_module("keyring"):
+            problems.append("off-machine backup *_keychain needs keyring (`uv sync --extra secrets`)")
+
     media = getattr(settings, "media", None)
     if media is not None and getattr(media, "enabled", False):
         backend = media.stt_backend

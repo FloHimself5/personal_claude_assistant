@@ -83,6 +83,7 @@ without it; everything else only matters for the named feature.
 | 25 | `osascript`, `iconutil` | `scripts/install_desktop_app.py`: build `Jarvis.app`, Desktop alias | macOS | none; use the dashboard PWA | optional |
 | 26 | Fonts for the usage chart | Helvetica/SF/Arial, DejaVu Sans as fallback | all | apt `fonts-dejavu-core`; Pillow's built-in font otherwise | optional |
 | 26a | `pdftoppm` (Poppler) | library thumbnails of PDFs without an embedded page image (scans work without it, via pypdf) | all (macOS falls back to QuickLook's `qlmanage`) | brew `poppler` / apt `poppler-utils`; not installed by the bootstrap scripts or the Docker image, such PDFs then show no thumbnail | optional |
+| 26b | `age` | encrypts the off-machine backup copy (`backup.offsite`, docs/backup-offsite.md) | all | brew/apt `age`, winget `FiloSottile.age`; not in the bootstrap scripts or the Docker image; the doctor's Platform check reports it when missing | optional |
 | 27 | Sub-agent folders and their own tools | each `agents.yaml` entry is a Claude Code project with its own dependencies (for example a job-hunt agent's fastembed/onnxruntime scripts) | per agent | install per agent folder; not part of this repo | optional |
 
 ### Development only

@@ -674,3 +674,21 @@ def test_bootguard_revert_reads_git_output_as_utf8(tmp_path, monkeypatch):
     monkeypatch.setattr(bootguard.subprocess, "run", fake_run)
     assert bootguard.revert(tmp_path, "abc123") == (True, "")
     assert seen and all(kw["encoding"] == "utf-8" and kw["errors"] == "replace" for kw in seen)
+
+
+def test_platform_checks_offsite_backup_tools(tmp_path):
+    item = KeychainItem(service="s", account="a")
+    s = _settings(tmp_path, backup=dict(offsite=dict(recipient_keychain=item, disk_path=str(tmp_path))))
+    assert _report(s, platform="linux", apple_silicon=False)[2] == []
+    no_age = _report(s, platform="darwin", apple_silicon=True, which=lambda t: None, exists=lambda p: True)
+    assert [p for p in no_age[2] if "age tool" in p]
+    no_ring = _report(s, platform="linux", apple_silicon=False, has_module=lambda m: m != "keyring")
+    assert [p for p in no_ring[2] if "keyring" in p and "off-machine" in p]
+    assert not [p for p in _report(s, platform="darwin", has_module=lambda m: False)[2] if "keyring" in p]
+    plain = _settings(tmp_path, backup=dict(offsite=dict(recipient="age1x", disk_path=str(tmp_path))))
+    assert not [p for p in _report(plain, platform="linux", has_module=lambda m: False)[2] if "backup" in p]
+    off = _settings(tmp_path, backup=dict(enabled=False, offsite=dict(recipient="age1x")))
+    assert not [p for p in _report(off, platform="linux", which=lambda t: None)[2] if "backup" in p]
+    assert not [
+        p for p in _report(_settings(tmp_path), platform="linux", which=lambda t: None)[2] if "age" in p
+    ]
