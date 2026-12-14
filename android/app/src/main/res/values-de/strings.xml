@@ -1938,6 +1938,9 @@
     <string name="ts_prio_normal">Normal</string>
     <string name="ts_prio_high">Hoch</string>
     <string name="ts_due_week">In einer Woche</string>
+    <string name="ts_due_pick">Datum wählen</string>
+    <string name="ts_due_time">Uhrzeit</string>
+    <string name="ts_due_no_time">Ohne Uhrzeit</string>
     <string name="ts_remind_none">Keine Erinnerung</string>
     <string name="ts_remind_hour">In 1 Stunde</string>
     <string name="ts_remind_evening">Heute 18:00</string>

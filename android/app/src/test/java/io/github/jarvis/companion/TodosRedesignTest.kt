@@ -140,4 +140,16 @@ class TodosRedesignTest {
         assertEquals(listOf(1, 1, 2, 1), rows.map { it.size })
         assertEquals(CardKind.TODOS, rows[1][0].kind)
     }
+
+    @Test
+    fun dueFromPickersAndClientId() {
+        assertEquals("2026-12-24", TodosLogic.dueAt("2026-12-24", null))
+        assertEquals("2026-12-24 09:05", TodosLogic.dueAt("2026-12-24", TodosLogic.clock(9, 5)))
+        assertEquals("09:05", TodosLogic.dueTime("2026-12-24 09:05"))
+        assertNull(TodosLogic.dueTime("2026-12-24"))
+        val a = TodosLogic.addOp(-1, "x", quick = true, project = null)
+        val b = TodosLogic.addOp(-1, "x", quick = true, project = null)
+        assertTrue(a.optString("client_id").startsWith("td-"))
+        assertTrue(a.optString("client_id") != b.optString("client_id"))
+    }
 }

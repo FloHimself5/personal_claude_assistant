@@ -97,6 +97,15 @@ object TodosLogic {
 
     fun canAdd(text: String) = text.isNotBlank()
 
+    /** A due string from a picked [date] ("yyyy-MM-dd") and an optional [time] ("HH:mm"). */
+    fun dueAt(date: String, time: String?): String = if (time.isNullOrBlank()) date else "$date $time"
+
+    /** The "HH:mm" part of a due string, null for a date-only due. */
+    fun dueTime(due: String?): String? = due?.drop(11)?.takeIf { it.length >= 5 }?.take(5)
+
+    /** "HH:mm" for a picked hour and minute. */
+    fun clock(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+
     /** A project the quick line can carry as `#name` (one word); other names go through the plain add. */
     fun hashable(project: String) = project.isNotBlank() && project.none { it.isWhitespace() || it == '#' }
 
@@ -156,6 +165,7 @@ object TodosLogic {
 
     fun addOp(tid: Int, text: String, quick: Boolean, project: String?, fields: JSONObject = JSONObject()): JSONObject =
         JSONObject().put("op", if (quick) QUICK else ADD).put("tid", tid).put("text", text.trim())
+            .put("client_id", "td-" + java.util.UUID.randomUUID()) // the server drops a re-sent add with the same id
             .apply { project?.let { put("project", it) } }.also { o -> fields.keys().forEach { o.put(it, fields.get(it)) } }
 
     /** [prev] with [fields] on top (null = clear); the fields of one queued edit or of a todo not sent yet. */

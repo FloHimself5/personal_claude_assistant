@@ -173,12 +173,14 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     private suspend fun sendAdd(a: Api, op: JSONObject): JSONObject? {
         val text = op.optString("text")
         val project = if (op.has("project")) op.optString("project") else null
+        val cid = op.optString("client_id").ifEmpty { null }
+        fun JSONObject.withId() = apply { cid?.let { put("client_id", it) } }
         return if (op.optString("op") == TodosLogic.QUICK) {
             if (project == null || TodosLogic.hashable(project)) {
-                a.json("POST", "/todos/quick", JSONObject().put("text", TodosLogic.quickText(text, project)))
-            } else a.json("POST", "/todos", TodosLogic.addBody(text, null, project))
+                a.json("POST", "/todos/quick", JSONObject().put("text", TodosLogic.quickText(text, project)).withId())
+            } else a.json("POST", "/todos", TodosLogic.addBody(text, null, project).withId())
         } else {
-            a.json("POST", "/todos", TodosLogic.addBody(text, op.optString("due").ifEmpty { null }, project, op.optString("priority", "none"), op.optString("repeat", "none"), op.optString("remind_at").ifEmpty { null }))
+            a.json("POST", "/todos", TodosLogic.addBody(text, op.optString("due").ifEmpty { null }, project, op.optString("priority", "none"), op.optString("repeat", "none"), op.optString("remind_at").ifEmpty { null }).withId())
         }
     }
 

@@ -16,7 +16,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -160,9 +169,44 @@ private fun priorityLabel(p: String) = stringResource(
 )
 
 /** Detail row of one todo: priority, repeat, project, due date, reminder. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoEditor(t: TodoRow, ui: TodosUi, onEdit: (JSONObject) -> Unit) {
     var project by rememberSaveable(t.id) { mutableStateOf(t.project.orEmpty()) }
+    var pickDate by remember { mutableStateOf(false) }
+    var pickTime by remember { mutableStateOf(false) }
+    if (pickDate) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = (t.due?.take(10) ?: LocalDate.now().toString()).let { runCatching { LocalDate.parse(it).toEpochDay() * 86_400_000L }.getOrNull() })
+        DatePickerDialog(
+            onDismissRequest = { pickDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    picker.selectedDateMillis?.let { ms ->
+                        onEdit(JSONObject().put("due", TodosLogic.dueAt(LocalDate.ofEpochDay(Math.floorDiv(ms, 86_400_000L)).toString(), TodosLogic.dueTime(t.due))))
+                    }
+                    pickDate = false
+                }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton(onClick = { pickDate = false }) { Text(stringResource(R.string.cancel)) } },
+        ) { DatePicker(picker) }
+    }
+    if (pickTime && t.due != null) {
+        val at = TodosLogic.dueTime(t.due)?.split(":")
+        val picker = rememberTimePickerState(at?.getOrNull(0)?.toIntOrNull() ?: 9, at?.getOrNull(1)?.toIntOrNull() ?: 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            confirmButton = {
+                TextButton(onClick = { onEdit(JSONObject().put("due", TodosLogic.dueAt(t.due.take(10), TodosLogic.clock(picker.hour, picker.minute)))); pickTime = false }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = {
+                Row {
+                    if (TodosLogic.dueTime(t.due) != null) TextButton(onClick = { onEdit(JSONObject().put("due", t.due.take(10))); pickTime = false }) { Text(stringResource(R.string.ts_due_no_time)) }
+                    TextButton(onClick = { pickTime = false }) { Text(stringResource(R.string.cancel)) }
+                }
+            },
+            text = { TimePicker(picker) },
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(start = 40.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         EditRow(R.string.ts_todo_priority) {
             TodosLogic.LEVELS.forEach { p -> Pill(priorityLabel(p), strong = t.priority == p) { onEdit(JSONObject().put("priority", p)) } }
@@ -175,6 +219,13 @@ private fun TodoEditor(t: TodoRow, ui: TodosUi, onEdit: (JSONObject) -> Unit) {
             listOf(R.string.ts_due_none, R.string.ts_due_today, R.string.ts_due_tomorrow, R.string.ts_due_week).forEachIndexed { i, label ->
                 val value = TodosLogic.dueFor(i, today)
                 Pill(stringResource(label), strong = t.due?.take(10) == value) { onEdit(JSONObject().put("due", value ?: JSONObject.NULL)) }
+            }
+            val presets = (1..3).map { TodosLogic.dueFor(it, today) }
+            val custom = t.due != null && t.due.take(10) !in presets
+            Pill(if (custom) TodosLogic.dueLabel(t.due!!) else stringResource(R.string.ts_due_pick), strong = custom) { pickDate = true }
+            if (t.due != null) {
+                val time = TodosLogic.dueTime(t.due)
+                Pill(time ?: stringResource(R.string.ts_due_time), strong = time != null) { pickTime = true }
             }
         }
         EditRow(R.string.ts_todo_remind) {

@@ -95,3 +95,19 @@ async def test_messages_send_and_latest(parts, tmp_path):
         r = await c.post("/api/v1/messages/send", headers=auth, json={"text": "hi"})
         assert r.status_code == 404
     a.store.close()
+
+
+async def test_todo_add_client_id_dedupes(parts, tmp_path):
+    store = TodoStore(tmp_path / "state.db")
+    auth = parts[2]
+    async with client(parts, todos=store) as c:
+        for path, body in (("/todos", {"text": "a"}), ("/todos/quick", {"text": "b tomorrow"})):
+            body = {**body, "client_id": "td-" + path}
+            first = (await c.post(f"/api/v1{path}", json=body, headers=auth)).json()
+            again = (await c.post(f"/api/v1{path}", json=body, headers=auth)).json()
+            assert "duplicate" not in first and again["duplicate"] is True
+            assert again["todo"]["id"] == first["todo"]["id"]
+        assert len(store.list("open")) == 2
+        await c.post("/api/v1/todos", json={"text": "c"}, headers=auth)
+        await c.post("/api/v1/todos", json={"text": "c"}, headers=auth)
+        assert len(store.list("open")) == 4
