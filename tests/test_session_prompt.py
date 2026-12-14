@@ -83,6 +83,26 @@ def test_prompt_order_static_first_and_no_memory(tmp_path):
     assert full.index("FRAG") < full.index('name="MEMORY.md"') < full.index("NOTEVALUE")
 
 
+def test_memory_context_keeps_only_the_newest_part_of_a_runaway_daily_note(tmp_path):
+    from datetime import date
+
+    from personal_claude_assistant.core import prompt as prompt_mod
+
+    mem = tmp_path / "memory"
+    mem.mkdir()
+    lines = [f"- note {i:04d} " + "x" * 80 for i in range(400)]  # about 36k characters
+    (mem / "2026-03-10.md").write_text("# 2026-03-10\n\n" + "\n".join(lines), encoding="utf-8")
+    (mem / "2026-03-09.md").write_text("# 2026-03-09\n\n- short day", encoding="utf-8")
+    (mem / "profile.md").write_text("p" * 30_000, encoding="utf-8")
+    ctx = prompt_mod.build_memory_context(tmp_path, ["MEMORY.md"], date(2026, 3, 10), 2)
+    today = ctx.split('<workspace_file name="memory/2026-03-10.md">\n', 1)[1]
+    assert today.startswith("… (") and "earlier characters not shown; use `read_notes` or `recall`" in today
+    assert "note 0399" in today and "note 0000" not in today  # the newest end stays, whole lines only
+    assert today.splitlines()[1].startswith("- note ")
+    assert len(today) < prompt_mod.MAX_DAILY_NOTE_CHARS + 200
+    assert "- short day" in ctx and "p" * 30_000 in ctx  # a normal day and the profile are untouched
+
+
 async def test_memory_in_first_turn_only_and_rebuild_only_on_static_change(tmp_path, fake_sdk, caplog):
     a = make_agent(tmp_path)
     await a.run("k", "hello")

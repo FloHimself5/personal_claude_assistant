@@ -59,11 +59,23 @@ MINIMAL_PROMPT = (
 )
 
 
-def _file_block(workspace: Path, name: str) -> str | None:
+MAX_DAILY_NOTE_CHARS = 20_000
+"""Most of one daily note that rides in `<memory_context>` (about 5k tokens, the newest part): the block
+is sent with every fresh session and every persona one-shot, so a runaway note must not ride along whole."""
+
+
+def _file_block(workspace: Path, name: str, newest: int | None = None) -> str | None:
+    """`newest`: keep only that many characters from the end (whole lines) and say what was left out."""
     path = workspace / name
     if not path.is_file():
         return None
     content = path.read_text(encoding="utf-8").strip()
+    if newest is not None and len(content) > newest:
+        tail = content[-newest:].split("\n", 1)[-1]
+        content = (
+            f"… ({len(content) - len(tail)} earlier characters not shown; use `read_notes` or `recall`)\n"
+            f"{tail}"
+        )
     return f'<workspace_file name="{name}">\n{content}\n</workspace_file>' if content else None
 
 
@@ -102,6 +114,8 @@ def build_memory_context(
     if MEMORY_FILE in prompt_files:
         has_profile = (workspace / PROFILE_FILE).is_file()
         names += [PROFILE_FILE, OPEN_FILE] if has_profile else [MEMORY_FILE]
+    blocks = [_file_block(workspace, n) for n in names]
     if today is not None:
-        names += [f"memory/{today - timedelta(days=b):%Y-%m-%d}.md" for b in range(recent_days - 1, -1, -1)]
-    return "\n\n".join(b for n in names if (b := _file_block(workspace, n)))
+        days = [f"memory/{today - timedelta(days=b):%Y-%m-%d}.md" for b in range(recent_days - 1, -1, -1)]
+        blocks += [_file_block(workspace, n, newest=MAX_DAILY_NOTE_CHARS) for n in days]
+    return "\n\n".join(b for b in blocks if b)
