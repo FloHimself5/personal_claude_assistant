@@ -6,6 +6,7 @@ to the phone's mail app as a mailto: link (there is no SMTP path in Jarvis)."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import email
 import email.policy
 import html
@@ -93,6 +94,9 @@ def _re(subject: str) -> str:
 
 
 class MailTriage:
+    poke_settle_s: float = 2.0
+    """Wait after a new-mail poke before syncing: the server needs a moment to list the mail."""
+
     def __init__(
         self,
         store: TriageStore,
@@ -285,8 +289,10 @@ class MailTriage:
             finally:
                 for w in waiters:
                     w.cancel()
-            if self._poke.is_set():
-                await asyncio.sleep(2)  # the mail server needs a moment before it lists the new mail
+            if self._poke.is_set() and not stop.is_set():
+                # the mail server needs a moment before it lists the new mail; a stop ends the wait early
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), self.poke_settle_s)
 
     # -- views ---------------------------------------------------------------------------------
     def _row(self, mail_id: int) -> dict[str, Any]:

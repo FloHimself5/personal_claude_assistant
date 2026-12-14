@@ -508,6 +508,7 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
 
     server = FakeServer()
     svc = make(tmp_path, server, poll_minutes=60)
+    svc.poke_settle_s = 0.01
     syncs: list[int] = []
     real = svc.sync
     svc.sync = lambda: syncs.append(1) or real()  # type: ignore[method-assign]
@@ -527,6 +528,26 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
     stop.set()
     svc.poke()
     await asyncio.wait_for(task, 5)
+
+
+async def test_stop_cuts_the_settle_wait_after_a_poke(tmp_path):
+    import asyncio
+
+    svc = make(tmp_path, FakeServer(), poll_minutes=60)
+    svc.poke_settle_s = 60
+    syncs: list[int] = []
+    svc.sync = lambda: syncs.append(1)  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    task = asyncio.create_task(svc.run(stop))
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if syncs:
+            break
+    svc.poke()
+    await asyncio.sleep(0.05)  # the loop is now in the settle wait
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert len(syncs) == 1  # no extra sync on the way out
 
 
 async def test_poke_ignored_when_flag_off(tmp_path):
