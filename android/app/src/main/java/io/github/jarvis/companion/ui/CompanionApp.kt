@@ -107,7 +107,7 @@ fun CompanionApp(vm: AppViewModel) {
     val inboxUi by vm.inbox.state.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { if (state.paired) vm.inbox.refresh() }
     LaunchedEffect(state.status?.features?.get("inbox")) { vm.inbox.refresh() }
-    val inboxCount = inboxUi.items.size
+    val inboxCount = inboxUi.count
     val pins = remember(appCtx) { ToolPinStore(appCtx) }
     pins.admin = admin
     var kitchenTab by rememberSaveable { mutableIntStateOf(0) }
@@ -142,7 +142,8 @@ fun CompanionApp(vm: AppViewModel) {
     // Cards and inbox items: every target goes through EntryPoints; unknown ones show a hint, never the chat.
     val cardUnknown = stringResource(R.string.card_open_unknown)
     val openCard: (String) -> Unit = { name ->
-        when (val route = EntryPoints.cardRoute(name)) {
+        val linkId = InboxLogic.linkId(name)
+        if (linkId != null) { vm.inbox.focus(linkId); open(Sections.INBOX) } else when (val route = EntryPoints.cardRoute(name)) {
             null -> scope.launch { snackbar.showSnackbar(cardUnknown) }
             "mealplan", "recipes", "paperwork" -> vm.goTo(route)
             else -> open(route)
@@ -186,6 +187,7 @@ fun CompanionApp(vm: AppViewModel) {
             "recipes" -> { kitchenTab = 2; open(MorePage.KITCHEN) }
             "paperwork" -> open(MorePage.PAPERWORK)
             "did" -> open(MorePage.DID)
+            "inbox" -> open(Sections.INBOX)
             "mealplan" -> { kitchenTab = 3; vm.kitchen.week.refresh(); open(MorePage.KITCHEN) }
             "post" -> open(Sections.POST)
             "learn", "learn_session" -> {
@@ -194,8 +196,10 @@ fun CompanionApp(vm: AppViewModel) {
             }
             "health", "training" -> open(state.goTo!!)
             else -> {
+                val inboxId = InboxLogic.linkId(state.goTo)
                 val tool = LauncherPins.toolIdOf(state.goTo)?.let(ToolRegistry::find)
-                if (tool != null) openTool(tool)
+                if (inboxId != null) { vm.inbox.focus(inboxId); open(Sections.INBOX) }
+                else if (tool != null) openTool(tool)
                 else state.goTo?.takeIf { it.startsWith(OPEN_PREFIX) }?.let { open(it.removePrefix(OPEN_PREFIX)) } ?: return@LaunchedEffect
             }
         }
@@ -238,10 +242,10 @@ fun CompanionApp(vm: AppViewModel) {
             )
             Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
-            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = openCard)
+            Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = openCard)
             Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt, onOpenContractDoc = vm::openContractDoc)
-            Sections.INBOX -> InboxScreen(vm.inbox, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
+            Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })

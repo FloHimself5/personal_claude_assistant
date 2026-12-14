@@ -38,6 +38,9 @@ import io.github.jarvis.companion.notify.NotifyRules.Layout
 object Notifier {
     const val EXTRA_MESSAGE_ID = "io.github.jarvis.companion.MESSAGE_ID"
     const val EXTRA_OPEN = "io.github.jarvis.companion.OPEN"
+
+    /** The Inbox item a `needs_you` notice is about; a tap opens it in the Inbox tab. */
+    const val EXTRA_INBOX_ID = "io.github.jarvis.companion.INBOX_ID"
     const val CONNECTION_CHANNEL = ConnectionNotificationLogic.LOUD_CHANNEL
     private const val GROUP_PREFIX = "jarvis-"
     private val shown = LinkedHashSet<String>()
@@ -161,7 +164,7 @@ object Notifier {
 
     fun openIntent(ctx: Context, m: Message): PendingIntent = PendingIntent.getActivity(
         ctx, NotifyRules.notificationId(m.id),
-        Intent(ctx, MainActivity::class.java).putExtra(EXTRA_MESSAGE_ID, m.id).putExtra(EXTRA_OPEN, m.notice.open)
+        Intent(ctx, MainActivity::class.java).putExtra(EXTRA_MESSAGE_ID, m.id).putExtra(EXTRA_OPEN, m.notice.open).putExtra(EXTRA_INBOX_ID, m.notice.inboxId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

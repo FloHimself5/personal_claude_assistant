@@ -2012,4 +2012,17 @@
     <string name="brief_sec_foryou">Für dich</string>
     <string name="brief_sec_app">Heute in der App</string>
     <string name="brief_sec_chat">Auch in den Chat senden</string>
+    <string name="inbox_tab_needs">Braucht dich</string>
+    <string name="inbox_tab_did">Jarvis hat getan</string>
+    <string name="inbox_approve">Zustimmen</string>
+    <string name="inbox_deny">Ablehnen</string>
+    <string name="inbox_answer_hint">Deine Antwort</string>
+    <string name="inbox_send">Senden</string>
+    <string name="inbox_answer_offline">Du bist offline, die Antwort wurde nicht gesendet. Versuch es später noch einmal.</string>
+    <string name="inbox_answer_already">Schon beantwortet.</string>
+    <string name="inbox_answer_expired">Diese Frage ist abgelaufen.</string>
+    <string name="inbox_answer_gone">Dieser Eintrag ist weg.</string>
+    <string name="inbox_answer_failed">Die Antwort wurde nicht gesendet.</string>
+    <string name="did_state_answered">Von dir beantwortet</string>
+    <string name="did_answered_with">Deine Antwort: %s</string>
 </resources>

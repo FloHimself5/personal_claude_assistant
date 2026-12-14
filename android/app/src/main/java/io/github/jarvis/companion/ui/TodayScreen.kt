@@ -256,7 +256,7 @@ fun TodayScreen(
             CardKind.TOMORROW -> sheet = DaySheet.WEEK
             CardKind.SHUTDOWN -> sheet = DaySheet.SHUTDOWN
             CardKind.TODOS -> onTodos()
-            CardKind.JARVIS -> onOpen("jarvis")
+            CardKind.JARVIS -> onOpen(c.link ?: "jarvis")
             CardKind.DINNER -> onOpen("mealplan")
             CardKind.LEARN -> onOpen("learn")
             CardKind.US -> onOpen("us")

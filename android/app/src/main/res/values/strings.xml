@@ -2013,4 +2013,17 @@
     <string name="brief_sec_foryou">For you</string>
     <string name="brief_sec_app">Today in the app</string>
     <string name="brief_sec_chat">Also send it to the chat</string>
+    <string name="inbox_tab_needs">Needs you</string>
+    <string name="inbox_tab_did">Jarvis did</string>
+    <string name="inbox_approve">Approve</string>
+    <string name="inbox_deny">Deny</string>
+    <string name="inbox_answer_hint">Your answer</string>
+    <string name="inbox_send">Send</string>
+    <string name="inbox_answer_offline">You are offline, the answer was not sent. Try again when you are back online.</string>
+    <string name="inbox_answer_already">Already answered.</string>
+    <string name="inbox_answer_expired">This question has expired.</string>
+    <string name="inbox_answer_gone">This item is gone.</string>
+    <string name="inbox_answer_failed">The answer was not sent.</string>
+    <string name="did_state_answered">Answered by you</string>
+    <string name="did_answered_with">You answered: %s</string>
 </resources>

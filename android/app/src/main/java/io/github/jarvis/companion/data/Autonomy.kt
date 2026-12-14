@@ -21,7 +21,15 @@ data class DidItem(
     val expires: Long?,
     val canUndo: Boolean,
     val canDecide: Boolean,
-)
+    /** `you` when the user answered it (an inbox answer or an approved or denied ask), else empty. */
+    val answeredBy: String = "",
+    /** What the user answered (label or text) of a `kind: inbox` row. */
+    val answer: String = "",
+    val inboxId: String = "",
+) {
+    /** A row the user answered in the inbox: shown as "Answered by you". */
+    val answeredByYou: Boolean get() = kind == "inbox" && state == "answered" && answeredBy == "you"
+}
 
 /** The feed's `meta`: switch and the 90 % usage deferral. */
 data class DidMeta(
@@ -59,6 +67,7 @@ data class DidDay(val date: LocalDate, val items: List<DidItem>)
 /** What a row says about its state: `done`, `undone`, `failed`, `pending`, `denied` or `expired` (an ask nobody can decide any more). */
 fun DidItem.shownState(): String = when {
     state == "approved" -> "done"
+    state == "answered" -> "answered"
     state == "pending" && !canDecide -> "expired"
     else -> state
 }
@@ -78,6 +87,7 @@ object AutonomyLogic {
         o.optString("title"), o.optString("level", "silent"), o.optString("state", "done"),
         o.optDouble("created", 0.0).toLong(), o.num("expires")?.toLong(),
         o.optBoolean("can_undo"), o.optBoolean("can_decide"),
+        o.optString("answered_by"), o.optString("answer"), o.optString("inbox_id"),
     )
 
     fun parseMeta(m: JSONObject?): DidMeta {

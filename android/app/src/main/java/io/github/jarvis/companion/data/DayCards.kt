@@ -39,6 +39,8 @@ enum class CardKind(val key: String, val hideable: Boolean, val label: Int) {
 data class DayCard(val kind: CardKind, val value: String, val line: String, val alert: Boolean = false, val sub: String? = null,
     /** The focus todos of the To-dos card (tickable) and "and N more". */
     val focus: List<TodoRow> = emptyList(), val more: Int = 0,
+    /** goTo name of the Inbox (item) this card links to instead of repeating it ("inbox" or "inbox:<id>"), null for none. */
+    val link: String? = null,
 )
 
 /** Everything the cards are made from; all optional, a missing source just means fewer cards. */
@@ -160,7 +162,7 @@ object DayCards {
 
         val waiting = maxOf(i.jobsWaiting, open.count { it.kind == "job" }) + open.count { it.kind == "decision" }
         when {
-            waiting > 0 -> put(DayCard(CardKind.JARVIS, "$waiting", s.get(R.string.md_jarvis_waiting), alert = true))
+            waiting > 0 -> put(DayCard(CardKind.JARVIS, "$waiting", s.get(R.string.md_jarvis_waiting), alert = true, link = InboxLogic.link(open.firstOrNull { it.kind in setOf("job", "decision") && it.inboxId.isNotBlank() }?.inboxId.orEmpty())))
             i.jobsRunning > 0 -> put(DayCard(CardKind.JARVIS, "${i.jobsRunning}", s.get(R.string.md_jarvis_working)))
         }
 

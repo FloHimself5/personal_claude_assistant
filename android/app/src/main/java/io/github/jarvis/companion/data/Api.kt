@@ -128,6 +128,10 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(post("/inbox/restore", JSONObject().put("id", id)))
     }
 
+    /** Answers an item inline (`POST /inbox/<id>/answer`); the same [clientId] on a retry answers `duplicate: true`. */
+    suspend fun inboxAnswer(id: String, body: JSONObject): JSONObject =
+        call(post("/inbox/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20") + "/answer", body))
+
     /** Marks an unread digest as read (`POST /inbox/read`). */
     suspend fun inboxRead(id: String) {
         call(post("/inbox/read", JSONObject().put("id", id)))

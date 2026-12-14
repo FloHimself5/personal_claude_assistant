@@ -163,6 +163,7 @@ private fun ActionCard(item: DidItem, now: Long, zone: ZoneId, busy: Boolean, c:
         }
         Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text, maxLines = if (open) Int.MAX_VALUE else 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(item.kindTitle, color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall)
+        if (item.answeredByYou && item.answer.isNotBlank()) Text(stringResource(R.string.did_answered_with, item.answer), Modifier.padding(top = 2.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         if (open) Text(
             java.time.Instant.ofEpochSecond(item.created).atZone(zone).toLocalDateTime().toString().replace("T", " ").take(16) + " · " + item.kind,
             Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall,
@@ -200,6 +201,7 @@ private fun stateText(state: String): String = stringResource(
         "undone" -> R.string.did_state_undone
         "pending" -> R.string.did_state_pending
         "denied" -> R.string.did_state_denied
+        "answered" -> R.string.did_state_answered
         "expired" -> R.string.did_state_expired
         else -> R.string.did_state_failed
     },

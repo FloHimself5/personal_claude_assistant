@@ -50,6 +50,8 @@ data class Notice(
     val job: NoticeJob? = null,
     /** Live leave-by (updated in place); null for every other notice. */
     val live: LiveLeave? = null,
+    /** The Inbox item this notice is about (`needs_you`): a tap opens it. */
+    val inboxId: String = "",
 ) {
     val present get() = kind.isNotEmpty() || tier.isNotEmpty()
 }
@@ -62,6 +64,7 @@ fun parseNotice(o: JSONObject): Notice {
         kind = n.str("kind"), tier = n.str("tier"), open = n.str("open"), title = n.str("title"), body = n.str("body"),
         job = j?.let { NoticeJob(it.str("id"), it.str("agent"), it.str("state"), it.optInt("elapsed"), it.optBoolean("done")) },
         live = LiveRules.parse(n.optJSONObject("live")),
+        inboxId = n.str("inbox_id"),
     )
 }
 

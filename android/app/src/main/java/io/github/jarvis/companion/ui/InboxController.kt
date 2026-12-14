@@ -1,6 +1,7 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.AnswerProblem
 import io.github.jarvis.companion.data.InboxAction
 import io.github.jarvis.companion.data.InboxChoice
 import io.github.jarvis.companion.data.InboxItem
@@ -19,6 +20,14 @@ data class InboxUi(
     val snoozed: List<InboxItem> = emptyList(),
     val loaded: Boolean = false,
     val loading: Boolean = false,
+    /** Open items as the server counts them (the tab badge). */
+    val count: Int = 0,
+    /** An item a link points at: the list scrolls to it and marks it. */
+    val focusId: String? = null,
+    /** The host shows "Jarvis did" instead of "Needs you". */
+    val showDid: Boolean = false,
+    /** Ids with an answer in flight. */
+    val answering: Set<String> = emptySet(),
 )
 
 /** A snooze or dismiss that can be undone from the snackbar ([snoozedFor] is the snooze time, null for a dismiss). */
@@ -34,6 +43,43 @@ class InboxController(
     private val _state = MutableStateFlow(InboxUi())
     val state: StateFlow<InboxUi> = _state
     private var pending = false
+    private val clientIds = HashMap<String, String>()
+    private val _problems = MutableSharedFlow<AnswerProblem>(extraBufferCapacity = 4)
+
+    /** Emits when an answer did not go through (offline, already answered, expired ...) so the screen can say so. */
+    val problems: SharedFlow<AnswerProblem> = _problems
+
+    /** A link points at [id] (blank = just the inbox): show "Needs you" and mark the item. */
+    fun focus(id: String) = _state.update { it.copy(focusId = id.ifBlank { null }, showDid = false) }
+
+    fun focused() = _state.update { it.copy(focusId = null) }
+
+    fun showDid(on: Boolean) = _state.update { it.copy(showDid = on) }
+
+    /**
+     * Answers [item] inline (`approve`, `deny`, `option` or `text`). The item leaves the list at once; a retry of the same answer
+     * reuses its client id (the server dedupes), a failure that keeps the item says so and puts it back on the next refresh.
+     */
+    fun answer(item: InboxItem, kind: String, optionId: String? = null, text: String? = null) {
+        val a = api() ?: return
+        if (item.id in _state.value.answering) return
+        val key = "${item.id}|$kind|$optionId|$text"
+        val cid = clientIds.getOrPut(key) { java.util.UUID.randomUUID().toString() }
+        _state.update { it.copy(answering = it.answering + item.id) }
+        scope.launch {
+            try {
+                a.inboxAnswer(item.id, InboxLogic.answerBody(kind, cid, optionId, text))
+                clientIds.remove(key)
+                _state.update { it.copy(items = InboxLogic.without(it.items, item), count = maxOf(0, it.count - 1)) }
+            } catch (e: Exception) {
+                val p = InboxLogic.problem(e)
+                _problems.tryEmit(p)
+                if (!InboxLogic.keepsItem(p)) _state.update { it.copy(items = InboxLogic.without(it.items, item)) }
+            }
+            _state.update { it.copy(answering = it.answering - item.id) }
+            refresh()
+        }
+    }
     private val _undo = MutableSharedFlow<InboxUndo>(extraBufferCapacity = 4)
 
     /** Emits after each snooze or dismiss so the screen can offer Undo. */
@@ -46,7 +92,7 @@ class InboxController(
         scope.launch {
             try {
                 val all = a.inboxAll()
-                _state.update { it.copy(items = all.items, snoozed = all.snoozed, loaded = true, loading = false) }
+                _state.update { it.copy(items = all.items, snoozed = all.snoozed, count = all.count, loaded = true, loading = false) }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false) }
             }

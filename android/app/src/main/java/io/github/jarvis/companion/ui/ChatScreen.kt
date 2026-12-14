@@ -286,12 +286,15 @@ fun ChatScreen(
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
         var sheetLast by remember { mutableStateOf<LiveJob?>(null) }
         val scope = rememberCoroutineScope()
+        val inboxOn = state.status?.features?.get("inbox") == true
         val onNeedsYou: (LiveJob) -> Unit = { job ->
+          if (inboxOn) vm.goTo(io.github.jarvis.companion.data.InboxLogic.jobLink(job.id)) else {
             // the job's open question/approval card in the chat, else the details sheet
             val i = state.messages.indexOfLast { m ->
                 m.text.startsWith(Jobs.prefix(job)) && (m.actionsOpen || m.actions.isNotEmpty() || m.card?.buttons?.isNotEmpty() == true)
             }
             if (i >= 0) scope.launch { list.animateScrollToItem(i + 1) } else sheetId = job.id
+          }
         }
         NowStripRow(state, vm, visible = !ime, onNeedsYou = onNeedsYou)
         // only running or waiting jobs; the strip is gone when nothing runs (finished jobs are listed on Today)

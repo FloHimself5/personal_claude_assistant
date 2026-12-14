@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.AnswerProblem
 import io.github.jarvis.companion.data.InboxChoice
 import io.github.jarvis.companion.data.InboxItem
 import io.github.jarvis.companion.data.InboxLogic
@@ -54,6 +56,22 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { inbox.refresh() }
     LaunchedEffect(Unit) {
+        inbox.problems.collect { p ->
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(
+                ctx.getString(
+                    when (p) {
+                        AnswerProblem.OFFLINE -> R.string.inbox_answer_offline
+                        AnswerProblem.ALREADY -> R.string.inbox_answer_already
+                        AnswerProblem.EXPIRED -> R.string.inbox_answer_expired
+                        AnswerProblem.GONE -> R.string.inbox_answer_gone
+                        AnswerProblem.FAILED -> R.string.inbox_answer_failed
+                    },
+                ),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
         inbox.undo.collect { u ->
             val msg = u.snoozedFor?.let { ctx.getString(R.string.inbox_snoozed_msg, ctx.getString(InboxLogic.snoozeRes(it))) } ?: ctx.getString(R.string.inbox_dismissed_msg)
             snackbar.currentSnackbarData?.dismiss()
@@ -69,8 +87,11 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
             } else {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 ScrollToTopOnRetap(listState)
+                // a link (My day card, chat strip, notification) points at an item: scroll to it once it is listed
+                val at = InboxLogic.indexOf(ui.items, ui.focusId)
+                LaunchedEffect(at, ui.focusId) { if (at >= 0) listState.animateScrollToItem(at) }
                 LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(ui.items, key = { it.id }) { item -> InboxCard(item, inbox, onOpen) { pickFor = item } }
+                    items(ui.items, key = { it.id }) { item -> InboxCard(item, inbox, onOpen, focused = item.id == ui.focusId, busy = item.id in ui.answering) { pickFor = item } }
                     if (ui.snoozed.isNotEmpty()) {
                         item(key = "snoozed-header") {
                             TextButton({ snoozedOpen = !snoozedOpen }) {
@@ -113,7 +134,7 @@ private fun SnoozedRow(item: InboxItem, inbox: InboxController) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) -> Unit, pickDate: () -> Unit) {
+private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) -> Unit, focused: Boolean, busy: Boolean, pickDate: () -> Unit) {
     val target = InboxLogic.target(item.open)
     var menu by remember { mutableStateOf(false) }
     val choose = { c: InboxChoice -> if (c is InboxChoice.PickDate) pickDate() else inbox.choose(item, c) }
@@ -131,12 +152,13 @@ private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) 
         }
     }) {
         Box {
-            GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = target?.let { t -> { onOpen(t) } }, onLongClick = { menu = true }) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = target?.let { t -> { onOpen(t) } }, onLongClick = { menu = true }, border = if (focused) Jarvis.Accent else Jarvis.BorderSoft) {
                 MonoLabel(stringResource(InboxLogic.kindRes(item.kind)))
                 Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
                 if (item.body.isNotBlank()) Text(item.body, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 6)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item.actions.forEach { a -> Pill(a.label, strong = true) { inbox.act(item, a) } }
+                    if (InboxLogic.inline(item)) AnswerRow(item, inbox, busy)
+                    else item.actions.forEach { a -> Pill(a.label, strong = true) { inbox.act(item, a) } }
                     if (item.actions.isEmpty() && item.kind != "digest" && target != null) Pill(stringResource(InboxLogic.openRes(item.openAction)), strong = true) { onOpen(target) }
                     if (item.kind == "digest") Pill(stringResource(R.string.inbox_mark_read)) { inbox.read(item) }
                     Pill(stringResource(R.string.inbox_later)) { menu = true }
@@ -152,6 +174,31 @@ private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) 
                     }
                     DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; choose(c) })
                 }
+            }
+        }
+    }
+}
+
+/** The inline answer of an item by its `answer` kind: two buttons, option buttons or a short text field. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AnswerRow(item: InboxItem, inbox: InboxController, busy: Boolean) {
+    val a = item.answer ?: return
+    when (a.kind) {
+        "approve_deny" -> {
+            Pill(a.approveLabel.ifBlank { stringResource(R.string.inbox_approve) }, strong = true, enabled = !busy) { inbox.answer(item, "approve") }
+            Pill(a.denyLabel.ifBlank { stringResource(R.string.inbox_deny) }, enabled = !busy) { inbox.answer(item, "deny") }
+            a.options.forEach { o -> Pill(o.label, enabled = !busy) { inbox.answer(item, "option", optionId = o.id) } }
+        }
+        "options" -> a.options.forEach { o -> Pill(o.label, strong = true, enabled = !busy) { inbox.answer(item, "option", optionId = o.id) } }
+        "text" -> {
+            var text by rememberSaveable(item.id) { mutableStateOf("") }
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    text, { text = it }, Modifier.weight(1f), singleLine = true, enabled = !busy,
+                    placeholder = { Text(stringResource(R.string.inbox_answer_hint)) },
+                )
+                Pill(stringResource(R.string.inbox_send), strong = true, enabled = !busy && InboxLogic.canSendText(text)) { inbox.answer(item, "text", text = text) }
             }
         }
     }

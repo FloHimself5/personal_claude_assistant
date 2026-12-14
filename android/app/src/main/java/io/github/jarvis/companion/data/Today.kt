@@ -19,6 +19,8 @@ data class TodayItem(
     /** Spoiler guard (interests): [title] is already masked, [fullTitle] is the real text shown after a tap. */
     val spoiler: Boolean = false,
     val fullTitle: String? = null,
+    /** The Inbox item a waiting job or decision row stands for ("job:<id>"), empty otherwise. */
+    val inboxId: String = "",
 ) {
     /** "HH:MM" in the server's wall time, or a short tag for untimed rows. */
     val clock: String
@@ -77,6 +79,7 @@ fun parseToday(o: JSONObject): TodayData {
             action = action,
             spoiler = it.optBoolean("spoiler"),
             fullTitle = if (it.isNull("full_title")) null else it.optString("full_title").ifEmpty { null },
+            inboxId = it.optString("inbox_id"),
         )
     }
     val w = o.optJSONArray("week")

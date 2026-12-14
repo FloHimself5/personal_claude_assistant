@@ -58,7 +58,9 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(Notifier.EXTRA_MESSAGE_ID)?.let {
             // deep link by notice.open: today / learn / money open their screen, the rest (chat, route, task) the chat
             val open = intent.getStringExtra(Notifier.EXTRA_OPEN).orEmpty()
-            val name = NotifyRules.goToName(NotifyRules.routeOf(open))
+            val inboxId = intent.getStringExtra(Notifier.EXTRA_INBOX_ID).orEmpty()
+            val name = inboxId.takeIf { it.isNotBlank() }?.let(io.github.jarvis.companion.data.InboxLogic::link)
+                ?: NotifyRules.goToName(NotifyRules.routeOf(open))
                 ?: io.github.jarvis.companion.ui.EntryPoints.ofOpen(open)?.let { io.github.jarvis.companion.ui.OPEN_PREFIX + open.removePrefix(io.github.jarvis.companion.ui.EntryPoints.SCHEME) }
             if (name != null && vm.state.value.paired) vm.goTo(name) else vm.openMessage(it)
             return

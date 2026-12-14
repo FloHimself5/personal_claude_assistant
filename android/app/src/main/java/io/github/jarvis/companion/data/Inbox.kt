@@ -6,6 +6,17 @@ import org.json.JSONObject
 /** One button of an inbox item: the same `POST /actions` call as the chat card's button ([messageId], [actionId]). */
 data class InboxAction(val label: String, val actionId: String, val messageId: String)
 
+/** One choice of an inline answer (`options` of an `approve_deny` or `options` answer). */
+data class AnswerOption(val id: String, val label: String)
+
+/** How an item is answered inline: [kind] is approve_deny, options, text or open (open = no inline answer, tap opens the source). */
+data class InboxAnswer(
+    val kind: String,
+    val approveLabel: String = "",
+    val denyLabel: String = "",
+    val options: List<AnswerOption> = emptyList(),
+)
+
 /** One thing waiting for a decision (`GET /inbox`): [open] is where a tap on the title goes ("chat", "money", "task:<id>"). */
 data class InboxItem(
     val id: String,
@@ -18,10 +29,19 @@ data class InboxItem(
     val openAction: String = "open",
     /** Epoch seconds a snoozed item comes back, null when it is not snoozed. */
     val until: Long? = null,
+    /** `chat`, `jobs`, `autonomy` or a feature prefix; `high`, `normal` or `low`. */
+    val source: String = "",
+    val urgency: String = "normal",
+    val created: Long? = null,
+    /** Null on servers without inline answers (the old buttons then apply). */
+    val answer: InboxAnswer? = null,
 )
 
-/** The inbox as the server returns it: what waits, and what is snoozed (hidden until `until`). */
-data class InboxData(val items: List<InboxItem>, val snoozed: List<InboxItem>)
+/** The inbox as the server returns it: what waits ([count] = open items), and what is snoozed (hidden until `until`). */
+data class InboxData(val items: List<InboxItem>, val snoozed: List<InboxItem>, val count: Int = items.size)
+
+/** What a failed answer means for the user. */
+enum class AnswerProblem { OFFLINE, ALREADY, EXPIRED, GONE, FAILED }
 
 /** What a swipe or a menu entry does to an item. */
 sealed class InboxChoice {
@@ -33,7 +53,60 @@ sealed class InboxChoice {
 object InboxLogic {
     val presets = listOf("later_today", "tomorrow", "next_week")
 
-    fun parseAll(o: JSONObject): InboxData = InboxData(parse(o), parse(o, "snoozed"))
+    fun parseAll(o: JSONObject): InboxData {
+        val items = parse(o)
+        return InboxData(items, parse(o, "snoozed"), if (o.has("count")) o.optInt("count") else items.size)
+    }
+
+    /** Request body of `POST /inbox/<id>/answer`; [kind] is approve, deny, option or text. */
+    fun answerBody(kind: String, clientId: String, optionId: String? = null, text: String? = null): JSONObject =
+        JSONObject().put("kind", kind).put("client_id", clientId).apply {
+            if (kind == "option" && optionId != null) put("option_id", optionId)
+            if (kind == "text" && text != null) put("text", text.trim())
+        }
+
+    /** True when the item can be answered in the list (else it has the old buttons or just opens its target). */
+    fun inline(item: InboxItem): Boolean = item.answer?.let { it.kind != "open" } == true
+
+    /** A text answer may be sent when it has something in it. */
+    fun canSendText(text: String): Boolean = text.isNotBlank() && text.length <= 2000
+
+    /** What an error of the answer call means: 409 someone answered already, 410 the card expired, 404 gone, else offline or failed. */
+    fun problem(e: Throwable): AnswerProblem = when {
+        e is io.github.jarvis.companion.data.ApiException && e.code == 409 -> AnswerProblem.ALREADY
+        e is io.github.jarvis.companion.data.ApiException && e.code == 410 -> AnswerProblem.EXPIRED
+        e is io.github.jarvis.companion.data.ApiException && e.code == 404 -> AnswerProblem.GONE
+        OfflineLogic.isOffline(e) -> AnswerProblem.OFFLINE
+        else -> AnswerProblem.FAILED
+    }
+
+    /** Offline and failed answers keep the item in the list; the other problems mean it is no longer open. */
+    fun keepsItem(p: AnswerProblem): Boolean = p == AnswerProblem.OFFLINE || p == AnswerProblem.FAILED
+
+    /** The id an inbox link carries: `inbox:<id>` (a goTo name) gives `<id>`, a bare `inbox` gives "". Null when it is no inbox link. */
+    fun linkId(name: String?): String? = when {
+        name == null -> null
+        name == "inbox" -> ""
+        name.startsWith("inbox:") -> name.removePrefix("inbox:")
+        else -> null
+    }
+
+    /** The goTo name that opens the inbox at a waiting sub-agent job. */
+    fun jobLink(jobId: String): String = "inbox:job:$jobId"
+
+    /** The goTo name for an item id ("" = the inbox itself). */
+    fun link(inboxId: String): String = if (inboxId.isBlank()) "inbox" else "inbox:$inboxId"
+
+    /** Index of the item to scroll to, -1 when it is not in the list. */
+    fun indexOf(items: List<InboxItem>, id: String?): Int = if (id.isNullOrBlank()) -1 else items.indexOfFirst { it.id == id }
+
+    fun parseAnswer(a: JSONObject?): InboxAnswer? {
+        a ?: return null
+        fun opts(key: String): List<AnswerOption> = a.optJSONArray(key)?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { AnswerOption(it.optString("id"), it.optString("label")) }?.takeIf { o -> o.id.isNotEmpty() } }
+        }.orEmpty()
+        return InboxAnswer(a.optString("kind", "open"), a.optString("approve_label"), a.optString("deny_label"), opts("options"))
+    }
 
     /** Swipe right dismisses, swipe left snoozes (until tomorrow; the long-press menu has the other times). */
     fun swipe(startToEnd: Boolean): InboxChoice = if (startToEnd) InboxChoice.Dismiss else InboxChoice.Snooze("tomorrow")
@@ -77,6 +150,10 @@ object InboxLogic {
                 open = it.optString("open"),
                 openAction = it.optString("open_action").ifEmpty { "open" },
                 until = if (it.has("until")) it.optDouble("until").toLong() else null,
+                source = it.optString("source"),
+                urgency = it.optString("urgency").ifEmpty { "normal" },
+                created = if (it.has("created") && !it.isNull("created")) it.optDouble("created").toLong() else null,
+                answer = parseAnswer(it.optJSONObject("answer")),
             )
         }.filter { it.id.isNotEmpty() }
     }
