@@ -645,6 +645,20 @@ def test_jarvis_claude_execs_the_sdk_cli(monkeypatch):
         claude_cli.main([])
 
 
+def test_jarvis_claude_on_windows_runs_the_cli_and_passes_its_exit_code_on(monkeypatch):
+    from personal_claude_assistant.doctor import checks
+    from personal_claude_assistant.util import claude_cli
+
+    seen = []
+    monkeypatch.setattr(checks, "find_claude_cli", lambda: r"C:\sdk\claude.exe")
+    monkeypatch.setattr(claude_cli.sys, "platform", "win32")
+    monkeypatch.setattr(claude_cli.os, "execv", lambda *a: pytest.fail("no real exec on Windows"))
+    monkeypatch.setattr(claude_cli.subprocess, "call", lambda argv: seen.append(argv) or 3)
+    with pytest.raises(SystemExit) as stop:
+        claude_cli.main(["auth", "status"])
+    assert stop.value.code == 3 and seen == [[r"C:\sdk\claude.exe", "auth", "status"]]
+
+
 def test_platform_security_permission_checks_are_listed_on_windows(tmp_path):
     s = _settings(tmp_path)  # the security check is on by default
     _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
