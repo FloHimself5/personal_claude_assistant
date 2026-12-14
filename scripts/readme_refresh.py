@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import tomllib
 from importlib import import_module
@@ -74,11 +75,28 @@ def count_tools(root: Path = ROOT) -> int:
     )
 
 
-def count_tests(root: Path = ROOT) -> int:
+def _grep_tests(root: Path) -> int:
     return sum(
         len(re.findall(r"def test_", p.read_text(encoding="utf-8")))
         for p in (root / "tests").rglob("test_*.py")
     )
+
+
+def count_tests(root: Path = ROOT) -> int:
+    """Real pytest collected count; falls back to a `def test_` grep if collection fails."""
+    try:
+        out = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return _grep_tests(root)
+    m = re.search(r"(\d+)(?:/\d+)? tests? collected", out)
+    return int(m.group(1)) if m else _grep_tests(root)
 
 
 def features_block(rows: list[tuple[str, str]]) -> str:
