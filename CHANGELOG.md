@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (after 0.7.3)
+- **Briefing**: one sectioned card (fixed order, per-section switches, weekday / weekend / travel adaptive) with parcels and money sections, a "Read it to me" button, a short chat pointer and a chat tool to switch sections.
+- **Todos**: projects, priority, repeat, reminders, quick add, focus top 3 on Today, offline queue; chat card with Done buttons.
+- **Plugs**: plug power can drive lights (rules with hysteresis and off delay), checked every second; Shelly websocket push feeds the rules at once.
+- **Dev inbox**: admin-only notes from the phone to the dev session (`dev_note`, `/dev`, `scripts/dev_inbox.py`).
+- **Fixes**: a feature shutdown error in travel_auto; network timeouts in the live driving updates now log one line instead of a traceback; `aiohttp` is declared as a dependency.
+
 ## 0.7.3 (2026-12-12) — smart plugs, media pause, fresher light state
 - **Smart plugs**: Shelly plugs (Gen2+/Gen3, Gen1 fallback) with chat tools, `/plug`, a Plugs card in the Home tab, "all lights off" includes plugs (critical plugs stay on), and every electricity reading kept in a database (`/plug readings`, CSV export).
 - **Recording**: music and media pause while you record a voice message (Settings switch, on by default).

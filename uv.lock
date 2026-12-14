@@ -2014,6 +2014,7 @@ name = "personal-claude-assistant"
 version = "0.7.3"
 source = { editable = "." }
 dependencies = [
+    { name = "aiohttp" },
     { name = "claude-agent-sdk" },
     { name = "cryptography" },
     { name = "ddgs" },
@@ -2072,6 +2073,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.9" },
     { name = "bleak", marker = "extra == 'speakers'", specifier = ">=0.22" },
     { name = "claude-agent-sdk", specifier = ">=0.2.190" },
     { name = "cryptography", specifier = ">=44" },

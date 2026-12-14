@@ -370,3 +370,11 @@ async def test_tick_runs_all_and_survives_errors(env):
     env.svc.commute_check = boom
     await env.svc.tick()
     assert {r["kind"] for r in rows(env)} == {S.BLOCK, S.GIFT}
+
+
+def test_feature_close_is_a_coroutine():
+    import inspect
+
+    from personal_claude_assistant.travel_auto.feature import TravelAutoFeature
+
+    assert inspect.iscoroutinefunction(TravelAutoFeature.close)

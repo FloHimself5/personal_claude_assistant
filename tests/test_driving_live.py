@@ -102,3 +102,22 @@ async def test_skips_online_unlocated_and_transit_tracked_events():
 async def test_bot_down_past_departure_stays_quiet():
     live, sent = make()
     assert await live.tick(at(9, 40)) == 0 and not sent
+
+
+async def test_run_logs_network_error_as_warning_not_traceback(caplog):
+    import asyncio
+
+    import httpx
+
+    live = DrivingLive(None, None, None, interval_seconds=0)  # type: ignore[arg-type]
+    stop = asyncio.Event()
+
+    async def boom(now=None):
+        stop.set()
+        raise httpx.ConnectTimeout("slow")
+
+    live.tick = boom  # type: ignore[method-assign]
+    with caplog.at_level("WARNING"):
+        await live.run(stop)
+    rec = [r for r in caplog.records if "network error" in r.getMessage()]
+    assert rec and rec[0].levelname == "WARNING" and rec[0].exc_info is None

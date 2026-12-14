@@ -88,6 +88,6 @@ class TravelAutoFeature(Feature):
     def background(self) -> list[BackgroundTask]:
         return [self.svc.run] if self.svc else []
 
-    def close(self) -> None:
+    async def close(self) -> None:
         if self.svc is not None:
             self.svc.store.close()

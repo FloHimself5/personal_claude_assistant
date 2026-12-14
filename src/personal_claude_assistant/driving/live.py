@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timedelta
 from typing import Any
 
+import httpx
+
 from ..core.notice import LIVE_LEAD_MINUTES
 from .service import DrivingService, route_text
 
@@ -134,6 +136,8 @@ class DrivingLive:
         while not stop_event.is_set():
             try:
                 await self.tick()
+            except httpx.HTTPError as e:  # transient network trouble: no traceback
+                log.warning("driving live tick: network error (%s)", type(e).__name__)
             except Exception:
                 log.exception("driving live tick failed")
             try:

@@ -92,7 +92,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.7 -->
 <!-- auto:stats -->
-Version **0.6.11** (Android app 0.6.11) · 46 pluggable built-in features · about 186 MCP tools · about 2286 tests
+Version **0.7.3** (Android app 0.7.3) · 49 pluggable built-in features · about 196 MCP tools · about 2472 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -276,6 +276,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `mail_triage` | The mail triage feature (R36): the app's Post tab |
 | `smarthome_auto` | SmarthomeAutoFeature: lights on when you arrive home after dark, off when everyone has left |
 | `smarthome_groups` | Light group aliases from chat: tool ``light_group`` and ``/lightgroup`` (smarthome/groups.py) |
+| `plugs` | The plugs feature: Shelly smart plugs (tools plug_status/plug_set, `/plug`, GET/POST /api/v1/plugs) |
 | `mail_auto` | MailAutoFeature: the mail automations (service.py) on top of mail triage. Listens to the mail events on |
 | `travel_auto` | TravelAutoFeature: travel blocks, morning commute check, trip prep and birthday gift prep (service.py) |
 | `usersettings` | The usersettings feature: Jarvis reads and changes the user's settings from chat (tools settings_get / |
@@ -283,11 +284,13 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `contracts` | The contracts feature: subscriptions and contracts with notice deadlines |
 | `claude_login` | ClaudeLoginFeature (R09): notice when Claude's subscription login is gone, and log in again from the app |
 | `interests` | The interests feature (C1/C2/C4/C5): `interests.db` per instance, source plugins polled in the background, |
+| `devbridge` | The devbridge feature (admin instance only): a two-way inbox between Jarvis and the Claude Code dev |
 | `ideas` | The ideas feature: an ideas inbox per instance (`<workspace>/ideas.md`) the developer session reads later |
 | `update_canary` | Update canary feature: weekly background check, `/updates`. Admin instance only; off by default |
 | `autonomy` | AutonomyFeature: builds the autonomy service (policy + done-log), the usage gate (A32), the phone API |
 | `overview` | OverviewFeature: `/status all [group]`, overview_get / automation_set_level, `GET /status/overview` |
 | `vault` | Vault feature: the phone API for end-to-end encrypted files (`/api/v1/vault`, docs/app-api.md) |
+| `files` | Files feature: the unified Files library for the phone app (`/api/v1/library`, docs/app-api.md "Files") and |
 <!-- /auto:features -->
 
 Most other capabilities (kitchen, transit, smarthome, calendar, ...) are wired in directly; all of them use
