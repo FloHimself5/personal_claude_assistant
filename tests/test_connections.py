@@ -196,6 +196,27 @@ async def test_notes_and_attendees_only_when_allowed(rig, clock):
     assert row[0] == "secret" and "sam" in row[1]
 
 
+async def test_phone_calendar_named_after_its_account_shows_no_address(rig, clock):
+    svc, _, _ = rig
+    p = payload(clock)
+    p["calendars"][0]["name"] = "alex@example.com"  # the account's own calendar, never renamed
+    shared = {"id": "c2", "name": "pat@example.org", "account": "alex@example.com", "events": []}
+    p["calendars"].append(shared)
+    svc.phone.sync(p)
+    start = day(clock, 0, 0)
+    events = svc.phone.events(start, start + timedelta(days=1))
+    assert [e.calendar for e in events] == ["primary"]
+    assert svc.phone.get_event("e1").calendar == "primary"
+    assert [c.shown for c in svc.phone.calendars()] == ["primary", "pat"]
+    # the app's own list keeps the names as the phone has them
+    assert [c.name for c in svc.phone.calendars()] == ["alex@example.com", "pat@example.org"]
+    for name in ("primary", "alex@example.com", "c1"):
+        assert svc.phone.resolve_calendar(name).id == "c1"
+    with pytest.raises(Exception) as e:
+        svc.phone.resolve_calendar("nope")
+    assert "@" not in str(e.value)
+
+
 async def test_source_auto_phone_fresh_then_google_then_none(rig, clock, tmp_path):
     svc, _, _ = rig
     src = svc.source

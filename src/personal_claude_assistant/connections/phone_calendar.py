@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
-from ..calendar_g.client import Event, _sort_key
+from ..calendar_g.client import Event, _sort_key, display_name
 
 MAX_EVENTS = 5000
 MAX_TEXT = 500
@@ -57,6 +57,11 @@ class CalendarInfo:
     color: str
     account: str
     events: int
+
+    @property
+    def shown(self) -> str:
+        """The name for agenda lines (chat, the model): no address, see `display_name`."""
+        return display_name(self.name, primary=self.name.strip().lower() == self.account.strip().lower())
 
 
 class PhoneCalendarStore:
@@ -208,7 +213,7 @@ class PhoneCalendarStore:
         )
 
     def events(self, start: datetime, end: datetime) -> list[Event]:
-        names = {c.id: c.name for c in self.calendars()}
+        names = {c.id: c.shown for c in self.calendars()}
         with closing(self._db()) as db:
             rows = db.execute(
                 "SELECT * FROM events WHERE end_ts>? AND start_ts<?", (start.timestamp(), end.timestamp())
@@ -216,7 +221,7 @@ class PhoneCalendarStore:
         return sorted((self._event(r, names) for r in rows), key=lambda e: _sort_key(e, self.tz))
 
     def get_event(self, event_id: str) -> Event | None:
-        names = {c.id: c.name for c in self.calendars()}
+        names = {c.id: c.shown for c in self.calendars()}
         with closing(self._db()) as db:
             r = db.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         return self._event(r, names) if r else None
@@ -229,9 +234,9 @@ class PhoneCalendarStore:
             return cals[0]
         n = name.strip().lower()
         for c in cals:
-            if n in (c.id.lower(), c.name.lower()):
+            if n in (c.id.lower(), c.name.lower(), c.shown.lower()):
                 return c
-        raise SyncError(f"unknown calendar {name!r} (known: {', '.join(c.name for c in cals)})")
+        raise SyncError(f"unknown calendar {name!r} (known: {', '.join(c.shown for c in cals)})")
 
     def has_data(self) -> bool:
         return self.last_sync() is not None

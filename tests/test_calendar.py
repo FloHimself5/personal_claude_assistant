@@ -130,6 +130,26 @@ async def test_day_merges_selected_calendars_sorted_all_day_first(google):
     assert len(google.calls) == n  # cached
 
 
+async def test_calendar_named_after_its_account_shows_no_address(google):
+    from personal_claude_assistant.calendar_g.client import display_name
+
+    del google.cals[0]["summaryOverride"]  # never renamed: Google uses the account address
+    google.cals.append({"id": "pat@example.org", "summary": "pat@example.org", "selected": True})
+    google.events["pat@example.org"] = []
+    c = make_client(google)
+    lines = day_lines(await c.day(DAY), DAY)
+    assert "09:00–10:00 Dentist (primary)" in lines and "@" not in "".join(lines)
+    assert [x.name for x in await c.calendar_list()] == ["primary", "Work", "Hidden", "pat"]
+    assert (await c.resolve("me@example.com")).primary  # the id still finds it
+    assert (await c.resolve("primary")).id == "me@example.com"
+    assert (await c.resolve("pat")).id == "pat@example.org"
+    with pytest.raises(CalendarError) as e:
+        await c.resolve("nope")
+    assert "@" not in str(e.value)
+    assert display_name("Team @ work") == "Team @ work" and display_name("Family") == "Family"
+    assert display_name("work@group") == "work@group"  # not an address
+
+
 async def test_configured_calendars_only(google):
     c = make_client(google, ["hidden@group"])
     assert [e.title for e in await c.day(DAY)] == ["Secret"]

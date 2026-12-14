@@ -59,7 +59,7 @@ async def add(src: Any, args: dict[str, Any], confirm: Any, h: Any) -> str:
     loc = str(args.get("location") or "")
     from ..calendar_g.client import Event
 
-    preview = Event("", cal.id, cal.name, title, start, end, loc)
+    preview = Event("", cal.id, cal.shown, title, start, end, loc)
     if stop := await h._gate(f"Add {h._describe(preview)}", args, confirm):
         return stop
     body = _event_body(title, start, end, loc, not isinstance(start, datetime))

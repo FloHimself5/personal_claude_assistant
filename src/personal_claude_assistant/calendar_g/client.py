@@ -54,6 +54,17 @@ class Event:
         return not isinstance(self.start, datetime)
 
 
+def display_name(name: str, primary: bool = False) -> str:
+    """The calendar name shown in agenda lines (chat, the model). Google names a calendar after its
+    account when nobody renamed it: an address there becomes `primary`, or the part before the `@` for
+    someone else's shared calendar. The id still resolves the calendar."""
+    name = name.strip()
+    local, at, domain = name.partition("@")
+    if not at or " " in name or "." not in domain or not local:
+        return name
+    return "primary" if primary else local
+
+
 def _parse_when(w: dict[str, Any], tz: tzinfo) -> datetime | date:
     if "dateTime" in w:
         return datetime.fromisoformat(w["dateTime"].replace("Z", "+00:00")).astimezone(tz)
@@ -118,7 +129,9 @@ class GoogleCalendarClient:
             self._cals = [
                 Cal(
                     i["id"],
-                    i.get("summaryOverride") or i.get("summary") or i["id"],
+                    display_name(
+                        i.get("summaryOverride") or i.get("summary") or i["id"], bool(i.get("primary"))
+                    ),
                     bool(i.get("primary")),
                     bool(i.get("selected") or i.get("primary")),
                 )
@@ -131,7 +144,7 @@ class GoogleCalendarClient:
         if not self.configured:
             return [c for c in cals if c.selected]
         by_id = {c.id: c for c in cals}
-        return [by_id.get(i) or Cal(i, i) for i in self.configured]
+        return [by_id.get(i) or Cal(i, display_name(i)) for i in self.configured]
 
     async def resolve(self, name: str | None) -> Cal:
         """Calendar by name or id (case-insensitive); None = primary (or the first configured)."""
