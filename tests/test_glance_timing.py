@@ -200,6 +200,58 @@ async def test_agent_injects_glance_and_flag_off(tmp_path, monkeypatch):
     assert "[glance" not in Client.instances[-1].prompt
 
 
+async def test_context_is_fetched_while_the_client_starts(tmp_path, monkeypatch):
+    """The turn waits for the slower of context and client start, not for one after the other."""
+    events: list[str] = []
+
+    class Slow:
+        async def line(self, key, now, *, is_dm=False):
+            events.append("context start")
+            await asyncio.sleep(0.05)
+            events.append("context done")
+            return "[context: x]"
+
+    class Client(FakeSDKClient):
+        async def __aenter__(self):
+            events.append("connect start")
+            await asyncio.sleep(0.01)
+            events.append("connect done")
+            return self
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Client)
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"), SessionStore(tmp_path / "s.db"), context_provider=Slow()
+    )
+    await agent.run("discord:1", "hi", user_turn=True, is_dm=True)
+    assert events == ["connect start", "context start", "connect done", "context done"]
+    assert Client.instances[-1].prompt.endswith("] [context: x]\nhi")
+
+
+async def test_no_context_fetch_is_left_running_when_the_client_fails_to_start(tmp_path, monkeypatch):
+    state = {"cancelled": False}
+
+    class Hanging:
+        async def line(self, key, now, *, is_dm=False):
+            try:
+                await asyncio.sleep(2)
+            except asyncio.CancelledError:
+                state["cancelled"] = True
+                raise
+
+    class Client(FakeSDKClient):
+        async def __aenter__(self):
+            await asyncio.sleep(0.01)
+            raise RuntimeError("no cli")
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Client)
+    agent = MasterAgent(
+        AgentConfig(workspace=tmp_path / "ws"), SessionStore(tmp_path / "s.db"), context_provider=Hanging()
+    )
+    reply = await agent.run("discord:1", "hi", user_turn=True, is_dm=True)
+    await asyncio.sleep(0)
+    assert reply.is_error and state["cancelled"]
+
+
 async def test_turn_log_has_timings_and_tools_and_usage_row(tmp_path, monkeypatch, caplog):
     msgs = [
         AssistantMessage(
