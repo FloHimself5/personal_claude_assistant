@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -56,6 +57,7 @@ class SpotifyAuth:
         self.clock = clock
         self._pending: dict[str, tuple[str, float]] = {}  # state -> (verifier, created)
         self._tok: dict | None = None
+        self._refresh_lock = asyncio.Lock()
 
     # -- token file ------------------------------------------------------------------------
     def _load(self) -> dict | None:
@@ -139,16 +141,27 @@ class SpotifyAuth:
         tok = self._load()
         if not tok or not tok.get("refresh_token"):
             raise AuthError("Not logged in to Spotify: run /spotify login")
-        if tok.get("access_token") and self.clock() < float(tok.get("expires_at", 0)) - 60:
+        if self._fresh(tok):
             return tok["access_token"]
-        body = await self._token_request(
-            {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"]}
-        )
-        self._save(
-            {
-                "access_token": body["access_token"],
-                "refresh_token": body.get("refresh_token") or tok["refresh_token"],
-                "expires_at": self.clock() + float(body.get("expires_in", 3600)),
-            }
-        )
-        return self._tok["access_token"]  # type: ignore[index]
+        # one refresh at a time: the refresh token changes with each use, so two requests that both
+        # find the token expired must not both spend it (the second answer could log the account out)
+        async with self._refresh_lock:
+            tok = self._load()
+            if not tok or not tok.get("refresh_token"):  # logged out while waiting
+                raise AuthError("Not logged in to Spotify: run /spotify login")
+            if self._fresh(tok):
+                return tok["access_token"]  # refreshed by the request that held the lock before us
+            body = await self._token_request(
+                {"grant_type": "refresh_token", "refresh_token": tok["refresh_token"]}
+            )
+            self._save(
+                {
+                    "access_token": body["access_token"],
+                    "refresh_token": body.get("refresh_token") or tok["refresh_token"],
+                    "expires_at": self.clock() + float(body.get("expires_in", 3600)),
+                }
+            )
+            return self._tok["access_token"]  # type: ignore[index]
+
+    def _fresh(self, tok: dict) -> bool:
+        return bool(tok.get("access_token")) and self.clock() < float(tok.get("expires_at", 0)) - 60

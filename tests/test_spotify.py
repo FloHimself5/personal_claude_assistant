@@ -149,6 +149,32 @@ async def test_expired_token_refreshes_and_keeps_refresh_token(tmp_path):
     assert await a.access_token() == "AT2" and len(fake.calls) == 1  # cached now
 
 
+async def test_requests_at_the_same_moment_refresh_the_token_once(tmp_path):
+    """The refresh token changes with each use: two refreshes with the same one can end the login."""
+    import asyncio
+
+    spent: list[str] = []
+
+    async def token_server(req: httpx.Request) -> httpx.Response:
+        spent.append(parse_qs(req.content.decode())["refresh_token"][0])
+        await asyncio.sleep(0.01)  # the answer takes a moment, so the callers overlap
+        n = len(spent)
+        body = {"access_token": f"AT{n}", "refresh_token": f"RT{n}", "expires_in": 3600}
+        return httpx.Response(200, json=body)
+
+    p = token_file(tmp_path, expires=0)
+    a = SpotifyAuth("cid", "x", p, httpx.MockTransport(token_server), clock=lambda: 1000.0)
+    assert await asyncio.gather(*(a.access_token() for _ in range(4))) == ["AT1"] * 4
+    assert spent == ["RT"] and json.loads(p.read_text())["refresh_token"] == "RT1"
+    # the next expiry is again one refresh, with the newest refresh token
+    a._save({"access_token": "old", "refresh_token": "RT1", "expires_at": 0})
+    first, second = asyncio.ensure_future(a.access_token()), asyncio.ensure_future(a.access_token())
+    await asyncio.sleep(0)
+    await a._refresh_lock.acquire()  # queue behind both, then let them run
+    a._refresh_lock.release()
+    assert spent == ["RT", "RT1"] and {first.result(), second.result()} == {"AT2"}
+
+
 async def test_not_logged_in(tmp_path):
     with pytest.raises(AuthError):
         await SpotifyAuth("cid", "x", tmp_path / "none.json").access_token()
