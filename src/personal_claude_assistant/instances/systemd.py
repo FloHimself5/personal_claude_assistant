@@ -34,10 +34,18 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args, 127, "", f"systemctl not available ({type(e).__name__})")
 
 
-def quote(value: str) -> str:
-    """One unit-file word: double-quoted, with systemd's ``%`` and ``$`` expansions switched off."""
-    v = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
-    return f'"{v}"'
+def quote(value: str, *, dollar: bool = True) -> str:
+    """One unit-file word: double-quoted, with systemd's ``%`` and ``$`` expansions switched off.
+    ``dollar=False`` for ``Environment=``: systemd expands ``$`` only in command lines, so ``$$`` would
+    stay two characters there."""
+    v = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return f'"{v.replace("$", "$$") if dollar else v}"'
+
+
+def plain(path: Path | str) -> str:
+    """A path for a setting that takes the rest of the line (``WorkingDirectory=``, ``append:``): only
+    the ``%`` specifiers need switching off."""
+    return str(path).replace("%", "%%")
 
 
 def _default_unit_dir() -> Path:
@@ -98,15 +106,15 @@ class SystemdService:
             "",
             "[Service]",
             "Type=simple",
-            f"WorkingDirectory={workdir}",
-            *(f"Environment={quote(f'{k}={v}')}" for k, v in env.items()),
+            f"WorkingDirectory={plain(workdir)}",
+            *(f"Environment={quote(f'{k}={v}', dollar=False)}" for k, v in env.items()),
             # bootguard first (stdlib only): rolls back a just-applied debugger fix that keeps failing.
             f"ExecStart={quote(str(self.repo / '.venv/bin/python'))} -c {quote(ENTRY)}",
             "Restart=on-failure",  # restart after crashes, not after a clean stop (exit 0)
             "RestartSec=15",
             "TimeoutStopSec=30",
-            f"StandardOutput=append:{self.log}",
-            f"StandardError=append:{self.log}",
+            f"StandardOutput=append:{plain(self.log)}",
+            f"StandardError=append:{plain(self.log)}",
             "",
             "[Install]",
             "WantedBy=default.target",

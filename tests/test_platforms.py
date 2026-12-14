@@ -174,6 +174,19 @@ def test_systemd_unit_text(tmp_path):
 
 def test_systemd_quote_disables_expansion():
     assert quote('a "b" 100% $HOME') == '"a \\"b\\" 100%% $$HOME"'
+    assert quote("K=100% $x", dollar=False) == '"K=100%% $x"'  # Environment=: no $ expansion to switch off
+
+
+def test_systemd_unit_escapes_percent_and_keeps_dollar_in_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "personal_claude_assistant.instances.systemd.log_file", lambda n: tmp_path / "50%" / "l.log"
+    )
+    home = tmp_path / "my$data 100%"
+    unit = SystemdService(name="bob", home=home, repo=tmp_path / "repo").build_unit("/opt/uv/bin/uv")
+    assert f"WorkingDirectory={tmp_path}/my$data 100%%\n" in unit
+    assert f'Environment="JARVIS_HOME={tmp_path}/my$data 100%%"' in unit
+    assert f"StandardOutput=append:{tmp_path}/50%%/l.log\n" in unit
+    assert f"StandardError=append:{tmp_path}/50%%/l.log\n" in unit
 
 
 def test_systemd_install_start_stop_uninstall(tmp_path, monkeypatch):
