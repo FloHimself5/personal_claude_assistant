@@ -93,6 +93,10 @@ class GoogleCalendarClient:
         self.transport = transport
         self._cals: list[Cal] | None = None
         self._cache: dict[tuple[str, str], tuple[float, list[Event]]] = {}
+        self._inflight: dict[tuple[str, str], asyncio.Future[list[Event]]] = {}
+        """Range -> the listing being fetched right now: callers asking at the same time share it."""
+        self._changes = 0
+        """Counts create/update/delete: a listing fetched before a change is not cached after it."""
         self._cal_of: dict[str, str] = {}
         """event id -> calendar id, learned from listings (lets update/delete omit the calendar)."""
         self.on_change: list[Callable[[], None]] = []
@@ -100,6 +104,8 @@ class GoogleCalendarClient:
 
     def _changed(self) -> None:
         self._cache.clear()
+        self._inflight.clear()  # a listing still on its way is older than the change: ask again
+        self._changes += 1
         for cb in self.on_change:
             try:
                 cb()
@@ -200,12 +206,27 @@ class GoogleCalendarClient:
         hit = self._cache.get(key)
         if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
             return hit[1]
-        cals = await self.active()
-        lists = await asyncio.gather(*(self._list_one(c, start, end) for c in cals))
+        task = self._inflight.get(key)
+        if task is None:  # the briefing, the Today feed and a chat turn often ask for the same day at once
+            task = self._inflight[key] = asyncio.ensure_future(self._fetch(key, start, end, self._changes))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # never "not retrieved"
+        return await asyncio.shield(task)  # one caller giving up does not cancel it for the others
+
+    async def _fetch(self, key: tuple[str, str], start: datetime, end: datetime, changes: int) -> list[Event]:
+        """`changes`: the change count when the listing was asked for."""
+        try:
+            cals = await self.active()
+            lists = await asyncio.gather(*(self._list_one(c, start, end) for c in cals))
+        finally:
+            if self._inflight.get(key) is asyncio.current_task():
+                del self._inflight[key]
         out = sorted((e for lst in lists for e in lst), key=lambda e: _sort_key(e, self.tz))
         for e in out:
             self._cal_of[e.id] = e.calendar_id
-        self._cache[key] = (time.monotonic(), out)
+        if changes == self._changes:
+            now = time.monotonic()
+            self._cache = {k: v for k, v in self._cache.items() if now - v[0] < CACHE_SECONDS}
+            self._cache[key] = (now, out)
         return out
 
     def today(self) -> date:

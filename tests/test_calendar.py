@@ -130,6 +130,54 @@ async def test_day_merges_selected_calendars_sorted_all_day_first(google):
     assert len(google.calls) == n  # cached
 
 
+async def test_callers_asking_at_the_same_time_share_one_listing(google):
+    import asyncio
+
+    c = make_client(google)
+    a, b, other = await asyncio.gather(c.day(DAY), c.day(DAY), c.day(DAY + timedelta(days=1)))
+    assert a is b and [e.id for e in a] == ["ev2", "ev3", "ev1"]
+    lists = [p for m, p in google.calls if m == "GET" and p.endswith("/events")]
+    assert len(lists) == 4  # two calendars x two different days, not x three callers
+    assert c._inflight == {}
+
+
+async def test_listing_fetched_before_a_change_is_not_kept(google):
+    import asyncio
+
+    c = make_client(google)
+    await c.calendar_list()
+    task = asyncio.ensure_future(c.day(DAY))
+    await asyncio.sleep(0)  # the listing is on its way
+    assert len(c._inflight) == 1
+    c._changed()  # what create/update/delete call
+    await task
+    assert c._cache == {}  # older than the change: the next caller asks again
+    n = len(google.calls)
+    await c.day(DAY)
+    assert len(google.calls) == n + 2 and len(c._cache) == 1
+
+
+async def test_failed_listing_reaches_every_caller_and_is_not_kept(google):
+    import asyncio
+
+    c = make_client(google, ok=False)
+    results = await asyncio.gather(c.day(DAY), c.day(DAY), return_exceptions=True)
+    assert all(isinstance(r, Exception) for r in results)
+    assert c._inflight == {} and c._cache == {}
+
+
+async def test_expired_listings_leave_the_cache(google, monkeypatch):
+    from personal_claude_assistant.calendar_g import client as client_mod
+
+    t = {"now": 1000.0}
+    monkeypatch.setattr(client_mod.time, "monotonic", lambda: t["now"])
+    c = make_client(google)
+    await c.day(DAY)
+    t["now"] += client_mod.CACHE_SECONDS + 1
+    await c.day(DAY + timedelta(days=1))
+    assert len(c._cache) == 1  # yesterday's range is gone, not kept for the life of the process
+
+
 async def test_calendar_named_after_its_account_shows_no_address(google):
     from personal_claude_assistant.calendar_g.client import display_name
 
