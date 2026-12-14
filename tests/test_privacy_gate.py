@@ -47,6 +47,24 @@ def test_tokens():
     assert kinds("a.py", "nothing here") == []
 
 
+def _iban(country: str, bban: str) -> str:
+    """An invented account number with the right check digits (built here, so none sits in the repo)."""
+    digits = "".join(str(int(ch, 36)) for ch in bban + country + "00")
+    return f"{country}{98 - int(digits) % 97:02d}{bban}"
+
+
+def test_ibans_with_a_valid_check_sum():
+    fake = _iban("DE", "123456780123456789")
+    spaced = " ".join(fake[i : i + 4] for i in range(0, len(fake), 4))
+    assert kinds("a.md", f"pay to {fake} please") == ["iban"]
+    assert kinds("a.py", f'IBAN = "{spaced}"') == ["iban"]
+    assert kinds("a.md", _iban("NL", "ABCD0123456789")) == ["iban"]
+    wrong = fake[:2] + f"{(int(fake[2:4]) + 1) % 100:02d}" + fake[4:]
+    assert kinds("a.md", f"{wrong} is a typo, DE89 3704 0044 0532 0130 00 the textbook sample") == []
+    assert kinds("a.py", "key = 'AB12CDEF3456GHIJ7890' sha = 'DE0012345678'") == []
+    assert "DE" not in str(pg.scan_text("a.md", fake)[0])  # the number itself is not printed
+
+
 def test_telemetry_only_in_src_and_android():
     assert kinds("src/x.py", "import sentry_sdk") == ["telemetry"]
     assert kinds(

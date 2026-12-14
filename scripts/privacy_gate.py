@@ -51,6 +51,9 @@ TELEMETRY = re.compile(
     r"|newrelic|appcenter|bugsnag|appsflyer|plausible\.io)\b"
 )
 TELEMETRY_DIRS = ("src/", "android/")
+IBAN = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)(?![A-Za-z0-9])")
+OK_IBANS = {"DE89370400440532013000", "GB82WEST12345698765432", "AT611904300234573201"}
+"""The sample numbers from the standard's documentation, as used in fixtures."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,16 @@ def _private_ip(ip: str) -> bool:
     if a == 10 or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31):
         return True
     return a == 100 and 64 <= b <= 127  # CGNAT / Tailscale
+
+
+def _real_iban(text: str) -> bool:
+    """A bank account number with a correct check sum (ISO 13616, mod 97) that is not a known sample.
+    The check sum keeps ordinary ids and hex strings out: one in a hundred random strings passes."""
+    iban = text.replace(" ", "")
+    if not 15 <= len(iban) <= 34 or iban in OK_IBANS:
+        return False
+    digits = "".join(str(int(ch, 36)) for ch in iban[4:] + iban[:4])
+    return int(digits) % 97 == 1
 
 
 def load_allow(text: str) -> list[Rule]:
@@ -126,6 +139,8 @@ def scan_text(
                 out.append(Finding(path, no, "home-path", m.group(0)))
         if TOKENS.search(line):
             out.append(Finding(path, no, "token", "token-looking string"))
+        if any(_real_iban(m.group(1)) for m in IBAN.finditer(line)):
+            out.append(Finding(path, no, "iban", "bank account number with a valid check sum"))
         tm = TELEMETRY.search(line) if telemetry else None
         if tm:
             out.append(Finding(path, no, "telemetry", tm.group(0)))
