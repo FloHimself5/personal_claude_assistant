@@ -156,6 +156,14 @@ def test_unsubscribe_parse():
     assert unsub.parse("") is None
 
 
+@pytest.mark.parametrize("url", ["https://127.0.0.1/u", "https://localhost:8443/u", "https://[::1]/u"])
+async def test_one_click_never_posts_into_the_local_network(url):
+    u = unsub.parse(f"<{url}>", "List-Unsubscribe=One-Click")
+    assert u.kind == unsub.ONE_CLICK
+    out = await unsub.run(u, confirm=True)  # the real poster: refused before any connection
+    assert out["done"] is False and out["error"] == "NotPublic"
+
+
 async def test_one_click_needs_confirm():
     posted: list[str] = []
 

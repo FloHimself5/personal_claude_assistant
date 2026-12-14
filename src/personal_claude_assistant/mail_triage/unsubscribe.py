@@ -55,9 +55,25 @@ def prepared_mailto(url: str) -> str:
     return f"{url}{sep}subject=unsubscribe"
 
 
+class NotPublic(Exception):
+    """The unsubscribe URL points at this machine or the local network."""
+
+
+def _is_public(host: str) -> bool:
+    from ..tools.web import is_public_address
+
+    return is_public_address(host)
+
+
 async def httpx_post(url: str) -> int:
+    import asyncio
+
     import httpx
 
+    # the URL comes from a mail header, i.e. from whoever sent the mail: never POST into the home network
+    host = urlsplit(url).hostname or ""
+    if not host or not await asyncio.to_thread(_is_public, host):
+        raise NotPublic(host)
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
         r = await c.post(
             url,
