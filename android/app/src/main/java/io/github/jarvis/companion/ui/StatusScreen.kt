@@ -41,7 +41,7 @@ internal fun vpnActive(ctx: Context): Boolean {
     return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
 }
 
-private fun openTailscale(ctx: Context) {
+internal fun openTailscale(ctx: Context) {
     val intent = ctx.packageManager.getLaunchIntentForPackage(TAILSCALE)
         ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$TAILSCALE"))
     try {

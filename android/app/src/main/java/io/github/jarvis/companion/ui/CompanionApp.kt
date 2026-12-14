@@ -323,6 +323,7 @@ fun CompanionApp(vm: AppViewModel) {
             if (state.paired) {
                 androidx.compose.foundation.layout.Box(Modifier.padding(padding).fillMaxSize().statusBarsPadding()) {
                     SyncChip(vm, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 8.dp))
+                    VpnBanner(vm, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }

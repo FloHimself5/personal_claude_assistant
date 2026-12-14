@@ -116,6 +116,7 @@
     <string name="srv_vpn_on_sub">Tailscale (oder ein anderes VPN) ist verbunden</string>
     <string name="srv_vpn_off_sub">Jarvis ist nur über Tailscale erreichbar</string>
     <string name="srv_open_tailscale">Tailscale öffnen</string>
+    <string name="vpn_banner">Jarvis braucht Tailscale · zum Öffnen tippen</string>
     <string name="srv_live_on">Live-Updates verbunden</string>
     <string name="srv_live_off">Live-Updates getrennt</string>
     <string name="srv_last_sync">Letzter Abgleich: %1$s</string>
