@@ -148,7 +148,13 @@ async def test_calendar_week_tool_covers_seven_days_by_default():
 # ---- quick add: always confirms ------------------------------------------------------------------
 
 
-async def test_quick_add_asks_before_saving_and_saves_on_yes():
+async def test_quick_add_asks_before_saving_and_saves_on_yes(monkeypatch):
+    class FridayClock(datetime):  # quick add reads the real clock; the asserted date must not depend on it
+        @classmethod
+        def now(cls, tz=None):
+            return FRI
+
+    monkeypatch.setattr(tools, "datetime", FridayClock)
     client = FakeClient()
     asked = []
 
