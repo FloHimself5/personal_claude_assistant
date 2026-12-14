@@ -176,6 +176,7 @@ async def briefing_lines(svc: LearningService, now: datetime, calendar: Any = No
                 "translation. Nothing else.",
                 source="learning",
                 ref="phrase",
+                minimal=True,
             )
         except Exception:
             log.exception("learning: phrase failed")

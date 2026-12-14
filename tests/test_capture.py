@@ -154,6 +154,21 @@ async def test_api(tmp_path, svc):
     devices.close()
 
 
+async def test_classify_sends_the_note_without_persona_or_memory():
+    calls = []
+
+    class Agent:
+        async def oneshot(self, prompt, **kw):
+            calls.append((prompt, kw))
+            return "Shopping."
+
+    feat = CaptureFeature()
+    feat.ctx = SimpleNamespace(agent=Agent(), settings=SimpleNamespace(agent=SimpleNamespace(models={})))
+    assert await feat._classify("Milch") == "shopping"
+    prompt, kw = calls[0]
+    assert prompt.endswith("Note: Milch") and kw["minimal"] is True
+
+
 def test_feature_needs_todos(tmp_path):
     ctx = SimpleNamespace(get=lambda n: None)
     assert CaptureFeature().build(ctx, CaptureConfig()) is None

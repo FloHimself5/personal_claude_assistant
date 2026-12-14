@@ -255,6 +255,25 @@ async def test_briefing_collector_phrase_cards_streak():
     assert lines[0].startswith("Französisch: J'ai rendez-vous") and "Karten fällig" in lines[1]
 
 
+async def test_model_calls_carry_no_persona_or_memory():
+    """Unit, translation and phrase send bare words: each call asks for the minimal system prompt."""
+    svc, _, _ = make()
+    seen: dict[str, bool] = {}
+
+    async def oneshot(prompt, **k):
+        seen[k["ref"]] = k.get("minimal") is True
+        if k["ref"] == "en":
+            return json.dumps({"la rue": "street"})
+        return UNIT if k["ref"] == "unit" else "Bonjour. | Guten Tag."
+
+    svc.oneshot = oneshot
+    await svc.ensure_unit(MON)
+    svc.store.add_card("la rue", "die Straße", now=MON)
+    await svc.backfill_en()
+    await briefing_lines(svc, MON)
+    assert seen == {"unit": True, "en": True, "phrase": True}
+
+
 async def test_collectors_registered_in_kinds():
     from personal_claude_assistant.routines.collectors import KINDS
 

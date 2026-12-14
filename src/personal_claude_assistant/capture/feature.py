@@ -55,6 +55,7 @@ class CaptureFeature(Feature):
             source="capture",
             ref="classify",
             model=self.ctx.settings.agent.models.get("haiku"),
+            minimal=True,  # one word about one note: no persona, memory or notes needed
         )
         word = (answer or "").strip().lower().split()[:1]
         return word[0].strip(".,:;") if word else None

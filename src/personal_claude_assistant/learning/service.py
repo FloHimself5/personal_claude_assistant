@@ -299,7 +299,7 @@ class LearningService:
             '"en": "English meaning", "example": "short French sentence", "tags": ["topic"]}]}'
         )
         try:
-            data = parse_json(await self.oneshot(prompt, source="learning", ref="unit"))
+            data = parse_json(await self.oneshot(prompt, source="learning", ref="unit", minimal=True))
         except Exception:
             log.exception("learning: unit generation failed")
             return False
@@ -712,7 +712,7 @@ class LearningService:
             + json.dumps(words, ensure_ascii=False)
         )
         try:
-            data = parse_json(await self.oneshot(prompt, source="learning", ref="en"))
+            data = parse_json(await self.oneshot(prompt, source="learning", ref="en", minimal=True))
         except Exception:
             log.exception("learning: english backfill failed")
             return 0
