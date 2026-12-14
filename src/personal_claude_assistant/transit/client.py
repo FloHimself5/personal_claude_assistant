@@ -28,6 +28,13 @@ PRODUCTS = (
     "taxi",
 )
 TTL = {"locations": 86400.0, "nearby": 86400.0, "departures": 30.0, "journeys": 60.0, "refresh": 30.0}
+COORD_DECIMALS = 5
+"""Coordinates leave the machine with about one metre of precision (as in the EFA client): enough for a
+walking leg, without the extra digits of a raw phone fix."""
+
+
+def _coord(value: float) -> str:
+    return str(round(float(value), COORD_DECIMALS))
 
 
 class TransitError(RuntimeError):
@@ -77,8 +84,8 @@ class Place:
             raise TransitError(f"no coordinates for {self.name}")
         return {
             f"{prefix}.address": self.name,
-            f"{prefix}.latitude": str(self.lat),
-            f"{prefix}.longitude": str(self.lon),
+            f"{prefix}.latitude": _coord(self.lat),
+            f"{prefix}.longitude": _coord(self.lon),
         }
 
     def to_json(self) -> dict[str, Any]:
@@ -260,7 +267,9 @@ class TransitClient:
 
     async def nearby(self, lat: float, lon: float, results: int = 1) -> list[Place]:
         data = await self._get(
-            "nearby", "/locations/nearby", {"latitude": lat, "longitude": lon, "results": results}
+            "nearby",
+            "/locations/nearby",
+            {"latitude": _coord(lat), "longitude": _coord(lon), "results": results},
         )
         return [p for d in data or [] if (p := parse_place(d))]
 

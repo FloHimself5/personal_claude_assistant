@@ -323,6 +323,25 @@ async def test_client_caches():
     assert api.count("/locations") == 1
 
 
+async def test_coordinates_are_sent_with_five_decimals():
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json=[])
+
+    c = TransitClient(transport=httpx.MockTransport(handler))
+    await c.nearby(51.123456789012, 6.987654321098)
+    assert dict(seen[0].url.params) == {"latitude": "51.12346", "longitude": "6.98765", "results": "1"}
+    await c.nearby(51.123459, 6.987651)  # the same spot after rounding: answered from the cache
+    assert len(seen) == 1
+    assert Place("Somewhere 1", None, 51.123456789012, 6.987654321098, "location").as_param("from") == {
+        "from.address": "Somewhere 1",
+        "from.latitude": "51.12346",
+        "from.longitude": "6.98765",
+    }
+
+
 async def test_rate_limiter_waits_then_refuses():
     t = {"now": 0.0}
     slept: list[float] = []
