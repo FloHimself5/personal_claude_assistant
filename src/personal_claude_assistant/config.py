@@ -13,6 +13,7 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from .util import child_env
 from .util.osinfo import log_root
 
 DEFAULT_PROMPT_FILES = ["IDENTITY.md", "SOUL.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md"]
@@ -2183,6 +2184,7 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
             p = p.expanduser()
             setattr(ml, attr, p if p.is_absolute() else (base_dir / p).resolve())
     _apply_shared(settings)
+    child_env.register(child_env.configured_names(settings))
     settings.discord_token = os.environ.get("DISCORD_TOKEN")
     return settings
 

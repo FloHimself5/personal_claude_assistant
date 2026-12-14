@@ -32,6 +32,7 @@ from ..core.limits import DailyBudget, Hold, RunSlots, run_slot
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
+from ..util.child_env import withheld_env
 from .live import WAIT_ANSWER, WAIT_APPROVAL, LiveJobs, Pending, describe_tool, input_summary, short
 from .preapprove import TrashDraft
 from .registry import (
@@ -785,6 +786,7 @@ class JobManager:
             can_use_tool=can_use_tool,
             max_buffer_size=int(self.limits.max_buffer_mb * 1024 * 1024),
             stderr=lambda line: log.debug("claude[%s]: %s", job.id, line),
+            env=withheld_env(),  # an agent's shell and MCP servers never see the assistant's own keys
         )
 
     async def _sdk_runner(self, job: Job, spec: AgentSpec, prompt: str, hooks: RunHooks) -> RunOutcome:

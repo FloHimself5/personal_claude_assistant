@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import pytest
 import yaml
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
@@ -15,6 +16,14 @@ from personal_claude_assistant.core.tool_search import (
     mark_always_load,
     search_env,
 )
+from personal_claude_assistant.util import child_env
+
+
+@pytest.fixture(autouse=True)
+def no_own_keys(monkeypatch):
+    """The env assertions below look at the tool search variable only (own keys: test_child_env.py)."""
+    monkeypatch.setattr(child_env, "withheld_env", lambda environ=None: {})
+    monkeypatch.setattr("personal_claude_assistant.core.agent.withheld_env", lambda environ=None: {})
 
 
 def _server(*names: str):

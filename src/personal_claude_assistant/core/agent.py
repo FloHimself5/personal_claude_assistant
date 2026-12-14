@@ -33,6 +33,7 @@ from ..tools.web import create_web_server
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
+from ..util.child_env import withheld_env
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
 from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
@@ -328,7 +329,7 @@ class MasterAgent:
             hooks=guard or None,
             max_buffer_size=int(self.cfg.max_buffer_mb * 1024 * 1024),
             stderr=lambda line: log.debug("claude: %s", line),
-            env=search_env(self.cfg.tool_search),
+            env={**withheld_env(), **search_env(self.cfg.tool_search)},
         )
 
     async def run(
