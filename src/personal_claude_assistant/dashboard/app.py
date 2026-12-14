@@ -240,6 +240,13 @@ def create_app(ctx: DashboardContext) -> FastAPI:
             headers={"X-Auth-Required": "dashboard"},
         )
 
+    @app.exception_handler(OverflowError)
+    async def _too_large(request: Request, exc: OverflowError) -> Response:
+        """A number no column or date can hold (an id of 10**30, an amount of 1e308): the sender's mistake,
+        so a 400 and one log line without the value instead of a 500 with a traceback."""
+        log.warning("%s %s: number out of range", request.method, request.scope.get("path", ""))
+        return JSONResponse({"detail": "number out of range"}, status_code=400)
+
     def render(request: Request, name: str, **data) -> HTMLResponse:
         in_app = APP_UA in request.headers.get("user-agent", "")  # companion app WebView: own nav chips
         return templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})

@@ -30,6 +30,13 @@ def _num(v: Any, name: str, lo: float, hi: float, integer: bool = False) -> Any:
     return x
 
 
+def _id(v: Any, name: str) -> int | None:
+    """An optional row id from a request body; ValueError (a 400) for anything but a whole number."""
+    if isinstance(v, bool | list | dict):
+        raise ValueError(f"{name} must be a number")
+    return _num(v, name, 0, 2**62, True)
+
+
 def set_in(d: dict[str, Any]) -> SetIn:
     s = SetIn(
         weight_kg=_num(d.get("weight_kg"), "weight_kg", 0, 1000),
@@ -107,7 +114,7 @@ def sync_call(svc: WorkoutService, d: dict[str, Any]) -> dict[str, Any]:
         started_at=_at(d.get("started_at")),
         finished_at=_at(d.get("finished_at")),
         title=str(d.get("title") or ""),
-        template_id=int(tid) if tid is not None else None,
+        template_id=_id(tid, "template_id"),
         sets=sets,
         deleted=deleted,
         discard=bool(d.get("discard", False)),
@@ -234,7 +241,7 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         tid = d.get("template_id")
 
         def go() -> dict[str, Any]:
-            w, created = svc.start(str(d.get("title", "")), int(tid) if tid is not None else None, "app")
+            w, created = svc.start(str(d.get("title", "")), _id(tid, "template_id"), "app")
             plan = []
             if created and w.template_id is not None and (t := svc.store.template(w.template_id)):
                 for item in t.items:
@@ -284,8 +291,8 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
             raise HTTPException(400, "bad client_id")
 
         def go() -> dict[str, Any]:
-            eid = d.get("exercise_id")
-            ex = svc.store.exercise(int(eid)) if isinstance(eid, int | str) and str(eid).isdigit() else None
+            eid = _id(d.get("exercise_id"), "exercise_id")
+            ex = svc.store.exercise(eid) if eid is not None else None
             if ex is None:
                 raise LookupError("no such exercise")
             logged = svc.log_sets(ex, [set_in(d)], workout_id=wid, client_id=cid, at=_at(d.get("done_at")))
@@ -302,9 +309,7 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         return guarded(
             lambda: logged_payload(
                 svc,
-                svc.log_text(
-                    str(d.get("text", ""))[:200], int(eid) if eid is not None else None, wid, "voice", cid
-                ),
+                svc.log_text(str(d.get("text", ""))[:200], _id(eid, "exercise_id"), wid, "voice", cid),
             )
         )
 
@@ -351,7 +356,9 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
     async def wo_template_add(request: Request, device: Authed) -> dict[str, Any]:
         d = await read_json(request, SMALL_BODY)
         return guarded(
-            lambda: svc.save_template(int(d.get("workout_id", 0)), str(d.get("name", ""))).as_dict()
+            lambda: svc.save_template(
+                _id(d.get("workout_id"), "workout_id") or 0, str(d.get("name", ""))
+            ).as_dict()
         )
 
     @router.patch("/workouts/templates/{tid:int}")
