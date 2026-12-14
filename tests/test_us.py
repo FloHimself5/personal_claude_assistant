@@ -94,6 +94,18 @@ def test_wall_filters_rows_by_instance(pair):
     assert pair.b.store.setting("alice", "q_time") == ""
 
 
+def test_wall_matches_instance_names_exactly(tmp_path):
+    """An underscore in a name is no wildcard: `a_b` must not read what is addressed to `a-b` or `axb`."""
+    db = tmp_path / "us.db"
+    sender, dash, under, upper = (UsStore(db, n) for n in ("sam", "a-b", "a_b", "A-B"))
+    sender.add_note("a-b", "for the dash only", MON)
+    assert [n["text"] for n in dash._select("notes")] == ["for the dash only"]
+    assert under._select("notes") == [] and upper._select("notes") == []
+    sender.add_note("a_b", "for the underscore", MON)
+    assert [n["text"] for n in under.inbox()] == ["for the underscore"]
+    assert [n["text"] for n in dash._select("notes")] == ["for the dash only"]
+
+
 def test_no_partner_memory_leaks_anywhere(pair, tmp_path):
     ws = tmp_path / "bob" / "workspace"
     ws.mkdir(parents=True)

@@ -107,7 +107,8 @@ class UsStore:
 
     # -- the wall ------------------------------------------------------------------------------
     def _vis(self) -> tuple[str, list[Any]]:
-        return "(owner = ? OR visible_to = 'both' OR visible_to LIKE ?)", [self.me, f"%,{self.me},%"]
+        # instr, not LIKE: "_" is allowed in instance names and is a wildcard in LIKE (and LIKE ignores case)
+        return "(owner = ? OR visible_to = 'both' OR instr(visible_to, ?) > 0)", [self.me, f",{self.me},"]
 
     def _select(self, table: str, where: str = "1", args: tuple = (), tail: str = "") -> list[Any]:
         if table not in TABLES:
