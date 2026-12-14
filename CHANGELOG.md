@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.5 (2026-12-14) — Needs you tab, find my phone, off-machine backup, CI
+- **Backup**: optional off-machine copy (`backup.offsite`): the newest backup is packed with a checksum manifest, encrypted with `age` and copied to an external disk (skipped while unmounted) and/or an rclone-style command, 7 daily / 4 weekly kept; `/backup verify` decrypts the newest remote copy and checks checksums and databases; failures use the normal backup notice path. See docs/backup-offsite.md.
+- **CI**: GitHub Actions workflow (ruff, pytest, Android unit tests + debug APK artifact), a privacy gate (gitleaks plus `scripts/privacy_gate.py` with optional `PRIVACY_PATTERNS` secret and a no-telemetry check), CONTRIBUTING.md, SECURITY.md and `docs/ci.md`.
+- **Inbox as the single "Needs you" list (server)**: `GET /inbox` items are uniform (`source`, `urgency`, `answer` = approve_deny | options | text | open), ordered by urgency then oldest first; new `POST /inbox/<id>/answer` routes to the sub-agent prompt, held autonomy ask or feature handler (`Feature.inbox_answer`), idempotent by `client_id`. Answers show in `GET /autonomy/feed` as "answered by you" (additive fields); My day waiting jobs, the autonomy feed and `needs_you` notices carry `inbox_id`.
+- **Admin console**: a "Find my phone" control (Ring / Stop, optional device name) on System > This Mac & devices; it calls the findphone service in-process, rings only this instance's own user's phones and shows the real result (ringing, not reachable, rate limit). Audited as `console.ring`.
+- **Find my phone**: "find my phone" in chat or `/findphone` (and `POST /devices/ring`) makes a paired phone ring loudly on the alarm volume with a Stop button; success is reported only after the phone confirms; works while the app's live connection is up.
+- **App**: the Inbox tab switches between "Needs you" (inline approve / pick / short answer, count badge) and "Jarvis did"; My day, the chat strip and `needs_you` notifications link into the item.
+- **Agents**: example `jobhunt` agent rules (read-only mail lookup, one script via Bash).
+- **Fixes**: the first progress line of a sub-agent job was throttled right after a start; CI gitleaks config and Android SDK step.
+
 ## 0.7.4 (2026-12-14) — briefing, todos, IR plugs, chat delete
 - **Briefing**: one sectioned card (fixed order, per-section switches, weekday / weekend / travel adaptive) with parcels and money sections, a "Read it to me" button, a short chat pointer and a chat tool to switch sections.
 - **Todos**: projects, priority, repeat, reminders, quick add, focus top 3 on Today, offline queue; chat card with Done buttons.
