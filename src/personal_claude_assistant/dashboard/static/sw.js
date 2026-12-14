@@ -41,9 +41,14 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/sw.js") return;
 
   if (req.mode === "navigate") {
-    event.respondWith(
-      networkFirst(req, CACHE, "/").catch(async () => (await caches.match("/offline")) || Response.error())
-    );
+    // Only the start page is kept for offline use. Other pages (expenses, health data, task reports, the
+    // vault page) are never written to the cache; offline they fall back to the kept start page.
+    const page = url.pathname === "/" ? networkFirst(req, CACHE, "/") : fetch(req).catch(async (err) => {
+      const hit = await caches.match("/");
+      if (hit) return hit;
+      throw err;
+    });
+    event.respondWith(page.catch(async () => (await caches.match("/offline")) || Response.error()));
     return;
   }
   if (url.pathname.startsWith("/panel/")) {

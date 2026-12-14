@@ -81,6 +81,11 @@ def test_service_worker(anon):
     assert "/events" not in r.text.split("const SHELL")[1].split("\n")[0]  # not precached either
     assert "addAll(SHELL)" in r.text and '"/offline"' in r.text
     assert "notificationclick" in r.text and '"push"' in r.text
+    # navigations: only the start page is written to the cache (not expenses, health data, the vault page)
+    nav = r.text.split('req.mode === "navigate"')[1].split("return;")[0]
+    assert 'url.pathname === "/" ? networkFirst(req, CACHE, "/") : fetch(req)' in nav
+    assert nav.count("networkFirst(") == 1 and "cache.put" not in nav and ".put(" not in nav
+    assert r.text.count("{") == r.text.count("}") and r.text.count("(") == r.text.count(")")
 
 
 def test_offline_page_public(anon):
