@@ -3,7 +3,7 @@ package io.github.jarvis.companion.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,5 +63,6 @@ fun SettingsAnchor(key: String, content: @Composable () -> Unit) {
         }
     }
     val alpha by animateFloatAsState(if (flash) 0.18f else 0f, tween(400), label = "focus")
-    Box(Modifier.bringIntoViewRequester(requester).background(Jarvis.Accent.copy(alpha = alpha), RoundedCornerShape(12.dp))) { content() }
+    // Column, not Box: sections emit several children (TrainingSection) that must stack vertically.
+    Column(Modifier.bringIntoViewRequester(requester).background(Jarvis.Accent.copy(alpha = alpha), RoundedCornerShape(12.dp))) { content() }
 }
