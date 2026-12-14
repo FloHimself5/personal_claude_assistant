@@ -15,7 +15,7 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("On the go", ("driving", "commute", "location", "transit", "parking", "travel_auto", "warnings")),
     ("Jarvis", ("delegation", "inbox", "autonomy", "overview", "context", "credits", "fastpath",
                 "usersettings", "nightshift", "feedback", "regression", "claude_login", "dashboard",
-                "admin_console", "devbridge", "connections", "device_actions", "app", "notify",
+                "admin_console", "devbridge", "connections", "device_actions", "findphone", "app", "notify",
                 "notifications", "discord_board", "desktop", "instance")),
     ("System", ("security", "backup", "logging", "debugger", "doctor", "connectivity", "diagnostics",
                 "usage", "update_canary")),
@@ -30,7 +30,7 @@ FEATURE_LABELS = {
     "update_canary": "Update canary", "admin_console": "Admin console", "warnings": "Weather warnings",
     "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
     "context": "Day facts", "devbridge": "Developer inbox", "credits": "Credits",
-    "fastpath": "Fast path", "notify": "Web push",
+    "fastpath": "Fast path", "notify": "Web push", "findphone": "Find my phone",
 }  # fmt: skip
 GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
 
@@ -51,7 +51,7 @@ LABELS_DE = {
     "smarthome": "Smart Home", "plugs": "Smarte Steckdosen",
     "transit": "Nahverkehr", "driving": "Fahrzeiten", "reminders": "Erinnerungen",
     "mail_listener": "Mail-Überwachung", "mail_triage": "Mail-Sortierung", "tts": "Sprachantworten",
-    "device_actions": "Handy-Aktionen", "health_weekly": "Wochen-Gesundheit", "health": "Gesundheit",
+    "device_actions": "Handy-Aktionen", "findphone": "Handy finden", "health_weekly": "Wochen-Gesundheit", "health": "Gesundheit",
     "usersettings": "Einstellungen per Chat", "nightshift": "Nachtschicht", "warnings": "Wetterwarnungen",
     "lidl": "Lidl-Kassenbons", "us": "Gemeinsamer Bereich", "app": "Handy-App", "delegation": "Sub-Agenten",
     "context": "Tagesfakten", "devbridge": "Entwickler-Postfach", "location": "Standort",
