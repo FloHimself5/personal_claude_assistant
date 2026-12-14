@@ -82,6 +82,7 @@ without it; everything else only matters for the named feature.
 | 24 | pywebview + pyobjc/AppKit (`--extra desktop`) | desktop window; menu-bar item and Dock icon (AppKit) | window: all (untested off macOS); menu bar: macOS | GTK/Qt (Linux), WebView2 (Windows) | optional |
 | 25 | `osascript`, `iconutil` | `scripts/install_desktop_app.py`: build `Jarvis.app`, Desktop alias | macOS | none; use the dashboard PWA | optional |
 | 26 | Fonts for the usage chart | Helvetica/SF/Arial, DejaVu Sans as fallback | all | apt `fonts-dejavu-core`; Pillow's built-in font otherwise | optional |
+| 26a | `pdftoppm` (Poppler) | library thumbnails of PDFs without an embedded page image (scans work without it, via pypdf) | all (macOS falls back to QuickLook's `qlmanage`) | brew `poppler` / apt `poppler-utils`; not installed by the bootstrap scripts or the Docker image, such PDFs then show no thumbnail | optional |
 | 27 | Sub-agent folders and their own tools | each `agents.yaml` entry is a Claude Code project with its own dependencies (for example a job-hunt agent's fastembed/onnxruntime scripts) | per agent | install per agent folder; not part of this repo | optional |
 
 ### Development only
@@ -317,6 +318,8 @@ What to change in `config.yaml`:
 - `security/scan.py`: the nightly scan skips its file-mode checks (world-writable, secret file readable by
   others, executable) on Windows, where access rules live in ACLs and every file reports mode 666; the
   content and repo-leak scans run everywhere.
+- `instances/share.py`: `jarvis-instances share ideas` links each member's `ideas.md` to the shared file; it
+  checks that symlinks can be created (on Windows: Developer Mode or administrator) before it moves anything.
 - `doctor/platform.py`: the Platform check.
 
 ## Backup and smoke test
