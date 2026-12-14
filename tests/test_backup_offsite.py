@@ -194,3 +194,18 @@ def test_keyring_get_reports_missing_package_and_empty_item(monkeypatch):
     monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(get_password=locked))
     with pytest.raises(OffsiteError, match=r"keyring lookup failed \(RuntimeError\)$"):
         keyring_get("s", "a")
+
+
+def test_manifest_paths_use_forward_slashes(tmp_path):
+    import json
+    import tarfile
+
+    from personal_claude_assistant.backup.offsite import MANIFEST, pack
+
+    day = tmp_path / "2026-01-02"
+    (day / "data" / "sub").mkdir(parents=True)
+    (day / "data" / "sub" / "a.txt").write_text("x", encoding="utf-8")
+    assert pack(day, tmp_path / "out.tar.gz") == 1
+    with tarfile.open(tmp_path / "out.tar.gz") as tf:
+        files = json.load(tf.extractfile(MANIFEST))["files"]
+    assert list(files) == ["data/sub/a.txt"]

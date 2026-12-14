@@ -111,8 +111,9 @@ def _sha(p: Path) -> str:
 
 
 def pack(folder: Path, out: Path) -> int:
-    """tar.gz of `folder` plus MANIFEST.json (relative path -> sha256). Returns the file count."""
-    files = {str(p.relative_to(folder)): _sha(p) for p in sorted(folder.rglob("*")) if p.is_file()}
+    """tar.gz of `folder` plus MANIFEST.json (relative path -> sha256). Returns the file count.
+    Manifest paths use forward slashes on every OS, so a copy made on Windows verifies on Linux or macOS."""
+    files = {p.relative_to(folder).as_posix(): _sha(p) for p in sorted(folder.rglob("*")) if p.is_file()}
     manifest = Path(str(out) + ".manifest")
     manifest.write_text(json.dumps({"day": folder.name, "files": files}), encoding="utf-8")
     try:
