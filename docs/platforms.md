@@ -321,6 +321,9 @@ What to change in `config.yaml`:
   content and repo-leak scans run everywhere.
 - `instances/share.py`: `jarvis-instances share ideas` links each member's `ideas.md` to the shared file; it
   checks that symlinks can be created (on Windows: Developer Mode or administrator) before it moves anything.
+- `util/console.py`: the command-line tools (`assistant`, `jarvis-instances`, `app-pair`, `owntracks-setup`,
+  `calendar-auth`) write a character the output cannot encode as a `\uXXXX` escape instead of failing; this
+  matters on Windows when output goes to a file or a pipe (ANSI code page: no check mark, arrow or QR block).
 - `doctor/platform.py`: the Platform check.
 
 ## Backup and smoke test

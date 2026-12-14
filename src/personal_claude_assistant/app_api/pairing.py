@@ -110,8 +110,10 @@ def app_command(
 
 def main(argv: list[str] | None = None) -> None:
     from ..config import load_settings
+    from ..util.console import tolerant_stdout
     from ..util.qr import qr_text
 
+    tolerant_stdout()  # block characters of the QR code, device names
     parser = argparse.ArgumentParser(description="Pair the Jarvis phone app (prints a one-time QR code)")
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--list", action="store_true", help="list paired devices")

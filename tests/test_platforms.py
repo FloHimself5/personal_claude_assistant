@@ -705,3 +705,42 @@ def test_platform_checks_offsite_backup_tools(tmp_path):
     assert not [
         p for p in _report(_settings(tmp_path), platform="linux", which=lambda t: None)[2] if "age" in p
     ]
+
+
+# --- console output that a narrow code page cannot encode --------------------------------------------
+
+
+def _stream(encoding: str):
+    import io
+
+    raw = io.BytesIO()
+    return raw, io.TextIOWrapper(raw, encoding=encoding, write_through=True)
+
+
+def test_tolerant_stdout_escapes_what_a_windows_pipe_cannot_encode(monkeypatch):
+    from personal_claude_assistant.util.console import tolerant_stdout
+
+    raw, out = _stream("cp1252")
+    with pytest.raises(UnicodeEncodeError):
+        print("✓ up", file=out)
+    tolerant_stdout(out)
+    print("✓ grün →", file=out)
+    assert raw.getvalue() == b"\\u2713 gr\xfcn \\u2192\n"  # the encoding stays, nothing is lost
+    raw, utf = _stream("UTF-8")
+    tolerant_stdout(utf)
+    assert utf.errors == "strict"
+    print("✓", file=utf)
+    assert raw.getvalue() == "✓\n".encode()
+    monkeypatch.setattr(sys, "stdout", None)  # pythonw.exe
+    tolerant_stdout()
+    closed = _stream("cp1252")[1]
+    closed.close()
+    tolerant_stdout(closed)
+    tolerant_stdout(SimpleNamespace(encoding="cp1252"))  # a stand-in stream without reconfigure
+
+
+def test_instances_cli_prints_through_a_narrow_code_page(tmp_path, monkeypatch):
+    raw, out = _stream("cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+    assert cli.main(["--root", str(tmp_path), "list"]) == 0
+    assert out.errors == "backslashreplace" and b"no instances" in raw.getvalue()

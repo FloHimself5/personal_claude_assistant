@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default="config.yaml")
     args = parser.parse_args(argv)
     from ..instances.home import base_dir
+    from ..util.console import tolerant_stdout
+
+    tolerant_stdout()  # the guide prints arrows
 
     config = (base_dir() / Path(args.config).expanduser()).resolve()  # JARVIS_HOME, else cwd
     if not config.exists():

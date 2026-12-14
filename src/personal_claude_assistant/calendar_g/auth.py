@@ -93,7 +93,10 @@ def main() -> None:
     import sys
 
     from ..config import load_settings
+    from ..util.console import tolerant_stdout
     from .client import GoogleCalendarClient
+
+    tolerant_stdout()  # calendar names can hold any character
 
     settings = load_settings(sys.argv[1] if len(sys.argv) > 1 else "config.yaml")
     cdir = settings.calendar.credentials_dir

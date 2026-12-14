@@ -283,6 +283,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from ..util.console import tolerant_stdout
+
+    tolerant_stdout()  # status lines carry check marks; a Windows file or pipe cannot encode them
     args = build_parser().parse_args(argv)
     root = (args.root or jarvis_root()).expanduser().resolve()
     handlers = {

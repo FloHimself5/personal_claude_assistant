@@ -57,6 +57,9 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
 
 def run() -> None:
+    from .util.console import tolerant_stdout
+
+    tolerant_stdout()  # log lines on stdout carry message text (any character)
     parser = argparse.ArgumentParser(description="Personal Claude assistant")
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument(
