@@ -639,3 +639,38 @@ def test_platform_security_permission_checks_are_listed_on_windows(tmp_path):
     assert not any("permission" in i for i in _report(s, platform="linux", apple_silicon=False)[1])
     off = _settings(tmp_path, security={"enabled": False})
     assert not any("permission" in i for i in _report(off, platform="win32", apple_silicon=False)[1])
+
+
+# --- subprocess output decoding (must not depend on the locale) -----------------------------------------
+
+ODD_BYTES = (
+    "import sys; sys.stdout.buffer.write(b'ok \\xe2\\x80\\x9d \\x81\\xff'); sys.stderr.buffer.write(b'\\x81')"
+)
+
+
+def test_debugger_run_decodes_utf8_and_survives_stray_bytes(tmp_path):
+    from personal_claude_assistant.debugger import git
+
+    r = git.run([sys.executable, "-c", ODD_BYTES], tmp_path)
+    assert r.ok and r.out.startswith("ok ” ") and "�" in r.out and r.err == "�"
+
+
+def test_task_scheduler_runner_survives_console_code_page_bytes():
+    from personal_claude_assistant.instances import taskscheduler
+
+    r = taskscheduler._run(sys.executable, "-c", ODD_BYTES)
+    assert r.returncode == 0 and r.stdout.startswith("ok ") and r.stderr
+
+
+def test_bootguard_revert_reads_git_output_as_utf8(tmp_path, monkeypatch):
+    from personal_claude_assistant import bootguard
+
+    seen: list[dict] = []
+
+    def fake_run(argv, **kw):
+        seen.append(kw)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(bootguard.subprocess, "run", fake_run)
+    assert bootguard.revert(tmp_path, "abc123") == (True, "")
+    assert seen and all(kw["encoding"] == "utf-8" and kw["errors"] == "replace" for kw in seen)
