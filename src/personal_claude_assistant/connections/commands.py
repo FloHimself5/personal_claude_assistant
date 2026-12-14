@@ -121,12 +121,13 @@ class CommandQueue:
         return True
 
     def pending(self) -> list[dict[str, Any]]:
-        """Persisted commands the phone has not acked yet (expired ones are dropped first)."""
+        """Persisted commands the phone has not acked yet. Expired ones are dropped first, and so are
+        answered ones older than the TTL (an ack that arrives after that gets "unknown or expired")."""
         with closing(self._conn()) as c:
-            c.execute(
-                "UPDATE commands SET state='expired' WHERE state='pending' AND created<?",
-                (self.clock() - self.ttl_s,),
-            )
+            cutoff = self.clock() - self.ttl_s
+            c.execute("UPDATE commands SET state='expired' WHERE state='pending' AND created<?", (cutoff,))
+            # answered and expired commands are not read again: their payload (event details) goes
+            c.execute("DELETE FROM commands WHERE state!='pending' AND created<?", (cutoff,))
             c.commit()
             rows = c.execute("SELECT * FROM commands WHERE state='pending' ORDER BY created").fetchall()
         return [

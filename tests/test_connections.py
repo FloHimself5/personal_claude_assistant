@@ -321,6 +321,30 @@ async def test_pending_expire(rig, clock):
     assert svc.commands.pending() == []
 
 
+async def test_finished_commands_are_deleted_after_the_ttl(rig, clock):
+    import sqlite3
+
+    svc, chan, _ = rig
+    q = svc.commands
+    chan.online = False
+
+    def stored() -> list[tuple[str, str]]:
+        with sqlite3.connect(q.db) as c:
+            return c.execute("SELECT state, payload FROM commands ORDER BY created").fetchall()
+
+    done = await q.send("calendar.write", {"title": "Dentist"}, timeout=1, persist=True)
+    assert q.ack(done.id, {"ok": True})
+    q.pending()
+    assert [s for s, _ in stored()] == ["acked"]  # fresh: kept
+    clock.t += q.ttl_s + 1
+    waiting = await q.send("calendar.write", {"title": "Still waiting"}, timeout=1, persist=True)
+    assert [c["id"] for c in q.pending()] == [waiting.id]
+    assert stored() == [("pending", '{"title": "Still waiting"}')]  # the old acked row is gone
+    clock.t += q.ttl_s + 1
+    assert q.pending() == [] and stored() == []  # expired ones go too
+    assert not q.ack(waiting.id, {"ok": True})  # a late answer: unknown or expired
+
+
 # --- calendar writes by phone ----------------------------------------------------------------------
 
 
