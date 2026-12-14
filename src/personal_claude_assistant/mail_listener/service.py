@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC
+from ..diagnostics.redact import redact
 from . import jobmail
 from .imap import AuthError, Envelope, MailSession, PasswordError
 from .rules import SenderRule, match, parse_rules
@@ -115,7 +116,8 @@ class Watcher:
                 if self.stop.is_set():
                     break
                 self.reconnects += 1
-                self.last_error = f"{type(e).__name__}: {str(e)[:150]}"
+                # shown by /doctor in chat: a server may quote the account (an address) in its error
+                self.last_error = f"{type(e).__name__}: {redact(str(e))[:150]}"
                 auth = isinstance(e, (AuthError, PasswordError))
                 delay = max(self._delay, self.auth_backoff) if auth else self._delay
                 log.warning("mail listener: %s; reconnecting in %.0fs", self.last_error, delay)

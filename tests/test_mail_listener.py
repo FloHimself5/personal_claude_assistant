@@ -260,6 +260,17 @@ def test_reconnect_with_backoff_then_recovers() -> None:
     assert "network down" in w.last_error and w._delay == 5  # reset after a good connect
 
 
+def test_last_error_masks_an_address_the_server_quotes() -> None:
+    stop = FakeStop(limit=2)  # one failed connect, then stop
+
+    def connect() -> FakeSession:
+        raise OSError("LOGIN failed for someone@mail.example")
+
+    w = Watcher(connect, "INBOX", UidState(FakeKv(), "INBOX"), lambda u: None, stop, backoff=(5, 12))
+    w.run()
+    assert "LOGIN failed" in w.last_error and "someone@" not in w.last_error  # /doctor shows this in chat
+
+
 def test_sleep_is_detected_and_reconnects() -> None:
     s = FakeSession({1: ("a@x.example", "s")})
     stop = FakeStop()
