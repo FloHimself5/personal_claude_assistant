@@ -22,3 +22,6 @@ src/personal_claude_assistant/mail_listener/rules.py::a@b\.de
 android/app/src/test/**::a@x\.de
 # git SSH clone URL in setup docs
 docs/setup.md::git@github\.com
+
+# The gate's own test holds deliberately fake personal-looking fixtures
+tests/test_privacy_gate.py
