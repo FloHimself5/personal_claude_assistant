@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,6 +55,10 @@ TELEMETRY_DIRS = ("src/", "android/")
 IBAN = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)(?![A-Za-z0-9])")
 OK_IBANS = {"DE89370400440532013000", "GB82WEST12345698765432", "AT611904300234573201"}
 """The sample numbers from the standard's documentation, as used in fixtures."""
+CHAT_ID = re.compile(r"(?<![\w.])([1-9]\d{16,18})(?![\w.])")
+"""A 17-19 digit number: the shape of a Discord user, channel or server id."""
+CHAT_ID_EPOCH_MS = 1_420_070_400_000  # 2015-01-01, the zero of the time stamp inside such an id
+_INVENTED = re.compile(r"12345|(\d)\1{4}")
 
 
 @dataclass(frozen=True)
@@ -75,6 +80,15 @@ def _private_ip(ip: str) -> bool:
     if a == 10 or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31):
         return True
     return a == 100 and 64 <= b <= 127  # CGNAT / Tailscale
+
+
+def _real_chat_id(text: str, now_ms: float | None = None) -> bool:
+    """A number that can be a real Discord id: the time stamp in its upper bits lies between the id
+    epoch and now, and it does not look typed by hand (``12345…``, five equal digits in a row)."""
+    if _INVENTED.search(text):
+        return False
+    made = (int(text) >> 22) + CHAT_ID_EPOCH_MS
+    return made <= (time.time() * 1000 if now_ms is None else now_ms)
 
 
 def _real_iban(text: str) -> bool:
@@ -141,6 +155,8 @@ def scan_text(
             out.append(Finding(path, no, "token", "token-looking string"))
         if any(_real_iban(m.group(1)) for m in IBAN.finditer(line)):
             out.append(Finding(path, no, "iban", "bank account number with a valid check sum"))
+        if any(_real_chat_id(m.group(1)) for m in CHAT_ID.finditer(line)):
+            out.append(Finding(path, no, "chat-id", "17-19 digit number that can be a real Discord id"))
         tm = TELEMETRY.search(line) if telemetry else None
         if tm:
             out.append(Finding(path, no, "telemetry", tm.group(0)))

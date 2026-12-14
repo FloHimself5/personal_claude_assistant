@@ -65,6 +65,25 @@ def test_ibans_with_a_valid_check_sum():
     assert "DE" not in str(pg.scan_text("a.md", fake)[0])  # the number itself is not printed
 
 
+def test_numbers_that_can_be_a_real_chat_id():
+    def made(ms: int) -> str:  # an id as the service builds it: time stamp in the upper bits
+        return str(((ms - pg.CHAT_ID_EPOCH_MS) << 22) | 0x2A6F1)
+
+    y2020, y2016 = made(1_590_000_000_000), made(1_440_000_000_000)
+    assert len(y2020) == 18 and len(y2016) == 17
+    assert kinds("config.example.yaml", f"owner_id: {y2020}") == ["chat-id"]
+    assert kinds("tests/x.py", f'CHANNEL = "{y2016}"') == ["chat-id"]
+    assert kinds("a.md", f"<@{y2020}> wrote in <#{y2016}>") == ["chat-id"]  # one finding per line
+    assert y2020 not in str(pg.scan_text("a.md", y2020)[0])  # the number itself is not printed
+    # hand-typed fakes, other long numbers, digits inside words/hex/decimals
+    for ok in ("123456789012345678", "111111111111111111", "900000000000000001", "00340434161234567890"):
+        assert kinds("a.py", f"id = {ok}") == [], ok
+    assert kinds("a.py", f"x = 0.{y2020}; h = 'ab{y2020}'; v = {y2020}.5; n = {y2020}0000") == []
+    # a time stamp inside the id that is still ahead cannot be a real id
+    now = 1_700_000_000_000
+    assert pg._real_chat_id(made(now - 1000), now) and not pg._real_chat_id(made(now + 86_400_000), now)
+
+
 def test_telemetry_only_in_src_and_android():
     assert kinds("src/x.py", "import sentry_sdk") == ["telemetry"]
     assert kinds(
