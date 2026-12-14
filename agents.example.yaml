@@ -97,6 +97,25 @@ agents:
           - {label: "Looks good"}
           - {label: Done, mode: follow_up, goal: "Lead {lead} was handled by the user. Mark it done."}
 
+  # Job-search agent: read-only mailbox lookup and exactly one script via Bash, no prompts.
+  # Mail send/move/delete stay confirm; everything else falls to delegation.default_action.
+  jobhunt:
+    path: ~/projects/jobhunt
+    description: Tracks applications and looks up job mail (read-only).
+    tools: [Read, Grep, Glob, Bash]
+    rules:
+      - {tool: "mcp__mail__send*", action: deny}
+      - {tool: "mcp__mail__*delete*", action: deny}
+      - {tool: "mcp__mail__*move*", action: deny}
+      - {tool: "mcp__mail__search_messages", action: allow}
+      - {tool: "mcp__mail__get_message*", action: allow}
+      - {tool: "mcp__mail__read_message*", action: allow}
+      - {tool: "mcp__mail__list_*", action: allow}
+      - {tool: "Bash", action: allow, commands: ["python3 scripts/log_job.py*", "uv run python scripts/log_job.py*"]}
+      - {tool: "Read", action: allow, inside_folder: true}
+      - {tool: "Grep", action: allow, inside_folder: true}
+      - {tool: "Glob", action: allow, inside_folder: true}
+
   # Debugging agent for this assistant's own repo (see docs/debugger.md; enable `debugger:` in
   # config.yaml). Started by the "Investigate" button on error notes or Jarvis' investigate tool.
   # Runs unattended: everything outside these rules is denied. In mode `fix` the job runs in a git
