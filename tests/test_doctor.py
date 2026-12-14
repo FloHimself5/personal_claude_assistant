@@ -288,6 +288,22 @@ async def test_run_check_timeout_and_exception():
     assert not c.ok and c.detail == "ValueError: bad"
 
 
+async def test_run_check_masks_personal_data_in_the_detail():
+    url = "https://api.example/v1/users/pat%40mail.example/tokens?key=abc123&lat=52.123456"
+
+    async def boom():
+        raise OSError(f"403 for url '{url}' (account pat@mail.example)")
+
+    async def fine():
+        return Check("x", True, "last sync 5 min ago, 3 calendars, CLI 2.1.30 at 100.64.0.1")
+
+    c = await run_check("Boom", boom)
+    assert c.detail.startswith("OSError: 403 for url 'https://api.example/v1/users/<email>/tokens")
+    assert "pat" not in c.detail and "abc123" not in c.detail and "52.123456" not in c.detail
+    c = await run_check("Fine", fine)
+    assert c.detail == "last sync 5 min ago, 3 calendars, CLI 2.1.30 at 100.64.0.1"  # plain text is untouched
+
+
 class Toggle:
     def __init__(self, ok=True):
         self.ok = ok

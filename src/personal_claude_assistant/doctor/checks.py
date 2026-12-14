@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..diagnostics.redact import hide_personal
+
 CAL_HINT = "run `uv run calendar-auth`"
 ZEPP_HINT = "check ZEPP_EMAIL / ZEPP_PASSWORD in .env and the Zepp app login"
 CLAUDE_HINT = "run `claude` in a terminal and /login"
@@ -53,7 +55,9 @@ def _err(e: BaseException) -> str:
 
 
 async def run_check(name: str, fn: CheckFn, timeout: float = 20) -> Check:
-    """Runs one check with a timeout; exceptions become a failed Check. Sets name and timing."""
+    """Runs one check with a timeout; exceptions become a failed Check. Sets name and timing. The
+    detail is posted to chat and often quotes an error from outside (a server, a library): secrets,
+    addresses, home folders and coordinates in it are masked."""
     start = time.monotonic()
     try:
         c = await asyncio.wait_for(fn(), timeout)
@@ -61,7 +65,7 @@ async def run_check(name: str, fn: CheckFn, timeout: float = 20) -> Check:
         c = Check(name, False, f"timed out after {timeout:.0f} s")
     except Exception as e:
         c = Check(name, False, _err(e))
-    return replace(c, name=name, seconds=time.monotonic() - start)
+    return replace(c, name=name, detail=hide_personal(c.detail), seconds=time.monotonic() - start)
 
 
 async def run_all(checks: Mapping[str, CheckFn], timeout: float = 20) -> list[Check]:
