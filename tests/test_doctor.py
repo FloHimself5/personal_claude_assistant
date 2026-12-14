@@ -129,7 +129,7 @@ async def test_mcp_command_missing_from_path(tmp_path: Path):
 async def test_mcp_timeout(tmp_path: Path):
     script = tmp_path / "silent.py"
     script.write_text("import sys\nsys.stdin.read()\n")
-    c = await check_mcp("MCP a/s", {"command": sys.executable, "args": [str(script)]}, tmp_path, timeout=0.5)
+    c = await check_mcp("MCP a/s", {"command": sys.executable, "args": [str(script)]}, tmp_path, timeout=0.1)
     assert not c.ok and "no initialize reply" in c.detail
 
 

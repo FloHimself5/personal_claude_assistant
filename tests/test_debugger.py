@@ -267,7 +267,7 @@ def env(tmp_path):
     async def restart():
         restarts.append(1)
 
-    guard = ApplyGuard(repo, restart, max_boots=3, ready_timeout=0.5)
+    guard = ApplyGuard(repo, restart, max_boots=3, ready_timeout=0.05)
     cfg = DebuggerConfig(enabled=True, worktrees_dir=tmp_path / "worktrees", test_timeout_s=60)
     bundles = tmp_path / "data" / "debug"
 
