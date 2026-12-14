@@ -287,6 +287,46 @@ async def test_today_week_and_weather():
     assert len(calls) == 2
 
 
+async def test_today_network_sources_run_side_by_side():
+    """Calendar and weather overlap; the leave-by lookups stay one at a time (they share stored plans)."""
+    import asyncio
+
+    running = {"now": 0, "peak": 0, "leave_peak": 0, "leave": 0}
+
+    async def busy(kind: str | None = None) -> None:
+        running["now"] += 1
+        running["peak"] = max(running["peak"], running["now"])
+        if kind:
+            running[kind] += 1
+            running["leave_peak"] = max(running["leave_peak"], running[kind])
+        await asyncio.sleep(0.01)
+        running["now"] -= 1
+        if kind:
+            running[kind] -= 1
+
+    class Cal(FakeCalendar):
+        async def events(self, start, end):
+            await busy()
+            return await super().events(start, end)
+
+    class Transit(FakeTransit):
+        async def trip_for_event(self, e):
+            await busy("leave")
+            return await super().trip_for_event(e)
+
+    async def weather():
+        await busy()
+        return {"max": 7}
+
+    events = [*EVENTS, Ev("e4", "Cinema", NOW + timedelta(hours=5), NOW + timedelta(hours=7), "Film St 2")]
+    transit = Transit(make_trip())
+    d = await TodayFeed(calendar=Cal(events), transit=transit, weather=weather, now_fn=lambda: NOW).get()
+    assert running["peak"] == 2 and running["leave_peak"] == 1
+    assert transit.asked == ["Dentist", "Cinema"] and d["weather"] == {"max": 7}
+    leaves = [i["title"] for i in d["items"] if i["kind"] == "leave"]
+    assert leaves == ["Leave for Dentist", "Leave for Cinema"]
+
+
 async def test_today_weather_failure_is_null():
     async def weather():
         raise OSError("offline")

@@ -395,7 +395,9 @@ class TodayFeed:
         items: list[dict[str, Any]] = []
         week: list[dict[str, Any]] = []
         sources: dict[str, bool] = {}
-        items += await self._calendar(now, sources, week)
+        # the two network sources run side by side; neither raises (both log and degrade)
+        cal_items, weather = await asyncio.gather(self._calendar(now, sources, week), self._forecast())
+        items += cal_items
         if self.todos is not None:
             try:
                 week += week_todo_items(self.todos.list("open"), now)
@@ -438,7 +440,7 @@ class TodayFeed:
             "more": focus["more"],
             "items": sort_items(items),
             "week": sort_week(week),
-            "weather": await self._forecast(),
+            "weather": weather,
             "sources": sources,
         }
 
@@ -485,7 +487,7 @@ class TodayFeed:
             ),
             key=lambda e: _start(e, now),
         )
-        for e in located[:LEAVE_BY_EVENTS]:
+        for e in located[:LEAVE_BY_EVENTS]:  # one after the other: the transit plans share one stored dict
             if row := await self._leave_row(e, now):
                 items.append(row)
         return items
