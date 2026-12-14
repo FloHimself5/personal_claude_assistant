@@ -23,6 +23,20 @@ CREATE TABLE IF NOT EXISTS readings (
 CREATE INDEX IF NOT EXISTS readings_plug_ts ON readings(plug, ts);
 CREATE INDEX IF NOT EXISTS readings_ts ON readings(ts);
 """
+# same rows as SELECT DISTINCT plug ... ORDER BY plug, but one index lookup per name, not one per reading
+_PLUG_NAMES = """
+WITH RECURSIVE names(plug) AS (
+  SELECT min(plug) FROM readings
+  UNION ALL
+  SELECT (SELECT min(plug) FROM readings WHERE plug > names.plug) FROM names WHERE names.plug IS NOT NULL)
+SELECT plug FROM names WHERE plug IS NOT NULL
+"""
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _fold(name: str) -> str:
+    """Lower-case A-Z only: the same rule as SQLite's NOCASE, which this replaces."""
+    return name.translate(_ASCII_LOWER)
 
 
 def _now() -> str:
@@ -59,8 +73,13 @@ class ReadingsStore:
         where: list[str] = []
         args: list[Any] = []
         if plug:
-            where.append("plug = ? COLLATE NOCASE")
-            args.append(plug)
+            # the (plug, ts) index compares exactly, so look the stored spelling up first: asking with
+            # NOCASE walks every plug's rows, the whole table for a plug that stopped reporting or a typo
+            names = [n for n in self.plugs() if _fold(n) == _fold(plug)]
+            if not names:
+                return []
+            where.append("plug = ?" if len(names) == 1 else "plug = ? COLLATE NOCASE")
+            args.append(names[0] if len(names) == 1 else plug)
         if since:
             where.append("ts >= ?")
             args.append(since)
@@ -81,7 +100,8 @@ class ReadingsStore:
         return out
 
     def plugs(self) -> list[str]:
-        return [r[0] for r in self.db.execute("SELECT DISTINCT plug FROM readings ORDER BY plug")]
+        """Every plug name with a reading, sorted; hops from name to name in the index (no table walk)."""
+        return [r[0] for r in self.db.execute(_PLUG_NAMES)]
 
     def summary(self, plug: str, hours: int = 24) -> dict[str, Any]:
         since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
