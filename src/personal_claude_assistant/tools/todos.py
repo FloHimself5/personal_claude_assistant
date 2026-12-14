@@ -19,6 +19,10 @@ _EXTRA = {
 }
 
 
+LIST_CAP = 50
+"""Most todo lines one `list_todos` call returns to the model."""
+
+
 def _text(s: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": s}]}
 
@@ -56,7 +60,16 @@ def list_todos(store: TodoStore, args: dict[str, Any]) -> str:
     rows = store.list(None if status == "all" else status, horizon, project)
     if status == "open" and not horizon:
         return format_card(rows, datetime.now())[0].replace("No open todos.", "No todos.")
-    return format_compact(rows)
+    if len(rows) <= LIST_CAP:
+        return format_compact(rows)
+    # done todos pile up over the years: keep the output bounded, open ones first, then the latest done
+    open_rows = [t for t in rows if t.status == "open"]
+    done_rows = sorted((t for t in rows if t.status != "open"), key=lambda t: t.done_at or "", reverse=True)
+    shown = (open_rows + done_rows)[:LIST_CAP]
+    return (
+        f"{format_compact(shown)}\n… {len(rows) - len(shown)} more not shown "
+        "(open first, then most recently done); narrow with project or horizon."
+    )
 
 
 def update_todo(store: TodoStore, args: dict[str, Any]) -> str:

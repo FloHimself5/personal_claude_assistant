@@ -93,6 +93,22 @@ def test_tool_functions(store):
     assert update_todo(store, {"id": "q"}).startswith("Error")
 
 
+def test_list_todos_caps_long_lists(store, monkeypatch):
+    from personal_claude_assistant.tools import todos as tool_mod
+
+    monkeypatch.setattr(tool_mod, "LIST_CAP", 4)
+    for i in range(1, 7):
+        store.add(f"t{i}")
+    for i in (1, 2, 3, 4):
+        store.update(i, status="done")
+    store._db.execute("UPDATE todos SET done_at = '2026-12-0' || id WHERE status = 'done'")
+    assert len(list_todos(store, {"status": "done"}).splitlines()) == 4  # at the cap: no notice
+    out = list_todos(store, {"status": "all"}).splitlines()
+    assert [ln.split()[0] for ln in out[:4]] == ["#5", "#6", "#4", "#3"]  # open first, then latest done
+    assert out[4].startswith("… 2 more not shown")
+    assert len(out) == 5
+
+
 def test_server_names(store):
     _, names = create_todo_server(store)
     assert names == ["mcp__todos__add_todo", "mcp__todos__list_todos", "mcp__todos__update_todo"]
