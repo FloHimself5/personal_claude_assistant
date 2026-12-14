@@ -1,0 +1,23 @@
+# Off-machine encrypted backup
+
+After each nightly local backup the newest dated folder is packed (tar.gz + sha256 manifest), encrypted with the
+`age` binary (`brew install age`; a clear error is logged if it is missing) and copied to:
+
+- an external disk folder (`disk_path`; skipped with a note while not mounted), and/or
+- a generic command (`command`, rclone style, `{file}` / `{name}` placeholders).
+
+Retention on the remote copy: `keep_daily` 7 / `keep_weekly` 4 (disk files are pruned directly; a command remote
+needs `list_command` and `prune_command`).
+
+Keys: encryption needs only the public recipient (`recipient` or `recipient_keychain`). The private identity
+(`identity_file` or `identity_keychain`) is needed only for the restore test; keep it off the machine's backup disk.
+Nothing is printed or stored in the repo.
+
+- `/backup` shows the off-machine status; `/backup verify` decrypts the newest remote copy into a temp dir,
+  checks the manifest checksums and opens every database (integrity_check).
+- A failed push or verify sets the backup failing state: an alert notice, the morning-briefing line and the
+  doctor check "Backup: last success" report it.
+
+Setup: `age-keygen -o key.txt`, put the `age1...` public key in `backup.offsite.recipient` of the git-ignored
+`config.yaml`, store `key.txt` offline (and in the Keychain if you like). See the commented example in
+`config.example.yaml`.

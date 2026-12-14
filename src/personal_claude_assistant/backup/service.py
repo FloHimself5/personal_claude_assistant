@@ -1,6 +1,6 @@
 """Backup service: sqlite3 backup API for every *.db, small JSON/YAML state files (never secrets), vault
 ciphertext blobs (*.vblob, copied as stored), rotation,
-monthly restore test. Local only; an off-machine copy is planned, not implemented."""
+monthly restore test. Optionally followed by an encrypted off-machine copy (offsite.py)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from ..config import BackupConfig
 from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
 from ..util.clock import seconds_until
+from .offsite import Offsite, OffsiteError
 
 log = logging.getLogger("assistant")
 
@@ -58,7 +59,9 @@ class BackupService:
         state_path: Path,
         data_dir: Path,
         clock: Callable[[], datetime] | None = None,
+        offsite: Offsite | None = None,
     ) -> None:
+        self.offsite = offsite
         self.cfg, self.sources, self.dest, self.state_path, self.data_dir = (
             cfg,
             sources,
@@ -204,6 +207,7 @@ class BackupService:
                     self.state["failing"] = True
                     self.state["error"] = "restore test: " + self.state["restore"]["detail"]
             msg = f"backup ok: {folder.name}"
+            msg += self._push_offsite(folder, now)
         except Exception as e:  # noqa: BLE001 - recorded, never raised
             log.exception("backup failed")
             self.state.update(
@@ -212,6 +216,30 @@ class BackupService:
             msg = f"backup FAILED: {self.state['error']}"
         self._save()
         return msg
+
+    def _push_offsite(self, folder: Path, now: datetime) -> str:
+        if self.offsite is None or not self.offsite.configured():
+            return ""
+        try:
+            notes = self.offsite.push(folder)
+            self.state["offsite"] = {"at": now.isoformat(), "ok": True, "detail": ", ".join(notes)}
+            return f" (off-machine: {', '.join(notes)})"
+        except (OffsiteError, OSError) as e:
+            detail = str(e)[:120] if isinstance(e, OffsiteError) else type(e).__name__
+            self.state["offsite"] = {"at": now.isoformat(), "ok": False, "detail": detail}
+            self.state.update(failing=True, error=f"off-machine copy: {detail}")
+            return f" (off-machine FAILED: {detail})"
+
+    def verify_offsite(self) -> dict[str, Any]:
+        """Restore test of the newest off-machine copy (`/backup verify`)."""
+        if self.offsite is None or not self.offsite.configured():
+            return {"ok": False, "detail": "off-machine copy not set up"}
+        res = self.offsite.verify()
+        self.state["offsite_verify"] = {"at": self.clock().isoformat(), **res}
+        if not res["ok"]:
+            self.state.update(failing=True, error="off-machine restore test: " + res["detail"])
+        self._save()
+        return res
 
     # ---- reporting ----
     def last_success(self) -> datetime | None:
@@ -231,7 +259,18 @@ class BackupService:
         lines.append(
             f"Folder: {self.dest} (keeps {self.cfg.keep_daily} daily, {self.cfg.keep_weekly} weekly)"
         )
-        lines.append("Off-machine copy: not set up (planned)")
+        o = self.state.get("offsite")
+        if self.offsite is None or not self.offsite.configured():
+            lines.append("Off-machine copy: not set up (backup.offsite)")
+        elif o:
+            lines.append(f"Off-machine copy {o['at'][:16]}: {'ok' if o['ok'] else 'FAILED'} ({o['detail']})")
+        else:
+            lines.append("Off-machine copy: no run yet")
+        v = self.state.get("offsite_verify")
+        if v:
+            lines.append(
+                f"Off-machine restore test {v['at'][:10]}: {'ok' if v['ok'] else 'FAILED'} ({v['detail']})"
+            )
         return "\n".join(lines)
 
     def morning_info(self) -> str | None:

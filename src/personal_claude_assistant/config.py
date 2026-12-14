@@ -890,9 +890,35 @@ class SecurityCheckConfig(BaseModel):
     max_file_mb: float = Field(2, gt=0)
 
 
+class OffsiteConfig(BaseModel):
+    """Encrypted off-machine copy of the newest local backup (needs the `age` binary; docs/backup-offsite.md).
+    No keys in the repo: recipient/identity come from the git-ignored config or the Keychain."""
+
+    recipient: str | None = None
+    """age public key (``age1...``); alternative: ``recipient_keychain``."""
+    recipient_keychain: KeychainItem | None = None
+    identity_file: str | None = None
+    """Private key file, only needed for `/backup verify` (restore test); or ``identity_keychain``."""
+    identity_keychain: KeychainItem | None = None
+    disk_path: str | None = None
+    """External disk folder; skipped with a note while it is not mounted."""
+    command: list[str] | None = None
+    """Upload argv with ``{file}`` and ``{name}`` (rclone style)."""
+    list_command: list[str] | None = None
+    """Prints the remote file names, one per line (retention + restore verify)."""
+    fetch_command: list[str] | None = None
+    """Download argv with ``{name}`` and ``{out}``."""
+    prune_command: list[str] | None = None
+    """Delete argv with ``{name}``."""
+    keep_daily: int = Field(7, ge=1)
+    keep_weekly: int = Field(4, ge=0)
+
+
 class BackupConfig(BaseModel):
     """Nightly local backup (sqlite3 backup API), rotation, monthly restore test; plus the start smoke test
-    and the disk-space watch. Off-machine encrypted copy: planned."""
+    and the disk-space watch. Optional encrypted off-machine copy (``offsite``)."""
+
+    offsite: OffsiteConfig | None = None
 
     enabled: bool = True
     time: str = Field("03:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

@@ -13,6 +13,7 @@ from ..config import BackupConfig
 from ..core.feature import BackgroundTask, DoctorCheck, Feature, FeatureContext
 from ..core.interfaces import CommandHandler, IncomingMessage, admin_only
 from ..doctor.checks import Check
+from .offsite import Offsite
 from .service import BackupService
 from .tidy import KIND as TIDY_KIND
 from .tidy import DiskTidy
@@ -48,7 +49,10 @@ class BackupFeature(Feature):
         shared = jarvis_root() / "shared"
         if shared.is_dir():
             sources.append(("shared", shared))
-        self.svc = BackupService(cfg, sources, dest, ctx.data_dir / "backup_state.json", ctx.data_dir)
+        off = Offsite(cfg.offsite) if cfg.offsite else None
+        self.svc = BackupService(
+            cfg, sources, dest, ctx.data_dir / "backup_state.json", ctx.data_dir, offsite=off
+        )
         self._build_tidy(cfg, dest, instance)
         log.info("backup on (%s, to %s)", cfg.time, dest)
         return self.svc
@@ -141,6 +145,11 @@ class BackupFeature(Feature):
         if args.strip().lower() == "now":
             res = await asyncio.to_thread(self.svc.run_sync, True)
             return f"{res}\n{self.svc.status()}"
+        if args.strip().lower() == "verify":
+            res = await asyncio.to_thread(self.svc.verify_offsite)
+            if not res["ok"]:
+                await self._say(f"Off-machine restore test FAILED: {res['detail']}", "safety")
+            return f"Off-machine restore test: {'ok' if res['ok'] else 'FAILED'} ({res['detail']})"
         return self.svc.status()
 
     def commands(self) -> dict[str, CommandHandler]:
@@ -156,6 +165,8 @@ class BackupFeature(Feature):
                 pass
             try:
                 await asyncio.to_thread(self.svc.run_sync)
+                if self.svc.state.get("failing") and "off-machine" in str(self.svc.state.get("error")):
+                    await self._say(f"Backup problem: {self.svc.state['error']}", "safety")
             except Exception:
                 log.exception("backup run failed")
 
