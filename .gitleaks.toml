@@ -4,7 +4,7 @@ title = "personal_claude_assistant"
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Fake fixtures and docs"
 paths = [
   '''^tests/''',
