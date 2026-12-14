@@ -160,6 +160,8 @@ class Notice:
     in place, state "done" ends it. Only the app shows it."""
     inbox: str = ""
     """Action inbox kind (approval | question | calendar | nightshift | digest | invite); "" = derived."""
+    inbox_id: str = ""
+    """Id of the action-inbox item this notice is about (`GET /inbox`), so a tap opens it; "" = none."""
     auto_open: float | None = None
     """Files in this message open on the phone by themselves up to this size in MB (app only)."""
 

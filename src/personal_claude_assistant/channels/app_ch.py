@@ -74,6 +74,8 @@ def _notice_json(n: Notice) -> dict[str, Any]:
         d["live"] = n.live
     if n.inbox:
         d["inbox"] = n.inbox
+    if n.inbox_id:
+        d["inbox_id"] = n.inbox_id
     return d
 
 
@@ -88,6 +90,7 @@ def _notice_fields(raw: dict[str, Any] | None) -> dict[str, Any]:
         "body": raw.get("body", ""),
         "job": raw.get("job"),
         "live": raw.get("live"),
+        "inbox_id": raw.get("inbox_id", ""),
     }
 
 

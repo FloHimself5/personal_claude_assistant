@@ -256,9 +256,10 @@ def job_items(jobs: list[Any], now: datetime) -> list[dict[str, Any]]:
         except (TypeError, ValueError):
             updated = None
         if j.status == "waiting":
-            out.append(
-                _item(None, "job", f"{j.agent} is waiting for you", j.task, _action("Open", "chat", "/tasks"))
+            it = _item(
+                None, "job", f"{j.agent} is waiting for you", j.task, _action("Open", "chat", "/tasks")
             )
+            out.append({**it, "inbox_id": f"job:{j.id}"})
             continue
         if updated is None or updated.date() != now.date() or j.status not in ("done", "failed"):
             continue

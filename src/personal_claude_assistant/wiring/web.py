@@ -295,6 +295,9 @@ def _mount_app_api(
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
             inbox_sources=[a.feature.inbox_items for a in features if overrides(a.feature, "inbox_items")],
+            inbox_answerers=[
+                a.feature.inbox_answer for a in features if overrides(a.feature, "inbox_answer")
+            ],
             extra_routes=[a.feature.api_routes for a in features if overrides(a.feature, "api_routes")],
             set_home=getattr(conn, "set_home", None),
             on_ingest=getattr(conn, "touch", None),

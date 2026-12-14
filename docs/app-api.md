@@ -1137,6 +1137,30 @@ Us questions) and from features (`Feature.inbox_items`: money to settle, uncateg
 (the same callback runs; an expired one answers 410). `open` is the deep-link target (`chat`, `money`, `task:<id>`).
 `POST /inbox/read {id}` marks a digest (`msg:<id>`) read; other items leave when they are answered.
 
+### Single "Needs you" list: uniform items and `POST /inbox/<id>/answer`
+
+The inbox is the one list of everything that needs the user; `GET /autonomy/feed` ("Jarvis did") sits beside it.
+Every item has these additive fields (besides `id, kind, title, body, actions, open, controls, fp`):
+- `source`: `chat | jobs | autonomy | <id prefix of a feature item, e.g. money>`; `urgency`: `high | normal | low`
+  (approval/question/night shift high, digest low, the rest normal; a feature may set it). `created` (epoch s) when known.
+- `answer`: how to answer inline. `{kind: "approve_deny", approve_label, deny_label, options: [{id,label}]}` (`options` =
+  extra choices such as "allow for this task", sent as `kind: option`), `{kind: "options", options: [{id,label}]}`,
+  `{kind: "text"}` (a short free-text reply, e.g. a sub-agent question without buttons) or `{kind: "open"}` (no inline
+  answer: open the item's `open` target).
+- Sub-agent approvals and questions (bridge) have the stable id `job:<job_id>` (card buttons or free text); held
+  autonomy asks `autonomy:<row_id>` (approve_deny); other chat cards `msg:<id>`; feature items their own ids.
+- Order: urgency (high, normal, low), then oldest first. `count` = open items (`snoozed_count` is separate).
+
+`POST /inbox/<id>/answer` body `{kind: approve|deny|option|text, option_id?, text?, client_id?}` -> `{ok, id, state:
+"answered", answer: <label or text>, duplicate}`. It routes to the owner: a card button (same as `POST /actions`), the
+waiting job (`text`), the autonomy service (approve/deny), or `Feature.inbox_answer`. Retrying with the same `client_id`
+returns `duplicate: true` without acting again. Errors: 400 bad kind, option or text (also an item without inline
+answer), 404 not an open item, 409 already answered (or the job no longer waits), 410 card expired.
+The answered item leaves `GET /inbox` and appears in `GET /autonomy/feed` as `{kind: "inbox", state: "answered",
+answered_by: "you", answer, inbox_id, ...}` (autonomy asks keep their own row, now with `answered_by: "you"` once
+approved or denied). Every feed item also gets `inbox_id` (`autonomy:<id>`). My day waiting-job items and `needs_you`
+notices (`notice.inbox_id`, also in the chat message `notice`) carry `inbox_id` so a tap opens the inbox item.
+
 **Snooze and dismiss (every item, every kind).** Each item carries `controls: ["snooze","dismiss"]`, `fp` (a fingerprint of
 its content) and optionally `open_action` (`settle | review | open`, the label of the button that opens it). State is kept
 server-side per instance, keyed by the item `id` and `fp`; new kinds get both automatically.

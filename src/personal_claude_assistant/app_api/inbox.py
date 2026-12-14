@@ -17,6 +17,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from ..core.notice import LANGUAGES
+from ..delegation.phrasing import approval_options
 from .inbox_state import CONTROLS, InboxState, fingerprint
 
 log = logging.getLogger(__name__)
@@ -25,6 +27,67 @@ SCAN = 150
 """How many of the newest chat messages are looked at."""
 BODY_MAX = 280
 KINDS = ("approval", "question", "money", "invite", "calendar", "nightshift", "digest", "other")
+
+
+URGENCY = ("high", "normal", "low")
+HIGH_KINDS = ("approval", "question", "nightshift")
+LOW_KINDS = ("digest",)
+
+
+def decision(label: str) -> str | None:
+    """allow | allow_rest | deny for a sub-agent approval button label (any language), else None."""
+    for code in LANGUAGES:
+        if (d := approval_options(code).get(label)) is not None:
+            return d
+    return None
+
+
+def answer_spec(item: dict[str, Any]) -> dict[str, Any]:
+    """How the client answers the item inline: approve_deny | options | text | open (no inline answer)."""
+    if isinstance(item.get("answer"), dict) and item["answer"].get("kind"):
+        return item["answer"]
+    acts = item.get("actions") or []
+    if acts:
+        by = {decision(a["label"]): a for a in acts}
+        if "allow" in by and "deny" in by:
+            extra = [
+                {"id": a["action_id"], "label": a["label"]}
+                for k, a in by.items()
+                if k not in ("allow", "deny")
+            ]
+            return {
+                "kind": "approve_deny",
+                "approve_label": by["allow"]["label"],
+                "deny_label": by["deny"]["label"],
+                "options": extra,
+            }
+        return {"kind": "options", "options": [{"id": a["action_id"], "label": a["label"]} for a in acts]}
+    if str(item.get("id", "")).startswith("autonomy:"):
+        return {"kind": "approve_deny", "approve_label": "", "deny_label": "", "options": []}
+    return {"kind": "open"}
+
+
+def uniform(it: dict[str, Any]) -> dict[str, Any]:
+    """Add the uniform fields: `source`, `urgency` and `answer` (additive; sources may set their own)."""
+    iid = str(it["id"])
+    kind = str(it.get("kind", ""))
+    source = it.get("source") or (
+        "jobs" if iid.startswith("job:") else iid.split(":", 1)[0] if ":" in iid else kind
+    )
+    if source == "msg":
+        source = "chat"
+    urgency = it.get("urgency")
+    if urgency not in URGENCY:
+        urgency = "high" if kind in HIGH_KINDS else "low" if kind in LOW_KINDS else "normal"
+    return {**it, "source": source, "urgency": urgency, "answer": answer_spec(it)}
+
+
+def order(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Urgency (high first), then oldest first; items without a time go last within their urgency."""
+    return sorted(
+        items,
+        key=lambda i: (URGENCY.index(i["urgency"]), i.get("created") is None, i.get("created") or 0),
+    )
 
 
 def _kind(text: str, body: dict[str, Any], notice: dict[str, Any]) -> str:
@@ -79,9 +142,11 @@ def card_items(channel: Any) -> list[dict[str, Any]]:
         else:
             continue
         title, detail = _title_body(m["text"], body)
+        jid = str(notice.get("inbox_id") or "")
         items.append(
             {
-                "id": f"msg:{mid}",
+                "id": jid or f"msg:{mid}",
+                "message_id": mid,
                 "kind": kind,
                 "title": title,
                 "body": detail,
@@ -107,8 +172,8 @@ def collect(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]]) -> 
     for it in items:
         if it.get("id") and it["id"] not in seen:
             seen.add(it["id"])
-            out.append({**it, "fp": fingerprint(it), "controls": CONTROLS})
-    return out
+            out.append(uniform({**it, "fp": fingerprint(it), "controls": CONTROLS}))
+    return order(out)
 
 
 def build_inbox(

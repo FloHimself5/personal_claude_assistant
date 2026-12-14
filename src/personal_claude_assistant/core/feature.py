@@ -162,10 +162,19 @@ class Feature:
 
     def inbox_items(self) -> list[dict[str, Any]]:
         """Things waiting for the user's decision that are not chat cards (action inbox):
-        ``{id, kind, title, body, actions: [], open}``; [] = none. Optional: ``fp`` (content fingerprint: a
+        ``{id, kind, title, body, actions: [], open}``; [] = none. Optional: ``urgency`` (high|normal|low),
+        ``created`` (epoch s, oldest first), ``answer`` (``{kind: approve_deny|options|text}``
+        the client renders inline, handled by `inbox_answer`), ``fp`` (content fingerprint: a
         dismissed item returns when it changes; default = hash of kind/title/body) and ``open_action``
         (``settle | review | open``). Every item can be snoozed and dismissed with no extra code."""
         return []
+
+    async def inbox_answer(self, item_id: str, answer: dict[str, Any]) -> str | None:
+        """Answer one of this feature's `inbox_items` inline (`POST /inbox/<id>/answer`). `answer` is
+        ``{kind: approve|deny|option|text, option_id?, text?}``. Return a label of what was done, or None
+        when the item is not this feature's (or has no inline answer). Raise ``ValueError`` for a bad answer.
+        The item must leave `inbox_items` afterwards."""
+        return None
 
     async def turn_context(self, chat_key: str, now: datetime) -> str | None:
         """A line added to the user's turn (like the day context), e.g. `[immersion: ...]`; None = nothing."""

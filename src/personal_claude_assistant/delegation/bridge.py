@@ -113,7 +113,10 @@ def draft_ref(d: dict[str, str]) -> str:
 
 
 def _notice_dict(n: Notice) -> dict[str, str]:
-    return {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
+    d = {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
+    if n.inbox_id:
+        d["inbox_id"] = n.inbox_id
+    return d
 
 
 def short(text: str, n: int) -> str:
@@ -354,7 +357,14 @@ class ChatBridge:
 
         actions = self._prompt_actions(job.id, list(options or []), on_choice, self.ask_timeout)
         title, body = question_text(agent_label(job.agent), question, self.lang)
-        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
+        notice = make_notice(
+            "needs_you",
+            open=f"task:{job.id}",
+            title=title,
+            body=body,
+            inbox="question",
+            inbox_id=f"job:{job.id}",
+        )
         try:
             ids = await self._post_prompt(job, title, body, actions, notice)
             text = f"{title}\n{body}"
@@ -378,7 +388,14 @@ class ChatBridge:
             await self._push("approval", title, body, "/#tasks")
             text = f"{title}\n{body}"
             options = list(approval_options(self.lang))
-            notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
+            notice = make_notice(
+                "needs_you",
+                open=f"task:{job.id}",
+                title=title,
+                body=body,
+                inbox="question",
+                inbox_id=f"job:{job.id}",
+            )
             ids = await self._post_buttons(
                 job.origin_channel,
                 job.origin_chat_id,
@@ -556,7 +573,14 @@ class ChatBridge:
         where = f" (last step: {short(job.checkpoint, 80)})" if job.checkpoint else ""
         title = f"{agent_label(job.agent)}: stopped by a restart"
         body = f"{short(job.task, 120)}{where}. Run it again or drop it?"
-        notice = make_notice("needs_you", open=f"task:{job.id}", title=title, body=body, inbox="question")
+        notice = make_notice(
+            "needs_you",
+            open=f"task:{job.id}",
+            title=title,
+            body=body,
+            inbox="question",
+            inbox_id=f"job:{job.id}",
+        )
 
         def live(fn: Callable[[str], Awaitable[str]]) -> Callable[[], Awaitable[None]]:
             return lambda: self._interrupted_choice(job.id, fn)

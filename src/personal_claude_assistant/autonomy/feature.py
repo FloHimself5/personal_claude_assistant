@@ -53,6 +53,14 @@ def _audit(settings: Any) -> Any:
         return None
 
 
+def _with_answer(item: dict[str, Any]) -> dict[str, Any]:
+    """Additive feed fields: `inbox_id` (the item while it was open) and `answered_by` for decided asks."""
+    out = {**item, "inbox_id": f"autonomy:{item['id']}"}
+    if item["state"] in ("approved", "denied"):
+        out["answered_by"] = "you"
+    return out
+
+
 class AutonomyFeature(Feature):
     name = "autonomy"
     config_model = AutonomyConfig
@@ -122,6 +130,8 @@ class AutonomyFeature(Feature):
                 "actions": [],
                 "open": "today",
                 "open_action": "review",
+                "created": r.get("created"),
+                "answer": {"kind": "approve_deny", "approve_label": "", "deny_label": "", "options": []},
             }
             for r in self.svc.log.pending()
             if not r["card"]  # with a card the inbox lists the card and its buttons already
@@ -166,7 +176,14 @@ class AutonomyFeature(Feature):
         @router.get("/autonomy/feed")
         async def feed(device: Authed, limit: int = 0) -> dict[str, Any]:
             """Recent autonomous actions (newest first) with undo / decide state; ``meta``: switch, usage."""
-            return {"items": svc.feed(limit or cfg.feed_limit), "meta": self.meta()}
+            n = limit or cfg.feed_limit
+            items = [_with_answer(i) for i in svc.feed(n)]
+            from ..core.inbox_answers import answers_for
+
+            store = answers_for(getattr(ctx, "channels", {}).get("app"))
+            if store is not None:  # what you answered in the inbox: "Jarvis did" shows it as answered by you
+                items = sorted(items + store.feed(n), key=lambda i: i["created"], reverse=True)[:n]
+            return {"items": items, "meta": self.meta()}
 
         async def answer(row_id: str, fn: Any, ok: str) -> dict[str, str]:
             state = await fn(row_id)

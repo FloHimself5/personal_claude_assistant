@@ -209,6 +209,7 @@ def app_api_router(
     notice_defaults: tuple[str, list[str]] | None = None,
     admin_ops: Any | None = None,
     inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
+    inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -917,6 +918,14 @@ def app_api_router(
             inbox_states.append(InboxState(channel.log.connection(), wall))
         return inbox_states[0]
 
+    def all_sources() -> list[Callable[[], list[dict[str, Any]]]]:
+        out = list(inbox_sources)
+        if jobs is not None:
+            from .inbox_answer import job_items
+
+            out.append(lambda: job_items(jobs.live))
+        return out
+
     @router.get("/inbox")
     async def get_inbox(device: Authed) -> dict[str, Any]:
         """Everything waiting for a decision: [{id, kind, title, body, actions[], open, controls}], a count
@@ -924,7 +933,34 @@ def app_api_router(
         `POST /actions` like a chat button. Every item can be snoozed or dismissed."""
         from .inbox import build_inbox
 
-        return build_inbox(channel, list(inbox_sources), state_())
+        return build_inbox(channel, all_sources(), state_())
+
+    @router.post("/inbox/{item_id}/answer")
+    async def inbox_answer(item_id: str, request: Request, device: Authed) -> dict[str, Any]:
+        """Answer an item inline. Body {kind: approve|deny|option|text, option_id?, text?, client_id?}: the
+        item's `answer` says which kinds it takes. Retrying with the same `client_id` is safe
+        (`duplicate: true`). 400 bad answer, 404 not open, 409 already answered, 410 expired."""
+        from ..core.inbox_answers import answers_for
+        from .inbox_answer import AnswerError, answer_item
+
+        data = await read_json(request, SMALL_BODY)
+        store = answers_for(channel)
+        if store is None:
+            raise HTTPException(404, "the inbox is not available")
+        need_ready()
+        try:
+            return await answer_item(
+                channel=channel,
+                user_id=device.user_id,
+                sources=all_sources(),
+                handlers=list(inbox_answerers),
+                store=store,
+                live=jobs.live if jobs is not None else None,
+                item_id=item_id,
+                data=data,
+            )
+        except AnswerError as e:
+            raise HTTPException(e.status, e.detail) from e
 
     @router.post("/inbox/snooze")
     async def inbox_snooze(request: Request, device: Authed) -> dict[str, Any]:
@@ -933,7 +969,7 @@ def app_api_router(
         from .inbox_state import parse_when
 
         data = await read_json(request, SMALL_BODY)
-        item = find(channel, list(inbox_sources), str(data.get("id") or ""))
+        item = find(channel, all_sources(), str(data.get("id") or ""))
         if item is None:
             raise HTTPException(404, "no such inbox item")
         until = parse_when(data.get("when"), wall())
@@ -948,7 +984,7 @@ def app_api_router(
         from .inbox import find
 
         data = await read_json(request, SMALL_BODY)
-        item = find(channel, list(inbox_sources), str(data.get("id") or ""))
+        item = find(channel, all_sources(), str(data.get("id") or ""))
         if item is None:
             raise HTTPException(404, "no such inbox item")
         state_().dismiss(item)

@@ -33,6 +33,7 @@ class FakeJob:
     status: str
     updated_at: str
     report_json: str | None = None
+    id: str = "j1"
 
 
 class FakeJobs:
@@ -122,6 +123,7 @@ async def test_today_builds_sorted_timeline():
     titles = [i["title"] for i in items]
     # untimed first: all-day event, overdue todo, waiting job
     assert set(titles[:3]) == {"Holiday", "Pay rent", "research is waiting for you"}
+    assert next(i for i in items if "waiting" in i["title"])["inbox_id"] == "job:j1"
     timed = [i["time"] for i in items if i["time"]]
     assert timed == sorted(timed)
     by = {i["title"]: i for i in items}
