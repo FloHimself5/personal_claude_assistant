@@ -16,7 +16,7 @@ from personal_claude_assistant.transit.client import (
     TransitError,
     parse_journey,
 )
-from personal_claude_assistant.transit.service import OTHER, TransitService
+from personal_claude_assistant.transit.service import OTHER, TRIPS_KEY, TransitService
 
 BERLIN = ZoneInfo("Europe/Berlin")
 DAY = date(2026, 12, 10)
@@ -377,6 +377,44 @@ async def test_trip_for_event_for_widgets(tmp_path):
     assert await svc.trip_for_event(ev(start=DAY)) is None  # all-day
     clock.t = at(11, 0)
     assert await svc.trip_for_event(ev()) is None  # already started
+
+
+async def test_widget_lookup_keeps_what_the_tick_saved_meanwhile(tmp_path):
+    """The lookup waits for the network; the background tick may save in that time (reminder sent,
+    another event planned). The lookup must write on top of that, not its copy from before the wait."""
+    svc, _, _ = make(tmp_path)
+    first = await svc.trip_for_event(ev())
+    k = svc.key(ev())
+    other = svc.key(ev(eid="e2"))
+    real_fresh, real_plan = svc._fresh, svc.plan_event
+
+    def tick_saves(**flags):
+        trips = svc._trips()
+        trips[k] = {**trips.get(k, first.to_json()), **flags}
+        trips[other] = first.to_json()
+        svc._save(trips)
+
+    async def fresh(t):
+        out = await real_fresh(t)
+        tick_saves(reminded=True)
+        return out
+
+    svc._fresh = fresh
+    t = await svc.trip_for_event(ev())
+    stored = svc._trips()
+    assert t.reminded and stored[k]["reminded"] is True and other in stored
+    assert stored[k]["line"] == "S1"  # the refreshed journey is still applied
+
+    svc.kv.delete(TRIPS_KEY)  # not planned yet: the tick plans it while the lookup is planning too
+
+    async def plan_event(e):
+        out = await real_plan(e)
+        tick_saves(reminded=True)
+        return out
+
+    svc._fresh, svc.plan_event = real_fresh, plan_event
+    t = await svc.trip_for_event(ev())
+    assert t.reminded and svc._trips()[k]["reminded"] is True and other in svc._trips()
 
 
 class FakeDriving:

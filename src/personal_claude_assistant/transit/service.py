@@ -360,17 +360,23 @@ class TransitService:
     # --- briefing + tools ----------------------------------------------------------------------
 
     async def _trip_for(self, e: Any) -> Trip | None:
-        trips = self._trips()
+        """The stored plans are read again after the network wait and written back at once: the
+        background tick (or a second lookup) may have saved in between, and its reminder flags and
+        other plans must not be overwritten by the copy from before the wait."""
         k = self.key(e)
-        if k in trips:
-            t = Trip.from_json(trips[k])
-            j, _ = await self._fresh(t)
+        stored = self._trips().get(k)
+        if stored is not None:
+            j, _ = await self._fresh(Trip.from_json(stored))
+            trips = self._trips()
+            t = Trip.from_json(trips.get(k, stored))
             if j is not None:
                 t.apply(j)
         else:
-            t = await self.plan_event(e)
-            if t is None:
+            planned = await self.plan_event(e)
+            if planned is None:
                 return None
+            trips = self._trips()
+            t = Trip.from_json(trips[k]) if k in trips else planned  # planned meanwhile: keep that one
         trips[k] = t.to_json()
         self._save(trips)
         return t
