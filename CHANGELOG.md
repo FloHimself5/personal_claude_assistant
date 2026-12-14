@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.4 (2026-12-14) — briefing, todos, IR plugs, chat delete
+- **Briefing**: one sectioned card (fixed order, per-section switches, weekday / weekend / travel adaptive) with parcels and money sections, a "Read it to me" button, a short chat pointer and a chat tool to switch sections.
+- **Todos**: projects, priority, repeat, reminders, quick add, focus top 3 on Today, offline queue; chat card with Done buttons.
+- **Plugs**: plug power can drive lights (rules with hysteresis and off delay), checked every second; Shelly websocket push feeds the rules at once.
+- **Plugs**: IR/RF-controlled devices via a generic HTTP blaster provider (`provider: http_ir`, per-device on/off/toggle requests, optimistic state); see docs/plugins.md.
+- **Dev inbox**: admin-only notes from the phone to the dev session (`dev_note`, `/dev`, `scripts/dev_inbox.py`).
+- **Fixes**: a feature shutdown error in travel_auto; network timeouts in the live driving updates now log one line instead of a traceback; `aiohttp` is declared as a dependency.
+- **Chat**: delete single messages (long-press in the app, works offline; `DELETE /messages/{id}`); suggested reply chips under Jarvis' last answer.
+- **Todos**: due date and time pickers in the app; offline adds are deduplicated by `client_id`.
+- **Workouts**: live elapsed clock, bottom bar (discard / add exercise / finish), finishing an empty workout offers to discard.
+- **Fixes**: the Health Training tab no longer draws all its items on top of each other.
+- **Tools**: `scripts/merge_plug_readings.py` merges renamed plug readings (idempotent, backs up first); README stats count tests via pytest collection.
+
 ## 0.7.3 (2026-12-12) — smart plugs, media pause, fresher light state
 - **Smart plugs**: Shelly plugs (Gen2+/Gen3, Gen1 fallback) with chat tools, `/plug`, a Plugs card in the Home tab, "all lights off" includes plugs (critical plugs stay on), and every electricity reading kept in a database (`/plug readings`, CSV export).
 - **Recording**: music and media pause while you record a voice message (Settings switch, on by default).
