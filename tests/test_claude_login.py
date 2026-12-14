@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import stat
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -474,3 +475,46 @@ def test_feature_is_registered():
     assert "claude_login.feature:ClaudeLoginFeature" in BUILTIN
     assert feat_mod.ClaudeLoginFeature.name == "claude_login"
     assert Path(feat_mod.__file__).name == "feature.py"
+
+
+# ---- real sessions: a small Python script stands in for the CLI -----------------------------------------
+
+_ECHO_CHILD = (
+    "import sys; print('ready', flush=True); print('code ' + sys.stdin.readline().strip(), flush=True)"
+)
+
+
+async def _talk(session) -> str:
+    seen = ""
+    try:
+        while "ready" not in seen:
+            chunk = await session.read(5)
+            assert chunk, "the child ended or stayed silent before it was ready"
+            seen += chunk
+        await session.write("abc\n")
+        while "code abc" not in seen:
+            chunk = await session.read(5)
+            if chunk == "":  # closed
+                break
+            seen += chunk or ""
+        assert await session.wait(5) == 0
+    finally:
+        session.kill()
+    return seen
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo terminals are POSIX only")
+async def test_spawn_talks_to_the_child_through_a_terminal():
+    from personal_claude_assistant.claude_login import flow
+
+    assert "code abc" in await _talk(await flow.spawn([sys.executable, "-c", _ECHO_CHILD], os.environ))
+
+
+async def test_spawn_uses_pipes_on_windows(monkeypatch):
+    from personal_claude_assistant.claude_login import flow
+
+    monkeypatch.setattr(flow.sys, "platform", "win32")
+    session = await flow.spawn([sys.executable, "-c", _ECHO_CHILD], os.environ)
+    monkeypatch.undo()
+    assert type(session).__name__ == "_PipeSession"
+    assert "code abc" in await _talk(session)
