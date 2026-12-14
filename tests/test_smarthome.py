@@ -230,6 +230,42 @@ async def test_discovery_used_when_no_host_and_retried_after_failure(bridge):
     assert await c.host() == "found.test" and len(calls) == 2
 
 
+async def test_requests_side_by_side_share_one_bridge_search(bridge, caplog):
+    """Loading all resources sends six requests at once; each used to start its own search."""
+    import asyncio
+
+    calls = []
+    answer: list[str | None] = [None, "found.test", "found.test"]
+
+    async def discover():
+        calls.append(1)
+        await asyncio.sleep(0.01)  # a real search takes a moment, so the requests overlap
+        return answer[len(calls) - 1]
+
+    c = HueClient(CREDS, None, transport=httpx.MockTransport(bridge.handler), discover=discover)
+    with pytest.raises(HueError, match="not found"):
+        await c.resources()
+    await asyncio.sleep(0.02)
+    assert len(calls) == 1  # nothing found: asked once, not once per request
+    with caplog.at_level("INFO"):
+        assert set(await c.resources()) and len(calls) == 2
+    assert caplog.text.count("discovered bridge") == 1
+    # a caller that gives up does not end the search for the one still waiting
+    c._host = None
+    first, second = asyncio.ensure_future(c.host()), asyncio.ensure_future(c.host())
+    await asyncio.sleep(0)
+    first.cancel()
+    assert await second == "found.test" and len(calls) == 3
+    # closing ends a search that is still running
+    c._host = None
+    waiting = asyncio.ensure_future(c.host())
+    await asyncio.sleep(0)
+    await c.aclose()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    assert c._search is None
+
+
 async def test_nupnp_parses_first_bridge():
     t = httpx.MockTransport(
         lambda r: httpx.Response(200, json=[{"id": "x", "internalipaddress": "10.0.0.9"}])

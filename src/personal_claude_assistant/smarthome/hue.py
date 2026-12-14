@@ -193,6 +193,7 @@ class HueClient:
         self._cached_at = 0.0
         self._lock = asyncio.Lock()
         self._client: httpx.AsyncClient | None = None
+        self._search: asyncio.Future[str | None] | None = None
 
     def _secrets(self) -> list[str]:
         return [self._creds.username, self._creds.clientkey]
@@ -207,7 +208,15 @@ class HueClient:
             )
         return self._client
 
+    def _search_done(self, search: asyncio.Future[str | None]) -> None:
+        if self._search is search:
+            self._search = None
+        if not search.cancelled():
+            search.exception()  # looked at, so a failed search nobody waits for is not reported at exit
+
     async def aclose(self) -> None:
+        if self._search is not None:
+            self._search.cancel()
         if self._client is not None:
             await self._client.aclose()
             self._client = None
@@ -215,7 +224,17 @@ class HueClient:
     async def host(self) -> str:
         if self._host:
             return self._host
-        found = await self._discover() if self._discover else None
+        found = None
+        if self._discover:
+            # one screen load sends six requests side by side: they share one search for the bridge
+            # (each search starts a helper process and asks the rate-limited cloud lookup)
+            search = self._search
+            if search is None:
+                search = self._search = asyncio.ensure_future(self._discover())
+                search.add_done_callback(self._search_done)
+            found = await asyncio.shield(search)  # a cancelled caller does not end it for the others
+        if self._host:
+            return self._host
         if not found:
             raise HueError("Hue bridge not found (set smarthome.hue.host)")
         log.info("hue: discovered bridge")
