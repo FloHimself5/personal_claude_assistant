@@ -264,6 +264,32 @@ def test_daily_handler_names_switches_and_prunes(tmp_path, monkeypatch):
     assert [p.name for p in removed] == ["assistant-2026-12-08.log"]
 
 
+def test_daily_handler_still_logs_when_an_old_file_cannot_be_deleted(tmp_path, monkeypatch):
+    """Windows refuses to delete a file that is open elsewhere (a viewer): the day's first line must land."""
+    from pathlib import Path
+
+    h = DailyFileHandler(tmp_path, keep_days=3)
+    h.setFormatter(logging.Formatter("%(message)s"))
+    held = tmp_path / "assistant-2020-01-01.log"
+    held.write_text("x")
+    free = tmp_path / "assistant-2020-01-02.log"
+    free.write_text("x")
+    real = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if self.name == held.name:
+            raise PermissionError(13, "in use")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(h, "_today", lambda: date(2026, 12, 10))
+    monkeypatch.setattr(h, "handleError", lambda record: pytest.fail("the log line was lost"))
+    h.emit(logging.LogRecord("x", logging.INFO, __file__, 1, "first", None, None))
+    h.close()
+    assert (tmp_path / "assistant-2026-12-10.log").read_text() == "first\n"
+    assert held.exists() and not free.exists()
+
+
 @pytest.fixture
 def clean_root():
     root = logging.getLogger()

@@ -100,7 +100,10 @@ class DailyFileHandler(logging.Handler):
             except ValueError:
                 continue
             if day < cutoff:
-                p.unlink(missing_ok=True)
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:  # Windows: open in a viewer; it goes on a later day, the log line still lands
+                    continue
                 removed.append(p)
         return removed
 
