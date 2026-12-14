@@ -161,7 +161,10 @@ def _agent(app: App) -> None:
         agent = app.agent
 
         async def extract(prompt: str, images: list) -> str:
-            out = await agent.oneshot(prompt, source="recipe_import", ref="recipe", images=images or None)
+            # extraction from web or photo material: no persona, memory or notes in the call
+            out = await agent.oneshot(
+                prompt, source="recipe_import", ref="recipe", images=images or None, minimal=True
+            )
             return out or ""
 
         lib = app.library

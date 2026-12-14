@@ -219,6 +219,20 @@ async def test_button_works_after_restart(env, tmp_path):
 
 
 # -- the feature: intercept + command ------------------------------------------------------------
+async def test_split_call_carries_no_persona_or_memory():
+    calls = []
+
+    class Agent:
+        async def oneshot(self, prompt, **kw):
+            calls.append(kw)
+            return ANSWER
+
+    f = MemoFeature()
+    f.ctx = type("C", (), {"agent": Agent()})()
+    assert await f._ask("split this") == ANSWER
+    assert calls[0]["minimal"] is True and calls[0]["source"] == "memo"
+
+
 async def test_feature_intercept_and_command(env):
     svc, chan, todos, *_ = env
     f = MemoFeature()

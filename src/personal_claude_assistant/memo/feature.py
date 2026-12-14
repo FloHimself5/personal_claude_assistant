@@ -47,7 +47,8 @@ class MemoFeature(Feature):
         if agent is None or not hasattr(agent, "oneshot"):
             return None
         model = self.ctx.settings.agent.models.get(self.cfg.model) if self.cfg.model else None
-        return await agent.oneshot(prompt, source="memo", ref="split", model=model)
+        # splitting a transcript into items needs no persona, memory or notes
+        return await agent.oneshot(prompt, source="memo", ref="split", model=model, minimal=True)
 
     async def handle(self, msg: IncomingMessage, text: str) -> bool:
         """Split `text` and post the card; False when the memo path did not apply (the message goes on)."""

@@ -175,6 +175,20 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert "speak" in app.router.commands and "learn" in app.router.commands
     assert "mcp__learning__learn_start" in tools and "learn" in app.router.commands
 
+    # recipe import: the extraction call carries no persona or memory
+    from personal_claude_assistant.core.agent import MasterAgent
+
+    asked: dict = {}
+
+    async def record(self, prompt, **k):
+        asked.update(k)
+        return "{}"
+
+    with monkeypatch.context() as m:
+        m.setattr(MasterAgent, "oneshot", record)
+        assert await app.kitchen.importer.extract("p", []) == "{}"
+    assert asked["minimal"] is True and asked["source"] == "recipe_import"
+
     # routines
     assert app.routine_service is not None
     assert {"briefing", "evening", "weekly", "memory_upkeep"} <= {
