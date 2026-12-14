@@ -148,7 +148,7 @@ class _Line:
 
     message_id: str
     started: float
-    last_edit: float = 0.0
+    last_edit: float = float("-inf")  # monotonic() can be tiny on a fresh host
     closed: bool = False
 
 

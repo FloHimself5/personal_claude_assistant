@@ -1,0 +1,23 @@
+# Extends the default rules. Test fixtures use fake tokens/keys on purpose.
+title = "personal_claude_assistant"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake fixtures and docs"
+paths = [
+  '''^tests/''',
+  '''^docs/''',
+  '''\.example(\.[a-z]+)?$''',
+  '''^scripts/privacy_gate\.py$''',
+]
+
+# Source lines that merely look like keys (a pref-key constant, a size expression).
+[[allowlists]]
+description = "generic-api-key false positives in source"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^android/app/src/.*\.kt$''',
+  '''^src/personal_claude_assistant/(main|wiring/web)\.py$''',
+]

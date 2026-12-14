@@ -143,7 +143,10 @@ async def test_stock_move_threshold_and_52w(tmp_path):
     assert ev[0].title == "ACME up 6.0 % today (106.00 USD)"
     assert (await src.poll(it, NOW))[0].key == ev[0].key  # same day, same key (deduped)
     svc.store.put_events(ev)
-    assert [p.event.type for p in svc.ranked()] == ["move", "high52"]  # For you ...
+    assert sorted(p.event.type for p in svc.ranked()) == [
+        "high52",
+        "move",
+    ]  # For you (tie order is not defined) ...
     assert not svc.today_items(NOW)  # ... but never My day
 
     svc, src = market(tmp_path, lambda s: chart(103.0, 100.0, high=120.0, low=60.0))
