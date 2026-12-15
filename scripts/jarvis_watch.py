@@ -66,7 +66,7 @@ def step(state: State, ok: bool, threshold: int, now: float) -> tuple[State, str
 
 def load_state(path: Path) -> State:
     try:
-        d = json.loads(path.read_text())
+        d = json.loads(path.read_text(encoding="utf-8"))
         return State(int(d.get("failures", 0)), bool(d.get("alerted", False)), d.get("since"))
     except (OSError, ValueError, TypeError):
         return State()
@@ -76,7 +76,8 @@ def save_state(path: Path, state: State) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            json.dumps({"failures": state.failures, "alerted": state.alerted, "since": state.since})
+            json.dumps({"failures": state.failures, "alerted": state.alerted, "since": state.since}),
+            encoding="utf-8",
         )
     except OSError as e:
         print(f"jarvis_watch: cannot save state: {type(e).__name__}", file=sys.stderr)
@@ -196,7 +197,7 @@ def build_config(args: argparse.Namespace, env: dict[str, str] | None = None) ->
     env = os.environ if env is None else env
     cfg: dict = {}
     if args.config:
-        cfg.update(json.loads(Path(args.config).read_text()))
+        cfg.update(json.loads(Path(args.config).read_text(encoding="utf-8")))
     for key, flag in (
         ("server", args.server),
         ("ntfy_url", args.ntfy_url),
