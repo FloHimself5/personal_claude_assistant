@@ -22,6 +22,7 @@
 
   <section id="home" hidden>
     <header class="top">
+      <span id="home-clock" class="hclock"></span>
       <h1 data-i18n="title">Jarvis kiosk</h1>
       <span id="state" class="pill">...</span>
       <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
@@ -29,47 +30,79 @@
       <button id="sun" type="button" class="icon gear" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
       <button id="gear" type="button" class="icon gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
     </header>
-    <p id="banner" class="banner" role="alert" hidden></p>
-    <p id="toast" class="banner toast" role="status" hidden></p>
-    <button id="sound-prompt" type="button" class="banner action" hidden data-i18n="enablesound">Tap to enable sound</button>
-    <button id="timer-done" type="button" class="banner action ring" hidden></button>
+    <div id="banners">
+      <p id="banner" class="banner" role="alert" hidden></p>
+      <p id="toast" class="banner toast" role="status" hidden></p>
+      <button id="sound-prompt" type="button" class="banner action" hidden data-i18n="enablesound">Tap to enable sound</button>
+      <button id="timer-done" type="button" class="banner action ring" hidden></button>
+    </div>
 
-    <div id="stage">
-      <canvas id="orb" class="orb" aria-hidden="true"></canvas>
-      <p id="orb-state" class="orb-state" aria-live="polite"></p>
-      <div id="heard" class="heard" hidden>
-        <span id="heard-label" class="lab"></span>
-        <p id="you" class="you"></p>
+    <div id="board">
+      <div id="stage">
+        <canvas id="orb" class="orb" aria-hidden="true"></canvas>
+        <p id="orb-state" class="orb-state" aria-live="polite"></p>
+        <div id="heard" class="heard" hidden>
+          <span id="heard-label" class="lab"></span>
+          <p id="you" class="you"></p>
+        </div>
+        <p id="say" class="say" aria-live="polite"></p>
+        <div class="talkrow">
+          <button id="talk" type="button" class="talk" data-i18n="talk">Hold to talk</button>
+          <button type="button" class="kbd" id="kbd-toggle" data-i18n="type">Type</button>
+        </div>
+        <form id="chat-form" autocomplete="off" hidden>
+          <input id="chat-text" aria-label="Message">
+          <button type="submit" id="chat-send" data-i18n="send">Send</button>
+        </form>
       </div>
-      <p id="say" class="say" aria-live="polite"></p>
-      <div class="talkrow">
-        <button id="talk" type="button" class="talk" data-i18n="talk">Hold to talk</button>
+
+      <div id="side">
+        <nav id="tiles" aria-label="Quick actions">
+          <button type="button" id="tile-today" class="tile" data-panel="today">
+            <span class="lab" data-i18n="today">Today</span>
+            <span id="tile-today-big" class="big"></span>
+            <span id="tile-today-mid" class="mid"></span>
+            <span id="tile-today-list" class="tl"></span>
+          </button>
+          <button type="button" id="tile-lights" class="tile" data-panel="lights">
+            <span class="lab" data-i18n="lights">Lights</span>
+            <span id="tile-lights-big" class="big"></span>
+            <span id="tile-lights-mid" class="mid"></span>
+          </button>
+          <button type="button" id="tile-shopping" class="tile" data-panel="shopping">
+            <span id="tile-shopping-lab" class="lab" data-i18n="shopping">Shopping</span>
+            <span id="tile-shopping-list" class="tl"></span>
+          </button>
+          <button type="button" id="tile-plugs" class="tile" data-panel="plugs">
+            <span class="lab" data-i18n="plugs">Plugs</span>
+            <span id="tile-plugs-big" class="big"></span>
+            <span id="tile-plugs-mid" class="mid"></span>
+          </button>
+          <button type="button" id="tile-history" class="tile" data-panel="history">
+            <span class="lab" data-i18n="history">History</span>
+            <span id="tile-history-q" class="hq"></span>
+            <span id="tile-history-a" class="ha"></span>
+          </button>
+          <button type="button" id="tile-timer" class="tile" data-panel="timer">
+            <span class="lab" data-i18n="timer">Timer</span>
+            <span class="trow">
+              <span id="tile-timer-ring" class="tring" aria-hidden="true"><i class="wv"></i><i class="wv b"></i></span>
+              <span id="tile-timer-big" class="big"></span>
+            </span>
+            <span id="tile-timer-mid" class="mid"></span>
+          </button>
+        </nav>
+        <aside id="drawer" hidden aria-live="polite">
+          <header class="top">
+            <h2 id="drawer-title"></h2>
+            <button type="button" id="drawer-close" class="icon close" data-i18n="close">Close</button>
+          </header>
+          <div id="drawer-body"></div>
+        </aside>
       </div>
     </div>
 
-    <nav id="chips" aria-label="Quick actions">
-      <button type="button" class="chip" data-panel="shopping" data-i18n="shopping">Shopping</button>
-      <button type="button" class="chip" data-panel="lights" data-i18n="lights">Lights</button>
-      <button type="button" class="chip" data-panel="plugs" data-i18n="plugs">Plugs</button>
-      <button type="button" class="chip" data-panel="timer" data-i18n="timer">Timer</button>
-      <button type="button" class="chip" data-panel="today" data-i18n="today">Today</button>
-      <button type="button" class="chip" data-panel="history" data-i18n="history">History</button>
-      <button type="button" class="chip small" id="kbd-toggle" data-i18n="type">Type</button>
-    </nav>
-    <form id="chat-form" autocomplete="off" hidden>
-      <input id="chat-text" aria-label="Message">
-      <button type="submit" id="chat-send" data-i18n="send">Send</button>
-    </form>
-
     <button id="exit-corner" type="button" class="exit-corner" aria-label="Exit"></button>
-    <div id="scrim" hidden></div>
-    <aside id="drawer" hidden aria-live="polite">
-      <header class="top">
-        <h2 id="drawer-title"></h2>
-        <button type="button" id="drawer-close" class="icon" data-i18n="close">Close</button>
-      </header>
-      <div id="drawer-body"></div>
-    </aside>
   </section>
 
   <div id="idle" hidden>

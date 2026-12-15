@@ -1,12 +1,13 @@
 "use strict";
-// Jarvis kiosk, layout "Orb first". Vanilla JS, same-origin requests only, token only in localStorage.
-// Sections: i18n, helpers, api, orb, voice, chat/events, audio, panels, timer, glance, idle, boot.
+// Jarvis kiosk, layout "Bento" (orb + glance tiles; a tile grows into its panel). Vanilla JS, same-origin requests only, token only in localStorage.
+// Sections: i18n, helpers, api, orb, voice, chat/events, audio, panels, timer, glance, tiles, idle, boot.
 (function () {
   const API = "/api/v1";
   const KEY = "jarvis.kiosk.token";
   const LANG_KEY = "jarvis.kiosk.lang";
   const SPEAK_KEY = "jarvis.kiosk.speaker";
   const TIMER_KEY = "jarvis.kiosk.timer";
+  const TIMER_TOTAL_KEY = "jarvis.kiosk.timer.total"; // the timer's length, for the ring on the tile
   const MAX_REC_MS = 30000;
   const VOICE_LEVEL = 0.06; // mic level (0..1, as drawn by the orb) that counts as speech
   const MIN_VOICED_FRAMES = 8; // about 0.13 s of speech; less means nothing was said: do not upload
@@ -28,6 +29,9 @@
   const UPDATE_MS = 600000; // look for new page code every 10 minutes
   const SCRIPT_URL = "/kiosk/app.js";
   const SHIFTS = [[0, 0], [14, 9], [-11, 15], [9, -13], [-15, -7], [6, 12]];
+  const TILE_MS = 30000; // glance tiles refresh this often while home is on screen
+  const PANEL_GROW_MS = 420; // "grow from tile" open; the close takes 300 ms (style.css)
+  const WAKE_MS = 650; // "clock to corner" wake from the idle clock
 
   // ---------- i18n: one table, DE/EN
   const T = {
@@ -55,6 +59,8 @@
       fs_on: "Full screen: on", fs_off: "Full screen: off", fs_na: "Full screen not available",
       forget: "Forget this kiosk", forget_sure: "Really forget? Tap again", set_about: "About", srv_ok: "Server: ok", srv_bad: "Server: not reachable",
       exit_kiosk: "Exit kiosk", gear: "Settings", screen_title: "Screen brightness",
+      tile_on: "%s on", tile_alloff: "All off", tile_plugs: "%s of %s on", tile_newtimer: "Tap to start", tile_shopempty: "The list is empty",
+      tile_more: "+ %s more", tile_next: "Next: %s", tile_left: "left",
     },
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
@@ -80,6 +86,8 @@
       fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfuegbar",
       forget: "Diesen Kiosk vergessen", forget_sure: "Wirklich vergessen? Nochmal tippen", set_about: "Info", srv_ok: "Server: ok", srv_bad: "Server: nicht erreichbar",
       exit_kiosk: "Kiosk beenden", gear: "Einstellungen", screen_title: "Bildschirmhelligkeit",
+      tile_on: "%s an", tile_alloff: "Alles aus", tile_plugs: "%s von %s an", tile_newtimer: "Tippen zum Starten", tile_shopempty: "Die Liste ist leer",
+      tile_more: "+ %s weitere", tile_next: "Naechste: %s", tile_left: "uebrig",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -139,6 +147,7 @@
   function say(text, isErr) {
     $("say").textContent = text || "";
     $("say").className = "say" + (isErr ? " err" : "");
+    fitOrb();
   }
 
   // the "I heard" block: what Jarvis understood, kept until the next recording or typed message
@@ -154,8 +163,10 @@
     box.hidden = m === "none";
     box.className = "heard " + m;
     $("heard-label").textContent = m === "transcribing" ? t("transcribing") : m === "text" ? t("iheard") : "";
+    fitOrbSoon();
     $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "silent" ? t("silent") : m === "sendfail" ? t("sendfail") : "";
   }
+  function fitOrbSoon() { requestAnimationFrame(fitOrb); } // after the block has its new text
   function hasWords(s) { return /[\p{L}\p{N}]/u.test(s || ""); }
   // The server echoes the transcript of a voice message as an assistant message: 🎙️ "text" (core/router.py)
   const VOICE_ECHO = /^\s*\u{1F399}️?\s*"([\s\S]*)"\s*$/u;
@@ -176,6 +187,7 @@
     renderSettings();
     renderLabel();
     renderHeard();
+    renderTiles();
     if (panel) openPanel(panel);
   }
   function setLang() {
@@ -250,11 +262,29 @@
   // ---------- orb
   // the canvas orb is the app's orb (orb.js, a port of Orb.kt); kiosk states map to the app's via KIOSK_STATES
   let orb = null;
-  const orbPx = () => (window.innerHeight <= 700 ? 290 : 400);
+  // the canvas (sphere, glow and orbit) takes the room the stage has left after "I heard", the reply and the talk row
+  function orbPx() {
+    const st = $("stage");
+    const w = st.clientWidth || window.innerWidth / 2;
+    const h = st.clientHeight || window.innerHeight * 0.8;
+    let used = 0;
+    Array.from(st.children).forEach((c) => {
+      if (c.id === "orb" || c.hidden || !c.offsetParent) return;
+      const max = parseFloat(getComputedStyle(c).maxHeight);
+      used += Math.min(c.scrollHeight, isNaN(max) ? Infinity : max) + 10; // + the flex gap
+    });
+    return Math.round(Math.max(130, Math.min(380, h * 0.5, w * 0.75, h - used - 8)));
+  }
+  let orbSize = 0;
+  function fitOrb() {
+    if (!orb) return;
+    const px = orbPx();
+    if (px !== orbSize) { orbSize = px; orb.setDiameter(px); }
+  }
   function orbShow(kioskState) {
     if (!orb && window.JarvisOrb) {
-      orb = window.JarvisOrb.create($("orb"), { diameter: orbPx(), dark: true });
-      window.addEventListener("resize", () => orb.setDiameter(orbPx()));
+      orbSize = orbPx();
+      orb = window.JarvisOrb.create($("orb"), { diameter: orbSize, dark: true });
     }
     if (!orb) return;
     orb.setState(window.JarvisOrb.KIOSK_STATES[kioskState] || "idle");
@@ -444,6 +474,7 @@
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
     if (!had) refreshOrb();
     if (!had && panel === "history") refreshHistory();
+    if (!had) { clearTimeout(histTileTimer); histTileTimer = setTimeout(tileHistory, 1500); }
   }
   async function loadHistory() {
     const r = await api("/messages?limit=10");
@@ -452,6 +483,8 @@
     msgs.forEach((m) => seen.set(m.id, true)); // history is not replayed or spoken
     const lastHeard = exchanges(msgs)[0]; // newest first; voice transcripts come from the 🎙️ echo
     const lastBot = msgs.filter((m) => m.role !== "user" && echoText(m) === null).pop();
+    tileCache.hist = exchanges(msgs)[0] || null;
+    renderTiles();
     if (lastHeard && hasWords(lastHeard.heard)) setHeard("text", lastHeard.heard);
     if (lastBot) say(lastBot.text || "");
   }
@@ -590,18 +623,53 @@
     applySpeaker();
   });
 
-  // ---------- panels
-  function closePanel() {
+  // ---------- panels: a tile grows into its panel in place ("grow from tile"); the stage stays usable
+  let drawerAnim = 0;
+  function calm() { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+  function aimDrawer(name) { // scale/origin that map the panel (the whole tile area) onto the tile it grows from
+    const tile = document.querySelector('.tile[data-panel="' + name + '"]');
+    const side = $("side");
+    if (!tile || tile.hidden || !side.clientWidth) return;
+    const gx = Math.min(0.95, tile.offsetWidth / side.clientWidth);
+    const gy = Math.min(0.95, tile.offsetHeight / side.clientHeight);
+    const d = $("drawer");
+    d.style.setProperty("--gx", gx.toFixed(3));
+    d.style.setProperty("--gy", gy.toFixed(3));
+    d.style.setProperty("--ox", Math.round(tile.offsetLeft / (1 - gx)) + "px");
+    d.style.setProperty("--oy", Math.round(tile.offsetTop / (1 - gy)) + "px");
+  }
+  function closePanel(animated) {
+    const d = $("drawer");
+    const was = panel;
     panel = null;
-    $("drawer").hidden = true;
-    $("scrim").hidden = true;
     clearInterval(timerView);
+    clearTimeout(drawerAnim);
+    d.classList.remove("grow");
+    if (animated === true && was && !d.hidden && !calm()) {
+      aimDrawer(was);
+      d.classList.add("shrink");
+      drawerAnim = setTimeout(() => { d.classList.remove("shrink"); if (!panel) d.hidden = true; }, 300);
+    } else {
+      d.classList.remove("shrink");
+      d.hidden = true;
+    }
+    renderTiles();
   }
   function openPanel(name) {
     clearInterval(timerView);
+    const d = $("drawer");
+    const opening = d.hidden || d.classList.contains("shrink") || panel !== name;
     panel = name;
-    $("drawer").hidden = false;
-    $("scrim").hidden = false;
+    clearTimeout(drawerAnim);
+    d.classList.remove("shrink");
+    d.hidden = false;
+    if (opening && !calm()) {
+      aimDrawer(name);
+      d.classList.remove("grow");
+      void d.offsetWidth; // restart the animation
+      d.classList.add("grow");
+      drawerAnim = setTimeout(() => d.classList.remove("grow"), PANEL_GROW_MS);
+    }
     $("drawer-title").textContent = t(name);
     const body = $("drawer-body");
     body.textContent = "";
@@ -671,6 +739,8 @@
     drawShopping(body, (await r.json()).items || []);
   }
   function drawShopping(body, items) {
+    tileCache.shop = items;
+    renderTiles();
     fill(body);
     const form = el("form");
     const inp = el("input");
@@ -690,18 +760,22 @@
       const row = el("div", "row" + (it.checked ? " done" : ""));
       const label = el("span", "grow", (it.qty && it.unit !== "pcs" ? it.qty + " " + (it.unit || "") + " " : "") + (it.text || it.name || ""));
       row.append(label);
-      if (!it.checked) row.append(button(t("done"), "", () => shopAct(body, { action: "check", id: it.id })));
+      if (!it.checked) row.append(button(t("done"), "", () => { row.classList.add("done"); shopAct(body, { action: "check", id: it.id }, 450); }));
       row.append(button(t("remove"), "", () => shopAct(body, { action: "remove", id: it.id })));
       body.appendChild(row);
     });
     if (items.some((i) => i.checked)) body.appendChild(button(t("clearDone"), "", () => shopAct(body, { action: "clear" })));
   }
-  async function shopAct(body, payload) {
+  async function shopAct(body, payload, settleMs) {
+    const t0 = Date.now();
     try {
       const r = await post("/kitchen/shopping", payload);
       if (!r.ok) return banner(t("unavailable"));
       banner("");
-      drawShopping(body, (await r.json()).items || []);
+      const items = (await r.json()).items || [];
+      const wait = (settleMs || 0) - (Date.now() - t0); // let the strike finish before the list is redrawn
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+      if (panel === "shopping") drawShopping(body, items); else { tileCache.shop = items; renderTiles(); }
     } catch (e) { if (token) banner(t("unreach")); }
   }
 
@@ -711,7 +785,9 @@
   async function loadPlugLights() {
     try {
       const r = await api("/plugs", { quiet: true }); // a refusal here must not unpair the kiosk
-      plugLights = r.ok ? ((await r.json()).plugs || []).filter((p) => p && p.light === true) : [];
+      const all = r.ok ? ((await r.json()).plugs || []) : null;
+      tileCache.plugs = all;
+      plugLights = all ? all.filter((p) => p && p.light === true) : [];
     } catch (e) { if (e && e.message === "unauthorized") throw e; plugLights = []; }
   }
   async function pLights(body) {
@@ -719,12 +795,15 @@
     await loadPlugLights();
     if (!r.ok && !plugLights.length) return unavailable(body);
     lastHome = r.ok ? await r.json() : {};
+    tileCache.home = r.ok ? lastHome : null;
     drawLights(body, lastHome);
     timerView = setInterval(async () => { // reconcile with the bridge and the plugs while the panel is open
       try {
         const q = await api("/home");
         await loadPlugLights();
-        if (panel === "lights") drawLights(body, q.ok ? await q.json() : {});
+        const h = q.ok ? await q.json() : {};
+        tileCache.home = q.ok ? h : null;
+        if (panel === "lights") drawLights(body, h);
       } catch (e) { /* keep what is shown */ }
     }, 30000);
   }
@@ -740,14 +819,43 @@
     try { await Promise.all(todo.map((p) => plugPost(p, on))); } catch (e) { /* the next refresh shows the truth */ }
     if (panel === "lights") { await loadPlugLights(); drawLights(body, lastHome); }
   }
+  // light toggle = "fill sweep": one highlight per bar slides to the chosen button; the bulb brightens with the level
+  function sweepBar() {
+    const bar = el("div", "lp sweep");
+    bar.appendChild(el("i", "hl"));
+    return bar;
+  }
+  function sweepTo(bar, b) {
+    const hl = bar.firstChild;
+    const go = () => {
+      if (!b) { hl.style.opacity = "0"; return; }
+      hl.style.width = b.offsetWidth + "px";
+      hl.style.transform = "translateX(" + b.offsetLeft + "px)";
+      hl.style.opacity = "1";
+    };
+    if (bar.dataset.placed) return go();
+    requestAnimationFrame(() => { // first placement (row just drawn): no slide
+      bar.classList.add("still");
+      go();
+      void hl.offsetWidth;
+      bar.classList.remove("still");
+      bar.dataset.placed = "1";
+    });
+  }
+  function bulbAt(bulb, on, pct) {
+    bulb.style.opacity = String(!on ? 0.2 : 0.4 + 0.6 * (pct == null ? 1 : Math.max(0, Math.min(100, pct)) / 100));
+  }
   function plugLightRow(body, p) {
     const row = el("div", "row light");
-    row.appendChild(el("span", "grow", p.name));
-    const bar = el("div", "lp");
+    const bulb = el("span", "bulb");
+    row.append(bulb, el("span", "grow", p.name));
+    const bar = sweepBar();
     const btns = [];
     const mark = () => {
       row.className = "row light" + (p.on ? " on" : "");
       btns.forEach((b) => b.classList.toggle("on", (b.dataset.p === "1") === !!p.on));
+      bulbAt(bulb, !!p.on, null);
+      sweepTo(bar, btns.find((b) => b.classList.contains("on")));
     };
     [false, true].forEach((on) => {
       const label = on ? t("on") : t("off");
@@ -778,8 +886,11 @@
     const now = nearestPreset(g);
     row.className = "row light" + (g.on ? " on" : "");
     btns.forEach((b) => b.classList.toggle("on", Number(b.dataset.p) === now));
+    if (row.bulb) bulbAt(row.bulb, !!g.on, g.brightness);
+    if (row.bar) sweepTo(row.bar, btns.find((b) => b.classList.contains("on")));
   }
   function drawLights(body, home) {
+    renderTiles();
     fill(body);
     const groups = (home.groups || []).filter((g) => g.grouped_light);
     const rooms = groups.slice();
@@ -787,8 +898,10 @@
     if (!rooms.length && !plugLights.length) body.appendChild(el("p", "muted", t("empty")));
     rooms.forEach((g) => {
       const row = el("div", "row light");
-      row.appendChild(el("span", "grow", g.name));
-      const bar = el("div", "lp");
+      row.bulb = el("span", "bulb");
+      row.append(row.bulb, el("span", "grow", g.name));
+      const bar = sweepBar();
+      row.bar = bar;
       const dimmable = g.all || g.brightness != null;
       const btns = [];
       const choices = dimmable ? LIGHT_PRESETS : [0, -1]; // not dimmable: Off / On only
@@ -824,13 +937,16 @@
     }
   }
   async function lightAct(body, payload) {
+    const t0 = Date.now();
     try {
       const r = await post("/home", payload);
       if (!r.ok) return banner(t("unavailable"));
       banner("");
       const j = await r.json();
+      const wait = 320 - (Date.now() - t0); // let the sweep land before the rows are redrawn
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
       if (panel !== "lights") return;
-      if (j.home) { lastHome = j.home; drawLights(body, j.home); } else pLights(body);
+      if (j.home) { lastHome = j.home; tileCache.home = j.home; drawLights(body, j.home); } else pLights(body);
     } catch (e) { if (token) banner(t("unreach")); }
   }
 
@@ -841,6 +957,8 @@
     drawPlugs(body, (await r.json()).plugs || []);
   }
   function drawPlugs(body, plugs) {
+    tileCache.plugs = plugs;
+    renderTiles();
     fill(body);
     if (!plugs.length) body.appendChild(el("p", "muted", t("empty")));
     plugs.forEach((p) => {
@@ -876,6 +994,7 @@
       if (r.ok) glance = await r.json();
     } catch (e) { /* keep the last one */ }
     renderIdle();
+    renderTiles();
     return glance;
   }
   function weatherLine(w) {
@@ -892,6 +1011,7 @@
       todos = r.ok ? pickTodos(((await r.json()).items || []), 10) : [];
     } catch (e) { /* keep the last list */ }
     renderIdle();
+    renderTiles();
   }
   function pickTodos(items, max) {
     const rank = (x) => (x.overdue ? 0 : x.today ? 1 : 2);
@@ -935,6 +1055,103 @@
     timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
   }
 
+  // ---------- glance tiles: the same feeds as the panels (cached both ways), refreshed every 30 s while home shows;
+  // a feed that is refused or missing hides its tile quietly
+  const tileCache = { shop: undefined, home: undefined, plugs: undefined, hist: undefined }; // undefined = not loaded yet
+  let histTileTimer = 0;
+  async function feed(path, pick) {
+    try {
+      const r = await api(path, { quiet: true }); // an optional feed: a refusal must not unpair the kiosk
+      return r.ok ? pick(await r.json()) : null;
+    } catch (e) { return undefined; } // offline: keep what is shown
+  }
+  function keep(key, v) { if (v !== undefined) tileCache[key] = v; }
+  async function loadTiles() {
+    if (!token || $("home").hidden || !$("idle").hidden || document.hidden) return;
+    const [shop, home, plugs] = await Promise.all([
+      feed("/kitchen/shopping", (j) => j.items || []),
+      feed("/home", (j) => j),
+      feed("/plugs", (j) => j.plugs || []),
+    ]);
+    keep("shop", shop);
+    keep("home", home);
+    keep("plugs", plugs);
+    if (plugs) plugLights = plugs.filter((p) => p && p.light === true);
+    await tileHistory();
+  }
+  async function tileHistory() {
+    if (!token) return;
+    keep("hist", await feed("/messages?limit=10", (j) => exchanges(j.messages || [])[0] || false));
+    renderTiles();
+  }
+  function tileLines(box, list) {
+    box.textContent = "";
+    list.forEach((x) => box.appendChild(el("span", "ln" + (x[1] ? " " + x[1] : ""), x[0])));
+  }
+  function renderTiles() {
+    const today = $("tile-today");
+    if (!today) return;
+    // Today: weather, the next departure, the top to-dos (the glance and to-do feeds the idle clock uses)
+    const w = glance && glance.weather;
+    const deps = (glance && glance.departures && glance.departures.items) || [];
+    $("tile-today-big").textContent = w && w.max != null ? Math.round(w.max) + "\u00B0" : "";
+    $("tile-today-mid").textContent = (w && (w.summary || w.sky)) || new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    const tl = [];
+    if (deps.length) tl.push([t("tile_next").replace("%s", depText(deps[0], false)), "m"]);
+    pickTodos(todos, deps.length ? 2 : 3).forEach((x) => tl.push([todoLine(x), x.overdue ? "late" : ""]));
+    tileLines($("tile-today-list"), tl);
+    // Shopping: the first open items
+    const shop = tileCache.shop;
+    $("tile-shopping").hidden = shop === null;
+    const open = (shop || []).filter((it) => !it.checked);
+    $("tile-shopping-lab").textContent = t("shopping") + (shop ? " \u00B7 " + open.length : "");
+    const sl = open.slice(0, open.length > 4 ? 3 : 4).map((it) => [it.text || it.name || "", ""]);
+    if (open.length > 4) sl.push([t("tile_more").replace("%s", open.length - 3), "m"]);
+    if (shop && !open.length) sl.push([t("tile_shopempty"), "m"]);
+    tileLines($("tile-shopping-list"), sl);
+    // Lights: rooms (and plug lights) that are on
+    const home = tileCache.home;
+    const rooms = ((home && home.groups) || []).filter((g) => g.grouped_light);
+    const pl = (tileCache.plugs || []).filter((p) => p && p.light === true);
+    const lit = rooms.filter((g) => g.on).map((g) => g.name + (g.brightness != null ? " " + Math.round(g.brightness) + "\u00A0%" : ""))
+      .concat(pl.filter((p) => p.on).map((p) => p.name));
+    $("tile-lights").hidden = home === null && !pl.length;
+    $("tile-lights").classList.toggle("on", lit.length > 0);
+    $("tile-lights-big").textContent = home === undefined && !pl.length ? "" : lit.length ? t("tile_on").replace("%s", lit.length) : t("tile_alloff");
+    $("tile-lights-mid").textContent = lit.slice(0, 2).join(", ");
+    // Plugs: how many are on, and their power
+    const plugs = tileCache.plugs;
+    $("tile-plugs").hidden = plugs === null || (plugs !== undefined && !plugs.length);
+    const on = (plugs || []).filter((p) => p.on);
+    const watts = on.reduce((sum, p) => sum + (p.power_w != null ? p.power_w : 0), 0);
+    $("tile-plugs").classList.toggle("on", on.length > 0);
+    $("tile-plugs-big").textContent = plugs ? t("tile_plugs").replace("%s", on.length).replace("%s", plugs.length) : "";
+    $("tile-plugs-mid").textContent = watts > 0 ? Math.round(watts) + " W" : on.slice(0, 2).map((p) => p.name).join(", ");
+    // History: the last exchange
+    const h = tileCache.hist;
+    $("tile-history").hidden = h === null;
+    $("tile-history-q").textContent = h ? t("histheard") + h.heard : h === false ? t("histempty") : "";
+    $("tile-history-a").textContent = h && h.reply ? h.reply : "";
+    renderTimerTile();
+    const shown = [];
+    document.querySelectorAll(".tile[data-panel]").forEach((n) => {
+      n.classList.toggle("open", n.getAttribute("data-panel") === panel);
+      n.classList.remove("wide");
+      if (!n.hidden) shown.push(n);
+    });
+    if (shown.length % 2) shown[shown.length - 1].classList.add("wide"); // a hidden tile leaves no hole in the grid
+  }
+  function renderTimerTile() {
+    const tile = $("tile-timer");
+    const left = timerEnd ? Math.max(0, timerEnd - Date.now()) : 0;
+    const total = Number(store.get(TIMER_TOTAL_KEY)) || Math.max(left, 60000);
+    tile.classList.toggle("run", !!timerEnd);
+    tile.classList.toggle("ringing", ringing());
+    $("tile-timer-ring").style.setProperty("--p", timerEnd ? (left / total).toFixed(4) : ringing() ? "1" : "0");
+    $("tile-timer-big").textContent = timerEnd ? fmt(left) : ringing() ? t("done") : "+";
+    $("tile-timer-mid").textContent = timerEnd ? t("tile_left") : ringing() ? "" : t("tile_newtimer");
+  }
+
   // ---------- timer (client side only, survives reload)
   let timerView = 0;
   let timerEnd = 0;
@@ -951,12 +1168,14 @@
     if (!(min > 0) || min > 600) return;
     timerEnd = Date.now() + Math.round(min * 60000);
     store.set(TIMER_KEY, String(timerEnd));
+    store.set(TIMER_TOTAL_KEY, String(Math.round(min * 60000)));
     try { const AC = window.AudioContext || window.webkitAudioContext; timerCtx = timerCtx || new AC(); timerCtx.resume(); } catch (e) { /* chime may stay silent */ }
     if (panel === "timer") openPanel("timer");
   }
   function clearTimer() {
     timerEnd = 0;
     store.del(TIMER_KEY);
+    store.del(TIMER_TOTAL_KEY);
     if (panel === "timer") openPanel("timer");
   }
   function chime() {
@@ -986,16 +1205,20 @@
     clearInterval(chimeLoop);
     chimeLoop = setInterval(chime, 4000);
     refreshOrb();
+    renderTimerTile();
   }
   function dismissRing() {
     clearInterval(chimeLoop);
     $("timer-done").hidden = true;
     refreshOrb();
+    renderTimerTile();
   }
   function timerTick() {
     if (timerEnd && Date.now() >= timerEnd) { clearTimer(); ring(); }
     const cd = $("timer-count");
     if (cd) cd.textContent = timerEnd ? fmt(timerEnd - Date.now()) : "0:00";
+    renderTimerTile();
+    $("home-clock").textContent = clockText();
   }
   async function pTimer(body) {
     fill(body);
@@ -1042,10 +1265,33 @@
     $("idle-block").style.setProperty("--sx", x + "px");
     $("idle-block").style.setProperty("--sy", y + "px");
   }
+  // wake = "clock to corner": the idle clock flies to the header clock while home fades in (the touch that wakes
+  // never reaches a button: the idle layer takes it and stays on top until the flight is over)
+  let waking = 0;
   function wake() {
     lastTouch = Date.now();
-    if (!$("idle").hidden) { $("idle").hidden = true; }
+    const idle = $("idle");
+    if (idle.hidden || waking) return;
+    const a = $("idle-time").getBoundingClientRect();
+    $("home-clock").textContent = clockText();
+    const b = $("home-clock").getBoundingClientRect();
+    if (calm() || $("home").hidden || !a.height || !b.height) { idle.hidden = true; loadTiles(); return; }
+    const it = $("idle-time");
+    it.style.setProperty("--wx", Math.round(b.left + b.width / 2 - (a.left + a.width / 2)) + "px");
+    it.style.setProperty("--wy", Math.round(b.top + b.height / 2 - (a.top + a.height / 2)) + "px");
+    it.style.setProperty("--wk", (b.height / a.height).toFixed(3));
+    document.body.classList.add("waking");
+    idle.classList.add("waking");
+    waking = setTimeout(() => {
+      waking = 0;
+      idle.hidden = true;
+      idle.classList.remove("waking");
+      document.body.classList.remove("waking");
+      loadTiles();
+    }, WAKE_MS);
   }
+  // night: calmer motion (body.night in style.css); the idle-screen job sets it by the sun
+  function setNight(on) { document.body.classList.toggle("night", !!on); }
   function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
     if (!$("idle").hidden) renderIdle();
@@ -1298,6 +1544,7 @@
   $("kbd-toggle").addEventListener("click", () => {
     const f = $("chat-form");
     f.hidden = !f.hidden;
+    fitOrb();
     if (!f.hidden) $("chat-text").focus();
   });
   // hold-to-talk on the orb and the Talk button (Pointer Events, mouse and touch alike; a second finger is ignored)
@@ -1349,9 +1596,12 @@
   $("lang").addEventListener("click", setLang);
   $("pair-lang").addEventListener("click", setLang);
   $("timer-done").addEventListener("click", dismissRing);
-  $("drawer-close").addEventListener("click", closePanel);
-  $("scrim").addEventListener("click", closePanel);
-  document.querySelectorAll(".chip[data-panel]").forEach((b) => b.addEventListener("click", () => openPanel(b.getAttribute("data-panel"))));
+  $("drawer-close").addEventListener("click", () => closePanel(true));
+  document.querySelectorAll(".tile[data-panel]").forEach((b) => b.addEventListener("click", () => {
+    const name = b.getAttribute("data-panel");
+    if (panel === name) closePanel(true); else openPanel(name);
+  }));
+  window.addEventListener("resize", fitOrb);
 
   function start() {
     show("home");
@@ -1362,9 +1612,11 @@
     loadGlance();
     loadTodos();
     loadScreen();
+    loadTiles();
     loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
   loadTimer();
+  setNight(false);
   applyLang();
   if (token) start();
   else {
@@ -1399,4 +1651,5 @@
   setInterval(() => { timerTick(); idleTick(); }, 1000);
   setInterval(loadGlance, 300000);
   setInterval(loadTodos, 120000);
+  setInterval(loadTiles, TILE_MS);
 })();
