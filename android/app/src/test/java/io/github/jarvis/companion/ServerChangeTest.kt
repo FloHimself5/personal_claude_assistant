@@ -21,7 +21,7 @@ class ServerChangeTest {
         runBlocking { ServerChange.check(input, cur, p) }
 
     @Test fun normalisesHostPortAndUrl() {
-        assertEquals("http://192.168.1.5:8080", ServerChange.normalise(" 192.168.1.5:8080/ "))
+        assertEquals("http://203.0.113.5:8080", ServerChange.normalise(" 203.0.113.5:8080/ "))
         assertEquals("http://deck:8080", ServerChange.normalise("deck:8080"))
         assertEquals("http://deck.local", ServerChange.normalise("deck.local"))
         assertEquals("https://jarvis.example.com", ServerChange.normalise("jarvis.example.com"))
