@@ -181,8 +181,8 @@ form { display: flex; gap: 12px; }
 /* wake = "clock to corner": the idle clock flies to the header clock while home fades in */
 #idle.waking { cursor: default; } /* still catches touches: the waking tap never reaches a button */
 #idle.waking::before { opacity: 0; }
-#idle.waking #idle-time { transform: translate(var(--wx, 0px), var(--wy, 0px)) scale(var(--wk, 1)); color: var(--t);
-  transition: transform .6s cubic-bezier(.3, .9, .3, 1), color .6s ease; }
+#idle.waking #idle-time { transform: translate(var(--wx, 0px), var(--wy, 0px)) scale(var(--wk, 1));
+  transition: transform .6s cubic-bezier(.3, .9, .3, 1); }
 #idle.waking #idle-block > :not(#idle-time), #idle.waking > button { opacity: 0; transition: opacity .25s ease; }
 body.waking #home-clock { opacity: 0; transition: none; }
 
@@ -247,6 +247,7 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   .tile .big { font-size: 36px; }
   .tile .mid, .tile .hq { font-size: 18px; }
   .tile .tl, .tile .ha { font-size: 19px; }
+  #tile-today .mid { -webkit-line-clamp: 1; line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
   .lab { font-size: 15px; }
   .tring { width: 64px; height: 64px; }
   .tring::before { -webkit-mask: radial-gradient(circle, transparent 24px, #000 25px); mask: radial-gradient(circle, transparent 24px, #000 25px); }

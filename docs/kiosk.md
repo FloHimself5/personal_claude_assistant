@@ -33,7 +33,40 @@ browser". Anything running as a local user on that machine (any process that can
 can therefore obtain a kiosk token while the option is on. The token has the kiosk scope only (see the route
 allow-list in docs/app-api.md). Leave the option off if other people or untrusted programs use that machine.
 
-## What the page does (layout "Orb first", 1280x800 touch)
+## What the page does (layout "Bento", 1280x800 touch)
+**Layout.** A calm dark screen in the Fjord palette (the app's teal accent). Header: clock, title, status pill,
+speaker, DE/EN, brightness (when available), gear. Left: the **stage** with the floating orb, the "I heard"
+block and the reply directly under it, and the Talk button (+ Type). Right: a 2-column grid of **tiles** that show
+live data at a glance, with no tap needed:
+
+| tile | shows | feed (same as its panel) |
+|---|---|---|
+| Today | weather (max and summary, or the date), the next departure, the top to-dos | `GET /kiosk/glance`, `GET /todos` |
+| Lights | how many rooms / plug-lights are on, the first two with their level | `GET /home`, `GET /plugs` |
+| Shopping | count of open items, the first 3-4 of them | `GET /kitchen/shopping` |
+| Plugs | how many are on of all, total power | `GET /plugs` |
+| History | the last exchange (I heard / Jarvis) | `GET /messages?limit=10` |
+| Timer | `+` to start, or the running countdown with a ring; amber when done | client side |
+
+Tiles refresh every 30 s while home is on screen (not on the idle clock), and the panels fill the same cache, so
+opening one updates its tile. A feed that is refused or missing hides its tile quietly (quiet calls: a `403`
+never unpairs); an odd number of tiles makes the last one span both columns. **Tap a tile and it grows into its
+panel in place** (the panel covers the tile area only, so the orb and Talk stay usable); `Close` (or the same
+tile) shrinks it back. The page fits 1280x800 and stays usable at 1024x640 and 800x600 (smaller type, the orb
+gives way to the text: its size is fitted to the room left on the stage).
+
+**Motion** (calm, transform/opacity only; `prefers-reduced-motion` turns all of it off): press = the button sinks
+6 % and darkens while held; shopping check-off = a line draws through and the row dims and stays; light presets =
+a highlight slides to the new level and the bulb dot brightens; timer done = the ring turns amber and two waves
+spread out (with the banner and chime); panels grow from / shrink into their tile; wake = the idle clock flies to
+the header clock while home fades in (the waking touch never reaches a button). The orb's state changes are the
+app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `body.night`, which calms it further
+(panels only fade, the waves run twice, the clock fades instead of flying); for now it is always off.
+
+**Try it on a laptop** (fictional demo instance, no real data): `scripts/screenshots/run_kiosk_demo.sh` opens a
+1280x800 app window (the first run seeds the demo; later `--no-seed`), and
+`scripts/screenshots/run_kiosk_demo.sh --no-seed --headless-shot out.png` takes a screenshot of the home screen.
+
 - **Orb**: the app's own orb on a canvas (see "Orb" below): idle, listening with the live mic level, thinking,
   speaking, plus offline while the server is unreachable and needs-you while a timer rings. Under
   `prefers-reduced-motion` it snaps to the pose and stands still, like the app (the state label stays).
@@ -47,10 +80,10 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
   plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
   a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
   opens a small text box instead. No wake word, no person chips (anonymous guest).
-- **Chips** open a side drawer: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
+- **Tiles** open their panel: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
   row of big buttons Off / 25% / 50% / 75% / 100% (`LIGHT_PRESETS` in app.js; the nearest one is highlighted, the row
   updates at once and is reconciled with `GET /home` every 30 s while open; rooms without brightness get Off / On;
-  up to 6 Hue scenes as chips, active first, via `POST /home {action: scene}`; `/home`), plugs flagged `light: true` in `GET /plugs` are listed below the rooms with Off / On (`POST /plugs/{name}`
+  up to 6 Hue scenes as buttons, active first, via `POST /home {action: scene}`; `/home`), plugs flagged `light: true` in `GET /plugs` are listed below the rooms with Off / On (`POST /plugs/{name}`
   `{"on": bool}`, state refreshed every 30 s; the block hides if `/plugs` is refused or empty); on the "All lights" row
   Off and 100 % also switch every plug-light off / on (25/50/75 leave them alone; critical plugs are never switched
   off in bulk), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
@@ -72,7 +105,7 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
   If that answers `404` (option off) or the page is not on loopback, the code pairing screen appears. The token
   lives only in localStorage and is never shown or logged. Optional feeds (`/plugs`, `/todos`) use a quiet
   call: their `403` never unpairs.
-- **Auto-update:** every 10 minutes and after each reconnect the page fetches `/kiosk/app.js` (`no-store`) and
+- **Auto-update:** every 10 minutes and after each reconnect the page fetches every served page file (`PAGE_FILES`: app.js, orb.js, style.css, index.html; `no-store`) and
   compares a length+hash with the loaded one; if it differs, or the server was unreachable for more than 3 minutes,
   it calls `location.reload()` once the idle clock is showing and nothing is recording, speaking, ringing or
   waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
@@ -107,8 +140,8 @@ Kiosk state -> app state (`JarvisOrb.KIOSK_STATES`):
 | alert (timer ringing) | `needs_you` | |
 | error / offline (server unreachable) | `offline` | |
 
-The accent is Blue (197, the app's default); `orb.js` is not part of the auto-update check (only `app.js` is),
-so an orb-only change shows after the next reload.
+The accent is Blue (197, the app's default, the Fjord teal); like every served page file, `orb.js` is part of the
+auto-update check (`PAGE_FILES` in app.js).
 
 ## What Jarvis heard
 Directly under the orb an "I heard" block (DE "Ich habe verstanden") shows the transcript in quotes in large
@@ -116,7 +149,7 @@ type (3 lines, then an ellipsis), as soon as the server's user message arrives, 
 recording or typed message starts. Between release and transcript it says "Transcribing..." with a pulse
 (reduced motion: no pulse). An empty transcript or one without letters/digits shows "I could not understand
 that, please try again" and resets the orb (nothing stays "working"); a failed upload shows "Could not send,
-please try again". The reply stays below, set apart by an accent bar. The **History** chip opens a panel with
+please try again". The reply stays below, set apart by an accent bar. The **History** tile opens a panel with
 the last 10 exchanges of this kiosk's own chat (`GET /messages?limit=40`, already allowed): time, "I heard:",
 "Jarvis:" (cut at 200 characters, tap to expand), newest first, refreshed when opened and when a message arrives.
 
