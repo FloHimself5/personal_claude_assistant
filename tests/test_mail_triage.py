@@ -152,6 +152,25 @@ def test_redaction_finds_a_name_in_capitals_and_in_another_case():
     assert redact("Das will ich nicht.", ["Will Example"]).text == "Das will ich nicht."
 
 
+def test_redaction_finds_phone_numbers_with_the_area_code_in_brackets():
+    for number in ("(0211) 123456", "+49 (0) 211 123456", "+49 (211) 123456", "(0151) 234 56 78"):
+        text = f"Rückruf unter {number} bis 17 Uhr."
+        r = redact(text)
+        assert r.text == "Rückruf unter [TEL_1] bis 17 Uhr.", number
+        assert r.restore(r.text) == text
+    # dates, times and amounts in brackets are no phone numbers
+    plain = "Termin (01.12.2026) um 10:30 Uhr, Betrag (0,50 EUR), Raum (012)."
+    assert redact(plain).text == plain
+
+
+def test_redaction_finds_links_without_a_scheme():
+    text = "Ihr Portal: www.hv-beispiel.example/mieter/4711?t=abc und HTTPS://hv-beispiel.example/x."
+    r = redact(text)
+    assert "beispiel" not in r.text and "4711" not in r.text and r.kinds() == {"LINK": 2}
+    assert r.restore(r.text) == text
+    assert redact("Das www. ist kein Link.").text == "Das www. ist kein Link."
+
+
 def test_redaction_finds_accented_names_in_greeting_and_sign_off():
     text = "Hallo René,\n\nbis morgen.\n\nViele Grüße\nZoë Łukasz\n"
     r = redact(text)
