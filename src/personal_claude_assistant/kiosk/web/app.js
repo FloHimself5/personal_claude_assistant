@@ -1202,13 +1202,23 @@
   nextPoll();
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  // every file of the page counts (script, orb script, stylesheet, html), not only app.js
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/style.css", "/kiosk/index.html"];
+  async function pageSig() {
+    const parts = [];
+    for (const u of PAGE_FILES) {
+      const r = await fetch(u, { cache: "no-store" });
+      if (!r.ok) return null;
+      parts.push(sigOf(await r.text()));
+    }
+    return parts.join("|");
+  }
   let loadedSig = null;
-  fetch(SCRIPT_URL).then((r) => (r.ok ? r.text() : null)).then((x) => { if (x) loadedSig = sigOf(x); }).catch(() => {});
+  pageSig().then((x) => { if (x) loadedSig = x; }).catch(() => {});
   async function checkUpdate() {
     try {
-      const r = await fetch(SCRIPT_URL, { cache: "no-store" });
-      if (!r.ok) return;
-      const now = sigOf(await r.text());
+      const now = await pageSig();
+      if (!now) return;
       if (loadedSig === null) loadedSig = now;
       else if (now !== loadedSig) reloadWanted = true;
     } catch (e) { /* server away: try again later */ }

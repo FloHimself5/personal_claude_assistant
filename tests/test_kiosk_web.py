@@ -263,9 +263,18 @@ def test_kiosk_js_fetches_only_allowed_kiosk_routes():
         "API + path",
         'API + "/kiosk/pair/local"',
         'API + "/pair"',
-        "SCRIPT_URL",
-        "SCRIPT_URL",
-    ]  # api(), pairing and the page-code check only
+        "u",
+    ]  # api(), pairing and the page-code check (pageSig) only
+
+
+def test_kiosk_update_check_covers_every_served_page_file():
+    from personal_claude_assistant.kiosk.web import ASSETS
+
+    js = _web_js()
+    block = re.search(r"const PAGE_FILES = \[(.*?)\];", js, re.S).group(1)
+    names = {m.rsplit("/", 1)[-1] for m in re.findall(r'"(/kiosk/[a-z.]+)"', block)}
+    names.add("app.js")  # SCRIPT_URL
+    assert names == set(ASSETS), (names, set(ASSETS))  # a new asset must be part of the update check
 
 
 def test_kiosk_new_strings_exist_in_both_languages():
