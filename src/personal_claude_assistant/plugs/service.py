@@ -58,7 +58,12 @@ class PlugService:
 
     @staticmethod
     def to_dict(d: PlugDeviceConfig, s: PlugStatus | None, error: str = "") -> dict[str, Any]:
-        out: dict[str, Any] = {"name": d.name, "critical": d.critical, "reachable": s is not None}
+        out: dict[str, Any] = {
+            "name": d.name,
+            "critical": d.critical,
+            "light": d.light,
+            "reachable": s is not None,
+        }
         if s is not None:
             out.update(
                 on=s.on,

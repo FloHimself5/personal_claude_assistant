@@ -271,6 +271,18 @@ class FastPath:
         async def run() -> str:
             await self.home.set_by_id(rtype, rid, on=on, brightness=pct)
             who_en, who_de = (name, name) if name else ("All lights", "Alle Lichter")
+            if q in ALL_WORDS and on is not None and pct is None and hasattr(self.home, "switch_light_plugs"):
+                from ..smarthome.service import plugs_phrase
+
+                done, failed = await self.home.switch_light_plugs(on)
+                inc_en, bad_en = plugs_phrase(done, failed, "en")
+                inc_de, bad_de = plugs_phrase(done, failed, "de")
+                word = ("on", "an") if on else ("off", "aus")
+                return _t(
+                    lang,
+                    f"{who_en} {word[0]}{inc_en}.{bad_en}",
+                    f"{who_de} {word[1]}{inc_de}.{bad_de}",
+                )
             if pct is not None and pct > 0:
                 return _t(lang, f"{who_en} at {pct:g}%.", f"{who_de} auf {pct:g} %.")
             if pct == 0 or on is False:

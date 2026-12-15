@@ -474,7 +474,10 @@ plugs:
   devices: []                 # e.g. [{name: "Desk lamp", host: "192.0.2.10", gen: null, aliases: ["lamp"],
   #                           #        password_env: "SHELLY_DESK_PASSWORD", critical: false}]
   #                           # password_env/user_env name ENV VARS (put the value in .env); critical: true
-  #                           # (fridge...) = switching off needs an explicit confirm
+  #                           # (fridge...) = switching off needs an explicit confirm; light: true (lamp,
+  #                           # decoration) = counts as a light: "all lights on/off" and the "everyone left"
+  #                           # automation switch it too (never a critical plug), GET /home extra_lights
+  #                           # {name: "Christmas tree", host: "192.0.2.11", aliases: ["tree"], light: true}
   #                           # IR/RF blaster (no state feedback, optimistic on/off): provider: http_ir, host = the
   #                           # blaster, commands = HTTP request per learned code (GET path or {method, path, json}):
   #                           # {name: "Fan", host: "192.0.2.20", provider: http_ir,

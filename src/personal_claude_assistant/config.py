@@ -2042,6 +2042,8 @@ class PlugDeviceConfig(BaseModel):
     """NAME of the env var holding the password; empty = no auth."""
     critical: bool = False
     """Fridge/freezer etc.: switching off needs an explicit confirm."""
+    light: bool = False
+    """A lamp or decoration: counts as a light ("all lights off", GET /home extra_lights)."""
     aliases: list[str] = Field(default_factory=list)
     provider: Literal["shelly", "http_ir"] = "shelly"
     """`http_ir`: an IR/RF blaster behind an HTTP endpoint (Tasmota IRsend, Broadlink REST bridge, ...);

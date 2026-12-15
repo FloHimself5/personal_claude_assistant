@@ -45,6 +45,11 @@ class PlugsFeature(Feature):
 
     def build(self, ctx: FeatureContext, cfg: PlugsConfig) -> Any | None:
         self.svc = PlugService(cfg, self.transport)
+        home = ctx.get("smarthome")
+        if home is not None and any(d.light for d in cfg.devices):
+            from .lights import LightPlugs
+
+            home.light_plugs = LightPlugs(self.svc)
         self.store = ReadingsStore(ctx.data_dir / "plugs.db")
         self.interval = cfg.readings_interval_seconds
         self.rules_poll = cfg.rules_poll_seconds

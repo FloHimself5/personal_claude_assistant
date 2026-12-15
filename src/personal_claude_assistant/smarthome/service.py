@@ -282,9 +282,29 @@ def status_text(home: Home, aliases: dict[str, list[str]] | None = None) -> str:
     return "\n".join(lines)
 
 
+def plugs_phrase(done: list[str], failed: list[str], lang: str = "en") -> tuple[str, str]:
+    """(", including X" suffix for the confirmation sentence, " X could not be switched." sentence)."""
+    de = lang == "de"
+    inc = ""
+    if done:
+        sep = " und " if de else " and "
+        joined = ", ".join(done[:-1]) + sep + done[-1] if len(done) > 1 else done[0]
+        inc = f", auch {joined}" if de else f", including {joined}"
+    bad = ""
+    if failed:
+        bad = (
+            f" {', '.join(failed)} konnte nicht geschaltet werden."
+            if de
+            else (f" {', '.join(failed)} could not be switched.")
+        )
+    return inc, bad
+
+
 class HomeService:
     def __init__(self, client: HueClient, aliases: dict[str, list[str]] | None = None) -> None:
         self.client = client
+        self.light_plugs: Any = None
+        """Set by the plugs feature: smart plugs flagged `light: true` (switch(on), states())."""
         self.aliases: dict[str, list[str]] = dict(aliases or {})
         """Group aliases (smarthome.aliases): name -> light/room names, always switched together."""
 
@@ -307,7 +327,16 @@ class HomeService:
             return str(e)
 
     async def status_json(self, force: bool = False) -> dict[str, Any]:
-        return home_json(await self.home(force), self.aliases)
+        out = home_json(await self.home(force), self.aliases)
+        if self.light_plugs is not None and (extra := await self.light_plugs.states()):
+            out["extra_lights"] = extra
+        return out
+
+    async def switch_light_plugs(self, on: bool) -> tuple[list[str], list[str]]:
+        """Plugs flagged as lights, for "all lights on/off": (switched, failed) names."""
+        if self.light_plugs is None:
+            return [], []
+        return await self.light_plugs.switch(on)
 
     def names(self) -> list[tuple[str, str]]:
         """(value, label) from the last snapshot, for autocomplete (no network)."""
@@ -336,9 +365,18 @@ class HomeService:
             t = resolve(home, target or "all", self.aliases)
             if t is None:
                 return f"No light, room or zone matches '{target}'."
-            return await self._apply(t, on, brightness, color, ct)
+            msg = await self._apply(t, on, brightness, color, ct)
         except (HueError, ValueError) as e:
             return str(e)
+        if on is not None and brightness is None and not color and ct in (None, "") and self._is_all(target):
+            done, failed = await self.switch_light_plugs(on)
+            inc, bad = plugs_phrase(done, failed)
+            msg = msg.rstrip(".") + inc + "." + bad
+        return msg
+
+    @staticmethod
+    def _is_all(target: str) -> bool:
+        return not norm(target or "") or norm(target) in ALL_WORDS
 
     async def set_by_id(
         self,

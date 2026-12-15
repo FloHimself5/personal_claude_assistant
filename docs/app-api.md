@@ -465,8 +465,13 @@ light can be in a room and a zone. `brightness` is 0–100 (`null` when unknown)
    "scenes": [{"id": "<scene id>", "name": "…", "active": false}]}],
  "other_lights": [],
  "all": {"grouped_light": "<id>", "on": true},
- "any_on": true}
+ "any_on": true,
+ "extra_lights": [{"name": "Christmas tree", "on": true, "kind": "plug"}]}
 ```
+
+`extra_lights` (optional, additive; apps may ignore it) appears only when `plugs.enabled` and at least one plug has
+`light: true`: those plugs with their last known state (re-read after ~15 s). Switch them with `POST /plugs/{name}`;
+"all lights" commands (`/light`, chat, fast path, leave automation) switch them too, never `critical` ones.
 
 Light group aliases (`smarthome.aliases`) appear at the end of `groups` as one entry each with `"kind": "alias"`,
 `grouped_light` `alias:<name>` (send it as `type: grouped_light`, or `type: alias`), the member `lights` folded in
@@ -477,7 +482,7 @@ and the `scenes` of the room the lights are in. Switching the entry switches eve
 ### `GET /plugs`, `POST /plugs/{name}`
 
 Shelly smart plugs (`plugs.enabled`; routes exist only then). `GET` returns
-`{"plugs": [{"name", "critical", "reachable", "on", "power_w", "voltage_v", "current_a", "energy_wh", "error"?}]}`
+`{"plugs": [{"name", "critical", "light", "reachable", "on", "power_w", "voltage_v", "current_a", "energy_wh", "error"?}]}`
 (`reachable: false` plus `error` when a device does not answer). `POST {"on": true|false}` switches (omit `on` to
 toggle) and returns the new state of that plug; `{"confirm": true}` is required to switch a `critical` plug off
 (`409` otherwise). `404` unknown plug, `400` bad `on`, `502` device unreachable.

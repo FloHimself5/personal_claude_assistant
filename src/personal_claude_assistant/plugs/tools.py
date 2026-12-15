@@ -19,8 +19,9 @@ NAMES = [f"mcp__plugs__{n}" for n in TOOLS]
 PLUGS_PROMPT = (
     "## Smart plugs\nShelly plugs: `plug_status` (on/off, power now, energy total) and `plug_set` "
     "(on/off/toggle). Plugs marked critical (fridge...) are only switched off with confirm=true, and only "
-    'after the user explicitly said so. A general statement like "turn off the lights" means ALL of them: '
-    'all Hue lights AND all plugs (`plug_set` with name "all"; critical plugs stay on).'
+    'after the user explicitly said so. "Turn off all lights" via `light_set` target "all" '
+    "also switches the plugs flagged as lights (a lamp or decoration; never critical ones). "
+    '`plug_set` with name "all" switches every plug (critical ones stay on).'
 )
 
 

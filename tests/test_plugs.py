@@ -158,6 +158,7 @@ def test_api_routes():
     app.include_router(router)
     c = TestClient(app)
     assert [p["name"] for p in c.get("/plugs").json()["plugs"]] == ["Desk", "Fridge"]
+    assert [p["light"] for p in c.get("/plugs").json()["plugs"]] == [False, False]
     assert c.post("/plugs/desk", json={"on": True}).json()["on"] is True
     assert c.post("/plugs/fridge", json={"on": False}).status_code == 409
     assert c.post("/plugs/oven", json={"on": True}).status_code == 404
