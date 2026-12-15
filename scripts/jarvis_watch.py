@@ -150,7 +150,7 @@ def notify_all(
     run: Runner = _default_run,
     platform: str = sys.platform,
 ) -> list[str]:
-    """Send to every configured sink; one failing sink never blocks the others. Returns sink names that worked."""
+    """Send to every configured sink; one failing sink never blocks the others. Returns the sinks that worked."""
     title, text = message_for(event, server, state, now)
     down = event == "down"
     done: list[str] = []
