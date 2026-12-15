@@ -253,6 +253,48 @@ def cmd_share(args, root: Path) -> int:
     return rc
 
 
+def cmd_migrate(args: argparse.Namespace, root: Path) -> int:
+    """pack / unpack / rollback between machines (docs/migration.md)."""
+    from . import transfer
+
+    try:
+        if args.action == "pack":
+            home = instance_dir(args.name, root)
+            sec = args.include_secrets
+            suffix = transfer.AGE_SUFFIX if sec else transfer.SUFFIX
+            out = args.out or Path(f"{args.name}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}")
+            m = transfer.pack(home, out, include_secrets=sec, age_recipient=args.age_recipient)
+            kind = "age-encrypted, with secrets" if sec else "no secrets"
+            print(f"packed {len(m['files'])} files -> {out} ({kind})")
+            if m["absolute_paths"]:
+                print(
+                    f"{len(m['absolute_paths'])} absolute path(s) in the config; unpack rewrites/flags them"
+                )
+            return 0
+        if args.action == "rollback":
+            print(transfer.rollback(args.name, root))
+            return 0
+        rep = transfer.unpack(
+            args.archive,
+            args.name_as,
+            root,
+            apply=args.apply,
+            identity=args.age_identity,
+            doctor=transfer.default_doctor if args.apply else None,
+        )
+    except (transfer.TransferError, ValueError, OSError) as e:
+        print(f"migrate: {e}")
+        return 1
+    print("\n".join(rep.lines))
+    for p in rep.problems:
+        print(f"PROBLEM: {p}")
+    if not rep.ok:
+        return 1
+    if not args.apply:
+        print("dry run: nothing changed. Add --apply to restore.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jarvis-instances", description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, help="default: $JARVIS_ROOT or ~/Jarvis")
@@ -284,6 +326,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("names", nargs="+", help="member instances; the first one's data becomes the shared data")
     p.add_argument("--apply", action="store_true", help="do it (default: show the plan)")
     p.add_argument("--restart", action="store_true", help="stop running members, migrate, start them again")
+    p = sub.add_parser("migrate", help="move an instance to another machine: pack / unpack / rollback")
+    ms = p.add_subparsers(dest="action", required=True)
+    q = ms.add_parser("pack", help="one archive of an instance (no secrets unless --include-secrets)")
+    q.add_argument("name")
+    q.add_argument("--out", type=Path, help="archive file (default: ./<name>-<time>.tar.gz[.age])")
+    q.add_argument("--include-secrets", action="store_true", help="add .env + secrets file; needs age")
+    q.add_argument(
+        "--age-recipient", default="", help="age public key to encrypt to (with --include-secrets)"
+    )
+    q = ms.add_parser("unpack", help="dry run by default; --apply restores (never starts the instance)")
+    q.add_argument("archive", type=Path)
+    q.add_argument("--as", dest="name_as", required=True, help="instance name on this machine")
+    q.add_argument("--apply", action="store_true", help="do it (default: show the plan)")
+    q.add_argument("--age-identity", type=Path, help="age identity file for an encrypted archive")
+    q = ms.add_parser("rollback", help="put the newest <name>.pre-migrate-* folder back")
+    q.add_argument("name")
     return ap
 
 
@@ -298,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
         "list": cmd_list,
         "remove": cmd_remove,
         "share": cmd_share,
+        "migrate": cmd_migrate,
         "role": cmd_role,
         "app-release": cmd_app_release,
     }
