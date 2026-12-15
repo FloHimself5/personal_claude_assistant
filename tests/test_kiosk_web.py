@@ -394,3 +394,14 @@ def test_kiosk_heard_block_and_history_panel():
     assert not re.search(
         r"location\.(href|assign|replace)\s*=|window\.open|<a\s|\sstyle=|\sonclick=", js + html
     )
+
+
+def test_kiosk_transcribing_state_has_a_timeout_guard():
+    """The server drops a voice message with an empty/failed transcript without any event: the page must not
+    stay on 'Transcribing...' forever."""
+    js = _web_js()
+    m = re.search(r"const TRANSCRIBE_GUARD_MS = (\d+);", js)
+    assert m and 20000 <= int(m.group(1)) <= 120000
+    assert "guardId !== transcribeGuard" in js  # a newer recording cancels an older wait
+    guard = js.split("const guardId = ++transcribeGuard;", 1)[1].split("const fd = new FormData", 1)[0]
+    assert 'setHeard("fail")' in guard and "busy = false" in guard and "sending = false" in guard

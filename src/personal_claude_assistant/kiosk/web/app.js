@@ -21,6 +21,7 @@
   const BACKOFF_MAX_MS = 30000;
   const STALL_MS = 90000; // no bytes (the server pings every 15 s) for this long: reconnect
   const BANNER_AFTER_MS = 8000; // "Reconnecting..." appears after this much failure
+  const TRANSCRIBE_GUARD_MS = 45000; // still "Transcribing..." this long after sending: say it was not understood
   const LONG_DOWN_MS = 180000; // back after this long: page code may have changed, reload when idle
   const UPDATE_MS = 600000; // look for new page code every 10 minutes
   const SCRIPT_URL = "/kiosk/app.js";
@@ -139,6 +140,7 @@
   }
 
   // the "I heard" block: what Jarvis understood, kept until the next recording or typed message
+  let transcribeGuard = 0; // id of the newest "Transcribing..." wait; older timers do nothing
   let heard = { mode: "none", text: "" };
   function setHeard(mode, text) {
     heard = { mode: mode, text: text || "" };
@@ -376,6 +378,14 @@
     sending = true;
     setHeard("transcribing");
     refreshOrb();
+    // The server drops a voice message whose transcript is empty or failed (no message, no event): never wait forever.
+    const guardId = ++transcribeGuard;
+    setTimeout(() => {
+      if (guardId !== transcribeGuard || heard.mode !== "transcribing") return;
+      setHeard("fail");
+      busy = false; sending = false;
+      refreshOrb();
+    }, TRANSCRIBE_GUARD_MS);
     const fd = new FormData();
     fd.append("file", blob, "voice." + ext);
     fd.append("lang", lang);
