@@ -53,7 +53,13 @@ async def amain(config_path: str, verbose: bool = False) -> int:
         return 1
     build_tools(app)  # delegation + per-turn MCP servers
     build_agent(app)  # features, MasterAgent, routines, Router + commands
-    return await run_app(app)  # background services, wait, shutdown
+    from .util.sdnotify import watchdog_loop
+
+    beat = asyncio.create_task(watchdog_loop())  # systemd READY + watchdog pings (no-op elsewhere)
+    try:
+        return await run_app(app)  # background services, wait, shutdown
+    finally:
+        beat.cancel()
 
 
 def run() -> None:

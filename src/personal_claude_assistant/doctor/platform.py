@@ -54,6 +54,33 @@ def clock_mismatch(
     )
 
 
+def linux_service_notes(
+    unit_dir: Path | None = None, run: Callable[..., Any] | None = None, linger: bool | None = None
+) -> list[str]:
+    """Notes when systemd user units of this app exist but linger is off or a unit is not enabled."""
+    import os
+    import subprocess
+
+    from ..instances.systemd import _default_unit_dir, linger_enabled
+
+    udir = unit_dir or _default_unit_dir()
+    units = sorted(p.name for p in udir.glob("personal-claude-assistant*.service")) if udir.is_dir() else []
+    if not units:
+        return []
+    run = run or subprocess.run
+    notes: list[str] = []
+    if (linger if linger is not None else linger_enabled(run=run)) is False:
+        notes.append(f"systemd linger is off: run `loginctl enable-linger {os.environ.get('USER', '$USER')}`")
+    for u in units:
+        try:
+            r = run(["systemctl", "--user", "is-enabled", u], capture_output=True, text=True)
+        except OSError:
+            break
+        if r.returncode:
+            notes.append(f"{u} is not enabled: `systemctl --user enable {u}`")
+    return notes
+
+
 def platform_report(
     settings: Any,
     *,
@@ -65,6 +92,7 @@ def platform_report(
     exists: Callable[[Path], bool] = Path.exists,
     now: datetime | None = None,
     machine_tz: tzinfo | None = None,
+    service_notes: Callable[[], list[str]] = linux_service_notes,
 ) -> tuple[str, list[str], list[str]]:
     """``(where, inactive, problems)``: ``inactive`` are configured macOS-only features that switch
     themselves off here; ``problems`` are enabled features that can't work until something is installed."""
@@ -145,6 +173,8 @@ def platform_report(
                 inactive.append(
                     "Qwen3 voice (mlx-audio missing, `uv sync --extra voice-mlx`: Piper speaks instead)"
                 )
+    if name == "linux" and not container:
+        inactive.extend(service_notes())
     zone = getattr(getattr(settings, "routines", None), "timezone", None)
     if clock := clock_mismatch(zone, now, machine_tz):
         problems.append(clock)

@@ -50,6 +50,24 @@ def plain(path: Path | str) -> str:
     return str(path).replace("%", "%%")
 
 
+def linger_enabled(
+    user: str | None = None, run: Callable[..., subprocess.CompletedProcess[str]] | None = None
+) -> bool | None:
+    """Whether ``loginctl enable-linger`` is on for the user (None: loginctl not available)."""
+    try:
+        r = (run or subprocess.run)(
+            ["loginctl", "show-user", user or os.environ.get("USER", ""), "-p", "Linger"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+        )
+    except OSError:
+        return None
+    if r.returncode:
+        return None
+    return "Linger=yes" in r.stdout
+
+
 def _default_unit_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
 
@@ -107,7 +125,10 @@ class SystemdService:
             "Wants=network-online.target",
             "",
             "[Service]",
-            "Type=simple",
+            "Type=notify",  # the app sends READY=1 and watchdog pings (util/sdnotify.py)
+            "NotifyAccess=main",
+            "WatchdogSec=120",
+            f"SyslogIdentifier={self.label.removesuffix('.service')}",
             f"WorkingDirectory={plain(workdir)}",
             *(f"Environment={quote(f'{k}={v}', dollar=False)}" for k, v in env.items()),
             # bootguard first (stdlib only): rolls back a just-applied debugger fix that keeps failing.
@@ -159,6 +180,12 @@ class SystemdService:
         self.systemctl("disable", "--now", self.label)
         self.unit_path.unlink(missing_ok=True)
         self.systemctl("daemon-reload")
+
+    def enabled(self) -> bool:
+        return self.systemctl("is-enabled", self.label).returncode == 0
+
+    def disable(self) -> None:
+        self.systemctl("disable", self.label)
 
     def start(self) -> str:
         if not self.installed():

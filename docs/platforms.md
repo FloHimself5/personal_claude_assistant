@@ -373,3 +373,13 @@ at most every 12 h). Failures go to the admin as system notices.
   `avahi-browse` (tested with fakes; not yet run against a real bridge).
 - CI: the suite already runs on Ubuntu for every push and pull request (`.github/workflows/ci.yml`). Still
   missing: a job that builds the Docker image, and a Windows runner for the suite.
+
+## Running on Linux (systemd)
+
+`jarvis-instances new|start|stop|restart|status <name>` and `python3 scripts/install_service.py` write a
+user unit to `~/.config/systemd/user/personal-claude-assistant[-<name>].service`, run `systemctl --user
+daemon-reload`, then enable and start it. The unit is `Type=notify` with `WatchdogSec=120`: the app sends
+`READY=1` and watchdog pings itself (`util/sdnotify.py`, stdlib), and `Restart=on-failure` restarts crashes
+and hangs. Output goes to the instance log file (`~/.local/state/`); `SyslogIdentifier` is set for tools that
+read the journal. On a headless box (Steam Deck, Raspberry Pi) run `loginctl enable-linger "$USER"` once,
+or the units stop at logout; the doctor platform check notes when linger is off or a unit is not enabled.
