@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..core.autonomy_service import autonomy
+from ..core.card_list import brief_summary_card
 from ..core.device_actions import action_card, set_alarm
 from ..core.interfaces import (
     ActionCallback,
@@ -274,7 +275,7 @@ class Brief2Mixin:
             await self.target(),
             brief.text,
             actions,
-            card=brief.card,
+            card=brief_summary_card(brief.card) if getattr(self.channel, "name", "") == "app" else brief.card,
             importance="normal",
             notice=BRIEF,
         )

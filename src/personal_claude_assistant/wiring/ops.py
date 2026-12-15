@@ -159,7 +159,7 @@ def _alert_sender(settings, ctx, notify):
     if channel is None:
         return None
 
-    async def send_fixed(text: str, actions=None, *, notice=None, **_) -> None:
+    async def send_fixed(text: str, actions=None, *, notice=None, card=None, **_) -> None:
         if notice is not None and notice.live and rc.channel != "app":
             return  # live leave-by updates are for the app only
         if hasattr(channel, "wait_ready"):
@@ -169,6 +169,7 @@ def _alert_sender(settings, ctx, notify):
             str(rc.chat_id),
             text,
             actions,
+            card=card if rc.channel == "app" else None,
             importance="alert" if notice is None else importance_of(notice),
             notice=notice,
         )

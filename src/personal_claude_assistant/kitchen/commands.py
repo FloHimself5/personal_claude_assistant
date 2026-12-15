@@ -16,7 +16,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from ..core.interfaces import Channel, OutgoingMessage
+from ..core.card_list import shopping_card
+from ..core.interfaces import Card, Channel, OutgoingMessage, send_with_actions
 from .recipe_import import INBOX
 from .service import KitchenService, loc_label, shop_line
 from .units import parse_item
@@ -70,6 +71,27 @@ def run_shop(svc: KitchenService, arg: str) -> str:
 def shop_command(svc: KitchenService) -> Handler:
     async def handle(msg: Any, arg: str) -> str:
         return run_shop(svc, arg)
+
+    return handle
+
+
+def shop_list_card(svc: KitchenService) -> Card | None:
+    """The open shopping list as a compact list card (Done = tick off in the app)."""
+    me = svc.store.instance
+    return shopping_card([(i.id, shop_line(i, me), "") for i in svc.store.shopping()])
+
+
+def shop_command_app(svc: KitchenService, channels: Mapping[str, Any]) -> Handler:
+    """`/shop` with no arguments on the app channel: the list card (text stays as fallback)."""
+    plain = shop_command(svc)
+
+    async def handle(msg: Any, arg: str) -> str:
+        channel = channels.get(getattr(msg, "channel", ""))
+        card = shop_list_card(svc) if not arg.strip() and getattr(channel, "name", "") == "app" else None
+        if card is None:
+            return await plain(msg, arg)
+        await send_with_actions(channel, msg.chat_id, svc.shopping_text(), None, msg.message_id, card=card)
+        return ""
 
     return handle
 

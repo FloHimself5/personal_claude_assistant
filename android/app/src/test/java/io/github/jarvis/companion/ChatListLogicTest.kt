@@ -28,4 +28,27 @@ class ChatListLogicTest {
         assertNull(ChatListLogic.todoId("mail.done:3"))
         assertNull(ChatListLogic.todoId(""))
     }
+
+    @Test fun showAllToggleState() {
+        var expanded = false
+        assertEquals(5, ChatListLogic.visible(rows, 5, expanded).size)
+        expanded = ChatListLogic.toggled(expanded)
+        assertEquals(8, ChatListLogic.visible(rows, 5, expanded).size)
+        expanded = ChatListLogic.toggled(expanded)
+        assertEquals(5, ChatListLogic.visible(rows, 5, expanded).size)
+    }
+
+    @Test fun tickedRowsLeaveTheList() {
+        val left = ChatListLogic.remaining(rows, setOf("todo.done:1", "todo.done:2"))
+        assertEquals(6, left.size)
+        assertEquals(3, ChatListLogic.hiddenCount(left, 5) + 2)
+    }
+
+    @Test fun shopAndUnknownActions() {
+        assertEquals(7, ChatListLogic.shopId("shop.done:7"))
+        assertNull(ChatListLogic.shopId("todo.done:7"))
+        assertEquals(true, ChatListLogic.hasDone("shop.done:7"))
+        assertEquals(false, ChatListLogic.hasDone("mail.done:7"))
+        assertEquals(false, ChatListLogic.hasDone(""))
+    }
 }

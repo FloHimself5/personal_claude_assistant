@@ -100,6 +100,7 @@ def _start_alerts(app: App) -> None:
             tagged(app.alert, "time_critical", open="today"),
             rc,
             app.notifier,
+            cards=rc.channel == "app" and rc.chat_id is not None,
         )
         _bg(app, reminders.run(stop), "reminders")
         log.info(

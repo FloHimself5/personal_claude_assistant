@@ -266,9 +266,9 @@ def _router(app: App) -> None:
 
         router.commands["light"] = router.commands["licht"] = light_command(app.home, ctx.channels)
     if app.kitchen is not None:
-        from ..kitchen.commands import cook_command, recipes_command, shop_command, stock_command
+        from ..kitchen.commands import cook_command, recipes_command, shop_command_app, stock_command
 
-        router.commands["shop"] = shop_command(app.kitchen)
+        router.commands["shop"] = shop_command_app(app.kitchen, ctx.channels)
         router.commands["stock"] = stock_command(app.kitchen)
         router.commands["cook"] = cook_command(app.kitchen)
         router.commands["recipes"] = recipes_command(app.kitchen, ctx.channels)

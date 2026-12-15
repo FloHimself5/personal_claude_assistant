@@ -13,6 +13,7 @@ from typing import Any
 from personal_claude_assistant.util.db import connect as locked_connect
 
 from ..config import RemindersConfig
+from ..core.interfaces import LIST_COLLAPSED_AFTER, Card, CardRow
 from ..todos.store import Todo, TodoStore, parse_due
 
 log = logging.getLogger(__name__)
@@ -93,6 +94,24 @@ def due_reminders(
     return out
 
 
+def morning_card(reminders: list[Reminder], todos: list[Todo]) -> Card | None:
+    """The morning reminders as a compact list card (grouped Today/Overdue, Done = the todo)."""
+    by_id = {t.id: t for t in todos}
+    rows = [
+        CardRow(
+            f"#{r.todo_id} {by_id[r.todo_id].text}" if r.todo_id in by_id else r.text,
+            group=title,
+            action=f"todo.done:{r.todo_id}",
+        )
+        for kind, title in (("due_today", "Today"), ("overdue", "Overdue"))
+        for r in reminders
+        if r.kind == kind
+    ]
+    if not rows:
+        return None
+    return Card(title="Reminders", kind="list", rows=rows, collapsed_after=LIST_COLLAPSED_AFTER)
+
+
 def format_morning(reminders: list[Reminder]) -> str:
     parts: list[str] = []
     for kind, title in (("due_today", "Today"), ("overdue", "Overdue")):
@@ -147,19 +166,27 @@ class ReminderService:
         self,
         todo_store: TodoStore,
         reminder_store: ReminderStore,
-        send: Callable[[str], Awaitable[None]],
+        send: Callable[..., Awaitable[None]],
         cfg: RemindersConfig,
         notifier: Any | None = None,
+        cards: bool = False,
     ) -> None:
+        self.cards = cards
+        """The sender takes ``card=`` (the app channel): the morning reminders go out as a list card."""
         self.notifier = notifier
         self.todos = todo_store
         self.store = reminder_store
         self.send = send
         self.cfg = cfg
 
-    async def _deliver(self, text: str, items: list[Reminder], now: datetime) -> None:
+    async def _deliver(
+        self, text: str, items: list[Reminder], now: datetime, card: Card | None = None
+    ) -> None:
         try:
-            await self.send(text)
+            if card is not None and self.cards:
+                await self.send(text, card=card)  # type: ignore[call-arg]
+            else:
+                await self.send(text)
         except Exception:
             log.exception("Reminder send failed; will retry on the next tick")
             return
@@ -175,7 +202,8 @@ class ReminderService:
             await self._deliver(r.text, [r], now)
         morning = [r for r in due if r.kind not in ("lead", "at", "remind")]
         if morning:
-            await self._deliver(format_morning(morning), morning, now)
+            card = morning_card(morning, self.todos.list("open"))
+            await self._deliver(format_morning(morning), morning, now, card)
         self.store.prune(now)
 
     async def run(self, stop_event: asyncio.Event) -> None:

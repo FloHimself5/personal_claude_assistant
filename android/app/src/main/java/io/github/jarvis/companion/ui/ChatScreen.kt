@@ -5,6 +5,7 @@ import android.Manifest
 import android.os.SystemClock
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableFloatStateOf
@@ -698,7 +699,7 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
         when {
             card != null && card.isQuiet -> QuietLine(card, m)
             card != null && card.route != null -> RouteCardView(card, card.route)
-            card != null && card.kind == "list" -> ListCardView(card, vm)
+            card != null && card.kind == "list" -> ListCardView(card, m, vm)
             card != null -> CardView(card, m, vm)
             m.isUser -> Column(
                 Modifier
@@ -908,10 +909,10 @@ private fun StatTiles(stats: List<CardStat>) {
 
 /** Compact list card: rows under small headings, the first few shown, one Done per row (offline-safe via the todo outbox). */
 @Composable
-private fun ListCardView(card: MsgCard, vm: AppViewModel) {
+private fun ListCardView(card: MsgCard, m: Message, vm: AppViewModel) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var ticked by rememberSaveable { mutableStateOf(setOf<String>()) }
-    val rows = card.rows.filter { it.action !in ticked }
+    val rows = ChatListLogic.remaining(card.rows, ticked)
     val shown = ChatListLogic.visible(rows, card.collapsedAfter, expanded)
     GlassCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -926,9 +927,10 @@ private fun ListCardView(card: MsgCard, vm: AppViewModel) {
                         Text(r.text, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)
                         if (r.meta.isNotEmpty()) Text(r.meta, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                     }
-                    if (ChatListLogic.todoId(r.action) != null) {
-                        Pill(stringResource(R.string.chat_list_done), strong = true) {
+                    if (ChatListLogic.hasDone(r.action)) {
+                        Pill(stringResource(R.string.chat_list_done), Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp), strong = true) {
                             ChatListLogic.todoId(r.action)?.let { vm.toolSheets.tick(it) }
+                            ChatListLogic.shopId(r.action)?.let { vm.kitchen.check(it) }
                             ticked = ticked + r.action
                         }
                     }
@@ -937,8 +939,9 @@ private fun ListCardView(card: MsgCard, vm: AppViewModel) {
             val hidden = ChatListLogic.hiddenCount(rows, card.collapsedAfter)
             if (hidden > 0) {
                 val label = if (expanded) stringResource(R.string.chat_list_show_less) else stringResource(R.string.chat_list_show_all, hidden)
-                Pill(label) { expanded = !expanded }
+                Pill(label) { expanded = ChatListLogic.toggled(expanded) }
             }
+            if (card.buttons.isNotEmpty()) ButtonRow(card.buttons.filter { it.url.isNotEmpty() || m.actionsOpen }, m, vm)
         }
     }
 }
