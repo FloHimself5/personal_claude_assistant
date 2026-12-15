@@ -56,8 +56,8 @@ def revert(repo: Path, merge_commit: str) -> tuple[bool, str]:
         return subprocess.run(
             ["git", "-C", str(repo), *args],
             capture_output=True,
-            encoding="utf-8",
-            errors="replace",
+            encoding="utf-8",  # not the locale's code page (Windows), and never fail on odd bytes:
+            errors="replace",  # a decode error here would keep the service from starting
             timeout=GIT_TIMEOUT,
         )
 

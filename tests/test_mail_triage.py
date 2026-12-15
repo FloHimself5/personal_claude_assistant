@@ -134,6 +134,55 @@ def test_redaction_round_trip():
     assert restore("[NAME_99] bleibt", r.mapping) == "[NAME_99] bleibt"
 
 
+@pytest.mark.parametrize(
+    ("raw", "kind", "leak"),
+    [
+        ("Ruf an: +49 (0)30 1234567, danke", "TEL", "1234567"),
+        ("Ruf an: +49 (0) 30 1234567, danke", "TEL", "1234567"),
+        ("Tel.: (030) 1234567 ab 9 Uhr", "TEL", "1234567"),
+        ("Tel. (0211) 12 34 56.", "TEL", "12 34"),
+        ("Siehe www.shop.example/kunde/4711 dort", "LINK", "4711"),
+        ("Portal: www.shop.example", "LINK", "shop.example"),
+    ],
+)
+def test_redaction_bracketed_phone_numbers_and_bare_links(raw, kind, leak):
+    r = redact(raw)
+    assert leak not in r.text and list(r.kinds()) == [kind]
+    assert r.restore(r.text) == raw
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Bitte wenden Sie sich an Frau Dr. Beispiel, sie hilft.",
+        "Sehr geehrter Herr Prof. Dr. Beispiel,\nanbei der Bericht.",
+        "Prof. Beispiel hat zugesagt.",
+    ],
+)
+def test_redaction_finds_the_name_behind_academic_titles(raw):
+    r = redact(raw)
+    assert "Beispiel" not in r.text and list(r.kinds()) == ["NAME"]
+    assert r.restore(r.text) == raw
+
+
+def test_redaction_keeps_dates_amounts_and_plain_words():
+    raw = "Am 01.02.2026 (Mo) 1.234,56 EUR, Raum (012), siehe www, Zeile 0 von 12."
+    assert redact(raw).text == raw
+
+
+def test_redaction_of_a_sender_name_with_punctuation_particles_or_capitals():
+    # "Last, First" from the From header: the comma stuck to the surname, which then stayed readable
+    raw = "Rückfragen an A. Beispiel oder an PAT BEISPIEL."
+    r = redact(raw, ["Beispiel, Pat"])
+    assert "Beispiel" not in r.text and "BEISPIEL" not in r.text and "PAT" not in r.text
+    assert r.restore(r.text) == raw
+    # name particles and joining words are ordinary words: masking them hid half the text from the model
+    raw = "Die Antwort von Pat kommt mit der Post und für den Verein."
+    r = redact(raw, ["Pat von der Beispiel", "Pat und Kim Beispiel (Verein)"])
+    assert r.text == "Die Antwort von [NAME_1] kommt mit der Post und für den [NAME_2]."
+    assert r.restore(r.text) == raw
+
+
 def test_redact_many_shares_the_mapping():
     (a, b), mapping = redact_many(["Re: Frage von Pat Example", "Hallo Pat, wie geht's?"], ["Pat Example"])
     assert "Pat" not in a + b
@@ -225,6 +274,14 @@ async def test_one_click_needs_confirm():
     assert out["done"] and posted == ["https://shop.example/u/1"]
     out = await unsub.run(unsub.Unsubscribe(unsub.LINK, "https://x.example"), True, post)
     assert out["open"] == "https://x.example" and len(posted) == 1  # links are only opened by the phone
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8787", "192.168.1.1", "10.0.0.7", "[::1]", "169.254.169.254"])
+async def test_one_click_never_posts_to_this_machine_or_the_home_network(host):
+    # the URL comes from a mail header; the real poster refuses before any connection is made
+    u = unsub.Unsubscribe(unsub.ONE_CLICK, f"https://{host}/api/unsubscribe")
+    out = await unsub.run(u, True)
+    assert out == {"kind": unsub.ONE_CLICK, "url": u.url, "done": False, "error": "NotPublic"}
 
 
 # -- service with a fake mail server -------------------------------------------------------------
@@ -578,15 +635,18 @@ async def test_poke_wakes_the_sync_loop(tmp_path):
         if syncs:
             break
     assert len(syncs) == 1
+    svc.poke_settle_s = 0.05  # production: 2 s for the server to list the new mail
     svc.poke()
     for _ in range(300):
         await asyncio.sleep(0.02)
         if len(syncs) == 2:
             break
     assert len(syncs) == 2  # woken long before the 60 min poll
+    svc.poke_settle_s = 60  # a shutdown does not wait for the settle time
     stop.set()
     svc.poke()
     await asyncio.wait_for(task, 5)
+    assert len(syncs) == 2
 
 
 async def test_stop_cuts_the_settle_wait_after_a_poke(tmp_path):

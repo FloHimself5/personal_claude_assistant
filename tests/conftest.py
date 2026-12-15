@@ -77,3 +77,13 @@ def fake_channel() -> FakeChannel:
 @pytest.fixture
 def fake_agent() -> FakeAgent:
     return FakeAgent()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_json(monkeypatch):
+    """Building a sub-agent's options looks up its MCP servers in `~/.claude.json` by default. In tests the
+    developer's own file (it can hold server secrets) is never read; a path a test passes itself is."""
+    from personal_claude_assistant.delegation import registry
+
+    real, own = registry._read_json, Path.home() / ".claude.json"
+    monkeypatch.setattr(registry, "_read_json", lambda path: {} if Path(path) == own else real(path))

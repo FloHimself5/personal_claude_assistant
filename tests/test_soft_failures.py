@@ -54,7 +54,7 @@ def test_find_cant_and_repeat_within_window():
 def test_collected_text_is_redacted_and_deduplicated(tmp_path):
     turns = [
         _t(1, "user", f"mail {SECRET_MAIL} from /Users/someone/x", 1000),
-        _t(2, "assistant", f"I can't, token=sk-ant-abcdefghijklmnopqrstuvwx for {SECRET_MAIL}", 1002),
+        _t(2, "assistant", f"I can't, token=sk-{'ant-abcdefghijklmnopqrstuvwx'} for {SECRET_MAIL}", 1002),
     ]
     store = sf.SoftFailureStore(tmp_path / "soft.json", clock=lambda: 2000.0)
     log = SimpleNamespace(turns_since=lambda since: turns)

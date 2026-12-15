@@ -18,7 +18,7 @@ from ..core.interfaces import Card, CardButton, CardSection, CardStat
 from ..core.quiet import parse_hhmm
 from ..debugger import git as g
 from ..debugger.git import GitError
-from ..diagnostics.redact import hide_personal, redact
+from ..diagnostics.redact import hide_home, hide_personal, redact
 from . import advisory, gitops, lockdiff
 
 if TYPE_CHECKING:
@@ -118,7 +118,9 @@ class UpdateCanary:
         left = deadline - time.monotonic()
         if left <= 0:
             return g.Run(124, "", "runtime cap reached")
-        return await asyncio.to_thread(self.execf, cmd, cwd, left)
+        r = await asyncio.to_thread(self.execf, cmd, cwd, left)
+        # tool output ends up on the card and in "Show details" (chat): no secrets, no home folder name
+        return g.Run(r.code, hide_home(redact(r.out)), hide_home(redact(r.err)))
 
     # -- out-of-schedule security update ---------------------------------------------------------
     def advisory_due(self, now: datetime) -> bool:

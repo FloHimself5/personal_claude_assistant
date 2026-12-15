@@ -74,6 +74,8 @@ uv run jarvis-instances role alice admin|user
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
   launchd job (macOS), systemd user unit (Linux) or Task Scheduler task (Windows) installed. Fill in `.env` + `config.yaml`, then `restart`. It prints the pairing command.
+  The new folder is readable by its owner only (mode 700; no effect on Windows); folders made before this
+  rule keep their mode (`chmod 700 <folder>` does the same by hand).
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
 - `role`: sets `role:` on the instance (see Roles); `admin` also sets the top-level `admin:` (one admin: a

@@ -35,7 +35,8 @@ def resolve_instance(spec: str | Path) -> Path:
     """A folder path (contains a separator, starts with ~ or ., or exists) or a registry name.
     A forward slash counts on every OS: Windows accepts it in paths, but ``os.sep`` is the backslash there."""
     s = str(spec)
-    if "/" in s or os.sep in s or s.startswith(("~", ".")) or Path(s).is_dir():
+    # "/" too: Windows accepts it in paths (C:/Users/x/inst), and os.sep is only the backslash there
+    if os.sep in s or "/" in s or s.startswith(("~", ".")) or Path(s).is_dir():
         return Path(s).expanduser().resolve()
     return instance_dir(s)
 
@@ -83,6 +84,18 @@ def unit_for_label(label: str) -> str:
         return label
     name = label[len(prefix) :]
     return unit_name(None if name == "bot" else name)
+
+
+def instance_for_label(label: str) -> str | None:
+    """The instance name behind a launchd label or a Task Scheduler task name (None: the classic single
+    service). Raises ValueError for a name that is not one of ours."""
+    for prefix, classic in (("com.personal-claude-assistant.", "bot"), ("personal-claude-assistant-", "")):
+        if label.startswith(prefix) and label != prefix:
+            name = label[len(prefix) :]
+            return None if name == classic else name
+    if label == task_name(None):
+        return None
+    raise ValueError(f"{label!r} is not a service of this assistant")
 
 
 def log_file(name: str | None) -> Path:

@@ -31,7 +31,9 @@ ICONS = ("Photos", "YouTube", "Play Store", "Gmail")  # default workspace icons 
 
 
 def adb(*a: str) -> str:
-    return subprocess.run([ADB, "-s", SERIAL, *a], capture_output=True, text=True, check=False).stdout
+    return subprocess.run(
+        [ADB, "-s", SERIAL, *a], capture_output=True, encoding="utf-8", errors="replace", check=False
+    ).stdout
 
 
 def tap(x: int, y: int) -> None:

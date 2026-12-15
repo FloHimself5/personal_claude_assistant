@@ -53,11 +53,15 @@ def platform_report(
             problems.append("Bluetooth speakers need bluetoothctl (install BlueZ: `apt install bluez`)")
     if not mac and getattr(getattr(settings, "library", None), "finder_link", None) is not None:
         inactive.append("library Finder link/open buttons (macOS only)")
+    lib = getattr(settings, "library", None)
+    if not mac and lib is not None and getattr(lib, "enabled", False) and which("pdftoppm") is None:
+        # macOS falls back to QuickLook; scans (an embedded image) need neither
+        inactive.append("library thumbnails of text PDFs (no pdftoppm: install poppler-utils)")
     dbg = getattr(settings, "debugger", None)
     if container and dbg is not None and getattr(dbg, "enabled", False):
         inactive.append("debugger self-fixes (no git checkout or service manager in the container)")
-    elif name not in ("macos", "linux") and dbg is not None and getattr(dbg, "enabled", False):
-        inactive.append("debugger restart after an applied fix (macOS/Linux only: restart by hand)")
+    elif name not in ("macos", "linux", "windows") and dbg is not None and getattr(dbg, "enabled", False):
+        inactive.append("debugger restart after an applied fix (no service manager here: restart by hand)")
     cc = getattr(settings, "connectivity", None)
     if cc is not None and getattr(cc, "enabled", False):
         if name == "windows":

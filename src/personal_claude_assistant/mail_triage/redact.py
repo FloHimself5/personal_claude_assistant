@@ -28,8 +28,10 @@ _UP, _LOW = "A-ZÀ-ÖØ-ÞĀ-Ž", "a-zß-öø-ÿĀ-ž"
 _NAME = rf"[{_UP}][{_LOW}]+(?:[- ][{_UP}][{_LOW}]+)?"
 _GREETING = re.compile(
     r"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello)\s+|\bSehr geehrte[rs]?\s+(?:Frau|Herr)\s+|"
-    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.)\s+)(" + _NAME + r")"
+    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.|Prof\.)\s+)(?:(?:Prof|Dr)\.\s+)*(" + _NAME + r")"
 )
+"""A name after a greeting or a form of address; academic titles in between are skipped
+(`Frau Dr. Beispiel`, `Herr Prof. Dr. Beispiel`)."""
 _SIGNOFF = re.compile(
     r"(?:Grüße|Grüßen|Gruß|Greetings|Regards|Best|Cheers|Danke|Thanks|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*("
     + _NAME
@@ -38,6 +40,12 @@ _SIGNOFF = re.compile(
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
               "Grüße", "Freundliche", "Viele", "Beste", "Liebe"}  # fmt: skip
+_WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
+"""The words of a display name without the punctuation around them (`Beispiel, Pat` / `Pat Beispiel (Firma)`)."""
+_PARTICLES = {"von", "van", "der", "den", "dem", "des", "del", "zur", "zum", "ten", "ter", "bin", "dos", "das",
+              "los", "las", "les", "und", "and", "the", "for", "für", "bei", "mit"}  # fmt: skip
+"""Name particles and joining words in display names: ordinary words, never masked on their own (the whole
+name still is)."""
 
 
 @dataclass
@@ -104,7 +112,7 @@ class Redactor:
         for name in sorted({*self.names, *found}, key=len, reverse=True):
             # the words of a name without the punctuation a From header adds ("Muster, Alex")
             for part in dict.fromkeys([name, *re.split(r"[\s,;()\"'<>]+", name)]):
-                if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
+                if len(part) < 3 or part in _NOT_NAMES or part.lower() in _PARTICLES or part.startswith("["):
                     continue
                 # also as letterheads and address lines write it (MUSTER) and, for a name that came
                 # in another case (a From header), capitalized; each spelling keeps its own

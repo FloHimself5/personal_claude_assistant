@@ -64,8 +64,12 @@ def patch_config(text: str, port: int) -> str:
 
 
 def create_folder(home: Path, port: int, repo: Path = REPO) -> list[str]:
-    """Instance folder from the repo's *.example templates; returns what was created."""
+    """Instance folder from the repo's *.example templates; returns what was created.
+
+    The folder is for its owner only (0700): notes, receipts, health data and databases below it are written
+    with the default mode, so the folder is what keeps other accounts on the machine out."""
     home.mkdir(parents=True)
+    home.chmod(0o700)  # not mkdir(mode=): the umask cuts that one; no effect on Windows
     made = []
     templates = {
         "config.yaml": "config.example.yaml",

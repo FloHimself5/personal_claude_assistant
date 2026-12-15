@@ -116,6 +116,11 @@ def test_login_sets_cookie(client):
     assert client.get("/").status_code == 200
 
 
+def test_pages_send_no_referrer_to_linked_sites(authed):
+    for path in ("/", "/panel/glance"):
+        assert authed.get(path).headers["referrer-policy"] == "no-referrer", path
+
+
 def test_index(authed):
     html = authed.get("/").text
     for p in PANELS:

@@ -40,6 +40,9 @@ _SECRET_NAMES = (
 )
 _DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
 _CODE_SUFFIXES = {".py", ".md", ".kt", ".yaml.example", ".txt", ".html", ".js", ".ts", ".sh"}
+_DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
+"""A database and SQLite's side files: the write-ahead log holds the newest rows and keeps the mode it was
+created with, also after the database itself was tightened."""
 _EXPECTED_SECRET_FILES = ("config.yaml", "agents.yaml")
 """Hold secrets by design: their permissions are checked, their content is not."""
 
@@ -73,8 +76,7 @@ def is_secret_file(path: Path, data_dir: Path | None = None) -> bool:
         return False
     if any(fnmatch.fnmatch(name, p) for p in _SECRET_NAMES):
         return True
-    # a database and the files SQLite keeps next to it (the same rows, not yet merged in)
-    return name.endswith(_DB_SUFFIXES) and data_dir is not None and path.is_relative_to(data_dir)
+    return bool(name.endswith(_DB_SUFFIXES) and data_dir is not None and path.is_relative_to(data_dir))
 
 
 def _secret_kinds(line: str) -> list[str]:

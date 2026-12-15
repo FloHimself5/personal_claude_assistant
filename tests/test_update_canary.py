@@ -147,6 +147,28 @@ async def test_red_run_card_only_skip_and_details(repo, tmp_path):
     assert "a 1.2.3 -> 1.2.4" in (await svc.details("x"))
 
 
+async def test_tool_output_is_masked_before_it_reaches_the_chat(repo, tmp_path):
+    home = "/Users/" + "erika"
+
+    class Leaky(Exec):
+        def __call__(self, args, cwd, timeout):
+            r = super().__call__(args, cwd, timeout)
+            if "pytest" in args:
+                failed = f"FAILED tests/test_x.py::test_one - {home}/x.py password=hunter22"
+                out = f"rootdir: {home}/repo\n{failed}\n"
+                return g.Run(1, out, f"warning in {home}/.cache/uv")
+            return r
+
+    svc, posts = make(repo, tmp_path, Leaky())
+    assert await svc.check() == "red"
+    details = await svc.details("x")
+    shown = details + " ".join(
+        str(p[0]) + " ".join(ln for s in p[2].sections for ln in s.lines) for p in posts
+    )
+    assert "erika" not in shown and "hunter22" not in shown
+    assert "rootdir: ~/repo" in details and "tests/test_x.py::test_one" in shown
+
+
 async def test_skip_cleans_up(repo, tmp_path):
     svc, _ = make(repo, tmp_path, Exec())
     await svc.check()

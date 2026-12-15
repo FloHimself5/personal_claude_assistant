@@ -92,7 +92,7 @@ def make_desktop_alias(app_dir: Path, desktop: Path) -> Path:
         f'tell application "Finder" to make alias file to POSIX file "{app_dir}" '
         f'at POSIX file "{desktop}" with properties {{name:"{APP_NAME}"}}'
     )
-    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, errors="replace")
     if r.returncode == 0:
         return link
     link.symlink_to(app_dir)

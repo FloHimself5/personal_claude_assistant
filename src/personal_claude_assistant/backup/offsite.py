@@ -34,7 +34,15 @@ class OffsiteError(Exception):
 
 def default_run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=3600, check=False)
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3600,
+            check=False,
+        )
     except FileNotFoundError as e:
         raise OffsiteError(f"`{argv[0]}` not found on PATH (install it, e.g. `brew install age`)") from e
     except subprocess.TimeoutExpired as e:

@@ -123,6 +123,14 @@ async def test_run_now_posts_nothing_on_success_and_failure_is_reported(tmp_path
     await mk(FakeAgent(fail=True)).run_now("memory_upkeep")
     assert "Memory upkeep failed" in chan.sent[0][1]
 
+    class Leaky(FakeAgent):
+        async def oneshot(self, prompt, **kw):
+            raise OSError("cannot read /Users/" + "erika/ws/memory/people.md, token=abc123def")
+
+    await mk(Leaky()).run_now("memory_upkeep")
+    note = chan.sent[-1][1]  # the note in chat names neither the account nor a secret
+    assert "OSError: cannot read ~/ws/memory/people.md" in note and "abc123def" not in note
+
 
 async def test_open_followups_collector(tmp_path):
     ws = ws_with_notes(tmp_path)

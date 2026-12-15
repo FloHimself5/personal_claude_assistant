@@ -279,7 +279,7 @@ the admin instance ([instances.md](instances.md)).
 - **What sub-agents can touch:** their own folder, their own MCP servers, their rules; unmatched tool calls
   need confirmation by default; per-task, per-day and per-instance budgets.
 - **What leaves the machine:** model requests through the Claude Code CLI; narrowly scoped requests to the
-  integrations the owner enabled. Logs are redacted at write time; the debugger agent works from masked bundles
+  integrations the owner enabled ([data-flows.md](data-flows.md) lists each one and what it carries). Logs are redacted at write time; the debugger agent works from masked bundles
   and is denied access to secrets and personal data.
 
 ## 9. Self-repair

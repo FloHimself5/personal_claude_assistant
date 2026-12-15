@@ -103,6 +103,18 @@ def test_memory_context_keeps_only_the_newest_part_of_a_runaway_daily_note(tmp_p
     assert "- short day" in ctx and "p" * 30_000 in ctx  # a normal day and the profile are untouched
 
 
+async def test_oneshot_prompt_has_persona_and_memory_but_no_tool_notes(tmp_path, fake_sdk):
+    a = make_agent(tmp_path)
+    assert await a.oneshot("p", source="routine", ref="x") == "- fact"
+    opts = fake_sdk.instances[-1].options
+    assert "soul" in opts.system_prompt and "likes tea" in opts.system_prompt
+    assert "FRAG" not in opts.system_prompt and "ToolSearch" not in opts.system_prompt
+    assert opts.tools == [] and opts.allowed_tools == [] and opts.mcp_servers == {}
+    await a.run("k", "hello")  # the chat turn keeps the notes and the ToolSearch tool
+    chat = fake_sdk.instances[-1].options
+    assert "FRAG" in chat.system_prompt and "ToolSearch" in chat.system_prompt and "ToolSearch" in chat.tools
+
+
 async def test_memory_in_first_turn_only_and_rebuild_only_on_static_change(tmp_path, fake_sdk, caplog):
     a = make_agent(tmp_path)
     await a.run("k", "hello")

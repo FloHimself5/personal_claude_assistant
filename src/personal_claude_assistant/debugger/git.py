@@ -8,6 +8,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..diagnostics.redact import hide_home
+
 GIT_TIMEOUT = 60
 
 
@@ -53,7 +55,8 @@ def run(args: list[str], cwd: Path, timeout: float = GIT_TIMEOUT) -> Run:
 def git(repo: Path, *args: str, timeout: float = GIT_TIMEOUT) -> str:
     r = run(["git", "-C", str(repo), *args], repo if repo.is_dir() else Path.cwd(), timeout)
     if not r.ok:
-        raise GitError(" ".join((r.err or r.out).split())[:300] or f"git {args[0]} failed")
+        # the message is quoted in chat ("Not merged: …"): git names absolute paths, so hide the home folder
+        raise GitError(hide_home(" ".join((r.err or r.out).split()))[:300] or f"git {args[0]} failed")
     return r.out
 
 

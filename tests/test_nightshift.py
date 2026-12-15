@@ -541,6 +541,26 @@ async def test_max_turns_is_a_normal_session_end(repo, tmp_path):
     assert "session failed" not in log and "turns" in log
 
 
+async def test_night_log_and_session_transcripts_are_owner_only(repo, tmp_path):
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("Windows keeps access rules in ACLs")
+    clock = Clock(at(10, 23, 0))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    old = logs / "nightshift-2026-12-10-session1.txt"  # left world-readable by an older version
+    old.write_text("old run")
+    old.chmod(0o644)
+    ns, _ = make(repo, tmp_path, FakeRunner([commit_file("m.py", "add m")], clock), clock, max_sessions=1)
+    await ns.tick()
+    await finish(ns)
+    files = sorted(p.name for p in logs.iterdir())
+    assert any(n.endswith(".log") for n in files) and any(n.endswith("session1.txt") for n in files)
+    assert all(p.stat().st_mode & 0o077 == 0 for p in logs.iterdir()), files
+    assert old.read_text() != "old run"  # the transcript replaces, the log appends
+
+
 async def test_real_errors_still_fail(repo, tmp_path):
     clock = Clock(at(10, 23, 0))
     runner = FakeRunner([CliResult(1, "", "boom")] * 5, clock)

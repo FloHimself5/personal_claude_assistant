@@ -244,6 +244,8 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         in_app = APP_UA in request.headers.get("user-agent", "")  # companion app WebView: own nav chips
         resp = templates.TemplateResponse(request, name, {"ctx": ctx, "in_app": in_app, **data})
         resp.headers.update(NO_STORE)  # pages and panels hold personal data: not for the browser's disk cache
+        # reports and panels link to outside sites: those must not learn this dashboard's address
+        resp.headers["Referrer-Policy"] = "no-referrer"
         return resp
 
     app.state.render = render

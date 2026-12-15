@@ -234,12 +234,18 @@ class MasterAgent:
         name = (self.cfg.summary_model or "").strip()
         return (self.cfg.models.get(name.lower()) or name) if name else self._model(key)
 
-    def _build_prompt(self, now: datetime, *, with_memory: bool = False) -> str:
-        """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`."""
+    def _build_prompt(self, now: datetime, *, with_memory: bool = False, tool_notes: bool = True) -> str:
+        """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`. Without
+        `tool_notes` the feature fragments are left out (they describe tools, useless in a tool-less call)."""
+        fragments: list[str] = []
+        if tool_notes:
+            fragments = self.prompt_fragments + (
+                [TOOL_SEARCH_PROMPT] if self.cfg.tool_search != "off" else []
+            )
         return build_system_prompt(
             self.cfg.workspace,
             self.cfg.prompt_files,
-            self.prompt_fragments + ([TOOL_SEARCH_PROMPT] if self.cfg.tool_search != "off" else []),
+            fragments,
             today=now.date(),
             recent_days=self.cfg.recent_notes_days,
             with_memory=with_memory,
@@ -537,11 +543,14 @@ class MasterAgent:
         minimal: bool = False,
     ) -> str | None:
         """One stateless, tool-less model call with the persona system prompt (incl. MEMORY.md and
-        notes), or a minimal one when `minimal`. Raises on failure."""
+        notes, without the features' tool notes), or a minimal one when `minimal`. Raises on failure."""
         system = (
-            MINIMAL_PROMPT if minimal else self._build_prompt(datetime.now().astimezone(), with_memory=True)
+            MINIMAL_PROMPT
+            if minimal
+            else self._build_prompt(datetime.now().astimezone(), with_memory=True, tool_notes=False)
         )
         options = self._options(None, system, model or self.cfg.model, summary=True)
+        options.tools = []  # no history to resume, so not even ToolSearch (kept for summaries of a session)
         result: ResultMessage | None = None
         async with (
             run_slot(self.run_slots, label=f"{source} {ref}"),

@@ -72,7 +72,6 @@ from .report import (
     is_quiet,
     items_footer,
     needs_rows,
-    parse_report,
     quiet_card,
     relay_note,
     report_card,
@@ -80,7 +79,7 @@ from .report import (
     report_title,
     summary_text,
 )
-from .reports import ATTACH_CHARS, report_text, report_url
+from .reports import ATTACH_CHARS, report_of, report_text, report_url
 from .results import Picked, actions_for, pick_files, report_fields, result_actions_card, usable
 from .store import ACTIVE, INTERRUPTED_ERROR, Job
 
@@ -610,9 +609,7 @@ class ChatBridge:
         if self.manager is not None:
             await self._interrupted_choice(str(p.get("job", "")), self.manager.drop_interrupted)
 
-    @staticmethod
-    def report_of(job: Job) -> Report:
-        return Report.from_json(job.report_json) or parse_report(job.report or job.summary)
+    report_of = staticmethod(report_of)
 
     async def post_details(self, job_id: str) -> None:
         """The full raw report (split by the channel)."""

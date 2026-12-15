@@ -15,12 +15,15 @@ _KEYS = (
 _PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
 """A compound name counts as its last word: `DISCORD_TOKEN`, `app_password`, `refresh_token`. The
 lookbehind lets a match start only where the name starts, which keeps long lines linear."""
+_QUOTED = r"""(?P<q>["'])(?!<redacted>)(?:\\.|(?!(?P=q))[^\\\n])+(?P=q)?"""
+"""A quoted value up to its own closing quote: the other kind of quote (`"it's"`) and a backslash-escaped
+one (`"a\"b"`) belong to the value. Without a closing quote (cut-off text) the rest of the line goes."""
 _ENV_KEY = re.compile(
-    r"""(?x)
-    \b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_KEY)
-    (\s*[=:]\s*)
+    rf"""(?x)
+    \b(?P<key>[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_KEY)
+    (?P<sep>\s*[=:]\s*)
     (?!["']?<redacted>)
-    (?: (["'])[^"'\n]+["']? | [^\s"'&,;}\]]+ )
+    (?: {_QUOTED} | [^\s"'&,;}}\]]+ )
     """
 )
 """Upper-case `SOMETHING_KEY=value` (environment style). Lower-case `cache_key=` and the like stay."""
@@ -39,21 +42,21 @@ _KV = re.compile(
     (?P<key>["']?{_PREFIX}(?:{_KEYS})\b["']?)
     (?P<sep>\s*[=:]\s*)
     (?:
-        (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
+        {_QUOTED}
       |
         (?!<redacted>|(?:bearer|basic)\s)[^\s"'&,;}}\]]+
     )
     """
 )
 _CAMEL = re.compile(
-    r"""(?x)
+    rf"""(?x)
     (?P<key>["']?(?<![A-Za-z0-9_-])[a-z][A-Za-z0-9]*
         (?:Token|Password|Secret|(?:Api|Access|Private|Secret|Client|Signing)Key)\b["']?)
     (?P<sep>\s*[=:]\s*)
     (?:
-        (?P<q>["'])(?!<redacted>)[^"'\n]+["']?
+        {_QUOTED}
       |
-        (?!<redacted>|(?:[Bb]earer|[Bb]asic)\s)[^\s"'&,;}\]]+
+        (?!<redacted>|(?:[Bb]earer|[Bb]asic)\s)[^\s"'&,;}}\]]+
     )
     """
 )
@@ -124,12 +127,14 @@ def redact(text: str) -> str:
         text = _PEM.sub(_pem, text)
     text = _KV.sub(_kv, text)
     text = _CAMEL.sub(_kv, text)
-    text = _ENV_KEY.sub(lambda m: f"{m[1]}{m[2]}{m[3] or ''}{MASK}{m[3] or ''}", text)
+    text = _ENV_KEY.sub(_kv, text)
     text = _EMAIL.sub("<email>", text)
     return _URL.sub(_url, text)
 
 
-_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\](?:Users|home)[/\\][^/\\\s\"'<>:]+")
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\]{1,2}(?:Users|home)[/\\]{1,2}[^/\\\s\"'<>:]+")
+"""`/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`; also with doubled backslashes, which is how a
+Windows path looks inside the repr of an error or in JSON."""
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
 _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""

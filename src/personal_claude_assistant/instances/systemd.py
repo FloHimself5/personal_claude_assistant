@@ -29,7 +29,9 @@ LINGER_NOTE = "to keep it running without a login session: loginctl enable-linge
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
+        return subprocess.run(
+            ["systemctl", "--user", *args], capture_output=True, text=True, errors="replace"
+        )
     except OSError as e:  # no systemd (container, WSL without systemd, …)
         return subprocess.CompletedProcess(args, 127, "", f"systemctl not available ({type(e).__name__})")
 

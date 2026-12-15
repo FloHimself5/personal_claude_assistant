@@ -14,10 +14,16 @@ from types import SimpleNamespace
 import pytest
 
 from personal_claude_assistant.config import KeychainItem, MailListenerConfig, MediaConfig, Settings
-from personal_claude_assistant.debugger.service import restart_command
+from personal_claude_assistant.debugger.service import WINDOWS_RESTART, launchd_restart, restart_command
 from personal_claude_assistant.doctor.platform import check_platform, platform_report
 from personal_claude_assistant.instances import cli
-from personal_claude_assistant.instances.home import log_file, task_name, unit_for_label, unit_name
+from personal_claude_assistant.instances.home import (
+    instance_for_label,
+    log_file,
+    task_name,
+    unit_for_label,
+    unit_name,
+)
 from personal_claude_assistant.instances.launchd import Service
 from personal_claude_assistant.instances.service import NO_SERVICE_HINT, NoService, make_service, service_kind
 from personal_claude_assistant.instances.systemd import SystemdService, quote
@@ -72,10 +78,12 @@ def test_filelock_excludes_second_holder(tmp_path):
 
 def test_filelock_windows_path_uses_msvcrt(tmp_path, monkeypatch):
     calls: list[tuple[int, int]] = []
+    at: list[int] = []
     held: set[str] = set()
 
     def locking(fd: int, mode: int, nbytes: int) -> None:
         calls.append((mode, nbytes))
+        at.append(os.lseek(fd, 0, os.SEEK_CUR))
         if mode == 2:  # LK_NBLCK
             if "x" in held:
                 raise OSError("locked")
@@ -90,6 +98,10 @@ def test_filelock_windows_path_uses_msvcrt(tmp_path, monkeypatch):
         assert filelock.try_lock(fd) and not filelock.try_lock(fd, shared=True)
         filelock.unlock(fd)
         assert filelock.try_lock(fd)
+        # the byte lock is mandatory on Windows: it lies far behind the content, so a reader of the file is
+        # never shut out; the position is back at the start and the file has not grown
+        assert set(at) == {filelock.WINDOWS_LOCK_OFFSET} and filelock.WINDOWS_LOCK_OFFSET >= 1 << 30
+        assert os.lseek(fd, 0, os.SEEK_CUR) == 0 and os.fstat(fd).st_size == 0
     finally:
         os.close(fd)
     assert calls[0] == (2, 1) and (0, 1) in calls
@@ -170,6 +182,18 @@ def test_systemd_unit_text(tmp_path):
     classic = SystemdService(repo=tmp_path / "repo", unit_dir=tmp_path / "units")
     assert classic.label == "personal-claude-assistant.service"
     assert "JARVIS_HOME" not in classic.build_unit("/opt/uv/bin/uv")
+
+
+def test_systemd_unit_keeps_dollar_and_percent_in_an_instance_folder(tmp_path):
+    """``Environment=`` does not expand ``$`` (doubling it would change the value); ``%`` is a specifier
+    everywhere, also in the unquoted path settings."""
+    home = tmp_path / "my $HOME 50%"
+    unit = SystemdService("bob", home, repo=tmp_path / "repo", unit_dir=tmp_path / "units").build_unit(
+        "/u/uv"
+    )
+    assert f'Environment="JARVIS_HOME={tmp_path}/my $HOME 50%%"' in unit
+    assert f"WorkingDirectory={tmp_path}/my $HOME 50%%" in unit
+    assert quote("a$b", dollar=False) == '"a$b"' and quote("a$b") == '"a$$b"'
 
 
 def test_systemd_quote_disables_expansion():
@@ -420,6 +444,65 @@ def test_restart_command_per_os():
         restart_command("x", "win32")
 
 
+def test_instance_for_label():
+    assert instance_for_label("com.personal-claude-assistant.bot") is None
+    assert instance_for_label("com.personal-claude-assistant.bob") == "bob"
+    assert instance_for_label(task_name(None)) is None and instance_for_label(task_name("bob")) == "bob"
+    for foreign in ("x", "com.example.bot", "com.personal-claude-assistant.", "personal-claude-assistant-"):
+        with pytest.raises(ValueError, match="not a service"):
+            instance_for_label(foreign)
+
+
+async def test_debugger_restart_on_windows_starts_a_detached_helper(tmp_path):
+    calls = []
+    await launchd_restart(
+        "com.personal-claude-assistant.bob", "win32", lambda *a, **kw: calls.append((a, kw))
+    )
+    ((argv,), kw) = calls[0]
+    assert argv[0] == sys.executable and argv[1] == "-c" and argv[3] == "bob"
+    assert kw["creationflags"] & 0x01000000  # out of the task's job, else /End would stop the helper too
+    assert kw["stdout"] == kw["stderr"] == kw["stdin"] == subprocess.DEVNULL
+    await launchd_restart("com.personal-claude-assistant.bot", "win32", lambda *a, **kw: calls.append(a))
+    assert calls[1][0][3] == ""  # the classic single task
+
+    # what the helper runs: end the task, wait until the scheduler saw it stop, run it again
+    ran, state = [], {"running": True}
+
+    def run(*argv):
+        ran.append(argv[:2])
+        if argv[:2] == ("schtasks", "/End"):
+            state["running"] = False
+        out = "state=Running\n" if state["running"] else "state=Ready\n"
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    seen = {}
+
+    class Task(TaskSchedulerService):
+        def __init__(self, name=None):
+            super().__init__(name=name, run=run, task_dir=tmp_path, sleep=lambda s: None)
+            (tmp_path / f"{self.label}.xml").write_text("<Task/>", encoding="utf-8")
+            seen["label"] = self.label
+
+    scope = {"__name__": "helper"}
+    fake_sys = SimpleNamespace(argv=["-c", "bob"], exit=lambda code: seen.setdefault("exit", code))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("personal_claude_assistant.instances.taskscheduler.TaskSchedulerService", Task)
+        mp.setitem(sys.modules, "sys", fake_sys)
+        exec(WINDOWS_RESTART, scope)
+    assert seen == {"label": "personal-claude-assistant-bob", "exit": 0}
+    assert [c[1] for c in ran if c[0] == "schtasks"] == ["/End", "/Run"]
+
+
+async def test_debugger_restart_on_windows_reports_what_it_cannot_do():
+    def no_breakaway(*a, **kw):
+        raise OSError("access denied")
+
+    with pytest.raises(RuntimeError, match="helper failed to start"):
+        await launchd_restart("com.personal-claude-assistant.bob", "win32", no_breakaway)
+    with pytest.raises(RuntimeError, match="by hand"):
+        await launchd_restart("some-other-task", "win32", lambda *a, **kw: None)
+
+
 # --- speech-to-text backend ---------------------------------------------------------------------
 
 
@@ -562,6 +645,17 @@ def test_platform_lists_macos_only_features_on_linux(tmp_path):
         assert part in text
 
 
+def test_platform_names_the_missing_pdf_renderer_off_macos(tmp_path):
+    note = "library thumbnails of text PDFs (no pdftoppm: install poppler-utils)"
+    s = _settings(tmp_path)
+    for name in ("linux", "win32"):
+        assert note in _report(s, platform=name, apple_silicon=False, which=lambda t: None)[1]
+        assert note not in _report(s, platform=name, apple_silicon=False)[1]  # pdftoppm installed
+    assert note not in _report(s, platform="darwin", apple_silicon=True, which=lambda t: None)[1]  # QuickLook
+    off = _settings(tmp_path, library={"enabled": False})
+    assert note not in _report(off, platform="linux", apple_silicon=False, which=lambda t: None)[1]
+
+
 def test_platform_problems_for_enabled_features(tmp_path):
     s = _settings(
         tmp_path,
@@ -590,18 +684,18 @@ def test_platform_bluetooth_speakers_per_os(tmp_path):
     )
     assert _report(s, platform="linux", apple_silicon=False) == ("linux", [], [])  # bluetoothctl present
     _w, inactive, problems = _report(s, platform="linux", apple_silicon=False, which=lambda t: None)
-    assert inactive == [] and any("bluetoothctl" in p for p in problems)
+    assert not any("Bluetooth" in i for i in inactive) and any("bluetoothctl" in p for p in problems)
     _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
     assert "Bluetooth speakers (macOS/Linux only)" in inactive and problems == []
 
 
-def test_platform_debugger_restart_is_listed_on_windows(tmp_path):
+def test_platform_debugger_restart_is_listed_without_a_service_manager(tmp_path):
     s = _settings(tmp_path, debugger={"enabled": True})
-    _w, inactive, problems = _report(s, platform="win32", apple_silicon=False)
+    _w, inactive, problems = _report(s, platform="freebsd14", apple_silicon=False)
     assert any("debugger restart" in i and "by hand" in i for i in inactive) and problems == []
-    for platform in ("darwin", "linux"):
+    for platform in ("darwin", "linux", "win32"):
         assert not any("debugger" in i for i in _report(s, platform=platform, apple_silicon=False)[1])
-    assert not any("debugger" in i for i in _report(_settings(tmp_path), platform="win32")[1])  # off
+    assert not any("debugger" in i for i in _report(_settings(tmp_path), platform="freebsd14")[1])  # off
 
 
 async def test_check_platform(tmp_path):

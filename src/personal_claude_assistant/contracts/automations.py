@@ -84,8 +84,11 @@ def letter_text(view: dict[str, Any], today: date, lang: str = "en") -> str:
 
 
 def _file_name(view: dict[str, Any], lang: str = "en") -> str:
+    """Plain file name for the library, which refuses path separators and "..": a contract called
+    "Power/Gas" or "A..B" must still get its draft."""
     word = "Kündigung" if lang == "de" else "cancellation"
-    return f"{word} {view['name']} {view.get('end') or ''}.txt".strip()
+    name = re.sub(r"[/\\\0]+|\.{2,}", " ", str(view["name"]))
+    return " ".join(f"{word} {name} {view.get('end') or ''}".split()) + ".txt"
 
 
 def register(contracts: Any, paperwork: Any, language: Callable[[], str] = lambda: "en") -> None:

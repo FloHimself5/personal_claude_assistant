@@ -26,6 +26,7 @@ PERSONAL = [
     "data/state.db",
     "state.db",
     "kitchen.db-wal",
+    "kitchen.db-journal",
     "export.sqlite",
     "token.json",
     "credentials.json",
@@ -88,3 +89,8 @@ def test_docker_image_leaves_personal_files_out():
     ):
         assert name in rules, name
     assert "!.env.example" in rules  # the Dockerfile copies the template
+    # stray personal files inside a copied folder (src/…): a rule without `**/` only covers the top level
+    for name in ("*.db", "*.db-wal", "*.db-journal", "*.sqlite", "*.bak", "*.log", "*.pem", "*.key", ".env"):
+        assert f"**/{name}" in rules, name
+    for name in ("credentials*.json", "client_secret*.json", "token*.json"):
+        assert f"**/{name}" in rules, name

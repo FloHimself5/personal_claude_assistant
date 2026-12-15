@@ -50,7 +50,7 @@ from personal_claude_assistant.doctor import build_checks
         ("GET https://h/cal/jane.doe%40gmail.com/events", "jane.doe", "<email>"),
         ("mail from jane.doe@example.org failed", "jane.doe", "from <email> failed"),
         ("calendar abc123@group.calendar.google.com", "abc123@", "<email>"),
-        ("key sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
+        ("key sk-" + "ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX", "ABCDEFGHIJ", "key <redacted>"),
         ('password="correct horse staple" user=x', "horse staple", 'password="<redacted>" user=x'),
         ("{'secret': 'two words', 'n': 1}", "words", "'secret': '<redacted>', 'n': 1"),
         (
@@ -173,6 +173,25 @@ def test_redact_stays_fast_on_long_lines():
     ],
 )
 def test_redact_camel_case_and_joined_secret_names(raw, masked):
+    out = redact(raw)
+    assert out == masked and redact(out) == out
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        # the other kind of quote and an escaped quote are part of the value, not its end
+        ('{"password": "it\'s my dog", "n": 1}', '{"password": "<redacted>", "n": 1}'),
+        ("{'password': \"it's my dog\", 'n': 1}", "{'password': \"<redacted>\", 'n': 1}"),
+        ('{"password": "a\\"b c", "n": 1}', '{"password": "<redacted>", "n": 1}'),
+        ("{'secret': 'a\\'b c', 'n': 1}", "{'secret': '<redacted>', 'n': 1}"),
+        ('{"accessToken": "it\'s x", "n": 1}', '{"accessToken": "<redacted>", "n": 1}'),
+        ('MAPS_KEY="it\'s x" next', 'MAPS_KEY="<redacted>" next'),
+        ('{"password": "", "user": "bob"}', '{"password": "", "user": "bob"}'),
+        ('password=\'cut off, "x": 1', "password='<redacted>'"),
+    ],
+)
+def test_redact_quoted_value_ends_at_its_own_quote(raw, masked):
     out = redact(raw)
     assert out == masked and redact(out) == out
 
@@ -586,6 +605,19 @@ def test_hide_personal_keeps_ordinary_numbers():
         assert hide_personal(s, home="/nonexistent") == s
 
 
+def test_hide_home_masks_windows_paths_also_with_doubled_backslashes():
+    """An error text shows a Windows path as its repr (`'C:\\\\Users\\\\name\\\\x'`), JSON does the same."""
+    from personal_claude_assistant.diagnostics.redact import hide_home
+
+    name = "sample" + "user"
+    plain = f"C:\\Users\\{name}\\app\\x.py"
+    assert hide_home(f"open {plain}", home="/nonexistent") == "open ~\\app\\x.py"
+    escaped = str(FileNotFoundError(2, "No such file", plain))  # "[Errno 2] No such file: 'C:\\\\Users…'"
+    assert "\\\\" in escaped and name not in hide_home(escaped, home="/nonexistent")
+    assert hide_home(f"C:/Users/{name}/app", home="/nonexistent") == "~/app"
+    assert hide_home("see /api/homes/x", home="/nonexistent") == "see /api/homes/x"
+
+
 def test_hide_personal_masks_hardware_addresses():
     from personal_claude_assistant.diagnostics.redact import hide_personal
 
@@ -697,10 +729,22 @@ def test_bundle_masks_everything(tmp_path):
             },
             "instance": {"name": "main", "person": "Firstname", "admin_name": "Othername", "role": "user"},
             "dashboard_links": {"public_url": "https://box.tail-sample.ts.net"},
+            "mail_triage": {
+                "redact_names": ["Firstname", "Kidname"],
+                "known_senders": ["@employer.example"],
+                "addresses": ["second@mail.example"],
+                "archive_folders": ["Archive"],
+            },
             "mealplan": {"partner": "othername", "ask_partner": True},
             "us": {"presence": {"partner_zone": "Othername's flat", "share": False}},
         }
     )
+    assert cfg["mail_triage"] == {
+        "redact_names": "<2 entries>",
+        "known_senders": "<1 entries>",
+        "addresses": "<1 entries>",
+        "archive_folders": ["Archive"],
+    }
     assert cfg["mealplan"] == {"partner": "<set>", "ask_partner": True}
     assert cfg["us"]["presence"] == {"partner_zone": "<set>", "share": False}
     assert cfg["instance"] == {"name": "main", "person": "<set>", "admin_name": "<set>", "role": "user"}
