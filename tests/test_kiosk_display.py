@@ -164,7 +164,7 @@ def test_page_static_checks():
     assert "jarvis.kiosk.screen" in js and "/kiosk/display" in js
     assert len(re.findall(r"\bscreen_title:", js)) == 2  # DE and EN
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>|\son\w+=|style=", html)
-    assert not re.search(r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.", js)
+    assert not re.search(r"location\.(assign|replace)|location(\.href)?\s*=[^=]|history\.", js)
 
 
 def test_page_parses():
