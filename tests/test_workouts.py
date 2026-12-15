@@ -723,3 +723,28 @@ def test_store_migrates_old_exercises_table(tmp_path):
         assert old.muscle == "" and old.equipment == ""
         assert len(s.exercises()) > 5
         s.close()
+
+
+async def test_start_and_finish_publish_events(tmp_path):
+    from personal_claude_assistant.core import events as core_events
+
+    bus = core_events.reset_bus()
+    seen = []
+    bus.subscribe("workouts.started", seen.append)
+    bus.subscribe("workouts.finished", seen.append)
+    svc = WorkoutService(WorkoutStore(tmp_path / "w.db"))
+    w, created = svc.start("Push day", source="app")
+    assert created
+    svc.start()  # already open: no second event
+    svc.log_text("bench press 60 x 8")
+    summary = svc.finish()
+    await svc.finished(summary)
+    import asyncio
+
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert [e.kind for e in seen] == ["started", "finished"]
+    st, fin = seen
+    assert st.title == "Push day" and st.source == "app" and st.workout_id == w.id
+    assert fin.exercises == 1 and fin.sets == 1 and fin.finished_at and fin.minutes >= 0
+    core_events.reset_bus()

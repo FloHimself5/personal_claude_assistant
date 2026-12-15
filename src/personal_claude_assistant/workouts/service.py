@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ..core import events as core_events
+from .events import FINISHED, STARTED, WorkoutEvent
 from .library import EQUIPMENT, KINDS, MUSCLES, norm
 from .parse import SetIn, parse
 from .stats import (
@@ -201,7 +203,16 @@ class WorkoutService:
                 raise LookupError(f"no template #{template_id}")
             title = title or t.name
             self.store.used_template(template_id)
-        return self.store.start(self._now(), title.strip()[:80], template_id, source), True
+        w = self.store.start(self._now(), title.strip()[:80], template_id, source)
+        self._emit(WorkoutEvent(STARTED, "started", w.id, w.title, w.started_at, source=source or ""))
+        return w, True
+
+    def _emit(self, event: WorkoutEvent) -> None:
+        """Publish on the core bus when called inside the loop; silently skipped from plain sync code."""
+        try:
+            core_events.bus().publish_nowait(event)
+        except RuntimeError:
+            pass
 
     def finish(self, wid: int | None = None) -> dict[str, Any]:
         w = self.store.workout(wid) if wid is not None else self.active()
@@ -218,6 +229,19 @@ class WorkoutService:
 
     async def finished(self, summary: dict[str, Any]) -> None:
         """Run the finish hooks (partner summary); errors are logged, never raised."""
+        self._emit(
+            WorkoutEvent(
+                FINISHED,
+                "finished",
+                int(summary.get("id", 0)),
+                str(summary.get("title", "")),
+                str(summary.get("started_at", "")),
+                str(summary.get("finished_at") or ""),
+                int(summary.get("minutes", 0)),
+                len(summary.get("exercises", [])),
+                int(summary.get("sets", 0)),
+            )
+        )
         for hook in self.on_finish:
             try:
                 await hook(summary)
