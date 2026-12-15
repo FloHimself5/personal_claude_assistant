@@ -574,7 +574,8 @@ def test_hint_size_cap_and_redaction(tmp_path):
     from personal_claude_assistant.debugger.hints import MAX_HINT, DebuggerHints
 
     h = DebuggerHints(tmp_path / "ws" / "h.jsonl")
-    e = h.add("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 " + "x" * 5000)
+    fake_key = "sk-" + "ant-" + "api03-" + "abcdefghijklmnopqrstuvwxyz0123456789"
+    e = h.add(fake_key + " " + "x" * 5000)
     assert len(e["text"]) <= MAX_HINT and "sk-ant" not in e["text"]
     with pytest.raises(ValueError):
         h.add("   ")
