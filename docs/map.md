@@ -12,7 +12,7 @@ launchd/systemd/service (systemd: Type=notify + watchdog via util/sdnotify.py, d
 (`jarvis-instances`) · `docs/instances.md`
 **Platforms:** `util/osinfo.py` (OS, log folder), `util/secrets.py` (Keychain or 0600 file backend, `secrets.backend`, migration `python -m personal_claude_assistant.util.secrets`), `util/filelock.py`, `util/console.py` (stdout that cannot fail on a character), `doctor/platform.py` (Platform check), `Brewfile`,
 `scripts/bootstrap/`, `Dockerfile` + `docker-compose.yml` + `docker/entrypoint.sh` · `docs/platforms.md` (support matrix,
-dependency inventory, extras, migration). macOS-only code must guard itself and show up in the Platform check.
+dependency inventory, extras, migration). macOS-only code must guard itself and show up in the Platform check. Linux core boot: `test_full_app_boots_with_linux_platform`; `connectivity/tailscale.find_cli` (PATH, ~/.local/bin).
 **Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text
 **Sub-agents:** `delegation/` registry (agents.yaml schema), manager (jobs), bridge (approvals/questions), live (live
 status), watchdog, report/reports/results/items (report cards), dynamic (on-demand agents) · Jarvis tools: `tools/tasks.py`
