@@ -693,6 +693,52 @@ def test_bundle_masks_everything(tmp_path):
     assert "git HEAD: abc1234" in text and "port: 8787" in text
 
 
+def test_bundle_config_hides_mail_names_device_and_flag_values():
+    cfg = mask_config(
+        {
+            "mail_triage": {
+                "redact_names": ["Firstname Lastname", "Othername"],
+                "known_senders": ["@club.example", "boss@corp.example"],
+                "addresses": ["second@mail.example"],
+                "folders": ["INBOX"],
+            },
+            "spotify": {"after_briefing": {"device": "Firstname's speaker", "playlist": "morning"}},
+            "mcp_servers": {
+                "notes": {
+                    "command": "npx",
+                    "args": [
+                        "-y",
+                        "notes-server",
+                        "--api-key",
+                        "s3cr3t",
+                        "--token=inline1",
+                        "--port",
+                        "9000",
+                    ],
+                    "env": {"NOTES_TOKEN": "envsecret"},
+                }
+            },
+        }
+    )
+    assert cfg["mail_triage"] == {
+        "redact_names": "<2 entries>",
+        "known_senders": "<2 entries>",
+        "addresses": "<1 entries>",
+        "folders": ["INBOX"],
+    }
+    assert cfg["spotify"]["after_briefing"] == {"device": "<set>", "playlist": "morning"}
+    notes = cfg["mcp_servers"]["notes"]
+    # the value after a secret-looking flag goes; ordinary flags and their values stay readable
+    assert notes["args"] == ["-y", "notes-server", "--api-key", "<set>", "--token=inline1", "--port", "9000"]
+    assert notes["env"] == {"NOTES_TOKEN": "<set>"}
+    text = build_bundle(
+        errors_log=[], groups=[], failed_jobs=[], config=cfg, env=[], vers={}, head="abc1234", home="/x"
+    )
+    for leak in ("Firstname", "Othername", "club.example", "corp.example", "s3cr3t", "inline1", "envsecret"):
+        assert leak not in text, leak
+    assert "notes-server" in text and "9000" in text
+
+
 def test_write_bundle_file_has_no_secrets(tmp_path, monkeypatch):
     from personal_claude_assistant.config import TransitConfig
     from personal_claude_assistant.diagnostics.bundle import write_bundle

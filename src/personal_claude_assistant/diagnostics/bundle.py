@@ -36,14 +36,29 @@ def tail(path: Path, n: int = 80) -> list[str]:
 
 PERSONAL_KEY = re.compile(
     r"(?i)^(lat|lon|city|home|home_stop_id|address|street|destination|account|user_id|phone_name|calendars"
-    r"|default_device|person|admin_name|host_address|public_url|partner|partner_zone)$"
+    r"|default_device|device|person|admin_name|host_address|public_url|partner|partner_zone)$"
 )
 """Where the owner lives, goes and who they are: not secret, but nothing a bug report needs."""
 PERSONAL_BLOCK = re.compile(
-    r"(?i)^(extra_patterns|senders|company_aliases|item_map|category_rules|stocks|football|delegations)$"
+    r"(?i)^(extra_patterns|senders|company_aliases|item_map|category_rules|stocks|football|delegations"
+    r"|redact_names|known_senders|addresses)$"
 )
-"""Lists and maps of personal entries (private patterns, companies, clubs, holdings, task texts): only their
-size is shown, since names sit in their keys and free text."""
+"""Lists and maps of personal entries (private patterns, companies, clubs, holdings, task texts, the
+names and senders of the mail settings): only their size is shown, since names sit in their keys and
+free text."""
+
+
+def _flag_value(items: list[Any], i: int) -> bool:
+    """Is `items[i]` the value of a secret-looking command-line flag (`--api-key`, `VALUE`)? A
+    `--flag=value` in one word needs no help: the text pass over the bundle masks it."""
+    prev = items[i - 1] if i else None
+    return (
+        isinstance(items[i], str)
+        and isinstance(prev, str)
+        and prev.startswith("-")
+        and "=" not in prev
+        and bool(SECRET_KEY.search(prev.replace("-", "_")))
+    )
 
 
 def mask_config(value: Any, key: str = "") -> Any:
@@ -56,7 +71,7 @@ def mask_config(value: Any, key: str = "") -> Any:
     if isinstance(value, Mapping):
         return {k: mask_config(v, str(k)) for k, v in value.items()}
     if isinstance(value, list):
-        return [mask_config(v, key) for v in value]
+        return ["<set>" if _flag_value(value, i) else mask_config(v, key) for i, v in enumerate(value)]
     return value
 
 
