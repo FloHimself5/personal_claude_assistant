@@ -10,7 +10,7 @@ Where things live in `src/personal_claude_assistant/`. Open only what your task 
 **Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
 launchd/systemd/service (systemd: Type=notify + watchdog via util/sdnotify.py, doctor linger note; stdlib; `make_service` picks per OS), migrate (`scripts/migrate_to_instance.py`), cli
 (`jarvis-instances`) · `docs/instances.md`
-**Platforms:** `util/osinfo.py` (OS, log folder), `util/filelock.py`, `util/console.py` (stdout that cannot fail on a character), `doctor/platform.py` (Platform check), `Brewfile`,
+**Platforms:** `util/osinfo.py` (OS, log folder), `util/secrets.py` (Keychain or 0600 file backend, `secrets.backend`, migration `python -m personal_claude_assistant.util.secrets`), `util/filelock.py`, `util/console.py` (stdout that cannot fail on a character), `doctor/platform.py` (Platform check), `Brewfile`,
 `scripts/bootstrap/`, `Dockerfile` + `docker-compose.yml` + `docker/entrypoint.sh` · `docs/platforms.md` (support matrix,
 dependency inventory, extras, migration). macOS-only code must guard itself and show up in the Platform check.
 **Channels:** `channels/` discord_ch, discord_cards (Components V2), discord_commands (slash), app_ch (phone app chat), text
