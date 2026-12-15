@@ -49,8 +49,6 @@ def add_todo(store: TodoStore, args: dict[str, Any]) -> str:
     return f"Added #{t.id}."
 
 
-
-
 def list_todos(store: TodoStore, args: dict[str, Any]) -> str:
     status = args.get("status") or "open"
     if status not in ("open", "done", "all"):
