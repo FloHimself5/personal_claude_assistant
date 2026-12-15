@@ -84,7 +84,7 @@ def uniform(it: dict[str, Any]) -> dict[str, Any]:
 
 
 def created_ts(value: Any) -> float | None:
-    """`created` as epoch seconds (sources give a number, a numeric string or an ISO time); None if unusable."""
+    """`created` as epoch seconds (a number, a numeric string or an ISO time); None if unusable."""
     if value is None or value == "":
         return None
     if isinstance(value, bool):
