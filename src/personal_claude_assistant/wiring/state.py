@@ -46,6 +46,7 @@ class App:
     fragments: list[str] = field(default_factory=list)
     turn_servers: Callable | None = None
     debugger: Any = None
+    debugger_hints: Any = None
     file_roots: Any = None
     files_open: Callable | None = None
     cal_client: Any = None

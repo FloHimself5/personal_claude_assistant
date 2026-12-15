@@ -306,6 +306,8 @@ class DebuggerService:
         self.silent: set[str] = set()
         """Job/fix ids run unattended by the nightly check: no per-job cards (it posts one summary)."""
         self._finished: set[str] = set()
+        self.hints: Any = None
+        """Optional `DebuggerHints` (admin instance): unused hints join the next diagnosis task as data."""
         bridge.finish_hooks.append(self.on_finished)
         apply_mode_limits(self.spec, cfg.budgets, cfg.max_turns)
 
@@ -362,6 +364,10 @@ class DebuggerService:
         extra = f" Focus: {', '.join(focus)} (see the bundle's Focus section)." if focus else ""
         if description.strip():
             extra += f"\nUser's description: {description.strip()[:1000]}"
+        if self.hints is not None:
+            from .hints import hints_block
+
+            extra += await asyncio.to_thread(lambda: hints_block(self.hints.take(job_id)))
         try:
             job = await self._start_diagnosis("diagnose", Path(path), extra, channel, chat_id)
         except (DelegationError, GitError, OSError) as e:

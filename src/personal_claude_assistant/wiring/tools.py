@@ -99,11 +99,17 @@ def _debugger(app: App) -> None:
     dbg_inner = app.turn_servers
     dbg = app.debugger
     own_key = app.own_key
+    hints = None
+    if app.settings.instance.role == "admin":
+        from ..debugger.hints import DebuggerHints
+
+        hints = app.debugger_hints = DebuggerHints.in_workspace(app.settings.agent.workspace)
+        dbg.hints = hints
 
     def debug_turn_servers(key: str):
         servers, names = dbg_inner(key) if dbg_inner else ({}, [])
         channel, chat_id = own_key(key)
-        server, d_names = create_debug_server(dbg, channel, chat_id)
+        server, d_names = create_debug_server(dbg, channel, chat_id, hints)
         return {**servers, "debug": server}, names + d_names
 
     app.turn_servers = debug_turn_servers

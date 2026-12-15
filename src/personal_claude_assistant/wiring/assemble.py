@@ -245,6 +245,12 @@ def _router(app: App) -> None:
         app.football,
         stream_replies=settings.agent.stream_replies,
     )
+    if app.debugger is not None and getattr(app, "debugger_hints", None) is not None:
+        from ..core.interfaces import admin_only
+        from ..debugger.hints import debugger_command
+
+        lang = settings.notifications.language
+        router.commands["debugger"] = admin_only(debugger_command(app.debugger, app.debugger_hints, lang))
     if app.library is not None and app.file_roots is not None:
         from ..library.commands import files_command
         from ..tools.files import send_ref
