@@ -280,6 +280,9 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   transform: translateY(100%); opacity: 0; transition: transform .28s var(--ease), opacity .2s ease; touch-action: none; }
 #kb.up { transform: none; opacity: 1; }
 body.kb-open #home { padding-bottom: calc(var(--kbh) + 8px); }
+body.kb-open #stage { justify-content: flex-end; }
+body.kb-open .orb-state { display: none; }
+.orb.off { display: none; }
 body.kb-open #pair { justify-content: flex-start; padding-top: 24px; padding-bottom: calc(var(--kbh) + 8px); }
 .kb-echo { flex: none; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 16px; border-radius: 14px;
   background: var(--b0); border: 2px solid var(--b3); user-select: none; }
@@ -304,7 +307,8 @@ body.kb-open #pair { justify-content: flex-start; padding-top: 24px; padding-bot
 .k.sp.shift.caps { background: var(--a); border-color: var(--a); color: var(--at); }
 .ki { width: 30px; height: 30px; flex: none; }
 #kb.num .kb-row { width: min(100%, 520px); margin: 0 auto; }
-#kb.num .k { font-size: 34px; }
+#kb.num .k { font-size: 34px; flex-grow: 1; }
+#kb.num .k.w3 { flex-grow: 4; }
 #kb.num .k.sp.enter, #kb.num .k.sp.close { font-size: 20px; }
 body.night #kb { transition: opacity .3s ease; transform: none; }
 body.night #kb:not(.up) { opacity: 0; }

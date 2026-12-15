@@ -79,7 +79,7 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   `lang`. Your words and the reply show as text; the spoken `audio` of the reply (arrives as `message.edited`)
   plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
   a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
-  opens a small text box instead. No wake word, no person chips (anonymous guest).
+  opens a small text box and the on-screen keyboard (see below). No wake word, no person chips (anonymous guest).
 - **Tiles** open their panel: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
   row of big buttons Off / 25% / 50% / 75% / 100% (`LIGHT_PRESETS` in app.js; the nearest one is highlighted, the row
   updates at once and is reconciled with `GET /home` every 30 s while open; rooms without brightness get Off / On;
@@ -176,3 +176,24 @@ by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button st
 - Firefox: `firefox --kiosk --private-window https://<server>/kiosk` (a private window forgets the token; use a
   normal profile to stay paired).
 - Microphone: allow it once for the page origin; plain `http://` works only on loopback.
+
+## On-screen keyboard (`kiosk/web/keyboard.js`)
+
+The kiosk window is full screen, so a system keyboard (Steam's) would open behind it. The page has its own touch
+keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >= 56 px at 1280x800, >= 44 px at
+1024x640 and 800x600), full width, in the Fjord tokens, with an echo line on top that mirrors the text and caret.
+- **Opens** when Type is pressed or a text input/textarea gets focus from a pointer (touch or mouse; not Tab, not
+  code; never for buttons, sliders or checkboxes). **Closes** on the chevron key, on Enter (the form is submitted
+  with `requestSubmit`, so the page's own handlers run), on a tap outside the keyboard and inputs, when the panel of
+  the focused input closes, and when the page goes idle. The board shrinks to make room; the orb gets small or hides.
+- **Layers:** DE QWERTZ (with the umlauts and sharp s) or EN QWERTY, following the page language (also when switched
+  while open); `123` / `ABC` toggles numbers and the symbols `. , ! ? @ - _ / : ; ( ) ' " & + =` and the euro sign;
+  a numeric pad for `type=number` / `inputmode=numeric` (timer minutes). Shift: tap = one capital, quick double tap =
+  caps lock (accent fill); an empty field starts with a capital. Backspace and the arrows repeat while held. The
+  Enter label comes from the input's `data-kb` (`send`, `add`, `start`, `pair`), else OK (textarea: newline).
+- **Mechanics:** keys act on `pointerdown` with `preventDefault`, so the real input keeps focus and caret; text goes in
+  via `value` + `setSelectionRange` and a bubbling `input` event; selections and the caret are honoured (number inputs
+  have no caret: typing appends). A physical keyboard keeps working. Slide-up and key press use only transform and
+  opacity; reduced motion drops them. Strings: the `kb*` keys of the app.js table (DE/EN).
+- **New text field in a panel?** Give it `data-kb="add|start|send"` for the Enter label; nothing else is needed.
+- Tests: `tests/js/keyboard_test.js` (pure logic under node) and `tests/test_kiosk_keyboard.py` (static contract).

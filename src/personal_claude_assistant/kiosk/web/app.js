@@ -279,7 +279,13 @@
       const max = parseFloat(getComputedStyle(c).maxHeight);
       used += Math.min(c.scrollHeight, isNaN(max) ? Infinity : max) + 10; // + the flex gap
     });
-    return Math.round(Math.max(130, Math.min(380, h * 0.5, w * 0.75, h - used - 8)));
+    const room = Math.min(380, h * 0.5, w * 0.75, h - used - 8);
+    if (document.body.classList.contains("kb-open")) { // the keyboard leaves little height: a small orb, or none
+      $("orb").classList.toggle("off", room < 72);
+      return Math.round(Math.max(72, room));
+    }
+    $("orb").classList.remove("off");
+    return Math.round(Math.max(130, room));
   }
   let orbSize = 0;
   function fitOrb() {

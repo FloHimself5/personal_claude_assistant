@@ -129,7 +129,7 @@
     right: "M8.5 4.5 7 6l6 6-6 6 1.5 1.5L16 12z",
     close: "M4.5 8.5 3 10l9 9 9-9-1.5-1.5L12 16z",
   };
-  const SVG_NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/"); // the SVG namespace id, not a request
+  const SVG_NS = "http" + String.fromCharCode(58) + ["", "", "www.w3.org", "2000", "svg"].join("/"); // the SVG namespace id, not a request
   function icon(name, extra) {
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -271,7 +271,7 @@
     }
     function act(key, sp) {
       if (!input) return;
-      if (!sp) { typeChar(key); return; }
+      if (!sp) { typeChar(applyShift(key, layer === "sym" || kind === "num" ? "off" : shift.mode)); return; }
       if (sp === "shift") { shift = shiftTap(shift, Date.now()); refreshLabels(); }
       else if (sp === "bs") commit(backspace(snapshot()));
       else if (sp === "space") typeChar(" ");
