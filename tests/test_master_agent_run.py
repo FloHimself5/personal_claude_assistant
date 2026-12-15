@@ -118,3 +118,48 @@ async def test_budget_notice_once_per_chat_and_slot_held_during_turn(tmp_path, m
     free = slots.try_acquire()
     assert free is not None
     free.release()
+
+
+async def test_missing_claude_session_starts_a_fresh_one(tmp_path, monkeypatch):
+    """After a move to another machine the stored session id points nowhere: retry with a fresh session."""
+    from claude_agent_sdk import ProcessError
+
+    resumes: list[str | None] = []
+
+    class Moved(FakeClient):
+        def __init__(self, options=None):
+            super().__init__(options)
+            resumes.append(options.resume)
+
+        async def receive_response(self):
+            if self.options.resume:
+                raise RuntimeError(
+                    "Claude Code returned an error result: No conversation found with session ID: x"
+                ) from (ProcessError("Command failed with exit code 1", exit_code=1))
+            async for m in super().receive_response():
+                yield m
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", Moved)
+    db = tmp_path / "state.db"
+    store = SessionStore(db)
+    agent = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), store)
+    first = await agent.run("discord:1", "hi")  # records sdk session "sid-1"
+    assert not first.is_error and store.get("discord:1").sdk_session_id == "sid-1"
+
+    reply = await agent.run("discord:1", "again")  # resumes "sid-1": gone -> fresh session
+
+    assert not reply.is_error and reply.text == "hello"
+    assert resumes == [None, "sid-1", None]
+    assert store.get("discord:1").sdk_session_id == "sid-1"  # the new session was recorded
+
+
+def test_session_gone_walks_the_exception_chain():
+    from personal_claude_assistant.core.agent import session_gone
+
+    inner = RuntimeError("Error: No conversation found with session ID: abc")
+    try:
+        raise ValueError("wrapper") from inner
+    except ValueError as outer:
+        assert session_gone(outer)
+    assert not session_gone(RuntimeError("something else"))
+    assert not session_gone(None)

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from ..core.notice import LANGUAGES
@@ -82,12 +83,33 @@ def uniform(it: dict[str, Any]) -> dict[str, Any]:
     return {**it, "source": source, "urgency": urgency, "answer": answer_spec(it)}
 
 
+def created_ts(value: Any) -> float | None:
+    """`created` as epoch seconds (sources give a number, a numeric string or an ISO time); None if unusable."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    text = str(value).strip()
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def order(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Urgency (high first), then oldest first; items without a time go last within their urgency."""
-    return sorted(
-        items,
-        key=lambda i: (URGENCY.index(i["urgency"]), i.get("created") is None, i.get("created") or 0),
-    )
+    """Urgency (high first), then oldest first; items without a (usable) time go last within their urgency."""
+
+    def key(i: dict[str, Any]) -> tuple[int, bool, float]:
+        ts = created_ts(i.get("created"))
+        return URGENCY.index(i["urgency"]), ts is None, ts or 0.0
+
+    return sorted(items, key=key)
 
 
 def _kind(text: str, body: dict[str, Any], notice: dict[str, Any]) -> str:

@@ -101,6 +101,17 @@ def _ms(since: float) -> int:
     return round((time.perf_counter() - since) * 1000)
 
 
+def session_gone(exc: BaseException | None) -> bool:
+    """True when the Claude CLI could not resume a stored session ("No conversation found ...")."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if "no conversation found" in str(exc).lower():
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def _tool_summary(tools: Counter[str]) -> str:
     return ",".join(f"{n}:{c}" if c > 1 else n for n, c in tools.most_common()) or "-"
 
@@ -375,7 +386,17 @@ class MasterAgent:
                     return await self._run(session_key, prompt, user_turn, is_dm, images, on_text)
 
             # the timeout covers the wait for a run slot too: a stuck queue never hangs a chat
-            reply = await asyncio.wait_for(slotted(), timeout=self.cfg.timeout_seconds)
+            try:
+                reply = await asyncio.wait_for(slotted(), timeout=self.cfg.timeout_seconds)
+            except Exception as e:
+                info = self.store.get(session_key)
+                if not (info and info.sdk_session_id and session_gone(e)):
+                    raise
+                # The CLI keeps a chat's history on the machine it ran on: after a move to another machine (or
+                # a cleaned ~/.claude) the stored id points nowhere. Start a fresh session once, don't fail.
+                log.warning("claude session for %s is gone; starting a fresh one", session_key)
+                self.reset(session_key)
+                reply = await asyncio.wait_for(slotted(), timeout=self.cfg.timeout_seconds)
         except TimeoutError:
             log.warning("agent timed out for %s", session_key)
             return AgentReply(
