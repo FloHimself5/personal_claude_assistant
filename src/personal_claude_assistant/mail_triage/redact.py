@@ -102,7 +102,8 @@ class Redactor:
             if m.group(1) not in _NOT_NAMES
         ]
         for name in sorted({*self.names, *found}, key=len, reverse=True):
-            for part in dict.fromkeys([name, *name.split()]):
+            # the words of a name without the punctuation a From header adds ("Muster, Alex")
+            for part in dict.fromkeys([name, *re.split(r"[\s,;()\"'<>]+", name)]):
                 if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
                     continue
                 # also as letterheads and address lines write it (MUSTER) and, for a name that came

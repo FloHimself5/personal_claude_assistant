@@ -163,6 +163,14 @@ def test_redaction_finds_phone_numbers_with_the_area_code_in_brackets():
     assert redact(plain).text == plain
 
 
+def test_redaction_splits_a_sender_name_written_with_punctuation():
+    text = "Herr Example hat angerufen, Pat meldet sich."
+    for header_name in ("Example, Pat", '"Pat Example" (Hausverwaltung)', "Example,Pat"):
+        r = redact(text, [header_name])
+        assert "Example" not in r.text and "Pat" not in r.text, header_name
+        assert r.restore(r.text) == text
+
+
 def test_redaction_finds_links_without_a_scheme():
     text = "Ihr Portal: www.hv-beispiel.example/mieter/4711?t=abc und HTTPS://hv-beispiel.example/x."
     r = redact(text)
