@@ -259,7 +259,10 @@ class MessageService:
         who = self.person(m.from_instance)
         footer = ""
         if m.reply_to is not None and (orig := self.store.get(m.reply_to)) is not None:
-            footer = f"↩ {snippet(orig.text)}"
+            # quote only a message this instance sent or received: a reply may be addressed to a
+            # third member, who must not read what two others wrote to each other
+            if self.me in (orig.from_instance, orig.to_instance):
+                footer = f"↩ {snippet(orig.text)}"
         buttons = [] if self._is_ack(m) else [CardButton(q) for q in self._replies_for(m)]
         card = Card(title=f"💬 From {who}", subtitle=m.text, buttons=buttons, footer=footer)
         return f"💬 From {who}: {m.text}", card

@@ -99,6 +99,34 @@ async def test_free_text_reply_to(pair):
     assert "#" in b.recent_text() and "from Alice" in b.recent_text()
 
 
+async def test_reply_sent_to_a_third_member_does_not_quote_the_original(tmp_path):
+    """Carol writes to Alice; Alice answers with `reply_to` but addressed to Bob: Bob's card must not
+    show what Carol wrote to Alice."""
+    db = tmp_path / "shared" / "messages" / "messages.db"
+    members = {**MEMBERS, "carol": "Carol"}
+    pa, pb, pc = Posts(), Posts(), Posts()
+    a, b, c = (
+        MessageService(MessageStore(db), n, members, p)
+        for n, p in (("alice", pa), ("bob", pb), ("carol", pc))
+    )
+    try:
+        secret, _ = c.send("alice", "Surprise party for Robert on Friday")
+        await a.poll_once()
+        a.send("bob", "Are you free on Friday?", reply_to=secret.id)
+        await b.poll_once()
+        (post,) = pb.posts
+        assert post["card"].subtitle == "Are you free on Friday?" and post["card"].footer == ""
+        assert "Surprise" not in str(pb.posts)
+        # the ordinary case still quotes: Alice answers Carol
+        a.send(None, "Count me in", reply_to=secret.id)
+        await c.poll_once()
+        card = next(p["card"] for p in pc.posts if p["text"].startswith("💬"))
+        assert card.footer == "↩ Surprise party for Robert on Friday"
+    finally:
+        for s in (a, b, c):
+            s.store.close()
+
+
 async def test_timed_delivery(pair):
     a, b, pa, pb = pair
     at = (datetime.now().astimezone() + timedelta(hours=2)).replace(second=0, microsecond=0)
