@@ -33,7 +33,7 @@ unset DISCORD_TOKEN ANTHROPIC_API_KEY BRAVE_API_KEY DASHBOARD_TOKEN ZEPP_EMAIL Z
 if [ "$SEED" = 1 ]; then
   uv run python scripts/screenshots/seed_demo.py --root "$JARVIS_ROOT"
 fi
-python3 scripts/screenshots/kiosk_demo_config.py "$JARVIS_HOME/config.yaml"
+uv run python scripts/screenshots/kiosk_demo_config.py "$JARVIS_HOME/config.yaml"
 
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 [ -x "$CHROME" ] || { echo "Chrome not found at $CHROME (set CHROME=...)" >&2; exit 1; }
