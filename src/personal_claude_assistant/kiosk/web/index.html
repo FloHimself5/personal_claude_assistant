@@ -37,7 +37,10 @@
     <div id="stage">
       <canvas id="orb" class="orb" aria-hidden="true"></canvas>
       <p id="orb-state" class="orb-state" aria-live="polite"></p>
-      <p id="you" class="you"></p>
+      <div id="heard" class="heard" hidden>
+        <span id="heard-label" class="lab"></span>
+        <p id="you" class="you"></p>
+      </div>
       <p id="say" class="say" aria-live="polite"></p>
       <div class="talkrow">
         <button id="talk" type="button" class="talk" data-i18n="talk">Hold to talk</button>
@@ -50,6 +53,7 @@
       <button type="button" class="chip" data-panel="plugs" data-i18n="plugs">Plugs</button>
       <button type="button" class="chip" data-panel="timer" data-i18n="timer">Timer</button>
       <button type="button" class="chip" data-panel="today" data-i18n="today">Today</button>
+      <button type="button" class="chip" data-panel="history" data-i18n="history">History</button>
       <button type="button" class="chip small" id="kbd-toggle" data-i18n="type">Type</button>
     </nav>
     <form id="chat-form" autocomplete="off" hidden>

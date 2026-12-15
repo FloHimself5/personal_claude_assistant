@@ -361,3 +361,36 @@ def test_kiosk_talk_labels_in_both_languages_and_touch_css():
     assert "Hold the orb to talk" in en and "Release to cancel" in en and "SENDING" in en
     css = (_web_dir() / "style.css").read_text()
     assert "touch-action: none" in css and "user-select: none" in css and "-webkit-touch-callout: none" in css
+
+
+def test_kiosk_heard_block_and_history_panel():
+    html = (_web_dir() / "index.html").read_text()
+    js = _web_js()
+    for i in ("heard", "heard-label", "you"):
+        assert f'id="{i}"' in html
+    assert 'data-panel="history"' in html
+    en, de = js.split("    de: {", 1)
+    for key in (
+        "iheard",
+        "transcribing",
+        "nounderstand",
+        "sendfail",
+        "history",
+        "histheard",
+        "histjarvis",
+        "histempty",
+    ):
+        assert re.search(rf"\b{key}:", en), key
+        assert re.search(rf"\b{key}:", de), key
+    assert "I heard" in en and "Ich habe verstanden" in de
+    assert "Transcribing..." in en and "Ich höre nach..." in de
+    assert "I could not understand that, please try again" in en
+    assert "Could not send, please try again" in en
+    # the only new fetch is GET /messages (limit 40), through api()
+    assert '"/messages?limit=40"' in js
+    assert "history: pHistory" in js
+    css = (_web_dir() / "style.css").read_text()
+    assert "-webkit-line-clamp: 3" in css and ".heard.transcribing" in css
+    assert not re.search(
+        r"location\.(href|assign|replace)\s*=|window\.open|<a\s|\sstyle=|\sonclick=", js + html
+    )

@@ -110,6 +110,16 @@ Kiosk state -> app state (`JarvisOrb.KIOSK_STATES`):
 The accent is Blue (197, the app's default); `orb.js` is not part of the auto-update check (only `app.js` is),
 so an orb-only change shows after the next reload.
 
+## What Jarvis heard
+Directly under the orb an "I heard" block (DE "Ich habe verstanden") shows the transcript in quotes in large
+type (3 lines, then an ellipsis), as soon as the server's user message arrives, and keeps it until the next
+recording or typed message starts. Between release and transcript it says "Transcribing..." with a pulse
+(reduced motion: no pulse). An empty transcript or one without letters/digits shows "I could not understand
+that, please try again" and resets the orb (nothing stays "working"); a failed upload shows "Could not send,
+please try again". The reply stays below, set apart by an accent bar. The **History** chip opens a panel with
+the last 10 exchanges of this kiosk's own chat (`GET /messages?limit=40`, already allowed): time, "I heard:",
+"Jarvis:" (cut at 200 characters, tap to expand), newest first, refreshed when opened and when a message arrives.
+
 ## Open it on the Steam Deck
 Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair
 once; after that the Deck can boot straight into it (autostart entry running the same command). **Settings:** the gear button (top right of the home screen; on the idle clock a tap wakes it, then tap the gear) opens a full-height Settings panel: language, sound, dim-to-clock delay (1/2/5/10 min), full screen on/off, `Forget this kiosk` (two taps, back to pairing), server status, and at the very bottom a big `Exit kiosk` button (asks `Leave`/`Stay`, leaves full screen, calls `window.close()`; if the window stays open it shows how to close it with Alt+F4). **To leave without the panel:** hold the clock on the idle screen, or the small dot in the

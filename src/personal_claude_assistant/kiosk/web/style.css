@@ -44,8 +44,14 @@ form { display: flex; gap: 12px; }
 /* the hold-to-talk controls: no scroll/zoom gestures, no selection, magnifier or long-press menu */
 .orb, .talk { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 .orb-state { margin: 0; color: var(--m); min-height: 1.3em; font-size: 22px; }
-.you { margin: 0; color: var(--m); font-size: 26px; max-width: 900px; min-height: 1.2em; }
-.say { margin: 0; font-size: 34px; line-height: 1.3; max-width: 960px; max-height: 5.4em; overflow-y: auto; user-select: text; }
+.heard { display: flex; flex-direction: column; gap: 4px; max-width: 900px; width: 100%; padding: 8px 20px; border-radius: 20px; background: var(--b1); border: 2px solid var(--b3); }
+.heard .lab { min-height: 1.2em; }
+.heard.transcribing .lab { animation: pulse 1.2s ease-in-out infinite; }
+.heard.fail, .heard.sendfail { border-color: var(--bad); }
+.heard.fail .you, .heard.sendfail .you { color: var(--bad); font-weight: 600; }
+.you { margin: 0; color: var(--t); font-size: 30px; font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.you:empty { display: none; }
+.say { margin: 0; border-left: 4px solid var(--a); padding-left: 16px; font-size: 34px; line-height: 1.3; max-width: 960px; max-height: 5.4em; overflow-y: auto; user-select: text; }
 .say.err { color: var(--bad); }
 .talkrow { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
 .talk { min-height: 96px; min-width: 300px; border-radius: 99px; background: var(--a); border-color: var(--a); color: #06222d; font: 700 38px system-ui, sans-serif; padding: 0 56px; }
@@ -127,3 +133,7 @@ button.gear { width: 64px; height: 64px; padding: 0; border-color: var(--t); col
 .lp.scenes button { flex: 1 1 40%; font-size: 22px; }
 .lp button.on { background: var(--a); border-color: var(--a); color: #06222d; font-weight: 700; }
 .row.late { border-color: var(--wn); }
+.row.hist { min-height: 88px; padding: 10px 16px; align-items: flex-start; }
+.row.hist .hq, .row.hist .ha { display: block; font-size: 24px; }
+.row.hist .ha { color: var(--m); margin-top: 4px; }
+.row.hist.more { cursor: pointer; }

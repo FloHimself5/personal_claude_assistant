@@ -43,6 +43,9 @@
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
       departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
+      iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again",
+      sendfail: "Could not send, please try again", history: "History", histheard: "I heard: ", histjarvis: "Jarvis: ",
+      histempty: "No messages yet.",
       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
       leave_fail: "This window cannot close itself. Press Alt+F4, or Steam button + X for the keyboard, then Alt+F4",
       settings: "Settings", set_lang: "Language", set_sound: "Sound", set_dim: "Dim to clock after", set_screen: "Screen",
@@ -65,6 +68,9 @@
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
       departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
+      iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen",
+      sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen", history: "Verlauf", histheard: "Ich habe verstanden: ", histjarvis: "Jarvis: ",
+      histempty: "Noch keine Nachrichten.",
       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
       leave_fail: "Dieses Fenster kann sich nicht selbst schliessen. Alt+F4 druecken, oder Steam-Taste + X fuer die Tastatur, dann Alt+F4",
       settings: "Einstellungen", set_lang: "Sprache", set_sound: "Ton", set_dim: "Uhr anzeigen nach", set_screen: "Bildschirm",
@@ -132,6 +138,22 @@
     $("say").className = "say" + (isErr ? " err" : "");
   }
 
+  // the "I heard" block: what Jarvis understood, kept until the next recording or typed message
+  let heard = { mode: "none", text: "" };
+  function setHeard(mode, text) {
+    heard = { mode: mode, text: text || "" };
+    renderHeard();
+  }
+  function renderHeard() {
+    const box = $("heard");
+    const m = heard.mode;
+    box.hidden = m === "none";
+    box.className = "heard " + m;
+    $("heard-label").textContent = m === "transcribing" ? t("transcribing") : m === "text" ? t("iheard") : "";
+    $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "sendfail" ? t("sendfail") : "";
+  }
+  function hasWords(s) { return /[\p{L}\p{N}]/u.test(s || ""); }
+
   function applyLang() {
     document.documentElement.lang = lang;
     document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); });
@@ -142,6 +164,7 @@
     renderTalk();
     renderSettings();
     renderLabel();
+    renderHeard();
     if (panel) openPanel(panel);
   }
   function setLang() {
@@ -302,7 +325,7 @@
     const r = { mr: mr, stream: stream, chunks: [], started: Date.now(), cancel: false, ctx: null, raf: 0, timer: 0, tick: 0 };
     rec = r;
     say("");
-    $("you").textContent = "";
+    setHeard("none");
     mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) r.chunks.push(ev.data); };
     mr.onstop = () => finishRecording(r, mime || mr.mimeType || "audio/webm");
     mr.start();
@@ -351,6 +374,7 @@
     const blob = new Blob(r.chunks, { type: base });
     busy = true;
     sending = true;
+    setHeard("transcribing");
     refreshOrb();
     const fd = new FormData();
     fd.append("file", blob, "voice." + ext);
@@ -364,7 +388,7 @@
       if (m) render(m);
     } catch (e) {
       busy = false; sending = false;
-      if (token) { say(t("uploadfail"), true); banner(""); }
+      if (token) { say(t("uploadfail"), true); banner(""); setHeard("sendfail"); }
       refreshOrb();
     }
   }
@@ -375,7 +399,12 @@
     const had = seen.get(m.id);
     seen.set(m.id, true);
     if (m.role === "user") {
-      if (m.text) $("you").textContent = m.text;
+      if (!had) say("");
+      if (hasWords(m.text)) setHeard("text", m.text);
+      else if (!had || heard.mode === "transcribing") { // nothing usable was understood: do not wait for a reply
+        setHeard("fail");
+        busy = false; sending = false;
+      }
     } else if (!had || m.text) {
       if (!had) {
         busy = false; sending = false;
@@ -385,6 +414,7 @@
     }
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
     if (!had) refreshOrb();
+    if (!had && panel === "history") refreshHistory();
   }
   async function loadHistory() {
     const r = await api("/messages?limit=10");
@@ -393,7 +423,7 @@
     msgs.forEach((m) => seen.set(m.id, true)); // history is not replayed or spoken
     const lastUser = msgs.filter((m) => m.role === "user").pop();
     const lastBot = msgs.filter((m) => m.role !== "user").pop();
-    if (lastUser) $("you").textContent = lastUser.text || "";
+    if (lastUser && hasWords(lastUser.text)) setHeard("text", lastUser.text);
     if (lastBot) say(lastBot.text || "");
   }
   // connection state shared by the events stream and the status poll
@@ -474,7 +504,7 @@
   async function sendText(text) {
     busy = true;
     audioWindow = Date.now() + 120000;
-    $("you").textContent = text;
+    setHeard("text", text);
     say("");
     refreshOrb();
     try {
@@ -547,11 +577,60 @@
     const body = $("drawer-body");
     body.textContent = "";
     body.appendChild(el("p", "muted", t("loading")));
-    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday }[name];
+    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday, history: pHistory }[name];
     fn(body).catch((e) => { if (panel === name && token) { body.textContent = ""; body.appendChild(el("p", "err", t("unavailable"))); } });
   }
   function fill(body) { body.textContent = ""; return body; }
   function unavailable(body) { fill(body).appendChild(el("p", "muted", t("unavailable"))); }
+
+  // history: the last 10 exchanges (what Jarvis heard, what it answered), newest first
+  const HIST_CUT = 200;
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function histTime(sec) {
+    const d = new Date(sec * 1000);
+    const hm = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    return d.toDateString() === new Date().toDateString() ? hm : pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + ". " + hm;
+  }
+  function exchanges(msgs) {
+    const out = [];
+    msgs.forEach((m) => {
+      if (m.role === "user") out.push({ at: m.created, heard: m.text || "", reply: "" });
+      else if (out.length && !out[out.length - 1].reply && m.text) out[out.length - 1].reply = m.text;
+    });
+    return out.slice(-10).reverse();
+  }
+  function histRow(x) {
+    const row = el("div", "row hist");
+    const box = el("div", "grow");
+    box.appendChild(el("span", "sub", histTime(x.at)));
+    box.appendChild(el("span", "hq", t("histheard") + x.heard));
+    if (x.reply) {
+      const long = x.reply.length > HIST_CUT;
+      const a = el("span", "ha", t("histjarvis") + (long ? x.reply.slice(0, HIST_CUT) + "\u2026" : x.reply));
+      box.appendChild(a);
+      if (long) {
+        let open = false;
+        row.classList.add("more");
+        row.addEventListener("click", () => {
+          open = !open;
+          a.textContent = t("histjarvis") + (open ? x.reply : x.reply.slice(0, HIST_CUT) + "\u2026");
+        });
+      }
+    }
+    row.appendChild(box);
+    return row;
+  }
+  async function pHistory(body) {
+    const r = await api("/messages?limit=40");
+    if (!r.ok) return unavailable(body);
+    const list = exchanges((await r.json()).messages || []);
+    const top = body.scrollTop;
+    fill(body);
+    if (!list.length) body.appendChild(el("p", "muted", t("histempty")));
+    list.forEach((x) => body.appendChild(histRow(x)));
+    body.scrollTop = top;
+  }
+  function refreshHistory() { pHistory($("drawer-body")).catch(() => { /* keep what is shown */ }); }
 
   // shopping
   async function pShopping(body) {
