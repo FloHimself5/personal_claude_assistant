@@ -101,7 +101,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.7 -->
 <!-- auto:stats -->
-Version **0.7.3** (Android app 0.7.3) · 49 pluggable built-in features · about 196 MCP tools · about 2984 tests
+Version **0.7.5** (Android app 0.7.5) · 50 pluggable built-in features · about 200 MCP tools · about 3274 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -176,8 +176,8 @@ valid across turns. Everything that changes lives in the user turn:
   snippets; only those leave the machine. A recall eval (`tests/test_recall_eval.py`, `scripts/recall_eval.py`)
   scores recall@5 without a model call.
 - **Every user turn:** the day facts line and the `[glance: ...]` block (open todos, next events).
-- **Session resets:** a chat session is summarized into the daily note and restarted after 40 turns, after
-  180 minutes idle and at the nightly reset. If the summary call fails the session is kept and retried, so
+- **Session resets:** a chat session is summarized into the daily note and restarted after 20 turns, after
+  60 minutes idle and at the nightly reset. If the summary call fails the session is kept and retried, so
   nothing is lost.
 - **Nightly memory upkeep:** long-term memory is split by topic (`memory/people.md`, `places.md`,
   `preferences.md`, `projects.md`); `MEMORY.md` becomes a generated index (the first run migrates it, with a
@@ -282,6 +282,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `memo` | The memo feature: a long voice message (or one starting with "memo"/"Notiz", or `/memo <text>`) is split |
 | `learned` | The learned feature: weekly "What Jarvis learned" card, `/learned`, the `learned_review` chat tool |
 | `birthdays` | The birthdays feature: contacts birthdays, gift ideas, reminders (7 days ahead and on the day) |
+| `findphone` | The findphone feature: `find_phone` tool, `/findphone`, `POST /devices/ring` and `/devices/ring/stop` |
 | `health_weekly` | One calm weekly health card: steps, sleep and activity of the last 7 days next to the 7 before |
 | `recipe_drafts` | Recipe drafts in chat: a compact confirm card (Save / Discard, or Update / Keep both for a duplicate) for |
 | `notes` | The notes feature: quick notes (#tags, pin), an optional daily journal line, full-text search |
