@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS audit (
 """
 GENESIS = "0" * 64
 MAX_TEXT = 300
+MAX_DETAIL = 2000
 
 
 @dataclass
@@ -48,6 +49,16 @@ class AuditEntry:
 
 def _clip(text: Any) -> str:
     return " ".join(str(text).split())[:MAX_TEXT]
+
+
+def _detail(text: str | None) -> dict[str, Any]:
+    """The stored detail; a row written before long details were wrapped (cut in the middle of its
+    JSON) is shown as text instead of breaking the whole listing."""
+    try:
+        value = json.loads(text or "{}")
+    except ValueError:
+        return {"truncated": (text or "")[:MAX_TEXT]}
+    return value if isinstance(value, dict) else {"value": value}
 
 
 def _digest(prev: str, at: float, actor: str, action: str, target: str, detail: str, result: str) -> str:
@@ -77,7 +88,9 @@ class AuditLog:
         """Append one entry. `detail` must only hold setting names and values, never secrets."""
         at = float(self.clock())
         actor, action, target, result = _clip(actor), _clip(action), _clip(target), _clip(result)
-        det = json.dumps(detail or {}, ensure_ascii=False, sort_keys=True, default=str)[:2000]
+        det = json.dumps(detail or {}, ensure_ascii=False, sort_keys=True, default=str)
+        if len(det) > MAX_DETAIL:  # cut text is no JSON any more: keep the start as one readable value
+            det = json.dumps({"truncated": det[: MAX_DETAIL - 100]}, ensure_ascii=False)
         with self._db.lock:
             self._db.execute("BEGIN IMMEDIATE")  # other instances may append at the same time
             try:
@@ -100,7 +113,7 @@ class AuditLog:
             "SELECT id, at, actor, action, target, detail, result FROM audit ORDER BY id DESC LIMIT ?",
             (max(1, min(int(limit), 1000)),),
         ).fetchall()
-        return [AuditEntry(r[0], r[1], r[2], r[3], r[4], json.loads(r[5] or "{}"), r[6]) for r in rows]
+        return [AuditEntry(r[0], r[1], r[2], r[3], r[4], _detail(r[5]), r[6]) for r in rows]
 
     def verify(self) -> bool:
         """True when every row's hash matches its content and links to the row before it."""

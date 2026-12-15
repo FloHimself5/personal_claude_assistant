@@ -52,6 +52,22 @@ def test_audit_chain_and_tamper(tmp_path):
     assert not AuditLog(tmp_path / "shared" / "admin" / "audit.db").verify()
 
 
+def test_audit_long_detail_stays_readable(tmp_path):
+    """A detail over the size limit was cut in the middle of its JSON: `record` raised after the row
+    was written and every later `recent()` failed on that row."""
+    log = AuditLog(tmp_path / "audit.db")
+    entry = log.record("console", "settings.set", "sam", {"key": "notes.text", "value": "x" * 5000})
+    assert set(entry.detail) == {"truncated"} and entry.detail["truncated"].startswith('{"key": "notes.text"')
+    assert len(entry.detail["truncated"]) < 2000
+    log.record("console", "feature.set", "sam", {"a": 1})
+    assert [e.detail for e in log.recent()] == [{"a": 1}, entry.detail] and log.verify()
+    # a row an older version stored cut off does not break the listing either
+    log._db.execute("UPDATE audit SET detail = ? WHERE id = 2", ('{"a": "cut of',))
+    log._db.commit()
+    assert log.recent()[0].detail == {"truncated": '{"a": "cut of'}
+    assert log.recent()[1].detail == entry.detail
+
+
 # --- network guard ---------------------------------------------------------------------------------
 
 
