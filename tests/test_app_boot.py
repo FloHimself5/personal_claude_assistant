@@ -535,3 +535,44 @@ async def test_malformed_bodies_are_refused_not_crashed_on(home, monkeypatch):
         assert got == cases
         ok = await c.post("/api/v1/todos", headers=auth, json={"text": "call", "due": "2026-12-24"})
         assert ok.status_code == 200 and ok.json()["todo"]["due"] == "2026-12-24"  # valid input still works
+
+
+async def test_kiosk_token_is_denied_on_every_route_off_the_allow_list(home, monkeypatch):
+    """Fully wired app, every registered route (feature routes included): a kiosk token gets 403 (or no
+    access at all) anywhere off the kiosk allow-list; a new route is denied until listed on purpose."""
+    import re
+
+    from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
+
+    monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    for name in MORE_ROUTES:
+        cfg[name] = {**(cfg.get(name) or {}), "enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    settings = load_settings("config.yaml")
+    devices = DeviceStore(settings.data_dir / "app.db")
+    kiosk_code = devices.new_code("owner1", role="kiosk")[0]
+    devices.close()
+    async with running_app(monkeypatch) as (app, c, code):
+        routes = http_routes(app.dash_server.config.app)
+        r = await c.post("/api/v1/pair", json={"code": kiosk_code, "device_name": "deck"})
+        auth = {"Authorization": f"Bearer {r.json()['token']}"}
+        prefix = "/api/v1"
+        api = {(m, p[len(prefix) :]) for m, p in routes if p.startswith(prefix)}
+        assert KIOSK_ROUTES <= api  # no stale allow-list entry
+        leaked: list[tuple[str, str, int]] = []
+        denied = 0
+        for method, path in sorted(routes - OPEN_ROUTES):
+            if path.startswith(prefix + "/files/"):
+                continue  # signed URLs carry their own check
+            if (method, path[len(prefix) :]) in KIOSK_ROUTES and path.startswith(prefix):
+                continue
+            url = re.sub(r"\{[^}]+\}", "1", path)
+            resp = await c.request(method, url, headers=auth, json={})
+            ok_denied = resp.status_code in (401, 403) or resp.status_code in (303, 307)
+            if path.startswith(prefix) and resp.status_code != 403:
+                ok_denied = False
+            if not ok_denied:
+                leaked.append((method, path, resp.status_code))
+            denied += 1
+        assert leaked == [] and denied > 300

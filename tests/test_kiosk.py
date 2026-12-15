@@ -311,3 +311,52 @@ async def test_bad_kiosk_token_never_echoed(parts, clock, tmp_path, caplog):
         _, tok, _ = pair(devices, "Deck", ROLE_KIOSK)
         r = await client.delete(f"{PREFIX}/todos/1", headers={"Authorization": f"Bearer {tok}"})
         assert r.status_code == 403 and tok not in r.text and tok not in caplog.text
+
+
+async def test_kiosk_status_is_minimal(parts, clock, tmp_path):
+    ch, devices = parts
+    kiosk_auth, _, _ = pair(devices, "Deck", ROLE_KIOSK)
+    owner_auth, _, _ = pair(devices, "Phone")
+    _, client = make_app(ch, devices, clock, tmp_path)
+    async with client:
+        k = (await client.get(f"{PREFIX}/status", headers=kiosk_auth)).json()
+        o = (await client.get(f"{PREFIX}/status", headers=owner_auth)).json()
+    assert set(k) == {"ok", "name", "ready", "device", "kiosk"} and USER not in str(k)
+    assert o["user"] == USER and "features" in o
+
+
+async def test_kiosk_events_and_messages_are_scoped_to_its_own_chat(parts, clock, tmp_path):
+    from personal_claude_assistant.core.interfaces import Notice, OutgoingMessage
+
+    ch, devices = parts
+    kiosk_auth, _, kdev = pair(devices, "Deck", ROLE_KIOSK)
+    owner_auth, _, _ = pair(devices, "Phone")
+    router = make_router(ch, FakeAgent())
+    _, client = make_app(ch, devices, clock, tmp_path)
+    async with client, running(ch, router.handle):
+        # owner-side content: a chat message, a needs-you notice, a live event
+        await ch.send(OutgoingMessage(USER, "OWNERSECRET mail from the bank"))
+        await ch.send(
+            OutgoingMessage(
+                USER,
+                "OWNERSECRET inbox item",
+                notice=Notice(kind="inbox", tier="now", open="inbox", title="OWNERSECRET", body="x"),
+            )
+        )
+        ch.broadcast("my_day", {"text": "OWNERSECRET"})
+        await client.post(f"{PREFIX}/chat", headers=kiosk_auth, json={"text": "lights on"})
+        await ch.drain()
+        for url in (f"{PREFIX}/events?stream=0", f"{PREFIX}/messages"):
+            body = (await client.get(url, headers=kiosk_auth)).text
+            assert "OWNERSECRET" not in body and "lights on" in body, url
+        ev = await client.get(f"{PREFIX}/events?stream=0", headers={**kiosk_auth, "Last-Event-ID": "0"})
+        assert "OWNERSECRET" not in ev.text
+        assert "OWNERSECRET" in (await client.get(f"{PREFIX}/messages", headers=owner_auth)).text
+        # member-to-member messages and the owner's other routes are not reachable
+        for path in ("/messages/latest", "/inbox", "/today"):
+            assert (await client.get(PREFIX + path, headers=kiosk_auth)).status_code == 403
+        # the live stream of the kiosk carries only its own chat
+        q = ch.subscribe(kiosk_chat_id(kdev.id))
+        ch.broadcast("my_day", {"text": "OWNERSECRET"})
+        await ch.send(OutgoingMessage(USER, "OWNERSECRET again"))
+        assert q.empty()

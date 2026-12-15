@@ -292,6 +292,14 @@ def app_api_router(
 
     @router.get("/status")
     async def status(device: Authed) -> dict[str, Any]:
+        if device.is_kiosk:  # ping only: no owner id, features, instance or role details
+            return {
+                "ok": True,
+                "name": "jarvis",
+                "ready": channel.ready,
+                "device": device.name,
+                "kiosk": True,
+            }
         return {
             "ok": True,
             "name": "jarvis",
