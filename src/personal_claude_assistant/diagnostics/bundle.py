@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from .logsetup import ERRORS_FILE
-from .redact import hide_personal
+from .redact import hide_names, hide_personal
 from .tracker import ErrorGroup
 
 SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|api_?key|credential|cookie|auth")
@@ -158,8 +158,10 @@ def build_bundle(
     now: datetime | None = None,
     home: str | None = None,
     focus: list[str] | None = None,
+    names: Iterable[str] = (),
 ) -> str:
-    """The whole bundle as Markdown; every part passes `redact` (plus Discord ids and $HOME masked)."""
+    """The whole bundle as Markdown; every part passes `redact` (plus Discord ids and $HOME masked).
+    `names`: people's names to show as `<name>` wherever they turn up (log lines, tracebacks, tasks)."""
     now = now or datetime.now().astimezone()
     parts = [f"# Debug bundle {now.isoformat(timespec='seconds')}", "", *(focus or []), "## Versions"]
     parts += [f"- {k}: {v}" for k, v in vers.items()] + [f"- git HEAD: {head}", ""]
@@ -194,7 +196,22 @@ def build_bundle(
     ]
     parts += ["```", "", "## .env keys", *(f"- {k}" for k in env), ""]
     text = "\n".join(parts)
-    return mask(text, home)
+    return hide_names(mask(text, home), names)
+
+
+def known_names(settings: Any) -> list[str]:
+    """The names this instance already knows it should keep to itself: the mail setting
+    `redact_names` (the owner, family), this instance's person, the admin and the partner."""
+
+    def get(path: str) -> Any:
+        value: Any = settings
+        for part in path.split("."):
+            value = getattr(value, part, None)
+        return value
+
+    listed = get("mail_triage.redact_names") or []
+    single = [get("instance.person"), get("instance.admin_name"), get("mealplan.partner")]
+    return [n for n in [*listed, *single] if isinstance(n, str) and n.strip()]
 
 
 def write_bundle(
@@ -229,6 +246,7 @@ def write_bundle(
             now=now,
             home=str(Path.home()),
             focus=focus,
+            names=known_names(settings),
         )
     finally:
         store.close()

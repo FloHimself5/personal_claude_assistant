@@ -739,6 +739,52 @@ def test_bundle_config_hides_mail_names_device_and_flag_values():
     assert "notes-server" in text and "9000" in text
 
 
+def test_hide_names_whole_words_and_lower_case_only_in_paths():
+    from personal_claude_assistant.diagnostics.redact import hide_names
+
+    names = ["Pat Example", "Will", "Main", ""]
+    text = "briefing for Pat failed; EXAMPLE, PAT in /srv/jarvis/pat/data, mail pat@host; Patricia stays"
+    assert hide_names(text, names) == (
+        "briefing for <name> failed; <name>, <name> in /srv/jarvis/<name>/data, mail pat@host; Patricia stays"
+    )
+    # a lower-case word that only looks like a name stays readable; an instance name is no person
+    assert hide_names("it will retry on main, Will said", names) == "it will retry on main, <name> said"
+    assert hide_names("origin/main and /home/x/will/", names) == "origin/main and /home/x/<name>/"
+    assert hide_names("nothing to hide", []) == "nothing to hide"
+    assert hide_names(hide_names(text, names), names) == hide_names(text, names)  # idempotent
+
+
+def test_write_bundle_hides_the_names_the_settings_already_know(tmp_path, monkeypatch):
+    from personal_claude_assistant.config import InstanceConfig, MailTriageConfig, MealPlanConfig
+    from personal_claude_assistant.diagnostics.bundle import known_names, write_bundle
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    base, logs = tmp_path / "base", tmp_path / "logs"
+    base.mkdir()
+    logs.mkdir()
+    (logs / "errors.log").write_text(
+        "ERROR birthdays: no contact for Zedfirst Zedlast\nERROR us: message to quinn failed for Robin\n"
+        "ERROR x: cannot read /srv/jarvis/quinn/data/state.db\n"
+    )
+    settings = Settings(
+        base_dir=base,
+        data_dir=tmp_path / "data",
+        logging=LoggingConfig(dir=logs),
+        mail_triage=MailTriageConfig(redact_names=["Zedfirst Zedlast"]),
+        instance=InstanceConfig(name="main", person="Robin", admin_name="Robin"),
+        mealplan=MealPlanConfig(partner="quinn"),
+    )
+    assert known_names(settings) == ["Zedfirst Zedlast", "Robin", "Robin", "quinn"]
+    assert known_names(object()) == []
+    (tmp_path / "data").mkdir()
+    text = write_bundle(settings).read_text()
+    for leak in ("Zedfirst", "Zedlast", "Robin", "quinn"):
+        assert leak not in text, leak
+    assert "no contact for <name>\n" in text and "/jarvis/<name>/data/state.db" in text
+    assert "message to <name> failed for <name>" in text
+    assert "name: main" in text  # the instance name itself stays
+
+
 def test_write_bundle_file_has_no_secrets(tmp_path, monkeypatch):
     from personal_claude_assistant.config import TransitConfig
     from personal_claude_assistant.diagnostics.bundle import write_bundle

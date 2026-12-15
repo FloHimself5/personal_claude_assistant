@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 MASK = "<redacted>"
@@ -153,6 +154,38 @@ def hide_personal(text: str, home: str | None = None) -> str:
     text = _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
     text = _PHONE.sub("<phone>", _LATLON.sub(lambda m: m[1] + "<coord>", text))
     return _MAC.sub("<mac>", text)
+
+
+_NOT_A_NAME = {
+    "main",
+    "default",
+    "jarvis",
+    "assistant",
+    "admin",
+    "user",
+    "test",
+    "dev",
+    "home",
+    "work",
+    "prod",
+}
+"""Instance names that are no person's name (a person defaults to the instance name)."""
+
+
+def hide_names(text: str, names: Iterable[str]) -> str:
+    """Known names of people (the owner, family, partner) shown as `<name>`, whole words only: as
+    given, Capitalized and in CAPITALS anywhere; in lower case only as a path or address part
+    (`/alex/`, `@alex`), so that a name like Max or Will does not blank ordinary words."""
+    words = {w for n in names for w in (n.strip(), *re.split(r"[\s,;]+", n)) if len(w) >= 3}
+    words = {w for w in words if w.lower() not in _NOT_A_NAME}
+    if not words or not text:
+        return text
+    cased = {s for w in words for s in (w, w.capitalize(), w.upper())}
+    alt = "|".join(re.escape(w) for w in sorted(cased, key=len, reverse=True))
+    text = re.sub(rf"(?<![\w<])(?:{alt})(?!\w)", "<name>", text)
+    if lower := sorted({w.lower() for w in words} - cased, key=len, reverse=True):
+        text = re.sub(rf"(?<=[/\\@])(?:{'|'.join(map(re.escape, lower))})(?!\w)", "<name>", text)
+    return text
 
 
 class RedactFilter(logging.Filter):
