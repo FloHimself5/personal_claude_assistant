@@ -79,3 +79,38 @@ def test_linger_and_notes(tmp_path):
         return subprocess.CompletedProcess(cmd, 0, "enabled", "")
 
     assert linux_service_notes(tmp_path, ok, linger=True) == []
+
+
+def test_watchdog_loop_pings_only_when_healthy():
+    import tempfile
+
+    path = tempfile.mkdtemp(dir="/tmp") + "/n.sock"
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    srv.bind(path)
+    srv.setblocking(False)
+    env = {"NOTIFY_SOCKET": path, "WATCHDOG_USEC": "100000"}  # ping every 0.05 s
+    ok = [True]
+
+    def drain() -> int:
+        n = 0
+        while True:
+            try:
+                srv.recv(100)
+                n += 1
+            except BlockingIOError:
+                return n
+
+    async def run() -> tuple[int, int]:
+        task = asyncio.create_task(sdnotify.watchdog_loop(env, healthy=lambda: ok[0]))
+        await asyncio.sleep(0.2)
+        healthy_msgs = drain()
+        ok[0] = False
+        await asyncio.sleep(0.1)
+        drain()
+        await asyncio.sleep(0.2)
+        unhealthy_msgs = drain()
+        task.cancel()
+        return healthy_msgs, unhealthy_msgs
+
+    healthy_msgs, unhealthy_msgs = asyncio.run(run())
+    assert healthy_msgs >= 2 and unhealthy_msgs == 0

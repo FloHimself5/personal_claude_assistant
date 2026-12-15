@@ -55,7 +55,9 @@ async def amain(config_path: str, verbose: bool = False) -> int:
     build_agent(app)  # features, MasterAgent, routines, Router + commands
     from .util.sdnotify import watchdog_loop
 
-    beat = asyncio.create_task(watchdog_loop())  # systemd READY + watchdog pings (no-op elsewhere)
+    beat = asyncio.create_task(
+        watchdog_loop()
+    )  # pings only while the loop is not starved; systemd READY + watchdog pings (no-op elsewhere)
     try:
         return await run_app(app)  # background services, wait, shutdown
     finally:

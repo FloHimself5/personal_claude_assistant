@@ -343,7 +343,15 @@ def test_log_buffer():
 def test_healthz_is_unauthenticated(ctx):
     with TestClient(create_app(ctx)) as c:
         r = c.get("/healthz")
-        assert r.status_code == 200 and r.json() == {"ok": True}
+        assert r.status_code == 200 and r.json() == {"ok": True, "ready": True}
+        assert c.get("/healthz?ready=1").status_code == 200
+
+
+def test_healthz_separates_process_up_from_agent_ready(ctx):
+    ctx.agent = None
+    with TestClient(create_app(ctx)) as c:
+        assert c.get("/healthz").json() == {"ok": True, "ready": False}
+        assert c.get("/healthz?ready=1").status_code == 503
 
 
 def test_fingerprints_stable_across_time(ctx, monkeypatch):

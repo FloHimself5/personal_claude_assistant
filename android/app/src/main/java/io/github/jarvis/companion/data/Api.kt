@@ -85,6 +85,16 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun status(): Status = parseStatus(statusJson())
 
+    /** Unauthenticated `GET /healthz` at the server root with a short timeout: true when the process answers. */
+    suspend fun healthz(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder().url(baseUrl.trimEnd('/') + "/healthz").build()
+            pingHttp.newCall(req).execute().use { it.isSuccessful }
+        } catch (e: IOException) {
+            false
+        }
+    }
+
     /** The raw `/status` answer (the app caches it so feature pages stay reachable offline). */
     suspend fun statusJson(): JSONObject = call(request("/status").build())
 
@@ -1065,6 +1075,7 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+        private val pingHttp: OkHttpClient = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
         private val uploadHttp: OkHttpClient = http.newBuilder()
             .writeTimeout(120, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)

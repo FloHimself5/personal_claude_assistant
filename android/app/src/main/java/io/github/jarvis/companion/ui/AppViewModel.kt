@@ -1155,6 +1155,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return byId.values.sortedBy { it.order }
     }
 
+    /** Health ping for the "server not reachable" banner; false when unpaired or the server does not answer. */
+    suspend fun pingServer(): Boolean = api?.healthz() ?: false
+
+    /** Retry button: reconnect the live link now instead of waiting for the backoff. */
+    fun retryConnection() {
+        if (!active || api == null) return
+        backoffMs = 1_000
+        reconnect?.cancel()
+        if (source == null) { if (lastEventId == null) loadLatest() else connectEvents() }
+        offline.flush()
+    }
+
     private fun synced() = _state.update { it.copy(lastSync = System.currentTimeMillis()) }
 
     /** A button answered 409 (already done, maybe from another channel) or 410 (expired): a clear line. */

@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 
 def notify(message: str, env: Mapping[str, str] | None = None) -> bool:
@@ -36,12 +36,24 @@ def watchdog_interval(env: Mapping[str, str] | None = None) -> float | None:
     return usec / 2_000_000 if usec > 0 else None
 
 
-async def watchdog_loop(env: Mapping[str, str] | None = None) -> None:
-    """Announce READY=1, then ping the watchdog until cancelled."""
+async def watchdog_loop(
+    env: Mapping[str, str] | None = None,
+    healthy: Callable[[], bool] | None = None,
+    max_lag: float | None = None,
+) -> None:
+    """Announce READY=1, then ping the watchdog until cancelled. A ping is skipped (so systemd restarts the
+    service after WatchdogSec) when ``healthy()`` is false or the event loop was starved: the sleep overshot
+    by more than ``max_lag`` seconds (default: one interval)."""
     notify("READY=1", env)
     interval = watchdog_interval(env)
     if interval is None:
         return
+    limit = interval if max_lag is None else max_lag
+    loop = asyncio.get_running_loop()
+    lag = 0.0
     while True:
-        notify("WATCHDOG=1", env)
+        started = loop.time()
+        if lag <= limit and (healthy is None or healthy()):
+            notify("WATCHDOG=1", env)
         await asyncio.sleep(interval)
+        lag = loop.time() - started - interval

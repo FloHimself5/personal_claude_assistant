@@ -327,8 +327,12 @@ def create_app(ctx: DashboardContext) -> FastAPI:
         )
 
     @app.get("/healthz")
-    async def healthz() -> dict[str, bool]:
-        return {"ok": True}
+    async def healthz(ready: bool = False) -> JSONResponse:
+        """``ok``: process answers; ``ready``: agent wired up. ``?ready=1`` answers 503 until ready."""
+        is_ready = ctx.agent is not None
+        return JSONResponse(
+            {"ok": True, "ready": is_ready}, status_code=200 if is_ready or not ready else 503
+        )
 
     @app.get("/ops/summary", dependencies=[Depends(require_ops)])
     async def ops_summary() -> dict:

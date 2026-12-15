@@ -163,6 +163,9 @@
     <string name="srv_vpn_off_sub">Jarvis is only reachable over Tailscale</string>
     <string name="srv_open_tailscale">Open Tailscale</string>
     <string name="vpn_banner">Jarvis needs Tailscale · tap to open</string>
+    <string name="server_down_banner">Jarvis server not reachable</string>
+    <string name="server_down_last_seen">last seen %1$s</string>
+    <string name="server_down_retry">Retry</string>
     <string name="srv_live_on">Live updates connected</string>
     <string name="srv_live_off">Live updates disconnected</string>
     <string name="srv_last_sync">Last sync: %1$s</string>
