@@ -484,6 +484,13 @@ plugs:
   #                           #   off_delay_seconds: 30, on_delay_seconds: 0, enabled: true}]
   #                           # lights = any light_set target (light, room, zone, alias group); power between
   #                           # the two thresholds keeps the previous state; `/plug rules` shows the state
+  weekly_line: true           # kWh per plug (+ standby) in the weekly review; `/plug energy [name] [days]`, GET /plugs/energy
+  alerts: []                  # appliance alerts on plug power, edge-triggered, off unless `enabled: true`, e.g.
+  #                           # [{plug: "Washer", kind: cycle_done, enabled: true, label: "Washing machine",
+  #                           #   start_above_w: 20, start_minutes: 2, done_below_w: 4, done_minutes: 3},
+  #                           #  {plug: "Iron", kind: still_on, enabled: true, above_w: 20, minutes: 10}]
+  #                           # cycle_done -> "done" notice; still_on -> asks (Switch off / Leave on) while you
+  #                           # (and your partner, if shared) are away; needs location, strings EN + DE
 
 # Smart home (Philips Hue, CLIP v2): Jarvis tools home_status / light_set / scene_activate, `/light` (`/licht`)
 # for instant control, GET/POST /api/v1/home and the app's Home tab. Pair the bridge once (press its button,

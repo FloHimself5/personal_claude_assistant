@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import tzinfo
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
+from .energy import energy_report, energy_text
+from .readings import ReadingsStore
 from .rules import PlugRules
 from .service import ALL_NAMES, PlugService
 from .shelly import PlugError
 
-TOOLS = ("plug_status", "plug_set", "plug_rule_pause")
+TOOLS = ("plug_status", "plug_set", "plug_rule_pause", "plug_energy")
 NAMES = [f"mcp__plugs__{n}" for n in TOOLS]
 
 PLUGS_PROMPT = (
@@ -25,7 +28,12 @@ def _text(s: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": s}]}
 
 
-def plug_tools(svc: PlugService, rules: PlugRules | None = None) -> list[SdkMcpTool[Any]]:
+def plug_tools(
+    svc: PlugService,
+    rules: PlugRules | None = None,
+    store: ReadingsStore | None = None,
+    tz: tzinfo | None = None,
+) -> list[SdkMcpTool[Any]]:
     @tool(
         "plug_status",
         "Shelly plug state: on/off, power now (W), energy total. Without name: all plugs.",
@@ -79,10 +87,29 @@ def plug_tools(svc: PlugService, rules: PlugRules | None = None) -> list[SdkMcpT
             return _text("no plug rules configured")
         return _text(rules.pause(str(args.get("rule") or ""), float(args.get("hours") or 0) * 3600))
 
-    return [plug_status, plug_set, *([plug_rule_pause] if rules else [])]
+    @tool(
+        "plug_energy",
+        "Energy per plug in kWh per day and per week from the stored readings, plus standby (lowest "
+        "sustained power while on). Optional name and days (default 7). No prices.",
+        {"type": "object", "properties": {"name": {"type": "string"}, "days": {"type": "integer"}}},
+    )
+    async def plug_energy(args: dict[str, Any]) -> dict[str, Any]:
+        if store is None:
+            return _text("no plug readings stored")
+        try:
+            name = svc.resolve(str(args["name"])).name if args.get("name") else ""
+        except LookupError as e:
+            return _text(str(e))
+        days = min(366, max(1, int(args.get("days") or 7)))
+        return _text(energy_text(energy_report(store, name, days, tz)))
+
+    return [plug_status, plug_set, *([plug_rule_pause] if rules else []), *([plug_energy] if store else [])]
 
 
 def create_plugs_server(
-    svc: PlugService, rules: PlugRules | None = None
+    svc: PlugService,
+    rules: PlugRules | None = None,
+    store: ReadingsStore | None = None,
+    tz: tzinfo | None = None,
 ) -> tuple[McpSdkServerConfig, list[str]]:
-    return create_sdk_mcp_server(name="plugs", tools=plug_tools(svc, rules)), list(NAMES)
+    return create_sdk_mcp_server(name="plugs", tools=plug_tools(svc, rules, store, tz)), list(NAMES)

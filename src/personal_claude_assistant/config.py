@@ -2063,6 +2063,31 @@ class PlugRuleConfig(BaseModel):
         return self
 
 
+class PlugAlertConfig(BaseModel):
+    """Generic appliance alert on one plug's power (edge-triggered, off until `enabled: true`).
+
+    cycle_done: power >= start_above_w for start_minutes, then <= done_below_w for done_minutes ->
+    "done" notice (washer, dryer, dishwasher). still_on: power >= above_w for `minutes` while everyone
+    is away -> ask notice."""
+
+    plug: str
+    kind: Literal["cycle_done", "still_on"] = "cycle_done"
+    enabled: bool = False
+    label: str = ""  # shown in the notice; default = the plug name
+    start_above_w: float = Field(20.0, ge=0)
+    start_minutes: float = Field(2.0, ge=0)
+    done_below_w: float = Field(4.0, ge=0)
+    done_minutes: float = Field(3.0, ge=0)
+    above_w: float = Field(20.0, ge=0)  # still_on
+    minutes: float = Field(10.0, ge=0)  # still_on
+
+    @model_validator(mode="after")
+    def _band(self) -> PlugAlertConfig:
+        if self.done_below_w > self.start_above_w:
+            raise ValueError("plugs.alerts: done_below_w must be <= start_above_w")
+        return self
+
+
 class PlugsConfig(BaseModel):
     """Shelly smart plugs, local HTTP API: tools plug_status / plug_set, `/plug`, GET/POST /api/v1/plugs."""
 
@@ -2073,6 +2098,8 @@ class PlugsConfig(BaseModel):
     rules: list[PlugRuleConfig] = Field(default_factory=list)  # plug power drives lights (needs smarthome)
     rules_poll_seconds: float = Field(1.0, ge=0.5, le=30)  # how often the rules' plugs are checked
     rules_push: bool = True  # Gen2+/Gen3: websocket push for the rules' plugs, polling relaxed meanwhile
+    alerts: list[PlugAlertConfig] = Field(default_factory=list)  # appliance alerts (cycle done, still on)
+    weekly_line: bool = True  # kWh per plug in the weekly review
 
 
 class Settings(BaseModel):
