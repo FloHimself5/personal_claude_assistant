@@ -1,0 +1,39 @@
+"""Route allow-list of the kiosk device role (deny by default).
+
+A kiosk token may call only the (method, route template) pairs below; every other route answers 403.
+The check runs in the shared device-auth dependency, so routes added later by features are denied until
+they are listed here on purpose. Templates are the registered paths without the `/api/v1` prefix."""
+
+from __future__ import annotations
+
+from fastapi import HTTPException, Request
+
+KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/status"),  # device status / ping
+        ("POST", "/chat"),  # its own session
+        ("POST", "/chat/stop"),  # stops only its own turns
+        ("GET", "/events"),  # chat stream, its own chat only
+        ("GET", "/messages"),  # its own chat history
+        ("GET", "/kitchen/shopping"),
+        ("POST", "/kitchen/shopping"),  # add / check / remove
+        ("GET", "/home"),  # lights, read
+        ("POST", "/home"),  # lights, switch (the set-home location form is refused for a kiosk)
+        ("GET", "/plugs"),
+        ("POST", "/plugs/{name}"),
+        ("GET", "/todos"),  # read-only
+    }
+)
+
+
+def route_allowed(method: str, template: str, prefix: str) -> bool:
+    path = template[len(prefix) :] if template.startswith(prefix) else template
+    return (method.upper(), path) in KIOSK_ROUTES
+
+
+def check_kiosk_request(request: Request, prefix: str) -> None:
+    """403 unless the matched route is on the allow-list (no matched route: denied)."""
+    route = request.scope.get("route")
+    template = getattr(route, "path", "")
+    if not template or not route_allowed(request.method, template, prefix):
+        raise HTTPException(403, "not available on a kiosk device")

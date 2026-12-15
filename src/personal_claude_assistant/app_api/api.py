@@ -22,12 +22,14 @@ from ..channels.app_ch import AppChannel
 from ..core.driving import DrivingState
 from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
+from ..core.kiosk import kiosk_chat_id
 from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from . import help as help_request
 from .devices import Device, DeviceStore
 from .inbox_state import InboxState
+from .kiosk_routes import check_kiosk_request
 from .update import ApkSource, ApkWatcher
 
 log = logging.getLogger(__name__)
@@ -233,6 +235,8 @@ def app_api_router(
             raise HTTPException(401, "invalid or revoked token", headers={"WWW-Authenticate": "Bearer"})
         if device.user_id != channel.user_id:
             raise HTTPException(403, "device belongs to another user")
+        if device.is_kiosk:  # deny by default: only the routes on the kiosk allow-list
+            check_kiosk_request(request, PREFIX)
         lim = per_device.setdefault(device.id, SlidingLimit(rate_per_minute, clock))
         if not lim.allow():
             raise limited()
@@ -241,6 +245,10 @@ def app_api_router(
         return device
 
     Authed = Annotated[Device, Depends(device_auth)]
+
+    def chat_of(device: Device) -> str:
+        """The chat a device reads and writes: the owner's, or a kiosk's own one."""
+        return kiosk_chat_id(device.id) if device.is_kiosk else channel.chat_id
 
     # ---- signed file URLs --------------------------------------------------------------------
 
@@ -354,13 +362,21 @@ def app_api_router(
         if reply_to is not None and (not isinstance(reply_to, str) or len(reply_to) > 40):
             raise HTTPException(400, "reply_to must be a message id")
         need_ready()
-        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, reply_to=reply_to))}
+        own = chat_of(device)
+        return {
+            "message": with_urls(
+                await channel.incoming(device.user_id, text, cid, reply_to=reply_to, chat_id=own)
+            )
+        }
 
     @router.post("/chat/stop")
     async def chat_stop(device: Authed) -> dict[str, Any]:
         """Stop button: cancels the chat turn(s) running now. `{"ok": true, "stopped": <count>}`."""
         need_ready()
-        return {"ok": True, "stopped": channel.stop_turn()}
+        return {
+            "ok": True,
+            "stopped": channel.stop_turn(kiosk_chat_id(device.id) if device.is_kiosk else None),
+        }
 
     @router.post("/chat/feedback")
     async def chat_feedback(request: Request, device: Authed) -> dict[str, Any]:
@@ -435,7 +451,7 @@ def app_api_router(
     @router.get("/messages")
     async def get_messages(device: Authed, before: int | None = None, limit: int = 50) -> dict[str, Any]:
         limit = max(1, min(limit, 100))
-        rows = channel.log.history(channel.chat_id, before, limit)
+        rows = channel.log.history(chat_of(device), before, limit)
         return {
             "messages": [with_urls(channel.present(m)) for m in rows],
             "last_event_id": channel.log.last_event_id(),
@@ -839,6 +855,8 @@ def app_api_router(
         from ..smarthome.hue import HueError
 
         data = await read_json(request, SMALL_BODY)
+        if device.is_kiosk and ("lat" in data or "lon" in data):
+            raise HTTPException(403, "not available on a kiosk device")
         if "lat" in data or "lon" in data:  # "Set home here": weather, DWD area, transit home stop
             if set_home is None:
                 raise HTTPException(404, "connections are disabled (connections.enabled)")
@@ -1025,13 +1043,14 @@ def app_api_router(
     ) -> Response:
         if apk_watch is not None:
             apk_watch.ensure_started()  # slow timer: announces a rebuilt APK as `app_update`
+        chat = chat_of(device)
         header = request.headers.get("last-event-id", "")
         after = int(header) if header.isdigit() else (last_event_id or 0)
         if not stream:
-            replay = [present_event(e) for e in channel.log.events_after(channel.chat_id, after)]
-            return JSONResponse({"events": replay, "reset": _needs_reset(channel, after)})
+            replay = [present_event(e) for e in channel.log.events_after(chat, after)]
+            return JSONResponse({"events": replay, "reset": _needs_reset(channel, after, chat)})
         return StreamingResponse(
-            event_stream(channel, after, present_event, request.is_disconnected, ping_every),
+            event_stream(channel, after, present_event, request.is_disconnected, ping_every, chat),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -1041,9 +1060,9 @@ def app_api_router(
     return router
 
 
-def _needs_reset(channel: AppChannel, after: int) -> bool:
+def _needs_reset(channel: AppChannel, after: int, chat: str | None = None) -> bool:
     """The client missed events that were already pruned: it should reload history."""
-    oldest = channel.log.oldest_event_id(channel.chat_id)
+    oldest = channel.log.oldest_event_id(chat or channel.chat_id)
     return bool(after) and oldest is not None and after < oldest - 1
 
 
@@ -1058,13 +1077,14 @@ async def event_stream(
     present: Callable[[dict[str, Any]], dict[str, Any]],
     is_disconnected: Callable[[], Any],
     ping_every: float = 15.0,
+    chat_id: str | None = None,
 ) -> AsyncIterator[str]:
     """Replay events after `after`, then live ones; `: ping` comments keep the connection open."""
-    chat = channel.chat_id
+    chat = chat_id or channel.chat_id
     q = channel.subscribe(chat)  # before the replay, so nothing falls in between (deduped by id)
     try:
         yield ": connected\n\n"
-        if _needs_reset(channel, after):
+        if _needs_reset(channel, after, chat):
             yield sse({"type": "reset", "data": {}})
         last = after
         for e in channel.log.events_after(chat, after):

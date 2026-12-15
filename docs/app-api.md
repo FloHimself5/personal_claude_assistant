@@ -30,6 +30,27 @@ All paths below are relative to `<public_url>/api/v1`.
 Manage devices: `/app devices`, `/app revoke <name>` (Discord), or `uv run app-pair --list` /
 `--revoke <name>`. Pairing and revoking are refused from the app itself.
 
+## Kiosk
+
+A kiosk is a device paired for a shared household display (anybody may use it), so the **server** restricts it.
+`uv run assistant kiosk create <name>` prints a one-time pairing code and QR code like the phone pairing (the
+token goes only to the device that redeems the code; it is stored hashed and never printed again);
+`kiosk list` / `kiosk revoke <name>` manage them, and `/app revoke <name>` works too. Devices carry a `role`
+(`owner` default, `kiosk`). There is no PIN or unlock mode.
+
+- **Routes** (deny by default, table in `app_api/kiosk_routes.py`, checked in the shared device auth so routes
+  added by features are denied until listed): `GET /status`, `POST /chat`, `POST /chat/stop` (only its own
+  turns), `GET /events`, `GET /messages`, `GET|POST /kitchen/shopping`, `GET|POST /home` (switching only; the
+  set-home location body is 403), `GET /plugs`, `POST /plugs/{name}`, `GET /todos`. Everything else is `403`.
+- **Own chat and session:** a kiosk reads and writes the chat `kiosk:<device id>` and the session
+  `app:kiosk:<device id>`, never the owner's chat or shared session. The router skips slash commands, capture,
+  delegation, intercepts, attachments and incoming hooks for it.
+- **Tools** (`core/kiosk.py`, exact names, deny by default): shopping add/list/check, lights/scenes, plug
+  status/set, timer/alarm, transit departures/journey, `list_todos`. No built-in tools (bash, web, files), no
+  memory, mail, money, calendar, health, messages, delegation, dev tools. A PreToolUse guard denies anything
+  else even if the model asks. Its system prompt is the short kiosk prompt only; no persona, profile, memory
+  block or day context, and its session is never summarized into the owner's notes.
+
 ## Authentication and limits
 
 Every endpoint except `POST /pair` and `GET /files/…` needs `Authorization: Bearer <token>`.

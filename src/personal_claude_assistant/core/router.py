@@ -24,6 +24,7 @@ from .interfaces import (
     is_admin_only,
     send_with_actions,
 )
+from .kiosk import is_kiosk_session
 from .streaming import StreamWriter, can_stream
 
 if TYPE_CHECKING:
@@ -244,6 +245,13 @@ class Router:
     async def handle(self, msg: IncomingMessage) -> None:
         if not self.is_allowed(msg):
             log.info("ignored message from non-allowed user %s on %s", msg.user_id, msg.channel)
+            return
+        if is_kiosk_session(msg.session_key):
+            # shared display: plain text to its own restricted session; no slash commands, capture,
+            # delegation, intercepts, attachments or incoming hooks (they act on the owner's data)
+            text = msg.text.strip()
+            if text:
+                await self._turns(msg.session_key, msg.channel, msg.chat_id, text, msg.message_id, user=True)
             return
         routed: IncomingMessage | None = msg
         if self.media and msg.attachments:

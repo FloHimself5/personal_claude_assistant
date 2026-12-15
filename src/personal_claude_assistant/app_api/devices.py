@@ -16,6 +16,8 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CODE_LEN = 8
 CODE_TTL = 600.0
 MAX_NAME = 40
+ROLE_OWNER = "owner"
+ROLE_KIOSK = "kiosk"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_devices (
@@ -26,13 +28,15 @@ CREATE TABLE IF NOT EXISTS app_devices (
     created REAL NOT NULL,
     last_seen REAL,
     revoked REAL,
-    app_version TEXT
+    app_version TEXT,
+    role TEXT NOT NULL DEFAULT 'owner'
 );
 CREATE TABLE IF NOT EXISTS app_pair_codes (
     code_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     expires REAL NOT NULL,
-    used REAL
+    used REAL,
+    role TEXT NOT NULL DEFAULT 'owner'
 );
 """
 
@@ -58,6 +62,11 @@ class Device:
     created: float
     last_seen: float | None
     revoked: float | None
+    role: str = ROLE_OWNER
+
+    @property
+    def is_kiosk(self) -> bool:
+        return self.role == ROLE_KIOSK
 
 
 class DeviceStore:
@@ -69,19 +78,23 @@ class DeviceStore:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(app_devices)")}
         if "app_version" not in cols:  # db from before app versions were recorded
             self._db.execute("ALTER TABLE app_devices ADD COLUMN app_version TEXT")
+        for table in ("app_devices", "app_pair_codes"):  # db from before device roles
+            if "role" not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'")
         self._db.commit()
         self.clock = clock
 
     # ---- pairing ----------------------------------------------------------------------------
 
-    def new_code(self, user_id: str, ttl: float = CODE_TTL) -> tuple[str, float]:
-        """A fresh one-time code for `user_id`; returns (code, expires_at). Expired codes are purged."""
+    def new_code(self, user_id: str, ttl: float = CODE_TTL, role: str = ROLE_OWNER) -> tuple[str, float]:
+        """A fresh one-time code for `user_id`; returns (code, expires_at). Expired codes are purged.
+        The device that redeems it gets `role` (a kiosk is restricted by the server)."""
         now = self.clock()
         self._db.execute("DELETE FROM app_pair_codes WHERE expires < ? OR used IS NOT NULL", (now,))
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
         self._db.execute(
-            "INSERT INTO app_pair_codes (code_hash, user_id, expires) VALUES (?,?,?)",
-            (_hash(code), user_id, now + ttl),
+            "INSERT INTO app_pair_codes (code_hash, user_id, expires, role) VALUES (?,?,?,?)",
+            (_hash(code), user_id, now + ttl, role),
         )
         self._db.commit()
         return code, now + ttl
@@ -95,7 +108,7 @@ class DeviceStore:
         now = self.clock()
         h = _hash(normalize_code(code))
         row = self._db.execute(
-            "SELECT user_id FROM app_pair_codes WHERE code_hash = ? AND used IS NULL AND expires >= ?",
+            "SELECT user_id, role FROM app_pair_codes WHERE code_hash = ? AND used IS NULL AND expires >= ?",
             (h, now),
         ).fetchone()
         if row is None:
@@ -109,11 +122,11 @@ class DeviceStore:
         token = secrets.token_urlsafe(32)
         name = self._unique_name(clean_name(device_name))
         cur = self._db.execute(
-            "INSERT INTO app_devices (name, user_id, token_hash, created) VALUES (?,?,?,?)",
-            (name, row[0], _hash(token), now),
+            "INSERT INTO app_devices (name, user_id, token_hash, created, role) VALUES (?,?,?,?,?)",
+            (name, row[0], _hash(token), now, row[1]),
         )
         self._db.commit()
-        return token, Device(int(cur.lastrowid or 0), name, row[0], now, None, None)
+        return token, Device(int(cur.lastrowid or 0), name, row[0], now, None, None, row[1])
 
     def _unique_name(self, name: str) -> str:
         taken = {d.name for d in self.list() if d.revoked is None}
@@ -143,15 +156,15 @@ class DeviceStore:
 
     def _active_with_hashes(self) -> list[tuple[Device, str]]:
         rows = self._db.execute(
-            "SELECT id, name, user_id, created, last_seen, revoked, token_hash FROM app_devices "
+            "SELECT id, name, user_id, created, last_seen, revoked, role, token_hash FROM app_devices "
             "WHERE revoked IS NULL"
         ).fetchall()
-        return [(Device(*r[:6]), r[6]) for r in rows]
+        return [(Device(*r[:7]), r[7]) for r in rows]
 
     # ---- management -------------------------------------------------------------------------
 
     def list(self, include_revoked: bool = False) -> list[Device]:
-        sql = "SELECT id, name, user_id, created, last_seen, revoked FROM app_devices"
+        sql = "SELECT id, name, user_id, created, last_seen, revoked, role FROM app_devices"
         if not include_revoked:
             sql += " WHERE revoked IS NULL"
         return [Device(*r) for r in self._db.execute(sql + " ORDER BY id").fetchall()]

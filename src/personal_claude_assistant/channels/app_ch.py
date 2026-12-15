@@ -27,6 +27,7 @@ from ..core.interfaces import (
     Notice,
     OutgoingMessage,
 )
+from ..core.kiosk import is_kiosk_chat
 from ..core.notice import importance_of
 from .app_log import AppLog
 
@@ -146,6 +147,7 @@ class AppChannel:
         self._subs: defaultdict[str, set[asyncio.Queue[dict[str, Any]]]] = defaultdict(set)
         self._pending: dict[tuple[str, int], _Pending] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._turn_chats: dict[asyncio.Task, str] = {}
         self._turn_tasks: set[asyncio.Task] = set()  # chat turns, cancellable by stop_turn()
         self._progress: dict[tuple[str, str], int] = {}
         self._live_ids: dict[tuple[str, str], int] = {}
@@ -307,6 +309,8 @@ class AppChannel:
 
     def session_key(self, chat_id: str) -> str:
         """Conversation of this chat (the shared one with ``app.session: shared``)."""
+        if is_kiosk_chat(chat_id):  # a kiosk never shares the owner's conversation
+            return f"{NAME}:{chat_id}"
         return self.session or f"{NAME}:{chat_id}"
 
     # ---- called by the HTTP API --------------------------------------------------------------
@@ -318,10 +322,13 @@ class AppChannel:
         client_msg_id: str | None = None,
         attachments: list[Attachment] | None = None,
         reply_to: str | None = None,
+        chat_id: str | None = None,
     ) -> dict[str, Any]:
         """Store the user's message, broadcast it, and hand it to the router in the background.
-        A repeated `client_msg_id` returns the stored message without routing it again."""
-        chat_id = self.chat_id
+        A repeated `client_msg_id` returns the stored message without routing it again.
+        `chat_id`: a kiosk's own chat (default: the owner's chat)."""
+        chat_id = chat_id or self.chat_id
+        kiosk = is_kiosk_chat(chat_id)
         if client_msg_id and (old := self.log.by_client_id(chat_id, client_msg_id)) is not None:
             return self._present(old)
         atts = list(attachments or [])
@@ -338,7 +345,7 @@ class AppChannel:
                 message_id=str(mid),
                 is_dm=True,
                 attachments=atts,
-                session=self.session,
+                session=None if kiosk else self.session,
                 reply_to_id=reply_to or None,
             )
         )
@@ -506,11 +513,18 @@ class AppChannel:
             return
         task = self._spawn(self._handler(msg))
         self._turn_tasks.add(task)
+        self._turn_chats[task] = msg.chat_id
         task.add_done_callback(self._turn_tasks.discard)
+        task.add_done_callback(lambda t: self._turn_chats.pop(t, None))
 
-    def stop_turn(self) -> int:
-        """Cancel the chat turns running now (the app's Stop button); returns how many were cancelled."""
-        running = [t for t in self._turn_tasks if not t.done()]
+    def stop_turn(self, chat_id: str | None = None) -> int:
+        """Cancel the chat turns running now (the app's Stop button); returns how many were cancelled.
+        With `chat_id` only that chat's turns (a kiosk's Stop never touches the owner's)."""
+        running = [
+            t
+            for t in self._turn_tasks
+            if not t.done() and (chat_id is None or self._turn_chats.get(t) == chat_id)
+        ]
         for t in running:
             t.cancel()
         return len(running)

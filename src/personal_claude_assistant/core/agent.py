@@ -36,6 +36,7 @@ from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from ..util.child_env import withheld_env
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
+from .kiosk import KIOSK_PROMPT, filter_kiosk_tools, is_kiosk_session, make_kiosk_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
 from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
 from .sessions import SessionStore
@@ -295,13 +296,16 @@ class MasterAgent:
         summary: bool = False,
         session_key: str | None = None,
     ) -> ClaudeAgentOptions:
-        builtin = [] if summary else list(self.cfg.builtin_tools)
+        kiosk = is_kiosk_session(session_key)
+        builtin = [] if summary or kiosk else list(self.cfg.builtin_tools)  # kiosk: no bash/web/files
         servers = self._servers
         tools = self._server_tools
         if self.turn_servers and session_key and not summary:
             extra, extra_tools = self.turn_servers(session_key)
             servers, tools = {**servers, **extra}, tools + extra_tools
-        if self.cfg.tool_search != "off":
+        if kiosk and not summary:
+            servers, tools = filter_kiosk_tools(servers, tools)  # deny by default
+        if self.cfg.tool_search != "off" and not kiosk:
             # also on summary calls (nothing allowed there): a resumed history may hold tool references
             builtin = [*builtin, TOOL_SEARCH] if TOOL_SEARCH not in builtin else builtin
             if not summary:
@@ -310,7 +314,9 @@ class MasterAgent:
                     mark_always_load(server, core)
         allowed = [] if summary else builtin + tools
         guard = {}
-        if not summary and any(t in FILE_TOOLS for t in builtin):
+        if kiosk and not summary:
+            guard = {"PreToolUse": [HookMatcher(matcher=None, hooks=[make_kiosk_guard(allowed)])]}
+        elif not summary and any(t in FILE_TOOLS for t in builtin):
             guard = {
                 "PreToolUse": [
                     HookMatcher(
@@ -421,7 +427,8 @@ class MasterAgent:
         info = self.store.get(session_key)
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
-        system_prompt = self._build_prompt(now)
+        kiosk = is_kiosk_session(session_key)
+        system_prompt = KIOSK_PROMPT if kiosk else self._build_prompt(now)  # no persona, notes or profile
         frozen = info.system_prompt if info and info.system_prompt else None
         if frozen and frozen != system_prompt:
             # The static part changed (persona file, new agent...): the rebuilt prompt is stored below.
@@ -444,7 +451,7 @@ class MasterAgent:
                 context_ms = _ms(t0)
 
         # fetched while the client starts: the turn waits for the slower of the two, not for both
-        context = asyncio.ensure_future(timed_context()) if user_turn else None
+        context = asyncio.ensure_future(timed_context()) if user_turn and not kiosk else None
         tools: Counter[str] = Counter()
         order: list[str] = []
         first_text_ms: int | None = None
@@ -455,7 +462,7 @@ class MasterAgent:
             connect_ms = _ms(t0)
             line = await context if context is not None else None
             head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
-            if not resume:  # fresh session: profile, open items and notes ride in the user turn
+            if not resume and not kiosk:  # fresh session: profile, open items and notes ride in the user turn
                 head = self._memory_block(now) + head
             content = user_content(head + prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
@@ -594,6 +601,9 @@ class MasterAgent:
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
+        if is_kiosk_session(session_key):  # shared display: nothing is summarized into the owner's notes
+            self.reset(session_key)
+            return None
         if not info or not info.sdk_session_id or info.turns < self.cfg.summary_min_turns:
             # Nothing (or too little) to summarize: skip the extra model call.
             self.reset(session_key)

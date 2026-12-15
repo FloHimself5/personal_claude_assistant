@@ -63,6 +63,11 @@ async def amain(config_path: str, verbose: bool = False) -> int:
 
 
 def run() -> None:
+    if sys.argv[1:2] == ["kiosk"]:  # `assistant kiosk create|list|revoke`: no server start
+        from .app_api.kiosk_cli import main as kiosk_main
+
+        kiosk_main(sys.argv[2:])
+        return
     from .util.console import tolerant_stdout
 
     tolerant_stdout()  # log lines on stdout carry message text (any character)
