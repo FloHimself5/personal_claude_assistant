@@ -215,3 +215,26 @@ def test_kiosk_leave_flow_ids_strings_and_no_navigation():
         r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.(pushState|replaceState|go|back)",
         js,
     )
+
+
+def test_kiosk_settings_panel_ids_strings_and_safety():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    html = (WEB / "index.html").read_text()
+    js = (WEB / "app.js").read_text()
+    css = (WEB / "style.css").read_text()
+    ids = set(re.findall(r'id="([^"]+)"', html))
+    need = {"gear", "idle-gear", "settings", "settings-close", "set-lang", "set-sound", "set-dim", "set-fs"}
+    assert need | {"set-forget", "set-about", "set-exit", "exit-msg"} <= ids
+    assert html.index('id="set-exit"') > html.index('id="set-about"')  # Exit is the last control
+    keys = (
+        "settings set_lang set_sound set_dim set_screen fs_on fs_off fs_na forget forget_sure "
+        "set_about srv_ok srv_bad exit_kiosk gear"
+    ).split()
+    for key in keys:
+        assert len(re.findall(rf"\b{key}:", js)) == 2, key  # DE and EN
+    assert "Alt+F4" in js and "Steam" in js
+    assert "requestFullscreen" in js and "exitFullscreen" in js
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>|\son\w+=|style=", html)
+    assert not re.search(r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.", js)
+    assert "min-height: 96px" in css and "width: 64px" in css

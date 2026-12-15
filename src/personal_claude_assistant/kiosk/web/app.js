@@ -8,7 +8,8 @@
   const SPEAK_KEY = "jarvis.kiosk.speaker";
   const TIMER_KEY = "jarvis.kiosk.timer";
   const MAX_REC_MS = 30000;
-  const IDLE_MS = 120000;
+  const DIM_KEY = "jarvis.kiosk.dim";
+  const DIM_CHOICES = [1, 2, 5, 10];
 
   // ---------- i18n: one table, DE/EN
   const T = {
@@ -28,7 +29,11 @@
       departures: "Departures", weather: "Weather", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
-      leave_fail: "Could not close here: press Alt+F4 or ask the admin",
+      leave_fail: "This window cannot close itself. Press Alt+F4, or Steam button + X for the keyboard, then Alt+F4",
+      settings: "Settings", set_lang: "Language", set_sound: "Sound", set_dim: "Dim to clock after", set_screen: "Screen",
+      fs_on: "Full screen: on", fs_off: "Full screen: off", fs_na: "Full screen not available",
+      forget: "Forget this kiosk", forget_sure: "Really forget? Tap again", set_about: "About", srv_ok: "Server: ok", srv_bad: "Server: not reachable",
+      exit_kiosk: "Exit kiosk", gear: "Settings",
     },
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
@@ -46,7 +51,11 @@
       departures: "Abfahrten", weather: "Wetter", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
-      leave_fail: "Hier nicht schliessbar: Alt+F4 druecken oder Admin fragen",
+      leave_fail: "Dieses Fenster kann sich nicht selbst schliessen. Alt+F4 druecken, oder Steam-Taste + X fuer die Tastatur, dann Alt+F4",
+      settings: "Einstellungen", set_lang: "Sprache", set_sound: "Ton", set_dim: "Uhr anzeigen nach", set_screen: "Bildschirm",
+      fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfuegbar",
+      forget: "Diesen Kiosk vergessen", forget_sure: "Wirklich vergessen? Nochmal tippen", set_about: "Info", srv_ok: "Server: ok", srv_bad: "Server: nicht erreichbar",
+      exit_kiosk: "Kiosk beenden", gear: "Einstellungen",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -69,6 +78,8 @@
   let audioWindow = 0; // play spoken replies only shortly after we asked
   let pendingAudio = null;
   let panel = null;
+  let dimMin = DIM_CHOICES.indexOf(Number(store.get(DIM_KEY))) >= 0 ? Number(store.get(DIM_KEY)) : 2;
+  let serverOk = null;
   const seen = new Map();
 
   function el(tag, cls, text) {
@@ -109,6 +120,7 @@
     $("pair-lang").textContent = t("other");
     applySpeaker();
     renderTalk();
+    renderSettings();
     $("orb-state").textContent = t("st_" + orbState);
     if (panel) openPanel(panel);
   }
@@ -663,8 +675,8 @@
   }
   function idleTick() {
     if (!$("idle").hidden) renderIdle();
-    const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden;
-    if ($("idle").hidden && !active && token && Date.now() - lastTouch > IDLE_MS) {
+    const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
+    if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
       closePanel();
       renderIdle();
       $("idle").hidden = false;
@@ -719,9 +731,17 @@
   function leaveNow() {
     clearTimeout(leaveTimer);
     leaveTimer = setTimeout(closeLeave, LEAVE_MS);
-    window.close();
-    // still here after 500 ms: the browser refused (e.g. not an --app/--kiosk window)
-    setTimeout(() => { if (!$("leave").hidden) $("leave-msg").textContent = t("leave_fail"); }, 500);
+    const done = () => {
+      window.close();
+      // still here after 500 ms: the browser refused (e.g. not an --app/--kiosk window)
+      setTimeout(() => {
+        if (!$("leave").hidden) $("leave-msg").textContent = t("leave_fail");
+        $("exit-msg").textContent = t("leave_fail");
+      }, 500);
+    };
+    if (document.fullscreenElement && document.exitFullscreen) {
+      Promise.resolve(document.exitFullscreen()).catch(() => {}).then(done);
+    } else done();
   }
   [["idle-time", true], ["exit-corner", false]].forEach(([id, onClock]) => {
     const n = $(id);
@@ -732,6 +752,65 @@
   $("leave-yes").addEventListener("click", leaveNow);
   $("leave-no").addEventListener("click", closeLeave);
 
+  // ---------- settings panel (visible entry to every kiosk option, Exit at the bottom)
+  let forgetArmed = null;
+  function renderSettings() {
+    $("set-lang").textContent = lang === "de" ? "Deutsch / English" : "English / Deutsch";
+    $("set-sound").textContent = speakerOn ? t("sound_on") : t("sound_off");
+    $("set-sound").setAttribute("aria-pressed", speakerOn ? "true" : "false");
+    const dim = $("set-dim");
+    dim.textContent = "";
+    DIM_CHOICES.forEach((m) => {
+      const b = button(m + " " + t("minutes"), "seg" + (m === dimMin ? " on" : ""), () => {
+        dimMin = m;
+        store.set(DIM_KEY, String(m));
+        renderSettings();
+      });
+      b.setAttribute("aria-pressed", m === dimMin ? "true" : "false");
+      dim.appendChild(b);
+    });
+    const canFs = !!(document.documentElement.requestFullscreen && document.fullscreenEnabled !== false);
+    $("set-fs").disabled = !canFs;
+    $("set-fs").textContent = !canFs ? t("fs_na") : document.fullscreenElement ? t("fs_on") : t("fs_off");
+    $("set-forget").textContent = forgetArmed ? t("forget_sure") : t("forget");
+    $("set-about").textContent = serverOk == null ? "..." : serverOk ? t("srv_ok") : t("srv_bad");
+    $("gear").setAttribute("aria-label", t("gear"));
+    $("idle-gear").setAttribute("aria-label", t("gear"));
+  }
+  function openSettings() {
+    wake();
+    closePanel();
+    $("exit-msg").textContent = "";
+    renderSettings();
+    $("settings").hidden = false;
+  }
+  function closeSettings() {
+    clearTimeout(forgetArmed);
+    forgetArmed = null;
+    $("settings").hidden = true;
+  }
+  $("gear").addEventListener("click", openSettings);
+  $("idle-gear").addEventListener("click", openSettings);
+  $("settings-close").addEventListener("click", closeSettings);
+  $("set-lang").addEventListener("click", setLang);
+  $("set-sound").addEventListener("click", () => $("speaker").click());
+  $("speaker").addEventListener("click", renderSettings);
+  document.addEventListener("fullscreenchange", renderSettings);
+  $("set-fs").addEventListener("click", () => {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    Promise.resolve(p).catch(() => {}).then(renderSettings);
+  });
+  $("set-forget").addEventListener("click", () => {
+    if (!forgetArmed) {
+      forgetArmed = setTimeout(() => { forgetArmed = null; renderSettings(); }, 5000);
+      renderSettings();
+      return;
+    }
+    closeSettings();
+    unpair();
+  });
+  $("set-exit").addEventListener("click", () => { $("exit-msg").textContent = ""; openLeave(); });
+
   // ---------- status + offline handling
   let failing = false;
   async function poll() {
@@ -739,10 +818,12 @@
     try {
       const r = await api("/status");
       const s = r.ok ? await r.json() : null;
-      if (s && s.ready) setState(t("ready"), "ok"); else setState(t("notready"), "bad");
+      serverOk = !!(s && s.ready);
+      if (serverOk) setState(t("ready"), "ok"); else setState(t("notready"), "bad");
+      renderSettings();
       if (failing) { failing = false; banner(""); loadGlance(); }
     } catch (e) {
-      if (token) { failing = true; setState(t("unreach"), "bad"); banner(t("unreach")); }
+      if (token) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); banner(t("unreach")); }
     }
   }
   function nextPoll() { setTimeout(() => { poll().finally(nextPoll); }, failing ? 4000 : 15000); }

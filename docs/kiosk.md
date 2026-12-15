@@ -35,7 +35,7 @@ kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets a
 
 ## Open it on the Steam Deck
 Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair
-once; after that the Deck can boot straight into it (autostart entry running the same command). **To leave:** hold the clock on the idle screen, or the small dot in the
+once; after that the Deck can boot straight into it (autostart entry running the same command). **Settings:** the gear button (top right of the home screen; on the idle clock a tap wakes it, then tap the gear) opens a full-height Settings panel: language, sound, dim-to-clock delay (1/2/5/10 min), full screen on/off, `Forget this kiosk` (two taps, back to pairing), server status, and at the very bottom a big `Exit kiosk` button (asks `Leave`/`Stay`, leaves full screen, calls `window.close()`; if the window stays open it shows how to close it with Alt+F4). **To leave without the panel:** hold the clock on the idle screen, or the small dot in the
 bottom-right corner of the home screen, for 3 s (a ring fills), then tap `Leave` (`Stay` or 10 s cancels). The page
 calls `window.close()`, which Chromium allows for an `--app`/`--kiosk` window; the page never navigates, so the
 history has one entry. If the window stays open the page says so: press `Alt+F4` or ask the admin. Test the microphone permission once with a normal window first.

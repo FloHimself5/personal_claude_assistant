@@ -104,6 +104,20 @@ form { display: flex; gap: 12px; }
 @keyframes speak { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+button.gear { width: 64px; height: 64px; padding: 0; border-color: var(--t); color: var(--t); background: var(--b2); }
+.idle-gear { position: absolute; top: 20px; right: 32px; opacity: .6; }
+#settings { position: fixed; inset: 0; z-index: 30; background: var(--b0); display: flex; flex-direction: column; gap: 14px; padding: 20px 32px; }
+#settings-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; -webkit-overflow-scrolling: touch; }
+.srow { display: flex; align-items: center; gap: 12px; min-height: 80px; border-radius: 20px; background: var(--b1); border: 2px solid var(--b3); padding: 8px 14px 8px 20px; font-size: 26px; }
+.srow.col { flex-direction: column; align-items: stretch; }
+.srow .lbl { flex: 1; }
+.srow button { min-height: 64px; min-width: 200px; font-size: 24px; }
+.seg.on { border-color: var(--a); background: #123244; }
+.segs { display: flex; gap: 10px; }
+.segs .seg { flex: 1; min-width: 0; }
+#settings-exit { border-top: 3px solid var(--b3); padding-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+#settings-exit .warn { min-height: 96px; font-size: 32px; font-weight: 700; background: var(--wn); border-color: var(--wn); color: #2a2000; }
+#exit-msg:empty { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

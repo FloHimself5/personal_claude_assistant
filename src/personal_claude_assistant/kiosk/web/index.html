@@ -26,6 +26,7 @@
       <span id="state" class="pill">...</span>
       <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
       <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
+      <button id="gear" type="button" class="icon gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
     </header>
     <p id="banner" class="banner" role="alert" hidden></p>
     <button id="sound-prompt" type="button" class="banner action" hidden data-i18n="enablesound">Tap to enable sound</button>
@@ -70,7 +71,26 @@
     <div id="idle-time" class="clock"></div>
     <div id="idle-date" class="date"></div>
     <div id="idle-weather" class="date"></div>
+    <button id="idle-gear" type="button" class="icon gear idle-gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
   </div>
+<div id="settings" role="dialog" aria-labelledby="settings-title" hidden>
+  <header class="top">
+    <h2 id="settings-title" data-i18n="settings">Settings</h2>
+    <button id="settings-close" type="button" class="icon" data-i18n="close">Close</button>
+  </header>
+  <div id="settings-body">
+    <div class="srow"><span class="lbl" data-i18n="set_lang">Language</span><button id="set-lang" type="button"></button></div>
+    <div class="srow"><span class="lbl" data-i18n="set_sound">Sound</span><button id="set-sound" type="button" aria-pressed="true"></button></div>
+    <div class="srow col"><span class="lbl" data-i18n="set_dim">Dim to clock after</span><div id="set-dim" class="segs"></div></div>
+    <div class="srow"><span class="lbl" data-i18n="set_screen">Screen</span><button id="set-fs" type="button"></button></div>
+    <div class="srow"><span class="lbl"></span><button id="set-forget" type="button"></button></div>
+    <div class="srow"><span class="lbl" data-i18n="set_about">About</span><span id="set-about" class="muted"></span></div>
+  </div>
+  <div id="settings-exit">
+    <p id="exit-msg" class="err" role="alert"></p>
+    <button id="set-exit" type="button" class="warn" data-i18n="exit_kiosk">Exit kiosk</button>
+  </div>
+</div>
 <div id="exit-ring" hidden></div>
 <div id="leave" role="alertdialog" aria-labelledby="leave-title" hidden>
   <div class="leave-box">
