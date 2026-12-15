@@ -456,7 +456,7 @@ Cancels an active job (same as `/cancel` in chat). `{"ok": true, "job": <Job>}`;
 
 ### `GET /home?refresh=0|1`
 
-Philips Hue state (cached ~30 s on the server, `refresh=1` asks the bridge). Rooms come first, then zones; a
+Philips Hue state (cached ~30 s on the server, but re-read at once after any write through Jarvis (chat, voice, slash command, automation, API); `refresh=1` asks the bridge). Rooms come first, then zones; a
 light can be in a room and a zone. `brightness` is 0–100 (`null` when unknown).
 
 ```json
@@ -472,7 +472,7 @@ light can be in a room and a zone. `brightness` is 0–100 (`null` when unknown)
 ```
 
 `extra_lights` (optional, additive; apps may ignore it) appears only when `plugs.enabled` and at least one plug has
-`light: true`: those plugs with their last known state (re-read after ~15 s). Switch them with `POST /plugs/{name}`;
+`light: true`: those plugs with their last known state (a switch through Jarvis is visible at once; untouched plugs are re-read after ~15 s). Switch them with `POST /plugs/{name}`;
 "all lights" commands (`/light`, chat, fast path, leave automation) switch them too, never `critical` ones.
 
 Light group aliases (`smarthome.aliases`) appear at the end of `groups` as one entry each with `"kind": "alias"`,

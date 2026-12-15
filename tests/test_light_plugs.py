@@ -15,6 +15,7 @@ from personal_claude_assistant.core.interfaces import IncomingMessage
 from personal_claude_assistant.fastpath.service import FastPath
 from personal_claude_assistant.plugs.lights import LightPlugs
 from personal_claude_assistant.plugs.service import PlugService
+from personal_claude_assistant.plugs.shelly import PlugError
 from personal_claude_assistant.smarthome.automations import OFF_KIND, ON_KIND
 from personal_claude_assistant.smarthome.commands import run_light
 from personal_claude_assistant.smarthome.hue import HueClient
@@ -169,3 +170,36 @@ def test_feature_build_registers_hook_only_with_a_light_plug(tmp_path):
         cfg = PlugsConfig(enabled=True, devices=[{"name": "Tree", "host": "t.invalid", "light": flag}])
         PlugsFeature().build(Ctx(home), cfg)
         assert (home.light_plugs is not None) is expected
+
+
+async def test_write_through_any_path_is_visible_at_once(rig):
+    first = await rig.home.status_json()
+    assert first["extra_lights"][0]["on"] is True
+    await rig.plugs.set("Christmas tree", False)  # plug_set tool / POST /plugs/{name}
+    assert (await rig.home.status_json())["extra_lights"][0]["on"] is False
+    await rig.plugs.set_all(True)
+    assert (await rig.home.status_json())["extra_lights"][0]["on"] is True
+    rig.tree.on = False  # external change: seen after the normal TTL only
+    assert (await rig.home.status_json())["extra_lights"][0]["on"] is True
+    t, on, p = rig.plugs.known["Christmas tree"]
+    rig.plugs.known["Christmas tree"] = (t - 20, on, p)
+    assert (await rig.home.status_json())["extra_lights"][0]["on"] is False
+    rig.tree.on = True
+    await rig.plugs.status("Christmas tree")  # a status read refreshes the shared cache too
+    assert (await rig.home.status_json())["extra_lights"][0]["on"] is True
+
+
+async def test_failed_switch_does_not_mark_state_known(rig):
+    await rig.home.status_json()
+    rig.tree.down = True
+    with pytest.raises(PlugError):
+        await rig.plugs.set("Christmas tree", False)
+    assert "Christmas tree" not in rig.plugs.known
+
+
+async def test_hue_write_then_home_read_reflects_new_state(rig):
+    await rig.home.status_json()
+    gets = rig.bridge.gets
+    await rig.home.set("all", on=False)
+    await rig.home.status_json()
+    assert rig.bridge.gets > gets  # re-read from the bridge right after the write

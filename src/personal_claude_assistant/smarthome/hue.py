@@ -180,8 +180,13 @@ class HueClient:
         ttl: float = 30.0,
         timeout: float = 6.0,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        settle: float = 0.25,
     ) -> None:
         self._creds = creds
+        self._sleep = sleep
+        self._settle = settle
+        self._written_at: float | None = None
         self._fixed_host = host or None
         self._host = host or None
         self._discover = discover
@@ -271,8 +276,19 @@ class HueClient:
     async def resources(self, force: bool = False) -> dict[str, list[dict[str, Any]]]:
         """All lights, rooms, zones, scenes, grouped lights and devices; cached for `ttl` seconds."""
         async with self._lock:
-            if not force and self._cache is not None and self._clock() - self._cached_at < self.ttl:
+            if (
+                not force
+                and self._written_at is None
+                and self._cache is not None
+                and self._clock() - self._cached_at < self.ttl
+            ):
                 return self._cache
+            if self._written_at is not None:
+                # the bridge reports a write a moment late: let it settle before re-reading
+                wait = self._settle - (self._clock() - self._written_at)
+                if wait > 0:
+                    await self._sleep(wait)
+                self._written_at = None
             results = await asyncio.gather(*(self.request("GET", f"resource/{k}") for k in KINDS))
             self._cache = dict(zip(KINDS, results, strict=True))
             self._cached_at = self._clock()
@@ -282,10 +298,14 @@ class HueClient:
         return self._cache
 
     def invalidate(self) -> None:
+        """After a write: the next resources() call re-reads (even a non-forced one)."""
         self._cached_at = 0.0
+        self._written_at = self._clock()
 
     async def put(self, rtype: str, rid: str, body: dict[str, Any]) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", rtype) or not re.fullmatch(r"[A-Za-z0-9-]+", rid):
             raise HueError("invalid Hue resource id")
-        await self.request("PUT", f"resource/{rtype}/{rid}", body)
-        self.invalidate()
+        try:
+            await self.request("PUT", f"resource/{rtype}/{rid}", body)
+        finally:
+            self.invalidate()  # also after a failure: a timed-out PUT may still have been applied

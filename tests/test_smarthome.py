@@ -552,3 +552,30 @@ async def test_hue_mdns_without_tools_returns_none(monkeypatch):
     assert await hue.discover_mdns(platform="darwin") is None  # no dns-sd
     assert await hue.discover_mdns(platform="linux") is None  # no avahi-browse
     assert await hue.discover_mdns(platform="win32") is None
+
+
+async def test_write_invalidates_even_with_zero_clock_and_settles_before_reread(bridge):
+    clock, slept = Clock(0.0), []
+
+    async def sleep(s: float) -> None:
+        slept.append(s)
+        clock.t += s
+
+    c = HueClient(
+        CREDS,
+        "bridge.test",
+        transport=httpx.MockTransport(bridge.handler),
+        clock=clock,
+        sleep=sleep,
+        discover=None,
+    )
+    await c.resources()
+    n = bridge.gets
+    await c.resources()
+    assert bridge.gets == n and slept == []  # plain reads keep the TTL, no delay
+    await c.put("light", "l1", {"on": {"on": False}})
+    await c.resources()  # not forced, still re-reads
+    assert bridge.gets == 2 * n
+    assert slept and 0 < slept[0] <= 0.3
+    await c.resources()
+    assert bridge.gets == 2 * n  # cached again
