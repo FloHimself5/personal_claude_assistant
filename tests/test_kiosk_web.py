@@ -212,7 +212,7 @@ def test_kiosk_leave_flow_ids_strings_and_no_navigation():
         assert len(re.findall(rf"\b{key}:", js)) == 2, key  # DE and EN
     assert "window.close()" in js
     assert not re.search(
-        r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.(pushState|replaceState|go|back)",
+        r"location\.(assign|replace)|location(\.href)?\s*=[^=]|history\.(pushState|replaceState|go|back)",
         js,
     )
 
@@ -236,7 +236,7 @@ def test_kiosk_settings_panel_ids_strings_and_safety():
     assert "Alt+F4" in js and "Steam" in js
     assert "requestFullscreen" in js and "exitFullscreen" in js
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>|\son\w+=|style=", html)
-    assert not re.search(r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.", js)
+    assert not re.search(r"location\.(assign|replace)|location(\.href)?\s*=[^=]|history\.", js)
     assert "min-height: 96px" in css and "width: 64px" in css
 
 
@@ -259,7 +259,13 @@ def test_kiosk_js_fetches_only_allowed_kiosk_routes():
     for p in paths:
         base = p.rstrip("/")
         assert base in allowed or any(a.startswith(base + "/") for a in allowed), p
-    assert re.findall(r"fetch\(([^,)]*)", js) == ["API + path", 'API + "/pair"']  # api() and pairing only
+    assert re.findall(r"fetch\(([^,)]*)", js) == [
+        "API + path",
+        'API + "/kiosk/pair/local"',
+        'API + "/pair"',
+        "SCRIPT_URL",
+        "SCRIPT_URL",
+    ]  # api(), pairing and the page-code check only
 
 
 def test_kiosk_new_strings_exist_in_both_languages():
@@ -276,3 +282,34 @@ def test_kiosk_idle_block_ids_and_no_navigation():
     for i in ("idle-block", "idle-deps", "idle-todos"):
         assert f'id="{i}"' in html
     assert not re.search(r"location\.(href|assign|replace)\s*=|window\.open|<a\s", _web_js() + html)
+
+
+def test_kiosk_self_healing_pairing_reconnect_and_update():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    js, html = _web_js(), (WEB / "index.html").read_text()
+    assert "/kiosk/pair/local" in js and '"[::1]"' in js and "PAIR_GAP_MS = 30000" in js
+    assert "jarvis.kiosk.name" in js and "toast" in html
+    for const in (
+        "BACKOFF_MIN_MS = 1000",
+        "BACKOFF_MAX_MS = 30000",
+        "STALL_MS = 90000",
+        "BANNER_AFTER_MS = 8000",
+        "LONG_DOWN_MS = 180000",
+        "UPDATE_MS = 600000",
+        'SCRIPT_URL = "/kiosk/app.js"',
+    ):
+        assert const in js, const
+    assert 'cache: "no-store"' in js and "setInterval(checkUpdate, UPDATE_MS)" in js
+    assert len(re.findall(r"location\.reload\(\)", js)) == 1
+    assert not re.search(r"location\.(assign|replace)|location(\.href)?\s*=[^=]|history\.|window\.open", js)
+    for key in ("reconnecting", "reconnected"):
+        assert len(re.findall(rf"\b{key}:", js)) == 2, key
+    assert not re.search(r"console\.\w+\([^)]*token", js)
+
+
+def test_kiosk_plug_lights_in_lights_panel():
+    js = _web_js()
+    assert "p.light === true" in js and '"/plugs", { quiet: true }' in js
+    assert "quiet: true" in js and "plugLightsAll(body, p === 100)" in js
+    assert "p === 0 || p === 100" in js  # 25/50/75 leave the plugs alone

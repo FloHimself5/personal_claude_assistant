@@ -45,7 +45,10 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
 - **Chips** open a side drawer: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
   row of big buttons Off / 25% / 50% / 75% / 100% (`LIGHT_PRESETS` in app.js; the nearest one is highlighted, the row
   updates at once and is reconciled with `GET /home` every 30 s while open; rooms without brightness get Off / On;
-  up to 6 Hue scenes as chips, active first, via `POST /home {action: scene}`; `/home`), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
+  up to 6 Hue scenes as chips, active first, via `POST /home {action: scene}`; `/home`), plugs flagged `light: true` in `GET /plugs` are listed below the rooms with Off / On (`POST /plugs/{name}`
+  `{"on": bool}`, state refreshed every 30 s; the block hides if `/plugs` is refused or empty); on the "All lights" row
+  Off and 100 % also switch every plug-light off / on (25/50/75 leave them alone; critical plugs are never switched
+  off in bulk), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
   client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, weather,
   next departures from `GET /kiosk/glance`, refreshed every 5 min).
 - **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
@@ -55,8 +58,19 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
   few pixels every 5 minutes against burn-in. The Today panel shows the same with weather min/max/rain, up to 6
   departures with delay and up to 10 todos.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
-- **Offline:** a "Jarvis not reachable" banner, automatic retry (status every 4 s while down, event stream
-  reconnects); `401`/`403` returns to the pairing screen. The token lives only in localStorage.
+- **Offline and self-healing:** the event stream reconnects with exponential backoff (1 s doubling to 30 s,
+  jitter) and drops a stalled stream (no bytes for 90 s; the server pings every 15 s); status is polled every
+  15 s (4 s while down). A slim "Reconnecting..." banner appears after 8 s of failure and goes on success; then the
+  open panel, glance and todos are re-fetched. On `401`/`403` from a core call (or with no token) on
+  `localhost` / `127.0.0.1` / `[::1]` the page calls `POST /kiosk/pair/local` (`{"name"}` from localStorage
+  `jarvis.kiosk.name`, default `kiosk`), stores the new token and shows "Reconnected"; at most one try per 30 s.
+  If that answers `404` (option off) or the page is not on loopback, the code pairing screen appears. The token
+  lives only in localStorage and is never shown or logged. Optional feeds (`/plugs`, `/todos`) use a quiet
+  call: their `403` never unpairs.
+- **Auto-update:** every 10 minutes and after each reconnect the page fetches `/kiosk/app.js` (`no-store`) and
+  compares a length+hash with the loaded one; if it differs, or the server was unreachable for more than 3 minutes,
+  it calls `location.reload()` once the idle clock is showing and nothing is recording, speaking, ringing or
+  waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
 - Only routes on the server allow-list are used; nothing else is reachable.
 
 ## Open it on the Steam Deck

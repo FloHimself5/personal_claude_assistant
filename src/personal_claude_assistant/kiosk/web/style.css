@@ -34,6 +34,7 @@ form { display: flex; gap: 12px; }
 #pair-form { width: min(560px, 100%); }
 .err { color: var(--bad); min-height: 1.3em; }
 .banner { background: #3a1f1a; border: 2px solid var(--bad); color: var(--t); border-radius: 16px; padding: 12px 20px; margin: 0; text-align: center; }
+.banner.toast { background: #123244; border-color: var(--a); }
 .banner.action { background: #123244; border-color: var(--a); width: 100%; font-weight: 700; }
 .banner.ring { background: #3d3210; border-color: var(--wn); animation: pulse 1s ease-in-out infinite; }
 

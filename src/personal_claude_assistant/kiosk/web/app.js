@@ -13,13 +13,24 @@
   const LIGHT_PRESETS = [0, 25, 50, 75, 100]; // brightness buttons per room; 0 = off
   const MAX_SCENES = 6;
   const SHIFT_MS = 300000; // idle block moves a few pixels this often (burn-in)
+  const NAME_KEY = "jarvis.kiosk.name";
+  const PAIR_AT_KEY = "jarvis.kiosk.autopair"; // time of the last self-pairing try (survives reloads)
+  const PAIR_GAP_MS = 30000; // at most one self-pairing try per 30 s
+  const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+  const BACKOFF_MIN_MS = 1000; // events stream reconnect: 1 s doubling to 30 s, with jitter
+  const BACKOFF_MAX_MS = 30000;
+  const STALL_MS = 90000; // no bytes (the server pings every 15 s) for this long: reconnect
+  const BANNER_AFTER_MS = 8000; // "Reconnecting..." appears after this much failure
+  const LONG_DOWN_MS = 180000; // back after this long: page code may have changed, reload when idle
+  const UPDATE_MS = 600000; // look for new page code every 10 minutes
+  const SCRIPT_URL = "/kiosk/app.js";
   const SHIFTS = [[0, 0], [14, 9], [-11, 15], [9, -13], [-15, -7], [6, 12]];
 
   // ---------- i18n: one table, DE/EN
   const T = {
     en: {
       title: "Jarvis kiosk", hint: "Enter the one-time kiosk code.", pair: "Pair", send: "Send", msg: "Message",
-      ready: "ready", notready: "server not ready", unreach: "Jarvis not reachable - retrying", notpaired: "not paired",
+      ready: "ready", notready: "server not ready", unreach: "Jarvis not reachable - retrying", reconnecting: "Reconnecting...", reconnected: "Reconnected", notpaired: "not paired",
       badcode: "Invalid or expired code.", other: "DE", talk: "Talk", stop: "Tap to send", cancel: "Cancel",
       st_idle: "Ready", st_listening: "Listening ...", st_thinking: "Thinking ...", st_speaking: "Speaking ...",
       shopping: "Shopping", lights: "Lights", plugs: "Plugs", timer: "Timer", today: "Today", type: "Type", close: "Close",
@@ -41,7 +52,7 @@
     },
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
-      ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", notpaired: "nicht gekoppelt",
+      ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", reconnecting: "Verbinde neu...", reconnected: "Wieder verbunden", notpaired: "nicht gekoppelt",
       badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Sprechen", stop: "Tippen zum Senden", cancel: "Abbrechen",
       st_idle: "Bereit", st_listening: "Ich hoere zu ...", st_thinking: "Ich denke nach ...", st_speaking: "Ich spreche ...",
       shopping: "Einkauf", lights: "Licht", plugs: "Steckdosen", timer: "Timer", today: "Heute", type: "Tippen", close: "Schliessen",
@@ -141,11 +152,49 @@
     delete o.quiet;
     o.headers = Object.assign({}, o.headers, token ? { Authorization: "Bearer " + token } : {});
     const r = await fetch(API + path, o);
-    if ((r.status === 401 || r.status === 403) && !(quiet && r.status === 403)) { unpair(); throw new Error("unauthorized"); }
+    if ((r.status === 401 || r.status === 403) && !(quiet && r.status === 403)) { lostAuth(); throw new Error("unauthorized"); }
     return r;
   }
   async function post(path, body) {
     return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
+  // ---------- self-healing pairing (loopback only; the server must allow it, else the code screen stays)
+  let healing = false;
+  let toastTimer = null;
+  function toast(text) {
+    const n = $("toast");
+    n.textContent = text;
+    n.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { n.hidden = true; }, 4000);
+  }
+  async function autoPair() {
+    if (LOOPBACK.indexOf(location.hostname) < 0) return false;
+    const gap = Date.now() - Number(store.get(PAIR_AT_KEY) || 0);
+    if (gap >= 0 && gap < PAIR_GAP_MS) return false;
+    store.set(PAIR_AT_KEY, String(Date.now()));
+    try {
+      const r = await fetch(API + "/kiosk/pair/local", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: (store.get(NAME_KEY) || "kiosk").slice(0, 40) }),
+      });
+      if (!r.ok) return false; // 404: feature off or not local; 429: too many
+      const j = await r.json();
+      if (!j || !j.token) return false;
+      token = j.token;
+      store.set(KEY, token);
+      return true;
+    } catch (e) { return false; }
+  }
+  function lostAuth() { // a core call was refused: try to pair again by ourselves, else show the code screen
+    if (healing) return;
+    healing = true;
+    token = null;
+    streamRun++;
+    autoPair().then((ok) => {
+      healing = false;
+      if (ok) { toast(t("reconnected")); start(); } else unpair();
+    });
   }
   function unpair() {
     token = null;
@@ -315,18 +364,52 @@
     if (lastUser) $("you").textContent = lastUser.text || "";
     if (lastBot) say(lastBot.text || "");
   }
+  // connection state shared by the events stream and the status poll
+  let downSince = 0;
+  let downTimer = null;
+  let reloadWanted = false;
+  function markDown() {
+    if (!downSince) {
+      downSince = Date.now();
+      downTimer = setTimeout(() => { if (downSince && token) banner(t("reconnecting")); }, BANNER_AFTER_MS);
+    }
+  }
+  function markUp() {
+    if (!downSince) return;
+    const away = Date.now() - downSince;
+    downSince = 0;
+    clearTimeout(downTimer);
+    banner("");
+    if (away > LONG_DOWN_MS) reloadWanted = true; // code may have changed meanwhile; reloaded once idle
+    recover();
+  }
+  function recover() { // after a reconnect: refresh what is on screen
+    try {
+      if (panel && panel !== "timer") openPanel(panel);
+      loadGlance();
+      loadTodos();
+      checkUpdate();
+    } catch (e) { /* the timers must keep running */ }
+  }
   async function stream(run) {
+    let delay = BACKOFF_MIN_MS;
     while (run === streamRun && token) {
+      let watch = null;
       try {
-        const r = await api("/events?last_event_id=" + lastEvent);
+        const ctl = new AbortController();
+        let lastBytes = Date.now();
+        watch = setInterval(() => { if (Date.now() - lastBytes > STALL_MS) ctl.abort(); }, 5000);
+        const r = await api("/events?last_event_id=" + lastEvent, { signal: ctl.signal });
         if (!r.ok || !r.body) throw new Error("events " + r.status);
-        banner("");
+        markUp();
+        delay = BACKOFF_MIN_MS;
         const rd = r.body.getReader();
         const dec = new TextDecoder();
         let buf = "";
         while (run === streamRun) {
           const { value, done } = await rd.read();
           if (done) break;
+          lastBytes = Date.now();
           buf += dec.decode(value, { stream: true });
           let i;
           while ((i = buf.indexOf("\n\n")) >= 0) {
@@ -334,10 +417,14 @@
             buf = buf.slice(i + 2);
           }
         }
+        if (run === streamRun) markDown(); // the server closed the stream
       } catch (e) {
-        if (run === streamRun && token) banner(t("unreach"));
+        if (run === streamRun && token && !(e && e.message === "unauthorized")) markDown();
       }
-      await new Promise((res) => setTimeout(res, 3000));
+      clearInterval(watch);
+      if (run !== streamRun || !token) break;
+      await new Promise((res) => setTimeout(res, delay * (0.5 + Math.random() * 0.5)));
+      delay = Math.min(delay * 2, BACKOFF_MAX_MS);
     }
   }
   function handle(block) {
@@ -476,16 +563,67 @@
   }
 
   // lights
+  let plugLights = []; // plugs flagged light:true (GET /plugs); empty hides the block
+  let lastHome = {};
+  async function loadPlugLights() {
+    try {
+      const r = await api("/plugs", { quiet: true }); // a refusal here must not unpair the kiosk
+      plugLights = r.ok ? ((await r.json()).plugs || []).filter((p) => p && p.light === true) : [];
+    } catch (e) { if (e && e.message === "unauthorized") throw e; plugLights = []; }
+  }
   async function pLights(body) {
     const r = await api("/home");
-    if (!r.ok) return unavailable(body);
-    drawLights(body, await r.json());
-    timerView = setInterval(async () => { // reconcile with the bridge while the panel is open
+    await loadPlugLights();
+    if (!r.ok && !plugLights.length) return unavailable(body);
+    lastHome = r.ok ? await r.json() : {};
+    drawLights(body, lastHome);
+    timerView = setInterval(async () => { // reconcile with the bridge and the plugs while the panel is open
       try {
         const q = await api("/home");
-        if (q.ok && panel === "lights") drawLights(body, await q.json());
+        await loadPlugLights();
+        if (panel === "lights") drawLights(body, q.ok ? await q.json() : {});
       } catch (e) { /* keep what is shown */ }
     }, 30000);
+  }
+  async function plugPost(p, on) { // quiet: a refused plug call must not unpair the kiosk
+    const r = await api("/plugs/" + encodeURIComponent(p.name), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: on }), quiet: true,
+    });
+    if (!r.ok) throw new Error("plug " + r.status);
+  }
+  async function plugLightsAll(body, on) { // "All lights" Off / 100 also switch the plug lights
+    const todo = plugLights.filter((p) => p.reachable !== false && (on || !p.critical) && !!p.on !== on);
+    todo.forEach((p) => { p.on = on; });
+    try { await Promise.all(todo.map((p) => plugPost(p, on))); } catch (e) { /* the next refresh shows the truth */ }
+    if (panel === "lights") { await loadPlugLights(); drawLights(body, lastHome); }
+  }
+  function plugLightRow(body, p) {
+    const row = el("div", "row light");
+    row.appendChild(el("span", "grow", p.name));
+    const bar = el("div", "lp");
+    const btns = [];
+    const mark = () => {
+      row.className = "row light" + (p.on ? " on" : "");
+      btns.forEach((b) => b.classList.toggle("on", (b.dataset.p === "1") === !!p.on));
+    };
+    [false, true].forEach((on) => {
+      const label = on ? t("on") : t("off");
+      const b = button(label, "", async () => {
+        if (!on && p.critical && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = t("confirmOff"); return; }
+        const prev = p.on;
+        p.on = on;
+        mark();
+        try { await plugPost(p, on); } catch (e) { p.on = prev; mark(); if (token) banner(t("unavailable")); }
+      });
+      b.dataset.p = on ? "1" : "0";
+      b.disabled = p.reachable === false;
+      b.setAttribute("aria-label", p.name + " " + label);
+      btns.push(b);
+      bar.appendChild(b);
+    });
+    row.appendChild(bar);
+    mark();
+    return row;
   }
   function nearestPreset(g) {
     if (!g.on) return 0;
@@ -503,7 +641,7 @@
     const groups = (home.groups || []).filter((g) => g.grouped_light);
     const rooms = groups.slice();
     if (home.all && home.all.grouped_light) rooms.unshift({ name: t("allLights"), grouped_light: home.all.grouped_light, on: home.all.on, brightness: null, all: true });
-    if (!rooms.length) body.appendChild(el("p", "muted", t("empty")));
+    if (!rooms.length && !plugLights.length) body.appendChild(el("p", "muted", t("empty")));
     rooms.forEach((g) => {
       const row = el("div", "row light");
       row.appendChild(el("span", "grow", g.name));
@@ -517,6 +655,7 @@
           g.on = p !== 0;
           if (p > 0 && dimmable) g.brightness = p;
           markPresets(row, btns, g);
+          if (g.all && plugLights.length && (p === 0 || p === 100)) plugLightsAll(body, p === 100);
           const pl = { action: "light", type: "grouped_light", id: g.grouped_light };
           if (p < 0) pl.on = true; else pl.brightness = p;
           lightAct(body, pl);
@@ -530,6 +669,7 @@
       markPresets(row, btns, g);
       body.appendChild(row);
     });
+    plugLights.forEach((p) => body.appendChild(plugLightRow(body, p)));
     const scenes = [];
     groups.forEach((g) => (g.scenes || []).forEach((sc) => { if (sc.id) scenes.push({ id: sc.id, name: g.name + ": " + sc.name, active: !!sc.active }); }));
     scenes.sort((x, y) => Number(y.active) - Number(x.active));
@@ -547,7 +687,7 @@
       banner("");
       const j = await r.json();
       if (panel !== "lights") return;
-      if (j.home) drawLights(body, j.home); else pLights(body);
+      if (j.home) { lastHome = j.home; drawLights(body, j.home); } else pLights(body);
     } catch (e) { if (token) banner(t("unreach")); }
   }
 
@@ -763,8 +903,10 @@
     lastTouch = Date.now();
     if (!$("idle").hidden) { $("idle").hidden = true; }
   }
+  function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
     if (!$("idle").hidden) renderIdle();
+    if (reloadWanted && idleNow()) location.reload(); // new page code; only while nothing is going on
     const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
     if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
       closePanel();
@@ -973,11 +1115,12 @@
       const r = await api("/status");
       const s = r.ok ? await r.json() : null;
       serverOk = !!(s && s.ready);
+      if (r.ok) markUp();
       if (serverOk) setState(t("ready"), "ok"); else setState(t("notready"), "bad");
       renderSettings();
-      if (failing) { failing = false; banner(""); loadGlance(); }
+      if (failing) { failing = false; markUp(); }
     } catch (e) {
-      if (token) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); banner(t("unreach")); }
+      if (token && !(e && e.message === "unauthorized")) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); markDown(); }
     }
   }
   function nextPoll() { setTimeout(() => { poll().finally(nextPoll); }, failing ? 4000 : 15000); }
@@ -1040,8 +1183,26 @@
   }
   loadTimer();
   applyLang();
-  if (token) start(); else show("pair");
+  if (token) start();
+  else {
+    show("pair");
+    autoPair().then((ok) => { if (ok) { toast(t("reconnected")); start(); } });
+  }
   nextPoll();
+  // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
+  const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  let loadedSig = null;
+  fetch(SCRIPT_URL).then((r) => (r.ok ? r.text() : null)).then((x) => { if (x) loadedSig = sigOf(x); }).catch(() => {});
+  async function checkUpdate() {
+    try {
+      const r = await fetch(SCRIPT_URL, { cache: "no-store" });
+      if (!r.ok) return;
+      const now = sigOf(await r.text());
+      if (loadedSig === null) loadedSig = now;
+      else if (now !== loadedSig) reloadWanted = true;
+    } catch (e) { /* server away: try again later */ }
+  }
+  setInterval(checkUpdate, UPDATE_MS);
   setInterval(() => { timerTick(); idleTick(); }, 1000);
   setInterval(loadGlance, 300000);
   setInterval(loadTodos, 120000);
