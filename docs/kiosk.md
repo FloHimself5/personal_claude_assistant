@@ -5,11 +5,13 @@ kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets a
 (strict CSP, same-origin only).
 
 ## Pair a kiosk
-1. On the server: `uv run assistant kiosk create <name>` prints a one-time code (and QR code).
+1. On the server: `uv run assistant kiosk create <name>` prints a one-time code (and QR code). With several
+   instances on the machine select one through the environment, not `--instance`:
+   `JARVIS_HOME=~/Jarvis/instances/<instance> uv run assistant kiosk create <name>`.
 2. Open `https://<your-server>/kiosk` (or `http://127.0.0.1:<dashboard port>/kiosk` on the server itself;
    behind `tailscale serve` use the tailnet URL).
 3. Enter the code. The page stores the kiosk token in the browser's localStorage. Revoke with
-   `uv run assistant kiosk revoke <name>`; the page then shows "not paired" again.
+   `uv run assistant kiosk revoke <name>` (same `JARVIS_HOME` rule); the page then shows "not paired" again.
 
 ## What the page does (layout "Orb first", 1280x800 touch)
 - **Orb** in four states (idle, listening with the live mic level, thinking, speaking); calm CSS animation, off
