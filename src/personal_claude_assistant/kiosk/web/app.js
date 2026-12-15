@@ -155,6 +155,13 @@
     $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "sendfail" ? t("sendfail") : "";
   }
   function hasWords(s) { return /[\p{L}\p{N}]/u.test(s || ""); }
+  // The server echoes the transcript of a voice message as an assistant message: 🎙️ "text" (core/router.py)
+  const VOICE_ECHO = /^\s*\u{1F399}️?\s*"([\s\S]*)"\s*$/u;
+  function echoText(m) {
+    if (!m || m.role === "user") return null;
+    const x = VOICE_ECHO.exec(m.text || "");
+    return x ? x[1] : null;
+  }
 
   function applyLang() {
     document.documentElement.lang = lang;
@@ -408,15 +415,17 @@
     if (!m || m.id == null) return;
     const had = seen.get(m.id);
     seen.set(m.id, true);
+    const echo = echoText(m);
     if (m.role === "user") {
       if (!had) say("");
+      // a voice note arrives with empty text: its transcript follows as a 🎙️ echo message, so empty is not a failure
       if (hasWords(m.text)) setHeard("text", m.text);
-      else if (!had || heard.mode === "transcribing") { // nothing usable was understood: do not wait for a reply
-        setHeard("fail");
-        busy = false; sending = false;
-      }
+    } else if (echo !== null) { // the transcript of a voice message: "I heard", not Jarvis's answer
+      if (hasWords(echo)) setHeard("text", echo);
+      else if (!had) { setHeard("fail"); busy = false; sending = false; }
     } else if (!had || m.text) {
       if (!had) {
+        if (heard.mode === "transcribing") setHeard("fail"); // the server said why it could not transcribe
         busy = false; sending = false;
         if (m.text) say(m.text);
         wake();
@@ -431,9 +440,9 @@
     if (!r.ok) return;
     const msgs = (await r.json()).messages || [];
     msgs.forEach((m) => seen.set(m.id, true)); // history is not replayed or spoken
-    const lastUser = msgs.filter((m) => m.role === "user").pop();
-    const lastBot = msgs.filter((m) => m.role !== "user").pop();
-    if (lastUser && hasWords(lastUser.text)) setHeard("text", lastUser.text);
+    const lastHeard = exchanges(msgs)[0]; // newest first; voice transcripts come from the 🎙️ echo
+    const lastBot = msgs.filter((m) => m.role !== "user" && echoText(m) === null).pop();
+    if (lastHeard && hasWords(lastHeard.heard)) setHeard("text", lastHeard.heard);
     if (lastBot) say(lastBot.text || "");
   }
   // connection state shared by the events stream and the status poll
@@ -604,8 +613,11 @@
   function exchanges(msgs) {
     const out = [];
     msgs.forEach((m) => {
+      const echo = echoText(m);
       if (m.role === "user") out.push({ at: m.created, heard: m.text || "", reply: "" });
-      else if (out.length && !out[out.length - 1].reply && m.text) out[out.length - 1].reply = m.text;
+      else if (echo !== null) { // the transcript of the voice note just before it
+        if (out.length && !out[out.length - 1].heard) out[out.length - 1].heard = echo;
+      } else if (out.length && !out[out.length - 1].reply && m.text) out[out.length - 1].reply = m.text;
     });
     return out.slice(-10).reverse();
   }

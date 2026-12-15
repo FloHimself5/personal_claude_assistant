@@ -405,3 +405,44 @@ def test_kiosk_transcribing_state_has_a_timeout_guard():
     assert "guardId !== transcribeGuard" in js  # a newer recording cancels an older wait
     guard = js.split("const guardId = ++transcribeGuard;", 1)[1].split("const fd = new FormData", 1)[0]
     assert 'setHeard("fail")' in guard and "busy = false" in guard and "sending = false" in guard
+
+
+def test_kiosk_reads_the_voice_transcript_echo_the_router_sends():
+    """The server echoes a voice message's transcript as an assistant message `🎙️ "text"` (core/router.py); the
+    page shows it as 'I heard' and must not treat the empty voice note itself as a failure."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from personal_claude_assistant.core import router
+
+    assert "f'🎙️ \"{t}\"'" in Path(router.__file__).read_text(encoding="utf-8")  # the format the page parses
+    js = _web_js()
+    m = re.search(r"const VOICE_ECHO = (/.*?/u);", js)
+    assert m, "VOICE_ECHO missing"
+    assert (
+        'setHeard("fail")' in js.split("function render(m)", 1)[1].split("async function loadHistory", 1)[0]
+    )
+    # the empty user message of a voice note must not fail on its own
+    render = js.split("function render(m)", 1)[1].split("async function loadHistory", 1)[0]
+    user_branch = render.split('m.role === "user"', 1)[1].split("} else if (echo !== null)", 1)[0]
+    assert 'setHeard("fail")' not in user_branch
+    node = shutil.which("node")
+    if node is None:
+        return
+    cases = [
+        '🎙️ "What is 2 plus 2?"',
+        '🎙 "no selector"',
+        '🎙️ "two\nlines"',
+        "2 plus 2 is 4.",
+        '"just quotes"',
+        "",
+    ]
+    script = (
+        f"const re = {m.group(1)};"
+        f" const cases = {json.dumps(cases)};"
+        " console.log(JSON.stringify(cases.map(s => { const x = re.exec(s); return x ? x[1] : null; })));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ["What is 2 plus 2?", "no selector", "two\nlines", None, None, None]
