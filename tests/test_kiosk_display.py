@@ -102,7 +102,7 @@ def test_config_default_off():
     assert "display_control: false" in example
 
 
-def client_for(ch, devices, clock, tmp_path, display):
+def client_for(ch, devices, clock, tmp_path, display):  # noqa: F811
     app = FastAPI()
     app.include_router(
         app_api_router(
