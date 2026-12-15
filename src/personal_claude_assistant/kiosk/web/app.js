@@ -1,42 +1,83 @@
 "use strict";
-// Jarvis kiosk shell: pairing, status, plain-text chat. Same-origin requests only; the token lives in localStorage.
+// Jarvis kiosk, layout "Orb first". Vanilla JS, same-origin requests only, token only in localStorage.
+// Sections: i18n, helpers, api, orb, voice, chat/events, audio, panels, timer, glance, idle, boot.
 (function () {
   const API = "/api/v1";
   const KEY = "jarvis.kiosk.token";
   const LANG_KEY = "jarvis.kiosk.lang";
+  const SPEAK_KEY = "jarvis.kiosk.speaker";
+  const TIMER_KEY = "jarvis.kiosk.timer";
+  const MAX_REC_MS = 30000;
+  const IDLE_MS = 120000;
+
+  // ---------- i18n: one table, DE/EN
   const T = {
     en: {
-      hint: "Enter the one-time kiosk code.", pair: "Pair", send: "Send", msg: "Message",
-      ready: "ready", notready: "server not ready", unreach: "server not reachable", notpaired: "not paired",
-      badcode: "Invalid or expired code.", other: "DE",
+      title: "Jarvis kiosk", hint: "Enter the one-time kiosk code.", pair: "Pair", send: "Send", msg: "Message",
+      ready: "ready", notready: "server not ready", unreach: "Jarvis not reachable - retrying", notpaired: "not paired",
+      badcode: "Invalid or expired code.", other: "DE", talk: "Talk", stop: "Tap to send", cancel: "Cancel",
+      st_idle: "Ready", st_listening: "Listening ...", st_thinking: "Thinking ...", st_speaking: "Speaking ...",
+      shopping: "Shopping", lights: "Lights", plugs: "Plugs", timer: "Timer", today: "Today", type: "Type", close: "Close",
+      enablesound: "Tap to enable sound", sound_on: "Sound on", sound_off: "Sound off",
+      micblocked: "Microphone blocked. Allow it for this page in the browser, or use Type.",
+      nomic: "No microphone available here (needs https or localhost).",
+      toolong: "Stopped after 30 s.", uploadfail: "Could not send the recording.", add: "Add", item: "Add item ...",
+      empty: "Nothing here.", clearDone: "Clear ticked", remove: "Remove", done: "Done", off: "Off", on: "On",
+      unavailable: "Not available.", allLights: "All lights", confirmOff: "Confirm off", unreachDev: "not reachable",
+      minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
+      departures: "Departures", weather: "Weather", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
+      speaking: "Speaking", loading: "Loading ...",
     },
     de: {
-      hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
-      ready: "bereit", notready: "Server nicht bereit", unreach: "Server nicht erreichbar", notpaired: "nicht gekoppelt",
-      badcode: "Code ungueltig oder abgelaufen.", other: "EN",
+      title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
+      ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", notpaired: "nicht gekoppelt",
+      badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Sprechen", stop: "Tippen zum Senden", cancel: "Abbrechen",
+      st_idle: "Bereit", st_listening: "Ich hoere zu ...", st_thinking: "Ich denke nach ...", st_speaking: "Ich spreche ...",
+      shopping: "Einkauf", lights: "Licht", plugs: "Steckdosen", timer: "Timer", today: "Heute", type: "Tippen", close: "Schliessen",
+      enablesound: "Zum Aktivieren des Tons tippen", sound_on: "Ton an", sound_off: "Ton aus",
+      micblocked: "Mikrofon gesperrt. In den Browser-Einstellungen fuer diese Seite erlauben, oder Tippen nutzen.",
+      nomic: "Hier ist kein Mikrofon verfuegbar (braucht https oder localhost).",
+      toolong: "Nach 30 s beendet.", uploadfail: "Aufnahme konnte nicht gesendet werden.", add: "Hinzufuegen", item: "Artikel hinzufuegen ...",
+      empty: "Nichts vorhanden.", clearDone: "Erledigte loeschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
+      unavailable: "Nicht verfuegbar.", allLights: "Alle Lichter", confirmOff: "Aus bestaetigen", unreachDev: "nicht erreichbar",
+      minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
+      departures: "Abfahrten", weather: "Wetter", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
+      speaking: "Ich spreche", loading: "Laedt ...",
     },
   };
   const $ = (id) => document.getElementById(id);
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode: stays unpaired after reload */ } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode: not remembered */ } },
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
   };
   let lang = (new URLSearchParams(location.search).get("lang") || store.get(LANG_KEY) || "en").toLowerCase();
   if (lang !== "de") lang = "en";
+  const t = (k) => T[lang][k] || T.en[k] || k;
+
+  // ---------- state
   let token = store.get(KEY);
+  let speakerOn = store.get(SPEAK_KEY) !== "0";
   let lastEvent = 0;
   let streamRun = 0;
+  let orbState = "idle";
+  let busy = false; // upload or reply pending
+  let audioWindow = 0; // play spoken replies only shortly after we asked
+  let pendingAudio = null;
+  let panel = null;
   const seen = new Map();
 
-  function t(k) { return T[lang][k]; }
-  function applyLang() {
-    document.documentElement.lang = lang;
-    $("pair-hint").textContent = t("hint");
-    $("pair-go").textContent = t("pair");
-    $("chat-send").textContent = t("send");
-    $("chat-text").setAttribute("aria-label", t("msg"));
-    $("lang").textContent = t("other");
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function button(label, cls, onclick) {
+    const b = el("button", cls, label);
+    b.type = "button";
+    b.addEventListener("click", onclick);
+    return b;
   }
   function show(which) {
     $("pair").hidden = which !== "pair";
@@ -45,65 +86,212 @@
   function setState(text, cls) {
     const s = $("state");
     s.textContent = text;
-    s.className = "state " + (cls || "");
+    s.className = "pill " + (cls || "");
   }
   function banner(text) {
     $("banner").hidden = !text;
     $("banner").textContent = text || "";
   }
+  function say(text, isErr) {
+    $("say").textContent = text || "";
+    $("say").className = "say" + (isErr ? " err" : "");
+  }
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); });
+    $("chat-text").setAttribute("aria-label", t("msg"));
+    $("lang").textContent = t("other");
+    $("pair-lang").textContent = t("other");
+    applySpeaker();
+    renderTalk();
+    $("orb-state").textContent = t("st_" + orbState);
+    if (panel) openPanel(panel);
+  }
+  function setLang() {
+    lang = lang === "de" ? "en" : "de";
+    store.set(LANG_KEY, lang);
+    applyLang();
+  }
+
+  // ---------- api
   async function api(path, opts) {
     const o = Object.assign({}, opts);
     o.headers = Object.assign({}, o.headers, token ? { Authorization: "Bearer " + token } : {});
     const r = await fetch(API + path, o);
-    if (r.status === 401) { unpair(); throw new Error("unauthorized"); }
+    if (r.status === 401 || r.status === 403) { unpair(); throw new Error("unauthorized"); }
     return r;
+  }
+  async function post(path, body) {
+    return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   }
   function unpair() {
     token = null;
     streamRun++;
     store.del(KEY);
+    stopRecording(true);
+    stopAudio();
+    closePanel();
     show("pair");
     $("pair-error").textContent = t("notpaired");
   }
 
-  // ---- pairing
-  $("pair-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const code = $("pair-code").value.trim();
-    if (!code) return;
-    $("pair-error").textContent = "";
-    try {
-      const r = await fetch(API + "/pair", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: code, device_name: "kiosk" }),
-      });
-      if (!r.ok) { $("pair-error").textContent = r.status === 401 ? t("badcode") : t("unreach"); return; }
-      token = (await r.json()).token;
-      store.set(KEY, token);
-      $("pair-code").value = "";
-      start();
-    } catch (e) {
-      $("pair-error").textContent = t("unreach");
-    }
-  });
+  // ---------- orb
+  function setOrb(state) {
+    orbState = state;
+    const o = $("orb");
+    o.className = "orb " + state;
+    if (state !== "listening") o.style.setProperty("--lvl", "0");
+    $("orb-state").textContent = t("st_" + state);
+    renderTalk();
+  }
+  function ringing() { return !$("timer-done").hidden; }
+  function refreshOrb() {
+    if (rec) return setOrb("listening");
+    if (audioEl && !audioEl.paused) return setOrb("speaking");
+    if (busy) return setOrb("thinking");
+    if (ringing()) { $("orb").className = "orb alert"; return renderTalk(); }
+    setOrb("idle");
+  }
 
-  // ---- chat
+  // ---------- voice (tap to start, tap to send; auto stop after 30 s)
+  let rec = null; // {mr, stream, chunks, ctx, timer, tick, started, cancel}
+  function pickMime() {
+    const list = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"];
+    if (!window.MediaRecorder) return "";
+    return list.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  }
+  function renderTalk() {
+    const b = $("talk");
+    if (rec) {
+      const left = Math.max(0, Math.ceil((MAX_REC_MS - (Date.now() - rec.started)) / 1000));
+      b.textContent = t("stop") + " (" + left + ")";
+      b.className = "talk rec";
+    } else {
+      b.textContent = t("talk");
+      b.className = "talk";
+    }
+    b.disabled = busy && !rec && orbState !== "speaking";
+    $("talk-cancel").hidden = !rec;
+  }
+  async function startRecording() {
+    if (rec || !token) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      say(t("nomic"), true);
+      return;
+    }
+    stopAudio();
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      say(t("micblocked"), true);
+      return;
+    }
+    const mime = pickMime();
+    let mr;
+    try {
+      mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch (e) {
+      stream.getTracks().forEach((x) => x.stop());
+      say(t("nomic"), true);
+      return;
+    }
+    const r = { mr: mr, stream: stream, chunks: [], started: Date.now(), cancel: false, ctx: null, raf: 0, timer: 0, tick: 0 };
+    rec = r;
+    say("");
+    $("you").textContent = "";
+    mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) r.chunks.push(ev.data); };
+    mr.onstop = () => finishRecording(r, mime || mr.mimeType || "audio/webm");
+    mr.start();
+    meterStart(r);
+    r.timer = setTimeout(() => { say(t("toolong")); stopRecording(false); }, MAX_REC_MS);
+    r.tick = setInterval(renderTalk, 500);
+    refreshOrb();
+  }
+  function meterStart(r) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      r.ctx = new AC();
+      const an = r.ctx.createAnalyser();
+      an.fftSize = 512;
+      r.ctx.createMediaStreamSource(r.stream).connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const loop = () => {
+        if (rec !== r) return;
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        $("orb").style.setProperty("--lvl", lvl.toFixed(2));
+        r.raf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch (e) { /* no meter: the listening colour still shows the state */ }
+  }
+  function stopRecording(cancel) {
+    const r = rec;
+    if (!r) return;
+    r.cancel = !!cancel;
+    clearTimeout(r.timer);
+    clearInterval(r.tick);
+    cancelAnimationFrame(r.raf);
+    try { if (r.mr.state !== "inactive") r.mr.stop(); else finishRecording(r, ""); } catch (e) { finishRecording(r, ""); }
+  }
+  async function finishRecording(r, mime) {
+    if (rec !== r) return;
+    rec = null;
+    r.stream.getTracks().forEach((x) => x.stop());
+    if (r.ctx) { try { r.ctx.close(); } catch (e) { /* ignore */ } }
+    if (r.cancel || !r.chunks.length) { busy = false; refreshOrb(); return; }
+    const base = (mime.split(";")[0] || "audio/webm");
+    const ext = base.indexOf("mp4") >= 0 ? "m4a" : base.indexOf("ogg") >= 0 ? "ogg" : "webm";
+    const blob = new Blob(r.chunks, { type: base });
+    busy = true;
+    refreshOrb();
+    const fd = new FormData();
+    fd.append("file", blob, "voice." + ext);
+    fd.append("lang", lang);
+    fd.append("client_msg_id", "kv" + Date.now());
+    try {
+      audioWindow = Date.now() + 120000;
+      const resp = await api("/upload?lang=" + lang, { method: "POST", body: fd });
+      if (!resp.ok) throw new Error("upload " + resp.status);
+      const m = (await resp.json()).message;
+      if (m) render(m);
+    } catch (e) {
+      busy = false;
+      if (token) { say(t("uploadfail"), true); banner(""); }
+      refreshOrb();
+    }
+  }
+
+  // ---------- chat / events
   function render(m) {
     if (!m || m.id == null) return;
-    let li = seen.get(m.id);
-    if (!li) {
-      li = document.createElement("li");
-      li.className = m.role === "user" ? "user" : "bot";
-      seen.set(m.id, li);
-      $("log").appendChild(li);
+    const had = seen.get(m.id);
+    seen.set(m.id, true);
+    if (m.role === "user") {
+      if (m.text) $("you").textContent = m.text;
+    } else if (!had || m.text) {
+      if (!had) {
+        busy = false;
+        if (m.text) say(m.text);
+        wake();
+      }
     }
-    li.textContent = m.text || "";
-    $("log").scrollTop = $("log").scrollHeight;
+    if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
+    if (!had) refreshOrb();
   }
   async function loadHistory() {
-    const r = await api("/messages?limit=30");
+    const r = await api("/messages?limit=10");
     if (!r.ok) return;
-    ((await r.json()).messages || []).forEach(render);
+    const msgs = (await r.json()).messages || [];
+    msgs.forEach((m) => seen.set(m.id, true)); // history is not replayed or spoken
+    const lastUser = msgs.filter((m) => m.role === "user").pop();
+    const lastBot = msgs.filter((m) => m.role !== "user").pop();
+    if (lastUser) $("you").textContent = lastUser.text || "";
+    if (lastBot) say(lastBot.text || "");
   }
   async function stream(run) {
     while (run === streamRun && token) {
@@ -125,9 +313,9 @@
           }
         }
       } catch (e) {
-        if (run === streamRun) banner(t("unreach"));
+        if (run === streamRun && token) banner(t("unreach"));
       }
-      await new Promise((res) => setTimeout(res, 2000));
+      await new Promise((res) => setTimeout(res, 3000));
     }
   }
   function handle(block) {
@@ -142,47 +330,420 @@
       try { render(JSON.parse(data)); } catch (e) { /* ignore a broken frame */ }
     }
   }
-  $("chat-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const text = $("chat-text").value.trim();
-    if (!text) return;
-    $("chat-text").value = "";
+  async function sendText(text) {
+    busy = true;
+    audioWindow = Date.now() + 120000;
+    $("you").textContent = text;
+    say("");
+    refreshOrb();
     try {
-      const r = await api("/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: text, lang: lang, client_msg_id: "k" + Date.now() }),
-      });
-      if (!r.ok) banner(t("notready"));
+      const r = await post("/chat?lang=" + lang, { text: text, lang: lang, client_msg_id: "k" + Date.now() });
+      if (!r.ok) throw new Error("chat " + r.status);
     } catch (e) {
-      banner(t("unreach"));
+      busy = false;
+      if (token) banner(t("unreach"));
+      refreshOrb();
     }
+  }
+
+  // ---------- audio playback of the spoken reply
+  let audioEl = null;
+  function applySpeaker() {
+    const b = $("speaker");
+    b.setAttribute("aria-pressed", speakerOn ? "true" : "false");
+    $("speaker-txt").textContent = speakerOn ? t("sound_on") : t("sound_off");
+  }
+  function stopAudio() {
+    pendingAudio = null;
+    $("sound-prompt").hidden = true;
+    if (audioEl) { try { audioEl.pause(); } catch (e) { /* ignore */ } audioEl = null; }
+  }
+  async function playReply(url) {
+    if (!speakerOn || Date.now() > audioWindow || typeof url !== "string" || url.indexOf("/api/v1/files/") !== 0) return;
+    audioWindow = 0; // one reply, one playback
+    stopAudio();
+    const a = new Audio(url);
+    audioEl = a;
+    const end = () => { if (audioEl === a) { audioEl = null; refreshOrb(); } };
+    a.addEventListener("ended", end);
+    a.addEventListener("error", end);
+    a.addEventListener("pause", end);
+    try {
+      await a.play();
+      refreshOrb();
+    } catch (e) {
+      audioEl = null;
+      if (e && e.name === "NotAllowedError") { pendingAudio = url; $("sound-prompt").hidden = false; }
+      refreshOrb();
+    }
+  }
+  $("sound-prompt").addEventListener("click", () => {
+    const u = pendingAudio;
+    $("sound-prompt").hidden = true;
+    pendingAudio = null;
+    if (u) { audioWindow = Date.now() + 5000; playReply(u); }
   });
-  $("lang").addEventListener("click", () => {
-    lang = lang === "de" ? "en" : "de";
-    store.set(LANG_KEY, lang);
-    applyLang();
+  $("speaker").addEventListener("click", () => {
+    speakerOn = !speakerOn;
+    store.set(SPEAK_KEY, speakerOn ? "1" : "0");
+    if (!speakerOn) { stopAudio(); refreshOrb(); }
+    applySpeaker();
   });
 
-  // ---- status
+  // ---------- panels
+  function closePanel() {
+    panel = null;
+    $("drawer").hidden = true;
+    $("scrim").hidden = true;
+    clearInterval(timerView);
+  }
+  function openPanel(name) {
+    clearInterval(timerView);
+    panel = name;
+    $("drawer").hidden = false;
+    $("scrim").hidden = false;
+    $("drawer-title").textContent = t(name);
+    const body = $("drawer-body");
+    body.textContent = "";
+    body.appendChild(el("p", "muted", t("loading")));
+    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday }[name];
+    fn(body).catch((e) => { if (panel === name && token) { body.textContent = ""; body.appendChild(el("p", "err", t("unavailable"))); } });
+  }
+  function fill(body) { body.textContent = ""; return body; }
+  function unavailable(body) { fill(body).appendChild(el("p", "muted", t("unavailable"))); }
+
+  // shopping
+  async function pShopping(body) {
+    const r = await api("/kitchen/shopping");
+    if (!r.ok) return unavailable(body);
+    drawShopping(body, (await r.json()).items || []);
+  }
+  function drawShopping(body, items) {
+    fill(body);
+    const form = el("form");
+    const inp = el("input");
+    inp.placeholder = t("item");
+    inp.setAttribute("aria-label", t("item"));
+    const add = el("button", "", t("add"));
+    add.type = "submit";
+    form.append(inp, add);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const name = inp.value.trim();
+      if (name) shopAct(body, { action: "add", items: [{ name: name }] });
+    });
+    body.appendChild(form);
+    if (!items.length) body.appendChild(el("p", "muted", t("empty")));
+    items.forEach((it) => {
+      const row = el("div", "row" + (it.checked ? " done" : ""));
+      const label = el("span", "grow", (it.qty && it.unit !== "pcs" ? it.qty + " " + (it.unit || "") + " " : "") + (it.text || it.name || ""));
+      row.append(label);
+      if (!it.checked) row.append(button(t("done"), "", () => shopAct(body, { action: "check", id: it.id })));
+      row.append(button(t("remove"), "", () => shopAct(body, { action: "remove", id: it.id })));
+      body.appendChild(row);
+    });
+    if (items.some((i) => i.checked)) body.appendChild(button(t("clearDone"), "", () => shopAct(body, { action: "clear" })));
+  }
+  async function shopAct(body, payload) {
+    try {
+      const r = await post("/kitchen/shopping", payload);
+      if (!r.ok) return banner(t("unavailable"));
+      banner("");
+      drawShopping(body, (await r.json()).items || []);
+    } catch (e) { if (token) banner(t("unreach")); }
+  }
+
+  // lights
+  async function pLights(body) {
+    const r = await api("/home");
+    if (!r.ok) return unavailable(body);
+    drawLights(body, await r.json());
+  }
+  function drawLights(body, home) {
+    fill(body);
+    const rooms = (home.groups || []).filter((g) => g.grouped_light);
+    if (home.all && home.all.grouped_light) rooms.unshift({ name: t("allLights"), grouped_light: home.all.grouped_light, on: home.all.on, brightness: null, all: true });
+    if (!rooms.length) body.appendChild(el("p", "muted", t("empty")));
+    rooms.forEach((g) => {
+      const row = el("div", "row" + (g.on ? " on" : ""));
+      row.appendChild(el("span", "grow", g.name));
+      const dimmable = !g.all && g.brightness != null;
+      if (dimmable) {
+        const rg = el("input");
+        rg.type = "range"; rg.min = "0"; rg.max = "100"; rg.step = "10"; rg.value = String(g.brightness);
+        rg.setAttribute("aria-label", g.name);
+        rg.addEventListener("change", () => lightAct(body, { action: "light", type: "grouped_light", id: g.grouped_light, brightness: parseInt(rg.value, 10) }));
+        row.appendChild(rg);
+      }
+      row.appendChild(button(g.on ? t("on") : t("off"), g.on ? "on" : "", () => lightAct(body, { action: "light", type: "grouped_light", id: g.grouped_light, on: !g.on })));
+      body.appendChild(row);
+    });
+  }
+  async function lightAct(body, payload) {
+    try {
+      const r = await post("/home", payload);
+      if (!r.ok) return banner(t("unavailable"));
+      banner("");
+      const j = await r.json();
+      if (j.home) drawLights(body, j.home); else pLights(body);
+    } catch (e) { if (token) banner(t("unreach")); }
+  }
+
+  // plugs
+  async function pPlugs(body) {
+    const r = await api("/plugs");
+    if (!r.ok) return unavailable(body);
+    drawPlugs(body, (await r.json()).plugs || []);
+  }
+  function drawPlugs(body, plugs) {
+    fill(body);
+    if (!plugs.length) body.appendChild(el("p", "muted", t("empty")));
+    plugs.forEach((p) => {
+      const row = el("div", "row" + (p.on ? " on" : ""));
+      const label = el("span", "grow", p.name);
+      if (!p.reachable) label.appendChild(el("span", "sub", t("unreachDev")));
+      else if (p.power_w != null) label.appendChild(el("span", "sub", Math.round(p.power_w) + " W"));
+      row.appendChild(label);
+      const b = button(p.on ? t("on") : t("off"), p.on ? "on" : "", () => {
+        if (p.on && p.critical && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = t("confirmOff"); b.className = "warn"; return; }
+        plugAct(body, p, b.dataset.sure ? { on: false, confirm: true } : { on: !p.on });
+      });
+      b.disabled = !p.reachable;
+      row.appendChild(b);
+      body.appendChild(row);
+    });
+  }
+  async function plugAct(body, p, payload) {
+    try {
+      const r = await post("/plugs/" + encodeURIComponent(p.name), payload);
+      if (!r.ok) return banner(t("unavailable"));
+      banner("");
+      pPlugs(body);
+    } catch (e) { if (token) banner(t("unreach")); }
+  }
+
+  // today (glance)
+  let glance = null;
+  async function loadGlance() {
+    if (!token) return null;
+    try {
+      const r = await api("/kiosk/glance?lang=" + lang);
+      if (r.ok) glance = await r.json();
+    } catch (e) { /* keep the last one */ }
+    renderIdle();
+    return glance;
+  }
+  function weatherLine(w) {
+    if (!w) return "";
+    return [w.summary || w.sky, w.min != null && w.max != null ? Math.round(w.min) + " / " + Math.round(w.max) + " C" : "",
+      w.rain_pct != null ? w.rain_pct + "% " + t("rain") : ""].filter(Boolean).join("  ·  ");
+  }
+  async function pToday(body) {
+    const g = await loadGlance();
+    if (panel !== "today") return;
+    fill(body);
+    if (!g) return unavailable(body);
+    const c = el("div", "count", clockText());
+    body.appendChild(c);
+    body.appendChild(el("div", "lab", t("weather")));
+    body.appendChild(el("div", "row", weatherLine(g.weather) || t("noData")));
+    body.appendChild(el("div", "lab", t("departures") + (g.departures && g.departures.stop ? " - " + g.departures.stop : "")));
+    const items = (g.departures && g.departures.items) || [];
+    if (!items.length) body.appendChild(el("div", "row", t("noData")));
+    items.slice(0, 8).forEach((d) => {
+      const row = el("div", "row" + (d.cancelled ? " done" : ""));
+      row.appendChild(el("span", "grow", d.time + "  " + d.line + "  " + d.direction));
+      if (d.cancelled) row.appendChild(el("span", "muted", t("cancelled")));
+      else if (d.delay_min) row.appendChild(el("span", "muted", "+" + d.delay_min));
+      body.appendChild(row);
+    });
+    timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
+  }
+
+  // ---------- timer (client side only, survives reload)
+  let timerView = 0;
+  let timerEnd = 0;
+  let timerCtx = null;
+  function loadTimer() {
+    const v = parseInt(store.get(TIMER_KEY) || "0", 10);
+    timerEnd = v > 0 ? v : 0;
+  }
+  function fmt(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  function startTimer(min) {
+    if (!(min > 0) || min > 600) return;
+    timerEnd = Date.now() + Math.round(min * 60000);
+    store.set(TIMER_KEY, String(timerEnd));
+    try { const AC = window.AudioContext || window.webkitAudioContext; timerCtx = timerCtx || new AC(); timerCtx.resume(); } catch (e) { /* chime may stay silent */ }
+    if (panel === "timer") openPanel("timer");
+  }
+  function clearTimer() {
+    timerEnd = 0;
+    store.del(TIMER_KEY);
+    if (panel === "timer") openPanel("timer");
+  }
+  function chime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      timerCtx = timerCtx || new AC();
+      timerCtx.resume();
+      [0, 0.35, 0.7].forEach((d) => {
+        const o = timerCtx.createOscillator();
+        const g = timerCtx.createGain();
+        o.frequency.value = 880;
+        g.gain.setValueAtTime(0.0001, timerCtx.currentTime + d);
+        g.gain.exponentialRampToValueAtTime(0.4, timerCtx.currentTime + d + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, timerCtx.currentTime + d + 0.3);
+        o.connect(g).connect(timerCtx.destination);
+        o.start(timerCtx.currentTime + d);
+        o.stop(timerCtx.currentTime + d + 0.32);
+      });
+    } catch (e) { /* no audio: orb pulse and banner still show it */ }
+  }
+  let chimeLoop = 0;
+  function ring() {
+    $("timer-done").textContent = t("timerDone");
+    $("timer-done").hidden = false;
+    wake();
+    chime();
+    clearInterval(chimeLoop);
+    chimeLoop = setInterval(chime, 4000);
+    refreshOrb();
+  }
+  function dismissRing() {
+    clearInterval(chimeLoop);
+    $("timer-done").hidden = true;
+    refreshOrb();
+  }
+  function timerTick() {
+    if (timerEnd && Date.now() >= timerEnd) { clearTimer(); ring(); }
+    const cd = $("timer-count");
+    if (cd) cd.textContent = timerEnd ? fmt(timerEnd - Date.now()) : "0:00";
+  }
+  async function pTimer(body) {
+    fill(body);
+    const count = el("div", "count", timerEnd ? fmt(timerEnd - Date.now()) : "0:00");
+    count.id = "timer-count";
+    body.appendChild(count);
+    const presets = el("div", "presets");
+    [1, 5, 10, 15].forEach((m) => presets.appendChild(button(m + " " + t("minutes"), "", () => startTimer(m))));
+    body.appendChild(presets);
+    const form = el("form");
+    const inp = el("input");
+    inp.type = "number"; inp.min = "1"; inp.max = "600"; inp.inputMode = "numeric";
+    inp.placeholder = t("custom");
+    inp.setAttribute("aria-label", t("custom"));
+    const go = el("button", "", t("start"));
+    go.type = "submit";
+    form.append(inp, go);
+    form.addEventListener("submit", (ev) => { ev.preventDefault(); startTimer(parseFloat(inp.value)); });
+    body.appendChild(form);
+    if (timerEnd) body.appendChild(button(t("stopTimer"), "", clearTimer));
+  }
+
+  // ---------- idle clock
+  let lastTouch = Date.now();
+  function clockText() {
+    return new Date().toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  }
+  function renderIdle() {
+    $("idle-time").textContent = clockText();
+    $("idle-date").textContent = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
+  }
+  function wake() {
+    lastTouch = Date.now();
+    if (!$("idle").hidden) { $("idle").hidden = true; }
+  }
+  function idleTick() {
+    if (!$("idle").hidden) renderIdle();
+    const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden;
+    if ($("idle").hidden && !active && token && Date.now() - lastTouch > IDLE_MS) {
+      closePanel();
+      renderIdle();
+      $("idle").hidden = false;
+    }
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, () => {
+    if (!$("idle").hidden) { wake(); return; }
+    lastTouch = Date.now();
+  }, true));
+
+  // ---------- status + offline handling
+  let failing = false;
   async function poll() {
     if (!token) return;
     try {
       const r = await api("/status");
       const s = r.ok ? await r.json() : null;
-      if (s && s.ready) setState(t("ready"), "ok");
-      else setState(t("notready"), "bad");
+      if (s && s.ready) setState(t("ready"), "ok"); else setState(t("notready"), "bad");
+      if (failing) { failing = false; banner(""); loadGlance(); }
     } catch (e) {
-      if (token) setState(t("unreach"), "bad");
+      if (token) { failing = true; setState(t("unreach"), "bad"); banner(t("unreach")); }
     }
   }
+  function nextPoll() { setTimeout(() => { poll().finally(nextPoll); }, failing ? 4000 : 15000); }
+
+  // ---------- wiring
+  $("pair-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const code = $("pair-code").value.trim();
+    if (!code) return;
+    $("pair-error").textContent = "";
+    try {
+      const r = await fetch(API + "/pair", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code, device_name: "kiosk" }),
+      });
+      if (!r.ok) { $("pair-error").textContent = r.status === 401 ? t("badcode") : t("unreach"); return; }
+      token = (await r.json()).token;
+      store.set(KEY, token);
+      $("pair-code").value = "";
+      start();
+    } catch (e) {
+      $("pair-error").textContent = t("unreach");
+    }
+  });
+  $("chat-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const text = $("chat-text").value.trim();
+    if (!text) return;
+    $("chat-text").value = "";
+    sendText(text);
+  });
+  $("kbd-toggle").addEventListener("click", () => {
+    const f = $("chat-form");
+    f.hidden = !f.hidden;
+    if (!f.hidden) $("chat-text").focus();
+  });
+  $("talk").addEventListener("click", () => {
+    if (rec) stopRecording(false);
+    else if (audioEl) { stopAudio(); refreshOrb(); startRecording(); }
+    else startRecording();
+  });
+  $("talk-cancel").addEventListener("click", () => stopRecording(true));
+  $("lang").addEventListener("click", setLang);
+  $("pair-lang").addEventListener("click", setLang);
+  $("timer-done").addEventListener("click", dismissRing);
+  $("drawer-close").addEventListener("click", closePanel);
+  $("scrim").addEventListener("click", closePanel);
+  document.querySelectorAll(".chip[data-panel]").forEach((b) => b.addEventListener("click", () => openPanel(b.getAttribute("data-panel"))));
+
   function start() {
     show("home");
     setState("...", "");
+    setOrb("idle");
+    lastTouch = Date.now();
     poll();
-    loadHistory().catch(() => {});
-    stream(++streamRun);
+    loadGlance();
+    loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
+  loadTimer();
   applyLang();
   if (token) start(); else show("pair");
-  setInterval(poll, 15000);
+  nextPoll();
+  setInterval(() => { timerTick(); idleTick(); }, 1000);
+  setInterval(loadGlance, 300000);
 })();

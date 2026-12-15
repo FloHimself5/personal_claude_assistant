@@ -71,6 +71,45 @@ def test_kiosk_shell_has_no_external_requests():
     assert {p.name for p in WEB.iterdir()} == set(ASSETS)  # nothing unlisted ships
 
 
+def test_kiosk_assets_have_no_inline_code_or_external_hosts():
+    from personal_claude_assistant.kiosk.web import ASSETS, WEB
+
+    html = (WEB / "index.html").read_text()
+    assert not re.search(r"<script(?![^>]*\bsrc=)", html)  # no inline script
+    assert not re.search(r"\sstyle=|\son[a-z]+=", html)  # no inline style or handlers (strict CSP)
+    for name in ASSETS:
+        text = (WEB / name).read_text()
+        assert not re.search(
+            r"https?:|wss?:|//cdn|fonts\.googleapis|\beval\(|new Function|document\.write", text
+        ), name
+        assert "innerHTML" not in text, name  # text is always set as textContent
+
+
+def test_kiosk_js_only_uses_ids_that_exist_in_the_page():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    html = (WEB / "index.html").read_text()
+    js = (WEB / "app.js").read_text()
+    ids = set(re.findall(r'id="([^"]+)"', html))
+    used = set(re.findall(r'\$\("([^"]+)"\)', js))
+    assert used - ids == {"timer-count"}  # created at runtime by the timer panel
+
+
+def test_kiosk_js_is_valid_syntax():
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from personal_claude_assistant.kiosk.web import WEB
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    r = subprocess.run([node, "--check", str(WEB / "app.js")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
 def test_kiosk_new_routes_are_on_the_allow_list():
     assert ("POST", "/upload") in KIOSK_ROUTES and ("GET", "/kiosk/glance") in KIOSK_ROUTES
     assert ("GET", "/files/{file_id}") not in KIOSK_ROUTES  # signed URLs carry their own check

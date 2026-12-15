@@ -11,9 +11,30 @@ kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets a
 3. Enter the code. The page stores the kiosk token in the browser's localStorage. Revoke with
    `uv run assistant kiosk revoke <name>`; the page then shows "not paired" again.
 
-The page shows `ready` / `server not ready` / `server not reachable`, a plain chat box and the language switch
-(`?lang=de|en`, remembered). Voice upload, glance (`GET /api/v1/kiosk/glance`), timers and the final UI are
-client work on top of the server pieces.
+## What the page does (layout "Orb first", 1280x800 touch)
+- **Orb** in four states (idle, listening with the live mic level, thinking, speaking); calm CSS animation, off
+  under `prefers-reduced-motion` (the state label under the orb stays).
+- **Talk** is tap-to-start, tap-to-send (robust on touch; no press-and-hold), auto-stop after 30 s, Cancel while
+  listening. The recording (MediaRecorder, webm/ogg/mp4 as the browser offers) goes to `POST /upload` with
+  `lang`. Your words and the reply show as text; the spoken `audio` of the reply (arrives as `message.edited`)
+  plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
+  a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
+  opens a small text box instead. No wake word, no person chips (anonymous guest).
+- **Chips** open a side drawer: Shopping (add, done, remove, clear ticked), Lights (rooms on/off, dim slider;
+  `/home`), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
+  client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, weather,
+  next departures from `GET /kiosk/glance`, refreshed every 5 min).
+- **Idle:** after 2 minutes without touch the page shows a dim clock with date and weather; any touch wakes it
+  (so does a timer ring or an incoming reply).
+- **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
+- **Offline:** a "Jarvis not reachable" banner, automatic retry (status every 4 s while down, event stream
+  reconnects); `401`/`403` returns to the pairing screen. The token lives only in localStorage.
+- Only routes on the server allow-list are used; nothing else is reachable.
+
+## Open it on the Steam Deck
+Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair
+once; after that the Deck can boot straight into it (autostart entry running the same command). `F11` / `Alt+F4`
+or a keyboard leaves the kiosk. Test the microphone permission once with a normal window first.
 
 ## Browser in kiosk mode (Linux)
 - Chromium: `chromium --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.kiosk-profile https://<server>/kiosk`

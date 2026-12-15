@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <meta name="color-scheme" content="dark">
 <title>Jarvis kiosk</title>
 <link rel="stylesheet" href="/kiosk/style.css">
@@ -10,27 +10,66 @@
 <body>
 <main id="app">
   <section id="pair" hidden>
-    <h1>Jarvis kiosk</h1>
-    <p id="pair-hint">Enter the one-time kiosk code.</p>
+    <h1 data-i18n="title">Jarvis kiosk</h1>
+    <p id="pair-hint" data-i18n="hint">Enter the one-time kiosk code.</p>
     <form id="pair-form" autocomplete="off">
       <input id="pair-code" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Kiosk code">
-      <button type="submit" id="pair-go">Pair</button>
+      <button type="submit" id="pair-go" data-i18n="pair">Pair</button>
     </form>
     <p id="pair-error" class="err"></p>
+    <button id="pair-lang" type="button" class="ghost" aria-label="Language">DE</button>
   </section>
+
   <section id="home" hidden>
-    <header>
-      <h1>Jarvis kiosk</h1>
-      <span id="state" class="state">...</span>
-      <button id="lang" type="button" aria-label="Language">DE</button>
+    <header class="top">
+      <h1 data-i18n="title">Jarvis kiosk</h1>
+      <span id="state" class="pill">...</span>
+      <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
+      <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
     </header>
-    <p id="banner" class="err" hidden></p>
-    <ol id="log" aria-live="polite"></ol>
-    <form id="chat-form" autocomplete="off">
+    <p id="banner" class="banner" role="alert" hidden></p>
+    <button id="sound-prompt" type="button" class="banner action" hidden data-i18n="enablesound">Tap to enable sound</button>
+    <button id="timer-done" type="button" class="banner action ring" hidden></button>
+
+    <div id="stage">
+      <div id="orb" class="orb idle" aria-hidden="true"><i></i></div>
+      <p id="orb-state" class="orb-state" aria-live="polite"></p>
+      <p id="you" class="you"></p>
+      <p id="say" class="say" aria-live="polite"></p>
+      <div class="talkrow">
+        <button id="talk" type="button" class="talk" data-i18n="talk">Talk</button>
+        <button id="talk-cancel" type="button" class="cancel" hidden data-i18n="cancel">Cancel</button>
+      </div>
+    </div>
+
+    <nav id="chips" aria-label="Quick actions">
+      <button type="button" class="chip" data-panel="shopping" data-i18n="shopping">Shopping</button>
+      <button type="button" class="chip" data-panel="lights" data-i18n="lights">Lights</button>
+      <button type="button" class="chip" data-panel="plugs" data-i18n="plugs">Plugs</button>
+      <button type="button" class="chip" data-panel="timer" data-i18n="timer">Timer</button>
+      <button type="button" class="chip" data-panel="today" data-i18n="today">Today</button>
+      <button type="button" class="chip small" id="kbd-toggle" data-i18n="type">Type</button>
+    </nav>
+    <form id="chat-form" autocomplete="off" hidden>
       <input id="chat-text" aria-label="Message">
-      <button type="submit" id="chat-send">Send</button>
+      <button type="submit" id="chat-send" data-i18n="send">Send</button>
     </form>
+
+    <div id="scrim" hidden></div>
+    <aside id="drawer" hidden aria-live="polite">
+      <header class="top">
+        <h2 id="drawer-title"></h2>
+        <button type="button" id="drawer-close" class="icon" data-i18n="close">Close</button>
+      </header>
+      <div id="drawer-body"></div>
+    </aside>
   </section>
+
+  <div id="idle" hidden>
+    <div id="idle-time" class="clock"></div>
+    <div id="idle-date" class="date"></div>
+    <div id="idle-weather" class="date"></div>
+  </div>
 </main>
 <script src="/kiosk/app.js"></script>
 </body>
