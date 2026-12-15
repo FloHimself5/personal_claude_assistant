@@ -73,6 +73,21 @@ def test_secret_file_permissions_and_fix_flag(tmp_path: Path):
     assert env.stat().st_mode & 0o777 == 0o600
 
 
+def test_sqlite_side_files_count_as_secret_files_like_their_database(tmp_path: Path):
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    names = ("state.db-wal", "state.db-shm", "state.db-journal")
+    for n in (*names, "state.db-notes.txt"):
+        (data / n).write_bytes(b"rows")
+        (data / n).chmod(0o644)
+    res = scanner(tmp_path).run()
+    assert {Path(f.path).name for f in res.findings} == set(names)
+    assert kinds(res) == {"secret file readable by group/others"}
+    res = scanner(tmp_path, fix_permissions=True).run()
+    assert not res.findings and len(res.fixed) == 3
+    assert all((data / n).stat().st_mode & 0o777 == 0o600 for n in names)
+
+
 def test_bare_token_files_and_oauth_client_file_count_as_secret_files(tmp_path: Path):
     data = tmp_path / "data"
     data.mkdir()
