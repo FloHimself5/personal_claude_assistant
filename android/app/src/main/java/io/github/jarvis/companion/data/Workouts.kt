@@ -173,6 +173,20 @@ object WorkoutParse {
 object WorkoutLogic {
     const val LB = 0.45359237
 
+    /** The template to suggest next: the one after the template last trained (matched by title, `recent` newest first); else the first. */
+    fun nextTemplate(templates: List<WoTemplate>, recent: List<WoListItem>): WoTemplate? {
+        if (templates.isEmpty()) return null
+        val lastIdx = recent.firstNotNullOfOrNull { r -> templates.indexOfFirst { it.name.equals(r.title, ignoreCase = true) }.takeIf { it >= 0 } }
+        return templates[((lastIdx ?: -1) + 1) % templates.size]
+    }
+
+    /** The exercise shown in focus mode: the picked one when still in the workout, else the first without a logged set, else the last. */
+    fun focusId(order: List<Int>, picked: Int?, doneIds: Set<Int>): Int? =
+        if (picked != null && picked in order) picked else order.firstOrNull { it !in doneIds } ?: order.lastOrNull()
+
+    /** Sessions that set a personal record, newest first (the Records segment). */
+    fun recordSessions(list: List<WoListItem>): List<WoListItem> = list.filter { it.pr }
+
     fun toUnit(kg: Double, unit: String) = if (unit == "lb") kg / LB else kg
 
     fun toKg(v: Double, unit: String) = if (unit == "lb") v * LB else v

@@ -79,9 +79,12 @@ fun HealthPage(vm: AppViewModel, features: Map<String, Boolean>?, onViewTrends: 
         ) { sel = it }
     }
     when (cur) {
-        HealthPageLogic.Tab.TODAY -> HealthTodayTab(vm.healthSummary, features?.get("health"))
+        HealthPageLogic.Tab.TODAY -> {
+            if (workouts) TrainingShortcut(vm.training) { sel = tabs.indexOf(HealthPageLogic.Tab.TRAINING) }
+            HealthTodayTab(vm.healthSummary, features?.get("health"))
+        }
         HealthPageLogic.Tab.TRAINING -> SettingsAnchor("health/training") { TrainingSection(vm.training) }
-        HealthPageLogic.Tab.SYNC -> HealthSection(vm, features?.get("health"), onViewTrends, showTitle = false) { HcWriteRow() }
+        HealthPageLogic.Tab.SYNC -> HealthSection(vm, features?.get("health"), onViewTrends, showTitle = false) { HcWriteRow(); TrainingSettingsRows(vm.training) }
         null -> {}
     }
 }
@@ -189,5 +192,20 @@ fun HealthSection(
                 }
             }
         }
+    }
+}
+
+/** Today-tab shortcut into Training: shows the running workout, else the invitation to start one. */
+@Composable
+private fun TrainingShortcut(training: TrainingController, onOpen: () -> Unit) {
+    val ui by training.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { training.refresh() }
+    val a = ui.active
+    GlassCard(Modifier.fillMaxWidth().padding(bottom = 8.dp), onClick = onOpen) {
+        Text(stringResource(R.string.ui_wo_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (a != null) stringResource(R.string.ui_wo_running, a.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, a.sets, a.sets)) else stringResource(R.string.ui_wo_shortcut_hint),
+            style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
+        )
     }
 }

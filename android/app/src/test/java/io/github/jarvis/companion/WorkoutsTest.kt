@@ -169,4 +169,26 @@ class WorkoutsTest {
         assertEquals("1:05:09", WorkoutLogic.elapsed("2026-12-07T18:00:00.123456", start + (3600 + 5 * 60 + 9) * 1000L, z))
         assertNull(WorkoutLogic.elapsed("garbage", start, z))
     }
+
+    private fun tpl(id: Int, name: String) = io.github.jarvis.companion.data.WoTemplate(id, name, emptyList(), emptyList(), emptyList())
+    private fun item(id: Int, title: String, pr: Boolean = false) = io.github.jarvis.companion.data.WoListItem(id, "2026-12-0$id", title, emptyList(), emptyList(), 3, 100.0, 30, pr)
+
+    @Test fun nextTemplateRotatesAfterTheLastTrained() {
+        val ts = listOf(tpl(1, "Push"), tpl(2, "Pull"), tpl(3, "Legs"))
+        assertEquals("Push", WorkoutLogic.nextTemplate(ts, emptyList())?.name)
+        assertEquals("Legs", WorkoutLogic.nextTemplate(ts, listOf(item(2, "pull"), item(1, "Push")))?.name)
+        assertEquals("Push", WorkoutLogic.nextTemplate(ts, listOf(item(3, "Legs")))?.name)
+        assertNull(WorkoutLogic.nextTemplate(emptyList(), emptyList()))
+    }
+
+    @Test fun focusPicksPickedThenFirstUnlogged() {
+        assertEquals(2, WorkoutLogic.focusId(listOf(1, 2, 3), 2, setOf(1)))
+        assertEquals(2, WorkoutLogic.focusId(listOf(1, 2, 3), 9, setOf(1)))
+        assertEquals(3, WorkoutLogic.focusId(listOf(1, 2, 3), null, setOf(1, 2, 3)))
+        assertNull(WorkoutLogic.focusId(emptyList(), null, emptySet()))
+    }
+
+    @Test fun recordSessionsKeepOnlyPrs() {
+        assertEquals(listOf(2), WorkoutLogic.recordSessions(listOf(item(1, "A"), item(2, "B", true))).map { it.id })
+    }
 }

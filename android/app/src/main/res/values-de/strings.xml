@@ -2028,4 +2028,15 @@
     <string name="inbox_answer_failed">Die Antwort wurde nicht gesendet.</string>
     <string name="did_state_answered">Von dir beantwortet</string>
     <string name="did_answered_with">Deine Antwort: %s</string>
+    <string name="ui_wo_log_set">Satz loggen</string>
+    <string name="ui_wo_more">Mehr</string>
+    <string name="ui_wo_set_n">Satz %1$d</string>
+    <string name="ui_wo_next_up">Als Nächstes</string>
+    <string name="ui_wo_start_named">%1$s starten</string>
+    <string name="ui_wo_start_empty">Leeres Training starten</string>
+    <string name="ui_wo_seg_list">Liste</string>
+    <string name="ui_wo_seg_charts">Diagramme</string>
+    <string name="ui_wo_seg_records">Rekorde</string>
+    <string name="ui_wo_records_none">Noch keine Rekorde.</string>
+    <string name="ui_wo_shortcut_hint">Training starten oder fortsetzen</string>
 </resources>

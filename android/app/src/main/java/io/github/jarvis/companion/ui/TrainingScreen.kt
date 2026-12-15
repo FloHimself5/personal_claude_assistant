@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +25,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -92,38 +101,41 @@ fun TrainingSection(training: TrainingController) {
     var showActive by remember { mutableStateOf(false) }
     val st = ui.state
     val unit = ui.unit
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.weight(1f))
-        listOf("kg", "lb").forEach { u ->
-            Pill(u, Modifier.padding(start = 6.dp), strong = unit == u) { training.setPrefs(unit = u) }
+    val active = ui.active
+    val next = WorkoutLogic.nextTemplate(st?.templates.orEmpty(), ui.list)
+    var seg by rememberSaveable { mutableIntStateOf(0) }
+    // Top: what to do now (continue the running workout, or the next template with one Start button).
+    GlassCard(Modifier.fillMaxWidth()) {
+        if (active != null) {
+            Text(active.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_wo_running, active.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, active.sets, active.sets)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { showActive = true }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(stringResource(R.string.ui_wo_continue)) }
+        } else {
+            if (next != null) {
+                MonoLabel(stringResource(R.string.ui_wo_next_up))
+                Text(next.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp))
+                Text(next.exercises(de).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 2)
+            }
+            Button(onClick = { if (next != null) training.start(next.id) else training.start(); showActive = true }, Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Text(if (next != null) stringResource(R.string.ui_wo_start_named, next.name) else stringResource(R.string.ui_wo_start))
+            }
+            if (next != null) TextButton(onClick = { training.start(); showActive = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_wo_start_empty)) }
         }
-    }
-    GlassCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         val w = st?.week
-        if (w == null || w.sessions == 0) Text(stringResource(R.string.ui_wo_week_none), color = Jarvis.TextMuted)
-        else {
-            Text(stringResource(R.string.ui_wo_week, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sessions, w.sessions, w.sessions), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)), color = Jarvis.Text)
-            w.prs.forEach { Text("◆ $it", color = PR_COLOR, style = MaterialTheme.typography.bodySmall) }
-        }
+        Text(
+            if (w == null || w.sessions == 0) stringResource(R.string.ui_wo_week_none)
+            else stringResource(R.string.ui_wo_week, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sessions, w.sessions, w.sessions), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
+            Modifier.padding(top = 10.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall,
+        )
     }
     if (!showActive) ui.snack?.let { s ->
         Text(s.message, Modifier.padding(top = 8.dp), color = if (s.message.contains('◆')) PR_COLOR else Jarvis.Accent, style = MaterialTheme.typography.bodySmall)
         LaunchedEffect(s.nonce) { delay(6000); training.dismissSnack() }
     }
-    val active = ui.active
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (active != null) {
-            Button(onClick = { showActive = true }) { Text(stringResource(R.string.ui_wo_continue)) }
-            Text(stringResource(R.string.ui_wo_running, active.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, active.sets, active.sets)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-        } else {
-            Button(onClick = { training.start(); showActive = true }) { Text(stringResource(R.string.ui_wo_start)) }
-        }
-    }
-    if (active == null && st?.templates?.isNotEmpty() == true) {
+    if (active == null && (st?.templates?.size ?: 0) > 1) {
         MonoLabel(stringResource(R.string.ui_wo_templates), Modifier.padding(top = 14.dp, bottom = 6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            st.templates.forEach { t ->
+            st?.templates.orEmpty().forEach { t ->
                 GlassCard(Modifier.widthIn(min = 140.dp, max = 220.dp), padding = 10.dp, onClick = { training.start(t.id); showActive = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
@@ -134,38 +146,66 @@ fun TrainingSection(training: TrainingController) {
             }
         }
     }
-    if (ui.weeks.any { it.sessions > 0 }) {
-        MonoLabel(stringResource(R.string.ui_wo_weekly), Modifier.padding(top = 16.dp, bottom = 6.dp))
-        RangePills(ui.weeksRange, training::setWeeksRange)
-        WeekChart(ui.weeks)
+    // History: List / Charts / Records.
+    Box(Modifier.padding(top = 14.dp)) {
+        Segmented(listOf(stringResource(R.string.ui_wo_seg_list), stringResource(R.string.ui_wo_seg_charts), stringResource(R.string.ui_wo_seg_records)), seg) { seg = it }
     }
-    MonoLabel(stringResource(R.string.ui_wo_recent), Modifier.padding(top = 16.dp, bottom = 4.dp))
-    if (ui.list.isEmpty()) Text(stringResource(R.string.ui_wo_none_yet), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-    ui.list.filter { it.id != active?.id }.take(10).forEach { w ->
-        ClearListItem(
-            modifier = Modifier.clickable { training.openWorkout(w.id) },
-            headlineContent = { Text((if (w.pr) "◆ " else "") + w.title.ifBlank { stringResource(R.string.ui_wo_untitled) } + " · " + w.startedAt.take(10)) },
-            supportingContent = {
-                Text(
-                    (if (de) w.exercisesDe else w.exercisesEn).joinToString(", ") + "\n" +
-                        stringResource(R.string.ui_wo_summary, w.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
-                    maxLines = 3,
-                )
-            },
-        )
+    when (seg) {
+        0 -> {
+            if (ui.list.isEmpty()) Text(stringResource(R.string.ui_wo_none_yet), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            ui.list.filter { it.id != active?.id }.take(10).forEach { WorkoutListRow(it, de, unit, training) }
+        }
+        1 -> {
+            if (ui.weeks.any { it.sessions > 0 }) {
+                MonoLabel(stringResource(R.string.ui_wo_weekly), Modifier.padding(top = 12.dp, bottom = 6.dp))
+                RangePills(ui.weeksRange, training::setWeeksRange)
+                WeekChart(ui.weeks)
+            } else Text(stringResource(R.string.ui_wo_no_data), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+        }
+        else -> {
+            st?.week?.prs.orEmpty().forEach { Text("◆ $it", Modifier.padding(top = 8.dp), color = PR_COLOR, style = MaterialTheme.typography.bodySmall) }
+            val recs = WorkoutLogic.recordSessions(ui.list)
+            if (recs.isEmpty() && st?.week?.prs.isNullOrEmpty()) Text(stringResource(R.string.ui_wo_records_none), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            recs.forEach { WorkoutListRow(it, de, unit, training) }
+        }
+    }
+
+    if (showActive && ui.active != null) ActiveWorkoutDialog(training) { showActive = false }
+    ui.finished?.let { FinishedDialog(it, unit, training) }
+    ui.detail?.let { WorkoutDetailDialog(it, unit, training) }
+    if (!showActive) ui.history?.let { ExerciseHistoryDialog(it, ui.historyRange, ui.metric, unit, training) }
+}
+
+@Composable
+private fun WorkoutListRow(w: io.github.jarvis.companion.data.WoListItem, de: Boolean, unit: String, training: TrainingController) {
+    ClearListItem(
+        modifier = Modifier.clickable { training.openWorkout(w.id) },
+        headlineContent = { Text((if (w.pr) "◆ " else "") + w.title.ifBlank { stringResource(R.string.ui_wo_untitled) } + " · " + w.startedAt.take(10)) },
+        supportingContent = {
+            Text(
+                (if (de) w.exercisesDe else w.exercisesEn).joinToString(", ") + "\n" +
+                    stringResource(R.string.ui_wo_summary, w.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
+                maxLines = 3,
+            )
+        },
+    )
+}
+
+/** Unit and partner-share rows; they live on the Sync tab, next to the Health Connect write-back. */
+@Composable
+fun TrainingSettingsRows(training: TrainingController) {
+    val ui by training.state.collectAsStateWithLifecycle()
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(stringResource(R.string.ui_wo_unit)) }
+        listOf("kg", "lb").forEach { u -> Pill(u, Modifier.padding(start = 6.dp), strong = ui.unit == u) { training.setPrefs(unit = u) } }
     }
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.ui_wo_share))
             Text(stringResource(R.string.ui_wo_share_hint), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
         }
-        Switch(checked = st?.sharePartner == true, onCheckedChange = { training.setPrefs(sharePartner = it) })
+        Switch(checked = ui.state?.sharePartner == true, onCheckedChange = { training.setPrefs(sharePartner = it) })
     }
-
-    if (showActive && ui.active != null) ActiveWorkoutDialog(training) { showActive = false }
-    ui.finished?.let { FinishedDialog(it, unit, training) }
-    ui.detail?.let { WorkoutDetailDialog(it, unit, training) }
-    ui.history?.let { ExerciseHistoryDialog(it, ui.historyRange, ui.metric, unit, training) }
 }
 
 /** "Write workouts to Health Connect": asks for the write permission when switched on; off = nothing is written. */
@@ -237,6 +277,10 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
     var picker by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var focus by remember { mutableStateOf<Int?>(null) }
+    val cur = WorkoutLogic.focusId(ui.order, focus, w.blocks.filter { it.sets.isNotEmpty() }.map { it.exerciseId }.toSet())
+    LaunchedEffect(cur) { if (focus != cur) focus = cur }
     var listening by remember { mutableStateOf<Int?>(null) }
     var partial by remember { mutableStateOf("") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -279,11 +323,18 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
                     Text(listOfNotNull(WorkoutLogic.elapsed(w.startedAt, nowMs), sets).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
                     if (ui.pending > 0) Text(stringResource(R.string.ui_wo_offline_sync), style = MaterialTheme.typography.labelSmall, color = Jarvis.Warn)
                 }
+                Button(onClick = { if (w.sets == 0) confirmEmpty = true else { training.finish(); onClose() } }) { Text(stringResource(R.string.ui_wo_finish)) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.ui_wo_more)) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.ui_wo_discard)) }, onClick = { menu = false; confirmDiscard = true })
+                    }
+                }
             }
             ui.restEndMs?.let { end ->
                 val left = WorkoutLogic.restLeft(end, nowMs)
                 Row(Modifier.fillMaxWidth().background(Jarvis.SurfaceStrong).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.ui_wo_resting) + "  " + WorkoutLogic.clock(left), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.ui_wo_resting) + "  " + WorkoutLogic.clock(left), style = MaterialTheme.typography.titleLarge, color = Jarvis.Accent, modifier = Modifier.weight(1f))
                     TextButton(onClick = { training.startRest(left + 30) }) { Text(stringResource(R.string.ui_wo_rest_more)) }
                     TextButton(onClick = training::stopRest) { Text(stringResource(R.string.ui_wo_rest_skip)) }
                 }
@@ -291,43 +342,45 @@ fun ActiveWorkoutDialog(training: TrainingController, onClose: () -> Unit) {
             if (listening != null) {
                 Text(partial.ifBlank { stringResource(R.string.ui_wo_listening) }, Modifier.fillMaxWidth().background(Jarvis.Surface).padding(12.dp), color = Jarvis.Accent)
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(ui.order, key = { it }) { exId ->
-                    val ex = ui.exercises.firstOrNull { it.id == exId }
-                    val block = w.blocks.firstOrNull { it.exerciseId == exId }
-                    val name = ex?.name(de) ?: block?.name(de) ?: "#$exId"
-                    ExerciseCard(
-                        name = name,
-                        done = block?.sets.orEmpty(),
-                        lines = WorkoutLogic.lines(block?.sets.orEmpty(), ui.last[exId].orEmpty(), ui.planned[exId].orEmpty()),
-                        draft = ui.drafts[exId] ?: Draft(),
-                        unit = ui.unit,
-                        timed = ex?.kind == "time",
-                        listening = listening == exId,
-                        onMic = { mic(exId) },
-                        onChart = { training.openHistory(exId) },
-                        onWeight = { training.stepWeight(exId, it) },
-                        onReps = { training.stepReps(exId, it) },
-                        onEdit = { training.setDraft(exId, it) },
-                        onTick = { training.tick(exId) },
-                        onDelete = training::deleteSet,
-                        onEditSet = { id, d -> training.editSet(id, d) },
-                        onRemove = { training.removePlanned(exId) },
-                    )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ui.order.forEach { id ->
+                    val nm = ui.exercises.firstOrNull { it.id == id }?.name(de) ?: w.blocks.firstOrNull { it.exerciseId == id }?.name(de) ?: "#$id"
+                    val n = w.blocks.firstOrNull { it.exerciseId == id }?.sets?.size ?: 0
+                    Pill(if (n > 0) "$nm · $n" else nm, strong = id == cur) { focus = id }
                 }
-                item { Spacer(Modifier.height(8.dp)) }
+                Pill("+ " + stringResource(R.string.ui_wo_add_exercise)) { picker = true }
             }
-            Row(
-                Modifier.fillMaxWidth().background(Jarvis.SurfaceStrong).padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { confirmDiscard = true }) { Icon(Icons.Default.Delete, stringResource(R.string.ui_wo_discard), tint = Jarvis.TextMuted) }
-                FilledTonalButton(onClick = { picker = true }, Modifier.weight(1f)) {
-                    Icon(Icons.Default.Add, null)
-                    Text(stringResource(R.string.ui_wo_add_exercise))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                    if (cur == null) Text(stringResource(R.string.ui_wo_add_exercise), Modifier.padding(16.dp), color = Jarvis.TextMuted)
+                    cur?.let { exId ->
+                        val ex = ui.exercises.firstOrNull { it.id == exId }
+                        val block = w.blocks.firstOrNull { it.exerciseId == exId }
+                        val name = ex?.name(de) ?: block?.name(de) ?: "#$exId"
+                        ExerciseCard(
+                            name = name,
+                            done = block?.sets.orEmpty(),
+                            lines = WorkoutLogic.lines(block?.sets.orEmpty(), ui.last[exId].orEmpty(), ui.planned[exId].orEmpty()),
+                            draft = ui.drafts[exId] ?: Draft(),
+                            unit = ui.unit,
+                            timed = ex?.kind == "time",
+                            onChart = { training.openHistory(exId) },
+                            onWeight = { training.stepWeight(exId, it) },
+                            onReps = { training.stepReps(exId, it) },
+                            onEdit = { training.setDraft(exId, it) },
+                            onTick = { training.tick(exId) },
+                            onDelete = training::deleteSet,
+                            onEditSet = { id, d -> training.editSet(id, d) },
+                            onRemove = { training.removePlanned(exId) },
+                        )
+                    }
+                    Spacer(Modifier.height(88.dp))
                 }
-                Button(onClick = { if (w.sets == 0) confirmEmpty = true else { training.finish(); onClose() } }, Modifier.weight(1f)) { Text(stringResource(R.string.ui_wo_finish)) }
+                cur?.let { exId ->
+                    FloatingActionButton(onClick = { mic(exId) }, Modifier.align(Alignment.BottomEnd).padding(16.dp), containerColor = if (listening != null) Jarvis.Accent else Jarvis.SurfaceStrong) {
+                        Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.ui_wo_mic), tint = if (listening != null) Jarvis.OnAccent else Jarvis.Text)
+                    }
+                }
             }
             ui.snack?.let { s ->
                 Row(Modifier.fillMaxWidth().background(Jarvis.Panel).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -367,8 +420,6 @@ private fun ExerciseCard(
     draft: Draft,
     unit: String,
     timed: Boolean,
-    listening: Boolean,
-    onMic: () -> Unit,
     onChart: () -> Unit,
     onWeight: (Int) -> Unit,
     onReps: (Int) -> Unit,
@@ -384,7 +435,6 @@ private fun ExerciseCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             IconButton(onClick = onChart) { Icon(painterResource(R.drawable.ic_wo_chart), stringResource(R.string.ui_wo_chart), tint = Jarvis.TextMuted) }
-            IconButton(onClick = onMic) { Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.ui_wo_mic), tint = if (listening) Jarvis.Accent else Jarvis.TextMuted) }
             if (done.isEmpty()) IconButton(onClick = onRemove) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel), tint = Jarvis.TextMuted) }
         }
         var currentShown = false
@@ -453,34 +503,32 @@ private fun CurrentRow(
     onEdit: (Draft) -> Unit,
     onTick: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(Jarvis.Card).background(Jarvis.Surface).padding(8.dp)) {
-        ghost?.let { Text(stringResource(R.string.ui_wo_last_time, WorkoutLogic.rowText(it, unit)), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${index + 1}", Modifier.width(20.dp), color = Jarvis.TextMuted)
-            if (!timed) {
-                Stepper(
-                    value = WorkoutLogic.weightField(draft.weightKg, unit),
-                    label = unit,
-                    onMinus = { onWeight(-1) },
-                    onPlus = { onWeight(1) },
-                    onType = { s -> s.replace(',', '.').toDoubleOrNull()?.let { onEdit(draft.copy(weightKg = WorkoutLogic.toKg(it, unit))) } ?: if (s.isBlank()) onEdit(draft.copy(weightKg = null)) else Unit },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            val secs = timed || (draft.seconds != null && draft.reps == null)
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(Jarvis.Card).background(Jarvis.Surface).padding(10.dp)) {
+        ghost?.let { Text(stringResource(R.string.ui_wo_last_time, WorkoutLogic.rowText(it, unit)), style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted) }
+        Text(stringResource(R.string.ui_wo_set_n, index + 1), Modifier.padding(vertical = 4.dp), color = Jarvis.TextMuted)
+        if (!timed) {
             Stepper(
-                value = (if (secs) draft.seconds else draft.reps)?.toString().orEmpty(),
-                label = if (secs) "s" else "×",
-                onMinus = { onReps(-1) },
-                onPlus = { onReps(1) },
-                onType = { s -> s.toIntOrNull().let { v -> onEdit(if (secs) draft.copy(seconds = v) else draft.copy(reps = v)) } },
-                modifier = Modifier.weight(1f),
+                value = WorkoutLogic.weightField(draft.weightKg, unit),
+                label = unit,
+                onMinus = { onWeight(-1) },
+                onPlus = { onWeight(1) },
+                onType = { s -> s.replace(',', '.').toDoubleOrNull()?.let { onEdit(draft.copy(weightKg = WorkoutLogic.toKg(it, unit))) } ?: if (s.isBlank()) onEdit(draft.copy(weightKg = null)) else Unit },
+                modifier = Modifier.fillMaxWidth(),
             )
-            IconButton(onClick = onTick, enabled = WorkoutLogic.canTick(draft)) {
-                Box(Modifier.size(40.dp).clip(Jarvis.Pill).background(if (WorkoutLogic.canTick(draft)) Jarvis.Accent else Jarvis.SurfaceStrong), Alignment.Center) {
-                    Icon(Icons.Default.Check, stringResource(R.string.ui_wo_tick), tint = Jarvis.OnAccent)
-                }
-            }
+            Spacer(Modifier.height(6.dp))
+        }
+        val secs = timed || (draft.seconds != null && draft.reps == null)
+        Stepper(
+            value = (if (secs) draft.seconds else draft.reps)?.toString().orEmpty(),
+            label = if (secs) "s" else "×",
+            onMinus = { onReps(-1) },
+            onPlus = { onReps(1) },
+            onType = { s -> s.toIntOrNull().let { v -> onEdit(if (secs) draft.copy(seconds = v) else draft.copy(reps = v)) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = onTick, enabled = WorkoutLogic.canTick(draft), modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
+            Icon(Icons.Default.Check, null)
+            Text("  " + stringResource(R.string.ui_wo_log_set), style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -488,9 +536,9 @@ private fun CurrentRow(
 @Composable
 private fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, onType: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onMinus, Modifier.size(32.dp)) { Text("−", style = MaterialTheme.typography.titleLarge) }
+        IconButton(onClick = onMinus, Modifier.size(56.dp)) { Text("−", style = MaterialTheme.typography.headlineMedium) }
         Column(
-            Modifier.weight(1f).clip(Jarvis.Card).border(1.dp, Jarvis.Border, Jarvis.Card).padding(horizontal = 4.dp, vertical = 6.dp),
+            Modifier.weight(1f).clip(Jarvis.Card).border(1.dp, Jarvis.Border, Jarvis.Card).padding(horizontal = 4.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             androidx.compose.foundation.text.BasicTextField(
@@ -498,7 +546,7 @@ private fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: (
                 onValueChange = onType,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                textStyle = MaterialTheme.typography.titleMedium.copy(
+                textStyle = MaterialTheme.typography.headlineSmall.copy(
                     fontFeatureSettings = "tnum", color = Jarvis.Text, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Jarvis.Accent),
@@ -506,7 +554,7 @@ private fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: (
             )
             Text(label, style = MaterialTheme.typography.labelSmall, color = Jarvis.TextMuted)
         }
-        IconButton(onClick = onPlus, Modifier.size(32.dp)) { Icon(Icons.Default.Add, null) }
+        IconButton(onClick = onPlus, Modifier.size(56.dp)) { Icon(Icons.Default.Add, null, Modifier.size(28.dp)) }
     }
 }
 
@@ -639,11 +687,12 @@ private fun BlockCard(b: WoBlock, de: Boolean, unit: String, onChart: () -> Unit
 }
 
 /** Per exercise: metric chart with PR markers (◆), range picker, records and the past sessions. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetric, unit: String, training: TrainingController) {
     val de = isDe()
-    Dialog(onDismissRequest = training::closeHistory, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Jarvis.BgBottom).padding(12.dp)) {
+    ModalBottomSheet(onDismissRequest = training::closeHistory, containerColor = Jarvis.BgBottom) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = training::closeHistory) { Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel)) }
                 Text(h.exercise.name(de), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -660,7 +709,7 @@ private fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetr
                 Text(stringResource(R.string.ui_wo_record, WorkoutLogic.fmtWeight(h.recordKg, unit), WorkoutLogic.fmtWeight(h.recordE1rm, unit)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
             }
             MonoLabel(stringResource(R.string.ui_wo_history), Modifier.padding(top = 12.dp, bottom = 4.dp))
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(h.sessions, key = { it.workoutId }) { p ->
                     ClearListItem(
                         headlineContent = { Text((if (p.pr) "◆ " else "") + p.date) },
