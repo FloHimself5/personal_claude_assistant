@@ -112,11 +112,25 @@ uv run jarvis-instances migrate unpack ~/<name>.tar.gz.age --as <name> --age-ide
 Read the output: target folder, free space, path rewrites, features that are unavailable on Linux, secrets present.
 Nothing changes until you add `--apply`. After `--apply` the tool verifies checksums, `PRAGMA integrity_check` and
 row counts, then **does not start** the instance.
-Then: fix flagged absolute paths by hand (for example `backup.offsite.disk_path`), set `dashboard.public_url`
-to `https://<tailnet-name>...` and register and start the instance. ⚠ The unpack does not create the registry
-entry or the systemd unit: use `uv run jarvis-instances new` with `--no-service` first so the folder and registry
-exist (the unpack then moves that empty folder aside), or ask Claude to walk this one the first time.
-Check afterwards: `uv run jarvis-instances list`, `systemctl --user status personal-claude-assistant-<name>` and the log line `start check ok` in the instance log (under `~/.local/state/`, see `docs/platforms.md`).
+`--apply` also registers the instance on the Deck (port from the manifest or `dashboard.port`).
+Then fix what the dry run flagged, in the Deck's copy only:
+- **Agent project folders:** an agent whose `path` does not exist on the Deck makes the app refuse to start
+  ("agent '...': path ... is not a directory"). Point it at the Deck (the `debugger` agent's path becomes the
+  Deck's clone, for example `~/jarvis`), or remove agents whose folders stay on the Mac (mail organizer, job hunt).
+- **Mac-only paths** such as `backup.offsite` (disk and key file), `nightshift.repo`, rules/tracker files: fix or
+  switch the feature off.
+- **`dashboard.public_url`:** still the old machine's name. Set it to the Deck's name at the cutover (the start
+  check's `tailscale` item fetches `<public_url>/healthz`, so until then it tests the old machine).
+Start it: `uv run jarvis-instances start flo` (writes the systemd user unit, enables and starts it).
+Check afterwards:
+- `uv run jarvis-instances list` and `systemctl --user status personal-claude-assistant-flo` (`active (running)`,
+  `NRestarts=0`).
+- The application log is `~/.local/state/personal-claude-assistant-flo/assistant-<date>.log`; look for
+  `start check ok (db, healthz, tailscale, agent)` about 20 seconds after the start. (`~/.local/state/personal-claude-assistant-flo.log` only
+  holds stderr warnings and tracebacks, for example when the app dies at startup.)
+- `curl localhost:<port>/healthz` answers `{"ok":true,"ready":true}`.
+Errors about the calendar, mail or other connections are expected until the secrets are moved (not part of the
+rehearsal).
 
 ### B4. Don't let the rehearsal talk to the world
 The Deck copy has the same Discord, mail and calendar credentials as the live instance. In the rehearsal config turn
