@@ -113,13 +113,21 @@ async def _start_dashboard(
             except Exception:
                 log.exception("feature %s: dashboard_routes failed", a.feature.name)
     dctx.panels = [p for a in features for p in a.feature.dashboard_panels()]
-    server = uvicorn.Server(
-        uvicorn.Config(app, host=dcfg.host, port=dcfg.port, log_level="warning", lifespan="off")
-    )
+    server = uvicorn.Server(server_config(app, dcfg.host, dcfg.port))
     server.ctx = dctx  # type: ignore[attr-defined]  # used on shutdown to end live streams
     background.append(asyncio.create_task(server.serve(), name="dashboard"))
     log.info("Dashboard: http://%s:%s (login link: desktop app)", dcfg.host, dcfg.port)
     return server
+
+
+def server_config(app, host: str, port: int):
+    """The web server without uvicorn's own log handlers (`log_config=None`). With them, its
+    warnings and the traceback of a request that failed went straight to stderr: not masked, not in
+    errors.log, unseen by the error tracker. Now they pass the root logger like everything else.
+    The access log stays off: its lines are INFO, below the level set here."""
+    import uvicorn
+
+    return uvicorn.Config(app, host=host, port=port, log_level="warning", lifespan="off", log_config=None)
 
 
 def _mount_owntracks(app, location, lc) -> None:

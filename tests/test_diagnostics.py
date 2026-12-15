@@ -326,6 +326,52 @@ def test_setup_logging_levels_and_files(tmp_path, clean_root):
     assert "Dashboard" not in out.getvalue() and "<email>" in out.getvalue()
 
 
+def test_web_server_errors_pass_the_root_logger_masked_and_tracked(tmp_path, clean_root):
+    """uvicorn's default log config gives its loggers their own stderr handler and cuts them off from
+    the root logger: a request that fails would be written unmasked and never reach errors.log."""
+    import uvicorn
+
+    from personal_claude_assistant.wiring.web import server_config
+
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access")
+    saved = {n: (list(lg.handlers), lg.propagate, lg.level) for n in names for lg in [logging.getLogger(n)]}
+    try:
+        for n in names:  # as in a fresh process: an earlier test may have built a default Config
+            lg = logging.getLogger(n)
+            lg.handlers, lg.propagate = [], True
+
+        async def app(scope, receive, send):  # never served
+            return None
+
+        cfg = server_config(app, "127.0.0.1", 0)
+        assert (cfg.host, cfg.port, cfg.lifespan, cfg.log_config) == ("127.0.0.1", 0, "off", None)
+        assert all(not logging.getLogger(n).handlers and logging.getLogger(n).propagate for n in names)
+        setup_logging(LoggingConfig(dir=tmp_path), stream=io.StringIO())
+        store = ErrorStore(tmp_path / "state.db")
+        clean_root.addHandler(ErrorTracker(store))
+        try:
+            raise RuntimeError("upstream said no: token=reqsecret1 for me@example.com")
+        except RuntimeError:
+            logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=True)
+        logging.getLogger("uvicorn.access").info('127.0.0.1 - "GET /login?token=urlsecret2 HTTP/1.1" 200')
+        for h in clean_root.handlers:
+            h.flush()
+        errors = (tmp_path / "errors.log").read_text()
+        assert "Exception in ASGI application" in errors and "token=<redacted> for <email>" in errors
+        assert "reqsecret1" not in errors and "urlsecret2" not in errors
+        today = (tmp_path / f"assistant-{datetime.now().date().isoformat()}.log").read_text()
+        assert "GET /login" not in today  # the access log stays off
+        assert [g.component for g in store.top(5)] == ["uvicorn"]  # the error tracker sees it now
+
+        uvicorn.Config(app)  # what the default would do instead
+        assert logging.getLogger("uvicorn").handlers and not logging.getLogger("uvicorn").propagate
+    finally:
+        for n, (handlers, propagate, level) in saved.items():
+            lg = logging.getLogger(n)
+            lg.handlers, lg.propagate = handlers, propagate
+            lg.setLevel(level)
+
+
 def test_discord_network_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
     """Regression (error #5): DNS failures during a network outage logged by discord.py's reconnect loop
     must not open error groups; other discord errors still must."""
