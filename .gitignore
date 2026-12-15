@@ -41,6 +41,10 @@ admin.overrides.tmp
 # copies and backups of the above, stray databases, the night shift's report
 config.yaml.*
 agents.yaml.*
+instances.yaml.*
+# what sharing and migrating instances leave behind (retired member files, the tar backup)
+*.pre-share
+/backups/
 *.bak
 *.orig
 *.db

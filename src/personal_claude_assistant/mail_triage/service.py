@@ -23,7 +23,7 @@ from . import unsubscribe as unsub
 from .events import MailArrived, MailMoved
 from .redact import _PLACEHOLDER, redact_many, restore
 from .store import TriageStore
-from .triage import BULK, CATEGORIES, INFO, REPLY, Known, addr_hash, classify, parse_headers
+from .triage import BULK, CATEGORIES, INFO, REPLY, Known, addr_hash, classify, own_names, parse_headers
 
 log = logging.getLogger(__name__)
 
@@ -283,6 +283,7 @@ class MailTriage:
         self._poke = asyncio.Event()
         self._loop = asyncio.get_running_loop()
         while not stop.is_set():
+            self._poke.clear()  # before the sync: mail that arrives while it runs triggers another round
             try:
                 await self.refresh_contacts()
             except Exception as e:  # noqa: BLE001 - the phone may be away; retried next round
@@ -291,7 +292,6 @@ class MailTriage:
                 await asyncio.to_thread(self.sync)
             except Exception as e:  # noqa: BLE001 - retried next round
                 log.warning("mail triage: sync failed (%s)", type(e).__name__)
-            self._poke.clear()
             waiters = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self._poke.wait())]
             try:
                 await asyncio.wait(
@@ -364,8 +364,10 @@ class MailTriage:
             out["draft"] = prepared  # prepared ahead; still sent only after "I checked the draft"
         return out
 
-    def _names(self, r: dict[str, Any]) -> list[str]:
-        return [n for n in [r["name"], *self.cfg.redact_names] if n and "@" not in n]
+    def _names(self, r: dict[str, Any], raw: bytes = b"") -> list[str]:
+        """Names always masked: the sender, the configured ones and what this mail calls the user."""
+        names = [r["name"], *self.cfg.redact_names, *(own_names(raw, self.me) if raw else [])]
+        return [n for n in names if n and "@" not in n]
 
     async def _ask(self, prompt: str, ref: str) -> str:
         if self.oneshot is None:
@@ -374,8 +376,9 @@ class MailTriage:
 
     async def summarize(self, mail_id: int) -> dict[str, Any]:
         r = self._row(mail_id)
-        text = await self.body(mail_id)
-        (subject, body), mapping = redact_many([r["subject"], text[:BODY_TO_CLAUDE]], self._names(r))
+        raw = await asyncio.to_thread(self._fetch, r)
+        text = body_text(raw)
+        (subject, body), mapping = redact_many([r["subject"], text[:BODY_TO_CLAUDE]], self._names(r, raw))
         out = await self._ask(f"{SUMMARY_PROMPT}{_mail_block(subject, body)}", f"summary {mail_id}")
         summary = restore(" ".join(out.split())[:400], mapping)
         self.store.update(mail_id, summary=summary)
@@ -383,9 +386,10 @@ class MailTriage:
 
     async def draft(self, mail_id: int, hint: str = "", current: str = "") -> dict[str, Any]:
         r = self._row(mail_id)
-        text = await self.body(mail_id)
+        raw = await asyncio.to_thread(self._fetch, r)
+        text = body_text(raw)
         parts = [r["subject"], text[:BODY_TO_CLAUDE], current[:4000]]
-        (subject, body, cur), mapping = redact_many(parts, self._names(r))
+        (subject, body, cur), mapping = redact_many(parts, self._names(r, raw))
         prompt = f"{DRAFT_PROMPT}{_mail_block(subject, body)}"
         if cur.strip():
             prompt += f"\n\n--- Current draft ---\n{cur}"

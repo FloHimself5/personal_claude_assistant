@@ -8,14 +8,16 @@ import os
 import signal
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from personal_claude_assistant.config import KeychainItem, MailListenerConfig, MediaConfig, Settings
 from personal_claude_assistant.debugger.service import WINDOWS_RESTART, launchd_restart, restart_command
-from personal_claude_assistant.doctor.platform import check_platform, platform_report
+from personal_claude_assistant.doctor.platform import check_platform, clock_mismatch, platform_report
 from personal_claude_assistant.instances import cli
 from personal_claude_assistant.instances.home import (
     instance_for_label,
@@ -706,6 +708,28 @@ async def test_check_platform(tmp_path):
         _settings(tmp_path), platform="linux", apple_silicon=False, **{**kw, "has_module": lambda m: False}
     )
     assert not bad.ok and "faster-whisper" in bad.detail and "platforms.md" in bad.fix_hint
+
+
+def test_platform_reports_a_machine_clock_in_another_zone_than_configured(tmp_path):
+    winter = datetime(2030, 1, 15, 12, tzinfo=UTC)
+    summer = datetime(2030, 7, 15, 12, tzinfo=UTC)
+    berlin = _settings(tmp_path, routines={"timezone": "Europe/Berlin"})
+    kw = {"platform": "linux", "apple_silicon": False}
+
+    problems = _report(berlin, now=winter, machine_tz=UTC, **kw)[2]
+    assert len(problems) == 1
+    assert "UTC+00:00" in problems[0] and "Europe/Berlin (UTC+01:00)" in problems[0]
+    assert "timedatectl set-timezone Europe/Berlin" in problems[0]
+    assert "UTC+02:00" in _report(berlin, now=summer, machine_tz=UTC, **kw)[2][0]
+
+    assert _report(berlin, now=winter, machine_tz=ZoneInfo("Europe/Berlin"), **kw)[2] == []
+    assert _report(berlin, now=summer, machine_tz=ZoneInfo("Europe/Paris"), **kw)[2] == []  # same offset
+    assert _report(berlin, now=winter, machine_tz=timezone(timedelta(hours=1)), **kw)[2] == []
+    # no zone configured: the machine's time is the setting, nothing to compare
+    assert _report(_settings(tmp_path), now=winter, machine_tz=UTC, **kw)[2] == []
+    assert clock_mismatch("Not/AZone", winter, UTC) is None  # a wrong name is the config check's job
+    west = clock_mismatch("Europe/Berlin", winter, timezone(timedelta(hours=-3, minutes=-30)))
+    assert west is not None and "UTC-03:30" in west
 
 
 def test_platform_qwen3_voice(tmp_path):

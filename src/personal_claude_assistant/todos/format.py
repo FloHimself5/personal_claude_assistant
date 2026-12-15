@@ -27,6 +27,8 @@ def _line(t: Todo) -> str:
         s += f" #{t.project}"
     if t.repeat != "none":
         s += f" [{t.repeat}]"
+    if t.status == "done":
+        s += " [done]"
     return s
 
 

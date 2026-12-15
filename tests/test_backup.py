@@ -209,3 +209,21 @@ async def test_nightly_loop_survives_a_failing_run(env):
     feat.svc = svc
     await asyncio.wait_for(feat._nightly(stop), 5)
     assert len(calls) == 2
+
+
+def test_sqlite_copy_reads_a_database_below_a_folder_with_a_hash_sign(tmp_path: Path):
+    from personal_claude_assistant.backup.service import _sqlite_copy
+
+    src = tmp_path / "home #2" / "state.db"
+    src.parent.mkdir()
+    con = sqlite3.connect(src)
+    con.execute("CREATE TABLE t (x)")
+    con.execute("INSERT INTO t VALUES (7)")
+    con.commit()
+    con.close()
+
+    _sqlite_copy(src, tmp_path / "copy.db")
+
+    out = sqlite3.connect(tmp_path / "copy.db")
+    assert out.execute("SELECT x FROM t").fetchone() == (7,)
+    out.close()

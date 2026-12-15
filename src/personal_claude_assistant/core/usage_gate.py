@@ -22,6 +22,7 @@ Reader = Callable[[], tuple[float | None, float | None]]
 """() -> (5-hour window percent used 0-100, reset time as epoch seconds); None = unknown."""
 DEFAULT_THRESHOLD = 90.0
 POLL_SECONDS = 60.0
+MIN_DELAY = 1.0  # never re-check faster than this, even right at the reset
 UNKNOWN_RESET_WAIT = 30 * 60.0
 """Sleep when the reset time is unknown before looking again."""
 MAX_WAIT = 6 * 3600.0
@@ -100,7 +101,7 @@ class UsageGate:
                     break
                 until = self.resets_at()
                 left = (until - self.clock()) if until else UNKNOWN_RESET_WAIT
-                delay = max(1.0, min(poll, left))
+                delay = max(MIN_DELAY, min(poll, left))
                 if stop is not None:
                     try:
                         await asyncio.wait_for(stop.wait(), delay)

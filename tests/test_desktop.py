@@ -1,6 +1,7 @@
 import importlib.util
 import multiprocessing
 import plistlib
+import shlex
 import sys
 from pathlib import Path
 
@@ -57,9 +58,15 @@ def test_plist_and_launcher(tmp_path):
     assert p["LSUIElement"] is False and p["NSHighResolutionCapable"] is True
     text = installer.launcher_text(Path("/r/repo"), Path("/r/repo/.venv/bin/python"), "/x/uv")
     assert text.startswith("#!/bin/bash")
-    assert 'export PATH="/x/uv:' in text
-    assert 'cd "/r/repo"' in text
-    assert 'exec "/r/repo/.venv/bin/python" -m personal_claude_assistant.desktop' in text
+    assert "export PATH=/x/uv:" in text and text.splitlines()[1].endswith(':"$PATH"')
+    assert "cd /r/repo || exit 1" in text
+    assert "exec /r/repo/.venv/bin/python -m personal_claude_assistant.desktop" in text
+    odd = Path('/r/my "$HOME" `repo`')
+    lines = installer.launcher_text(odd, odd / "py", "/x/uv dir", home=odd / "home").splitlines()
+    assert shlex.split(lines[1])[1] == "PATH=/x/uv dir:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+    assert shlex.split(lines[2]) == ["export", f"JARVIS_HOME={odd / 'home'}"]
+    assert shlex.split(lines[3])[:2] == ["cd", str(odd)]
+    assert shlex.split(lines[4])[:2] == ["exec", str(odd / "py")]
 
     app = installer.build_app(tmp_path / "Jarvis.app", Path("/r/repo"), Path("/py"), None, icon=False)
     assert plistlib.loads((app / "Contents" / "Info.plist").read_bytes())["CFBundleIconFile"]

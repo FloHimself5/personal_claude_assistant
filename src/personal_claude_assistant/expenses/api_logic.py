@@ -134,6 +134,9 @@ def post_settle(svc: ExpenseService, data: dict[str, Any]) -> dict[str, Any]:
     """Body {to, amount?|amount_cents?, from?, group?}: record that `from` (default: me) paid `to`."""
     if not data.get("to"):
         raise ValueError("to is required")
+    for key in ("from", "group"):
+        if data.get(key) is not None and not isinstance(data[key], str):
+            raise ValueError(f"{key} must be text")
     cents = data.get("amount_cents")
     if cents is None and data.get("amount") is not None:
         cents = parse_cents(data["amount"])

@@ -28,6 +28,7 @@ from personal_claude_assistant.mail_triage.triage import (
     Known,
     addr_hash,
     classify,
+    own_names,
     parse_headers,
 )
 
@@ -132,6 +133,112 @@ def test_redaction_round_trip():
     reply_ph = next(ph for ph, v in r.mapping.items() if v == "Jonas Beispiel")
     assert restore(f"Hallo {reply_ph}, passt.", r.mapping) == "Hallo Jonas Beispiel, passt."
     assert restore("[NAME_99] bleibt", r.mapping) == "[NAME_99] bleibt"
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "(030) 1234567",
+        "+49 (0) 151 2345678",
+        "+49 (0)30 123456-78",
+        "030 / 123 45 67",
+        "+49.151.2345678",
+        "0151/2345678",
+    ],
+)
+def test_redaction_masks_phone_numbers_as_signatures_write_them(phone):
+    text = f"Tel. {phone}\nTermin am 01.02.2026 um 08:30"
+    r = redact(text)
+    assert r.text == "Tel. [TEL_1]\nTermin am 01.02.2026 um 08:30"
+    assert r.restore(r.text) == text
+
+
+def test_redaction_keeps_dates_amounts_and_versions():
+    text = "am 05.12. und 10.02.2026 09:00, Bestellung 12345, 0,50 EUR, 100.000 Stück, v0.12.3, Raum 0.12"
+    assert redact(text).text == text
+    text = "Kaufpreis 1.050.000 EUR, Zählerstand 2.045.300, Faktor 3,0125"
+    assert redact(text).text == text
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("Hallo Herr Dr. Beispiel,\nok", "Hallo Herr Dr. [NAME_1],\nok"),
+        ("Sehr geehrter Herr Prof. Dr. Beispiel,", "Sehr geehrter Herr Prof. Dr. [NAME_1],"),
+        ("Sehr geehrte Frau von Beispielfeld,", "Sehr geehrte Frau von [NAME_1],"),
+        ("Guten Tag Frau Beispiel-Muster,\nok", "Guten Tag Frau [NAME_1],\nok"),
+        ("Guten Morgen Alex,\nok", "Guten Morgen [NAME_1],\nok"),
+        ("Hallo René,\nok", "Hallo [NAME_1],\nok"),
+        ("Hallo André Çelik,\nok", "Hallo [NAME_1],\nok"),
+        ("Viele Grüsse\nAlex Beispiel\n", "Viele Grüsse\n[NAME_1]\n"),
+        ("Mit freundlichen Grüßen\ni. A. Alex Beispiel\n", "Mit freundlichen Grüßen\ni. A. [NAME_1]\n"),
+        ("Liebe Grüße,\nDeine Oma Erna\n", "Liebe Grüße,\nDeine [NAME_1]\n"),
+        ("Sincerely,\nPat Example\n", "Sincerely,\n[NAME_1]\n"),
+        ("Bestellung ist da. Gruß Alex", "Bestellung ist da. Gruß [NAME_1]"),
+        ("Am 01.02.2026 schrieb Alex Beispiel:", "Am 01.02.2026 schrieb [NAME_1]:"),
+        ("Von: Alex Beispiel <alex@beispiel.example>", "Von: [NAME_1] <[EMAIL_1]>"),
+        ("On Mon, Jan 5, 2026 Pat Example wrote:", "On Mon, Jan 5, 2026 [NAME_1] wrote:"),
+    ],
+)
+def test_redaction_finds_names_behind_titles_accents_and_quote_lines(text, masked):
+    r = redact(text)
+    assert r.text == masked
+    assert r.restore(r.text) == text
+
+
+@pytest.mark.parametrize(
+    "greeting",
+    [
+        "Dear Sir or Madam,",
+        "Hello Everyone,",
+        "Hallo Alle,",
+        "Liebe Kolleginnen und Kollegen,",
+        "Liebe Eltern,",
+    ],
+)
+def test_redaction_takes_no_group_greeting_for_a_name(greeting):
+    text = f"{greeting}\nAlle Unterlagen liegen bei. All good, Sir.\n"
+    assert redact(text).text == text
+
+
+def test_redaction_leaves_ordinary_words_alone():
+    text = "Hallo zusammen,\nDie Rechnung liegt bei. She wrote: ok\nVielen Dank\nAnbei die Liste\n"
+    assert redact(text).text == text
+
+
+def test_redaction_masks_links_without_scheme_and_in_capitals():
+    text = "Siehe www.shop.example/kunde/4711 oder HTTPS://SHOP.EXAMPLE/X und Mail an info@www.shop.example. www. ist kurz."
+    r = redact(text)
+    assert r.text == "Siehe [LINK_1] oder [LINK_2] und Mail an [EMAIL_1]. www. ist kurz."
+    assert r.restore(r.text) == text
+
+
+@pytest.mark.parametrize("shown", ["Beispiel, Alex", "Alex Beispiel (Firma)", "Alex Beispiel | Firma"])
+def test_redaction_masks_a_sender_name_written_with_punctuation(shown):
+    text = "Hier ist Alex Beispiel, Beispiel am Apparat"
+    r = redact(text, [shown])
+    assert "Alex" not in r.text and "Beispiel" not in r.text
+    assert r.restore(r.text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("Am Markt 5, 12345 Beispielstadt", "[ADRESSE_1], [PLZ_1]"),
+        ("Firma | Unter den Linden 77 | 12345 Beispielstadt", "Firma | [ADRESSE_1] | [PLZ_1]"),
+        ("Alex\nAuf der Höhe 3b\nD-12345 Beispielstadt", "[NAME_1]\n[ADRESSE_1]\nD-[PLZ_1]"),
+        ("IBAN de89 3704 0044 0532 0130 00", "IBAN [IBAN_1]"),
+    ],
+)
+def test_redaction_masks_a_street_line_above_a_postcode_and_a_lower_case_iban(text, masked):
+    r = redact(text, ["Alex"])
+    assert r.text == masked
+    assert r.restore(r.text) == text
+
+
+def test_redaction_keeps_a_date_in_front_of_a_postcode():
+    r = redact("Termin am 5. Mai 2026\n12345 Beispielstadt, xy12 mehr text hier und dort")
+    assert r.text == "Termin am 5. Mai 2026\n[PLZ_1], xy12 mehr text hier und dort"
 
 
 @pytest.mark.parametrize(
@@ -432,6 +539,50 @@ async def test_summary_is_redacted_and_restored(tmp_path):
     assert out["redacted"]["TEL"] == 2
     assert svc.overview(REPLY)["mails"][0]["summary"] == out["summary"]
     assert len(claude.prompts) == 1  # exactly one call
+
+
+def test_own_names_are_what_the_mail_calls_the_user():
+    to = f'"Beispiel, Robin" <{ME}>, Pat Example <pat@example.net>'
+    assert own_names(raw(to=to), {ME}) == ["Beispiel, Robin"]
+    assert own_names(raw(to=f"=?utf-8?q?Beispiel=2C_Ren=C3=A9?= <{ME.upper()}>"), {ME}) == ["Beispiel, René"]
+    assert own_names(raw(to=ME, extra=f"Cc: Robin Beispiel <{ME}>\r\n"), {ME}) == ["Robin Beispiel"]
+    assert own_names(raw(to=ME), {ME}) == []
+    assert own_names(raw(to=f"{ME} <{ME}>"), {ME}) == []  # an address as the name is no name
+
+
+def test_example_config_shows_redact_names_and_is_valid():
+    from pathlib import Path
+
+    import yaml
+
+    from personal_claude_assistant.config import Settings
+
+    text = (Path(__file__).parent.parent / "config.example.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    assert "redact_names" in data["mail_triage"]
+    assert Settings.model_validate(data).mail_triage.redact_names == []
+
+
+async def test_the_users_own_name_is_masked_without_configuration(tmp_path):
+    # no greeting and no redact_names: the name is known only from the To line
+    body = "Robin Beispiel\nRathaus\n\nDie Unterlagen für Beispiel liegen ab Montag bereit.\n"
+    server = FakeServer()
+    server.put("Sent", 1, raw(sender=ME, to="info@amt.example", mid="<s1@example.org>"))
+    server.put(
+        "INBOX",
+        1,
+        raw(sender="Amt <info@amt.example>", to=f"Robin Beispiel <{ME}>", subject="Unterlagen", body=body),
+    )
+    claude = FakeClaude("Die Unterlagen für [NAME_2] liegen bereit.")
+    svc = make(tmp_path, server, claude)
+    svc.sync()
+    mid = svc.overview()["mails"][0]["id"]
+    await svc.summarize(mid)
+    await svc.draft(mid)
+    assert len(claude.prompts) == 2
+    for sent in claude.prompts:
+        assert "Robin" not in sent and "Beispiel" not in sent
+        assert "Unterlagen" in sent and "Montag" in sent
 
 
 async def test_draft_never_sends_and_send_needs_review(tmp_path):

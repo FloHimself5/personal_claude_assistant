@@ -246,8 +246,10 @@ def _abs_glob(spec: AgentSpec, pattern: str) -> str:
     return str(prefix.joinpath(*parts[cut:]))
 
 
-def _glob_hit(target: str, pattern: str) -> bool:
+def _glob_hit(target: str, pattern: str, sep: str = os.sep) -> bool:
     t, p = target.lower(), pattern.lower()
+    if sep != "/":  # Windows paths: compare with forward slashes so the `/**` forms below apply there too
+        t, p = t.replace(sep, "/"), p.replace(sep, "/")
     if fnmatch.fnmatchcase(t, p):
         return True
     if p.endswith("/**") and fnmatch.fnmatchcase(t, p[:-3]):

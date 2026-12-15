@@ -300,6 +300,8 @@ mail_triage:
   contacts_known: true        # senders in the phone's contacts (Contacts connection) count as known; kept as hashes
   contacts_refresh_hours: 24  # how often the contacts are asked for again
   on_new_mail: true           # sort right when the IMAP IDLE listener sees new mail (needs mail_listener.enabled)
+  redact_names: []            # extra names always masked before an opened mail goes to Claude (family, nicknames),
+                              # e.g. ["Alex Example"]; the sender and the name the mail gives you are masked anyway
 
 # Mail automations on top of mail triage (levels per kind in autonomy.levels: mail.delivery silent,
 # mail.calendar_draft ask, mail.invoice_file tell, mail.folder_rule ask, mail.unsubscribe ask, mail.reply_draft ask).

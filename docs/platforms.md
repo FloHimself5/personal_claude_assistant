@@ -169,6 +169,11 @@ loginctl enable-linger "$USER"              # keep user services running without
 systemctl --user status personal-claude-assistant-alice.service
 ```
 
+Time zone: a fresh server or Raspberry Pi image is often on UTC. Reminders, briefings and the times in
+answers follow the machine's clock, so set it once: `sudo timedatectl set-timezone Europe/Berlin` (your
+zone). When `routines.timezone` is set and the machine is at another UTC offset, `/doctor` reports it under
+"Platform".
+
 Tailscale: `sudo tailscale up`, then `sudo tailscale set --operator=$USER` so the service user may run
 `tailscale serve --bg 8787`; the connectivity watchdog finds `tailscale` on `PATH`.
 Mail password in the keyring: `uv run keyring set <service> <account>` (needs a running Secret Service such as

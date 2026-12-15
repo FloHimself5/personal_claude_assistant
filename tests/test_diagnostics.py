@@ -84,6 +84,11 @@ from personal_claude_assistant.doctor import build_checks
         ("pkce code_verifier=abcDEF123456&x=1", "abcDEF123456", "code_verifier=<redacted>&x=1"),
         ("Authorization: Token abcdef123456 sent", "abcdef123456", "Authorization: <redacted> sent"),
         ('{"Authorization": "ApiKey abc.def12"}', "abc.def12", '"Authorization": "<redacted>"'),
+        ("login otp=987654 ok", "987654", "otp=<redacted> ok"),
+        ("wifi psk: sup3rs3cret ssid=HomeNet", "sup3rs3cret", "psk: <redacted> ssid=HomeNet"),
+        ("GET https://h.example/v1?auth=AbC123&x=1", "AbC123", "?auth=<redacted>&x=1"),
+        ("GET https://h.example/v1?u=x&pass=hunter7&sid=zz99", "hunter7", "&pass=<redacted>&sid=<redacted>"),
+        ("GET https://h.example/unlock?pin=4711", "4711", "?pin=<redacted>"),
     ],
 )
 def test_redact_patterns(raw, leak, kept):
@@ -107,6 +112,8 @@ def test_redact_leaves_harmless_text():
         "token_count=5 token_file missing, password_env unset",
         "cache_key=today sort_key=name dedupe-key=7",
         "PRIMARY KEY (id), KEY_COUNT=3",
+        "auth: failed, pin=17 high, pass=3 fail=0",
+        "GET https://h.example/x?session=12&passes=2",
     ):
         assert redact(s) == s
 
@@ -592,6 +599,21 @@ def test_note_text_hides_home_folder_and_coordinates():
     assert "no route from <coords>; see ~/app/x.py and ~\\y.py" in text
 
 
+def test_hide_home_covers_windows_paths_as_error_messages_show_them():
+    from personal_claude_assistant.diagnostics.redact import hide_home
+
+    # OSError puts the repr of the path into its text: every backslash doubled
+    err = str(FileNotFoundError(2, "No such file or directory", r"C:\Users\someone\app\x.py"))
+    assert "\\\\" in err
+    assert hide_home(err, home="/nonexistent") == r"[Errno 2] No such file or directory: '~\\app\\x.py'"
+    # a home folder outside C:\Users is only known through `home`
+    other = repr(r"D:\Profiles\someone\app")
+    assert hide_home(other, home=r"D:\Profiles\someone") == r"'~\\app'"
+    assert hide_home(r"D:\Profiles\someone\app", home=r"D:\Profiles\someone") == r"~\app"
+    for same in ("see //example.org/home", "a\\\\b", "https://example.org/Users"):
+        assert hide_home(same, home="/nonexistent") == same
+
+
 def test_hide_personal_keeps_ordinary_numbers():
     from personal_claude_assistant.diagnostics.redact import hide_personal
 
@@ -636,6 +658,8 @@ def test_hide_personal_masks_hardware_addresses():
         ("login for +49 151 2345678 failed", "login for <phone> failed"),
         ("sms to +4915123456789, retry", "sms to <phone>, retry"),
         ("call (+1 555-010-9999)", "call (<phone>)"),
+        ("sms to 0151 2345678 failed", "sms to <phone> failed"),
+        ("call 0171/2345678, then 016012345678.", "call <phone>, then <phone>."),
     ],
 )
 def test_hide_personal_masks_named_coordinates_and_phone_numbers(raw, masked):
@@ -643,6 +667,18 @@ def test_hide_personal_masks_named_coordinates_and_phone_numbers(raw, masked):
 
     out = hide_personal(raw, home="/nonexistent")
     assert out == masked and hide_personal(out, home="/nonexistent") == out
+
+
+def test_hide_personal_leaves_numbers_that_only_resemble_a_mobile_number():
+    from personal_claude_assistant.diagnostics.redact import hide_personal
+
+    for s in (
+        "2026-12-13 01:59:23 job 0151 took 2345678 ms",
+        "run 20260115 123456 rows, ratio 0.0160123456",
+        "order 0301 2345678 and code 0151 234",
+        "file build-0151-2345678.log at 12:0151234567",
+    ):
+        assert hide_personal(s, home="/nonexistent") == s
 
 
 # --- /errors, doctor ----------------------------------------------------------------------------

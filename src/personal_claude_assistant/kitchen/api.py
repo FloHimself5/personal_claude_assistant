@@ -158,6 +158,8 @@ def add_kitchen_routes(
         ingredients = data.get("ingredients")
         if not isinstance(ingredients, list):
             raise HTTPException(400, "ingredients must be a list")
+        if not isinstance(data.get("servings") or 2, int | float | str):
+            raise HTTPException(400, "servings must be a number")
         r = _errors(
             lambda: st.recipe_add(
                 str(data.get("title") or ""),

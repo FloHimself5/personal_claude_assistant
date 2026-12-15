@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -70,7 +71,8 @@ class LearningFeature(Feature):
 
     def started(self, ctx: FeatureContext) -> None:
         if self.svc is not None and ctx.agent is not None:
-            self.svc.oneshot = ctx.agent.oneshot
+            # bare words and the level only: no persona, memory or notes along with them
+            self.svc.oneshot = partial(ctx.agent.oneshot, minimal=True)
 
     async def close(self) -> None:
         if self.svc is not None:

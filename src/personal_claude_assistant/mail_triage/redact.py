@@ -11,37 +11,66 @@ import re
 from dataclasses import dataclass, field
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-_URL = re.compile(r"(?:https?://|(?<![\w.@/-])www\.(?=[\w-]+\.))[^\s<>\"')\]]+", re.IGNORECASE)
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
-_PHONE = re.compile(
-    r"(?<![\w/])(?:\+\d{1,3}[\s/-]?(?:\(0\)[\s/-]?)?\(?|\(?0)\d{2,5}\)?(?:[\s/-]?\d{2,}){1,4}(?![\w/])"
+_URL = re.compile(r"(?i)(?:https?://|(?<![\w@./-])www\.(?=[\w-]+\.))[^\s<>\"')\]]+")
+"""Links, also in capitals and without a scheme (`www.example.org/kunde/4711`)."""
+_IBAN = re.compile(
+    r"\b(?:[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?|[a-z]{2}\d{2}(?: ?\d{4}){3,7}(?: ?\d{1,3})?)\b"
 )
-"""Also with the area code in brackets: `(0211) 123456`, `+49 (0) 211 123456`, `+49 (211) 123456`."""
+"""A lower-case country code counts only in front of digits alone (`de89 3704 …`), so prose stays."""
+_PHONE = re.compile(
+    r"(?<![\w/])(?<!\d[.,])(?:\+\d{1,3}[\s./-]?(?:\(0\)\s?|\(\d{2,5}\)[\s/-]?)?|\(0\d{1,5}\)[\s/-]?|0)\d{2,5}"
+    r"(?:(?:[ \t]?[./-][ \t]?|\s)?\d{2,}){1,4}(?![\w/])"
+)
+"""Also the forms signatures use: `(030) 1234567`, `+49 (0) 151 2345678`, `030 / 123 45 67`, `+49.151.2345678`."""
 _STREET = re.compile(
     r"\b[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ]?[a-zäöüß]+)*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer)"
     r"\s+\d+\s?[a-zA-Z]?\b|\b[A-ZÄÖÜ][a-zäöüß]+ (?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring)\s+\d+\s?[a-zA-Z]?\b"
     r"|\b\d+\s+[A-Z][a-z]+(?:\s[A-Z][a-z]+)*\s(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Way)\b"
 )
+_STREET_LINE = re.compile(
+    r"(?m)(?:^|(?<=[,;:|•·]))[ \t]*((?:[A-ZÄÖÜ][\w.-]*)(?: [\w.-]+){0,3} \d{1,3}(?: ?[a-zA-Z])?)"
+    r"(?=[ \t]*[,;|•·\n][ \t]*(?:D-)?\d{5}\s+[A-ZÄÖÜ])"
+)
+"""A street without a telling ending, known by the postcode and town that follow it (`Am Markt 5, 12345 Town`,
+`Unter den Linden 77` on the line above). Only at the start of a line or after a separator, and with a house
+number of up to three digits: a year in front of a postcode is a date, which the model needs."""
 _POSTCODE = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)*\b")
-_UP, _LOW = "A-ZÀ-ÖØ-ÞĀ-Ž", "a-zß-öø-ÿĀ-ž"
-"""Letters of a name: also the accented ones (René, Zoë, Łukasz), not only the German umlauts."""
-_NAME = rf"[{_UP}][{_LOW}]+(?:[- ][{_UP}][{_LOW}]+)?"
+_WORD = "[A-ZÀ-ÖØ-ÞĀ-ſ][a-zß-öø-ÿĀ-ſ]+"
+"""A capitalised word; Latin letters with accents count too (René, Çelik, Łukasz)."""
+_NAME = rf"{_WORD}(?:[- ]{_WORD})?"
+_FULL_NAME = rf"{_WORD}(?:[- ]{_WORD}){{0,2}}"
+_SALUTATION = r"(?:Frau|Herrn|Herr|Mrs\.?|Mr\.?|Ms\.?)"
+_TITLE = r"(?:(?:Prof|Dr|Dipl|Ing|Mag|med|rer|nat|jur|phil)\.?(?:-|\s+))*"
+"""Titles in front of a name are skipped so that the name behind them is found (`Herr Prof. Dr. Muster`)."""
+_PARTICLE = r"(?:(?:von|van|de|del|der|den|zu|zur|vom|ten)\s+){0,2}"
 _GREETING = re.compile(
-    r"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello)\s+|\bSehr geehrte[rs]?\s+(?:Frau|Herr)\s+|"
-    r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.|Prof\.)\s+)(?:(?:Prof|Dr)\.\s+)*(" + _NAME + r")"
+    rf"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello|Guten (?:Morgen|Tag|Abend))\s+(?:{_SALUTATION}\s+)?"
+    rf"|\bSehr geehrte[rs]?\s+{_SALUTATION}\s+|\b{_SALUTATION}\s+|\b(?=(?:Prof|Dr)\.?\s))"
+    rf"{_TITLE}{_PARTICLE}({_NAME})"
 )
 """A name after a greeting or a form of address; academic titles in between are skipped
 (`Frau Dr. Beispiel`, `Herr Prof. Dr. Beispiel`)."""
 _SIGNOFF = re.compile(
-    r"(?:Grüße|Grüßen|Gruß|Greetings|Regards|Best|Cheers|Danke|Thanks|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*("
-    + _NAME
-    + r")[ \t]*(?:\n|$)"
+    r"\b(?:Grüße|Grüßen|Grüsse|Grüssen|Gruesse|Gruessen|Gruß|Gruss|Greetings|Regards|Best|Cheers|Danke|Thanks"
+    r"|Sincerely|Herzlichst|LG|VG|MfG)[,!.]?[ \t]*\n+[ \t]*(?:i\.\s?[AV]\.\s+)?"
+    rf"(?:(?:Dein|Deine|Euer|Eure|Ihr|Ihre)\s+)?{_TITLE}({_NAME})[ \t]*(?:\n|$)"
 )
+_SIGNOFF_INLINE = re.compile(
+    rf"\b(?:Grüße|Grüsse|Gruesse|Gruß|Gruss|LG|VG)[,!.]?[ \t]+({_NAME})[ \t]*(?:\n|$)"
+)
+"""`Gruß Max` at the end of a line."""
+_QUOTE_HEAD = re.compile(
+    rf"""(?m)(?:\bschrieb\s+|^(?:Von|From|An|To|Cc):[ \t]*"?)({_FULL_NAME})"?[ \t]*[<:\[]"""
+)
+"""The line above a quoted mail: `Am … schrieb Erika Muster <…>:`, `Von: Erika Muster <…>`."""
+_QUOTE_WROTE = re.compile(rf"\b({_FULL_NAME})[ \t]+(?:<[^>\n]*>[ \t]*)?wrote:")
+_NAME_PART = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
+_NAME_PATTERNS = (_GREETING, _SIGNOFF, _SIGNOFF_INLINE, _QUOTE_HEAD, _QUOTE_WROTE)
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
-              "Grüße", "Freundliche", "Viele", "Beste", "Liebe"}  # fmt: skip
-_WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
-"""The words of a display name without the punctuation around them (`Beispiel, Pat` / `Pat Beispiel (Firma)`)."""
+              "Grüße", "Freundliche", "Viele", "Beste", "Liebe", "Prof", "Ihre", "Ihren", "Wir", "Ich", "Vielen",
+              "Danke", "Bitte", "Anbei", "Der", "Die", "Das", "The", "Your", "Thanks", "Please", "She", "They", "You", "Sir", "Madam",
+              "All", "Everyone", "Alle", "Zusammen", "Kolleginnen", "Kollegen", "Nachbarn", "Eltern"}  # fmt: skip
 _PARTICLES = {"von", "van", "der", "den", "dem", "des", "del", "zur", "zum", "ten", "ter", "bin", "dos", "das",
               "los", "las", "les", "und", "and", "the", "for", "für", "bei", "mit"}  # fmt: skip
 """Name particles and joining words in display names: ordinary words, never masked on their own (the whole
@@ -101,14 +130,10 @@ class Redactor:
         text = self._sub(_EMAIL, "EMAIL", text)
         text = self._sub(_IBAN, "IBAN", text)
         text = self._sub(_STREET, "ADRESSE", text)
+        text = self._sub(_STREET_LINE, "ADRESSE", text, group=1)
         text = self._sub(_POSTCODE, "PLZ", text)
         text = self._sub(_PHONE, "TEL", text)
-        found = [
-            m.group(1)
-            for p in (_GREETING, _SIGNOFF)
-            for m in p.finditer(text)
-            if m.group(1) not in _NOT_NAMES
-        ]
+        found = [m.group(1) for p in _NAME_PATTERNS for m in p.finditer(text) if m.group(1) not in _NOT_NAMES]
         for name in sorted({*self.names, *found}, key=len, reverse=True):
             # the words of a name without the punctuation a From header adds ("Muster, Alex")
             for part in dict.fromkeys([name, *re.split(r"[\s,;()\"'<>]+", name)]):

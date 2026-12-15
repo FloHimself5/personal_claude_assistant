@@ -5,6 +5,7 @@ that piecemeal tests miss. Keep it green: when a feature is added, add its tools
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 
 import pytest
@@ -30,6 +31,11 @@ def _no_real_claude(monkeypatch):
         raise RuntimeError("offline test: no model calls")
 
     monkeypatch.setattr(MasterAgent, "oneshot", offline)
+
+    def no_rate(currency):  # the credits estimate falls back to the configured rate
+        raise OSError("offline test: no rate fetch")
+
+    monkeypatch.setattr("personal_claude_assistant.usage.credits._fetch_rate", no_rate)
 
 
 @pytest.fixture(autouse=True)
@@ -354,3 +360,170 @@ async def test_registered_feature_contributes_everywhere_and_stops_cleanly(home,
     app.stop.set()
     assert await asyncio.wait_for(task, 5) == 0
     assert Ping.closed and all(t.done() for t in app.background)
+
+
+OPEN_ROUTES = {
+    # the browser fetches the PWA shell without our cookie; none of these carries personal data
+    ("GET", "/manifest.webmanifest"),
+    ("GET", "/sw.js"),
+    ("GET", "/offline"),
+    ("GET", "/favicon.ico"),
+    ("GET", "/healthz"),
+    # pairing: a one-time code is the credential (rate limited)
+    ("POST", "/api/v1/pair"),
+    ("POST", "/admin/api/v1/pair"),
+    ("GET", "/admin/pair"),
+    ("POST", "/admin/pair"),
+    ("GET", "/admin/welcome"),  # the admin console's "not paired" page
+    ("GET", "/spotify/callback"),  # the browser comes back from Spotify's login; checks the one-time state
+}
+MORE_ROUTES = ("expenses", "mealplan", "spotify", "lidl", "plugs", "devbridge", "nightshift")
+"""Features with routes that the shared boot config leaves off; the route check switches them on too."""
+
+
+def http_routes(app) -> set[tuple[str, str]]:
+    """(method, path) of every HTTP route, also those of included routers."""
+
+    def walk(routes) -> set[tuple[str, str]]:
+        out: set[tuple[str, str]] = set()
+        for r in routes:
+            if hasattr(r, "original_router"):
+                out |= walk(r.original_router.routes)
+            else:
+                out |= {
+                    (m, r.path) for m in getattr(r, "methods", None) or () if m not in ("HEAD", "OPTIONS")
+                }
+        return out
+
+    return walk(app.routes)
+
+
+@contextlib.asynccontextmanager
+async def running_app(monkeypatch):
+    """The full app behind an in-process HTTP client: yields (app, client, pairing code)."""
+    import uvicorn
+    from httpx import ASGITransport, AsyncClient
+
+    from personal_claude_assistant.tts.service import TtsService
+
+    monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
+    monkeypatch.setattr(TtsService, "__init__", lambda self, cfg, out_dir: setattr(self, "cfg", cfg))
+    settings = load_settings("config.yaml")
+    devices = DeviceStore(settings.data_dir / "app.db")
+    code = devices.new_code("owner1")[0]
+    devices.close()
+    app = build_core(settings)
+    build_tools(app)
+    build_agent(app)
+    task = asyncio.create_task(run_app(app))
+    for _ in range(200):
+        if app.dash_server is not None and app.stop is not None:
+            break
+        await asyncio.sleep(0.01)
+    try:
+        asgi = app.dash_server.config.app
+        async with AsyncClient(transport=ASGITransport(app=asgi), base_url="http://t") as client:
+            yield app, client, code
+    finally:
+        app.stop.set()
+        assert await asyncio.wait_for(task, 5) == 0
+
+
+async def test_every_route_refuses_a_request_without_credentials(home, monkeypatch):
+    """A route whose auth dependency is not wired answers 200/422/500 instead of 401: a new route must either
+    check the token or be listed in OPEN_ROUTES on purpose."""
+    import re
+
+    # hundreds of requests without a token would trip the guessing brake (429) and hide what is behind it
+    monkeypatch.setattr("personal_claude_assistant.app_api.api.FAILED_AUTH_PER_MINUTE", 10**6)
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    for name in MORE_ROUTES:
+        cfg[name] = {**(cfg.get(name) or {}), "enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    async with running_app(monkeypatch) as (app, c, code):
+        routes = http_routes(app.dash_server.config.app)
+        assert len(routes) > 340 and OPEN_ROUTES <= routes  # the walk sees feature routers; no stale entry
+        answered: list[tuple[str, str, int]] = []
+        for method, path in sorted(routes - OPEN_ROUTES):
+            resp = await c.request(method, re.sub(r"\{[^}]+\}", "1", path))
+            to_sign_in = resp.status_code == 303 and resp.headers["location"] == "/admin/welcome"
+            if resp.status_code not in (401, 403) and not to_sign_in:
+                answered.append((method, path, resp.status_code))
+        assert answered == []
+        # and the token opens them: the overview route once took `device` for a query parameter
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
+        ok = await c.get("/api/v1/status/overview", headers={"Authorization": f"Bearer {token}"})
+        assert ok.status_code == 200 and ok.json()["groups"]
+
+
+async def test_tokens_positions_and_texts_stay_out_of_the_log(home, monkeypatch, caplog):
+    """What the phone sends is stored, not logged: no token, pairing code, coordinate or entered text may
+    show up in a log line at any level (logs are kept for weeks and parts of them go into debug bundles)."""
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    async with running_app(monkeypatch) as (app, c, code):
+        dash_token = app.dash_server.ctx.token
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
+        auth = {"Authorization": f"Bearer {token}"}
+        sent = [
+            await c.post("/api/v1/todos/quick", headers=auth, json={"text": "QUICKMARK call the dentist"}),
+            await c.post("/api/v1/notes", headers=auth, json={"title": "NOTEMARK", "text": "BODYMARK"}),
+            await c.post("/api/v1/capture", headers=auth, json={"text": "CAPTUREMARK remember the milk"}),
+            await c.post(
+                "/api/v1/location",
+                headers=auth,
+                json={"_type": "location", "lat": 48.77713, "lon": 9.77713, "acc": 10, "tst": 1765321800},
+            ),
+            await c.post("/api/v1/dashboard-session", headers=auth),
+        ]
+        assert [r.status_code for r in sent] == [200] * len(sent)
+        assert "QUICKMARK" in sent[0].text and "BODYMARK" in sent[1].text  # the requests did arrive
+        assert (
+            await c.get("/api/v1/status", headers={"Authorization": "Bearer BADTOKENMARK"})
+        ).status_code == 401
+        assert (await c.get("/login", params={"token": "BADLOGINMARK"})).status_code == 401
+        assert (await c.get("/login", params={"token": dash_token})).status_code == 303
+        await asyncio.sleep(0.1)  # background handlers (zone check, card posts) log after the response
+    log = caplog.text
+    assert "paired device" in log  # the capture works: this line is written on pairing
+    for secret in (token, dash_token, code, "MARK", "48.77", "48.78", "9.777"):  # also a rounded position
+        assert secret not in log, [ln for ln in log.splitlines() if secret in ln][:3]
+
+
+async def test_malformed_bodies_are_refused_not_crashed_on(home, monkeypatch):
+    """A field of the wrong JSON type once raised inside the handler: a 500 for the app and a traceback in
+    the log that repeats what was sent. Each of these must be a plain 4xx."""
+    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    for name in MORE_ROUTES:
+        cfg[name] = {**(cfg.get(name) or {}), "enabled": True}
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    cases = [
+        ("/api/v1/kitchen/mealplan/accept", {"week": "next week"}, 400),
+        ("/api/v1/kitchen/mealplan/accept", {"week": {"a": 1}}, 400),
+        ("/api/v1/kitchen/mealplan/add-missing", {"week": "2026-13-45"}, 400),
+        ("/api/v1/kitchen/recipes", {"title": "Soup", "ingredients": [], "servings": [2]}, 400),
+        ("/api/v1/lists/1/order", {"items": 5}, 400),
+        ("/api/v1/money/settle", {"to": "bob", "group": 5}, 400),
+        ("/api/v1/money/settle", {"to": "bob", "from": ["alice"]}, 400),
+        ("/api/v1/todos", {"text": "call", "due": []}, 400),
+        ("/api/v1/todos", {"text": "call", "project": {"a": 1}}, 400),
+        ("/api/v1/todos", {"text": None}, 400),
+        ("/api/v1/workouts/1/sets", {"exercise_id": None, "reps": 5}, 404),
+        ("/api/v1/workouts/1/sets", {"exercise_id": [1], "reps": 5}, 400),
+        ("/api/v1/workouts/start", {"template_id": {"a": 1}}, 400),
+        ("/api/v1/workouts/templates", {"workout_id": None, "name": "Push"}, 404),
+        ("/api/v1/workouts/templates", {"workout_id": [1], "name": "Push"}, 400),
+        ("/api/v1/workouts/templates", {"workout_id": 10**30, "name": "Push"}, 400),
+        ("/api/v1/kitchen/duplicates", {"product_id": 10**30, "keep": "both"}, 400),
+        ("/api/v1/contracts", {"name": "Gym", "amount": 1e308}, 400),
+        ("/api/v1/contracts", {"name": "Gym", "amount": "inf"}, 400),
+        ("/api/v1/contracts", {"name": "Gym", "amount_cents": 10**30}, 400),
+    ]
+    async with running_app(monkeypatch) as (app, c, code):
+        token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
+        auth = {"Authorization": f"Bearer {token}"}
+        got = [(p, body, (await c.post(p, headers=auth, json=body)).status_code) for p, body, _ in cases]
+        assert got == cases
+        ok = await c.post("/api/v1/todos", headers=auth, json={"text": "call", "due": "2026-12-24"})
+        assert ok.status_code == 200 and ok.json()["todo"]["due"] == "2026-12-24"  # valid input still works

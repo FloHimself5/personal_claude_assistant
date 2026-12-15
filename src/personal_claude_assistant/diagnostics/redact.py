@@ -10,7 +10,7 @@ from pathlib import Path
 MASK = "<redacted>"
 _KEYS = (
     r"token|password|passwort|kennwort|passwd|pwd|secret|(?:api|secret|private|access|signing)[_-]?key|application-key|"
-    r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey"
+    r"authorization|passphrase|p256dh|code_verifier|apptoken|clientkey|otp|psk"
 )
 _PREFIX = r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9]*[_-])*"
 """A compound name counts as its last word: `DISCORD_TOKEN`, `app_password`, `refresh_token`. The
@@ -70,8 +70,9 @@ _COOKIE = re.compile(r"(?i)\b((?:set-)?cookie)\s*:\s*(?!<redacted>)[^\n]+")
 """Cookie headers hold several name=value pairs: the rest of the line goes."""
 _USERINFO = re.compile(r"""(?i)(\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@"'<>]+(?:@[^\s/:@"'<>]+)?:)[^\s/@"'<>]+@""")
 """scheme://user:password@host, also with an address as the user (`name@domain:password@host`)."""
-_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code)=)(?!<redacted>)[^&\s#]+")
-"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code); URLs only."""
+_QUERY = re.compile(r"(?i)([?&](?:key|sig|signature|code|auth|sid|pin|pass)=)(?!<redacted>)[^&\s#]+")
+"""Query parameters carrying a secret under a generic name (API key, signature, OAuth code, login); URLs
+only."""
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")
 # Tokens recognizable by shape alone, wherever they appear: JWT, Discord bot token, GitHub, Google
@@ -132,14 +133,16 @@ def redact(text: str) -> str:
     return _URL.sub(_url, text)
 
 
-_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\]{1,2}(?:Users|home)[/\\]{1,2}[^/\\\s\"'<>:]+")
-"""`/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`; also with doubled backslashes, which is how a
-Windows path looks inside the repr of an error or in JSON."""
+_HOME_DIR = re.compile(r"(?:\b[A-Za-z]:)?[/\\]+(?:Users|home)[/\\]+[^/\\\s\"'<>:]+")
+"""`/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`; also with the doubled backslashes of a Python repr
+(`'C:\\\\Users\\\\<name>\\\\x'`, the form Windows paths take in error messages)."""
 _COORDS = re.compile(r"-?\b\d{1,3}\.\d{4,}\s*[,;:/]\s*-?\d{1,3}\.\d{4,}\b")
 _LATLON = re.compile(r"""(?i)\b((?:lat|lon|lng|latitude|longitude)["']?\s*[=:]\s*)-?\d{1,3}\.\d{3,}\b""")
 """A named coordinate (`lat=52.1234`, `"longitude": 13.9876`): the pair pattern misses these."""
 _PHONE = re.compile(r"(?<![\w.+])\+\d{1,3}(?:[ /-]?\d){7,13}\b")
 """A phone number in international form (`+49 151 2345678`); national forms look like any other number."""
+_MOBILE = re.compile(r"(?<![\w.+:/-])01[5-7]\d(?:[ /-]?\d){6,8}(?![\w:-]|\.\d)")
+"""The one national form with a shape of its own: a German mobile number (`0151 2345678`, `0171/2345678`)."""
 _MAC = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\1[0-9A-Fa-f]{2}){4}(?![\w:-])")
 """A hardware address (Bluetooth speaker, phone, network card): six hex pairs joined by `:` or `-`."""
 
@@ -149,16 +152,18 @@ def hide_home(text: str, home: str | None = None) -> str:
     home = str(Path.home()) if home is None else home
     if home and home not in ("/", "\\"):
         text = text.replace(home, "~")
+        if "\\" in home:  # the same folder as a Python repr shows it
+            text = text.replace(home.replace("\\", "\\\\"), "~")
     return _HOME_DIR.sub("~", text)
 
 
 def hide_personal(text: str, home: str | None = None) -> str:
     """For text that leaves the machine (chat notes, bundles for the model): on top of `redact`, home
-    folders become `~`, precise coordinates `<coords>` / `<coord>`, international phone numbers
-    `<phone>` and hardware addresses `<mac>`. Log files keep these: they stay local."""
+    folders become `~`, precise coordinates `<coords>` / `<coord>`, international and German mobile
+    phone numbers `<phone>` and hardware addresses `<mac>`. Log files keep these: they stay local."""
     text = _COORDS.sub("<coords>", hide_home(redact(text or ""), home))
     text = _PHONE.sub("<phone>", _LATLON.sub(lambda m: m[1] + "<coord>", text))
-    return _MAC.sub("<mac>", text)
+    return _MAC.sub("<mac>", _MOBILE.sub("<phone>", text))
 
 
 _NOT_A_NAME = {

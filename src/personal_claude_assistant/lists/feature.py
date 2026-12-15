@@ -168,7 +168,10 @@ class ListsFeature(Feature):
         async def items_order(ref: str, request: Request, device: Authed) -> dict[str, Any]:
             """`{items: [id, ...]}`: the new order (unlisted items follow)."""
             data = await read_json(request, SMALL_BODY * 4)
-            ids = [i for i in data.get("items", []) if isinstance(i, int)]
+            items = data.get("items", [])
+            if not isinstance(items, list):
+                raise HTTPException(400, "items must be a list of ids")
+            ids = [i for i in items if isinstance(i, int)]
             guard(svc.reorder, ref, ids)
             return {"ok": True, "list": guard(svc.view, ref)}
 

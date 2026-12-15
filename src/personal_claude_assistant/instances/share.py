@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..util.db import read_only_uri
 from .home import instance_dir
 from .registry import find, load, load_shared, save
 from .shared import FEATURES, feature_dir
@@ -169,7 +170,7 @@ def contract_sources(names: list[str], root: Path) -> list:
             rel = doc
             if doc.startswith("paperwork:"):
                 try:
-                    con = sqlite3.connect(f"file:{base / 'data' / 'paperwork.db'}?mode=ro", uri=True)
+                    con = sqlite3.connect(read_only_uri(base / "data" / "paperwork.db"), uri=True)
                     try:
                         r = con.execute("SELECT path FROM letters WHERE id=?", (int(doc[10:]),)).fetchone()
                     finally:
@@ -275,8 +276,8 @@ def apply(p: SharePlan, root: Path) -> Path | None:
             checkpoint(f)
             for side in _sidecars(f):
                 if side.exists():
-                    side.rename(side.with_name(side.name + PRE))
-        f.rename(f.with_name(f.name + PRE))
+                    side.replace(side.with_name(side.name + PRE))
+        f.replace(f.with_name(f.name + PRE))  # replace: Windows' rename refuses an existing target
     if p.feature == "ideas":
         if not p.target.exists():
             p.target.write_text(IDEAS_HEADER, encoding="utf-8")

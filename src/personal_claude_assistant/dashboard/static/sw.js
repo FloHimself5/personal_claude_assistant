@@ -19,11 +19,11 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function networkFirst(request, cacheName, key) {
+async function networkFirst(request, cacheName, key, keep = true) {
   const cache = await caches.open(cacheName);
   try {
     const res = await fetch(request);
-    if (res.ok) cache.put(key || request, res.clone());
+    if (res.ok && keep) cache.put(key || request, res.clone());
     return res;
   } catch (err) {
     const hit = await cache.match(key || request);

@@ -3,10 +3,12 @@
 import sqlite3
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+
+import pytest
 
 from personal_claude_assistant.app_api.devices import DeviceStore
-from personal_claude_assistant.util.db import LockedConnection, connect
+from personal_claude_assistant.util.db import LockedConnection, connect, file_uri, read_only_uri
 
 
 def _hammer(n_threads: int, fn) -> list[BaseException]:
@@ -88,3 +90,27 @@ def test_device_authenticate_concurrently(tmp_path: Path) -> None:
             assert store.authenticate("wrong") is None
 
     assert _hammer(8, work) == []
+
+
+@pytest.mark.parametrize("folder", ["plain", "second #2", "what?", "100%41", "with space", "ümlaut"])
+def test_read_only_uri_opens_a_database_in_an_oddly_named_folder(tmp_path: Path, folder: str):
+    db = tmp_path / folder / "state.db"
+    db.parent.mkdir()
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE t (x)")
+        con.execute("INSERT INTO t VALUES (7)")
+    con.close()
+
+    ro = sqlite3.connect(read_only_uri(db), uri=True)
+    try:
+        assert ro.execute("SELECT x FROM t").fetchone() == (7,)
+        with pytest.raises(sqlite3.OperationalError):
+            ro.execute("INSERT INTO t VALUES (8)")
+    finally:
+        ro.close()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [folder]  # nothing created beside it
+
+
+def test_file_uri_writes_a_windows_path_with_forward_slashes():
+    posix = PureWindowsPath(r"C:\Users\someone\My Data #1\state.db").as_posix()
+    assert file_uri(posix) == "file:C:/Users/someone/My%20Data%20%231/state.db"

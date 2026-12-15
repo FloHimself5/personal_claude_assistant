@@ -647,6 +647,18 @@ class BulkResult:
         return "\n".join(out)
 
 
+def model_extractor(agent: Any) -> Extractor:
+    """The model call behind an import: the prompt and the material only (no persona, memory or notes)."""
+
+    async def extract(prompt: str, images: list) -> str:
+        out = await agent.oneshot(
+            prompt, source="recipe_import", ref="recipe", images=images or None, minimal=True
+        )
+        return out or ""
+
+    return extract
+
+
 class RecipeImporter:
     def __init__(
         self,

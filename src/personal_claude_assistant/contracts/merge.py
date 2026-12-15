@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ..util.db import read_only_uri
 from .store import COLS, Contract, ContractStore
 
 SHARED_PREFIX = "shared:"
@@ -78,7 +79,7 @@ def _key(c: Contract) -> tuple[str, str, str]:
 
 
 def _read(db: Path) -> list[Contract]:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con = sqlite3.connect(read_only_uri(db), uri=True)
     try:
         cols = {r[1] for r in con.execute("PRAGMA table_info(contracts)")}
         sel = COLS if "intent" in cols else COLS.replace("intent", "'keep'")
@@ -190,7 +191,7 @@ def _write(store: ContractStore, c: Contract, cur: Contract | None) -> None:
 def _union_keys(store: ContractStore, dbs: list[Path]) -> None:
     """Dismissed suggestions and sent reminders of every member (so none comes back or is sent twice)."""
     for db in dbs:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        con = sqlite3.connect(read_only_uri(db), uri=True)
         try:
             for table in ("dismissed", "sent"):
                 try:
