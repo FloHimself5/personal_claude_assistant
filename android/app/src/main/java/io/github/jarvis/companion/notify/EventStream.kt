@@ -55,6 +55,14 @@ object EventStream {
         disconnect()
     }
 
+    /** The server address changed: drop the stream (and its server-specific event id) and reconnect to the new one. */
+    @Synchronized
+    fun restart() {
+        if (::app.isInitialized) NotifySettings.get(app).lastEventId = null
+        disconnect()
+        connect()
+    }
+
     @Synchronized
     private fun disconnect() {
         retry?.cancel()

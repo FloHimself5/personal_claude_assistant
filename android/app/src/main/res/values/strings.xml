@@ -172,6 +172,17 @@
     <string name="srv_never">never</string>
     <string name="srv_refresh">Refresh</string>
     <string name="srv_url">Server</string>
+    <string name="srv_change">Change server</string>
+    <string name="srv_change_current">Current server: %1$s</string>
+    <string name="srv_change_hint">New address (host, host:port or URL)</string>
+    <string name="srv_change_checking">Checking the new server…</string>
+    <string name="srv_change_test">Check and switch</string>
+    <string name="srv_change_ok">OK</string>
+    <string name="srv_change_done">Now connected to %1$s. Your data and queued items stay; the pairing is kept.</string>
+    <string name="srv_change_invalid">That is not a valid address.</string>
+    <string name="srv_change_same">This is already the current server.</string>
+    <string name="srv_change_repair">This server does not know this phone: pair again.</string>
+    <string name="srv_change_failed">Could not reach the new server (%1$s). The old address is kept.</string>
     <string name="srv_unpair">Unpair this device</string>
     <string name="srv_scan_prompt">Scan the pairing QR code</string>
     <string name="srv_repair">Re-pair (scan QR)</string>

@@ -126,6 +126,17 @@
     <string name="srv_never">nie</string>
     <string name="srv_refresh">Aktualisieren</string>
     <string name="srv_url">Server</string>
+    <string name="srv_change">Server wechseln</string>
+    <string name="srv_change_current">Aktueller Server: %1$s</string>
+    <string name="srv_change_hint">Neue Adresse (Host, Host:Port oder URL)</string>
+    <string name="srv_change_checking">Neuer Server wird geprüft…</string>
+    <string name="srv_change_test">Prüfen und wechseln</string>
+    <string name="srv_change_ok">OK</string>
+    <string name="srv_change_done">Jetzt verbunden mit %1$s. Deine Daten und wartende Einträge bleiben; die Kopplung bleibt erhalten.</string>
+    <string name="srv_change_invalid">Das ist keine gültige Adresse.</string>
+    <string name="srv_change_same">Das ist bereits der aktuelle Server.</string>
+    <string name="srv_change_repair">Dieser Server kennt dieses Handy nicht: bitte neu koppeln.</string>
+    <string name="srv_change_failed">Neuer Server nicht erreichbar (%1$s). Die alte Adresse bleibt.</string>
     <string name="srv_unpair">Dieses Gerät trennen</string>
     <string name="srv_scan_prompt">Kopplungs-QR scannen</string>
     <string name="srv_repair">Neu koppeln (QR scannen)</string>

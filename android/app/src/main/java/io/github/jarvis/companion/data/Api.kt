@@ -52,6 +52,16 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     private fun post(path: String, json: JSONObject) =
         request(path).post(json.toString().toRequestBody(JSON)).build()
 
+    /** Unauthenticated liveness probe (`/healthz`, outside `/api/v1`); throws [ApiException] unless 2xx. */
+    suspend fun serverHealthz() {
+        callText(Request.Builder().url(baseUrl.trimEnd('/') + "/healthz").build())
+    }
+
+    /** Authenticated reachability check with this token (`/status`). */
+    suspend fun serverAuthCheck() {
+        statusJson()
+    }
+
     suspend fun pair(code: String, deviceName: String): String =
         call(post("/pair", JSONObject().put("code", code).put("device_name", deviceName))).getString("token")
 

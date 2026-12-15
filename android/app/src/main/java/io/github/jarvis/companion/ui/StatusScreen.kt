@@ -58,6 +58,7 @@ fun ServerCard(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var vpn by remember { mutableStateOf(vpnActive(ctx)) }
     var confirmUnpair by remember { mutableStateOf(false) }
+    var changeServer by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vpn = vpnActive(ctx) }
     LaunchedEffect(Unit) { vm.refreshStatus() }
     val st = state.status
@@ -93,17 +94,22 @@ fun ServerCard(vm: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted,
             )
             Text(stringResource(R.string.srv_url), style = MaterialTheme.typography.titleSmall, color = Jarvis.Text)
-            Text(state.serverUrl ?: "–", style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            Text(io.github.jarvis.companion.data.ServerChange.hostLabel(state.serverUrl), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(stringResource(R.string.srv_refresh), strong = true) { vpn = vpnActive(ctx); vm.refreshStatus() }
                 if (!vpn) Pill(stringResource(R.string.srv_open_tailscale)) { openTailscale(ctx) }
                 Pill(stringResource(R.string.srv_repair)) {
                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false))
                 }
+                Pill(stringResource(R.string.srv_change)) { changeServer = true }
                 Pill(stringResource(R.string.srv_unpair)) { confirmUnpair = true }
             }
         }
     }
+
+    if (changeServer) ChangeServerDialog(vm, onRepair = {
+        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false))
+    }) { changeServer = false }
 
     if (confirmUnpair) {
         AlertDialog(

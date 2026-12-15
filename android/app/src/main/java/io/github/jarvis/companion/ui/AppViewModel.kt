@@ -21,6 +21,9 @@ import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.data.parseJob
 import io.github.jarvis.companion.data.PairLink
 import io.github.jarvis.companion.data.Status
+import io.github.jarvis.companion.data.ServerChange
+import io.github.jarvis.companion.data.ServerChangeResult
+import io.github.jarvis.companion.data.ServerProbe
 import io.github.jarvis.companion.data.TokenStore
 import io.github.jarvis.companion.data.parseMessage
 import io.github.jarvis.companion.location.LocationController
@@ -282,6 +285,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(busy = false) }
             }
         }
+    }
+
+    /** Result of the last "Change server" check; the dialog shows it. */
+    private val _serverChange = MutableStateFlow<ServerChangeResult?>(null)
+    val serverChange: StateFlow<ServerChangeResult?> = _serverChange
+    private val _serverChanging = MutableStateFlow(false)
+    val serverChanging: StateFlow<Boolean> = _serverChanging
+
+    fun resetServerChange() { _serverChange.value = null }
+
+    /** Moves the phone to [input] without re-pairing: the token is kept, cache and outbox stay. */
+    fun changeServer(input: String) {
+        val token = store.token ?: return
+        if (_serverChanging.value) return
+        _serverChanging.value = true
+        _serverChange.value = null
+        viewModelScope.launch {
+            try {
+                val probe = object : ServerProbe {
+                    override suspend fun healthz(url: String) = Api(url, token).serverHealthz()
+                    override suspend fun authenticated(url: String) = Api(url, token).serverAuthCheck()
+                }
+                val result = ServerChange.check(input, store.baseUrl, probe)
+                if (result is ServerChangeResult.Ok) applyServer(result.url, token)
+                _serverChange.value = result
+            } finally {
+                _serverChanging.value = false
+            }
+        }
+    }
+
+    private fun applyServer(url: String, token: String) {
+        store.save(url, token, store.deviceName ?: (Build.MODEL ?: "Android"))
+        stopEvents()
+        api = Api(url, token)
+        lastEventId = null // event ids belong to the old server
+        _state.update { it.copy(serverUrl = url, statusError = null) }
+        io.github.jarvis.companion.notify.EventStream.restart()
+        if (active) start() // flushes the outbox to the new server and reconnects the live link
     }
 
     fun unpair() {

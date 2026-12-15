@@ -435,3 +435,12 @@ uv run jarvis-instances start alice
 The migration moves `config.yaml`, `agents.yaml`, `.env`, `data/`, `workspace/` (`private/` stays),
 keeps symlinks (relative links inside the moved set stay; broken or absolute ones are rewritten),
 re-points `library.finder_link` and lists absolute paths in the YAML files that point into the repo.
+
+### Phones after a move to another machine
+
+Tokens stay valid after an instance migration (the server keeps only token hashes), so phones do not need to be
+paired again. In the app open Connections, card "Jarvis server", **Change server** (Server wechseln): enter the new
+address (host, host:port or full URL). The app calls `GET /healthz` and an authenticated `GET /status` on the new
+address with the existing token. Only if both succeed it saves the new address, keeps the token, reconnects the live
+stream and sends queued items (offline cache and outbox are kept) to the new server. On 401/403 ("This server does
+not know this phone") it offers the QR pairing flow; on a network failure the old address stays.
