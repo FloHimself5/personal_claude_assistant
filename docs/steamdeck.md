@@ -121,12 +121,12 @@ Then fix what the dry run flagged, in the Deck's copy only:
   switch the feature off.
 - **`dashboard.public_url`:** still the old machine's name. Set it to the Deck's name at the cutover (the start
   check's `tailscale` item fetches `<public_url>/healthz`, so until then it tests the old machine).
-Start it: `uv run jarvis-instances start flo` (writes the systemd user unit, enables and starts it).
+Start it: `uv run jarvis-instances start <name>` (writes the systemd user unit, enables and starts it).
 Check afterwards:
-- `uv run jarvis-instances list` and `systemctl --user status personal-claude-assistant-flo` (`active (running)`,
+- `uv run jarvis-instances list` and `systemctl --user status personal-claude-assistant-<name>` (`active (running)`,
   `NRestarts=0`).
-- The application log is `~/.local/state/personal-claude-assistant-flo/assistant-<date>.log`; look for
-  `start check ok (db, healthz, tailscale, agent)` about 20 seconds after the start. (`~/.local/state/personal-claude-assistant-flo.log` only
+- The application log is `~/.local/state/personal-claude-assistant-<name>/assistant-<date>.log`; look for
+  `start check ok (db, healthz, tailscale, agent)` about 20 seconds after the start. (`~/.local/state/personal-claude-assistant-<name>.log` only
   holds stderr warnings and tracebacks, for example when the app dies at startup.)
 - `curl localhost:<port>/healthz` answers `{"ok":true,"ready":true}`.
 Errors about the calendar, mail or other connections are expected until the secrets are moved (not part of the
