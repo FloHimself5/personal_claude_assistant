@@ -2107,6 +2107,13 @@ class PlugsConfig(BaseModel):
     weekly_line: bool = True  # kWh per plug in the weekly review
 
 
+class KioskConfig(BaseModel):
+    """Kiosk page host (docs/kiosk.md). `display_control`: let a kiosk token set the host screen brightness
+    (`GET/POST /api/v1/kiosk/display`, KDE PowerDevil over the session D-Bus; Linux only, off by default)."""
+
+    display_control: bool = False
+
+
 class Settings(BaseModel):
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     notify: NotifyConfig = Field(default_factory=NotifyConfig)
@@ -2167,6 +2174,7 @@ class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     smarthome: SmarthomeConfig = Field(default_factory=SmarthomeConfig)
     plugs: PlugsConfig = Field(default_factory=PlugsConfig)
+    kiosk: KioskConfig = Field(default_factory=KioskConfig)
     kitchen: KitchenConfig = Field(default_factory=KitchenConfig)
     messages: MessagesConfig = Field(default_factory=MessagesConfig)
     instance: InstanceConfig = Field(default_factory=InstanceConfig)

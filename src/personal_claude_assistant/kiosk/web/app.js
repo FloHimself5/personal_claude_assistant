@@ -33,7 +33,7 @@
       settings: "Settings", set_lang: "Language", set_sound: "Sound", set_dim: "Dim to clock after", set_screen: "Screen",
       fs_on: "Full screen: on", fs_off: "Full screen: off", fs_na: "Full screen not available",
       forget: "Forget this kiosk", forget_sure: "Really forget? Tap again", set_about: "About", srv_ok: "Server: ok", srv_bad: "Server: not reachable",
-      exit_kiosk: "Exit kiosk", gear: "Settings",
+      exit_kiosk: "Exit kiosk", gear: "Settings", screen_title: "Screen brightness",
     },
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
@@ -55,7 +55,7 @@
       settings: "Einstellungen", set_lang: "Sprache", set_sound: "Ton", set_dim: "Uhr anzeigen nach", set_screen: "Bildschirm",
       fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfuegbar",
       forget: "Diesen Kiosk vergessen", forget_sure: "Wirklich vergessen? Nochmal tippen", set_about: "Info", srv_ok: "Server: ok", srv_bad: "Server: nicht erreichbar",
-      exit_kiosk: "Kiosk beenden", gear: "Einstellungen",
+      exit_kiosk: "Kiosk beenden", gear: "Einstellungen", screen_title: "Bildschirmhelligkeit",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -776,6 +776,8 @@
     $("set-about").textContent = serverOk == null ? "..." : serverOk ? t("srv_ok") : t("srv_bad");
     $("gear").setAttribute("aria-label", t("gear"));
     $("idle-gear").setAttribute("aria-label", t("gear"));
+    $("sun").setAttribute("aria-label", t("screen_title"));
+    $("idle-sun").setAttribute("aria-label", t("screen_title"));
   }
   function openSettings() {
     wake();
@@ -810,6 +812,68 @@
     unpair();
   });
   $("set-exit").addEventListener("click", () => { $("exit-msg").textContent = ""; openLeave(); });
+
+  // ---------- screen brightness (host display, only when the server offers it)
+  const SCREEN_LEVELS = [10, 25, 50, 75, 100];
+  const SCREEN_KEY = "jarvis.kiosk.screen";
+  let screenPct = null;
+  let screenTimer = null;
+  function nearestLevel(p) {
+    return SCREEN_LEVELS.reduce((a, b) => (Math.abs(b - p) < Math.abs(a - p) ? b : a));
+  }
+  async function postScreen(p) {
+    try {
+      const r = await post("/kiosk/display", { percent: p });
+      if (!r.ok) return false;
+      screenPct = (await r.json()).percent;
+      return true;
+    } catch (e) { return false; }
+  }
+  async function loadScreen() {
+    if (!token) return;
+    let info = null;
+    try {
+      const r = await api("/kiosk/display");
+      info = r.ok ? await r.json() : null;
+    } catch (e) { return; }
+    const on = !!(info && info.available);
+    $("sun").hidden = !on;
+    $("idle-sun").hidden = !on;
+    if (!on) return;
+    screenPct = info.percent;
+    const saved = parseInt(store.get(SCREEN_KEY) || "", 10); // the level resets at boot: re-apply once
+    if (!screenApplied && SCREEN_LEVELS.indexOf(saved) >= 0) await postScreen(saved);
+    screenApplied = true;
+  }
+  let screenApplied = false;
+  function renderScreen() {
+    const box = $("screen-levels");
+    box.textContent = "";
+    const cur = screenPct == null ? null : nearestLevel(screenPct);
+    SCREEN_LEVELS.forEach((p) => {
+      const b = button(p + " %", "seg" + (p === cur ? " on" : ""), async () => {
+        clearTimeout(screenTimer);
+        if (await postScreen(p)) store.set(SCREEN_KEY, String(p));
+        closeScreen();
+      });
+      b.setAttribute("aria-pressed", p === cur ? "true" : "false");
+      box.appendChild(b);
+    });
+  }
+  function openScreen() {
+    wake();
+    renderScreen();
+    $("screen").hidden = false;
+    clearTimeout(screenTimer);
+    screenTimer = setTimeout(closeScreen, 10000);
+  }
+  function closeScreen() {
+    clearTimeout(screenTimer);
+    $("screen").hidden = true;
+  }
+  $("sun").addEventListener("click", openScreen);
+  $("idle-sun").addEventListener("click", openScreen);
+  $("screen-close").addEventListener("click", closeScreen);
 
   // ---------- status + offline handling
   let failing = false;
@@ -880,6 +944,7 @@
     lastTouch = Date.now();
     poll();
     loadGlance();
+    loadScreen();
     loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
   loadTimer();

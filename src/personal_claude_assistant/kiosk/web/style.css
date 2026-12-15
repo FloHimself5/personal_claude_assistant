@@ -122,3 +122,7 @@ button.gear { width: 64px; height: 64px; padding: 0; border-color: var(--t); col
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-height: 700px) { .orb { width: 190px; height: 190px; } .say { font-size: 28px; } #idle .clock { font-size: 150px; } }
+.idle-sun { position: absolute; top: 20px; right: 112px; opacity: .6; }
+#screen { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .7); display: flex; align-items: center; justify-content: center; }
+#screen .segs { display: flex; gap: 12px; margin: 18px 0; }
+#screen .seg { min-width: 120px; min-height: 96px; font-size: 32px; font-weight: 700; }

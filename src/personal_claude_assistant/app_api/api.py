@@ -213,6 +213,7 @@ def app_api_router(
     inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
     inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
     glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
+    display: Any | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -1048,6 +1049,29 @@ def app_api_router(
 
         lang = lang if lang in KIOSK_LANGS else "en"
         return await (glance(lang) if glance is not None else build_glance(lang))
+
+    @router.get("/kiosk/display")
+    async def kiosk_display_get(device: Authed) -> dict[str, Any]:
+        """Host screen brightness (`kiosk/display.py`); `available: false` when off or not supported."""
+        from ..kiosk.display import LEVELS
+
+        percent = None
+        if display is not None and display.enabled:
+            percent = await display.get_percent()
+        return {"available": percent is not None, "percent": percent, "levels": list(LEVELS)}
+
+    @router.post("/kiosk/display")
+    async def kiosk_display_set(device: Authed, request: Request) -> dict[str, Any]:
+        data = await read_json(request, SMALL_BODY)
+        value = data.get("percent")
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100:
+            raise HTTPException(400, "percent must be an integer from 1 to 100")
+        if display is None or not display.enabled:
+            raise HTTPException(404, "screen brightness control is not available")
+        percent = await display.set_percent(value)
+        if percent is None:
+            raise HTTPException(404, "screen brightness control is not available")
+        return {"available": True, "percent": percent}
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

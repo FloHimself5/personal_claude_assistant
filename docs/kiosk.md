@@ -40,6 +40,16 @@ bottom-right corner of the home screen, for 3 s (a ring fills), then tap `Leave`
 calls `window.close()`, which Chromium allows for an `--app`/`--kiosk` window; the page never navigates, so the
 history has one entry. If the window stays open the page says so: press `Alt+F4` or ask the admin. Test the microphone permission once with a normal window first.
 
+## Screen brightness (optional, Linux + KDE Plasma)
+Off by default. Enable in `config.yaml`: `kiosk: {display_control: true}` and restart. The home header and the
+idle clock then show a sun button; it opens "Screen brightness" with 10 / 25 / 50 / 75 / 100 % (closes after
+10 s). The chosen level is remembered in the browser and re-applied once when the page loads (the level resets
+at boot). How: the server (a systemd user service on the same machine) calls `gdbus` on the session bus,
+`org.kde.Solid.PowerManagement` `BrightnessControl` (`brightness`, `brightnessMax`, `setBrightness`); the bus
+address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST /api/v1/kiosk/display`
+(kiosk allow-list). 0 % is never allowed (minimum 1 %): a black screen on a touch-only kiosk cannot be undone
+by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
+
 ## Browser in kiosk mode (Linux)
 - Recommended (Steam Deck, Flatpak): `flatpak run org.chromium.Chromium --app=http://localhost:8787/kiosk --start-fullscreen`
 - Chromium: `chromium --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.kiosk-profile https://<server>/kiosk`

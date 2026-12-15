@@ -26,6 +26,7 @@
       <span id="state" class="pill">...</span>
       <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
       <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
+      <button id="sun" type="button" class="icon gear" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
       <button id="gear" type="button" class="icon gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
     </header>
     <p id="banner" class="banner" role="alert" hidden></p>
@@ -71,6 +72,7 @@
     <div id="idle-time" class="clock"></div>
     <div id="idle-date" class="date"></div>
     <div id="idle-weather" class="date"></div>
+    <button id="idle-sun" type="button" class="icon gear idle-sun" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
     <button id="idle-gear" type="button" class="icon gear idle-gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
   </div>
 <div id="settings" role="dialog" aria-labelledby="settings-title" hidden>
@@ -89,6 +91,13 @@
   <div id="settings-exit">
     <p id="exit-msg" class="err" role="alert"></p>
     <button id="set-exit" type="button" class="warn" data-i18n="exit_kiosk">Exit kiosk</button>
+  </div>
+</div>
+<div id="screen" role="dialog" aria-labelledby="screen-title" hidden>
+  <div class="leave-box">
+    <h2 id="screen-title" data-i18n="screen_title">Screen brightness</h2>
+    <div id="screen-levels" class="segs big"></div>
+    <button id="screen-close" type="button" data-i18n="close">Close</button>
   </div>
 </div>
 <div id="exit-ring" hidden></div>

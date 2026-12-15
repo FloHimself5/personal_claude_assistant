@@ -276,6 +276,7 @@ def _mount_app_api(
     dctx.web_sessions.persist_to(settings.data_dir / "app.db")
     app_settings = settings.data_dir / "app_settings.json"
     use_app_settings(app_settings)  # the app's language choice beats notifications.language
+    from ..kiosk.display import KioskDisplay
     from ..kiosk.web import kiosk_web_router
 
     app.include_router(kiosk_web_router())  # static shell: no data, no credentials
@@ -320,6 +321,7 @@ def _mount_app_api(
             jobs=dctx.job_manager,
             commute=commute,
             glance=_kiosk_glance(settings, dctx, transit),
+            display=KioskDisplay(settings.kiosk.display_control),
             messages=messages,
             todos=dctx.todo_store,
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
