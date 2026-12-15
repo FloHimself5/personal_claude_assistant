@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from ..core.interfaces import LIST_COLLAPSED_AFTER, Card, CardRow
 from .store import Todo, parse_due
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -121,3 +122,32 @@ def format_card(todos: list[Todo], now: datetime) -> tuple[str, list[Todo]]:
         return "No open todos.", []
     text = "Focus:\n" + "\n".join(_focus_line(t, now) for t in top)
     return (text + f"\nand {more} more (/todos all)" if more else text), top
+
+
+def _row_meta(t: Todo, now: datetime) -> str:
+    bits = []
+    if t.due:
+        bits.append(("overdue " if is_overdue(t, now) else "") + _fmt_due(t.due))
+    if t.project:
+        bits.append(f"#{t.project}")
+    if t.repeat != "none":
+        bits.append(t.repeat)
+    return " · ".join(bits)
+
+
+def list_card(todos: list[Todo], now: datetime, title: str = "Todos") -> Card | None:
+    """Compact list card of all open todos: rows grouped by day, one Done action each, 5 shown + show all."""
+    now = now.replace(tzinfo=None)
+    rows = [
+        CardRow(
+            f"#{t.id} {t.text}" + (" !" if t.priority == "high" else ""),
+            _row_meta(t, now),
+            group=name,
+            action=f"todo.done:{t.id}",
+        )
+        for name, items in group_todos([t for t in todos if t.status == "open"], now).items()
+        for t in items
+    ]
+    if not rows:
+        return None
+    return Card(title=title, kind="list", rows=rows, collapsed_after=LIST_COLLAPSED_AFTER)

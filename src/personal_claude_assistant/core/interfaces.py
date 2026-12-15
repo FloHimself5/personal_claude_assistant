@@ -102,9 +102,16 @@ class CardRow:
     meta: str = ""
     buttons: list[CardButton] = field(default_factory=list)
     done: str = ""
+    group: str = ""
+    """Small heading the row is listed under (``list`` cards: day or area); consecutive rows share one."""
+    action: str = ""
+    """Single "Done" action of a compact list row, ``<kind>.done:<id>`` (e.g. ``todo.done:12``); the app runs
+    it through its own offline outbox, other channels ignore it."""
 
 
-CardKind = Literal["", "quiet", "report", "route", "action"]
+CardKind = Literal["", "quiet", "report", "route", "action", "list"]
+LIST_COLLAPSED_AFTER = 5
+"""A ``list`` card shows this many rows, the rest behind "show all"."""
 
 
 @dataclass
@@ -131,6 +138,8 @@ class Card:
     """Link the whole card opens (quiet lines: the full report)."""
     data: dict[str, Any] = field(default_factory=dict)
     """Kind-specific structured payload (e.g. the route geometry); channels without a renderer ignore it."""
+    collapsed_after: int = 0
+    """``list`` cards: rows beyond this many are hidden behind "show all" (0 = show all)."""
 
     def all_buttons(self) -> list[CardButton]:
         """The card's own buttons plus those of its open (not done) rows."""

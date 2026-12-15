@@ -1886,6 +1886,9 @@
     <string name="chat_send_failed">not sent</string>
     <string name="chat_send_retry">Retry</string>
     <string name="chat_stop">Stop</string>
+    <string name="chat_list_show_all">Show all (%1$d)</string>
+    <string name="chat_list_show_less">Show less</string>
+    <string name="chat_list_done">Done</string>
     <string name="chat_regenerate">Regenerate</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_delete_message">Delete message</string>

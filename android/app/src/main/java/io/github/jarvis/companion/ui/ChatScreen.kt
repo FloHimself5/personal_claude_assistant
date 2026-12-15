@@ -114,6 +114,7 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.CardRow
+import io.github.jarvis.companion.data.ChatListLogic
 import io.github.jarvis.companion.data.CardStat
 import io.github.jarvis.companion.data.ChatActions
 import io.github.jarvis.companion.data.ChatItem
@@ -697,6 +698,7 @@ private fun MessageRow(m: Message, vm: AppViewModel) {
         when {
             card != null && card.isQuiet -> QuietLine(card, m)
             card != null && card.route != null -> RouteCardView(card, card.route)
+            card != null && card.kind == "list" -> ListCardView(card, vm)
             card != null -> CardView(card, m, vm)
             m.isUser -> Column(
                 Modifier
@@ -899,6 +901,43 @@ private fun StatTiles(stats: List<CardStat>) {
                     }
                 }
                 repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Compact list card: rows under small headings, the first few shown, one Done per row (offline-safe via the todo outbox). */
+@Composable
+private fun ListCardView(card: MsgCard, vm: AppViewModel) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var ticked by rememberSaveable { mutableStateOf(setOf<String>()) }
+    val rows = card.rows.filter { it.action !in ticked }
+    val shown = ChatListLogic.visible(rows, card.collapsedAfter, expanded)
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (card.title.isNotEmpty()) Text(card.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            if (card.subtitle.isNotEmpty()) Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+            var last = ""
+            shown.forEach { r ->
+                if (r.group.isNotEmpty() && r.group != last) MonoLabel(r.group)
+                last = r.group
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.text, style = MaterialTheme.typography.bodyMedium, color = Jarvis.Text)
+                        if (r.meta.isNotEmpty()) Text(r.meta, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+                    }
+                    if (ChatListLogic.todoId(r.action) != null) {
+                        Pill(stringResource(R.string.chat_list_done), strong = true) {
+                            ChatListLogic.todoId(r.action)?.let { vm.toolSheets.tick(it) }
+                            ticked = ticked + r.action
+                        }
+                    }
+                }
+            }
+            val hidden = ChatListLogic.hiddenCount(rows, card.collapsedAfter)
+            if (hidden > 0) {
+                val label = if (expanded) stringResource(R.string.chat_list_show_less) else stringResource(R.string.chat_list_show_all, hidden)
+                Pill(label) { expanded = !expanded }
             }
         }
     }

@@ -504,8 +504,15 @@ class Router:
         text, top = format_card(self.todo_store.list("open", project=arg.strip() or None), now)
         if not top:
             return text
+        channel = self.channels[msg.channel]
+        if getattr(channel, "name", "") == "app":  # the app renders a compact list card (Done = its outbox)
+            from ..todos.format import list_card
+
+            card = list_card(self.todo_store.list("open", project=arg.strip() or None), now)
+            await send_with_actions(channel, msg.chat_id, text, None, msg.message_id, card=card)
+            return ""
         actions = {f"Done #{t.id}": durable("todos.done", {"id": t.id}) for t in top}
-        await send_with_actions(self.channels[msg.channel], msg.chat_id, text, actions, msg.message_id)
+        await send_with_actions(channel, msg.chat_id, text, actions, msg.message_id)
         return ""
 
     async def _cmd_done(self, msg: IncomingMessage, arg: str) -> str:

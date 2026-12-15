@@ -15,7 +15,16 @@ data class Section(
 /** A number tile on a report card. */
 data class CardStat(val label: String, val value: String)
 /** A decision row: text, meta line, its own buttons; [done] = the answer (row greyed out). */
-data class CardRow(val text: String, val meta: String = "", val buttons: List<Button> = emptyList(), val done: String = "")
+data class CardRow(
+    val text: String,
+    val meta: String = "",
+    val buttons: List<Button> = emptyList(),
+    val done: String = "",
+    /** Small heading of a `list` card row. */
+    val group: String = "",
+    /** Single Done action, `<kind>.done:<id>` (e.g. `todo.done:12`). */
+    val action: String = "",
+)
 data class Card(
     val title: String,
     val subtitle: String,
@@ -30,6 +39,8 @@ data class Card(
     val stats: List<CardStat> = emptyList(),
     val rows: List<CardRow> = emptyList(),
     val url: String = "",
+    /** `list` cards: rows beyond this many wait behind "show all" (0 = all shown). */
+    val collapsedAfter: Int = 0,
     /** Parsed `data` of a `route` card (null for other kinds or when it is unusable). */
     val route: RouteData? = null,
     /** Parsed `data` of an `action` card: device actions for the phone (null otherwise). */
@@ -161,9 +172,10 @@ fun parseMessage(o: JSONObject): Message = Message(
             chip = c.str("chip"),
             stats = c.optJSONArray("stats").map { CardStat(it.str("label"), it.str("value")) },
             rows = c.optJSONArray("rows").map { r ->
-                CardRow(r.str("text"), r.str("meta"), r.optJSONArray("buttons").map(::parseButton), r.str("done"))
+                CardRow(r.str("text"), r.str("meta"), r.optJSONArray("buttons").map(::parseButton), r.str("done"), r.str("group"), r.str("action"))
             },
             url = c.str("url"),
+            collapsedAfter = c.optInt("collapsed_after"),
             route = if (c.str("kind") == "route") parseRoute(c.optJSONObject("data")) else null,
             request = if (c.str("kind") == "action") io.github.jarvis.companion.device.DeviceActions.parse(c.optJSONObject("data")) else null,
         )
