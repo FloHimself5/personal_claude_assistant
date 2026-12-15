@@ -36,6 +36,8 @@
   // ---------- i18n: one table, DE/EN
   const T = {
     en: {
+      kbLabel: "On-screen keyboard", kbSpace: "Space", kbShift: "Shift", kbCaps: "Caps lock", kbBack: "Backspace", kbLeft: "Cursor left",
+      kbRight: "Cursor right", kbClose: "Close keyboard", kbSym: "Numbers and symbols", kbAbc: "Letters", kbOk: "OK", kbNewline: "Enter",
       title: "Jarvis kiosk", hint: "Enter the one-time kiosk code.", pair: "Pair", send: "Send", msg: "Message",
       ready: "ready", notready: "server not ready", unreach: "Jarvis not reachable - retrying", reconnecting: "Reconnecting...", reconnected: "Reconnected", notpaired: "not paired",
       badcode: "Invalid or expired code.", other: "DE", talk: "Hold to talk", hold: "Hold the orb to talk", recording: "RECORDING %s · slide away to cancel", release: "Release to cancel", sending: "SENDING…", offlinehold: "Connecting · hold to talk",
@@ -63,6 +65,8 @@
       tile_more: "+ %s more", tile_next: "Next: %s", tile_left: "left",
     },
     de: {
+      kbLabel: "Bildschirmtastatur", kbSpace: "Leertaste", kbShift: "Umschalt", kbCaps: "Feststelltaste", kbBack: "Rueckschritt", kbLeft: "Cursor links",
+      kbRight: "Cursor rechts", kbClose: "Tastatur schliessen", kbSym: "Zahlen und Symbole", kbAbc: "Buchstaben", kbOk: "OK", kbNewline: "Eingabe",
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
       ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", reconnecting: "Verbinde neu...", reconnected: "Wieder verbunden", notpaired: "nicht gekoppelt",
       badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Halten zum Sprechen", hold: "Orb halten zum Sprechen", recording: "AUFNAHME %s · zum Abbrechen wegwischen", release: "Loslassen zum Abbrechen", sending: "WIRD GESENDET…", offlinehold: "Verbindet · halten zum Sprechen",
@@ -176,6 +180,7 @@
     return x ? x[1] : null;
   }
 
+  const KB = window.JarvisKeyboard.create({ root: $("kb"), t: (k) => t(k), getLang: () => lang, onLayout: () => fitOrbSoon(), isCalm: () => calm() });
   function applyLang() {
     document.documentElement.lang = lang;
     document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.getAttribute("data-i18n")); });
@@ -188,6 +193,7 @@
     renderLabel();
     renderHeard();
     renderTiles();
+    KB.relabel();
     if (panel) openPanel(panel);
   }
   function setLang() {
@@ -640,6 +646,7 @@
   }
   function closePanel(animated) {
     const d = $("drawer");
+    if (KB.isOpen() && d.contains(KB.active())) KB.hide();
     const was = panel;
     panel = null;
     clearInterval(timerView);
@@ -745,6 +752,7 @@
     const form = el("form");
     const inp = el("input");
     inp.placeholder = t("item");
+    inp.dataset.kb = "add";
     inp.setAttribute("aria-label", t("item"));
     const add = el("button", "", t("add"));
     add.type = "submit";
@@ -1232,6 +1240,7 @@
     const inp = el("input");
     inp.type = "number"; inp.min = "1"; inp.max = "600"; inp.inputMode = "numeric";
     inp.placeholder = t("custom");
+    inp.dataset.kb = "start";
     inp.setAttribute("aria-label", t("custom"));
     const go = el("button", "", t("start"));
     go.type = "submit";
@@ -1298,6 +1307,7 @@
     if (reloadWanted && idleNow()) location.reload(); // new page code; only while nothing is going on
     const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
     if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
+      KB.hide();
       closePanel();
       renderIdle();
       $("idle").hidden = false;
@@ -1539,13 +1549,28 @@
     const text = $("chat-text").value.trim();
     if (!text) return;
     $("chat-text").value = "";
+    KB.hide();
     sendText(text);
   });
   $("kbd-toggle").addEventListener("click", () => {
     const f = $("chat-form");
-    f.hidden = !f.hidden;
+    if (!f.hidden && KB.isOpen()) { f.hidden = true; KB.hide(); fitOrb(); return; }
+    f.hidden = false;
     fitOrb();
-    if (!f.hidden) $("chat-text").focus();
+    $("chat-text").focus();
+    KB.show($("chat-text"));
+  });
+  // the on-screen keyboard follows a pointer focusing a text box (not Tab or code), and closes on a tap elsewhere
+  let lastPointerAt = 0;
+  document.addEventListener("pointerdown", (ev) => {
+    lastPointerAt = Date.now();
+    if (!KB.isOpen()) return;
+    const n = ev.target;
+    if (KB.owns(n) || n === $("kbd-toggle") || window.JarvisKeyboard.isTextInput(n)) return;
+    KB.hide();
+  }, true);
+  document.addEventListener("focusin", (ev) => {
+    if (Date.now() - lastPointerAt < 700 && window.JarvisKeyboard.isTextInput(ev.target)) KB.show(ev.target);
   });
   // hold-to-talk on the orb and the Talk button (Pointer Events, mouse and touch alike; a second finger is ignored)
   function applyPtt(res) {
@@ -1627,7 +1652,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {

@@ -13,7 +13,7 @@
     <h1 data-i18n="title">Jarvis kiosk</h1>
     <p id="pair-hint" data-i18n="hint">Enter the one-time kiosk code.</p>
     <form id="pair-form" autocomplete="off">
-      <input id="pair-code" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Kiosk code">
+      <input id="pair-code" data-kb="pair" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Kiosk code">
       <button type="submit" id="pair-go" data-i18n="pair">Pair</button>
     </form>
     <p id="pair-error" class="err"></p>
@@ -51,7 +51,7 @@
           <button type="button" class="kbd" id="kbd-toggle" data-i18n="type">Type</button>
         </div>
         <form id="chat-form" autocomplete="off" hidden>
-          <input id="chat-text" aria-label="Message">
+          <input id="chat-text" data-kb="send" aria-label="Message">
           <button type="submit" id="chat-send" data-i18n="send">Send</button>
         </form>
       </div>
@@ -141,6 +141,7 @@
     <button id="screen-close" type="button" data-i18n="close">Close</button>
   </div>
 </div>
+<div id="kb" hidden></div>
 <div id="exit-ring" hidden></div>
 <div id="leave" role="alertdialog" aria-labelledby="leave-title" hidden>
   <div class="leave-box">
@@ -154,6 +155,7 @@
 </div>
 </main>
 <script src="/kiosk/orb.js"></script>
+<script src="/kiosk/keyboard.js"></script>
 <script src="/kiosk/app.js"></script>
 </body>
 </html>
