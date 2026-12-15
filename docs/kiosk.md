@@ -22,12 +22,18 @@ kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets a
   plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
   a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
   opens a small text box instead. No wake word, no person chips (anonymous guest).
-- **Chips** open a side drawer: Shopping (add, done, remove, clear ticked), Lights (rooms on/off, dim slider;
-  `/home`), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
+- **Chips** open a side drawer: Shopping (add, done, remove, clear ticked), Lights (every room and "All lights" get a
+  row of big buttons Off / 25% / 50% / 75% / 100% (`LIGHT_PRESETS` in app.js; the nearest one is highlighted, the row
+  updates at once and is reconciled with `GET /home` every 30 s while open; rooms without brightness get Off / On;
+  up to 6 Hue scenes as chips, active first, via `POST /home {action: scene}`; `/home`), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
   client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, weather,
   next departures from `GET /kiosk/glance`, refreshed every 5 min).
-- **Idle:** after 2 minutes without touch the page shows a dim clock with date and weather; any touch wakes it
-  (so does a timer ring or an incoming reply).
+- **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
+  departures (`GET /kiosk/glance`, every 5 min) and up to 5 open todos (`GET /todos`, every 2 min; overdue and due
+  today first; read-only, no controls); any touch wakes it (so does a timer ring or an incoming reply). Missing data
+  (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. The block shifts a
+  few pixels every 5 minutes against burn-in. The Today panel shows the same with weather min/max/rain, up to 6
+  departures with delay and up to 10 todos.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
 - **Offline:** a "Jarvis not reachable" banner, automatic retry (status every 4 s while down, event stream
   reconnects); `401`/`403` returns to the pairing screen. The token lives only in localStorage.

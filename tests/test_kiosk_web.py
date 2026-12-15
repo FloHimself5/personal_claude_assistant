@@ -238,3 +238,41 @@ def test_kiosk_settings_panel_ids_strings_and_safety():
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>|\son\w+=|style=", html)
     assert not re.search(r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.", js)
     assert "min-height: 96px" in css and "width: 64px" in css
+
+
+def _web_js() -> str:
+    from personal_claude_assistant.kiosk.web import WEB
+
+    return (WEB / "app.js").read_text()
+
+
+def test_kiosk_light_presets_constant():
+    m = re.search(r"const LIGHT_PRESETS = \[([^\]]*)\];", _web_js())
+    assert m and [int(x) for x in m.group(1).split(",")] == [0, 25, 50, 75, 100]
+
+
+def test_kiosk_js_fetches_only_allowed_kiosk_routes():
+    js = _web_js()
+    paths = set(re.findall(r'\b(?:api|post)\(\s*"(/[a-z/]+)', js))
+    allowed = {p for _, p in KIOSK_ROUTES}
+    assert {"/home", "/todos", "/kiosk/glance"} <= paths
+    for p in paths:
+        base = p.rstrip("/")
+        assert base in allowed or any(a.startswith(base + "/") for a in allowed), p
+    assert re.findall(r"fetch\(([^,)]*)", js) == ["API + path", 'API + "/pair"']  # api() and pairing only
+
+
+def test_kiosk_new_strings_exist_in_both_languages():
+    en, de = _web_js().split("    de: {", 1)
+    for key in ("scenes", "todosTitle", "overdue", "off", "on"):
+        assert re.search(rf"\b{key}:", en), key
+        assert re.search(rf"\b{key}:", de), key
+
+
+def test_kiosk_idle_block_ids_and_no_navigation():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    html = (WEB / "index.html").read_text()
+    for i in ("idle-block", "idle-deps", "idle-todos"):
+        assert f'id="{i}"' in html
+    assert not re.search(r"location\.(href|assign|replace)\s*=|window\.open|<a\s", _web_js() + html)

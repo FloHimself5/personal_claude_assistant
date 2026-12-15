@@ -10,6 +10,10 @@
   const MAX_REC_MS = 30000;
   const DIM_KEY = "jarvis.kiosk.dim";
   const DIM_CHOICES = [1, 2, 5, 10];
+  const LIGHT_PRESETS = [0, 25, 50, 75, 100]; // brightness buttons per room; 0 = off
+  const MAX_SCENES = 6;
+  const SHIFT_MS = 300000; // idle block moves a few pixels this often (burn-in)
+  const SHIFTS = [[0, 0], [14, 9], [-11, 15], [9, -13], [-15, -7], [6, 12]];
 
   // ---------- i18n: one table, DE/EN
   const T = {
@@ -26,7 +30,7 @@
       empty: "Nothing here.", clearDone: "Clear ticked", remove: "Remove", done: "Done", off: "Off", on: "On",
       unavailable: "Not available.", allLights: "All lights", confirmOff: "Confirm off", unreachDev: "not reachable",
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
-      departures: "Departures", weather: "Weather", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
+      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
       leave_fail: "This window cannot close itself. Press Alt+F4, or Steam button + X for the keyboard, then Alt+F4",
@@ -48,7 +52,7 @@
       empty: "Nichts vorhanden.", clearDone: "Erledigte loeschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
       unavailable: "Nicht verfuegbar.", allLights: "Alle Lichter", confirmOff: "Aus bestaetigen", unreachDev: "nicht erreichbar",
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
-      departures: "Abfahrten", weather: "Wetter", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
+      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
       leave_fail: "Dieses Fenster kann sich nicht selbst schliessen. Alt+F4 druecken, oder Steam-Taste + X fuer die Tastatur, dann Alt+F4",
@@ -133,9 +137,11 @@
   // ---------- api
   async function api(path, opts) {
     const o = Object.assign({}, opts);
+    const quiet = o.quiet; // a refused optional feed must not unpair the kiosk
+    delete o.quiet;
     o.headers = Object.assign({}, o.headers, token ? { Authorization: "Bearer " + token } : {});
     const r = await fetch(API + path, o);
-    if (r.status === 401 || r.status === 403) { unpair(); throw new Error("unauthorized"); }
+    if ((r.status === 401 || r.status === 403) && !(quiet && r.status === 403)) { unpair(); throw new Error("unauthorized"); }
     return r;
   }
   async function post(path, body) {
@@ -474,26 +480,65 @@
     const r = await api("/home");
     if (!r.ok) return unavailable(body);
     drawLights(body, await r.json());
+    timerView = setInterval(async () => { // reconcile with the bridge while the panel is open
+      try {
+        const q = await api("/home");
+        if (q.ok && panel === "lights") drawLights(body, await q.json());
+      } catch (e) { /* keep what is shown */ }
+    }, 30000);
+  }
+  function nearestPreset(g) {
+    if (!g.on) return 0;
+    if (g.brightness == null) return null;
+    const lit = LIGHT_PRESETS.filter((p) => p > 0);
+    return lit.reduce((best, p) => (Math.abs(p - g.brightness) < Math.abs(best - g.brightness) ? p : best), lit[0]);
+  }
+  function markPresets(row, btns, g) {
+    const now = nearestPreset(g);
+    row.className = "row light" + (g.on ? " on" : "");
+    btns.forEach((b) => b.classList.toggle("on", Number(b.dataset.p) === now));
   }
   function drawLights(body, home) {
     fill(body);
-    const rooms = (home.groups || []).filter((g) => g.grouped_light);
+    const groups = (home.groups || []).filter((g) => g.grouped_light);
+    const rooms = groups.slice();
     if (home.all && home.all.grouped_light) rooms.unshift({ name: t("allLights"), grouped_light: home.all.grouped_light, on: home.all.on, brightness: null, all: true });
     if (!rooms.length) body.appendChild(el("p", "muted", t("empty")));
     rooms.forEach((g) => {
-      const row = el("div", "row" + (g.on ? " on" : ""));
+      const row = el("div", "row light");
       row.appendChild(el("span", "grow", g.name));
-      const dimmable = !g.all && g.brightness != null;
-      if (dimmable) {
-        const rg = el("input");
-        rg.type = "range"; rg.min = "0"; rg.max = "100"; rg.step = "10"; rg.value = String(g.brightness);
-        rg.setAttribute("aria-label", g.name);
-        rg.addEventListener("change", () => lightAct(body, { action: "light", type: "grouped_light", id: g.grouped_light, brightness: parseInt(rg.value, 10) }));
-        row.appendChild(rg);
-      }
-      row.appendChild(button(g.on ? t("on") : t("off"), g.on ? "on" : "", () => lightAct(body, { action: "light", type: "grouped_light", id: g.grouped_light, on: !g.on })));
+      const bar = el("div", "lp");
+      const dimmable = g.all || g.brightness != null;
+      const btns = [];
+      const choices = dimmable ? LIGHT_PRESETS : [0, -1]; // not dimmable: Off / On only
+      choices.forEach((p) => {
+        const label = p === 0 ? t("off") : p < 0 ? t("on") : p + "%";
+        const b = button(label, "", () => {
+          g.on = p !== 0;
+          if (p > 0 && dimmable) g.brightness = p;
+          markPresets(row, btns, g);
+          const pl = { action: "light", type: "grouped_light", id: g.grouped_light };
+          if (p < 0) pl.on = true; else pl.brightness = p;
+          lightAct(body, pl);
+        });
+        b.dataset.p = String(p);
+        b.setAttribute("aria-label", g.name + " " + label);
+        btns.push(b);
+        bar.appendChild(b);
+      });
+      row.appendChild(bar);
+      markPresets(row, btns, g);
       body.appendChild(row);
     });
+    const scenes = [];
+    groups.forEach((g) => (g.scenes || []).forEach((sc) => { if (sc.id) scenes.push({ id: sc.id, name: g.name + ": " + sc.name, active: !!sc.active }); }));
+    scenes.sort((x, y) => Number(y.active) - Number(x.active));
+    if (scenes.length) {
+      body.appendChild(el("div", "lab", t("scenes")));
+      const wrap = el("div", "lp scenes");
+      scenes.slice(0, MAX_SCENES).forEach((sc) => wrap.appendChild(button(sc.name, sc.active ? "on" : "", () => lightAct(body, { action: "scene", id: sc.id }))));
+      body.appendChild(wrap);
+    }
   }
   async function lightAct(body, payload) {
     try {
@@ -501,6 +546,7 @@
       if (!r.ok) return banner(t("unavailable"));
       banner("");
       const j = await r.json();
+      if (panel !== "lights") return;
       if (j.home) drawLights(body, j.home); else pLights(body);
     } catch (e) { if (token) banner(t("unreach")); }
   }
@@ -554,8 +600,34 @@
     return [w.summary || w.sky, w.min != null && w.max != null ? Math.round(w.min) + " / " + Math.round(w.max) + " C" : "",
       w.rain_pct != null ? w.rain_pct + "% " + t("rain") : ""].filter(Boolean).join("  ·  ");
   }
+  // open todos (read-only feed; 403/404/empty = no block)
+  let todos = [];
+  async function loadTodos() {
+    if (!token) return;
+    try {
+      const r = await api("/todos", { quiet: true });
+      todos = r.ok ? pickTodos(((await r.json()).items || []), 10) : [];
+    } catch (e) { /* keep the last list */ }
+    renderIdle();
+  }
+  function pickTodos(items, max) {
+    const rank = (x) => (x.overdue ? 0 : x.today ? 1 : 2);
+    return items.filter((x) => x && !x.done && x.text).sort((x, y) => rank(x) - rank(y)).slice(0, max);
+  }
+  function depText(d, long) {
+    return d.time + "  " + d.line + (long ? "  " + d.direction : "") + (d.cancelled ? "  " + t("cancelled") : d.delay_min ? "  +" + d.delay_min : "");
+  }
+  function fillLines(box, lines, cls) {
+    box.textContent = "";
+    box.hidden = !lines.length;
+    lines.forEach((x) => box.appendChild(el("div", cls || "ln", x)));
+  }
+  function todoLine(x) {
+    return (x.overdue ? "! " : "") + x.text;
+  }
   async function pToday(body) {
     const g = await loadGlance();
+    await loadTodos();
     if (panel !== "today") return;
     fill(body);
     if (!g) return unavailable(body);
@@ -566,13 +638,17 @@
     body.appendChild(el("div", "lab", t("departures") + (g.departures && g.departures.stop ? " - " + g.departures.stop : "")));
     const items = (g.departures && g.departures.items) || [];
     if (!items.length) body.appendChild(el("div", "row", t("noData")));
-    items.slice(0, 8).forEach((d) => {
+    items.slice(0, 6).forEach((d) => {
       const row = el("div", "row" + (d.cancelled ? " done" : ""));
       row.appendChild(el("span", "grow", d.time + "  " + d.line + "  " + d.direction));
       if (d.cancelled) row.appendChild(el("span", "muted", t("cancelled")));
       else if (d.delay_min) row.appendChild(el("span", "muted", "+" + d.delay_min));
       body.appendChild(row);
     });
+    if (todos.length) {
+      body.appendChild(el("div", "lab", t("todosTitle")));
+      todos.slice(0, 10).forEach((x) => body.appendChild(el("div", "row" + (x.overdue ? " late" : ""), x.text)));
+    }
     timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
   }
 
@@ -668,6 +744,20 @@
     $("idle-time").textContent = clockText();
     $("idle-date").textContent = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
     $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
+    $("idle-weather").hidden = !$("idle-weather").textContent;
+    const deps = glance && glance.departures && glance.departures.items ? glance.departures.items : [];
+    fillLines($("idle-deps"), deps.slice(0, 3).map((d) => depText(d, true)));
+    fillLines($("idle-todos"), pickTodos(todos, 5).map(todoLine));
+    shiftIdle();
+  }
+  let shiftAt = -1;
+  function shiftIdle() { // move the block a few pixels every few minutes (burn-in)
+    const n = Math.floor(Date.now() / SHIFT_MS);
+    if (n === shiftAt) return;
+    shiftAt = n;
+    const [x, y] = SHIFTS[n % SHIFTS.length];
+    $("idle-block").style.setProperty("--sx", x + "px");
+    $("idle-block").style.setProperty("--sy", y + "px");
   }
   function wake() {
     lastTouch = Date.now();
@@ -944,6 +1034,7 @@
     lastTouch = Date.now();
     poll();
     loadGlance();
+    loadTodos();
     loadScreen();
     loadHistory().catch(() => {}).then(() => stream(++streamRun));
   }
@@ -953,4 +1044,5 @@
   nextPoll();
   setInterval(() => { timerTick(); idleTick(); }, 1000);
   setInterval(loadGlance, 300000);
+  setInterval(loadTodos, 120000);
 })();
