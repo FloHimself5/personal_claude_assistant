@@ -32,6 +32,22 @@ directory; the worktrees live under `~/.cache/personal-claude-assistant/nightshi
   "resets in 2 hours", `limit reached|<epoch>`, JSON fields containing "reset"), sleeps until reset + 2 minutes
   and continues. Without a reset time it retries every `limit_retry_minutes` (30).
 
+## Weekly ask mode
+
+`nightshift.mode` is `auto` (default: every night at `start`), `ask` or `off` (only `/night`). In `ask` mode
+the shift runs at most once per `ask_weekday` (default `sun`, a list is allowed) and only after a yes:
+
+- At `ask_time` (default 20:00) one "Needs you" question is sent ("Run the night shift tonight? Last run: N
+  commits waiting, used about X sessions", EN/DE) with Yes / No buttons in chat and inline in the app inbox
+  (`nightshift:ask`). It is asked once per day, also across restarts (state in `nightshift.json`).
+- Yes: the shift starts at `start` that night (at once when answered later). No, or no answer by `start`: no
+  shift, no new question until the next ask weekday.
+- `skip_if_unmerged` (default true): while the newest night branch still has commits not merged into
+  `base_branch`, no question is sent, only one short notice that the branch waits for review.
+- A night in ask mode runs at most `max_sessions` sessions (4 unless set explicitly).
+- `/night` starts a shift in every mode, regardless of weekday; "good night" only starts one after a yes.
+- The morning briefing's "while you slept" block is unchanged (`morning_info` additionally carries `sessions`).
+
 ## What it does
 
 Sessions of `claude -p --model <model> --output-format json --max-turns N` run in the worktree with the mission

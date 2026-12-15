@@ -163,6 +163,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "slept_line": "Nachts zurückgehalten: {n}",
         "to": "an",
         "subject": "Betreff",
+        "ask_title": "Nachtschicht heute Nacht starten?",
+        "ask_body": "Letzter Lauf: {commits} Commit(s) warten, etwa {sessions} Sitzung(en) genutzt.",
+        "ask_yes": "Ja, starten",
+        "ask_no": "Nein",
+        "ask_waiting": "Nachtschicht: Der letzte Zweig wartet noch auf Durchsicht, keine neue Schicht.",
     },
     "en": {
         "allow": "Allow",
@@ -194,6 +199,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "slept_line": "Held overnight: {n}",
         "to": "to",
         "subject": "subject",
+        "ask_title": "Run the night shift tonight?",
+        "ask_body": "Last run: {commits} commit(s) waiting, used about {sessions} session(s).",
+        "ask_yes": "Yes, run it",
+        "ask_no": "No",
+        "ask_waiting": "Night shift: last night's branch waits for review, no new shift.",
     },
 }
 LANGUAGES = tuple(TEXTS)

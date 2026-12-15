@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Night shift**: `nightshift.mode: auto | ask | off`. In `ask` mode a weekly evening question ("Needs you", yes/no in chat and the app inbox, `ask_weekday`, `ask_time`) must be answered yes before the shift runs; no answer means no shift. Capped at 4 sessions per night by default, no question while the last night branch is unmerged (`skip_if_unmerged`). `/night` works in every mode. See docs/nightshift.md.
+
 ## 0.7.5 (2026-12-14) — Needs you tab, find my phone, off-machine backup, CI
 - **Backup**: optional off-machine copy (`backup.offsite`): the newest backup is packed with a checksum manifest, encrypted with `age` and copied to an external disk (skipped while unmounted) and/or an rclone-style command, 7 daily / 4 weekly kept; `/backup verify` decrypts the newest remote copy and checks checksums and databases; failures use the normal backup notice path. See docs/backup-offsite.md.
 - **CI**: GitHub Actions workflow (ruff, pytest, Android unit tests + debug APK artifact), a privacy gate (gitleaks plus `scripts/privacy_gate.py` with optional `PRIVACY_PATTERNS` secret and a no-telemetry check), CONTRIBUTING.md, SECURITY.md and `docs/ci.md`.

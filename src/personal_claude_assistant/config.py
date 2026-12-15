@@ -970,6 +970,32 @@ class NightShiftConfig(BaseModel):
     test_command: list[str] = Field(default_factory=lambda: ["uv", "run", "pytest", "-q"])
     test_timeout_s: int = Field(900, ge=30)
     poll_seconds: float = Field(30.0, ge=0.05)
+    mode: Literal["auto", "ask", "off"] = "auto"
+    """auto: every night at `start` (old behaviour). ask: only after a yes to the weekly evening question
+    (`/night` still starts one by hand). off: only `/night`."""
+    ask_weekday: str | list[str] = "sun"
+    """Weekday(s) of the question in ask mode (mon..sun)."""
+    ask_time: str = Field("20:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    skip_if_unmerged: bool = True
+    """Ask mode: while the previous night branch has commits not merged into `base_branch`, do not ask; send
+    one short notice that it waits for review."""
+
+    @field_validator("ask_weekday")
+    @classmethod
+    def _weekdays(cls, v: str | list[str]) -> list[str]:
+        days = [v] if isinstance(v, str) else list(v)
+        days = [d.strip().lower()[:3] for d in days]
+        bad = [d for d in days if d not in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")]
+        if bad or not days:
+            raise ValueError("ask_weekday: use mon..sun")
+        return days
+
+    @property
+    def session_cap(self) -> int:
+        """Sessions per night: in ask mode 4 unless `max_sessions` is set explicitly."""
+        if self.mode == "ask" and "max_sessions" not in self.model_fields_set:
+            return 4
+        return self.max_sessions
 
 
 class DebuggerConfig(BaseModel):

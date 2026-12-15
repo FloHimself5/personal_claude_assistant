@@ -564,6 +564,11 @@ nightshift:
   max_turns: 150              # per CLI session; sessions repeat until the end
   reserve_morning_minutes: 60 # no new session this close to the end (keeps the morning budget free)
   keep_branches: 7
+  mode: auto                  # auto: every night | ask: weekly evening question, runs only after a yes | off: only /night
+  ask_weekday: sun            # ask mode: weekday (or a list) of the question
+  ask_time: "20:00"           # ask mode: when the question is sent
+  skip_if_unmerged: true      # ask mode: no question while the last night branch waits for review
+  # max_sessions: 4           # sessions per night (ask mode defaults to 4, otherwise 12)
 
 # Shared inside jokes; only active for a member of the "jokes" share point (docs/instances.md):
 # joke_add/joke_find/... tools, /jokes, /api/v1/jokes

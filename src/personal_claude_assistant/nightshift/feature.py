@@ -41,6 +41,15 @@ class NightShiftFeature(Feature):
                 notice=make_notice("report", open="chat", inbox="nightshift"),
             )
 
+        async def post_ask(text: str, actions: Any, card: Card) -> None:
+            await notify.send(
+                text,
+                actions,
+                card=card,
+                importance="normal",
+                notice=make_notice("needs_you", open="chat", inbox_id="nightshift:ask"),
+            )
+
         repo = (cfg.repo or settings.base_dir).expanduser()
         from ..core.limits import RunSlots
 
@@ -55,12 +64,19 @@ class NightShiftFeature(Feature):
             lock=FileLock(lock_path(settings.data_dir)),
             slots=slots,
             diff_url=settings.dashboard.public_url,
+            post_ask=post_ask,
         )
         from ..board import alerts
 
         alerts.NIGHT_ACTIVE = lambda: self.svc.active
         log.info("night shift on (%s-%s, %s)", cfg.start, cfg.end, cfg.model)
         return self.svc
+
+    def inbox_items(self) -> list[dict[str, Any]]:
+        return self.svc.inbox_items() if self.svc else []
+
+    async def inbox_answer(self, item_id: str, answer: dict[str, Any]) -> str | None:
+        return await self.svc.inbox_answer(item_id, answer) if self.svc else None
 
     def commands(self) -> dict[str, CommandHandler]:
         return {"night": admin_only(self.svc.command)}

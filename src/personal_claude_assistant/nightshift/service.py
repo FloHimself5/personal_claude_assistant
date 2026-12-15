@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton, CardSection, CardStat, IncomingMessage
+from ..core.notice import t
 from ..core.quiet import QuietHours, parse_hhmm
 from ..core.usage_gate import usage_gate
 from ..debugger.git import GitError
@@ -30,6 +31,8 @@ LOCK_NAME = "nightshift.lock"
 FOCI = ("portability", "privacy", "efficiency")
 LIMIT_MARGIN = timedelta(minutes=2)
 _GOOD_NIGHT = re.compile(r"^\s*(?:good\s*night|gute\s+nacht|nacht[e]?|gn8?)\b", re.I)
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+ASK_ID = "nightshift:ask"
 PROMPT_FILE = Path(__file__).with_name("prompt.md")
 
 Post = Callable[[str, dict[str, Callable[[], Awaitable[None]]] | None, Card], Awaitable[None]]
@@ -56,9 +59,12 @@ class NightShift:
         now_fn: Callable[[], datetime] | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
         diff_url: str = "",
+        post_ask: Post | None = None,
+        lang: str | None = None,
     ) -> None:
         self.cfg, self.repo, self.log_dir = cfg, repo, log_dir
         self.post, self.runner, self.lock, self.slots, self.diff_url = post, runner, lock, slots, diff_url
+        self.post_ask, self.lang = post_ask or post, lang
         self._state_file = data_dir / "nightshift.json"
         self._now = now_fn or (lambda: datetime.now().astimezone())
         self._sleep = sleep or self._real_sleep
@@ -146,12 +152,16 @@ class NightShift:
 
     # -- triggers --------------------------------------------------------------------------------
     async def tick(self) -> None:
+        now = self._now()
+        if self.cfg.mode == "ask":
+            await self._ask_tick(now)
         if self.running:
             return
-        now = self._now()
         if not (self._go or self.window.active(now)):
             return
         key = self.night_key(now)
+        if not self._go and not self._auto_ok(key):
+            return
         if self._saved.get("done") == key or (self._saved.get("skip") == key and not self._go):
             self._go = False
             return
@@ -173,10 +183,108 @@ class NightShift:
         self.state = "starting"
         self._task = asyncio.create_task(self._night(key, stop_at))
 
+    def _auto_ok(self, key: str) -> bool:
+        """May the shift start by itself tonight? auto: yes; ask: only after a yes tonight; off: never."""
+        if self.cfg.mode == "auto":
+            return True
+        return (
+            self.cfg.mode == "ask"
+            and self._saved.get("asked") == key
+            and self._saved.get("ask_answer") == "yes"
+        )
+
+    # -- the weekly question (mode "ask") ------------------------------------------------------------
+    def _pending(self) -> bool:
+        return bool(self._saved.get("asked")) and not self._saved.get("ask_answer")
+
+    async def _ask_tick(self, now: datetime) -> None:
+        s, today = self._saved, now.date().isoformat()
+        if self._pending() and (self.window.active(now) or self.running or s.get("asked") != today):
+            self._save(ask_answer="expired")  # no answer by the start time: no shift tonight
+        if s.get("asked") == today or self.running or self.window.active(now):
+            return
+        if WEEKDAYS[now.weekday()] not in self.cfg.ask_weekday:
+            return
+        if now.time() < parse_hhmm(self.cfg.ask_time):
+            return
+        self._save(asked=today, ask_answer="")  # before posting: a restart never asks twice
+        if self.cfg.skip_if_unmerged and await asyncio.to_thread(self._unmerged_branch):
+            self._save(ask_answer="skipped")
+            await self._say(t(self.lang, "ask_waiting"))
+            return
+        text = t(self.lang, "ask_title") + " " + self._ask_body()
+        card = Card(title=t(self.lang, "ask_title"), subtitle=self._ask_body(), kind="quiet")
+        actions = durable_choices(
+            {
+                t(self.lang, "ask_yes"): ("nightshift.ask", {"answer": "yes"}),
+                t(self.lang, "ask_no"): ("nightshift.ask", {"answer": "no"}),
+            }
+        )
+        await self.post_ask(text, actions, card)
+
+    def _unmerged_branch(self) -> bool:
+        try:
+            found = gitops.branches(self.repo)
+            if not found:
+                return False
+            return not gitops.is_merged(self.repo, found[0], self.cfg.base_branch) and bool(
+                gitops.commits(self.repo, self.cfg.base_branch, found[0])
+            )
+        except GitError:
+            return False
+
+    def _ask_body(self) -> str:
+        try:
+            info = json.loads(self._saved.get("info", ""))
+            commits = int(info.get("commits") or 0) if isinstance(info, dict) else 0
+        except (ValueError, TypeError):
+            commits = 0
+        sessions = int(self._saved.get("last_sessions", "0") or 0)
+        return t(self.lang, "ask_body", commits=commits, sessions=sessions)
+
+    def inbox_items(self) -> list[dict[str, Any]]:
+        if self.cfg.mode != "ask" or not self._pending():
+            return []
+        return [
+            {
+                "id": ASK_ID,
+                "kind": "nightshift",
+                "title": t(self.lang, "ask_title"),
+                "body": self._ask_body(),
+                "open": "chat",
+                "urgency": "normal",
+                "answer": {
+                    "kind": "approve_deny",
+                    "approve_label": t(self.lang, "ask_yes"),
+                    "deny_label": t(self.lang, "ask_no"),
+                    "options": [],
+                },
+            }
+        ]
+
+    async def answer_ask(self, yes: bool) -> str:
+        """Answer the weekly question (chat button or inbox). Returns the label, or "" when none is open."""
+        if not self._pending():
+            return ""
+        self._save(ask_answer="yes" if yes else "no")
+        if yes:
+            await self.tick()  # after the start time the shift begins at once
+        return t(self.lang, "ask_yes" if yes else "ask_no")
+
+    async def inbox_answer(self, item_id: str, answer: dict[str, Any]) -> str | None:
+        if item_id != ASK_ID:
+            return None
+        kind = answer.get("kind")
+        if kind not in ("approve", "deny"):
+            raise ValueError("answer approve or deny")
+        return await self.answer_ask(kind == "approve") or None
+
     async def on_incoming(self, msg: IncomingMessage) -> None:
         now = self._now()
         if _GOOD_NIGHT.match(msg.text or ""):
             key = self.night_key(now)
+            if not self._auto_ok(key):
+                return
             if not self.running and key not in (self._saved.get("done"), self._saved.get("skip")):
                 self._go = True
             return
@@ -240,7 +348,7 @@ class NightShift:
             if not keep_open:
                 self._saved.pop("resume", None)
                 self._saved["done"] = key
-                self._save(done=key, last=key)
+                self._save(done=key, last=key, last_sessions=str(self.sessions))
             self.state = "idle"
             self.lock.release()
 
@@ -252,7 +360,7 @@ class NightShift:
             self._note(f"resuming: usage limit until {pending:%H:%M}")
             if not await self._wait_limit(pending - LIMIT_MARGIN, stop_at - reserve, key):
                 return
-        while n < cfg.max_sessions and not self._stop_req.is_set():
+        while n < cfg.session_cap and not self._stop_req.is_set():
             now = self._now()
             if now >= stop_at - reserve:
                 self._note("no time left for another session")
@@ -412,13 +520,13 @@ class NightShift:
         fresh = {today.isoformat(), (today - timedelta(days=1)).isoformat()}  # last night, seen next morning
         if not isinstance(info, dict) or info.get("key") not in fresh or not info.get("commits"):
             return None
-        return {k: info.get(k) for k in ("branch", "commits", "tests_ok", "questions")}
+        return {k: info.get(k) for k in ("branch", "commits", "tests_ok", "questions", "sessions")}
 
     async def _finish(self, key: str, branch: str, wt: Path) -> None:
         s = await self.summary(key)
         info = {
             "key": key, "branch": branch, "commits": len(s.commits), "tests_ok": s.tests_ok,
-            "questions": list(s.questions),
+            "questions": list(s.questions), "sessions": self.sessions,
         }  # fmt: skip
         self._save(info=json.dumps(info))
         if s.commits and s.tests_ok is not False and self.fold_card is not None and self.fold_card():
@@ -494,6 +602,10 @@ class NightShift:
         async def discard(p: dict[str, Any]) -> None:
             await self.discard(str(p.get("branch") or "") or None)
 
+        async def ask(p: dict[str, Any]) -> None:
+            await self.answer_ask(p.get("answer") == "yes")
+
+        register_action("nightshift.ask", ask)
         register_action("nightshift.merge", merge)
         register_action("nightshift.discard", discard)
 
@@ -550,7 +662,12 @@ class NightShift:
         if self._saved.get("skip") == key:
             parts.append("skipped tonight (/night to start anyway)")
         elif not self.running:
-            parts.append(f"starts at {self.cfg.start} or on /night; model {self.cfg.model}")
+            when = {
+                "auto": f"starts at {self.cfg.start} or on /night",
+                "ask": f"asks {'/'.join(self.cfg.ask_weekday)} {self.cfg.ask_time}, then {self.cfg.start}",
+                "off": "only on /night",
+            }[self.cfg.mode]
+            parts.append(f"{when}; model {self.cfg.model}")
         if latest := self.latest():
             parts.append(f"latest branch: {latest}")
         return "\n".join(parts)
