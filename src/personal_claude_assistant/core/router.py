@@ -249,6 +249,17 @@ class Router:
         if is_kiosk_session(msg.session_key):
             # shared display: plain text to its own restricted session; no slash commands, capture,
             # delegation, intercepts, attachments or incoming hooks (they act on the owner's data)
+            if self.media and msg.attachments:  # a voice message: transcript only, the audio is dropped
+                routed = await self._transcribe_voice(msg)
+                if routed is None:
+                    return
+                msg = replace(routed, attachments=[])
+                for hook in self.incoming_hooks:
+                    if getattr(hook, "kiosk_safe", False):  # e.g. the spoken reply to a voice message
+                        try:
+                            await hook(msg)
+                        except Exception:
+                            log.exception("incoming hook failed")
             text = msg.text.strip()
             if text:
                 await self._turns(msg.session_key, msg.channel, msg.chat_id, text, msg.message_id, user=True)

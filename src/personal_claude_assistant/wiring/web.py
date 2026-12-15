@@ -232,6 +232,24 @@ def _today_feed(settings, dctx, transit=None, routines=None, features=()):
     )
 
 
+def _kiosk_glance(settings, dctx, transit=None):
+    """Kiosk glance (time, home weather, next departures of the saved stop); unset sources stay None."""
+    from ..kiosk.glance import KioskGlance
+    from .features import _weather_fn
+
+    async def departures():
+        place = await transit.home_stop()
+        if place is None or not place.id:
+            return None
+        return place.name, await transit.client.departures(place.id, 6)
+
+    return KioskGlance(
+        settings.routines.timezone or None,
+        weather=_weather_fn(settings, dctx.todo_store),
+        departures=departures if transit is not None else None,
+    )
+
+
 def _mount_app_api(
     app,
     settings,
@@ -258,6 +276,9 @@ def _mount_app_api(
     dctx.web_sessions.persist_to(settings.data_dir / "app.db")
     app_settings = settings.data_dir / "app_settings.json"
     use_app_settings(app_settings)  # the app's language choice beats notifications.language
+    from ..kiosk.web import kiosk_web_router
+
+    app.include_router(kiosk_web_router())  # static shell: no data, no credentials
     app.include_router(
         app_api_router(
             channel,
@@ -298,6 +319,7 @@ def _mount_app_api(
             kitchen=kitchen,
             jobs=dctx.job_manager,
             commute=commute,
+            glance=_kiosk_glance(settings, dctx, transit),
             messages=messages,
             todos=dctx.todo_store,
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),

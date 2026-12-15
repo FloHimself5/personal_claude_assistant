@@ -22,6 +22,8 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/plugs"),
         ("POST", "/plugs/{name}"),
         ("GET", "/todos"),  # read-only
+        ("POST", "/upload"),  # voice message (audio only) into its own chat
+        ("GET", "/kiosk/glance"),  # time, weather, next departures: nothing else
     }
 )
 

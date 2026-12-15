@@ -118,3 +118,9 @@ class TtsFeature(Feature):
                 f"New voice designed ({', '.join(made) or 'nothing to do'}); the next spoken reply uses it."
             )
         return "Usage: /voice [status|redesign]"
+
+
+TtsFeature._on_incoming.kiosk_safe = True  # type: ignore[attr-defined]  # also runs for a kiosk voice message
+
+
+TtsFeature._on_incoming.kiosk_safe = True  # type: ignore[attr-defined]  # also runs for a kiosk voice message

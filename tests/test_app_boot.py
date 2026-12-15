@@ -377,6 +377,9 @@ OPEN_ROUTES = {
     ("GET", "/offline"),
     ("GET", "/favicon.ico"),
     ("GET", "/healthz"),
+    # the kiosk shell: static files without data (the page pairs itself)
+    ("GET", "/kiosk"),
+    ("GET", "/kiosk/{asset}"),
     # pairing: a one-time code is the credential (rate limited)
     ("POST", "/api/v1/pair"),
     ("POST", "/admin/api/v1/pair"),

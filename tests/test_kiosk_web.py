@@ -1,0 +1,162 @@
+"""Kiosk web shell, glance and voice upload (allow-list stays deny-by-default: see test_kiosk.py)."""
+
+import re
+import secrets
+
+import httpx
+from fakes import FakeAgent
+from fastapi import FastAPI
+from test_app_api import running
+from test_kiosk import clock, make_app, make_router, pair, parts  # noqa: F401  (fixtures)
+
+from personal_claude_assistant.app_api.api import PREFIX
+from personal_claude_assistant.app_api.devices import ROLE_KIOSK
+from personal_claude_assistant.app_api.kiosk_routes import KIOSK_ROUTES
+from personal_claude_assistant.core.kiosk import KIOSK_PROMPT, kiosk_chat_id, kiosk_prompt, set_kiosk_lang
+
+
+class StubMedia:
+    """Stands in for MediaProcessor: every audio attachment 'says' the same words."""
+
+    async def transcribe(self, attachments):
+        from personal_claude_assistant.media.processor import VoiceResult
+
+        return VoiceResult(transcripts=["turn on the lamp"], rest=[])
+
+
+def web_client():
+    from personal_claude_assistant.kiosk.web import kiosk_web_router
+
+    app = FastAPI()
+    app.include_router(kiosk_web_router())
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+
+
+async def test_kiosk_page_is_served_with_strict_csp():
+    async with web_client() as c:
+        for path, kind in (
+            ("/kiosk", "text/html"),
+            ("/kiosk/app.js", "javascript"),
+            ("/kiosk/style.css", "css"),
+        ):
+            r = await c.get(path)
+            assert r.status_code == 200 and kind in r.headers["content-type"], path
+            csp = r.headers["content-security-policy"]
+            assert "default-src 'none'" in csp and "script-src 'self'" in csp and "unsafe" not in csp
+            assert r.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_kiosk_static_serving_refuses_traversal_and_unknown_files():
+    async with web_client() as c:
+        for path in (
+            "/kiosk/..%2f..%2fconfig.yaml",
+            "/kiosk/%2e%2e/web.py",
+            "/kiosk/../web.py",
+            "/kiosk/..%5cweb.py",
+            "/kiosk/web.py",
+            "/kiosk/__init__.py",
+            "/kiosk/index.html/x",
+            "/kiosk/%00app.js",
+        ):
+            assert (await c.get(path)).status_code == 404, path
+
+
+def test_kiosk_shell_has_no_external_requests():
+    from personal_claude_assistant.kiosk.web import ASSETS, WEB
+
+    for name in ASSETS:
+        text = (WEB / name).read_text()
+        assert not re.search(r"(https?:)?//[a-z0-9.-]+\.[a-z]{2,}", text, re.I), name
+        assert "@import" not in text
+    assert {p.name for p in WEB.iterdir()} == set(ASSETS)  # nothing unlisted ships
+
+
+def test_kiosk_new_routes_are_on_the_allow_list():
+    assert ("POST", "/upload") in KIOSK_ROUTES and ("GET", "/kiosk/glance") in KIOSK_ROUTES
+    assert ("GET", "/files/{file_id}") not in KIOSK_ROUTES  # signed URLs carry their own check
+
+
+async def test_kiosk_glance_is_time_only_without_sources(parts, clock, tmp_path):  # noqa: F811
+    ch, devices = parts
+    kiosk_auth, _, _ = pair(devices, "Deck", ROLE_KIOSK)
+    _, client = make_app(ch, devices, clock, tmp_path)
+    async with client:
+        r = await client.get(f"{PREFIX}/kiosk/glance?lang=de", headers=kiosk_auth)
+        assert r.status_code == 200
+        body = r.json()
+        assert set(body) == {"time", "timezone", "lang", "weather", "departures"}
+        assert body["lang"] == "de" and body["weather"] is None and body["departures"] is None
+
+
+async def test_glance_only_exposes_whitelisted_fields():
+    from datetime import UTC, datetime
+
+    from personal_claude_assistant.kiosk.glance import KioskGlance
+    from personal_claude_assistant.transit.client import Departure
+
+    async def weather():
+        return {
+            "city": "Placeville",
+            "min": 3.2,
+            "max": 9,
+            "rain_pct": 40,
+            "sky": "cloudy",
+            "calendar": ["x"],
+        }
+
+    async def departures():
+        d = Departure(datetime(2026, 1, 1, 8, 5, tzinfo=UTC), None, "U1", "Central", "2", 3, False)
+        return "Home Stop", [d]
+
+    out = await KioskGlance("UTC", weather, departures)("en")
+    assert set(out) == {"time", "timezone", "lang", "weather", "departures"}
+    assert set(out["weather"]) == {"min", "max", "rain_pct", "sky", "summary"}
+    assert "Placeville" not in str(out) and "calendar" not in str(out)
+    assert out["departures"] == {
+        "stop": "Home Stop",
+        "items": [
+            {"time": "08:05", "line": "U1", "direction": "Central", "delay_min": 3, "cancelled": False}
+        ],
+    }
+    assert "Regen" in (await KioskGlance("UTC", weather)("de"))["weather"]["summary"]
+
+    async def boom():
+        raise RuntimeError("down")
+
+    broken = await KioskGlance("UTC", boom, boom)("en")
+    assert broken["weather"] is None and broken["departures"] is None
+
+
+async def test_kiosk_voice_upload_goes_to_its_own_chat_and_is_transcribed(parts, clock, tmp_path):  # noqa: F811
+    ch, devices = parts
+    kiosk_auth, _, kdev = pair(devices, "Deck", ROLE_KIOSK)
+    owner_auth, _, _ = pair(devices, "Phone")
+    agent = FakeAgent()
+    router = make_router(ch, agent)
+    router.media = StubMedia()
+    _, client = make_app(ch, devices, clock, tmp_path)
+    async with client, running(ch, router.handle):
+        files = {"file": ("v.ogg", b"OggS", "audio/ogg")}
+        r = await client.post(f"{PREFIX}/upload", headers=kiosk_auth, files=files, data={"lang": "de"})
+        assert r.status_code == 200
+        await ch.drain()
+        session = f"app:{kiosk_chat_id(kdev.id)}"
+        assert agent.prompts == [(session, "turn on the lamp")]
+        assert "Deutsch" in kiosk_prompt(session)
+        k_hist = (await client.get(f"{PREFIX}/messages", headers=kiosk_auth)).json()["messages"]
+        o_hist = (await client.get(f"{PREFIX}/messages", headers=owner_auth)).json()["messages"]
+        assert k_hist and not any("lamp" in m["text"] for m in o_hist)
+        doc = {"file": ("a.pdf", b"%PDF", "application/pdf")}
+        assert (await client.post(f"{PREFIX}/upload", headers=kiosk_auth, files=doc)).status_code == 415
+        two = [("file", ("a.ogg", b"1", "audio/ogg")), ("file", ("b.ogg", b"2", "audio/ogg"))]
+        assert (await client.post(f"{PREFIX}/upload", headers=kiosk_auth, files=two)).status_code == 415
+
+
+def test_kiosk_prompt_follows_language_and_stays_short():
+    key = "app:kiosk:" + secrets.token_hex(3)
+    assert kiosk_prompt(key) == KIOSK_PROMPT
+    set_kiosk_lang(key, "en")
+    assert kiosk_prompt(key).endswith("English.")
+    set_kiosk_lang(key, "xx")  # unknown: ignored
+    assert kiosk_prompt(key).endswith("English.")
+    assert len(kiosk_prompt(key)) < 1200

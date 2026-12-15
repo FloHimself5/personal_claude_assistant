@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Jarvis kiosk</title>
+<link rel="stylesheet" href="/kiosk/style.css">
+</head>
+<body>
+<main id="app">
+  <section id="pair" hidden>
+    <h1>Jarvis kiosk</h1>
+    <p id="pair-hint">Enter the one-time kiosk code.</p>
+    <form id="pair-form" autocomplete="off">
+      <input id="pair-code" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Kiosk code">
+      <button type="submit" id="pair-go">Pair</button>
+    </form>
+    <p id="pair-error" class="err"></p>
+  </section>
+  <section id="home" hidden>
+    <header>
+      <h1>Jarvis kiosk</h1>
+      <span id="state" class="state">...</span>
+      <button id="lang" type="button" aria-label="Language">DE</button>
+    </header>
+    <p id="banner" class="err" hidden></p>
+    <ol id="log" aria-live="polite"></ol>
+    <form id="chat-form" autocomplete="off">
+      <input id="chat-text" aria-label="Message">
+      <button type="submit" id="chat-send">Send</button>
+    </form>
+  </section>
+</main>
+<script src="/kiosk/app.js"></script>
+</body>
+</html>

@@ -41,7 +41,15 @@ token goes only to the device that redeems the code; it is stored hashed and nev
 - **Routes** (deny by default, table in `app_api/kiosk_routes.py`, checked in the shared device auth so routes
   added by features are denied until listed): `GET /status`, `POST /chat`, `POST /chat/stop` (only its own
   turns), `GET /events`, `GET /messages`, `GET|POST /kitchen/shopping`, `GET|POST /home` (switching only; the
-  set-home location body is 403), `GET /plugs`, `POST /plugs/{name}`, `GET /todos`. Everything else is `403`.
+  set-home location body is 403), `GET /plugs`, `POST /plugs/{name}`, `GET /todos`, `POST /upload` (one audio clip only, other files `415`;
+  transcribed into the kiosk's own chat, the spoken `audio` reply comes with its signed `/files/` URL as for the
+  app) and `GET /kiosk/glance?lang=de|en`. Everything else is `403`.
+- **Glance:** `{time, timezone, lang, weather, departures}`; `weather` = `{min, max, rain_pct, sky, summary}`
+  (home weather), `departures` = `{stop, items: [{time, line, direction, delay_min, cancelled}]}` (saved transit
+  stop); each `null` when not configured. Nothing else (no calendar, jobs, mail, money, health, commute).
+- **Language:** `POST /chat` and `POST /upload` accept `lang` (`de`|`en`); the kiosk prompt then adds a one-line
+  language rule.
+- **Page:** `GET /kiosk` and `/kiosk/<asset>` (public static shell, no data, strict CSP; see docs/kiosk.md).
 - **Own chat and session:** a kiosk reads and writes the chat `kiosk:<device id>` and the session
   `app:kiosk:<device id>`, never the owner's chat or shared session. The router skips slash commands, capture,
   delegation, intercepts, attachments and incoming hooks for it.

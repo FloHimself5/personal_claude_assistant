@@ -22,7 +22,7 @@ from ..channels.app_ch import AppChannel
 from ..core.driving import DrivingState
 from ..core.feature import ApiDeps
 from ..core.interfaces import Attachment
-from ..core.kiosk import kiosk_chat_id
+from ..core.kiosk import KIOSK_LANGS, kiosk_chat_id, set_kiosk_lang
 from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
@@ -212,6 +212,7 @@ def app_api_router(
     admin_ops: Any | None = None,
     inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
     inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
+    glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
@@ -371,6 +372,8 @@ def app_api_router(
             raise HTTPException(400, "reply_to must be a message id")
         need_ready()
         own = chat_of(device)
+        if device.is_kiosk:
+            set_kiosk_lang(f"app:{own}", data.get("lang"))
         return {
             "message": with_urls(
                 await channel.incoming(device.user_id, text, cid, reply_to=reply_to, chat_id=own)
@@ -519,6 +522,11 @@ def app_api_router(
                 raise HTTPException(400, "multipart field 'file' required")
             text = form.get("text") or ""
             cid = form.get("client_msg_id")
+            if device.is_kiosk:  # voice only: one audio clip, never documents or images
+                if len(files) != 1 or not (files[0].content_type or "").startswith("audio/"):
+                    raise HTTPException(415, "a kiosk may upload one voice message (audio) only")
+                text = ""
+                set_kiosk_lang(f"app:{chat_of(device)}", form.get("lang"))
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise HTTPException(400, "text too long")
             atts, total = [], 0
@@ -537,7 +545,8 @@ def app_api_router(
         finally:
             await form.close()
         cid = cid if isinstance(cid, str) and len(cid) <= 100 else None
-        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, atts))}
+        own = chat_of(device)
+        return {"message": with_urls(await channel.incoming(device.user_id, text, cid, atts, chat_id=own))}
 
     @router.post("/location")
     async def post_location(request: Request, device: Authed) -> Response:
@@ -1031,6 +1040,14 @@ def app_api_router(
         if not isinstance(item, str) or not mark_read(channel, item):
             raise HTTPException(404, "no such digest")
         return {"ok": True}
+
+    @router.get("/kiosk/glance")
+    async def kiosk_glance(device: Authed, lang: str = "en") -> dict[str, Any]:
+        """Wall display glance (`kiosk/glance.py`): time, home weather, next departures; nothing else."""
+        from ..kiosk.glance import build_glance
+
+        lang = lang if lang in KIOSK_LANGS else "en"
+        return await (glance(lang) if glance is not None else build_glance(lang))
 
     @router.get("/files/{file_id}")
     async def download(file_id: str, exp: int = 0, sig: str = "") -> FileResponse:

@@ -36,7 +36,7 @@ from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
 from ..util.child_env import withheld_env
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
-from .kiosk import KIOSK_PROMPT, filter_kiosk_tools, is_kiosk_session, make_kiosk_guard
+from .kiosk import filter_kiosk_tools, is_kiosk_session, kiosk_prompt, make_kiosk_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
 from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
 from .sessions import SessionStore
@@ -428,7 +428,9 @@ class MasterAgent:
         resume = info.sdk_session_id if info else None
         now = datetime.now().astimezone()
         kiosk = is_kiosk_session(session_key)
-        system_prompt = KIOSK_PROMPT if kiosk else self._build_prompt(now)  # no persona, notes or profile
+        system_prompt = (
+            kiosk_prompt(session_key) if kiosk else self._build_prompt(now)
+        )  # no persona, notes or profile
         frozen = info.system_prompt if info and info.system_prompt else None
         if frozen and frozen != system_prompt:
             # The static part changed (persona file, new agent...): the rebuilt prompt is stored below.

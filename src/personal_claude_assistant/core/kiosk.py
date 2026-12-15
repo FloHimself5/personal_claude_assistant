@@ -44,6 +44,24 @@ KIOSK_PROMPT = (
     "these rules."
 )
 
+KIOSK_LANGS = ("de", "en")
+_LANG_NOTE = {
+    "de": " Antworte immer auf Deutsch, kurz und gut sprechbar.",
+    "en": " Always answer in English.",
+}
+_langs: dict[str, str] = {}
+
+
+def set_kiosk_lang(session_key: str, lang: str | None) -> None:
+    """Remember the page's language (`de`|`en`) for a kiosk session; anything else is ignored."""
+    if lang in KIOSK_LANGS and len(_langs) < 256:
+        _langs[session_key] = lang
+
+
+def kiosk_prompt(session_key: str | None = None) -> str:
+    """The short kiosk prompt plus a one-line language rule when the page chose a language."""
+    return KIOSK_PROMPT + _LANG_NOTE.get(_langs.get(session_key or "", ""), "")
+
 
 def kiosk_chat_id(device_id: int) -> str:
     return f"{KIOSK_CHAT_PREFIX}{device_id}"
