@@ -45,9 +45,10 @@ token goes only to the device that redeems the code; it is stored hashed and nev
   transcribed into the kiosk's own chat, the spoken `audio` reply comes with its signed `/files/` URL as for the
   app) `GET /kiosk/glance?lang=de|en` and `GET`/`POST /kiosk/display` (host screen brightness, see below). Everything else is `403`.
 - **Display** (`kiosk.display_control: true`, Linux with KDE Plasma, server and kiosk on the same machine): `GET /kiosk/display` -> `{available, percent, levels}`; `POST /kiosk/display {percent}` sets the host screen brightness through PowerDevil on the session bus (1..100; `0` is refused so the screen cannot be blacked out; `400` for a bad value, `404` when the option is off or the call fails).
-- **Glance:** `{time, timezone, lang, weather, departures}`; `weather` = `{min, max, rain_pct, sky, summary}`
+- **Glance:** `{time, timezone, lang, weather, departures, sun}`; `weather` = `{min, max, rain_pct, sky, summary}`
   (home weather), `departures` = `{stop, items: [{time, line, direction, delay_min, cancelled}]}` (saved transit
-  stop); each `null` when not configured. Nothing else (no calendar, jobs, mail, money, health, commute).
+  stop), `sun` = `{sunrise, sunset, is_day}` (`HH:MM` today in the server timezone at the home location;
+  `null` as well on polar day/night); each `null` when not configured. Nothing else (no calendar, jobs, mail, money, health, commute).
 - **Language:** `POST /chat` and `POST /upload` accept `lang` (`de`|`en`); the kiosk prompt then adds a one-line
   language rule.
 - **Self-healing pairing** (`kiosk.auto_pair_local`, default off): `POST /kiosk/pair/local` (no token; optional

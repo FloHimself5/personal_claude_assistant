@@ -261,8 +261,13 @@ def _kiosk_glance(settings, dctx, transit=None):
             return None
         return place.name, await transit.client.departures(place.id, 6)
 
+    def home():
+        w = settings.routines.weather  # "Set home here" updates these live
+        return (w.lat, w.lon) if w.lat is not None and w.lon is not None else None
+
     return KioskGlance(
         settings.routines.timezone or None,
+        home=home,
         weather=_weather_fn(settings, dctx.todo_store),
         departures=departures if transit is not None else None,
     )

@@ -20,6 +20,8 @@ DEPARTURES_TTL = 45.0
 MAX_DEPARTURES = 6
 
 WeatherFn = Callable[[], Awaitable[dict[str, Any] | None]]
+HomeFn = Callable[[], tuple[float, float] | None]
+"""`() -> (lat, lon) | None`, read on every call so "Set home here" applies live."""
 DeparturesFn = Callable[[], Awaitable[tuple[str, list[Any]] | None]]
 """`async () -> (stop name, [transit.client.Departure]) | None`."""
 
@@ -64,6 +66,18 @@ def departures_view(raw: tuple[str, list[Any]] | None, tz: Any) -> dict[str, Any
     return {"stop": str(stop)[:60], "items": items}
 
 
+def sun_view(home: tuple[float, float] | None, now: datetime) -> dict[str, Any] | None:
+    """Today's sunrise/sunset at the home location and whether the sun is up now; None without a location."""
+    if home is None:
+        return None
+    from .sun import sun_times
+
+    rise, sset = sun_times(home[0], home[1], now.date(), now.tzinfo)
+    if rise is None or sset is None:  # polar day or night
+        return None
+    return {"sunrise": rise.strftime("%H:%M"), "sunset": sset.strftime("%H:%M"), "is_day": rise <= now < sset}
+
+
 class KioskGlance:
     """Builds the glance with small caches (weather 30 min, departures 45 s)."""
 
@@ -73,7 +87,10 @@ class KioskGlance:
         weather: WeatherFn | None = None,
         departures: DeparturesFn | None = None,
         clock: Callable[[], float] = time.monotonic,
+        home: HomeFn | None = None,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
+        self.home, self._now = home, now
         self.tz = ZoneInfo(tz) if tz else None
         self.weather, self.departures, self._clock = weather, departures, clock
         self._cache: dict[str, tuple[float, Any]] = {}
@@ -93,7 +110,7 @@ class KioskGlance:
         return value
 
     async def __call__(self, lang: str = "en") -> dict[str, Any]:
-        now = datetime.now(self.tz).astimezone(self.tz)
+        now = (self._now() if self._now else datetime.now(self.tz)).astimezone(self.tz)
         weather = await self._cached("weather", WEATHER_TTL, self.weather)
         deps = await self._cached("departures", DEPARTURES_TTL, self.departures)
         return {
@@ -102,6 +119,7 @@ class KioskGlance:
             "lang": lang,
             "weather": weather_view(weather, lang),
             "departures": departures_view(deps, now.tzinfo),
+            "sun": sun_view(self.home() if self.home else None, now),
         }
 
 

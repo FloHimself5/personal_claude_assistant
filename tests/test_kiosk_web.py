@@ -123,7 +123,7 @@ async def test_kiosk_glance_is_time_only_without_sources(parts, clock, tmp_path)
         r = await client.get(f"{PREFIX}/kiosk/glance?lang=de", headers=kiosk_auth)
         assert r.status_code == 200
         body = r.json()
-        assert set(body) == {"time", "timezone", "lang", "weather", "departures"}
+        assert set(body) == {"time", "timezone", "lang", "weather", "departures", "sun"}
         assert body["lang"] == "de" and body["weather"] is None and body["departures"] is None
 
 
@@ -148,7 +148,7 @@ async def test_glance_only_exposes_whitelisted_fields():
         return "Home Stop", [d]
 
     out = await KioskGlance("UTC", weather, departures)("en")
-    assert set(out) == {"time", "timezone", "lang", "weather", "departures"}
+    assert set(out) == {"time", "timezone", "lang", "weather", "departures", "sun"}
     assert set(out["weather"]) == {"min", "max", "rain_pct", "sky", "summary"}
     assert "Placeville" not in str(out) and "calendar" not in str(out)
     assert out["departures"] == {
