@@ -246,6 +246,14 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     assert app.dash_server.should_exit
 
 
+async def test_full_app_boots_with_linux_platform(home, monkeypatch):
+    """Mac-only parts are guarded: the whole boot works as if on Linux (W1.3)."""
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    await test_full_app_boots_and_shuts_down(home, monkeypatch)
+
+
 async def test_user_instance_boots_with_roles(home, monkeypatch):
     import uvicorn
 

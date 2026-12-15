@@ -374,3 +374,26 @@ async def test_serve_timeout_backs_off_in_memory():
     assert not st.ok and "timed out" in st.detail
     await t.ensure()
     assert sum("--bg" in c for c in r.calls) == 1
+
+
+def test_find_cli_prefers_configured_then_path_then_local_bin(tmp_path):
+    from pathlib import Path
+
+    from personal_claude_assistant.connectivity.tailscale import find_cli
+
+    conf = Path("/Applications/none/Tailscale")
+    local = tmp_path / ".local" / "bin" / "tailscale"
+    assert find_cli(conf, which=lambda n: None, exists=lambda p: p == conf, home=tmp_path) == conf
+    assert find_cli(conf, which=lambda n: "/usr/bin/tailscale", exists=lambda p: False) == Path(
+        "/usr/bin/tailscale"
+    )
+    assert find_cli(conf, which=lambda n: None, exists=lambda p: p == local, home=tmp_path) == local
+    assert find_cli(conf, which=lambda n: None, exists=lambda p: False, home=tmp_path) == conf
+
+
+async def test_userspace_networking_running_is_not_down():
+    # userspace-networking: no tun device, but BackendState is still Running and serve works
+    r = FakeRunner()
+    t = Tailscale(CLI, 8787, runner=r, platform="linux", exists=lambda p: True)
+    st = await t.status()
+    assert st.running and st.ok

@@ -543,3 +543,12 @@ async def test_status_is_fresh_and_toggle_sees_outside_changes(svc, bridge):
     n = len(bridge.puts)
     assert await svc.set("floor spot", on=False) == "Floor Spot: off."
     assert len(bridge.puts) == n + 1  # explicit off is always sent
+
+
+async def test_hue_mdns_without_tools_returns_none(monkeypatch):
+    from personal_claude_assistant.smarthome import hue
+
+    monkeypatch.setattr(hue.shutil, "which", lambda n: None)
+    assert await hue.discover_mdns(platform="darwin") is None  # no dns-sd
+    assert await hue.discover_mdns(platform="linux") is None  # no avahi-browse
+    assert await hue.discover_mdns(platform="win32") is None

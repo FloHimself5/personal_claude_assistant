@@ -876,3 +876,10 @@ def test_instances_cli_prints_through_a_narrow_code_page(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "stdout", out)
     assert cli.main(["--root", str(tmp_path), "list"]) == 0
     assert out.errors == "backslashreplace" and b"no instances" in raw.getvalue()
+
+
+def test_platform_finds_local_bin_tailscale(tmp_path):
+    s = _settings(tmp_path, connectivity={"enabled": True})
+    kw = {"platform": "linux", "apple_silicon": False, "which": lambda t: None}
+    assert any("Tailscale" in i for i in _report(s, exists=lambda p: False, **kw)[1])
+    assert not any("Tailscale" in i for i in _report(s, exists=lambda p: p.name == "tailscale", **kw)[1])

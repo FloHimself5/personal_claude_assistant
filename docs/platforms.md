@@ -175,7 +175,11 @@ zone). When `routines.timezone` is set and the machine is at another UTC offset,
 "Platform".
 
 Tailscale: `sudo tailscale up`, then `sudo tailscale set --operator=$USER` so the service user may run
-`tailscale serve --bg 8787`; the connectivity watchdog finds `tailscale` on `PATH`.
+`tailscale serve --bg 8787`; the connectivity watchdog finds `tailscale` on `PATH` or in `~/.local/bin`. Userspace-networking mode
+(`tailscaled --tun=userspace-networking`, e.g. a Steam Deck or container) reports `Running` like any other and is not treated as down.
+
+Mac-only parts on Linux (menu bar, Dock icon, opening/revealing files, Finder links) stay off and say "not available on this
+platform"; the Doctor's Platform check lists them. Hue without `avahi-browse`: set `smarthome.hue.host` (cloud discovery is the fallback).
 Mail password in the keyring: `uv run keyring set <service> <account>` (needs a running Secret Service such as
 GNOME Keyring; on a headless box use `password_env` instead).
 

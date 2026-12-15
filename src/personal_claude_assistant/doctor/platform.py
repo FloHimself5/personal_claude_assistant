@@ -135,7 +135,11 @@ def platform_report(
     if cc is not None and getattr(cc, "enabled", False):
         if name == "windows":
             inactive.append("Tailscale watchdog (macOS/Linux only)")
-        elif not exists(Path(cc.tailscale_cli)) and which("tailscale") is None:
+        elif (
+            not exists(Path(cc.tailscale_cli))
+            and which("tailscale") is None
+            and not exists(Path.home() / ".local" / "bin" / "tailscale")
+        ):
             inactive.append("Tailscale watchdog (CLI not found)")
     if name == "windows" and getattr(getattr(settings, "security", None), "enabled", False):
         inactive.append("security check: file permission checks (Windows keeps access rules in ACLs)")

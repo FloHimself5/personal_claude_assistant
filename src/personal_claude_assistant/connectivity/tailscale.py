@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -67,6 +68,23 @@ class TsStatus:
     @property
     def ok(self) -> bool:
         return not self.supported or (self.running and self.serving and not self.wrong_tailnet)
+
+
+def find_cli(
+    configured: Path,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    exists: Callable[[Path], bool] = Path.exists,
+    home: Path | None = None,
+) -> Path:
+    """The Tailscale CLI: the configured path if it exists, else ``tailscale`` on PATH, else
+    ``~/.local/bin/tailscale`` (Linux user install); the configured path when nothing is found."""
+    if exists(configured):
+        return configured
+    if found := which("tailscale"):
+        return Path(found)
+    local = (home or Path.home()) / ".local" / "bin" / "tailscale"
+    return local if exists(local) else configured
 
 
 def _status_json(text: str) -> dict:

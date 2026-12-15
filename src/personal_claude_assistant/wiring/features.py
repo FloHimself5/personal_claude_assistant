@@ -6,7 +6,6 @@ import logging
 import os
 import shutil
 from datetime import datetime
-from pathlib import Path
 
 log = logging.getLogger("assistant")
 
@@ -155,9 +154,9 @@ def _make_connectivity(settings, alert, location=None):
                 return (await client.get(health_url)).status_code == 200
 
     kv = KvStore(settings.data_dir / "state.db")
-    cli = cc.tailscale_cli
-    if not cli.exists() and (found := shutil.which("tailscale")):  # Linux: the CLI is on PATH
-        cli = Path(found)
+    from ..connectivity.tailscale import find_cli
+
+    cli = find_cli(cc.tailscale_cli)  # Linux: on PATH or ~/.local/bin
     ts = Tailscale(
         cli,
         settings.dashboard.port,

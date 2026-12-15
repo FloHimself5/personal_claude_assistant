@@ -108,7 +108,7 @@ async def test_non_darwin_refuses(env, calls, monkeypatch):
     data, roots = env
     (data / "reports" / "a.pdf").write_bytes(b"%PDF")
     monkeypatch.setattr(mac_open.sys, "platform", "linux")
-    assert "only works when I run on a Mac" in text(await handlers(roots)["open_on_mac"]({"ref": "a.pdf"}))
+    assert "not available on this platform" in text(await handlers(roots)["open_on_mac"]({"ref": "a.pdf"}))
     assert calls == []
 
 

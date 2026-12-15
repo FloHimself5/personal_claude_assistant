@@ -66,7 +66,7 @@ async def run_open(path: Path, reveal: bool = False) -> tuple[int, str]:
 async def open_on_mac(resolve: Resolver, ref: str, reveal: bool = False) -> str:
     """Resolve `ref` with the containment check and open (or reveal) it; returns a status line."""
     if not is_mac():
-        return "Sorry, opening files only works when I run on a Mac."
+        return "Opening files is not available on this platform (it needs macOS)."
     try:
         path = resolve(ref)
     except Exception as err:  # LibraryError and friends: the message is for the user
