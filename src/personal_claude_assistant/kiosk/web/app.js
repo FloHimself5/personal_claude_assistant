@@ -8,6 +8,8 @@
   const SPEAK_KEY = "jarvis.kiosk.speaker";
   const TIMER_KEY = "jarvis.kiosk.timer";
   const MAX_REC_MS = 30000;
+  const VOICE_LEVEL = 0.06; // mic level (0..1, as drawn by the orb) that counts as speech
+  const MIN_VOICED_FRAMES = 8; // about 0.13 s of speech; less means nothing was said: do not upload
   const DIM_KEY = "jarvis.kiosk.dim";
   const DIM_CHOICES = [1, 2, 5, 10];
   const LIGHT_PRESETS = [0, 25, 50, 75, 100]; // brightness buttons per room; 0 = off
@@ -44,7 +46,7 @@
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
       departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
-      iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again",
+      iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again", silent: "I could not hear anything. Hold the orb and speak.",
       sendfail: "Could not send, please try again", history: "History", histheard: "I heard: ", histjarvis: "Jarvis: ",
       histempty: "No messages yet.",
       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
@@ -69,7 +71,7 @@
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
       departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
-      iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen",
+      iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen", silent: "Ich habe nichts gehört. Orb halten und sprechen.",
       sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen", history: "Verlauf", histheard: "Ich habe verstanden: ", histjarvis: "Jarvis: ",
       histempty: "Noch keine Nachrichten.",
       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
@@ -152,7 +154,7 @@
     box.hidden = m === "none";
     box.className = "heard " + m;
     $("heard-label").textContent = m === "transcribing" ? t("transcribing") : m === "text" ? t("iheard") : "";
-    $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "sendfail" ? t("sendfail") : "";
+    $("you").textContent = m === "text" ? "\u201C" + heard.text + "\u201D" : m === "fail" ? t("nounderstand") : m === "silent" ? t("silent") : m === "sendfail" ? t("sendfail") : "";
   }
   function hasWords(s) { return /[\p{L}\p{N}]/u.test(s || ""); }
   // The server echoes the transcript of a voice message as an assistant message: 🎙️ "text" (core/router.py)
@@ -331,7 +333,7 @@
       stream.getTracks().forEach((x) => x.stop());
       return startAborted(g, t("nomic"));
     }
-    const r = { mr: mr, stream: stream, chunks: [], started: Date.now(), cancel: false, ctx: null, raf: 0, timer: 0, tick: 0 };
+    const r = { mr: mr, stream: stream, chunks: [], started: Date.now(), cancel: false, ctx: null, raf: 0, timer: 0, tick: 0, metered: false, voiced: 0 };
     rec = r;
     say("");
     setHeard("none");
@@ -358,6 +360,8 @@
         for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
         const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4);
         if (orb) orb.setLevel(lvl);
+        r.metered = true;
+        if (lvl > VOICE_LEVEL) r.voiced++;
         r.raf = requestAnimationFrame(loop);
       };
       loop();
@@ -378,6 +382,12 @@
     r.stream.getTracks().forEach((x) => x.stop());
     if (r.ctx) { try { r.ctx.close(); } catch (e) { /* ignore */ } }
     if (r.cancel || !r.chunks.length) { busy = false; sending = false; refreshOrb(); return; }
+    if (r.metered && r.voiced < MIN_VOICED_FRAMES) { // only silence: answer at once, nothing to upload or transcribe
+      busy = false; sending = false;
+      setHeard("silent");
+      refreshOrb();
+      return;
+    }
     const base = (mime.split(";")[0] || "audio/webm");
     const ext = base.indexOf("mp4") >= 0 ? "m4a" : base.indexOf("ogg") >= 0 ? "ogg" : "webm";
     const blob = new Blob(r.chunks, { type: base });

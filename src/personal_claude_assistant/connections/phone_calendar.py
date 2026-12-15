@@ -108,7 +108,7 @@ class PhoneCalendarStore:
                         past = v
                     else:
                         future = v
-        today = datetime.now(self.tz).date()
+        today = datetime.fromtimestamp(self.clock(), self.tz).date()  # the injected clock, not the wall clock
         first = today - timedelta(days=past)
         start = datetime(first.year, first.month, first.day, tzinfo=self.tz)
         last = today + timedelta(days=future + 1)

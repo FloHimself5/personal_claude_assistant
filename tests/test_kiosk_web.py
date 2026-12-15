@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from pathlib import Path
 
 import httpx
 from fakes import FakeAgent
@@ -446,3 +447,24 @@ def test_kiosk_reads_the_voice_transcript_echo_the_router_sends():
     )
     out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == ["What is 2 plus 2?", "no selector", "two\nlines", None, None, None]
+
+
+def test_kiosk_silent_recording_is_answered_at_once_without_an_upload():
+    """A recording that never rose above speech level is not uploaded: the page says so immediately."""
+    js = _web_js()
+    lvl = re.search(r"const VOICE_LEVEL = ([0-9.]+);", js)
+    frames = re.search(r"const MIN_VOICED_FRAMES = (\d+);", js)
+    assert lvl and 0.02 <= float(lvl.group(1)) <= 0.2
+    assert frames and 3 <= int(frames.group(1)) <= 30
+    finish = js.split("async function finishRecording", 1)[1].split("const base", 1)[0]
+    gate = finish.split("r.metered && r.voiced < MIN_VOICED_FRAMES", 1)[1]
+    assert 'setHeard("silent")' in gate and "return;" in gate  # before the blob and the upload exist
+    assert "r.voiced++" in js and "r.metered = true" in js
+    # a failed meter must not block talking: only a measured silence is dropped
+    assert "r.metered &&" in finish
+    en, de = js.split("    de: {", 1)
+    assert re.search(r"\bsilent:", en) and re.search(r"\bsilent:", de)
+    css = (
+        Path(__file__).resolve().parents[1] / "src/personal_claude_assistant/kiosk/web/style.css"
+    ).read_text()
+    assert ".heard.silent" in css
