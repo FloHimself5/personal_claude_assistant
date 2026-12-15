@@ -55,6 +55,7 @@
       <button type="submit" id="chat-send" data-i18n="send">Send</button>
     </form>
 
+    <button id="exit-corner" type="button" class="exit-corner" aria-label="Exit"></button>
     <div id="scrim" hidden></div>
     <aside id="drawer" hidden aria-live="polite">
       <header class="top">
@@ -70,6 +71,17 @@
     <div id="idle-date" class="date"></div>
     <div id="idle-weather" class="date"></div>
   </div>
+<div id="exit-ring" hidden></div>
+<div id="leave" role="alertdialog" aria-labelledby="leave-title" hidden>
+  <div class="leave-box">
+    <h2 id="leave-title" data-i18n="leave_title">Leave kiosk?</h2>
+    <p id="leave-msg" class="err"></p>
+    <div class="leave-btns">
+      <button id="leave-yes" type="button" class="warn" data-i18n="leave_yes">Leave</button>
+      <button id="leave-no" type="button" data-i18n="leave_no">Stay</button>
+    </div>
+  </div>
+</div>
 </main>
 <script src="/kiosk/app.js"></script>
 </body>

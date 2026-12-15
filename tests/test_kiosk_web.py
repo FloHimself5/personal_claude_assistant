@@ -199,3 +199,19 @@ def test_kiosk_prompt_follows_language_and_stays_short():
     set_kiosk_lang(key, "xx")  # unknown: ignored
     assert kiosk_prompt(key).endswith("English.")
     assert len(kiosk_prompt(key)) < 1200
+
+
+def test_kiosk_leave_flow_ids_strings_and_no_navigation():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    html = (WEB / "index.html").read_text()
+    js = (WEB / "app.js").read_text()
+    ids = set(re.findall(r'id="([^"]+)"', html))
+    assert {"exit-corner", "exit-ring", "leave", "leave-yes", "leave-no", "leave-msg", "idle-time"} <= ids
+    for key in ("leave_title", "leave_yes", "leave_no", "leave_fail"):
+        assert len(re.findall(rf"\b{key}:", js)) == 2, key  # DE and EN
+    assert "window.close()" in js
+    assert not re.search(
+        r"location\.(assign|replace|reload)|location(\.href)?\s*=[^=]|history\.(pushState|replaceState|go|back)",
+        js,
+    )

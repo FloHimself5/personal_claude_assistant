@@ -27,6 +27,8 @@
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
       departures: "Departures", weather: "Weather", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
+      leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
+      leave_fail: "Could not close here: press Alt+F4 or ask the admin",
     },
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
@@ -43,6 +45,8 @@
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
       departures: "Abfahrten", weather: "Wetter", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
+      leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
+      leave_fail: "Hier nicht schliessbar: Alt+F4 druecken oder Admin fragen",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -666,10 +670,67 @@
       $("idle").hidden = false;
     }
   }
-  ["pointerdown", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, () => {
+  ["pointerdown", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, (e) => {
+    // a touch on the idle clock may be the start of the exit long-press: wake on release instead
+    if (!$("idle").hidden && e.target === $("idle-time") && ev !== "keydown") return;
     if (!$("idle").hidden) { wake(); return; }
     lastTouch = Date.now();
   }, true));
+
+  // ---------- leave kiosk (long-press 3 s, then confirm; never navigates, only window.close())
+  const HOLD_MS = 3000;
+  const LEAVE_MS = 10000;
+  let holdTimer = null;
+  let holdStart = 0;
+  let holdOnClock = false;
+  let leaveTimer = null;
+  function holdEnd(fired) {
+    clearInterval(holdTimer);
+    holdTimer = null;
+    $("exit-ring").hidden = true;
+    if (holdOnClock && !fired && !$("idle").hidden) wake();
+    holdOnClock = false;
+  }
+  function holdBegin(ev, onClock) {
+    if (holdTimer) return;
+    holdOnClock = onClock;
+    holdStart = Date.now();
+    const ring = $("exit-ring");
+    ring.style.setProperty("--p", "0");
+    ring.style.left = ev.clientX + "px";
+    ring.style.top = ev.clientY + "px";
+    ring.hidden = false;
+    holdTimer = setInterval(() => {
+      const p = Math.min(1, (Date.now() - holdStart) / HOLD_MS);
+      ring.style.setProperty("--p", String(p));
+      if (p >= 1) { holdEnd(true); wake(); openLeave(); }
+    }, 50);
+  }
+  function openLeave() {
+    $("leave-msg").textContent = "";
+    $("leave").hidden = false;
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(closeLeave, LEAVE_MS);
+  }
+  function closeLeave() {
+    clearTimeout(leaveTimer);
+    $("leave").hidden = true;
+  }
+  function leaveNow() {
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(closeLeave, LEAVE_MS);
+    window.close();
+    // still here after 500 ms: the browser refused (e.g. not an --app/--kiosk window)
+    setTimeout(() => { if (!$("leave").hidden) $("leave-msg").textContent = t("leave_fail"); }, 500);
+  }
+  [["idle-time", true], ["exit-corner", false]].forEach(([id, onClock]) => {
+    const n = $(id);
+    n.addEventListener("pointerdown", (ev) => holdBegin(ev, onClock));
+    ["pointerup", "pointercancel", "pointerleave"].forEach((e) => n.addEventListener(e, () => holdEnd(false)));
+    n.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  });
+  $("leave-yes").addEventListener("click", leaveNow);
+  $("leave-no").addEventListener("click", closeLeave);
 
   // ---------- status + offline handling
   let failing = false;

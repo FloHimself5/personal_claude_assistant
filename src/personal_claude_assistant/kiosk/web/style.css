@@ -87,6 +87,19 @@ form { display: flex; gap: 12px; }
 #idle .clock { font: 700 240px/1 system-ui, sans-serif; letter-spacing: -.02em; }
 #idle .date { font-size: 36px; color: #5d6a74; }
 
+#idle-time, .exit-corner { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.exit-corner { position: absolute; right: 0; bottom: 0; width: 64px; height: 64px; min-height: 56px; border: 0; border-radius: 0; background: transparent; opacity: .35; z-index: 4; padding: 0; }
+.exit-corner::after { content: ""; position: absolute; right: 18px; bottom: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--m); }
+#exit-ring { position: fixed; z-index: 40; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none;
+  --p: 0; background: conic-gradient(var(--a) calc(var(--p) * 360deg), #ffffff22 0);
+  -webkit-mask: radial-gradient(circle, transparent 44px, #000 45px); mask: radial-gradient(circle, transparent 44px, #000 45px); }
+#leave { position: fixed; inset: 0; z-index: 50; background: #000c; display: flex; align-items: center; justify-content: center; }
+#leave[hidden], #exit-ring[hidden] { display: none; }
+.leave-box { background: var(--b1); border: 2px solid var(--b3); border-radius: 28px; padding: 36px 44px; display: flex; flex-direction: column; gap: 20px; align-items: center; max-width: 80vw; }
+.leave-btns .warn { background: var(--wn); border-color: var(--wn); color: #2a2000; font-weight: 700; }
+.leave-btns { display: flex; gap: 24px; }
+.leave-btns button { min-width: 240px; min-height: 96px; font-size: 34px; border-radius: 24px; }
+
 @keyframes breathe { 0%, 100% { transform: scale(calc(1 + var(--lvl) * .22)); } 50% { transform: scale(calc(1.04 + var(--lvl) * .22)); } }
 @keyframes speak { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
