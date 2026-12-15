@@ -32,11 +32,13 @@ The tool never starts an instance and never deletes the old one.
   the old node first (a name is unique in the tailnet).
 - **Phones (Android app)**: the app stores the server address and the device token in app preferences
   (`TokenStore`: `baseUrl` + a Keystore-encrypted token, one pairing per phone). The server keeps only a hash of
-  the token in its devices table (`data/*.db`, packed with the rest). So the tokens **stay valid** after a move,
-  because the paired-devices table is restored; what changes is the address. The app has no "change server address"
-  action: either keep the old address working (same Tailscale name on the new machine) or re-pair each phone
-  (`app-pair`, QR code; the old pairing is then replaced). Verify this once on a test phone before the cutover.
-  Only one server should be live for the phones at a time.
+  the token, and the paired-devices table is restored by `unpack`, so existing tokens stay valid; only the address
+  changes. In the app open Connections, card "Jarvis server", **Change server** (Server wechseln), and enter the new
+  address (host, host:port or full URL). The app checks `GET /healthz` and an authenticated `GET /status` on the new
+  address with the existing token; only if both succeed it saves the address, keeps the token, reconnects the live
+  stream and sends queued items to the new server (cache and outbox are kept). On 401/403 it offers the QR pairing
+  flow (`app-pair`); on a network failure the old address stays. Install an app version with this action on every
+  phone BEFORE the cutover. Only one server should be live for the phones at a time.
 - **Services**: create the unit on the target with `jarvis-instances new`/the installer (the registry entry and the
   launchd/systemd unit are not part of the archive); ports in `config.yaml` come along unchanged.
 - **Platform differences**: macOS-only features are listed as inactive by the dry run and the doctor; Claude CLI login
