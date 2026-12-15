@@ -140,6 +140,26 @@ def test_redact_many_shares_the_mapping():
     assert restore(a, mapping) == "Re: Frage von Pat Example"
 
 
+def test_redaction_finds_a_name_in_capitals_and_in_another_case():
+    text = "PAT EXAMPLE\nMusterweg 3\n\nwie mit Pat besprochen: EXAMPLE, PAT zahlt."
+    r = redact(text, ["Pat Example"])
+    assert "pat" not in r.text.lower() and "example" not in r.text.lower()
+    assert r.restore(r.text) == text  # every spelling comes back as it was written
+    # a sender name taken from a header in lower case still hides the capitalized one in the body
+    low = redact("Danke, Pat hat angerufen.", ["pat example"])
+    assert "Pat" not in low.text and low.restore(low.text) == "Danke, Pat hat angerufen."
+    # an ordinary word that only looks like the name in lower case stays readable
+    assert redact("Das will ich nicht.", ["Will Example"]).text == "Das will ich nicht."
+
+
+def test_redaction_finds_accented_names_in_greeting_and_sign_off():
+    text = "Hallo René,\n\nbis morgen.\n\nViele Grüße\nZoë Łukasz\n"
+    r = redact(text)
+    for secret in ("René", "Ren", "Zoë", "Łukasz"):
+        assert secret not in r.text, secret
+    assert r.restore(r.text) == text
+
+
 # -- unsubscribe ---------------------------------------------------------------------------------
 
 

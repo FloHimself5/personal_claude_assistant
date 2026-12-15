@@ -20,7 +20,9 @@ _STREET = re.compile(
     r"|\b\d+\s+[A-Z][a-z]+(?:\s[A-Z][a-z]+)*\s(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Way)\b"
 )
 _POSTCODE = re.compile(r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)*\b")
-_NAME = r"[A-ZÄÖÜ][a-zäöüß]+(?:[- ][A-ZÄÖÜ][a-zäöüß]+)?"
+_UP, _LOW = "A-ZÀ-ÖØ-ÞĀ-Ž", "a-zß-öø-ÿĀ-ž"
+"""Letters of a name: also the accented ones (René, Zoë, Łukasz), not only the German umlauts."""
+_NAME = rf"[{_UP}][{_LOW}]+(?:[- ][{_UP}][{_LOW}]+)?"
 _GREETING = re.compile(
     r"(?:\b(?:Hallo|Hi|Hey|Liebe|Lieber|Moin|Servus|Dear|Hello)\s+|\bSehr geehrte[rs]?\s+(?:Frau|Herr)\s+|"
     r"\b(?:Frau|Herr|Herrn|Mr\.?|Mrs\.?|Ms\.?|Dr\.)\s+)(" + _NAME + r")"
@@ -100,8 +102,14 @@ class Redactor:
             for part in dict.fromkeys([name, *name.split()]):
                 if len(part) < 3 or part in _NOT_NAMES or part.startswith("["):
                     continue
+                # also as letterheads and address lines write it (MUSTER) and, for a name that came
+                # in another case (a From header), capitalized; each spelling keeps its own
+                # placeholder, so the fill-back gives the text back as it was
+                spellings = "|".join(
+                    re.escape(s) for s in dict.fromkeys([part, part.upper(), part.capitalize()])
+                )
                 text = re.sub(
-                    rf"(?<![\w\[]){re.escape(part)}(?!\w)", lambda _m, p=part: self._ph("NAME", p), text
+                    rf"(?<![\w\[])(?:{spellings})(?!\w)", lambda m: self._ph("NAME", m.group(0)), text
                 )
         return text
 
