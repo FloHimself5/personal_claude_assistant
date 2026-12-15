@@ -23,9 +23,9 @@ def settings(name: str):
 def test_demo_only_for_instance_demo_with_env(monkeypatch):
     monkeypatch.setenv("JARVIS_DEMO", "1")
     assert demo.active(settings("demo"))
-    assert not demo.active(settings("flo"))
-    assert demo.now_fn(settings("flo")) is None
-    assert demo.agent_class(settings("flo"), dict) is dict
+    assert not demo.active(settings("alice"))
+    assert demo.now_fn(settings("alice")) is None
+    assert demo.agent_class(settings("alice"), dict) is dict
     monkeypatch.delenv("JARVIS_DEMO")
     assert not demo.active(settings("demo"))
     assert demo.agent_class(settings("demo"), dict) is dict
@@ -78,7 +78,7 @@ def test_seed_accepts_placeholders(tmp_path):
 
 
 def test_seed_refuses_shared_demo(tmp_path):
-    (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [flo, demo]\n")
+    (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [alice, demo]\n")
     with pytest.raises(seed_demo.RefusedError):
         seed_demo.check_root(tmp_path)
     (tmp_path / "instances.yaml").write_text("instances: []\nshared:\n  kitchen: [alex, sam]\n")
