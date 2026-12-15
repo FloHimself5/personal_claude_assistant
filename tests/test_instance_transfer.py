@@ -188,3 +188,59 @@ def test_lone_wal_mode_backup_file_is_packed(tmp_path, monkeypatch):
     assert transfer.row_counts(dst) == {"t": 3}
     assert src.read_bytes() == before
     assert not Path(str(src) + "-shm").exists()
+
+
+def _reg_src(tmp_path: Path, port: int = 8801) -> Path:
+    src = make_src(tmp_path, "alice")
+    cfg = src / "config.yaml"
+    cfg.write_text(cfg.read_text() + f"dashboard:\n  port: {port}\n")
+    return src
+
+
+def test_unpack_apply_registers_the_instance(env):
+    from personal_claude_assistant.instances.registry import find
+
+    src = _reg_src(env, 8801)
+    arc = env / "a.tar.gz"
+    man = transfer.pack(
+        src, arc, registry={"port": 8801, "color": "#7c4dff", "role": "admin", "person": "Alice"}
+    )
+    assert man["registry"]["role"] == "admin"
+    root = env / "root"
+    dry = transfer.unpack(arc, "bob", root, platform="linux")
+    assert find("bob", root) is None and not any(line.startswith("registry:") for line in dry.lines)
+    rep = transfer.unpack(arc, "bob", root, apply=True, platform="linux")
+    inst = find("bob", root)
+    assert inst is not None and inst.port == 8801 and inst.color == "#7c4dff"
+    assert inst.role == "admin" and inst.person == "Alice"
+    assert any("registered on port 8801" in line for line in rep.lines)
+
+
+def test_unpack_registers_old_archive_without_registry_from_config(env):
+    from personal_claude_assistant.instances.registry import find
+
+    src = _reg_src(env, 8855)
+    arc = env / "a.tar.gz"
+    transfer.pack(src, arc)  # no registry in the manifest (older archive / unregistered source)
+    root = env / "root"
+    transfer.unpack(arc, "bob", root, apply=True, platform="linux")
+    inst = find("bob", root)
+    assert inst is not None and inst.port == 8855
+
+
+def test_unpack_keeps_an_existing_registration_and_avoids_port_clash(env):
+    from personal_claude_assistant.instances.registry import Instance, find, upsert
+
+    src = _reg_src(env, 8801)
+    arc = env / "a.tar.gz"
+    transfer.pack(src, arc)
+    root = env / "root"
+    upsert(Instance(name="other", port=8801), root)  # the port is taken by another instance
+    rep = transfer.unpack(arc, "bob", root, apply=True, platform="linux")
+    bob = find("bob", root)
+    assert bob is not None and bob.port != 8801
+    assert any("was taken" in line for line in rep.lines)
+    assert f"port: {bob.port}" in (root / "instances" / "bob" / "config.yaml").read_text()
+    again = transfer.unpack(arc, "bob", root, apply=True, platform="linux")  # second apply: entry kept
+    assert any("already registered" in line for line in again.lines)
+    assert find("bob", root).port == bob.port

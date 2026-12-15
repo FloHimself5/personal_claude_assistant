@@ -174,6 +174,7 @@ def pack(
     run: Run | None = None,
     which: Callable[[str], str | None] = shutil.which,
     platform: str | None = None,
+    registry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the archive; returns the manifest. Refuses secrets without a working ``age`` setup."""
     home = home.resolve()
@@ -209,6 +210,7 @@ def pack(
             "source_machine": _platform.machine(),
             "instance": home.name,
             "source_home": str(home),
+            "registry": registry or {},
             "encrypted": include_secrets,
             "files": files,
             "secret_files": [r for r in rels if r in SECRET_FILES],
@@ -439,12 +441,60 @@ def unpack(
             (target / rel).chmod(0o600)
         rep.applied = True
         rep.lines.append(f"restored to {target}" + (f"; previous kept at {rep.saved}" if rep.saved else ""))
+        rep.lines.append(_register(man, name, root, target))
         if doctor:
             rep.lines += [f"doctor: {x}" for x in doctor(target)]
         rep.lines.append("not started: check the notes in docs/migration.md, then start it yourself")
         return rep
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+
+
+def _config_port(home: Path) -> int:
+    """``dashboard.port`` of a restored config, 0 when absent."""
+    try:
+        cfg = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")) or {}
+        return int((cfg.get("dashboard") or {}).get("port") or 0)
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        return 0
+
+
+def _register(man: dict[str, Any], name: str, root: Path, target: Path) -> str:
+    """Put the restored instance into this machine's registry (``instances.yaml``) so ``jarvis-instances``
+    knows it. An existing entry is kept; a port already used by another instance gets the next free one and
+    the restored config is patched to match. Does not install or start a service."""
+    from .cli import patch_config
+    from .registry import Instance, find, load, next_free_port, upsert
+
+    if find(name, root) is not None:
+        return f"registry: '{name}' is already registered here (kept)"
+    reg = man.get("registry") or {}
+    items = load(root)
+    port = _config_port(target) or int(reg.get("port") or 0)
+    note = ""
+    if not port or any(i.port == port for i in items):
+        old = port
+        port = next_free_port(items)
+        cfg = target / "config.yaml"
+        cfg.write_text(patch_config(cfg.read_text(encoding="utf-8"), port), encoding="utf-8")
+        note = (
+            f" (port {old} was taken or unknown; config.yaml now uses {port})" if old else f" (port {port})"
+        )
+    upsert(
+        Instance(
+            name=name,
+            port=port,
+            color=str(reg.get("color") or ""),
+            enabled=bool(reg.get("enabled", True)),
+            person=str(reg.get("person") or ""),
+            role=str(reg.get("role") or ""),
+        ),
+        root,
+    )
+    return (
+        f"registry: '{name}' registered on port {port}{note}; "
+        f"install the service with `jarvis-instances start {name}`"
+    )
 
 
 def default_doctor(home: Path) -> list[str]:

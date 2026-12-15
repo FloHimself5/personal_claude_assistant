@@ -263,7 +263,19 @@ def cmd_migrate(args: argparse.Namespace, root: Path) -> int:
             sec = args.include_secrets
             suffix = transfer.AGE_SUFFIX if sec else transfer.SUFFIX
             out = args.out or Path(f"{args.name}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}")
-            m = transfer.pack(home, out, include_secrets=sec, age_recipient=args.age_recipient)
+            inst = find(args.name, root)
+            reg = (
+                {
+                    "port": inst.port,
+                    "color": inst.color,
+                    "enabled": inst.enabled,
+                    "person": inst.person,
+                    "role": inst.role,
+                }
+                if inst
+                else None
+            )
+            m = transfer.pack(home, out, include_secrets=sec, age_recipient=args.age_recipient, registry=reg)
             kind = "age-encrypted, with secrets" if sec else "no secrets"
             print(f"packed {len(m['files'])} files -> {out} ({kind})")
             if m["absolute_paths"]:

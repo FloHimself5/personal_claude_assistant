@@ -39,8 +39,10 @@ The tool never starts an instance and never deletes the old one.
   stream and sends queued items to the new server (cache and outbox are kept). On 401/403 it offers the QR pairing
   flow (`app-pair`); on a network failure the old address stays. Install an app version with this action on every
   phone BEFORE the cutover. Only one server should be live for the phones at a time.
-- **Services**: create the unit on the target with `jarvis-instances new`/the installer (the registry entry and the
-  launchd/systemd unit are not part of the archive); ports in `config.yaml` come along unchanged.
+- **Services**: `unpack --apply` registers the instance in this machine's `instances.yaml` (port, color, person and role
+  from the manifest; for older archives the port comes from `dashboard.port`; an existing entry is kept, a port clash gets
+  the next free port and the restored `config.yaml` is patched). It does not install or start the service: run
+  `jarvis-instances start <name>`, which writes the launchd/systemd unit and starts it.
 - **Platform differences**: macOS-only features are listed as inactive by the dry run and the doctor; Claude CLI login
   and `age`/`piper` etc. have to be installed on the target.
 - **Offsite backups**: `disk_path` and the age recipient/identity files are machine-local; check them.
