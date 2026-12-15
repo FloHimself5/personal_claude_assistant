@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..util import secrets
 from ..util.osinfo import in_container, is_apple_silicon, os_name
 from .checks import Check
 
@@ -22,6 +23,13 @@ def _has_module(name: str) -> bool:
     try:
         return find_spec(name) is not None
     except (ImportError, ValueError):
+        return False
+
+
+def secrets_has(path: Path, service: str, account: str) -> bool:
+    try:
+        return bool(secrets.get(service, account, backend="file", path=path))
+    except secrets.SecretError:
         return False
 
 
@@ -132,12 +140,21 @@ def platform_report(
     if name == "windows" and getattr(getattr(settings, "security", None), "enabled", False):
         inactive.append("security check: file permission checks (Windows keeps access rules in ACLs)")
 
+    sec = getattr(settings, "secrets", None)
+    sec_backend = secrets.resolve_backend(getattr(sec, "backend", "auto"), platform)
+    sec_file = getattr(settings, "data_dir", Path(".")) / secrets.FILE_NAME
+    if name == "linux" and sec_backend == "file" and (msg := secrets.file_problem(sec_file)):
+        problems.append(msg)
+
     ml = getattr(settings, "mail_listener", None)
     if ml is not None and getattr(ml, "enabled", False):
         if not mac and ml.password_keychain is not None and not has_module("keyring"):
-            problems.append(
-                "mail password_keychain needs keyring (`uv sync --extra secrets`), or use password_env"
-            )
+            if not secrets_has(sec_file, ml.password_keychain.service, ml.password_keychain.account):
+                problems.append(
+                    f"mail password_keychain: not in the secrets file {sec_file.name} "
+                    "(`python -m personal_claude_assistant.util.secrets` on the Mac), keyring "
+                    "(`uv sync --extra secrets`) or password_env"
+                )
         if ml.imap_via == "system_python" and which(ml.system_python) is None:
             problems.append(f"mail imap_via system_python: {ml.system_python} not found")
 
@@ -147,7 +164,16 @@ def platform_report(
         if which("age") is None:
             problems.append("off-machine backup needs the age tool (brew/apt `age`, winget FiloSottile.age)")
         if not mac and (off.recipient_keychain or off.identity_keychain) and not has_module("keyring"):
-            problems.append("off-machine backup *_keychain needs keyring (`uv sync --extra secrets`)")
+            missing = [
+                k
+                for k in (off.recipient_keychain, off.identity_keychain)
+                if k and not secrets_has(sec_file, k.service, k.account)
+            ]
+            if missing:
+                problems.append(
+                    "off-machine backup *_keychain: not in the secrets file, or keyring "
+                    "(`uv sync --extra secrets`)"
+                )
 
     media = getattr(settings, "media", None)
     if media is not None and getattr(media, "enabled", False):
@@ -186,5 +212,9 @@ async def check_platform(settings: Any, **kw: Any) -> Check:
     where, inactive, problems = platform_report(settings, **kw)
     if problems:
         return Check("Platform", False, f"{where}: " + "; ".join(problems), DOCS_HINT)
+    plat = kw.get("platform", sys.platform)
+    if os_name(plat) == "linux":
+        sec = getattr(settings, "secrets", None)
+        where += f"; secrets: {secrets.resolve_backend(getattr(sec, 'backend', 'auto'), plat)}"
     detail = where + (f"; inactive here: {', '.join(inactive)}" if inactive else "")
     return Check("Platform", True, detail)

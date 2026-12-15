@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import OffsiteConfig
+from ..util import secrets
 
 MANIFEST = "MANIFEST.json"
 SUFFIX = ".tar.gz.age"
@@ -76,20 +77,18 @@ def keychain_get(
     keyring: Callable[[str, str], str] = keyring_get,
 ) -> str:
     """A secret from the macOS Keychain (``security``); on other systems from ``keyring``."""
-    if platform != "darwin":
-        return keyring(service, account)
+    if secrets.resolve_backend(platform=platform) == "file":
+        try:
+            return secrets.get(service, account, backend="file").strip()
+        except secrets.SecretError:
+            return keyring(service, account)  # not in the file: OS keyring (extra), if any
     try:
-        r = run(
-            ["security", "find-generic-password", "-s", service, "-a", account, "-w"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as e:
-        raise OffsiteError(f"offsite: Keychain lookup failed ({type(e).__name__})") from None
-    if r.returncode != 0 or not r.stdout.strip():
-        raise OffsiteError(f"Keychain item {service}/{account} not readable")
-    return r.stdout.strip()
+        value = secrets.get(service, account, backend="keychain", run=run)
+    except secrets.SecretError as e:
+        if "lookup failed" in str(e):
+            raise OffsiteError(f"offsite: Keychain lookup failed ({str(e).split('(')[-1]}") from None
+        raise OffsiteError(f"Keychain item {service}/{account} not readable") from None
+    return value.strip()
 
 
 def expired(names: list[str], keep_daily: int, keep_weekly: int) -> list[str]:

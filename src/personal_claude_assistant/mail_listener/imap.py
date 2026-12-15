@@ -10,6 +10,8 @@ from collections.abc import Callable
 from email.header import decode_header, make_header
 from typing import Any, Protocol
 
+from ..util import secrets
+
 log = logging.getLogger(__name__)
 logging.getLogger("imapclient").setLevel(logging.WARNING)  # its debug log would include protocol traffic
 
@@ -77,23 +79,18 @@ def resolve_password(
     keyring_get: Callable[[str, str], str] = keyring_password,
 ) -> str:
     """Password from the OS secret store (``password_keychain``: the macOS Keychain via ``security``,
-    elsewhere ``keyring``) or the ``password_env`` variable."""
-    if cfg.password_keychain is not None and platform != "darwin":
-        return keyring_get(cfg.password_keychain.service, cfg.password_keychain.account)
+    elsewhere the secrets file, then ``keyring``) or the ``password_env`` variable."""
     if cfg.password_keychain is not None:
         kc = cfg.password_keychain
+        if secrets.resolve_backend(platform=platform) == "file":
+            try:
+                return secrets.get(kc.service, kc.account, backend="file")
+            except secrets.SecretError:
+                return keyring_get(kc.service, kc.account)  # not in the file: OS keyring (extra), if any
         try:
-            out = run(
-                ["security", "find-generic-password", "-s", kc.service, "-a", kc.account, "-w"],
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            raise PasswordError(f"keychain lookup failed ({type(e).__name__})") from None
-        if out.returncode != 0 or not out.stdout.strip():
-            raise PasswordError(f"keychain item '{kc.service}' not found (exit {out.returncode})")
-        return out.stdout.rstrip("\n")
+            return secrets.get(kc.service, kc.account, backend="keychain", run=run)
+        except secrets.SecretError as e:
+            raise PasswordError(str(e)) from None
     if cfg.password_env and (pw := os.environ.get(cfg.password_env)):
         return pw
     raise PasswordError("no mail password: set mail_listener.password_keychain or password_env")

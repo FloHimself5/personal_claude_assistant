@@ -775,6 +775,11 @@ class CreditsConfig(BaseModel):
     """USD -> `currency` rate used when the daily rate fetch (frankfurter.app) fails and none is cached."""
 
 
+class SecretsConfig(BaseModel):
+    backend: Literal["auto", "keychain", "file"] = "auto"
+    """Where ``*_keychain`` items live: auto = Keychain on macOS, else ``<data_dir>/secrets.json``."""
+
+
 class KeychainItem(BaseModel):
     service: str
     account: str
@@ -2181,6 +2186,8 @@ class Settings(BaseModel):
     autonomy: AutonomyConfig = Field(default_factory=AutonomyConfig)
     overview: OverviewConfig = Field(default_factory=OverviewConfig)
 
+    secrets: SecretsConfig = Field(default_factory=SecretsConfig)
+
     base_dir: Path = Path(".")
     data_dir: Path = Path("data")
     discord_token: str | None = None
@@ -2216,6 +2223,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     settings.agent.workspace = ws if ws.is_absolute() else (base_dir / ws).resolve()
     dd = settings.data_dir.expanduser()
     settings.data_dir = dd if dd.is_absolute() else (base_dir / dd).resolve()
+    from .util import secrets as _secrets
+
+    _secrets.configure(settings.secrets.backend, settings.data_dir / _secrets.FILE_NAME)
     from .connections.home import apply_home_override
 
     apply_home_override(settings)  # "Set home here" from the app (data/home.json) wins over config

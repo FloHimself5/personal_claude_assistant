@@ -725,3 +725,9 @@ autonomy:                     # what Jarvis does on its own (docs/plugins.md "Au
   kill_switch: false          # true pauses every automatic action (asks still come); /auto off|on
   levels: {}                  # kind (or glob) -> off | ask | tell | silent, e.g. "kitchen.*": ask (raising stops at the kind's cap)
   budget_pct: 90              # 5-hour window used at least this much: non-urgent background model work waits for the reset
+
+# Where `*_keychain` secrets (mail password, backup keys) are stored: auto = macOS Keychain on macOS,
+# else a 0600 file <data_dir>/secrets.json. Copy Keychain items to the file with
+# `uv run python -m personal_claude_assistant.util.secrets` (run on the Mac; prints counts, never values).
+secrets:
+  backend: auto   # auto | keychain | file

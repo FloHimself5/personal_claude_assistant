@@ -703,7 +703,7 @@ def test_platform_debugger_restart_is_listed_without_a_service_manager(tmp_path)
 async def test_check_platform(tmp_path):
     kw = {"container": False, "which": lambda t: "/x", "has_module": lambda m: True, "exists": lambda p: True}
     ok = await check_platform(_settings(tmp_path), platform="linux", apple_silicon=False, **kw)
-    assert ok.ok and ok.name == "Platform" and ok.detail == "linux"
+    assert ok.ok and ok.name == "Platform" and ok.detail.startswith("linux")
     bad = await check_platform(
         _settings(tmp_path), platform="linux", apple_silicon=False, **{**kw, "has_module": lambda m: False}
     )
