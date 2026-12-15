@@ -728,6 +728,7 @@ autonomy:                     # what Jarvis does on its own (docs/plugins.md "Au
 
 kiosk:                        # the /kiosk page's host (docs/kiosk.md)
   display_control: false      # true: the page may set the host screen brightness (Linux + KDE Plasma, user session only)
+  auto_pair_local: false      # true: a kiosk page on THIS machine (loopback, no proxy) re-pairs itself without a code; any local process can then get a kiosk token (kiosk scope only)
 
 # Where `*_keychain` secrets (mail password, backup keys) are stored: auto = macOS Keychain on macOS,
 # else a 0600 file <data_dir>/secrets.json. Copy Keychain items to the file with

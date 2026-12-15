@@ -50,6 +50,12 @@ token goes only to the device that redeems the code; it is stored hashed and nev
   stop); each `null` when not configured. Nothing else (no calendar, jobs, mail, money, health, commute).
 - **Language:** `POST /chat` and `POST /upload` accept `lang` (`de`|`en`); the kiosk prompt then adds a one-line
   language rule.
+- **Self-healing pairing** (`kiosk.auto_pair_local`, default off): `POST /kiosk/pair/local` (no token; optional
+  `{name}`, default `kiosk`, 40 characters) -> `{token, device: {name, role: "kiosk"}, user}` like `POST /pair`.
+  `404` unless the peer is loopback, `Host` is `localhost` / `127.0.0.1` / `[::1]` with the dashboard port and
+  no proxy header (`X-Forwarded-*`, `Forwarded`, `X-Real-IP`, `Tailscale-User-*`) is present; `400` for a bad
+  body; `429` above 6 per minute. One device per name (re-pair replaces the token); audited. Any local process
+  can obtain a kiosk token while it is on (kiosk scope only); see docs/kiosk.md.
 - **Page:** `GET /kiosk` and `/kiosk/<asset>` (public static shell, no data, strict CSP; see docs/kiosk.md).
 - **Own chat and session:** a kiosk reads and writes the chat `kiosk:<device id>` and the session
   `app:kiosk:<device id>`, never the owner's chat or shared session. The router skips slash commands, capture,

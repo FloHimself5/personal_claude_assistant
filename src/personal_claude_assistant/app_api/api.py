@@ -29,6 +29,8 @@ from ..location.owntracks import PayloadError, parse
 from . import help as help_request
 from .devices import Device, DeviceStore
 from .inbox_state import InboxState
+from .kiosk_local import PER_MINUTE as LOCAL_PAIR_PER_MINUTE
+from .kiosk_local import LocalKioskPairing, is_local_request
 from .kiosk_routes import check_kiosk_request
 from .update import ApkSource, ApkWatcher
 
@@ -214,10 +216,12 @@ def app_api_router(
     inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
     glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
     display: Any | None = None,
+    local_pairing: LocalKioskPairing | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
     pair_limit = SlidingLimit(PAIR_PER_MINUTE, clock)
     failed_auth = SlidingLimit(FAILED_AUTH_PER_MINUTE, clock)
+    local_pair_limit = SlidingLimit(LOCAL_PAIR_PER_MINUTE, clock)
     per_device: dict[int, SlidingLimit] = {}
     session_limit: dict[int, SlidingLimit] = {}
     secret = channel.log.secret()
@@ -291,6 +295,32 @@ def app_api_router(
         token, device = result
         log.info("app: paired device %r", device.name)
         return JSONResponse({"token": token, "device": {"name": device.name}, "user": device.user_id})
+
+    @router.post("/kiosk/pair/local")
+    async def kiosk_pair_local(request: Request) -> JSONResponse:
+        """Self-healing kiosk pairing, only for a local browser (`app_api/kiosk_local.py`); 404 otherwise."""
+        peer = request.client.host if request.client else None
+        if local_pairing is None or not is_local_request(peer, request.headers, local_pairing.port):
+            raise HTTPException(404, "Not Found")
+        if not local_pair_limit.allow():
+            raise limited()
+        raw = await read_capped(request, SMALL_BODY)
+        data: Any = {}
+        if raw.strip():
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                raise HTTPException(400, "invalid JSON") from None
+        name = data.get("name", "kiosk") if isinstance(data, dict) else None
+        if not isinstance(name, str):
+            raise HTTPException(400, "name must be a string")
+        token, device = devices.pair_local_kiosk(channel.user_id, name)
+        log.info("app: auto-paired local kiosk %r", device.name)
+        if local_pairing.audit is not None:
+            local_pairing.audit(device.name)
+        return JSONResponse(
+            {"token": token, "device": {"name": device.name, "role": device.role}, "user": device.user_id}
+        )
 
     @router.get("/status")
     async def status(device: Authed) -> dict[str, Any]:

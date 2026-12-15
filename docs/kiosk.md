@@ -13,6 +13,26 @@ kiosk token may do (docs/app-api.md "Kiosk"); the page itself holds no secrets a
 3. Enter the code. The page stores the kiosk token in the browser's localStorage. Revoke with
    `uv run assistant kiosk revoke <name>` (same `JARVIS_HOME` rule); the page then shows "not paired" again.
 
+## Self-healing pairing (optional, off by default)
+`kiosk.auto_pair_local: true` lets a kiosk page that runs **on the server's own machine** get a new kiosk token
+without a code, e.g. after the instance's data was replaced and the old pairing is gone. The page calls
+`POST /api/v1/kiosk/pair/local` (optional body `{"name": "kiosk"}`, 40 characters max) and stores the returned
+token like a normal pairing.
+
+The server honours the call only if all of this holds, else it answers `404` (the route is not revealed):
+the option is on; the TCP peer is loopback (`127.0.0.1` / `::1`); the `Host` header is exactly `localhost`,
+`127.0.0.1` or `[::1]` with the dashboard port; and none of `X-Forwarded-For`, `X-Forwarded-Host`,
+`X-Forwarded-Proto`, `Forwarded`, `X-Real-IP`, `Tailscale-User-Login`, `Tailscale-User-Name` is present. A
+`tailscale serve` proxy connects from loopback too, but adds those headers and uses the public host name, so
+the tailnet URL can never use this route. There is one auto-paired device per name: a re-pair gives that
+device a new token and the old one stops working (the table does not grow). Limit 6 per minute overall; every
+pairing is written to the admin audit log (device name only, never the token).
+
+Difference to the code pairing: no one-time code is needed, so the only credential is "you are a local
+browser". Anything running as a local user on that machine (any process that can reach the loopback port)
+can therefore obtain a kiosk token while the option is on. The token has the kiosk scope only (see the route
+allow-list in docs/app-api.md). Leave the option off if other people or untrusted programs use that machine.
+
 ## What the page does (layout "Orb first", 1280x800 touch)
 - **Orb** in four states (idle, listening with the live mic level, thinking, speaking); calm CSS animation, off
   under `prefers-reduced-motion` (the state label under the orb stays).

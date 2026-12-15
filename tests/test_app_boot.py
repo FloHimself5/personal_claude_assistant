@@ -383,6 +383,8 @@ OPEN_ROUTES = {
     # pairing: a one-time code is the credential (rate limited)
     ("POST", "/api/v1/pair"),
     ("POST", "/admin/api/v1/pair"),
+    # opt-in kiosk.auto_pair_local: no token, but loopback peer + loopback Host + no proxy headers, else 404
+    ("POST", "/api/v1/kiosk/pair/local"),
     ("GET", "/admin/pair"),
     ("POST", "/admin/pair"),
     ("GET", "/admin/welcome"),  # the admin console's "not paired" page
@@ -461,6 +463,8 @@ async def test_every_route_refuses_a_request_without_credentials(home, monkeypat
             if resp.status_code not in (401, 403) and not to_sign_in:
                 answered.append((method, path, resp.status_code))
         assert answered == []
+        # the open self-pairing route is off by default: 404, and no kiosk device appears
+        assert (await c.post("/api/v1/kiosk/pair/local")).status_code == 404
         # and the token opens them: the overview route once took `device` for a query parameter
         token = (await c.post("/api/v1/pair", json={"code": code, "device_name": "phone"})).json()["token"]
         ok = await c.get("/api/v1/status/overview", headers={"Authorization": f"Bearer {token}"})

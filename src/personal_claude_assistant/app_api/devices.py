@@ -128,6 +128,37 @@ class DeviceStore:
         self._db.commit()
         return token, Device(int(cur.lastrowid or 0), name, row[0], now, None, None, row[1])
 
+    def pair_local_kiosk(self, user_id: str, name: str) -> tuple[str, Device]:
+        """A kiosk token without a code (`kiosk.auto_pair_local`, checked by the caller). One device per name:
+        the kiosk row of that name is reused with a new token (the old one stops working) so the table and the
+        kiosk's chat do not grow on each re-pair."""
+        with self._db.lock:
+            now = self.clock()
+            token, name = secrets.token_urlsafe(32), clean_name(name)
+            rows = self._db.execute(
+                "SELECT id FROM app_devices WHERE role = ? AND lower(name) = lower(?) ORDER BY id",
+                (ROLE_KIOSK, name),
+            ).fetchall()
+            if rows:
+                dev_id = int(rows[0][0])
+                self._db.execute(
+                    "UPDATE app_devices SET token_hash = ?, user_id = ?, created = ?, last_seen = NULL, "
+                    "revoked = NULL WHERE id = ?",
+                    (_hash(token), user_id, now, dev_id),
+                )
+                for (other,) in rows[1:]:
+                    self._db.execute(
+                        "UPDATE app_devices SET revoked = ? WHERE id = ? AND revoked IS NULL", (now, other)
+                    )
+            else:
+                cur = self._db.execute(
+                    "INSERT INTO app_devices (name, user_id, token_hash, created, role) VALUES (?,?,?,?,?)",
+                    (name, user_id, _hash(token), now, ROLE_KIOSK),
+                )
+                dev_id = int(cur.lastrowid or 0)
+            self._db.commit()
+        return token, Device(dev_id, name, user_id, now, None, None, ROLE_KIOSK)
+
     def _unique_name(self, name: str) -> str:
         taken = {d.name for d in self.list() if d.revoked is None}
         n, candidate = 2, name

@@ -232,6 +232,24 @@ def _today_feed(settings, dctx, transit=None, routines=None, features=()):
     )
 
 
+def _local_pairing(settings):
+    """`kiosk.auto_pair_local`: the loopback-only self-pairing of a kiosk page, audited (no token in it)."""
+    from ..app_api.kiosk_local import LocalKioskPairing
+
+    audit = None
+    try:
+        from ..admin_console.audit import AuditLog
+        from ..admin_console.service import audit_path
+
+        audit_log = AuditLog(audit_path(settings))
+        audit = lambda name: audit_log.record(  # noqa: E731
+            "kiosk", "kiosk.auto_pair_local", name, {"role": "kiosk"}, "paired"
+        )
+    except Exception:  # noqa: BLE001 - no audit db is no reason to lose the kiosk
+        log.exception("kiosk: audit log unavailable")
+    return LocalKioskPairing(settings.dashboard.port, audit)
+
+
 def _kiosk_glance(settings, dctx, transit=None):
     """Kiosk glance (time, home weather, next departures of the saved stop); unset sources stay None."""
     from ..kiosk.glance import KioskGlance
@@ -322,6 +340,7 @@ def _mount_app_api(
             commute=commute,
             glance=_kiosk_glance(settings, dctx, transit),
             display=KioskDisplay(settings.kiosk.display_control),
+            local_pairing=_local_pairing(settings) if settings.kiosk.auto_pair_local else None,
             messages=messages,
             todos=dctx.todo_store,
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),

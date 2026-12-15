@@ -2112,6 +2112,10 @@ class KioskConfig(BaseModel):
     (`GET/POST /api/v1/kiosk/display`, KDE PowerDevil over the session D-Bus; Linux only, off by default)."""
 
     display_control: bool = False
+    auto_pair_local: bool = False
+    """Self-healing pairing: a kiosk page opened on the server's own machine (loopback peer, loopback Host, no
+    proxy headers) may fetch a kiosk token without a code (`POST /api/v1/kiosk/pair/local`).
+    Off by default."""
 
 
 class Settings(BaseModel):

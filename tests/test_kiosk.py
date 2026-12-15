@@ -88,8 +88,8 @@ async def test_kiosk_denied_on_every_route_not_on_the_allow_list(parts, clock, t
         for route in router.routes:
             if not isinstance(route, APIRoute) or not route.path.startswith(PREFIX):
                 continue
-            if route.path in (f"{PREFIX}/pair", f"{PREFIX}/files/{{file_id}}"):
-                continue  # pairing itself and signed file URLs have their own checks
+            if route.path in (f"{PREFIX}/pair", f"{PREFIX}/kiosk/pair/local", f"{PREFIX}/files/{{file_id}}"):
+                continue  # pairing (also test_kiosk_local_pair.py) and signed file URLs: own checks
             template = route.path[len(PREFIX) :]
             for method in route.methods - {"HEAD", "OPTIONS"}:
                 url = PREFIX + fill(template) + ("?stream=0" if template == "/events" else "")
