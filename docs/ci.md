@@ -10,9 +10,11 @@ Workflow: `.github/workflows/ci.yml` (push and pull requests to `main`, `content
 
 ## Privacy gate
 
-`scripts/privacy_gate.py` scans every tracked text file. Generic checks (always on): emails
+`scripts/privacy_gate.py` scans every tracked text file and the name of every tracked file
+(also of images and archives, whose content it skips; a finding in a name is reported as
+line 0). Generic checks (always on): emails
 outside example/noreply domains, private and Tailscale-range IPv4 addresses, absolute home
-paths (macOS and Linux home directories), token-looking strings and private keys, bank
+paths (macOS, Linux and Windows home directories), token-looking strings and private keys, bank
 account numbers (IBANs with a valid check sum; the textbook samples are fine), 17-19 digit
 numbers that can be a real Discord user/channel/server id (the time stamp inside is not in the
 future; hand-typed fakes with `12345` or five equal digits in a row are fine), and a

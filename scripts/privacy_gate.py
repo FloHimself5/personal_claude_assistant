@@ -35,7 +35,8 @@ OK_EMAIL_LOCAL = ("noreply", "no-reply")
 FILE_TLDS = {"png", "jpg", "svg", "webp", "xml", "kt", "py", "so", "json", "yaml", "md"}
 RESERVED_TLDS = {"example", "invalid", "test", "localhost"}  # RFC 2606
 IPV4 = re.compile(r"(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])")
-HOME_PATH = re.compile(r"(?:/Users|/home)/([A-Za-z0-9._-]+)/")
+HOME_PATH = re.compile(r"(?:/Users|/home)/([A-Za-z0-9._-]+)/|\\+Users\\+([A-Za-z0-9._-]+)\\")
+"""A home folder: macOS, Linux, and Windows (`C:\\Users\\name\\`, also with doubled backslashes)."""
 OK_HOME_NAMES = {
     "user", "username", "name", "you", "me", "x", "foo", "runner", "ubuntu", "shared",
     "your_name", "yourname", "example", "alice", "bob", "someone", "jarvis", "assistant",
@@ -148,7 +149,7 @@ def scan_text(
             if _private_ip(m.group(1)):
                 out.append(Finding(path, no, "private-ip", m.group(1)))
         for m in HOME_PATH.finditer(line):
-            name = m.group(1).lower()
+            name = (m.group(1) or m.group(2)).lower()
             if name not in OK_HOME_NAMES:
                 out.append(Finding(path, no, "home-path", m.group(0)))
         if TOKENS.search(line):
@@ -175,6 +176,8 @@ def scan_repo(root: Path, patterns_env: str = "") -> list[Finding]:
     findings: list[Finding] = []
     for rel in tracked_files(root):
         p = root / rel
+        # the name of a file is public too (also of the images and archives whose content is skipped)
+        findings += [Finding(rel, 0, f.kind, f.detail) for f in scan_text(rel, rel, extra, rules)]
         if p.suffix.lower() in BINARY_EXT or rel == ALLOWFILE or not p.is_file():
             continue
         if p.stat().st_size > MAX_BYTES:

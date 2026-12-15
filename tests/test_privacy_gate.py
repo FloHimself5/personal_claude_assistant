@@ -38,6 +38,10 @@ def test_home_paths():
     assert kinds("a.py", f"p = '{MAC_HOME}/someguy/Documents'") == ["home-path"]
     assert kinds("a.py", "p = '/home/bobby/x'") == ["home-path"]
     assert kinds("a.py", f"p = '{MAC_HOME}/<name>/x' '/home/user/x'") == []
+    # Windows, as typed and as a string literal with doubled backslashes
+    assert kinds("a.md", r"see C:\Users\someguy\Documents") == ["home-path"]
+    assert kinds("a.py", r'p = "C:\\Users\\someguy\\x"') == ["home-path"]
+    assert kinds("a.md", r"C:\Users\<name>\x and C:\Users\user\x and C:\Users\Public") == []
 
 
 def test_tokens():
@@ -122,6 +126,26 @@ def test_scan_repo_and_cli(tmp_path):
     (tmp_path / pg.ALLOWFILE).write_text("bad.txt\n")
     git("add", ".")
     assert pg.scan_repo(tmp_path, "") == []
+
+
+def test_scan_repo_checks_file_names_too(tmp_path):
+    def git(*a):
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "mypattern-letter.txt").write_text("nothing\n")
+    (tmp_path / "x@realdomain.org").mkdir()
+    (tmp_path / "x@realdomain.org" / "scan.png").write_bytes(b"\x89PNG")  # content skipped, name is not
+    git("add", ".")
+    found = pg.scan_repo(tmp_path, "mypattern")
+    assert {(f.path, f.line, f.kind) for f in found} == {
+        ("notes/mypattern-letter.txt", 0, "personal-pattern"),
+        ("x@realdomain.org/scan.png", 0, "email"),
+    }
+    (tmp_path / pg.ALLOWFILE).write_text("notes/*\n*.png::realdomain\n")
+    git("add", ".")
+    assert pg.scan_repo(tmp_path, "mypattern") == []
 
 
 def test_repo_itself_is_clean():
