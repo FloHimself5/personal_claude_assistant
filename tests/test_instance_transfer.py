@@ -157,3 +157,34 @@ def test_cli_pack_unpack_rollback(env, capsys):
     assert cli.main(["--root", root, "migrate", "unpack", str(arc), "--as", "bob", "--apply"]) == 0
     assert cli.main(["--root", root, "migrate", "rollback", "bob"]) == 1  # nothing saved
     assert _secret() not in capsys.readouterr().out
+
+
+def test_lone_wal_mode_backup_file_is_packed(tmp_path, monkeypatch):
+    """A WAL-mode .bak copy with no -wal/-shm next to it can refuse a read-only open ("unable to open database
+    file"); the pack then vacuums from a scratch copy and leaves the source untouched."""
+    src = tmp_path / "state.db.bak-1"
+    con = sqlite3.connect(src)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE t (x INTEGER)")
+    con.executemany("INSERT INTO t VALUES (?)", [(1,), (2,), (3,)])
+    con.commit()
+    con.close()
+    for suffix in ("-wal", "-shm"):
+        Path(str(src) + suffix).unlink(missing_ok=True)
+    real, calls = transfer._vacuum_into, []
+
+    def flaky(s, d, *, read_only):
+        calls.append(read_only)
+        if read_only:
+            raise sqlite3.OperationalError("unable to open database file")
+        real(s, d, read_only=read_only)
+
+    monkeypatch.setattr(transfer, "_vacuum_into", flaky)
+    dst = tmp_path / "out" / "state.db.bak-1"
+    dst.parent.mkdir()
+    before = src.read_bytes()
+    transfer._vacuum_copy(src, dst)
+    assert calls == [True, False]
+    assert transfer.row_counts(dst) == {"t": 3}
+    assert src.read_bytes() == before
+    assert not Path(str(src) + "-shm").exists()

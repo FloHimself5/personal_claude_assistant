@@ -47,6 +47,29 @@ class TransferError(Exception):
     pass
 
 
+def _vacuum_into(src: Path, dst: Path, *, read_only: bool) -> None:
+    uri = f"file:{src}?mode=ro" if read_only else f"file:{src}"
+    con = sqlite3.connect(uri, uri=True, timeout=30)
+    try:
+        con.execute("VACUUM INTO ?", (str(dst),))
+    finally:
+        con.close()
+
+
+def _vacuum_copy(src: Path, dst: Path) -> None:
+    """Consistent copy of a SQLite file. A lone WAL-mode file (an old ``.bak`` copy without -wal/-shm) can
+    refuse a read-only open ("unable to open database file"); then copy it to a scratch folder and vacuum
+    from the copy instead. The source is never written."""
+    try:
+        _vacuum_into(src, dst, read_only=True)
+    except sqlite3.OperationalError:
+        dst.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory(prefix="pack-db-") as scratch:
+            tmp = Path(scratch) / src.name
+            shutil.copyfile(src, tmp)
+            _vacuum_into(tmp, dst, read_only=False)
+
+
 def _sha(p: Path) -> str:
     h = hashlib.sha256()
     with p.open("rb") as f:
@@ -173,11 +196,7 @@ def pack(
             src, dst = home / rel, stage / PREFIX / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             if _is_sqlite(src):
-                con = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30)
-                try:
-                    con.execute("VACUUM INTO ?", (str(dst),))
-                finally:
-                    con.close()
+                _vacuum_copy(src, dst)
                 counts[rel] = row_counts(dst)
             else:
                 shutil.copyfile(src, dst)
