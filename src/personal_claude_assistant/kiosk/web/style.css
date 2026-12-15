@@ -41,6 +41,8 @@ form { display: flex; gap: 12px; }
 #stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
 /* the orb is a canvas drawn by orb.js (a port of the app's Orb.kt); its size is set from app.js */
 .orb { flex: none; display: block; }
+/* the hold-to-talk controls: no scroll/zoom gestures, no selection, magnifier or long-press menu */
+.orb, .talk { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 .orb-state { margin: 0; color: var(--m); min-height: 1.3em; font-size: 22px; }
 .you { margin: 0; color: var(--m); font-size: 26px; max-width: 900px; min-height: 1.2em; }
 .say { margin: 0; font-size: 34px; line-height: 1.3; max-width: 960px; max-height: 5.4em; overflow-y: auto; user-select: text; }
@@ -48,7 +50,6 @@ form { display: flex; gap: 12px; }
 .talkrow { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
 .talk { min-height: 96px; min-width: 300px; border-radius: 99px; background: var(--a); border-color: var(--a); color: #06222d; font: 700 38px system-ui, sans-serif; padding: 0 56px; }
 .talk.rec { background: var(--rec); border-color: var(--rec); color: #2a0007; }
-.cancel { min-height: 96px; border-radius: 99px; font-size: 26px; }
 
 #chips { display: flex; gap: 14px; }
 .chip { flex: 1; min-height: 76px; font: 700 28px system-ui, sans-serif; border-radius: 22px; }

@@ -680,7 +680,8 @@
   /** The kiosk page's states -> the app's OrbState (docs/kiosk.md). */
   const KIOSK_STATES = {
     idle: "idle",
-    listening: "recording", // tap-to-talk is recording the user's voice (the app's push-to-talk state)
+    listening: "recording", // the held orb is recording the user's voice (the app's push-to-talk state)
+    cancel: "cancel", // finger slid away: releasing discards (the app's CANCEL look)
     thinking: "thinking",
     speaking: "speaking",
     alert: "needs_you", // a timer is ringing
@@ -688,7 +689,46 @@
     offline: "offline",
   };
 
-  const api = { create, STATES, KIOSK_STATES, FROZEN_LEVEL, OrbLogic, OrbColor, OrbMorph };
+  /** Port of the app's PushToTalk.kt (pure, times in ms from any monotonic clock): press -> record, release -> send,
+   * slid beyond the threshold -> release discards, shorter than MIN_MS -> discarded with a hint. */
+  const PTT_IDLE = "idle", PTT_RECORDING = "recording", PTT_CANCEL = "cancel";
+  class PushToTalk {
+    constructor(minMs) { this.minMs = minMs == null ? PushToTalk.MIN_MS : minMs; this.phase = PTT_IDLE; this.startedAt = 0; }
+    get active() { return this.phase !== PTT_IDLE; }
+    /** Finger down: "start", or "none" for a second finger / a recording already running / busy. */
+    down(now, busy) {
+      if (this.active || busy) return "none";
+      this.phase = PTT_RECORDING; this.startedAt = now;
+      return "start";
+    }
+    startFailed() { this.phase = PTT_IDLE; }
+    /** Distance from the down point; true when the phase flipped. */
+    move(distance, threshold) {
+      if (this.phase === PTT_RECORDING && distance > threshold) { this.phase = PTT_CANCEL; return true; }
+      if (this.phase === PTT_CANCEL && distance <= threshold) { this.phase = PTT_RECORDING; return true; }
+      return false;
+    }
+    /** Finger up: {action: "none"|"send"|"discard", hint: bool}. */
+    up(now) {
+      const was = this.phase;
+      this.phase = PTT_IDLE;
+      if (was === PTT_IDLE) return { action: "none", hint: false };
+      if (was === PTT_CANCEL) return { action: "discard", hint: false };
+      return now - this.startedAt < this.minMs ? { action: "discard", hint: true } : { action: "send", hint: false };
+    }
+    /** Gesture cancelled / page left / connection lost: discard silently. */
+    abort() {
+      if (!this.active) return { action: "none", hint: false };
+      this.phase = PTT_IDLE;
+      return { action: "discard", hint: false };
+    }
+    /** "0:03", "1:15". */
+    static clock(ms) { const s = Math.floor(Math.max(0, ms) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+  }
+  PushToTalk.MIN_MS = 600;
+  PushToTalk.CANCEL_PX = 120; // the app's 120 dp, as CSS px
+
+  const api = { create, PushToTalk, STATES, KIOSK_STATES, FROZEN_LEVEL, OrbLogic, OrbColor, OrbMorph };
   root.JarvisOrb = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

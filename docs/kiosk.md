@@ -37,8 +37,12 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
 - **Orb**: the app's own orb on a canvas (see "Orb" below): idle, listening with the live mic level, thinking,
   speaking, plus offline while the server is unreachable and needs-you while a timer rings. Under
   `prefers-reduced-motion` it snaps to the pose and stands still, like the app (the state label stays).
-- **Talk** is tap-to-start, tap-to-send (robust on touch; no press-and-hold), auto-stop after 30 s, Cancel while
-  listening. The recording (MediaRecorder, webm/ogg/mp4 as the browser offers) goes to `POST /upload` with
+- **Talk** is hold-to-talk, exactly like the app's orb (Pointer Events, mouse and touch): hold the orb or the
+  Talk button, recording starts at once and the label reads `RECORDING m:ss · slide away to cancel`; release sends
+  (`SENDING…` until the reply starts); slide more than 120 px away and the orb shows the cancel look
+  (`Release to cancel`), releasing there discards; a press shorter than 0.6 s sends nothing and shows `Hold the orb
+  to talk`; a second finger is ignored; a cancelled gesture, the page going to the background or a lost connection
+  discards; at 30 s the recording is sent automatically. No tap toggle, no Cancel button. The recording (MediaRecorder, webm/ogg/mp4 as the browser offers) goes to `POST /upload` with
   `lang`. Your words and the reply show as text; the spoken `audio` of the reply (arrives as `message.edited`)
   plays when the speaker toggle (top right, always visible, remembered) is on. If the browser refuses autoplay
   a one-time "Tap to enable sound" bar appears. A blocked or missing microphone gives a clear message; **Type**
@@ -96,9 +100,10 @@ Kiosk state -> app state (`JarvisOrb.KIOSK_STATES`):
 | kiosk | app | why |
 |---|---|---|
 | idle | `idle` | |
-| listening (tap-to-talk recording, mic level) | `recording` | the kiosk records like the app's push-to-talk |
+| listening (held orb recording, mic level) | `recording` | the kiosk records like the app's push-to-talk |
 | thinking (upload or reply pending) | `thinking` | |
 | speaking (reply audio playing) | `speaking` | |
+| cancel (finger slid away while holding) | `cancel` | releasing discards |
 | alert (timer ringing) | `needs_you` | |
 | error / offline (server unreachable) | `offline` | |
 

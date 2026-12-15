@@ -240,6 +240,12 @@ def test_kiosk_settings_panel_ids_strings_and_safety():
     assert "min-height: 96px" in css and "width: 64px" in css
 
 
+def _web_dir():
+    from personal_claude_assistant.kiosk.web import WEB
+
+    return WEB
+
+
 def _web_js() -> str:
     from personal_claude_assistant.kiosk.web import WEB
 
@@ -322,3 +328,36 @@ def test_kiosk_plug_lights_in_lights_panel():
     assert "p.light === true" in js and '"/plugs", { quiet: true }' in js
     assert "quiet: true" in js and "plugLightsAll(body, p === 100)" in js
     assert "p === 0 || p === 100" in js  # 25/50/75 leave the plugs alone
+
+
+def test_kiosk_talk_is_hold_to_talk_with_pointer_events_not_a_toggle():
+    js = _web_js()
+    assert not re.search(r'\$\("talk"\)\.addEventListener\("click"', js)
+    assert "talk-cancel" not in js and "talk-cancel" not in (_web_dir() / "index.html").read_text()
+    for ev in (
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+        "pointercancel",
+        "lostpointercapture",
+        "contextmenu",
+    ):
+        assert f'"{ev}"' in js, ev
+    assert "setPointerCapture" in js and "ev.preventDefault()" in js
+    assert 'document.addEventListener("visibilitychange"' in js and '"pagehide"' in js
+    assert "PTT.CANCEL_PX" in js and "gestureAbort();" in js  # connection loss aborts too
+    orb = (_web_dir() / "orb.js").read_text()
+    assert "CANCEL_PX = 120" in orb and "MIN_MS = 600" in orb
+    assert 'cancel: "cancel"' in orb  # the app's cancel look is mapped
+    assert "Tap to send" not in js and "Tippen zum Senden" not in js
+
+
+def test_kiosk_talk_labels_in_both_languages_and_touch_css():
+    en, de = _web_js().split("    de: {", 1)
+    for key in ("hold", "recording", "release", "sending", "offlinehold"):
+        assert re.search(rf"\b{key}:", en), key
+        assert re.search(rf"\b{key}:", de), key
+    assert "RECORDING %s" in en and "AUFNAHME %s" in de
+    assert "Hold the orb to talk" in en and "Release to cancel" in en and "SENDING" in en
+    css = (_web_dir() / "style.css").read_text()
+    assert "touch-action: none" in css and "user-select: none" in css and "-webkit-touch-callout: none" in css

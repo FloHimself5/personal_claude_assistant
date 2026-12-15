@@ -31,8 +31,8 @@
     en: {
       title: "Jarvis kiosk", hint: "Enter the one-time kiosk code.", pair: "Pair", send: "Send", msg: "Message",
       ready: "ready", notready: "server not ready", unreach: "Jarvis not reachable - retrying", reconnecting: "Reconnecting...", reconnected: "Reconnected", notpaired: "not paired",
-      badcode: "Invalid or expired code.", other: "DE", talk: "Talk", stop: "Tap to send", cancel: "Cancel",
-      st_idle: "Ready", st_listening: "Listening ...", st_thinking: "Thinking ...", st_speaking: "Speaking ...",
+      badcode: "Invalid or expired code.", other: "DE", talk: "Hold to talk", hold: "Hold the orb to talk", recording: "RECORDING %s · slide away to cancel", release: "Release to cancel", sending: "SENDING…", offlinehold: "Connecting · hold to talk",
+      st_idle: "Hold the orb to talk", st_listening: "Listening ...", st_thinking: "Jarvis is working", st_speaking: "Speaking ...",
       shopping: "Shopping", lights: "Lights", plugs: "Plugs", timer: "Timer", today: "Today", type: "Type", close: "Close",
       enablesound: "Tap to enable sound", sound_on: "Sound on", sound_off: "Sound off",
       micblocked: "Microphone blocked. Allow it for this page in the browser, or use Type.",
@@ -53,8 +53,8 @@
     de: {
       title: "Jarvis Kiosk", hint: "Einmal-Code des Kiosks eingeben.", pair: "Koppeln", send: "Senden", msg: "Nachricht",
       ready: "bereit", notready: "Server nicht bereit", unreach: "Jarvis nicht erreichbar - neuer Versuch", reconnecting: "Verbinde neu...", reconnected: "Wieder verbunden", notpaired: "nicht gekoppelt",
-      badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Sprechen", stop: "Tippen zum Senden", cancel: "Abbrechen",
-      st_idle: "Bereit", st_listening: "Ich hoere zu ...", st_thinking: "Ich denke nach ...", st_speaking: "Ich spreche ...",
+      badcode: "Code ungueltig oder abgelaufen.", other: "EN", talk: "Halten zum Sprechen", hold: "Orb halten zum Sprechen", recording: "AUFNAHME %s · zum Abbrechen wegwischen", release: "Loslassen zum Abbrechen", sending: "WIRD GESENDET…", offlinehold: "Verbindet · halten zum Sprechen",
+      st_idle: "Orb halten zum Sprechen", st_listening: "Ich hoere zu ...", st_thinking: "Jarvis arbeitet", st_speaking: "Ich spreche ...",
       shopping: "Einkauf", lights: "Licht", plugs: "Steckdosen", timer: "Timer", today: "Heute", type: "Tippen", close: "Schliessen",
       enablesound: "Zum Aktivieren des Tons tippen", sound_on: "Ton an", sound_off: "Ton aus",
       micblocked: "Mikrofon gesperrt. In den Browser-Einstellungen fuer diese Seite erlauben, oder Tippen nutzen.",
@@ -90,6 +90,11 @@
   let streamRun = 0;
   let orbState = "idle";
   let busy = false; // upload or reply pending
+  const PTT = window.JarvisOrb.PushToTalk; // the app's PushToTalk, ported into orb.js
+  const ptt = new PTT();
+  let pttStart = 0; // Date.now() at finger down (the RECORDING clock)
+  let sending = false; // upload in flight: the label says SENDING until the reply starts
+  let gesture = null; // {id, x, y, done}: the one finger holding the orb
   let audioWindow = 0; // play spoken replies only shortly after we asked
   let pendingAudio = null;
   let panel = null;
@@ -136,7 +141,7 @@
     applySpeaker();
     renderTalk();
     renderSettings();
-    $("orb-state").textContent = t("st_" + orbState);
+    renderLabel();
     if (panel) openPanel(panel);
   }
   function setLang() {
@@ -200,6 +205,7 @@
     token = null;
     streamRun++;
     store.del(KEY);
+    gestureAbort();
     stopRecording(true);
     stopAudio();
     closePanel();
@@ -218,17 +224,26 @@
     }
     if (!orb) return;
     orb.setState(window.JarvisOrb.KIOSK_STATES[kioskState] || "idle");
-    if (kioskState !== "listening") orb.setLevel(0);
+    if (kioskState !== "listening" && kioskState !== "cancel") orb.setLevel(0);
   }
   function setOrb(state, view) {
     orbState = state;
     orbShow(view || state);
-    $("orb-state").textContent = t("st_" + state);
     renderTalk();
+  }
+  // the label under the orb, as the app's: hold hint / RECORDING m:ss / Release to cancel / SENDING... / state text
+  function renderLabel() {
+    let s;
+    if (ptt.phase === "cancel") s = t("release");
+    else if (ptt.active) s = t("recording").replace("%s", PTT.clock(Date.now() - pttStart));
+    else if (sending) s = t("sending");
+    else if (failing && orbState === "idle") s = t("offlinehold");
+    else s = t("st_" + orbState);
+    $("orb-state").textContent = s;
   }
   function ringing() { return !$("timer-done").hidden; }
   function refreshOrb() {
-    if (rec) return setOrb("listening");
+    if (ptt.active) return setOrb("listening", ptt.phase === "cancel" ? "cancel" : "listening");
     if (audioEl && !audioEl.paused) return setOrb("speaking");
     if (failing) return setOrb(busy ? "thinking" : "idle", "offline");
     if (busy) return setOrb("thinking");
@@ -236,7 +251,7 @@
     setOrb("idle");
   }
 
-  // ---------- voice (tap to start, tap to send; auto stop after 30 s)
+  // ---------- voice (hold the orb or the button: down records, up sends, slide > 120 px away cancels; 30 s cap)
   let rec = null; // {mr, stream, chunks, ctx, timer, tick, started, cancel}
   function pickMime() {
     const list = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"];
@@ -245,39 +260,44 @@
   }
   function renderTalk() {
     const b = $("talk");
-    if (rec) {
-      const left = Math.max(0, Math.ceil((MAX_REC_MS - (Date.now() - rec.started)) / 1000));
-      b.textContent = t("stop") + " (" + left + ")";
+    if (ptt.active) {
+      b.textContent = PTT.clock(Date.now() - pttStart);
       b.className = "talk rec";
     } else {
       b.textContent = t("talk");
       b.className = "talk";
     }
-    b.disabled = busy && !rec && orbState !== "speaking";
-    $("talk-cancel").hidden = !rec;
+    b.disabled = busy && !ptt.active && orbState !== "speaking";
+    renderLabel();
   }
-  async function startRecording() {
-    if (rec || !token) return;
+  // a start that cannot go on (no mic, blocked, ...): the finger may still be down, nothing is recorded
+  function startAborted(g, msg) {
+    if (gesture !== g) return;
+    gesture = null;
+    ptt.startFailed();
+    if (msg) say(msg, true);
+    refreshOrb();
+  }
+  async function startRecording(g) {
+    if (rec || !token) return startAborted(g, "");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      say(t("nomic"), true);
-      return;
+      return startAborted(g, t("nomic"));
     }
     stopAudio();
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
-      say(t("micblocked"), true);
-      return;
+      return startAborted(g, t("micblocked"));
     }
+    if (gesture !== g) { stream.getTracks().forEach((x) => x.stop()); return; } // released/aborted while the mic opened
     const mime = pickMime();
     let mr;
     try {
       mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
     } catch (e) {
       stream.getTracks().forEach((x) => x.stop());
-      say(t("nomic"), true);
-      return;
+      return startAborted(g, t("nomic"));
     }
     const r = { mr: mr, stream: stream, chunks: [], started: Date.now(), cancel: false, ctx: null, raf: 0, timer: 0, tick: 0 };
     rec = r;
@@ -287,8 +307,8 @@
     mr.onstop = () => finishRecording(r, mime || mr.mimeType || "audio/webm");
     mr.start();
     meterStart(r);
-    r.timer = setTimeout(() => { say(t("toolong")); stopRecording(false); }, MAX_REC_MS);
-    r.tick = setInterval(renderTalk, 500);
+    r.timer = setTimeout(() => { say(t("toolong")); gestureUp(); }, MAX_REC_MS); // the cap sends, like a release
+    r.tick = setInterval(renderTalk, 250);
     refreshOrb();
   }
   function meterStart(r) {
@@ -325,11 +345,12 @@
     rec = null;
     r.stream.getTracks().forEach((x) => x.stop());
     if (r.ctx) { try { r.ctx.close(); } catch (e) { /* ignore */ } }
-    if (r.cancel || !r.chunks.length) { busy = false; refreshOrb(); return; }
+    if (r.cancel || !r.chunks.length) { busy = false; sending = false; refreshOrb(); return; }
     const base = (mime.split(";")[0] || "audio/webm");
     const ext = base.indexOf("mp4") >= 0 ? "m4a" : base.indexOf("ogg") >= 0 ? "ogg" : "webm";
     const blob = new Blob(r.chunks, { type: base });
     busy = true;
+    sending = true;
     refreshOrb();
     const fd = new FormData();
     fd.append("file", blob, "voice." + ext);
@@ -342,7 +363,7 @@
       const m = (await resp.json()).message;
       if (m) render(m);
     } catch (e) {
-      busy = false;
+      busy = false; sending = false;
       if (token) { say(t("uploadfail"), true); banner(""); }
       refreshOrb();
     }
@@ -357,7 +378,7 @@
       if (m.text) $("you").textContent = m.text;
     } else if (!had || m.text) {
       if (!had) {
-        busy = false;
+        busy = false; sending = false;
         if (m.text) say(m.text);
         wake();
       }
@@ -460,7 +481,7 @@
       const r = await post("/chat?lang=" + lang, { text: text, lang: lang, client_msg_id: "k" + Date.now() });
       if (!r.ok) throw new Error("chat " + r.status);
     } catch (e) {
-      busy = false;
+      busy = false; sending = false;
       if (token) banner(t("unreach"));
       refreshOrb();
     }
@@ -1131,7 +1152,7 @@
       renderSettings();
       if (failing) { failing = false; markUp(); refreshOrb(); }
     } catch (e) {
-      if (token && !(e && e.message === "unauthorized")) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); markDown(); refreshOrb(); }
+      if (token && !(e && e.message === "unauthorized")) { failing = true; serverOk = false; gestureAbort(); renderSettings(); setState(t("unreach"), "bad"); markDown(); refreshOrb(); }
     }
   }
   function nextPoll() { setTimeout(() => { poll().finally(nextPoll); }, failing ? 4000 : 15000); }
@@ -1168,12 +1189,52 @@
     f.hidden = !f.hidden;
     if (!f.hidden) $("chat-text").focus();
   });
-  $("talk").addEventListener("click", () => {
-    if (rec) stopRecording(false);
-    else if (audioEl) { stopAudio(); refreshOrb(); startRecording(); }
-    else startRecording();
+  // hold-to-talk on the orb and the Talk button (Pointer Events, mouse and touch alike; a second finger is ignored)
+  function applyPtt(res) {
+    const g = gesture;
+    gesture = null;
+    if (res.action === "none") return;
+    if (res.hint) say(t("hold"));
+    if (rec) stopRecording(res.action === "discard"); // else the mic is still opening: startRecording sees gesture !== g
+    else refreshOrb();
+    if (g && g.el && g.el.releasePointerCapture) { try { g.el.releasePointerCapture(g.id); } catch (e) { /* gone */ } }
+    renderTalk();
+  }
+  function gestureUp() { applyPtt(ptt.up(Date.now())); }
+  function gestureAbort() { applyPtt(ptt.abort()); }
+  function pttDown(ev) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    ev.preventDefault();
+    if (gesture) return; // second finger
+    if (busy && orbState !== "speaking") return;
+    if (ptt.down(Date.now(), !!rec) !== "start") return;
+    const el = ev.currentTarget;
+    gesture = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, el: el };
+    pttStart = Date.now();
+    try { el.setPointerCapture(ev.pointerId); } catch (e) { /* moves outside may be lost */ }
+    refreshOrb();
+    startRecording(gesture);
+  }
+  function pttMove(ev) {
+    if (!gesture || ev.pointerId !== gesture.id) return;
+    if (ptt.move(Math.hypot(ev.clientX - gesture.x, ev.clientY - gesture.y), PTT.CANCEL_PX)) refreshOrb();
+  }
+  function pttEnd(ev) {
+    if (!gesture || ev.pointerId !== gesture.id) return;
+    if (ev.type === "pointerup") gestureUp(); else gestureAbort();
+  }
+  [$("orb"), $("talk")].forEach((el) => {
+    el.addEventListener("pointerdown", pttDown);
+    el.addEventListener("pointermove", pttMove);
+    el.addEventListener("pointerup", pttEnd);
+    el.addEventListener("pointercancel", pttEnd);
+    el.addEventListener("lostpointercapture", pttEnd);
+    el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    el.addEventListener("selectstart", (ev) => ev.preventDefault());
+    el.addEventListener("dragstart", (ev) => ev.preventDefault());
   });
-  $("talk-cancel").addEventListener("click", () => stopRecording(true));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) gestureAbort(); });
+  window.addEventListener("pagehide", gestureAbort);
   $("lang").addEventListener("click", setLang);
   $("pair-lang").addEventListener("click", setLang);
   $("timer-done").addEventListener("click", dismissRing);

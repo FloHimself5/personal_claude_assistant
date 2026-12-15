@@ -306,6 +306,56 @@ test("createDrivesTheMorphAndStopsOnDestroy", () => {
   assert.equal(queue.length, 0);
 });
 
+// ---------- PushToTalk (port of the app's PushToTalk.kt)
+test("pttPressRecordsSecondFingerAndBusyAreIgnored", () => {
+  const p = new O.PushToTalk();
+  assert.equal(p.down(0, true), "none");
+  assert.equal(p.down(0, false), "start");
+  assert.equal(p.down(10, false), "none");
+  assert.equal(p.phase, "recording");
+});
+test("pttReleaseSendsAfterTheMinimumAndDiscardsWithHintBefore", () => {
+  let p = new O.PushToTalk();
+  p.down(1000, false);
+  assert.deepEqual(p.up(1000 + O.PushToTalk.MIN_MS), { action: "send", hint: false });
+  p = new O.PushToTalk();
+  p.down(1000, false);
+  assert.deepEqual(p.up(1000 + O.PushToTalk.MIN_MS - 1), { action: "discard", hint: true });
+  assert.equal(p.phase, "idle");
+});
+test("pttSlideBeyondThresholdArmsCancelAndReleaseDiscards", () => {
+  const p = new O.PushToTalk();
+  p.down(0, false);
+  assert.equal(p.move(120, 120), false); // exactly on the threshold is still recording
+  assert.equal(p.move(121, 120), true);
+  assert.equal(p.phase, "cancel");
+  assert.equal(p.move(500, 120), false);
+  assert.equal(p.move(100, 120), true); // sliding back re-arms the recording
+  assert.equal(p.phase, "recording");
+  p.move(300, 120);
+  assert.deepEqual(p.up(99999), { action: "discard", hint: false });
+});
+test("pttAbortDiscardsSilentlyAndIdleEventsDoNothing", () => {
+  const p = new O.PushToTalk();
+  assert.equal(p.up(5).action, "none");
+  assert.equal(p.abort().action, "none");
+  assert.equal(p.move(999, 120), false);
+  p.down(0, false);
+  assert.deepEqual(p.abort(), { action: "discard", hint: false });
+  assert.equal(p.active, false);
+  p.down(0, false);
+  p.startFailed();
+  assert.equal(p.active, false);
+});
+test("pttClockAndThresholdConstants", () => {
+  assert.equal(O.PushToTalk.clock(3999), "0:03");
+  assert.equal(O.PushToTalk.clock(75000), "1:15");
+  assert.equal(O.PushToTalk.CANCEL_PX, 120);
+  assert.equal(O.PushToTalk.MIN_MS, 600);
+  assert.equal(O.KIOSK_STATES.cancel, "cancel");
+  assert.ok(O.STATES.includes("cancel"));
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { fn(); } catch (e) { failed++; console.log("FAIL " + name + ": " + e.message); }
