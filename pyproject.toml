@@ -51,6 +51,9 @@ lidl-login = "personal_claude_assistant.lidl.login:main"
 [project.optional-dependencies]
 voice = [
     "faster-whisper>=1.1",  # speech-to-text off Apple Silicon (Linux, Windows, Intel Macs, Docker)
+    # faster-whisper 1.2 opens audio with av.open(metadata_errors=...), which av 19 no longer accepts
+    # (checked 2026-12-15: av 15-18 work, 19.0.2 fails); lift the cap when faster-whisper supports av 19
+    "av>=15,<19",
 ]
 voice-mac = [
     # speech-to-text on Apple Silicon; already a default dependency there, listed for explicit installs
