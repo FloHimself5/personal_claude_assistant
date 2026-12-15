@@ -345,6 +345,7 @@ def _mount_app_api(
             commute=commute,
             glance=_kiosk_glance(settings, dctx, transit),
             display=KioskDisplay(settings.kiosk.display_control),
+            guest_wifi=settings.kiosk.guest_wifi,
             local_pairing=_local_pairing(settings) if settings.kiosk.auto_pair_local else None,
             messages=messages,
             todos=dctx.todo_store,

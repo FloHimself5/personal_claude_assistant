@@ -170,6 +170,16 @@ address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST
 (kiosk allow-list). 0 % is never allowed (minimum 1 %): a black screen on a touch-only kiosk cannot be undone
 by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
 
+## Guest Wi-Fi QR (optional, off by default)
+`config.yaml`: `kiosk: {guest_wifi: {ssid: GuestNet, password: correct-horse-battery, security: WPA, hidden: false}}`
+(see `config.example.yaml`; `security` is `WPA` (password 8-63 chars), `WEP` or `nopass` (empty password); ssid 1-32
+chars). Use a **guest network only**: the kiosk is a shared display, so anybody at it can read the password.
+`GET /api/v1/kiosk/wifi` (kiosk allow-list, owner tokens too) returns `{ssid, password, security, hidden, payload,
+qr_svg}`: `payload` is the standard `WIFI:T:...;S:...;P:...;;` string (backslash before `\ ; , : "`), `qr_svg`
+an inline SVG (attributes only, no script/style/links, white background with quiet zone) that scans on a dark
+page. `404` when the section is absent; responses are `no-store` and never logged. The password is masked in
+the diagnostics bundle (`<set>`). The Settings button on the page is separate (`kiosk/web/`).
+
 ## Browser in kiosk mode (Linux)
 - Recommended (Steam Deck, Flatpak): `flatpak run org.chromium.Chromium --app=http://localhost:8787/kiosk --start-fullscreen`
 - Chromium: `chromium --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.kiosk-profile https://<server>/kiosk`

@@ -216,6 +216,7 @@ def app_api_router(
     inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
     glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
     display: Any | None = None,
+    guest_wifi: Any | None = None,
     local_pairing: LocalKioskPairing | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
@@ -1089,6 +1090,15 @@ def app_api_router(
         if display is not None and display.enabled:
             percent = await display.get_percent()
         return {"available": percent is not None, "percent": percent, "levels": list(LEVELS)}
+
+    @router.get("/kiosk/wifi")
+    async def kiosk_wifi(device: Authed) -> JSONResponse:
+        """Guest Wi-Fi + QR (`kiosk/wifi.py`, `kiosk.guest_wifi`); 404 when not configured. Never logged."""
+        from ..kiosk.wifi import wifi_info
+
+        if guest_wifi is None:
+            raise HTTPException(404, "guest Wi-Fi is not configured")
+        return JSONResponse(wifi_info(guest_wifi), headers={"Cache-Control": "no-store"})
 
     @router.post("/kiosk/display")
     async def kiosk_display_set(device: Authed, request: Request) -> dict[str, Any]:

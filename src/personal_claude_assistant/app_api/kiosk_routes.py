@@ -25,6 +25,7 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/upload"),  # voice message (audio only) into its own chat
         ("GET", "/kiosk/glance"),  # time, weather, next departures: nothing else
         ("GET", "/kiosk/display"),  # host screen brightness, read (off unless kiosk.display_control)
+        ("GET", "/kiosk/wifi"),  # guest Wi-Fi + QR (off unless kiosk.guest_wifi; guest network only)
         ("POST", "/kiosk/display"),  # host screen brightness, set 1..100 percent
     }
 )

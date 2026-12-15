@@ -2109,6 +2109,29 @@ class PlugsConfig(BaseModel):
     weekly_line: bool = True  # kWh per plug in the weekly review
 
 
+class GuestWifiConfig(BaseModel):
+    """`kiosk.guest_wifi`: the guest network shown as a QR code on the kiosk (`GET /api/v1/kiosk/wifi`).
+    Use a GUEST network only: the kiosk is a shared display."""
+
+    ssid: str
+    password: str = ""
+    security: Literal["WPA", "WEP", "nopass"] = "WPA"
+    hidden: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> GuestWifiConfig:
+        if not 1 <= len(self.ssid) <= 32:
+            raise ValueError("kiosk.guest_wifi.ssid must be 1-32 characters")
+        if self.security == "nopass":
+            if self.password:
+                raise ValueError("kiosk.guest_wifi.password must be empty for security: nopass")
+        elif self.security == "WPA" and not 8 <= len(self.password) <= 63:
+            raise ValueError("kiosk.guest_wifi.password must be 8-63 characters for WPA")
+        elif not self.password:
+            raise ValueError("kiosk.guest_wifi.password is required for WEP")
+        return self
+
+
 class KioskConfig(BaseModel):
     """Kiosk page host (docs/kiosk.md). `display_control`: let a kiosk token set the host screen brightness
     (`GET/POST /api/v1/kiosk/display`, KDE PowerDevil over the session D-Bus; Linux only, off by default)."""
@@ -2118,6 +2141,9 @@ class KioskConfig(BaseModel):
     """Self-healing pairing: a kiosk page opened on the server's own machine (loopback peer, loopback Host, no
     proxy headers) may fetch a kiosk token without a code (`POST /api/v1/kiosk/pair/local`).
     Off by default."""
+    guest_wifi: GuestWifiConfig | None = None
+    """Optional guest network for the Settings QR; absent = feature off. The password is masked in the
+    diagnostics bundle (key name `password`)."""
 
 
 class Settings(BaseModel):
