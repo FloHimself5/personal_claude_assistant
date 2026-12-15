@@ -208,11 +208,21 @@
   }
 
   // ---------- orb
-  function setOrb(state) {
+  // the canvas orb is the app's orb (orb.js, a port of Orb.kt); kiosk states map to the app's via KIOSK_STATES
+  let orb = null;
+  const orbPx = () => (window.innerHeight <= 700 ? 290 : 400);
+  function orbShow(kioskState) {
+    if (!orb && window.JarvisOrb) {
+      orb = window.JarvisOrb.create($("orb"), { diameter: orbPx(), dark: true });
+      window.addEventListener("resize", () => orb.setDiameter(orbPx()));
+    }
+    if (!orb) return;
+    orb.setState(window.JarvisOrb.KIOSK_STATES[kioskState] || "idle");
+    if (kioskState !== "listening") orb.setLevel(0);
+  }
+  function setOrb(state, view) {
     orbState = state;
-    const o = $("orb");
-    o.className = "orb " + state;
-    if (state !== "listening") o.style.setProperty("--lvl", "0");
+    orbShow(view || state);
     $("orb-state").textContent = t("st_" + state);
     renderTalk();
   }
@@ -220,8 +230,9 @@
   function refreshOrb() {
     if (rec) return setOrb("listening");
     if (audioEl && !audioEl.paused) return setOrb("speaking");
+    if (failing) return setOrb(busy ? "thinking" : "idle", "offline");
     if (busy) return setOrb("thinking");
-    if (ringing()) { $("orb").className = "orb alert"; return renderTalk(); }
+    if (ringing()) { orbShow("alert"); return renderTalk(); }
     setOrb("idle");
   }
 
@@ -294,7 +305,7 @@
         let sum = 0;
         for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
         const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4);
-        $("orb").style.setProperty("--lvl", lvl.toFixed(2));
+        if (orb) orb.setLevel(lvl);
         r.raf = requestAnimationFrame(loop);
       };
       loop();
@@ -1118,9 +1129,9 @@
       if (r.ok) markUp();
       if (serverOk) setState(t("ready"), "ok"); else setState(t("notready"), "bad");
       renderSettings();
-      if (failing) { failing = false; markUp(); }
+      if (failing) { failing = false; markUp(); refreshOrb(); }
     } catch (e) {
-      if (token && !(e && e.message === "unauthorized")) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); markDown(); }
+      if (token && !(e && e.message === "unauthorized")) { failing = true; serverOk = false; renderSettings(); setState(t("unreach"), "bad"); markDown(); refreshOrb(); }
     }
   }
   function nextPoll() { setTimeout(() => { poll().finally(nextPoll); }, failing ? 4000 : 15000); }

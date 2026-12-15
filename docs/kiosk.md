@@ -34,8 +34,9 @@ can therefore obtain a kiosk token while the option is on. The token has the kio
 allow-list in docs/app-api.md). Leave the option off if other people or untrusted programs use that machine.
 
 ## What the page does (layout "Orb first", 1280x800 touch)
-- **Orb** in four states (idle, listening with the live mic level, thinking, speaking); calm CSS animation, off
-  under `prefers-reduced-motion` (the state label under the orb stays).
+- **Orb**: the app's own orb on a canvas (see "Orb" below): idle, listening with the live mic level, thinking,
+  speaking, plus offline while the server is unreachable and needs-you while a timer rings. Under
+  `prefers-reduced-motion` it snaps to the pose and stands still, like the app (the state label stays).
 - **Talk** is tap-to-start, tap-to-send (robust on touch; no press-and-hold), auto-stop after 30 s, Cancel while
   listening. The recording (MediaRecorder, webm/ogg/mp4 as the browser offers) goes to `POST /upload` with
   `lang`. Your words and the reply show as text; the spoken `audio` of the reply (arrives as `message.edited`)
@@ -72,6 +73,37 @@ allow-list in docs/app-api.md). Leave the option off if other people or untruste
   it calls `location.reload()` once the idle clock is showing and nothing is recording, speaking, ringing or
   waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
 - Only routes on the server allow-list are used; nothing else is reachable.
+
+## Orb (shared with the Android app)
+`kiosk/web/orb.js` is a 1:1 port of the app's orb: `ui/OrbLogic.kt` (states, hues, beat, simulated speech
+level), `ui/OrbMorph.kt` (OKLab colours, per-state pose, the critically damped springs with 8 ms sub-steps,
+breathing/moon/spin clocks, level follower 60 ms attack / 250 ms release) and `ui/Orb.kt` (`OrbPainter`,
+`drawOrb`, `orbits`: same gradient stops, radii, the `unit()` rule with S150, dashes, trails, `FROZEN_LEVEL`
+under reduced motion). Same constants; the parameters live in `Float32Array`s. **A change in any `Orb*.kt`
+must be mirrored in `orb.js`**, and the app's `OrbMorphTest`/`OrbLogicTest` are ported in
+`tests/js/orb_test.js` (run by `tests/test_kiosk_orb.py` when `node` is installed).
+
+API: `JarvisOrb.create(canvas, {diameter, dark: true, hue: 197, reducedMotion})` returns
+`{setState(name), setLevel(0..1), setAgents(n), setReducedMotion(bool), setDiameter(px), destroy()}`. Names are
+the app's states, lowercase: `idle listening recording cancel thinking speaking tools needs_you offline`.
+`setLevel` takes the raw mic level; the morph smooths it like the app. Speaking uses the app's simulated level.
+The loop runs on `requestAnimationFrame` (dt from its timestamps, the first frame after a start is dt 0 like
+`withFrameNanos`), stops while `document.hidden` and after `destroy()`, and draws in device pixels
+(`devicePixelRatio` plays the role of the app's density).
+
+Kiosk state -> app state (`JarvisOrb.KIOSK_STATES`):
+
+| kiosk | app | why |
+|---|---|---|
+| idle | `idle` | |
+| listening (tap-to-talk recording, mic level) | `recording` | the kiosk records like the app's push-to-talk |
+| thinking (upload or reply pending) | `thinking` | |
+| speaking (reply audio playing) | `speaking` | |
+| alert (timer ringing) | `needs_you` | |
+| error / offline (server unreachable) | `offline` | |
+
+The accent is Blue (197, the app's default); `orb.js` is not part of the auto-update check (only `app.js` is),
+so an orb-only change shows after the next reload.
 
 ## Open it on the Steam Deck
 Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair
