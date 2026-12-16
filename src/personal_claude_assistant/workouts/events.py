@@ -16,7 +16,7 @@ register_topic(STARTED, "workouts/WorkoutEvent: a workout was started (kind, tit
 register_topic(
     FINISHED,
     "workouts/WorkoutEvent: a workout was finished (kind, title, started_at, finished_at, minutes, "
-    "exercises, sets).",
+    "exercises, sets, template_id, proposals, increases, deloads; counts only).",
 )
 
 
@@ -32,3 +32,8 @@ class WorkoutEvent:
     exercises: int = 0
     sets: int = 0
     source: str = ""
+    template_id: int | None = None
+    proposals: int = 0
+    """Finished only: how many exercises got a next-weight proposal (counts only, never weights)."""
+    increases: int = 0
+    deloads: int = 0

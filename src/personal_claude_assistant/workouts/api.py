@@ -10,7 +10,7 @@ from ..app_api.dedupe import ClientIds
 from ..core.feature import ApiDeps
 from .library import EQUIPMENT, KINDS, MUSCLES
 from .parse import SetIn
-from .service import WorkoutService
+from .service import StaleTemplate, WorkoutService
 from .stats import RANGES
 
 MAX_CLIENT_ID = 64
@@ -37,6 +37,14 @@ def _id(v: Any, name: str) -> int | None:
     return _num(v, name, 0, 2**62, True)
 
 
+def _superset(v: Any) -> str | None:
+    if v in (None, ""):
+        return None
+    if isinstance(v, bool | list | dict) or len(str(v)) > 16:
+        raise ValueError("superset must be a short id")
+    return str(v)
+
+
 def set_in(d: dict[str, Any]) -> SetIn:
     s = SetIn(
         weight_kg=_num(d.get("weight_kg"), "weight_kg", 0, 1000),
@@ -48,6 +56,9 @@ def set_in(d: dict[str, Any]) -> SetIn:
         speed_kmh=_num(d.get("speed_kmh"), "speed_kmh", 0, 100),
         incline_pct=_num(d.get("incline_pct"), "incline_pct", -10, 40),
         level=_num(d.get("level"), "level", 0, 100),
+        target_reps=_num(d.get("target_reps"), "target_reps", 0, 1000, True),
+        target_weight=_num(d.get("target_weight"), "target_weight", 0, 1000),
+        superset=_superset(d.get("superset")),
     )
     if not (s.reps or s.seconds or s.metres):
         raise ValueError("a set needs reps, seconds or metres")
@@ -245,19 +256,7 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
 
         def go() -> dict[str, Any]:
             w, created = svc.start(str(d.get("title", "")), _id(tid, "template_id"), "app")
-            plan = []
-            if created and w.template_id is not None and (t := svc.store.template(w.template_id)):
-                for item in t.items:
-                    eid = int(item["exercise_id"])
-                    if (ex := svc.store.exercise(eid)) is None:
-                        continue
-                    plan.append(
-                        {
-                            "exercise": ex.as_dict(),
-                            "sets": item.get("sets", []),
-                            "last": [s.as_dict() for s in svc.last_sets(eid, w.id)],
-                        }
-                    )
+            plan = svc.start_plan(w) if created else []
             return {"workout": svc.summary(w.id), "created": created, "plan": plan}
 
         return guarded(go)
@@ -333,6 +332,12 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
                     fields[k] = _num(d[k], k, lo, hi, integer)
             if "warmup" in d:
                 fields["warmup"] = bool(d["warmup"])
+            if "target_reps" in d:
+                fields["target_reps"] = _num(d["target_reps"], "target_reps", 0, 1000, True)
+            if "target_weight" in d:
+                fields["target_weight"] = _num(d["target_weight"], "target_weight", 0, 1000)
+            if "superset" in d:
+                fields["superset"] = _superset(d["superset"])
             s = svc.store.update_set(sid, **fields)
             assert s is not None
             return s.as_dict()
@@ -352,18 +357,85 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         await svc.finished(summary)
         return summary
 
+    def body_int(d: dict[str, Any], key: str) -> int | None:
+        return _id(d.get(key), key)
+
+    def stale(e: StaleTemplate) -> HTTPException:
+        return HTTPException(409, {"error": "stale", "template": e.template})
+
     @router.get("/workouts/templates")
-    async def wo_templates(device: Authed) -> dict[str, Any]:
-        return {"templates": svc.templates()}
+    async def wo_templates(device: Authed, archived: bool = False) -> dict[str, Any]:
+        """The workout types with last-done and the 'previous' sets of each exercise (same type)."""
+        return {"templates": svc.templates(archived)}
+
+    @router.get("/workouts/templates/{tid:int}")
+    async def wo_template_get(tid: int, device: Authed) -> dict[str, Any]:
+        t = svc.store.template(tid)
+        if t is None:
+            raise HTTPException(404, "no such template")
+        return svc.template_dict(t, history=True)
 
     @router.post("/workouts/templates")
     async def wo_template_add(request: Request, device: Authed) -> dict[str, Any]:
+        """`{workout_id, name?}` saves a finished session as a type; `{name, items?, note?, client_id?}`
+        creates one from scratch (a replay with the same client_id answers the first, `duplicate: true`)."""
+        d = await read_json(request, SMALL_BODY * 4)
+        if "workout_id" in d:
+            return guarded(
+                lambda: svc.template_dict(
+                    svc.save_template(body_int(d, "workout_id") or 0, str(d.get("name", "")))
+                )
+            )
+
+        def go() -> dict[str, Any]:
+            t, created = svc.create_template(
+                str(d.get("name", "")), d.get("items"), str(d.get("note") or ""), _cid(d.get("client_id"))
+            )
+            return {**svc.template_dict(t), **({} if created else {"duplicate": True})}
+
+        return guarded(go)
+
+    @router.put("/workouts/templates/{tid:int}")
+    async def wo_template_put(tid: int, request: Request, device: Authed) -> dict[str, Any]:
+        """Edit with revision: `{rev, name?, note?, items?, archived?}` -> the new document (`rev` + 1).
+        409 `{detail: {error: "stale", template}}` when `rev` is older than the stored one."""
+        d = await read_json(request, SMALL_BODY * 4)
+
+        def go() -> dict[str, Any]:
+            arch = d.get("archived")
+            try:
+                t = svc.edit_template(
+                    tid,
+                    body_int(d, "rev"),
+                    name=None if d.get("name") is None else str(d["name"]),
+                    items=d.get("items"),
+                    note=None if d.get("note") is None else str(d["note"]),
+                    archived=None if arch is None else bool(arch),
+                )
+            except StaleTemplate as e:
+                raise stale(e) from e
+            return svc.template_dict(t, history=True)
+
+        return guarded(go)
+
+    @router.post("/workouts/templates/{tid:int}/reorder")
+    async def wo_template_reorder(tid: int, request: Request, device: Authed) -> dict[str, Any]:
+        """`{exercise_ids: [..], rev?}` in the new order (must be exactly the template's exercises)."""
         d = await read_json(request, SMALL_BODY)
-        return guarded(
-            lambda: svc.save_template(
-                _id(d.get("workout_id"), "workout_id") or 0, str(d.get("name", ""))
-            ).as_dict()
-        )
+        ids = d.get("exercise_ids")
+        if not isinstance(ids, list):
+            raise HTTPException(400, "exercise_ids must be a list")
+
+        def go() -> dict[str, Any]:
+            try:
+                t = svc.reorder_template(
+                    tid, [int(_id(i, "exercise_ids") or 0) for i in ids], body_int(d, "rev")
+                )
+            except StaleTemplate as e:
+                raise stale(e) from e
+            return svc.template_dict(t)
+
+        return guarded(go)
 
     @router.patch("/workouts/templates/{tid:int}")
     async def wo_template_rename(tid: int, request: Request, device: Authed) -> dict[str, Any]:
@@ -371,12 +443,23 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
         name = " ".join(str(d.get("name", "")).split())[:60]
         if not name:
             raise HTTPException(400, "name it")
-        if not svc.store.rename_template(tid, name):
+        if not svc.store.rename_template(tid, name, svc.clock().replace(microsecond=0).isoformat()):
             raise HTTPException(404, "no such template")
         return {"ok": True}
 
     @router.delete("/workouts/templates/{tid:int}")
-    async def wo_template_delete(tid: int, device: Authed) -> dict[str, Any]:
-        if not svc.store.delete_template(tid):
+    async def wo_template_delete(tid: int, device: Authed, archive: bool = False) -> dict[str, Any]:
+        """Deletes the type (past workouts keep their sets); `?archive=true` hides it instead."""
+        if not svc.remove_template(tid, archive):
             raise HTTPException(404, "no such template")
         return {"ok": True}
+
+    @router.post("/workouts/{wid:int}/apply")
+    async def wo_apply(wid: int, request: Request, device: Authed) -> dict[str, Any]:
+        """Write the finish proposals into the type: `{exercise_ids?}` (omit = all not yet applied)
+        -> `{applied: [exercise_id], template}`. Repeating it changes nothing."""
+        d = await read_json(request, SMALL_BODY)
+        ids = d.get("exercise_ids")
+        if ids is not None and not isinstance(ids, list):
+            raise HTTPException(400, "exercise_ids must be a list")
+        return guarded(lambda: svc.apply_proposals(wid, None if ids is None else [int(i) for i in ids]))

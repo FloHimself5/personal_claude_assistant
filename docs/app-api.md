@@ -1543,9 +1543,49 @@ baseline). Volume = kg × reps of working sets; e1RM = Epley `w × (1 + reps/30)
   the same parser as chat and the fast path; same answer as `/sets`. 400 when it cannot be read.
 - `PATCH /workouts/sets/{id}` (any set field) · `DELETE /workouts/sets/{id}`.
 - `POST /workouts/{id}/finish` -> summary; an empty workout is deleted instead and answers 404.
-- `GET /workouts/templates` -> `{templates: [{id, name, items: [{exercise_id, sets}], created, uses, exercises,
-  exercises_de}]}`; `POST /workouts/templates` `{workout_id, name?}` saves a session as one; `PATCH
-  /workouts/templates/{id}` `{name}`; `DELETE /workouts/templates/{id}`.
+- **Workout types (templates), v2.** A type is one versioned JSON document: `{id, name, note, rev, updated, archived,
+  created, uses, items, exercises, exercises_de, last_done, last_workout_id, previous}`. `items` = one entry per
+  exercise, in order: `{exercise_id, note, rest_s, superset (group id | null), rule, sets}`; `sets` = one row per
+  planned set `{type: working|warmup|drop|failure, reps, weight_kg, seconds, metres}` (only `working` rows take part in
+  progression; other types are stored and otherwise ignored). `rule` = `{kind: "none"}` (default: repeat last time) |
+  `{kind: "linear", step_kg: 2.5, deload_after: 3, deload_pct: 10, fails}` | `{kind: "double", step_kg, rep_min, rep_max,
+  fails}`. Version 1 documents (`{exercise_id, sets: [{weight_kg, reps, ...}]}`) are upgraded on read; v2 only adds keys,
+  so old clients keep working. `rev` goes up by one per change (the older version is kept in `history`, newest first, at most
+  20). `last_done` / `last_workout_id` = the last finished workout of this type; `previous` = `{exercise_id: [set]}` from
+  that workout ("previous = same type"; an exercise missing there falls back to `last`).
+  Write bodies take the shorthand `{count: 3, reps: 8, weight_kg: 60}` as a set row (expanded to 3 rows).
+- `GET /workouts/templates?archived=false` -> `{templates: [type]}` (also in `/workouts/state` and `/workouts/offline`) ·
+  `GET /workouts/templates/{id}` -> type plus `history: [{rev, at, name, note, items}]`.
+- `POST /workouts/templates` `{workout_id, name?}` saves a finished session as a type; `{name, items?, note?, client_id?}`
+  creates one from scratch (same `client_id` again answers the first with `duplicate: true`).
+- `PUT /workouts/templates/{id}` `{rev, name?, note?, items?, archived?}` -> the new type (`rev` + 1). `rev` is the revision
+  the edit was based on; an older one answers **409** `{detail: {error: "stale", template: <current type>}}` (the client keeps
+  the current type and shows "plan changed elsewhere"). An edit that changes nothing is accepted whatever `rev` (replay-safe).
+  Omitting `rev` = last writer wins. 400 for invalid rules/sets/unknown exercises.
+- `POST /workouts/templates/{id}/reorder` `{exercise_ids: [..], rev?}` (exactly the type's exercises, new order) -> type.
+  `PATCH /workouts/templates/{id}` `{name}` renames (also bumps `rev`). `DELETE /workouts/templates/{id}` deletes the type
+  (finished workouts keep their sets); `?archive=true` only hides it (`archived: true`).
+- **Planned sets on logged sets.** `POST /workouts/{id}/sets`, `PATCH /workouts/sets/{id}` and the `sets` of `/workouts/sync`
+  accept `target_reps`, `target_weight` (kg) and `superset`; set rows return them plus `template_id` / `template_rev` (filled
+  from the workout). The summary has `template_rev`. `POST /workouts/start` -> `plan: [item + {exercise, last, previous}]`
+  (`last` = latest session of that exercise, `previous` = same type).
+- **Proposals.** When a workout started from a type finishes (`/finish`, or `/sync` with `finished_at`) the server computes the
+  next targets per exercise and returns them as `proposals` in the summary:
+  `[{exercise_id, name, name_de, rule, action: increase|deload|miss|reps, reason, fails, current: [row], next: [row], applied}]`.
+  Only entries that need a decision are listed (`none` rule, skipped and unchanged exercises are not); the app shows them
+  pre-ticked. `linear`: all planned reps done at the planned weight (the set's `target_reps` wins over the plan) -> `+step_kg`;
+  otherwise a miss (`fails + 1`), and at `deload_after` misses the weight drops `deload_pct` % (`deload`), rounded half up to
+  the step. `double`: every set at `rep_max` -> `+step_kg` and reps back to `rep_min`; otherwise each set's target = reps
+  achieved + 1, capped at `rep_max` (action `reps`). Bodyweight, time and distance exercises never get proposals.
+- `POST /workouts/{id}/apply` `{exercise_ids?}` (omit = all not yet applied) -> `{applied: [exercise_id], template}`: writes the
+  chosen `next` rows (and the rule's `fails`) into the type as the new targets (`rev` + 1). Repeating it applies nothing
+  twice. Nothing changes in the type until this call (so a miss only counts once applied). 404 without proposals.
+- **Events** (core bus): `workouts.started` is also published when `/sync` creates a still-open workout (a workout that
+  arrives already finished from the offline queue only publishes `finished`); payloads now carry `template_id`, and
+  `workouts.finished` carries `proposals`, `increases`, `deloads` (counts only, never weights).
+- **Chat tools:** `workout_types` (list types with rules and last done) and `workout_plan` (`template`; with `exercise` and
+  `text` "4x6 @ 65", `rule`, `step_kg`, `rep_min`, `rep_max`, `note` it edits that exercise's targets, otherwise it shows the plan).
+
 ## Mail triage: `/mail*` (`features.mail`, the Post tab)
 
 Active when a mail account exists (`mail_listener` host/user or the app's Connections -> Mail). New mail of **all folders** (minus
