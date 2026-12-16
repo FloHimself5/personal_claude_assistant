@@ -222,6 +222,7 @@ fun TodayScreen(
                 weather = data.weather,
                 focus = data.focus.filter { it.id !in ticked },
                 moreTodos = data.moreTodos,
+                slipped = data.slipped,
                 liveLeaveAt = live?.let { Instant.ofEpochMilli(it.departAt).atZone(ZoneId.systemDefault()).toLocalTime() },
                 liveLeaveTitle = live?.title,
                 jobsRunning = jobs.count { it.active && !it.needsYou },
@@ -423,6 +424,7 @@ private fun FocusTodos(c: DayCard, onTick: (Int) -> Unit) {
         }
     }
     if (c.more > 0) Text(stringResource(R.string.md_todos_more, c.more), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.Accent)
+    c.sub?.let { Text(it, Modifier.padding(top = 2.dp), style = Jarvis.Label, color = Jarvis.TextMuted) }
 }
 
 /** "This week": the next few days' notable items, a tap opens the whole list. */
