@@ -2068,4 +2068,23 @@
     <string name="ui_wo_shortcut_hint">Training starten oder fortsetzen</string>
     <string name="voice_bias_label">Erkennungswörter</string>
     <string name="voice_bias_note">Namen und Wörter, die die Spracherkennung bevorzugen soll, durch Kommas getrennt. Benötigt Android 13 oder neuer.</string>
+    <string name="sec_training_title">Training</string>
+    <string name="sec_training_detail">Trainingsplan, laufendes Training, Verlauf</string>
+    <string name="ui_tr_tab_today">Heute</string>
+    <string name="ui_tr_tab_plan">Plan</string>
+    <string name="ui_tr_tab_history">Verlauf</string>
+    <string name="ui_tr_next">Vorschlag</string>
+    <string name="ui_tr_never">noch nie gemacht</string>
+    <string name="ui_tr_today">heute</string>
+    <string name="ui_tr_yesterday">gestern</string>
+    <plurals name="ui_tr_days_ago">
+        <item quantity="one">vor %1$d Tag</item>
+        <item quantity="other">vor %1$d Tagen</item>
+    </plurals>
+    <string name="ui_tr_last_done">zuletzt: %1$s</string>
+    <string name="ui_tr_other">Anderes Training</string>
+    <string name="ui_tr_empty">Leeres Training</string>
+    <string name="ui_tr_repeat">Letztes wiederholen</string>
+    <string name="ui_tr_pick_title">Welches Training?</string>
+    <string name="ui_tr_no_types">Noch keine Trainingstypen. Lege im Plan einen an oder starte ein leeres Training.</string>
 </resources>

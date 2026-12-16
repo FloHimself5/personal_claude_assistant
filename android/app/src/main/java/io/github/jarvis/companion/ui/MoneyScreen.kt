@@ -226,20 +226,7 @@ internal fun ActionButton(text: String, modifier: Modifier = Modifier, filled: B
 
 /** Two or more equal segments in one soft capsule. */
 @Composable
-internal fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(Jarvis.Pill).background(Jarvis.Surface, Jarvis.Pill).border(1.dp, Jarvis.BorderSoft, Jarvis.Pill).padding(3.dp)) {
-        labels.forEachIndexed { i, l ->
-            Box(
-                Modifier.weight(1f).heightIn(min = 42.dp).clip(Jarvis.Pill)
-                    .background(if (i == selected) Jarvis.Accent.copy(alpha = 0.22f) else Color.Transparent, Jarvis.Pill)
-                    .clickable { onPick(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(l, color = if (i == selected) Jarvis.Text else Jarvis.TextMuted, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium))
-            }
-        }
-    }
-}
+internal fun Segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = SegmentedControl(labels, selected, onPick = onPick)
 
 /** Period dropdown on the left; Sort & filter on the right (entries only). */
 @Composable

@@ -90,7 +90,7 @@ import kotlinx.coroutines.delay
 private val PR_COLOR = Color(0xFFF0A030)
 
 @Composable
-private fun isDe(): Boolean = AppLocale.current(LocalContext.current).startsWith("de")
+internal fun isDe(): Boolean = AppLocale.current(LocalContext.current).startsWith("de")
 
 /** The Training part of More → Health: this week, start/continue, templates, weekly chart, recent workouts. */
 @Composable
@@ -146,7 +146,19 @@ fun TrainingSection(training: TrainingController) {
             }
         }
     }
-    // History: List / Charts / Records.
+    TrainingHistory(training)
+    TrainingDialogs(training, showActive) { showActive = false }
+}
+
+/** History: List / Charts / Records (the Verlauf tab). */
+@Composable
+fun TrainingHistory(training: TrainingController) {
+    val ui by training.state.collectAsStateWithLifecycle()
+    val de = isDe()
+    val unit = ui.unit
+    val st = ui.state
+    val active = ui.active
+    var seg by rememberSaveable { mutableIntStateOf(0) }
     Box(Modifier.padding(top = 14.dp)) {
         Segmented(listOf(stringResource(R.string.ui_wo_seg_list), stringResource(R.string.ui_wo_seg_charts), stringResource(R.string.ui_wo_seg_records)), seg) { seg = it }
     }
@@ -170,14 +182,21 @@ fun TrainingSection(training: TrainingController) {
         }
     }
 
-    if (showActive && ui.active != null) ActiveWorkoutDialog(training) { showActive = false }
+}
+
+/** The dialogs of the Training section: running workout, finished summary, workout detail, exercise history. */
+@Composable
+fun TrainingDialogs(training: TrainingController, showActive: Boolean, onCloseActive: () -> Unit) {
+    val ui by training.state.collectAsStateWithLifecycle()
+    val unit = ui.unit
+    if (showActive && ui.active != null) ActiveWorkoutDialog(training, onCloseActive)
     ui.finished?.let { FinishedDialog(it, unit, training) }
     ui.detail?.let { WorkoutDetailDialog(it, unit, training) }
     if (!showActive) ui.history?.let { ExerciseHistoryDialog(it, ui.historyRange, ui.metric, unit, training) }
 }
 
 @Composable
-private fun WorkoutListRow(w: io.github.jarvis.companion.data.WoListItem, de: Boolean, unit: String, training: TrainingController) {
+internal fun WorkoutListRow(w: io.github.jarvis.companion.data.WoListItem, de: Boolean, unit: String, training: TrainingController) {
     ClearListItem(
         modifier = Modifier.clickable { training.openWorkout(w.id) },
         headlineContent = { Text((if (w.pr) "◆ " else "") + w.title.ifBlank { stringResource(R.string.ui_wo_untitled) } + " · " + w.startedAt.take(10)) },
@@ -236,7 +255,7 @@ fun HcWriteRow() {
 }
 
 @Composable
-private fun RangePills(selected: String, onPick: (String) -> Unit) {
+internal fun RangePills(selected: String, onPick: (String) -> Unit) {
     val ranges = listOf("4w" to R.string.ui_wo_range_4w, "3m" to R.string.ui_wo_range_3m, "1y" to R.string.ui_wo_range_1y, "all" to R.string.ui_wo_range_all)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ranges.forEach { (k, res) -> Pill(stringResource(res), strong = selected == k) { onPick(k) } }
@@ -245,7 +264,7 @@ private fun RangePills(selected: String, onPick: (String) -> Unit) {
 
 /** Sessions per week as bars, volume per week as a line over them. */
 @Composable
-private fun WeekChart(weeks: List<io.github.jarvis.companion.data.WoWeek>) {
+internal fun WeekChart(weeks: List<io.github.jarvis.companion.data.WoWeek>) {
     val (bars, line) = WorkoutLogic.weekBars(weeks)
     val accent = Jarvis.Accent
     val muted = Jarvis.TextMuted
@@ -507,7 +526,7 @@ private fun CurrentRow(
         ghost?.let { Text(stringResource(R.string.ui_wo_last_time, WorkoutLogic.rowText(it, unit)), style = MaterialTheme.typography.bodyMedium, color = Jarvis.TextMuted) }
         Text(stringResource(R.string.ui_wo_set_n, index + 1), Modifier.padding(vertical = 4.dp), color = Jarvis.TextMuted)
         if (!timed) {
-            Stepper(
+            LegacyStepper(
                 value = WorkoutLogic.weightField(draft.weightKg, unit),
                 label = unit,
                 onMinus = { onWeight(-1) },
@@ -518,7 +537,7 @@ private fun CurrentRow(
             Spacer(Modifier.height(6.dp))
         }
         val secs = timed || (draft.seconds != null && draft.reps == null)
-        Stepper(
+        LegacyStepper(
             value = (if (secs) draft.seconds else draft.reps)?.toString().orEmpty(),
             label = if (secs) "s" else "×",
             onMinus = { onReps(-1) },
@@ -534,7 +553,7 @@ private fun CurrentRow(
 }
 
 @Composable
-private fun Stepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, onType: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun LegacyStepper(value: String, label: String, onMinus: () -> Unit, onPlus: () -> Unit, onType: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onMinus, Modifier.size(56.dp)) { Text("−", style = MaterialTheme.typography.headlineMedium) }
         Column(
@@ -625,7 +644,7 @@ private fun exerciseSubtitle(e: io.github.jarvis.companion.data.WoExercise, de: 
 }
 
 @Composable
-private fun FinishedDialog(s: WoSummary, unit: String, training: TrainingController) {
+internal fun FinishedDialog(s: WoSummary, unit: String, training: TrainingController) {
     var name by remember(s.id) { mutableStateOf(s.title) }
     AlertDialog(
         onDismissRequest = training::closeFinished,
@@ -643,7 +662,7 @@ private fun FinishedDialog(s: WoSummary, unit: String, training: TrainingControl
 }
 
 @Composable
-private fun WorkoutDetailDialog(w: WoSummary, unit: String, training: TrainingController) {
+internal fun WorkoutDetailDialog(w: WoSummary, unit: String, training: TrainingController) {
     val de = isDe()
     var name by remember(w.id) { mutableStateOf(w.title) }
     Dialog(onDismissRequest = training::closeWorkout, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -689,7 +708,7 @@ private fun BlockCard(b: WoBlock, de: Boolean, unit: String, onChart: () -> Unit
 /** Per exercise: metric chart with PR markers (◆), range picker, records and the past sessions. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetric, unit: String, training: TrainingController) {
+internal fun ExerciseHistoryDialog(h: WoHistory, range: String, metric: ChartMetric, unit: String, training: TrainingController) {
     val de = isDe()
     ModalBottomSheet(onDismissRequest = training::closeHistory, containerColor = Jarvis.BgBottom) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 12.dp)) {

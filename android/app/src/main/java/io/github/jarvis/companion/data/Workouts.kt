@@ -25,6 +25,9 @@ data class WoSet(
     val speedKmh: Double? = null,
     val inclinePct: Double? = null,
     val level: Double? = null,
+    val targetReps: Int? = null,
+    val targetWeight: Double? = null,
+    val superset: String? = null,
 )
 
 data class WoBlock(val exerciseId: Int, val nameEn: String, val nameDe: String, val kind: String, val sets: List<WoSet>, val key: String = "") {
@@ -42,11 +45,29 @@ data class WoSummary(
     val prs: Int,
     val blocks: List<WoBlock>,
     val templateId: Int? = null,
+    val templateRev: Int? = null,
+    /** The server's next-weight proposals (workouts started from a type; empty otherwise). */
+    val proposals: List<WoProposal> = emptyList(),
 )
 
 data class WoWeek(val week: String, val sessions: Int, val sets: Int, val volume: Double, val prs: List<String> = emptyList())
 
-data class WoTemplate(val id: Int, val name: String, val exercisesEn: List<String>, val exercisesDe: List<String>, val items: List<Pair<Int, List<Draft>>>) {
+data class WoTemplate(
+    val id: Int,
+    val name: String,
+    val exercisesEn: List<String>,
+    val exercisesDe: List<String>,
+    val items: List<Pair<Int, List<Draft>>>,
+    val note: String = "",
+    val rev: Int = 0,
+    val archived: Boolean = false,
+    /** Local ISO time of the last finished workout of this type, or null. */
+    val lastDone: String? = null,
+    /** The v2 plan: one entry per exercise with planned sets, rule, rest, note, superset. */
+    val plan: List<PlanItem> = emptyList(),
+    /** `{exercise_id: sets}` of the last workout of this type ("previous = same type"). */
+    val previous: Map<Int, List<WoSet>> = emptyMap(),
+) {
     fun exercises(de: Boolean) = if (de) exercisesDe else exercisesEn
 }
 
@@ -116,6 +137,7 @@ object WorkoutParse {
         o.optInt("id"), o.optInt("workout_id"), o.optInt("exercise_id"), dbl(o, "weight_kg"), int(o, "reps"),
         int(o, "seconds"), dbl(o, "metres"), o.optBoolean("warmup"), o.optString("done_at"), strs(o.optJSONArray("pr")),
         dbl(o, "speed_kmh"), dbl(o, "incline_pct"), dbl(o, "level"),
+        int(o, "target_reps"), dbl(o, "target_weight"), if (!o.has("superset") || o.isNull("superset")) null else o.optString("superset").ifBlank { null },
     )
 
     fun sets(a: JSONArray?) = objs(a).map(::set)
@@ -126,7 +148,7 @@ object WorkoutParse {
         objs(o.optJSONArray("exercises")).map {
             WoBlock(it.optInt("exercise_id"), it.optString("name"), it.optString("name_de"), it.optString("kind", "weight"), sets(it.optJSONArray("sets")), it.optString("key"))
         },
-        int(o, "template_id"),
+        int(o, "template_id"), int(o, "template_rev"), PlanParse.proposals(o.optJSONArray("proposals")),
     )
 
     fun week(o: JSONObject?) = WoWeek(o?.optString("week").orEmpty(), o?.optInt("sessions") ?: 0, o?.optInt("sets") ?: 0, o?.optDouble("volume", 0.0) ?: 0.0, strs(o?.optJSONArray("prs")))
@@ -136,6 +158,9 @@ object WorkoutParse {
     fun template(o: JSONObject) = WoTemplate(
         o.optInt("id"), o.optString("name"), strs(o.optJSONArray("exercises")), strs(o.optJSONArray("exercises_de")),
         objs(o.optJSONArray("items")).map { it.optInt("exercise_id") to objs(it.optJSONArray("sets")).map(::draft) },
+        o.optString("note"), o.optInt("rev"), o.optBoolean("archived"), if (!o.has("last_done") || o.isNull("last_done")) null else o.optString("last_done").ifBlank { null },
+        PlanParse.items(o.optJSONArray("items")),
+        o.optJSONObject("previous").let { p -> p?.keys()?.asSequence()?.mapNotNull { k -> k.toIntOrNull()?.let { id -> id to sets(p.optJSONArray(k)) } }?.toMap().orEmpty() },
     )
 
     fun templates(o: JSONObject) = objs(o.optJSONArray("templates")).map(::template)

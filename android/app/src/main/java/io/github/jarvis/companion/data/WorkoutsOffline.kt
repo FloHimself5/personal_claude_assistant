@@ -32,8 +32,16 @@ data class LocalSet(
     val pr: List<String> = emptyList(),
     /** True once the server's PR flags replaced the local guess. */
     val prConfirmed: Boolean = false,
+    /** Cardio numbers (treadmill): carried to the server like the rest of the set. */
+    val speedKmh: Double? = null,
+    val inclinePct: Double? = null,
+    val level: Double? = null,
+    /** What the plan asked for on this row (kg on the wire), so the server can tell whether the plan was met. */
+    val targetReps: Int? = null,
+    val targetWeight: Double? = null,
+    val superset: String? = null,
 ) {
-    fun draft() = Draft(weightKg, reps, seconds, metres)
+    fun draft() = Draft(weightKg, reps, seconds, metres, speedKmh, inclinePct, level)
 }
 
 data class LocalWorkout(
@@ -54,6 +62,11 @@ data class LocalWorkout(
     /** "Save as template" chosen before the workout was synced: the server saves it with the upload. */
     val saveTemplate: String = "",
     val restEndMs: Long? = null,
+    /** The type's plan per exercise (planned sets, rule, rest, superset) when started from a type. */
+    val plan: Map<Int, PlanItem> = emptyMap(),
+    val templateRev: Int? = null,
+    /** Notes per exercise typed during the session (kept on the phone). */
+    val notes: Map<Int, String> = emptyMap(),
 )
 
 /** All-time bests of one exercise (as `workouts/stats.py` Records). */
@@ -160,7 +173,7 @@ object WorkoutOffline {
     }.getOrDefault(0).coerceAtLeast(0)
 
     fun woSet(s: LocalSet, workoutId: Int) =
-        WoSet(s.localId, workoutId, s.exerciseId, s.weightKg, s.reps, s.seconds, s.metres, s.warmup, s.doneAt, s.pr)
+        WoSet(s.localId, workoutId, s.exerciseId, s.weightKg, s.reps, s.seconds, s.metres, s.warmup, s.doneAt, s.pr, s.speedKmh, s.inclinePct, s.level, s.targetReps, s.targetWeight, s.superset)
 
     fun volume(sets: List<LocalSet>): Double = round1(sets.filter { !it.warmup }.sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) })
 
@@ -177,7 +190,7 @@ object WorkoutOffline {
                 val e = byId[eid]
                 WoBlock(eid, e?.nameEn ?: "#$eid", e?.nameDe ?: "#$eid", e?.kind ?: "weight", rows.map { woSet(it, w.localId) }, e?.key.orEmpty())
             },
-            templateId = w.templateId,
+            templateId = w.templateId, templateRev = w.templateRev,
         )
     }
 
@@ -220,6 +233,12 @@ object WorkoutOffline {
                 s.reps?.let { put("reps", it) }
                 s.seconds?.let { put("seconds", it) }
                 s.metres?.let { put("metres", it) }
+                s.speedKmh?.let { put("speed_kmh", it) }
+                s.inclinePct?.let { put("incline_pct", it) }
+                s.level?.let { put("level", it) }
+                s.targetReps?.let { put("target_reps", it) }
+                s.targetWeight?.let { put("target_weight", it) }
+                s.superset?.let { put("superset", it) }
                 if (s.warmup) put("warmup", true)
                 put("done_at", s.doneAt)
             }
@@ -234,6 +253,8 @@ object WorkoutOffline {
         order = w.order.map { if (it == from) to else it }.distinct(),
         planned = w.planned.mapKeys { (k, _) -> if (k == from) to else k },
         last = w.last.mapKeys { (k, _) -> if (k == from) to else k },
+        plan = w.plan.mapKeys { (k, _) -> if (k == from) to else k }.mapValues { (k, v) -> if (k == to) v.copy(exerciseId = to) else v },
+        notes = w.notes.mapKeys { (k, _) -> if (k == from) to else k },
     )
 
     fun discardBody(cid: String): JSONObject = JSONObject().put("client_id", cid).put("discard", true)
@@ -268,9 +289,12 @@ object WorkoutOffline {
         d.reps?.let { put("reps", it) }
         d.seconds?.let { put("seconds", it) }
         d.metres?.let { put("metres", it) }
+        d.speedKmh?.let { put("speed_kmh", it) }
+        d.inclinePct?.let { put("incline_pct", it) }
+        d.level?.let { put("level", it) }
     }
 
-    fun draft(o: JSONObject) = Draft(dbl(o, "weight_kg"), int(o, "reps"), int(o, "seconds"), dbl(o, "metres"))
+    fun draft(o: JSONObject) = Draft(dbl(o, "weight_kg"), int(o, "reps"), int(o, "seconds"), dbl(o, "metres"), dbl(o, "speed_kmh"), dbl(o, "incline_pct"), dbl(o, "level"))
 
     fun woSetJson(s: WoSet): JSONObject = JSONObject().apply {
         put("id", s.id); put("workout_id", s.workoutId); put("exercise_id", s.exerciseId)
@@ -278,6 +302,9 @@ object WorkoutOffline {
         s.reps?.let { put("reps", it) }
         s.seconds?.let { put("seconds", it) }
         s.metres?.let { put("metres", it) }
+        s.speedKmh?.let { put("speed_kmh", it) }
+        s.inclinePct?.let { put("incline_pct", it) }
+        s.level?.let { put("level", it) }
         put("warmup", s.warmup); put("done_at", s.doneAt)
     }
 
@@ -287,6 +314,12 @@ object WorkoutOffline {
         s.reps?.let { put("reps", it) }
         s.seconds?.let { put("seconds", it) }
         s.metres?.let { put("metres", it) }
+        s.speedKmh?.let { put("speed_kmh", it) }
+        s.inclinePct?.let { put("incline_pct", it) }
+        s.level?.let { put("level", it) }
+        s.targetReps?.let { put("target_reps", it) }
+        s.targetWeight?.let { put("target_weight", it) }
+        s.superset?.let { put("superset", it) }
         put("warmup", s.warmup); put("done_at", s.doneAt)
         s.serverId?.let { put("server_id", it) }
         put("pr", JSONArray(s.pr)); put("pr_confirmed", s.prConfirmed)
@@ -296,6 +329,7 @@ object WorkoutOffline {
         o.optString("cid"), o.optInt("local_id"), o.optInt("exercise_id"), dbl(o, "weight_kg"), int(o, "reps"),
         int(o, "seconds"), dbl(o, "metres"), o.optBoolean("warmup"), o.optString("done_at"), int(o, "server_id"),
         strs(o.optJSONArray("pr")), o.optBoolean("pr_confirmed"),
+        dbl(o, "speed_kmh"), dbl(o, "incline_pct"), dbl(o, "level"), int(o, "target_reps"), dbl(o, "target_weight"), str(o, "superset"),
     )
 
     fun toJson(w: LocalWorkout): JSONObject = JSONObject().apply {
@@ -311,6 +345,9 @@ object WorkoutOffline {
         w.serverId?.let { put("server_id", it) }
         put("save_template", w.saveTemplate)
         w.restEndMs?.let { put("rest_end_ms", it) }
+        w.templateRev?.let { put("template_rev", it) }
+        if (w.plan.isNotEmpty()) put("plan", PlanLogic.itemsJson(w.plan.values.toList()))
+        if (w.notes.isNotEmpty()) put("notes", JSONObject().apply { w.notes.forEach { (k, v) -> put(k.toString(), v) } })
     }
 
     private fun intKeys(o: JSONObject?): List<Pair<Int, String>> =
@@ -324,6 +361,8 @@ object WorkoutOffline {
         planned = o.optJSONObject("planned").let { p -> intKeys(p).associate { (id, k) -> id to objs(p!!.optJSONArray(k)).map(::draft) } },
         last = o.optJSONObject("last").let { p -> intKeys(p).associate { (id, k) -> id to WorkoutParse.sets(p!!.optJSONArray(k)) } },
         serverId = int(o, "server_id"), saveTemplate = o.optString("save_template"), restEndMs = lng(o, "rest_end_ms"),
+        plan = PlanParse.items(o.optJSONArray("plan")).associateBy { it.exerciseId }, templateRev = int(o, "template_rev"),
+        notes = o.optJSONObject("notes").let { n -> intKeys(n).associate { (id, k) -> id to n!!.optString(k) } },
     )
 
     fun records(o: JSONObject) = WoRecords(

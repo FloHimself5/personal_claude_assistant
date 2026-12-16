@@ -248,6 +248,7 @@ fun CompanionApp(vm: AppViewModel) {
             Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
             Sections.POST -> PostScreen(vm.post)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
+            Sections.TRAINING -> TrainingScreen(vm.training)
             MorePage.HEALTH -> HealthPage(vm, state.status?.features, openDashboard?.let { { it("/health-data") } })
             MorePage.KITCHEN -> KitchenScreen(vm.kitchen, initialTab = kitchenTab, onAddExpense = vm.money::addOffer, weekOn = features?.get("mealplan") == true)
             MorePage.LEARN -> LearnScreen(vm.learn, onChat = { vm.prefill(it) }, onStartPlacement = { vm.sendInChat(it) })

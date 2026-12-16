@@ -2069,4 +2069,23 @@
     <string name="ui_wo_shortcut_hint">Start or continue a workout</string>
     <string name="voice_bias_label">Recognition words</string>
     <string name="voice_bias_note">Names and words the speech recognition should prefer, separated by commas. Needs Android 13 or newer.</string>
+    <string name="sec_training_title">Training</string>
+    <string name="sec_training_detail">Workout plan, running workout, history</string>
+    <string name="ui_tr_tab_today">Today</string>
+    <string name="ui_tr_tab_plan">Plan</string>
+    <string name="ui_tr_tab_history">History</string>
+    <string name="ui_tr_next">Suggested</string>
+    <string name="ui_tr_never">not done yet</string>
+    <string name="ui_tr_today">today</string>
+    <string name="ui_tr_yesterday">yesterday</string>
+    <plurals name="ui_tr_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <string name="ui_tr_last_done">last: %1$s</string>
+    <string name="ui_tr_other">Other type</string>
+    <string name="ui_tr_empty">Empty workout</string>
+    <string name="ui_tr_repeat">Repeat last</string>
+    <string name="ui_tr_pick_title">Which workout?</string>
+    <string name="ui_tr_no_types">No workout types yet. Create one in the Plan tab or start an empty workout.</string>
 </resources>

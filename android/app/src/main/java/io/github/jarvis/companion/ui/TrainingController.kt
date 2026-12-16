@@ -64,6 +64,9 @@ data class TrainingUi(
     val loading: Boolean = false,
     val error: String? = null,
     val snack: TrainingSnack? = null,
+    /** The plan and week come from the cache (server unreachable): "as of 14:32 · offline". */
+    val stale: Boolean = false,
+    val asOf: Long = 0,
 ) {
     val unit get() = state?.unit ?: "kg"
 }
@@ -225,10 +228,10 @@ class TrainingController(
                 cache.put("$WEEKS${_state.value.weeksRange}", weeks)
                 loadCached()
                 reconcileLocalEx()
-                _state.update { it.copy(loading = false, error = null) }
+                _state.update { it.copy(loading = false, error = null, stale = false, asOf = 0) }
                 local.active()?.let { commit(it, upload = false) } ?: showLocal()
             } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) _state.update { it.copy(loading = false) } else fail(e)
+                if (OfflineLogic.isOffline(e)) _state.update { it.copy(loading = false, stale = true, asOf = cache.savedAt(STATE) ?: 0) } else fail(e)
             }
         }
     }

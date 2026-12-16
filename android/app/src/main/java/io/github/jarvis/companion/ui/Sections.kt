@@ -54,6 +54,8 @@ object Sections {
     const val INBOX = "inbox"
     const val POST = "post"
     const val CUSTOMIZE = "customize"
+    /** Training (workouts): its own pinnable section with Today | Plan | History. */
+    const val TRAINING = "training"
     const val MAX_PINNED = 5
 
     val ALL = listOf(
@@ -73,6 +75,7 @@ object Sections {
         Section(MorePage.INTERESTS, "Interests", "What you follow, For you, spoiler guard", Icons.Default.Star),
         Section(MorePage.US, "Us", "Bucket list and date night", Icons.Default.Favorite),
         Section(MorePage.HEALTH, "Health", "Health Connect sync and trends", Icons.Default.Favorite),
+        Section(TRAINING, "Training", "Workout plan, running workout, history", DumbbellIcon),
         Section(MorePage.LOCATION, "Location", "Tracking, zones, pause", Icons.Default.LocationOn),
         Section(MorePage.CAR, "Car", "Bluetooth car, parking spot", Icons.Default.Place),
         Section(MorePage.DASHBOARD, "Dashboard", "Usage, jobs, errors, panels", Icons.Default.Info),
@@ -105,6 +108,7 @@ object Sections {
         MorePage.INTERESTS -> R.string.sec_interests_title
         MorePage.US -> R.string.sec_us_title
         MorePage.HEALTH -> R.string.sec_health_title
+        TRAINING -> R.string.sec_training_title
         MorePage.LOCATION -> R.string.sec_location_title
         MorePage.CAR -> R.string.sec_car_title
         MorePage.DASHBOARD -> R.string.sec_dashboard_title
@@ -129,6 +133,7 @@ object Sections {
         MorePage.INTERESTS -> R.string.sec_interests_detail
         MorePage.US -> R.string.sec_us_detail
         MorePage.HEALTH -> R.string.sec_health_detail
+        TRAINING -> R.string.sec_training_detail
         MorePage.LOCATION -> R.string.sec_location_detail
         MorePage.CAR -> R.string.sec_car_detail
         MorePage.DASHBOARD -> R.string.sec_dashboard_detail
@@ -153,6 +158,7 @@ object Sections {
         MorePage.US -> features?.get("us") == true
         // Health is a full page again (Health Connect, today, trends, Training); Orte stays a Verbindungen card
         MorePage.HEALTH -> features == null || features["health"] == true || features["workouts"] == true
+        TRAINING -> features == null || features["workouts"] == true
         MorePage.LOCATION -> false
         MorePage.CAR -> features == null || features["parking"] == true
         MorePage.DASHBOARD -> hasDashboard
@@ -276,6 +282,19 @@ val FolderIcon: ImageVector by lazy {
             curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f); horizontalLineToRelative(16f)
             curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f); verticalLineTo(8f)
             curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f); horizontalLineToRelative(-8f); close()
+        }
+    }
+}
+
+/** Dumbbell glyph (not in the core icon set). */
+val DumbbellIcon: ImageVector by lazy {
+    materialIcon("Dumbbell") {
+        materialPath {
+            moveTo(20.57f, 14.86f); lineTo(22f, 13.43f); lineTo(20.57f, 12f); lineTo(17f, 15.57f); lineTo(8.43f, 7f); lineTo(12f, 3.43f)
+            lineTo(10.57f, 2f); lineTo(9.14f, 3.43f); lineTo(7.71f, 2f); lineTo(5.57f, 4.14f); lineTo(4.14f, 2.71f); lineTo(2.71f, 4.14f)
+            lineTo(4.14f, 5.57f); lineTo(2f, 7.71f); lineTo(3.43f, 9.14f); lineTo(2f, 10.57f); lineTo(3.43f, 12f); lineTo(7f, 8.43f)
+            lineTo(15.57f, 17f); lineTo(12f, 20.57f); lineTo(13.43f, 22f); lineTo(14.86f, 20.57f); lineTo(16.29f, 22f); lineTo(18.43f, 19.86f)
+            lineTo(19.86f, 21.29f); lineTo(21.29f, 19.86f); lineTo(19.86f, 18.43f); lineTo(22f, 16.29f); close()
         }
     }
 }
