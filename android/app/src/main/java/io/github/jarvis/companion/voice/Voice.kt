@@ -153,6 +153,7 @@ class SpeechInput(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        BiasingWords.apply(intent, BiasingWords.parse(BiasingWords.setting(ctx)))
         recognizer = r
         focus.begin()
         r.startListening(intent)

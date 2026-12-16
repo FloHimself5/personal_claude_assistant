@@ -2053,4 +2053,6 @@
     <string name="ui_wo_seg_records">Rekorde</string>
     <string name="ui_wo_records_none">Noch keine Rekorde.</string>
     <string name="ui_wo_shortcut_hint">Training starten oder fortsetzen</string>
+    <string name="voice_bias_label">Erkennungswörter</string>
+    <string name="voice_bias_note">Namen und Wörter, die die Spracherkennung bevorzugen soll, durch Kommas getrennt. Benötigt Android 13 oder neuer.</string>
 </resources>

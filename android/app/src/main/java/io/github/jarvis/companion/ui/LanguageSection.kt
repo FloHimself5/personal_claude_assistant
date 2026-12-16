@@ -8,15 +8,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.voice.BiasingWords
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -45,4 +51,12 @@ fun LanguageSection(vm: AppViewModel) {
         }
     }
     Text(stringResource(R.string.lang_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
+    var words by remember { mutableStateOf(BiasingWords.setting(ctx)) }
+    OutlinedTextField(
+        value = words,
+        onValueChange = { words = it; BiasingWords.save(ctx, it) },
+        label = { Text(stringResource(R.string.voice_bias_label)) },
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+    )
+    Text(stringResource(R.string.voice_bias_note), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
 }

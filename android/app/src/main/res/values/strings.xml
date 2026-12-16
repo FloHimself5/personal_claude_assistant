@@ -2054,4 +2054,6 @@
     <string name="ui_wo_seg_records">Records</string>
     <string name="ui_wo_records_none">No records yet.</string>
     <string name="ui_wo_shortcut_hint">Start or continue a workout</string>
+    <string name="voice_bias_label">Recognition words</string>
+    <string name="voice_bias_note">Names and words the speech recognition should prefer, separated by commas. Needs Android 13 or newer.</string>
 </resources>
