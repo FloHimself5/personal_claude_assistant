@@ -68,11 +68,12 @@ class OfflineFirstTest {
         val ui = t.state.value
         assertNotNull(ui.active)
         assertEquals(listOf(1), ui.order)
-        assertEquals(Draft(60.0, 8), ui.drafts[1]) // ghost/plan from the cache
-        t.stepWeight(1, +1)
-        t.tick(1)
+        assertEquals(Draft(60.0, 8), t.rowsOf(t.localWorkout()!!, 1).single().target) // the plan comes from the cache
+        t.setRowDraft(1, 0, Draft(62.5, 8))
+        t.tickRow(1, 0)
         clock += 120_000
-        t.tick(1)
+        t.addSetRow(1)
+        t.tickRow(1, 1)
         assertEquals(2, t.state.value.active!!.sets)
         assertNotNull(t.state.value.restEndMs)
         val first = t.state.value.active!!.blocks.single().sets.first()
@@ -208,8 +209,8 @@ class OfflineFirstTest {
         assertEquals(90, t.state.value.restTotal)
         t.start()
         t.addExercise(1)
-        t.setDraft(1, Draft(70.0, 5))
-        t.tick(1)
+        t.setRowDraft(1, 0, Draft(70.0, 5))
+        t.tickRow(1, 0)
         assertEquals(listOf("weight", "e1rm"), t.state.value.active!!.blocks.single().sets.single().pr) // local badge
         t.openHistory(1)
         assertEquals(2, t.state.value.history!!.points.size) // cached + the unsynced session
