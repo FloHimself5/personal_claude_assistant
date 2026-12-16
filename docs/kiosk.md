@@ -48,7 +48,7 @@ live data at a glance, with no tap needed:
 | Plugs | how many are on of all, total power | `GET /plugs` |
 | Timer | `+` to start, or the running countdown with a ring; amber when done | client side |
 
-Tiles refresh every 30 s while home is on screen (not on the idle clock), and the panels fill the same cache, so
+Tiles refresh every 30 s while home is on screen (not on the idle clock), at once after every reply (see "Tiles" below), and the panels fill the same cache, so
 opening one updates its tile. A feed that is refused or missing hides its tile quietly (quiet calls: a `403`
 never unpairs); an odd number of tiles makes the last one span both columns. **Tap a tile and it grows into its
 panel in place** (the panel covers the tile area only, so the orb and Talk stay usable); `Close` (or the same
@@ -108,7 +108,7 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   If that answers `404` (option off) or the page is not on loopback, the code pairing screen appears. The token
   lives only in localStorage and is never shown or logged. Optional feeds (`/plugs`, `/todos`) use a quiet
   call: their `403` never unpairs.
-- **Auto-update:** every 10 minutes and after each reconnect the page fetches every served page file (`PAGE_FILES`: app.js, orb.js, style.css, index.html; `no-store`) and
+- **Auto-update:** every 10 minutes and after each reconnect the page fetches every served page file (`PAGE_FILES`: every file in `ASSETS`, e.g. app.js, orb.js, tiles.js, style.css, index.html; `no-store`) and
   compares a length+hash with the loaded one; if it differs, or the server was unreachable for more than 3 minutes,
   it calls `location.reload()` once the idle clock is showing and nothing is recording, speaking, ringing or
   waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
@@ -213,7 +213,7 @@ chars). Use a **guest network only**: the kiosk is a shared display, so anybody 
 qr_svg}`: `payload` is the standard `WIFI:T:...;S:...;P:...;;` string (backslash before `\ ; , : "`), `qr_svg`
 an inline SVG (attributes only, no script/style/links, white background with quiet zone) that scans on a dark
 page. `404` when the section is absent; responses are `no-store` and never logged. The password is masked in
-the diagnostics bundle (`<set>`). The Settings button on the page is separate (`kiosk/web/`).
+the diagnostics bundle (`<set>`). The page shows it from Settings, see "Tiles" below.
 
 ## Browser in kiosk mode (Linux)
 - Recommended (Steam Deck, Flatpak): `flatpak run org.chromium.Chromium --app=http://localhost:8787/kiosk --start-fullscreen`
@@ -246,6 +246,40 @@ keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >=
 ## Settings: departures, and the glance's hourly weather
 - **Departures** section in Settings: the switch "Show departures" (default on; controls the Today tile and the idle clock, key `jarvis.kiosk.deps`) and a toggle per line (`jarvis.kiosk.lines` = every line ever seen at the stop, it grows; `jarvis.kiosk.lines.hidden` = switched off). A hidden line disappears everywhere departures appear; "Reset" shows all again. The glance returns up to 12 departures so a filter still leaves enough.
 - The glance has an additive `hourly: [{time, temp, rain_pct}]` (next 8 hours from the current hour, from the briefing's hourly forecast; `null` when unavailable); the Weather panel shows it as hour columns.
+
+## Tiles: rearrange, weather days, guest Wi-Fi, instant refresh (`kiosk/web/tiles.js`)
+- **Rearrange:** hold a tile for 0.6 s without moving (less than 10 px) and edit mode starts: the tiles wiggle
+  gently (an outline instead under reduced motion and at night), the held tile lifts and follows the finger or
+  mouse (Pointer Events, captured by the grid; a second finger is ignored), the others glide out of the way (FLIP,
+  transform only), release drops it. In edit mode a tile can be dragged at once, and a tap on a tile does not open
+  its panel. `Done` (header pill), a tap outside the grid, 60 s without a touch, the idle screen, a panel or the
+  keyboard end it. A normal short tap opens the panel as before. The order is saved as a JSON array of tile ids
+  (`data-panel`) in localStorage `jarvis.kiosk.tiles.order` and restored at load: unknown ids are ignored, new
+  tiles go to the end, a tile hidden for missing data keeps its place in the order but is skipped while dragging;
+  the odd-last-tile-spans-two rule applies to whatever is last among the visible tiles. Settings `Reset tile
+  layout` restores the page order.
+- **Weather days:** the glance's `weather.days` (`[{date, min, max, rain_pct, sky, summary, hourly}]`, up to 7,
+  index 0 = today) turns the Weather panel into a pager: swipe left for the next day, right for the previous one
+  (more than 60 px, mostly horizontal; the day follows the finger), the big arrow buttons or the keyboard arrows.
+  Never before today: a pull to the right at today springs back with a small overshoot. Label `Today` /
+  `Tomorrow` / weekday and date (DE/EN), dots for the position. Today shows the glance's own fields and next hours,
+  later days their own min/max/rain/sky and up to 8 hour columns spread over the day. The tile keeps showing
+  today; closing the panel resets to today. Without `days` (or with one) the panel shows today only, no arrows.
+- **Guest Wi-Fi:** Settings shows a `Guest Wi-Fi` row (`Show QR`) only when `GET /kiosk/wifi` (quiet) answers
+  `200`. The overlay fetches fresh on every open (`no-store`). The `qr_svg` is parsed with `DOMParser`
+  (`image/svg+xml`), checked against a whitelist (only `svg`/`rect`/`path`; attributes `viewBox width height x y
+  d fill shape-rendering transform xmlns role aria-label` with strict value patterns; no text, comments,
+  scripts, links, styles or handlers) and rebuilt node by node; anything else shows an error. The server markup is
+  never inserted as HTML. `Show password` reveals it for 20 s; the overlay closes after 60 s, with Settings and
+  when the idle screen starts; the password lives only in memory while the overlay is open (never logged, never in
+  localStorage).
+- **Instant refresh:** an assistant reply that is not the voice echo (a chat or voice command, tool turns
+  included) re-fetches the tile feeds (`/home`, `/plugs`, `/kitchen/shopping`, glance, `/todos`) and the open panel
+  (without the "Loading" flash; not while you type in it) at once, and again 2.5 s after the last reply (devices
+  report late). Replies in a burst fold into one extra refresh at most 0.8 s later. The 30 s refresh stays.
+- Pure logic (order merge/move, press and swipe classification, day stepping, the SVG whitelist, the refresh
+  planner) is tested under node: `tests/js/tiles_test.js` via `tests/test_kiosk_tiles.py` (which feeds it the
+  server's real QR SVG). `tiles.js` is a new served file: a running server needs a restart to serve it.
 
 ## Developing the page
 Files in `kiosk/web/` are served from the `ASSETS` table, which is read once at server start: edits to existing files show on reload, but a NEW file there needs a server restart (and an entry in `ASSETS`).

@@ -216,6 +216,9 @@ body.night #tiles.editing .tile:not(.lift) { animation: none; outline: 3px dashe
 .wxslide.in-l { animation: wxin-l .34s var(--ease) both; }
 .wxslide.bounce-r { animation: wxbounce-r .46s var(--ease); }
 .wxslide.bounce-l { animation: wxbounce-l .46s var(--ease); }
+.wxnav ~ .wxpage .wxbig { padding-top: 0; }
+.wxnav ~ .wxpage .wxbig .wxi { width: 120px; height: 120px; }
+.wxnav ~ .wxpage .wxmax { font-size: 100px; }
 @keyframes wxin-r { from { transform: translateX(64px); opacity: 0; } }
 @keyframes wxin-l { from { transform: translateX(-64px); opacity: 0; } }
 @keyframes wxbounce-r { 40% { transform: translateX(32px); } 75% { transform: translateX(-6px); } }
@@ -225,7 +228,7 @@ body.night #tiles.editing .tile:not(.lift) { animation: none; outline: 3px dashe
 
 /* guest Wi-Fi (Settings): the QR big on its white quiet zone, the network name, the password on request */
 #wifi { position: fixed; inset: 0; z-index: 45; background: #000d; display: flex; align-items: center; justify-content: center; }
-.wifi-box { flex-direction: row; align-items: center; gap: 36px; max-width: 94vw; padding: 28px 36px; }
+#wifi .wifi-box { flex-direction: row; align-items: center; gap: 36px; max-width: 94vw; padding: 28px 36px; }
 .wifi-qr { flex: none; width: min(64vh, 500px); height: min(64vh, 500px); border-radius: 18px; overflow: hidden; background: #fff; }
 .wifi-qr:empty { background: var(--b2); }
 .wifi-qr svg { display: block; width: 100%; height: 100%; }
@@ -357,6 +360,13 @@ body.night .heard, body.night .banner { animation-duration: .6s; }
   #tile-weather .mid { -webkit-line-clamp: 1; line-clamp: 1; }
   .wxbig .wxi { width: 150px; height: 150px; }
   .wxmax { font-size: 84px; }
+  .wxnav { gap: 8px; }
+  .wxarrow { min-width: 72px; min-height: 56px; font-size: 40px; }
+  .wxday { font-size: 24px; }
+  .wxnav ~ .wxpage .wxbig .wxi { width: 96px; height: 96px; }
+  .wxnav ~ .wxpage .wxmax { font-size: 64px; }
+  .wifi-net { font-size: 30px; }
+  .wifi-pass { font-size: 26px; }
   .wxgrid { gap: 8px; }
   .wxv { font-size: 24px; }
   .lab { font-size: 15px; }
