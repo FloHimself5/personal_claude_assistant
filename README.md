@@ -101,7 +101,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.0** (Android app 0.8.0) · 50 pluggable built-in features · about 200 MCP tools · about 3274 tests
+Version **0.8.1** (Android app 0.8.1) · 51 pluggable built-in features · about 200 MCP tools · about 3542 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -261,6 +261,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `parking` | The parking feature: car Bluetooth events -> spot; `where_did_i_park` tool, `/park`, `/api/v1/car/*` |
 | `learning` | The learning feature: tools, /learn, immersion, rescue, quiz notifications, briefing, app API |
 | `tts` | The tts feature: spoken replies (Qwen3 voice or Piper, locally). `/speak on/off/voice`, |
+| `kiosk_wake` | Kiosk wake word as a Feature: the listener runs only when `kiosk.wake_word.enabled` and the host can |
 | `device_actions` | The device_actions feature: `set_timer` / `set_alarm` / `suggest_wake_alarm` tools; the phone app runs the |
 | `capture` | The capture feature: `POST /api/v1/capture {text}` -> {routed_to, id, undo_token}; `POST /capture/undo` |
 | `routines_care` | The routines_care feature: medication/routine reminders with a Taken button (`/meds`; local) |
