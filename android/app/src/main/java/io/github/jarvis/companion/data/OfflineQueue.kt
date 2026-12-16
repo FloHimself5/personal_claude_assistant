@@ -19,6 +19,15 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A custom exercise made offline (id `ex:<exercise client id>`), sent to `POST /workouts/exercises`. */
         const val EXERCISE = "exercise"
 
+        /** A workout type edit made offline (id `tpl:<type id>`, JSON = PUT body + `id`; the latest edit wins; a stale revision is refetched). */
+        const val TEMPLATE = "template"
+
+        /** A workout type created offline (id `tplc:<client id>`, JSON = POST body with `client_id`). */
+        const val TEMPLATE_NEW = "template_new"
+
+        /** "Apply the proposals" of a finished workout (id `apply:<workout id>`, JSON `{exercise_ids}`); idempotent on the server. */
+        const val APPLY = "wo_apply"
+
         /** A list item add/tick (id `list:<item client id>` or `list:<ref>:<item id>`). */
         const val LIST = "list"
 
@@ -41,7 +50,7 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         const val CHAT_DELETE = "chat_delete"
 
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
     }
 }
 

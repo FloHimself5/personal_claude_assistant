@@ -578,7 +578,7 @@ private fun LegacyStepper(value: String, label: String, onMinus: () -> Unit, onP
 }
 
 @Composable
-private fun ExercisePicker(
+internal fun ExercisePicker(
     all: List<io.github.jarvis.companion.data.WoExercise>,
     de: Boolean,
     onPick: (Int) -> Unit,

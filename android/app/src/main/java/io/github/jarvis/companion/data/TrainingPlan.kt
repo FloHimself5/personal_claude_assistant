@@ -307,6 +307,48 @@ object RunLogic {
     fun progress(rows: Collection<List<RunRow>>): Pair<Int, Int> = rows.sumOf { r -> r.count { it.done != null } } to rows.sumOf { it.size }
 }
 
+/** A type edited on the phone, not yet confirmed by the server ([synced] = the server answered; it stays until the next refresh). */
+data class LocalType(val type: WoTemplate, val baseRev: Int, val synced: Boolean = false, val cid: String? = null)
+
+/** Edits made on the phone laid over the cached server list (offline editing of the plan). */
+object TypeOverlay {
+    /** Server list with the phone's edits on top; types made offline (negative ids) are appended. A synced entry the server has caught up with is dropped. */
+    fun merge(server: List<WoTemplate>, overlay: Map<Int, LocalType>): List<WoTemplate> {
+        val ids = server.map { it.id }.toSet()
+        val merged = server.map { s ->
+            val o = overlay[s.id]
+            if (o == null || (o.synced && s.rev >= o.type.rev)) s else o.type.copy(previous = s.previous, lastDone = s.lastDone)
+        }
+        return merged + overlay.values.filter { it.type.id !in ids }.map { it.type }
+    }
+
+    fun typeJson(t: WoTemplate): JSONObject = JSONObject().apply {
+        put("id", t.id); put("name", t.name); put("note", t.note); put("rev", t.rev); put("archived", t.archived)
+        t.lastDone?.let { put("last_done", it) }
+        put("exercises", JSONArray(t.exercisesEn)); put("exercises_de", JSONArray(t.exercisesDe))
+        put("items", PlanLogic.itemsJson(t.plan))
+    }
+
+    fun toJson(overlay: Map<Int, LocalType>): JSONObject = JSONObject().put(
+        "types",
+        JSONArray(overlay.values.map { JSONObject().put("base_rev", it.baseRev).put("synced", it.synced).put("cid", it.cid ?: JSONObject.NULL).put("doc", typeJson(it.type)) }),
+    )
+
+    fun fromJson(o: JSONObject?): Map<Int, LocalType> {
+        val a = o?.optJSONArray("types") ?: return emptyMap()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { e ->
+            val t = e.optJSONObject("doc")?.let(WorkoutParse::template) ?: return@mapNotNull null
+            LocalType(t, e.optInt("base_rev"), e.optBoolean("synced"), if (e.isNull("cid")) null else e.optString("cid"))
+        }.associateBy { it.type.id }
+    }
+
+    /** Body of a queued edit of a type (the full edited doc, based on [LocalType.baseRev]); `id` is for the sender, who sends the rest as the PUT body. */
+    fun putOp(o: LocalType): JSONObject = PlanLogic.putBody(o.baseRev, o.type.name, o.type.note, o.type.plan, o.type.archived).put("id", o.type.id)
+
+    /** Body of a queued create for a type made offline (deduped by its client id). */
+    fun createOp(o: LocalType): JSONObject = JSONObject().put("client_id", o.cid).put("name", o.type.name).put("note", o.type.note).put("items", PlanLogic.itemsJson(o.type.plan))
+}
+
 /** Pure helpers of the Today tab: which type to suggest, how long ago a type was done. */
 object TrainingHomeLogic {
     /** Days between [lastDone] (local ISO) and [today]; null when never done or unreadable. */

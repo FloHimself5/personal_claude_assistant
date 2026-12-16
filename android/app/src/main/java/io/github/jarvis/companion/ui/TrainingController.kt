@@ -2,6 +2,12 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
+import io.github.jarvis.companion.data.LocalType
+import io.github.jarvis.companion.data.PlanItem
+import io.github.jarvis.companion.data.PlanLogic
+import io.github.jarvis.companion.data.TypeOverlay
+import io.github.jarvis.companion.data.WoTemplate
 import io.github.jarvis.companion.data.ChartMetric
 import io.github.jarvis.companion.data.Draft
 import io.github.jarvis.companion.data.LocalSet
@@ -95,12 +101,19 @@ class TrainingController(
     private var serverList: List<WoListItem> = emptyList()
     private var localEx: List<LocalEx> = emptyList()
 
+    /** Plan edits made on the phone, laid over the cached server types until the server confirms them. */
+    private var overlay: Map<Int, LocalType> = emptyMap()
+    private var serverTypes: List<WoTemplate> = emptyList()
+
     /** The shared outbox; set by the view model (registers the workout sender). */
     var offline: OfflineController? = null
         set(v) {
             field = v
             v?.register(QueuedOp.WORKOUT) { a, op -> sendSync(a, op) }
             v?.register(QueuedOp.EXERCISE) { a, op -> sendExercise(a, op) }
+            v?.register(QueuedOp.TEMPLATE) { a, op -> sendTemplate(a, op) }
+            v?.register(QueuedOp.TEMPLATE_NEW) { a, op -> sendTemplateNew(a, op) }
+            v?.register(QueuedOp.APPLY) { a, op -> sendApply(a, op) }
             v?.let { o -> scope.launch { o.state.collect { st -> _state.update { it.copy(pending = st.pending.count { op -> op.kind == QueuedOp.WORKOUT }) } } } }
         }
 
@@ -134,9 +147,12 @@ class TrainingController(
         val st = cache.getJson(STATE)?.let(WorkoutParse::state)
         serverList = cache.getJson(LIST)?.let(WorkoutParse::list).orEmpty()
         val weeks = cache.getJson("$WEEKS${_state.value.weeksRange}")?.let(WorkoutParse::weeks)
+        overlay = TypeOverlay.fromJson(cache.getJson(OVERLAY))
+        serverTypes = st?.templates ?: pack.templates
         _state.update {
             it.copy(
-                state = (st ?: it.state ?: WoState(pack.unit, pack.sharePartner, pack.restSeconds, null, WoWeek("", 0, 0, 0.0), pack.templates)).copy(active = null),
+                state = (st ?: it.state ?: WoState(pack.unit, pack.sharePartner, pack.restSeconds, null, WoWeek("", 0, 0, 0.0), pack.templates))
+                    .let { s -> s.copy(templates = TypeOverlay.merge(serverTypes, overlay)) }.copy(active = null),
                 exercises = (pack.exercises + localExercises()).ifEmpty { it.exercises }, restTotal = st?.restSeconds ?: pack.restSeconds, weeks = weeks ?: it.weeks,
             )
         }
@@ -226,6 +242,7 @@ class TrainingController(
                 cache.put(STATE, st)
                 cache.put(LIST, list)
                 cache.put("$WEEKS${_state.value.weeksRange}", weeks)
+                saveOverlay(overlay.filterValues { !it.synced }) // what the server confirmed is in the fresh list now
                 loadCached()
                 reconcileLocalEx()
                 _state.update { it.copy(loading = false, error = null, stale = false, asOf = 0) }
@@ -482,6 +499,118 @@ class TrainingController(
         }
     }
 
+    // -- the plan: workout types (all writes go through the outbox, so they work offline too) --------
+    private fun saveOverlay(next: Map<Int, LocalType>) {
+        overlay = next
+        cache.put(OVERLAY, TypeOverlay.toJson(next))
+        _state.update { u -> u.copy(state = u.state?.copy(templates = TypeOverlay.merge(serverTypes, next))) }
+    }
+
+    /**
+     * Change a type. [base] is the version on screen; the edit is based on the revision the server last gave us (kept across
+     * several offline edits), the phone shows the edited type at once and the full doc goes out as one queued PUT (latest wins).
+     */
+    fun editType(base: WoTemplate, name: String? = null, note: String? = null, items: List<PlanItem>? = null, archived: Boolean? = null) {
+        val ex = _state.value.exercises.associateBy { it.id }
+        val plan = items ?: base.plan
+        val next = base.copy(
+            name = name?.trim()?.ifBlank { null } ?: base.name, note = note ?: base.note, plan = plan, archived = archived ?: base.archived,
+            items = plan.map { it.exerciseId to it.sets.map { s -> s.draft() } },
+            exercisesEn = plan.map { ex[it.exerciseId]?.nameEn ?: "#${it.exerciseId}" },
+            exercisesDe = plan.map { ex[it.exerciseId]?.nameDe ?: "#${it.exerciseId}" },
+        )
+        val prev = overlay[base.id]
+        val lt = LocalType(next, prev?.baseRev ?: base.rev, false, prev?.cid)
+        if (base.id < 0) { // made offline and not on the server yet: the queued create carries the latest content
+            val cid = lt.cid ?: return
+            if (archived == true) {
+                offline?.drop("tplc:$cid")
+                saveOverlay(overlay - base.id)
+            } else {
+                saveOverlay(overlay + (base.id to lt))
+                offline?.submit(QueuedOp.TEMPLATE_NEW, "tplc:$cid", TypeOverlay.createOp(lt).toString())
+            }
+            return
+        }
+        saveOverlay(overlay + (base.id to lt))
+        offline?.submit(QueuedOp.TEMPLATE, "tpl:${base.id}", TypeOverlay.putOp(lt).toString())
+    }
+
+    /** A new, empty type. Without a connection it lives on the phone (negative id, client id) and is created on the server later. */
+    fun createType(name: String) {
+        val n = name.trim().ifBlank { return }
+        val lt = LocalType(WoTemplate(local.newLocalId(), n, emptyList(), emptyList(), emptyList()), 0, false, OfflineLogic.newId())
+        saveOverlay(overlay + (lt.type.id to lt))
+        offline?.submit(QueuedOp.TEMPLATE_NEW, "tplc:${lt.cid}", TypeOverlay.createOp(lt).toString())
+    }
+
+    private suspend fun sendTemplateNew(a: Api, op: QueuedOp) {
+        val body = JSONObject(op.text)
+        val t = WorkoutParse.template(a.workoutsPost("/templates", body))
+        val old = overlay.values.firstOrNull { it.cid == body.optString("client_id") }
+        // edits made meanwhile (the queued create was replaced) are not lost: keep them as a PUT on the real type
+        val mine = old?.type
+        saveOverlay((overlay - (old?.type?.id ?: 0)) + (t.id to LocalType(t, t.rev, synced = true)))
+        if (mine != null && (mine.plan != t.plan || mine.name != t.name)) {
+            val lt = LocalType(mine.copy(id = t.id, rev = t.rev), t.rev, false)
+            saveOverlay(overlay + (t.id to lt))
+            offline?.submit(QueuedOp.TEMPLATE, "tpl:${t.id}", TypeOverlay.putOp(lt).toString())
+        }
+    }
+
+    private suspend fun sendTemplate(a: Api, op: QueuedOp) {
+        val body = JSONObject(op.text)
+        val id = body.getInt("id")
+        body.remove("id")
+        try {
+            val t = WorkoutParse.template(a.workoutsPut("/templates/$id", body))
+            // keep a newer local edit (queued while this one was on the wire); otherwise show the server's version until the next refresh
+            val mine = overlay[id]
+            if (mine == null || (mine.type.plan == t.plan && mine.type.name == t.name && mine.type.note == t.note)) {
+                saveOverlay(overlay + (id to LocalType(t, t.rev, synced = true)))
+            } else { // edited again while this one was on the wire: that edit now builds on the revision the server just made
+                val next = mine.copy(baseRev = t.rev)
+                saveOverlay(overlay + (id to next))
+                offline?.submit(QueuedOp.TEMPLATE, "tpl:$id", TypeOverlay.putOp(next).toString())
+            }
+        } catch (e: ApiException) {
+            if (e.code != 409) throw e
+            // someone else changed the plan: drop our edit, show the current version and say so
+            saveOverlay((overlay - id).let { m -> PlanLogic.staleTemplate(e.message)?.let { m + (id to LocalType(WorkoutParse.template(it), WorkoutParse.template(it).rev, synced = true)) } ?: m })
+            snack(R.string.ui_tr_stale)
+            refresh()
+        }
+    }
+
+    /**
+     * Apply the ticked proposals of a finished workout to its type (`POST /workouts/{id}/apply`). The phone shows the new targets
+     * at once; the call is queued, so it goes out when there is a connection (the server applies each exercise once).
+     */
+    fun applyProposals(summary: WoSummary, ids: Set<Int>) {
+        if (summary.id <= 0 || ids.isEmpty()) return
+        summary.templateId?.let { tid ->
+            serverTypes.firstOrNull { it.id == tid }?.let { t ->
+                val items = PlanLogic.applyLocal(t.plan, summary.proposals, ids)
+                saveOverlay(overlay + (tid to LocalType(t.copy(plan = items, rev = t.rev + 1, items = items.map { it.exerciseId to it.sets.map { s -> s.draft() } }), t.rev, synced = true)))
+            }
+        }
+        _state.update { u -> u.copy(finished = u.finished?.takeIf { it.id == summary.id }?.let { f -> f.copy(proposals = f.proposals.map { p -> if (p.exerciseId in ids) p.copy(applied = true) else p }) } ?: u.finished) }
+        offline?.submit(QueuedOp.APPLY, "apply:${summary.id}", PlanLogic.applyBody(ids).put("workout_id", summary.id).toString())
+        snack(R.string.ui_tr_applied)
+    }
+
+    private suspend fun sendApply(a: Api, op: QueuedOp) {
+        val body = JSONObject(op.text)
+        val wid = body.getInt("workout_id")
+        body.remove("workout_id")
+        try {
+            val r = a.workoutsPost("/$wid/apply", body)
+            r.optJSONObject("template")?.let(WorkoutParse::template)?.let { t -> saveOverlay(overlay + (t.id to LocalType(t, t.rev, synced = true))) }
+        } catch (e: ApiException) {
+            if (e.code != 404) throw e // no proposals (any more): nothing to apply
+        }
+    }
+
     fun deleteTemplate(id: Int) = online { a ->
         a.workoutsDelete("/templates/$id")
         refresh()
@@ -617,6 +746,7 @@ class TrainingController(
 
     companion object {
         const val PACK = "workouts/pack"
+        const val OVERLAY = "workouts/types-local"
         const val LOCAL_EX = "workouts/local-exercises"
         const val STATE = "workouts/state"
         const val LIST = "workouts/list"

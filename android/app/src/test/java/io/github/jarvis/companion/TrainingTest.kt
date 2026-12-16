@@ -292,6 +292,66 @@ class TrainingTest {
         assertEquals("a", back.superset)
     }
 
+    // -- outbox ops for the plan ---------------------------------------------------------------------
+    private val server = WorkoutParse.template(JSONObject(typeJson)) // rev 3
+
+    @Test
+    fun anOfflineEditSitsOnTopOfTheCachedTypeAndKeepsItsBaseRevision() {
+        val edited = server.copy(name = "Push B", plan = server.plan.map { it.copy(restS = 60) })
+        val lt = io.github.jarvis.companion.data.LocalType(edited, baseRev = 3)
+        val merged = io.github.jarvis.companion.data.TypeOverlay.merge(listOf(server), mapOf(server.id to lt))
+        assertEquals("Push B", merged.single().name)
+        assertEquals(server.lastDone, merged.single().lastDone) // server-owned fields stay
+        assertEquals(server.previous, merged.single().previous)
+        val op = io.github.jarvis.companion.data.TypeOverlay.putOp(lt)
+        assertEquals(4, op.getInt("id"))
+        assertEquals(3, op.getInt("rev")) // based on the revision we last saw, however many edits followed
+        assertEquals(60, op.getJSONArray("items").getJSONObject(0).getInt("rest_s"))
+    }
+
+    @Test
+    fun aConfirmedEditIsDroppedOnceTheServerListCaughtUp() {
+        val confirmed = io.github.jarvis.companion.data.LocalType(server.copy(rev = 4, name = "Push B"), 3, synced = true)
+        assertEquals("Push B", io.github.jarvis.companion.data.TypeOverlay.merge(listOf(server), mapOf(4 to confirmed)).single().name)
+        val fresh = server.copy(rev = 4, name = "Push C") // someone edited again: the server's list wins over a synced entry
+        assertEquals("Push C", io.github.jarvis.companion.data.TypeOverlay.merge(listOf(fresh), mapOf(4 to confirmed)).single().name)
+    }
+
+    @Test
+    fun aTypeMadeOfflineIsListedAndQueuedWithItsClientId() {
+        val made = io.github.jarvis.companion.data.LocalType(WoTemplate(-3, "Legs", emptyList(), emptyList(), emptyList(), plan = listOf(benchPlan)), 0, cid = "cid-1")
+        val merged = io.github.jarvis.companion.data.TypeOverlay.merge(listOf(server), mapOf(-3 to made))
+        assertEquals(listOf(4, -3), merged.map { it.id })
+        val body = io.github.jarvis.companion.data.TypeOverlay.createOp(made)
+        assertEquals("cid-1", body.getString("client_id"))
+        assertEquals("Legs", body.getString("name"))
+        assertEquals(1, body.getJSONArray("items").length())
+    }
+
+    @Test
+    fun theOverlaySurvivesTheCacheFile() {
+        val m = mapOf(4 to io.github.jarvis.companion.data.LocalType(server, 3), -3 to io.github.jarvis.companion.data.LocalType(WoTemplate(-3, "Legs", emptyList(), emptyList(), emptyList()), 0, cid = "c"))
+        val back = io.github.jarvis.companion.data.TypeOverlay.fromJson(io.github.jarvis.companion.data.TypeOverlay.toJson(m))
+        assertEquals(setOf(4, -3), back.keys)
+        assertEquals(server.plan, back[4]!!.type.plan)
+        assertEquals("c", back[-3]!!.cid)
+        assertEquals(3, back[4]!!.baseRev)
+    }
+
+    @Test
+    fun applyingProposalsWritesTheNextRowsAndFailsIntoThePlanLocally() {
+        val s = WorkoutParse.summary(
+            JSONObject(
+                """{"id": 9, "template_id": 4, "exercises": [], "proposals": [{"exercise_id": 7, "name": "Bench", "rule": "linear", "action": "increase", "fails": 2,
+                   "current": [{"type": "working", "reps": 8, "weight_kg": 60}], "next": [{"type": "working", "reps": 8, "weight_kg": 62.5}], "applied": false}]}""",
+            ),
+        )
+        val items = PlanLogic.applyLocal(server.plan, s.proposals, setOf(7))
+        assertEquals(listOf(62.5), items.single().sets.map { it.weightKg })
+        assertEquals(2, items.single().rule.fails)
+        assertEquals(server.plan, PlanLogic.applyLocal(server.plan, s.proposals, emptySet())) // skipping leaves the plan unchanged
+    }
+
     @Test
     fun theLocalWorkoutKeepsItsPlanAndRevisionOnDisk() {
         val w = LocalWorkout("w1", -1, "2026-12-16T17:50:00", templateId = 4, templateRev = 3, plan = mapOf(7 to benchPlan), notes = mapOf(7 to "seat 4"))
