@@ -19,32 +19,38 @@ SCHEMA = """# Code map schema
 graph.json = {nodes: [...], edges: [...], summary: {...}}
 
 node: id, kind, path, loc, cluster, tags[], meta{}
-- kinds: py_module feature llm_tool route script kt_file kt_package agent skill mcp_server config_key test
+- kinds: py_module feature llm_tool route script kt_file kt_package web_client agent skill mcp_server
+  config_key test
+- llm_tool: orphan = registered by no feature (tools are model-invoked); meta.feature = owning feature
+- route: orphan = no client calls it; meta.callers = client types (kotlin kiosk admin dashboard script / none)
 - meta.fan_in / meta.fan_out: distinct neighbours (inbound without test edges / outbound)
 - tags: orphan (no inbound edge, not an entry point), untested (py_module no test imports),
   entry_point, private (only from --private-dir), test
 - meta.calls: runtime call count from --usage (llm_tool; 0 = never seen), meta.last_seen
 
 edge: src, dst, kind, weight
-- kinds: imports registers calls_script calls_route tests uses_tool configures
+- kinds: imports references registers calls_script calls_route tests uses_tool configures
+  (references = Kotlin file uses a top-level symbol declared in another file)
 
 --usage file (see usage.py): {"tool_name": count, "_last_seen": {...}}; a name matches llm_tool `tool:<name>`
-(an `mcp__server__name` key matches by its last part).
+(an `mcp__server__name` key matches by its last part). `_window` = {first, last, days} is shown in the viewer.
 """
 
 ORPHAN_KINDS = {"py_module", "kt_file", "script", "llm_tool", "route"}
+CALLER_KIND = {"kt_file": "kotlin", "script": "script"}
 
 
 def build(root: Path, private_dir: Path | None = None, usage: dict | None = None) -> dict:
     nodes, edges, facts = sc.scan_python(root)
     for part in (
-        sc.scan_features(root, facts),
+        sc.scan_features(root, facts, nodes),
         sc.scan_scripts(root, facts, private_dir),
     ):
         nodes += part[0]
         edges += part[1]
     routes = {x["id"]: x["meta"] for x in nodes if x["kind"] == "route"}
-    parts = [sc.scan_kotlin(root, routes)]
+    parts = [sc.scan_kotlin(root, routes), sc.scan_web_clients(root, facts, routes)]
+    parts.append(([], sc.scan_script_routes(root, routes, [x for x in nodes if x["kind"] == "script"])))
     tool_ids = {x["id"] for x in nodes if x["kind"] == "llm_tool"}
     mcp_ids = {x["id"] for x in nodes if x["kind"] == "mcp_server"}
     parts.append(sc.scan_agents(root, tool_ids, mcp_ids))
@@ -69,6 +75,8 @@ def finish(nodes: list[dict], edges: list[tuple], root: Path, usage: dict) -> di
             agg[(s, d, k)] = agg.get((s, d, k), 0) + w
     elist = [{"src": s, "dst": d, "kind": k, "weight": w} for (s, d, k), w in sorted(agg.items())]
     fan_in: dict[str, set] = {}
+    reg_in: dict[str, set] = {}  # llm_tool: registered by a feature
+    callers: dict[str, set] = {}  # route: client types that call it
     fan_out: dict[str, set] = {}
     tested: set[str] = set()
     for ed in elist:
@@ -77,6 +85,12 @@ def finish(nodes: list[dict], edges: list[tuple], root: Path, usage: dict) -> di
             tested.add(ed["dst"])
         else:
             fan_in.setdefault(ed["dst"], set()).add(ed["src"])
+        if ed["kind"] == "registers":
+            reg_in.setdefault(ed["dst"], set()).add(ed["src"])
+        if ed["kind"] == "calls_route":
+            src = merged[ed["src"]]
+            who = src["meta"].get("client") or CALLER_KIND.get(src["kind"], src["kind"])
+            callers.setdefault(ed["dst"], set()).add(who)
     entry_mods = {f"py:{m}" for m in sc.project_scripts(root).values()}
     for x in merged.values():
         i = x["id"]
@@ -92,7 +106,10 @@ def finish(nodes: list[dict], edges: list[tuple], root: Path, usage: dict) -> di
             or (x["kind"] == "py_module" and last in {"main", "__main__"})
         ):
             tags.add("entry_point")
-        if x["kind"] in ORPHAN_KINDS and not tags & {"entry_point", "test"} and not fan_in.get(i):
+        if x["kind"] == "route":
+            x["meta"]["callers"] = sorted(callers.get(i, ())) or ["none"]
+        used = {"llm_tool": reg_in, "route": callers}.get(x["kind"], fan_in)
+        if x["kind"] in ORPHAN_KINDS and not tags & {"entry_point", "test"} and not used.get(i):
             tags.add("orphan")
         if x["kind"] == "py_module" and i not in tested and not is_pkg_init:
             tags.add("untested")
@@ -116,7 +133,18 @@ def finish(nodes: list[dict], edges: list[tuple], root: Path, usage: dict) -> di
     for ed in elist:
         ecounts[ed["kind"]] = ecounts.get(ed["kind"], 0) + 1
     top = sorted(nl, key=lambda n: -n["meta"]["fan_in"])[:10]
-    summary = {"nodes": counts, "edges": ecounts, "top_fan_in": [[t["id"], t["meta"]["fan_in"]] for t in top]}
+    orphans: dict[str, int] = {}
+    for x in nl:
+        if "orphan" in x["tags"]:
+            orphans[x["kind"]] = orphans.get(x["kind"], 0) + 1
+    summary = {
+        "nodes": counts,
+        "edges": ecounts,
+        "orphans": orphans,
+        "top_fan_in": [[t["id"], t["meta"]["fan_in"]] for t in top],
+    }
+    if "_window" in usage:
+        summary["usage_window"] = usage["_window"]
     return {"nodes": nl, "edges": elist, "summary": summary}
 
 

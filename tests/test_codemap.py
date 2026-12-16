@@ -7,10 +7,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "codemap"))
+import build  # noqa: E402
 import usage  # noqa: E402
 import viewer  # noqa: E402
-
-import build  # noqa: E402
 
 
 def w(root: Path, rel: str, text: str) -> None:
@@ -171,5 +170,84 @@ def test_viewer_controls_present(tmp_path):
         'data-nb="2"',
         'id="dt"',
         "showing 600 of",
+        'id="dwin"',
+        "references",
     ):
         assert needle in html, needle
+
+
+def test_kotlin_references_and_orphans(tmp_path):
+    make_tree(tmp_path)
+    kt = "android/app/src/main/java/x/y/"
+    w(tmp_path, kt + "ui/Home.kt", "package x.y.ui\n@Composable\nfun HomeScreen() { Widget() }\n")
+    w(tmp_path, kt + "ui/Widget.kt", "package x.y.ui\n@Composable\nfun Widget() {}\n")
+    w(tmp_path, kt + "ui/Lonely.kt", "package x.y.ui\n@Composable\nfun LonelyThing() {}\n")
+    w(tmp_path, kt + "ui/OnlyPreview.kt", "package x.y.ui\n@Composable\nfun PreviewedOnly() {}\n")
+    w(
+        tmp_path,
+        kt + "ui/Prev.kt",
+        'package x.y.ui\n// LonelyThing in a comment\nval s = "LonelyThing"\n'
+        "@Preview\n@Composable\nfun P() { PreviewedOnly() }\n",
+    )
+    w(
+        tmp_path,
+        kt + "MainActivity.kt",
+        "package x.y\nclass MainActivity : AppCompatActivity() { fun go() { HomeScreen() } }\n",
+    )
+    g = build.build(tmp_path)
+    ids = {n["id"]: n for n in g["nodes"]}
+    ek = edge_kinds(g)
+    home, widget = (f"kt:{kt}ui/{n}.kt" for n in ("Home", "Widget"))
+    assert (f"kt:{kt}MainActivity.kt", home, "references") in ek
+    assert (home, widget, "references") in ek
+    assert "orphan" not in ids[widget]["tags"] and "orphan" not in ids[home]["tags"]
+    assert "orphan" in ids[f"kt:{kt}ui/Lonely.kt"]["tags"]  # comment/string mentions do not count
+    assert "orphan" in ids[f"kt:{kt}ui/OnlyPreview.kt"]["tags"]  # preview-only use
+
+
+def test_tool_ownership_and_route_callers(tmp_path):
+    make_tree(tmp_path)
+    pk = "src/mypkg"
+    w(tmp_path, f"{pk}/helpers.py", "@tool('free_tool', 'd', {})\nasync def t(a): ...\n")
+    feat = tmp_path / pk / "notes/feature.py"
+    w(tmp_path, f"{pk}/notes/feature.py", feat.read_text() + "from .. import helpers\n")
+    w(tmp_path, f"{pk}/kiosk/web/app.js", "fetch(`/notes/${id}`)\n")
+    w(tmp_path, "scripts/c.py", "URL = '/notes/1'\n")
+    ids = {n["id"]: n for n in build.build(tmp_path)["nodes"]}
+    assert ids["tool:free_tool"]["meta"]["feature"] == "NotesFeature"
+    assert "orphan" not in ids["tool:free_tool"]["tags"]
+    route = ids["route:GET /notes/{nid}"]
+    assert route["meta"]["callers"] == ["kiosk", "kotlin", "script"]
+    assert "orphan" not in route["tags"]
+    assert ids["web:src/mypkg/kiosk/web/app.js"]["kind"] == "web_client"
+
+
+def test_unregistered_tool_and_unused_route_are_orphans(tmp_path):
+    make_tree(tmp_path)
+    w(
+        tmp_path,
+        "src/mypkg/stray.py",
+        "@tool('stray', 'd', {})\nasync def t(a): ...\n@router.post('/nobody')\ndef p(): ...\n",
+    )
+    ids = {n["id"]: n for n in build.build(tmp_path)["nodes"]}
+    assert "orphan" in ids["tool:stray"]["tags"]
+    assert ids["route:POST /nobody"]["meta"]["callers"] == ["none"]
+    assert "orphan" in ids["route:POST /nobody"]["tags"]
+
+
+def test_usage_window_and_gz(tmp_path):
+    import gzip
+
+    d = tmp_path / "logs"
+    d.mkdir()
+    (d / "assistant-2026-12-10.log").write_text(LOG)
+    with gzip.open(d / "assistant-2026-12-01.log.gz", "wt") as fh:
+        fh.write("2026-12-01 08:00:00,000 INFO    x: turn done key=K tools=old_tool\n")
+    out = tmp_path / "usage.json"
+    assert usage.main([str(d), "--out", str(out)]) == 0
+    u = json.loads(out.read_text())
+    assert u["old_tool"] == 1
+    assert u["_window"] == {"first": "2026-12-01", "last": "2026-12-15", "days": 15, "active_days": 3}
+    assert "_dates" not in u
+    graph = {"nodes": [], "edges": [], "summary": {"usage_window": u["_window"]}}
+    assert "usage_window" in viewer.render(graph)
