@@ -7,9 +7,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "codemap"))
-import build  # noqa: E402
 import usage  # noqa: E402
 import viewer  # noqa: E402
+
+import build  # noqa: E402
 
 
 def w(root: Path, rel: str, text: str) -> None:
@@ -227,7 +228,7 @@ def test_unregistered_tool_and_unused_route_are_orphans(tmp_path):
     w(
         tmp_path,
         "src/mypkg/stray.py",
-        "@tool('stray', 'd', {})\nasync def t(a): ...\n@router.post('/nobody')\ndef p(): ...\n",
+        "@tool('stray', 'd', {})\nasync def t(a): ...\n" + "@router.post('/nobody')\ndef p(): ...\n",
     )
     ids = {n["id"]: n for n in build.build(tmp_path)["nodes"]}
     assert "orphan" in ids["tool:stray"]["tags"]
