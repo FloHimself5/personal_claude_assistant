@@ -84,6 +84,6 @@ async def test_read_and_binary_refused(env):
 async def test_listed_and_found(env):
     store, tools, _ = env
     await w(tools, "story-log", "x", title="Story log")
-    assert "Story log" in text(await tools["file_list"]({"category": "learning"}))
+    assert "Story log" in text(await tools["file_find"]({"category": "learning"}))
     assert "Story log" in text(await tools["file_find"]({"query": "story"}))
     assert store.resolve("1") == (store.root / "learning" / "story-log.md").resolve()

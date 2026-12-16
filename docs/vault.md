@@ -10,7 +10,7 @@ the key nor any decryption code.
 |---|---|
 | Phone (Android) | Derives the key from your vault passphrase, encrypts every file before upload, decrypts in memory to view. |
 | Server (`library/vault.py`) | Stores ciphertext blobs (`<data_dir>/vault/blobs/<id>.vblob`) and metadata in `<data_dir>/vault/vault.db`. No crypto code. |
-| Jarvis (model + tools) | `vault_list` lists names, sizes, dates and the count (hidden names as "Hidden item"; says when the vault isn't set up). `/vault` shows the status and how to add / open. `file_list` / `file_find` also show vault items as `🔒 vault:<id> <name>` lines. Any attempt to read, open, send or summarise one returns "This file is in the vault; only you can open it in the app." |
+| Jarvis (model + tools) | `vault_list` lists names, sizes, dates and the count (hidden names as "Hidden item"; says when the vault isn't set up). `/vault` shows the status and how to add / open. `file_find` also show vault items as `🔒 vault:<id> <name>` lines. Any attempt to read, open, send or summarise one returns "This file is in the vault; only you can open it in the app." |
 | Dashboard `/vault` | Read-only page that downloads ciphertext and decrypts in the browser (WebCrypto) after you type the passphrase. |
 
 **Format v1** (`android/.../vault/VaultCrypto.kt`, `dashboard/static/vault.js`):

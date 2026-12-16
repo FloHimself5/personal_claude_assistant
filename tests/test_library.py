@@ -147,7 +147,7 @@ def test_resolve_ids_and_paths(env, tmp_path):
 
 def handlers(store, inbox, choose=None):
     server, names = create_library_server(store, inbox, choose)
-    assert names[0] == "mcp__library__file_save" and len(names) == 8
+    assert names[0] == "mcp__library__file_save" and len(names) == 6
     return {t.name: t.handler for t in library_tools(store, inbox, choose)}
 
 
@@ -174,8 +174,8 @@ async def test_tools_save_find_update(env):
         await h["file_save"]({"inbox_path": "/etc/hosts", "title": "t", "category": "x"})
     )
     assert "#1 My thesis (thesis" in text(await h["file_find"]({"query": "thesis"}))
-    assert "Categories: thesis 1" in text(await h["file_list"]({}))
-    assert "summary: Final" in text(await h["file_info"]({"id": 1}))
+    assert "Categories: thesis 1" in text(await h["file_find"]({}))
+    assert "summary: Final" in text(await h["file_find"]({"id": 1}))
     assert "library/letters/" in text(await h["file_update"]({"id": 1, "category": "letters"}))
     secret = put(inbox, "env", b"X=1")
     assert "secret" in text(await h["file_save"]({"inbox_path": secret.name, "title": "t", "category": "x"}))
