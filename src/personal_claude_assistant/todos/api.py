@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from ..app_api.dedupe import ClientIds
 from .format import group_todos, is_slipped
 from .parse import parse_quick, parse_when
+from .kiosk_view import kiosk_todos
 from .store import UNSET, Todo, TodoStore
 
 ReadJson = Callable[[Request, int], Awaitable[dict[str, Any]]]
@@ -84,7 +85,11 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
         status: str | None = "open", project: str | None = None, hidden: bool = False
     ) -> dict[str, Any]:
         rows = store.list(status, project=project, include_hidden=hidden)
-        return {"items": todo_dicts(rows), "open": len(store.list("open"))}
+        return {
+            "items": todo_dicts(rows),
+            "open": len(store.list("open")),
+            "inbox": len(store.list(inbox=True)),
+        }
 
     def one(t: Todo) -> dict[str, Any]:
         return todo_json(t, _flags([t]))
@@ -95,10 +100,20 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
 
     @router.get("/todos")
     async def get_todos(
-        device: authed, status: str = "open", project: str | None = None, hidden: bool = False
+        device: authed,
+        status: str = "open",
+        project: str | None = None,
+        hidden: bool = False,
+        inbox: bool = False,
     ) -> dict[str, Any]:
-        """`{items: [todo], open}`; `status` open, done, archived or all; `project` filters by name;
-        snoozed items (`show_from` in the future) are left out unless `hidden=true`."""
+        """`{items: [todo], open, inbox}`; `status` open, done, archived or all; `project` filters by name;
+        snoozed items (`show_from` in the future) are left out unless `hidden=true`; `inbox=true` lists the
+        automation items waiting to be accepted instead. A kiosk device gets the household-safe selection
+        (`kiosk_view.kiosk_todos`: due today / overdue, max 7, plus `today`, `slipped`, `slipped_items`)."""
+        if getattr(device, "is_kiosk", False):
+            return kiosk_todos(store.list("open"), datetime.now())
+        if inbox:
+            return {**listing(), "items": todo_dicts(store.list(inbox=True))}
         if status not in ("open", "done", "all", "archived"):
             raise HTTPException(400, "status must be open, done, archived or all")
         return listing(None if status == "all" else status, project, hidden)
@@ -205,6 +220,22 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
             t = store.reschedule(todo_id, due, kind)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
+        if t is None:
+            raise HTTPException(404, "no such todo")
+        return result(t)
+
+    @router.post("/todos/{todo_id}/accept")
+    async def accept_todo(todo_id: int, device: authed) -> dict[str, Any]:
+        """Take an Inbox item (an automation's to-do) onto the list."""
+        t = store.accept(todo_id)
+        if t is None:
+            raise HTTPException(404, "no such todo")
+        return result(t)
+
+    @router.post("/todos/{todo_id}/drop")
+    async def drop_todo(todo_id: int, device: authed) -> dict[str, Any]:
+        """Archive an Inbox item (never a hard delete)."""
+        t = store.drop(todo_id)
         if t is None:
             raise HTTPException(404, "no such todo")
         return result(t)

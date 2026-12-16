@@ -302,12 +302,12 @@ def test_expire_stale_archives_never_deletes(store):
     assert counts == {"done_archived": 1, "expired": 2}
     archived = {t.id for t in store.list("archived")}
     assert archived == {done_old.id, trip.id, gift.id}
-    open_ids = {t.id for t in store.list("open")}
+    open_ids = {t.id for t in store.list("open")} | {t.id for t in store.list(inbox=True)}
     assert {fresh_auto.id, mine.id} <= open_ids and trip.id not in open_ids
     assert store.get(done_old.id) is not None  # still in the table
     assert store.expire_stale(NOW) == {"done_archived": 0, "expired": 0}  # idempotent
     store.update(trip.id, archived=False)
-    assert trip.id in {t.id for t in store.list("open")}
+    assert trip.id in {t.id for t in store.list(inbox=True)}
 
 
 def test_upkeep_feature_sweep(store):

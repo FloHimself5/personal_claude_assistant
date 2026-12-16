@@ -244,6 +244,9 @@ body.night #tiles.editing .tile:not(.lift) { animation: none; outline: 3px dashe
 /* check-off = "strike and fade": a line draws through, the row dims and stays */
 .row .grow::after { content: ""; position: absolute; left: -2px; right: -2px; top: 52%; height: 3px; border-radius: 2px; background: var(--m);
   transform-origin: 0 50%; transform: scaleX(0); transition: transform .35s ease; }
+.row.todo { overflow-wrap: anywhere; word-break: break-word; }
+.row.late { color: var(--wn); }
+.slipped-head { cursor: pointer; }
 .row.done { opacity: .55; }
 .row.done .grow { color: var(--m); }
 .row.done .grow::after { transform: scaleX(1); }

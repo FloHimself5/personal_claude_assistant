@@ -191,7 +191,7 @@ def test_today_tile_has_no_weather_and_panel_no_departures():
     tile = js.split("// Today: weekday and date", 1)[1].split("// Weather:", 1)[0]
     assert "glance.weather" not in tile and "visibleDeps()" in tile
     panel = js.split("async function pToday(body)", 1)[1].split("// weather panel", 1)[0]
-    assert "departures" not in panel and "weather" not in panel and "slice(0, 10)" in panel
+    assert "departures" not in panel and "weather" not in panel and "slice(0, 7)" in panel
 
 
 def test_departure_filter_and_switch_are_persisted_and_applied_everywhere():

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.actions import durable_choices, register_action
 from ..core.interfaces import Card, CardButton
 from ..todos.store import MAX_TEXT as TODO_MAX_TEXT
-from ..todos.store import parse_due
+from ..todos.store import TodoRejected, parse_due
 from .store import Message, MessageStore, now_iso
 
 if TYPE_CHECKING:
@@ -214,10 +214,18 @@ class MessageService:
         if self.todos is None:
             return False  # no todo store here: leave it pending
         try:
-            self.todos.add(self._todo_marker(m), due=m.due, source="message")
-        except ValueError:
-            log.warning("messages: bad todo #%s, adding without due date", m.id)
-            self.todos.add(self._todo_marker(m), source="message")
+            try:
+                self.todos.add(self._todo_marker(m), due=m.due, source="message")
+            except TodoRejected:
+                raise
+            except ValueError:
+                log.warning("messages: bad todo #%s, adding without due date", m.id)
+                self.todos.add(self._todo_marker(m), source="message")
+        except TodoRejected as e:  # not a to-do (an idea, an error, a test step): say so, do not retry
+            self.store.mark_delivered(m.id)
+            self.store.mark_read(m.id)
+            await self._note(f"📝 {self.person(m.from_instance)} sent: {m.text}\nNot added to the list: {e}")
+            return True
         self.store.mark_delivered(m.id)
         self.store.mark_read(m.id)  # nothing to read: no "read by" line for todos
         due = f" (due {m.due})" if m.due else ""

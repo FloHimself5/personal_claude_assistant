@@ -262,14 +262,14 @@ async def test_trip_prep_do_undo(env):
         and "Warm jacket, hat and gloves" in items
         and "ID / passport" in items
     )
-    todos = env.todos.list()
+    todos = env.todos.list(inbox=True)
     assert [t.text for t in todos] == [
         "Check documents and tickets for Berlin trip",
         "Check in / confirm bookings for Berlin trip",
     ]
     assert await env.svc.trip_prep() == 0  # once per trip
     assert await env.auto.undo(row["id"]) == "undone"
-    assert env.lists.all() == [] and env.todos.list() == []
+    assert env.lists.all() == [] and env.todos.list(inbox=True) == []
 
 
 async def test_trip_detection_and_window(env):
@@ -321,13 +321,13 @@ async def test_gift_prep_local_ideas_first_do_undo(env):
     assert calls == []  # three local ideas: no model
     (row,) = rows(env, S.GIFT)
     assert row["state"] == "done" and "Sam's birthday is Mon 21 Dec" in row["title"]
-    (t,) = env.todos.list()
+    (t,) = env.todos.list(inbox=True)
     assert (
         t.text == "Gift for Sam (21.12.): Sailing book; Good coffee beans; Pocket knife"
         and t.due == "2026-12-18"
     )
     assert await env.svc.gift_prep() == 0  # once per birthday
-    assert await env.auto.undo(row["id"]) == "undone" and env.todos.list() == []
+    assert await env.auto.undo(row["id"]) == "undone" and env.todos.list(inbox=True) == []
 
 
 async def test_gift_prep_model_fills_gaps_only_with_budget(env):
@@ -343,13 +343,13 @@ async def test_gift_prep_model_fills_gaps_only_with_budget(env):
     env.auto.policy.budget = lambda: SimpleNamespace(reached=lambda: True)
     assert await env.svc.gift_prep() == 1
     assert prompts == []  # budget used up: local ideas only
-    assert env.todos.list()[0].text == "Gift for Sam (21.12.): Sailing book"
-    env.todos.delete(env.todos.list()[0].id)
+    assert env.todos.list(inbox=True)[0].text == "Gift for Sam (21.12.): Sailing book"
+    env.todos.delete(env.todos.list(inbox=True)[0].id)
     env.auto.policy.budget = None
     env.svc.store.delete("gift:sam|2026-12-21")
     await env.svc.gift_prep()
     assert len(prompts) == 1 and "Sam" not in prompts[0]  # generic prompt, no name
-    assert env.todos.list()[0].text == "Gift for Sam (21.12.): Sailing book; Board game; Scarf"
+    assert env.todos.list(inbox=True)[0].text == "Gift for Sam (21.12.): Sailing book; Board game; Scarf"
 
 
 async def test_gift_prep_window_and_off(env):
@@ -357,7 +357,7 @@ async def test_gift_prep_window_and_off(env):
     assert await env.svc.gift_prep() == 0
     sam(env)
     env.auto.policy.levels[S.GIFT] = "off"
-    assert await env.svc.gift_prep() == 0 and env.todos.list() == [] and rows(env) == []
+    assert await env.svc.gift_prep() == 0 and env.todos.list(inbox=True) == [] and rows(env) == []
 
 
 async def test_tick_runs_all_and_survives_errors(env):

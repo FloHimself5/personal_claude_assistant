@@ -23,6 +23,9 @@ MIN_TEXT = 3
 KINDS = ("task", "bill", "errand", "chore", "follow_up", "someday", "note", "idea", "test", "error")
 """`kind`: the first five are real to-dos; `someday` has no date; the last three mark archived non-to-dos."""
 AUTOMATION_SOURCES = ("mail_auto", "travel_auto", "birthday", "routine", "routines", "system")
+INBOX_SOURCES = ("mail_auto", "travel_auto", "birthday", "system")
+"""Automation sources whose to-dos wait in the Inbox until accepted (`routine` is a user click: no inbox)."""
+BILL_LEAD_DAYS = 5
 DEDUPE_DAYS = 30
 SLIP_DAYS = 3
 DONE_ARCHIVE_DAYS = 7
@@ -50,6 +53,7 @@ class Todo:
     archived_at: str | None = None  # UTC ISO; set = archived (never hard-deleted by the upkeep)
     dedupe_key: str | None = None
     updated_at: str | None = None  # UTC ISO
+    accepted_at: str | None = None  # UTC ISO; an inbox source stays in the Inbox while this is unset
 
 
 class TodoRejected(ValueError):
@@ -175,7 +179,7 @@ def _now() -> str:
 
 _COLS = (
     "id, text, horizon, due, status, created_at, done_at, project, priority, repeat, remind_at,"
-    " source, kind, show_from, archived_at, dedupe_key, updated_at"
+    " source, kind, show_from, archived_at, dedupe_key, updated_at, accepted_at"
 )
 _MIGRATIONS = {
     "project": "TEXT NULL",
@@ -188,7 +192,16 @@ _MIGRATIONS = {
     "archived_at": "TEXT NULL",
     "dedupe_key": "TEXT NULL",
     "updated_at": "TEXT NULL",
+    "accepted_at": "TEXT NULL",
 }
+
+
+def in_inbox(t: Todo) -> bool:
+    """An open, unarchived to-do from an automation that the user has not accepted yet."""
+    return t.source in INBOX_SOURCES and t.accepted_at is None and t.archived_at is None and t.status == "open"
+
+
+_INBOX_SQL = "(source IN ({m}) AND accepted_at IS NULL)".format(m=",".join("?" * len(INBOX_SOURCES)))
 
 
 def _show_from(value: str | None) -> str | None:
@@ -234,6 +247,8 @@ class TodoStore:
             if col not in have:
                 try:
                     self._db.execute(f"ALTER TABLE todos ADD COLUMN {col} {decl}")
+                    if col == "accepted_at":  # rows that exist now were already on the list: not inbox items
+                        self._db.execute("UPDATE todos SET accepted_at=COALESCE(created_at, ?)", (_now(),))
                 except sqlite3.OperationalError as e:
                     if "duplicate column" not in str(e):
                         raise
@@ -329,9 +344,18 @@ class TodoStore:
     ) -> Todo:
         prio, rep = _enum(priority, PRIORITIES, "priority"), _enum(repeat, REPEATS, "repeat")
         now = _now()
+        show = _show_from(show_from)
+        accepted = now
+        if source in INBOX_SOURCES:
+            if kind == "bill":  # bills are accepted at once and appear 5 days before the deadline
+                if due and not show:
+                    day = parse_due(due) - timedelta(days=BILL_LEAD_DAYS)
+                    show = f"{day:%Y-%m-%d} 00:00" if day.date() > datetime.now().date() else None
+            else:
+                accepted = None
         cur = self._db.execute(
             "INSERT INTO todos (text, horizon, due, created_at, project, priority, repeat, remind_at,"
-            " source, kind, show_from, dedupe_key, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " source, kind, show_from, dedupe_key, updated_at, accepted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 text,
                 horizon,
@@ -343,9 +367,10 @@ class TodoStore:
                 _remind(remind_at),
                 source,
                 kind,
-                _show_from(show_from),
+                show,
                 key,
                 now,
+                accepted,
             ),
         )
         self._db.commit()
@@ -388,9 +413,11 @@ class TodoStore:
         project: str | None = None,
         include_hidden: bool = False,
         now: datetime | None = None,
+        inbox: bool = False,
     ) -> list[Todo]:
-        """Default view: not archived, and not snoozed (`show_from` in the future). `status="archived"` lists
-        the archive; `include_hidden=True` also returns snoozed rows."""
+        """Default view: not archived, not snoozed (`show_from` in the future) and not waiting in the Inbox.
+        `status="archived"` lists the archive; `include_hidden=True` also returns snoozed rows;
+        `inbox=True` lists only the open Inbox items (automation to-dos not yet accepted)."""
         where, args = [], []
         if project:
             where.append("project=? COLLATE NOCASE")
@@ -405,7 +432,14 @@ class TodoStore:
         if horizon:
             where.append("horizon=?")
             args.append(horizon)
-        if not include_hidden and status != "archived":
+        if inbox:
+            where.append(_INBOX_SQL)
+            args.extend(INBOX_SOURCES)
+            where.append("status='open'")
+        elif status != "archived":
+            where.append(f"NOT {_INBOX_SQL}")
+            args.extend(INBOX_SOURCES)
+        if not include_hidden and status != "archived" and not inbox:
             where.append("(show_from IS NULL OR show_from<=?)")
             args.append(f"{(now or datetime.now()):%Y-%m-%d %H:%M}")
         sql = f"SELECT {_COLS} FROM todos WHERE " + " AND ".join(where) + " ORDER BY due IS NULL, due, id"
@@ -502,6 +536,22 @@ class TodoStore:
             None,
             dedupe_key(t.text),
         )
+
+    def accept(self, todo_id: int) -> Todo | None:
+        """Take an Inbox item onto the list (idempotent)."""
+        t = self.get(todo_id)
+        if t is None:
+            return None
+        if t.accepted_at is None:
+            self._db.execute(
+                "UPDATE todos SET accepted_at=?, updated_at=? WHERE id=?", (_now(), _now(), todo_id)
+            )
+            self._db.commit()
+        return self.get(todo_id)
+
+    def drop(self, todo_id: int) -> Todo | None:
+        """Archive an Inbox item (never a hard delete)."""
+        return self.update(todo_id, archived=True)
 
     def reschedule(self, todo_id: int, due: str | None, kind: str | None = None) -> Todo | None:
         """Move `due` (None: no date), clear a snooze. A dated to-do is no longer `someday`; `kind="someday"`

@@ -1,0 +1,64 @@
+"""The wall kiosk's to-do selection: household-safe, due today or overdue, short and few.
+
+Never shown: archived or snoozed rows (the store's default view), Inbox items, automation-created items,
+private-tagged ones, notes / ideas / tests / errors and bills. Slipped items (see `is_slipped`) are not
+listed with the rest: they come back as a count plus a few titles for a collapsed section."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from .format import group_todos, is_slipped
+from .store import AUTOMATION_SOURCES, INBOX_SOURCES, Todo
+
+TILE_MAX = 3
+PANEL_MAX = 7
+SLIPPED_MAX = 5
+TITLE_CHARS = 60
+HIDDEN_KINDS = ("note", "idea", "test", "error", "bill")
+PRIVATE_PROJECTS = ("private", "privat", "personal", "persoenlich")
+
+
+def short_title(text: str, limit: int = TITLE_CHARS) -> str:
+    one = " ".join(text.split())
+    return one if len(one) <= limit else one[: limit - 1].rstrip() + "…"
+
+
+def household_safe(t: Todo) -> bool:
+    if t.status != "open" or t.archived_at is not None:
+        return False
+    if t.source in AUTOMATION_SOURCES or t.source in INBOX_SOURCES:
+        return False
+    if t.kind in HIDDEN_KINDS:
+        return False
+    return (t.project or "").strip().lower() not in PRIVATE_PROJECTS
+
+
+def kiosk_todos(rows: list[Todo], now: datetime) -> dict[str, Any]:
+    """`{items (<= 7, overdue first), today, slipped, slipped_items}`; `today` counts every eligible item
+    due today or overdue (not just the 7 listed), for the idle screen's one-line count."""
+    safe = [t for t in rows if household_safe(t)]
+    groups = group_todos(safe, now)
+    slipped = [t for t in groups["Overdue"] if is_slipped(t, now)]
+    slipped_ids = {t.id for t in slipped}
+    due = [t for t in [*groups["Overdue"], *groups["Today"]] if t.id not in slipped_ids]
+    overdue_ids = {t.id for t in groups["Overdue"]}
+    items = [
+        {
+            "id": t.id,
+            "text": short_title(t.text),
+            "done": False,
+            "overdue": t.id in overdue_ids,
+            "today": t.id not in overdue_ids,
+        }
+        for t in due[:PANEL_MAX]
+    ]
+    return {
+        "items": items,
+        "open": len(due),
+        "today": len(due),
+        "slipped": len(slipped),
+        "slipped_items": [short_title(t.text) for t in slipped[:SLIPPED_MAX]],
+        "kiosk": True,
+    }

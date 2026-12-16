@@ -322,6 +322,17 @@ async def test_todo_for_member(todo_pair):
     assert "[todo]" in a.recent_text()
 
 
+async def test_rejected_family_todo_is_answered_not_raised(todo_pair):
+    a, b, pa, pb = todo_pair
+    a.add_todo_for("Robert", "Idea: a robot vacuum for the hall")
+    await b.poll_once()  # must not raise TodoRejected
+    assert b.todos.list() == []
+    (note,) = pb.posts
+    assert "Not added to the list" in note["text"]
+    await b.poll_once()
+    assert len(pb.posts) == 1  # delivered once, not retried
+
+
 async def test_todo_for_command_and_errors(todo_pair):
     from personal_claude_assistant.messages.commands import run_todo_for
     from personal_claude_assistant.messages.tools import NAMES

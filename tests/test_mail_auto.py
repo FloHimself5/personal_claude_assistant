@@ -353,11 +353,11 @@ async def test_invoice_tell_files_draft_and_todo_undo_removes_both(env, monkeypa
     (draft,) = env.pw.store.drafts()
     assert draft.origin == "mail" and draft.fields.amount == 49.9 and draft.fields.type == "invoice"
     assert draft.fields.deadlines[0].date == "2026-12-24"
-    (todo,) = env.todos.list()
+    (todo,) = env.todos.list(inbox=True)
     assert todo.text == "Pay Stromwerk 49.90 EUR by 2026-12-24" and todo.due == "2026-12-24"
     assert_no_content(env, "GEHEIM-4711", "Anbei Ihre Rechnung")
     assert await env.auto.undo(row["id"]) == "undone"
-    assert env.pw.store.drafts() == [] and env.todos.list() == []
+    assert env.pw.store.drafts() == [] and env.todos.list(inbox=True) == []
 
 
 async def test_invoice_without_pdf_is_ignored_and_cap_is_tell(env):

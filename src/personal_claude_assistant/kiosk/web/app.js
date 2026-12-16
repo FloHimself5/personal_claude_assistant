@@ -55,7 +55,7 @@
       empty: "Nothing here.", clearDone: "Clear ticked", remove: "Remove", done: "Done", off: "Off", on: "On",
       unavailable: "Not available.", allLights: "All lights", confirmOff: "Confirm off", unreachDev: "not reachable",
       minutes: "min", custom: "Custom minutes", start: "Start", stopTimer: "Stop timer", timerDone: "Timer done - tap to dismiss",
-      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
+      departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", todosToday: "%s to-dos today", slipped: "%s slipped", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again", silent: "I could not hear anything. Hold the orb and speak.",
       sendfail: "Could not send, please try again",       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
@@ -85,7 +85,7 @@
       empty: "Nichts vorhanden.", clearDone: "Erledigte loeschen", remove: "Entfernen", done: "Erledigt", off: "Aus", on: "An",
       unavailable: "Nicht verfuegbar.", allLights: "Alle Lichter", confirmOff: "Aus bestaetigen", unreachDev: "nicht erreichbar",
       minutes: "Min", custom: "Minuten frei", start: "Start", stopTimer: "Timer stoppen", timerDone: "Timer fertig - tippen zum Beenden",
-      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
+      departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", todosToday: "%s Aufgaben heute", slipped: "%s liegengeblieben", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
       iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen", silent: "Ich habe nichts gehört. Orb halten und sprechen.",
       sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen",       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
@@ -1014,12 +1014,21 @@
     svg.setAttribute("class", "wxi k-" + skyKind(w && w.sky) + (night ? " night" : ""));
   }
   // open todos (read-only feed; 403/404/empty = no block)
+  // the server already filters for the wall (household-safe, due today / overdue, short titles): max 7 rows
   let todos = [];
+  let todoInfo = { today: 0, slipped: 0, slipped_items: [] };
   async function loadTodos() {
     if (!token) return;
     try {
       const r = await api("/todos", { quiet: true });
-      todos = r.ok ? pickTodos(((await r.json()).items || []), 10) : [];
+      if (r.ok) {
+        const body = await r.json();
+        todos = pickTodos(body.items || [], 7);
+        todoInfo = { today: body.today || 0, slipped: body.slipped || 0, slipped_items: body.slipped_items || [] };
+      } else {
+        todos = [];
+        todoInfo = { today: 0, slipped: 0, slipped_items: [] };
+      }
     } catch (e) { /* keep the last list */ }
     renderIdle();
     renderTiles();
@@ -1051,7 +1060,16 @@
     body.appendChild(el("div", "sub", dateText(true)));
     if (todos.length) {
       body.appendChild(el("div", "lab", t("todosTitle")));
-      todos.slice(0, 10).forEach((x) => body.appendChild(el("div", "row" + (x.overdue ? " late" : ""), x.text)));
+      todos.slice(0, 7).forEach((x) => body.appendChild(el("div", "row todo" + (x.overdue ? " late" : ""), x.text)));
+    }
+    if (todoInfo.slipped) { // collapsed until tapped; the texts stay on the phone otherwise
+      const list = el("div", "slipped-list");
+      list.hidden = true;
+      todoInfo.slipped_items.forEach((x) => list.appendChild(el("div", "row todo late", x)));
+      const head = el("div", "lab slipped-head", t("slipped").replace("%s", todoInfo.slipped) + " \u25B8");
+      head.onclick = () => { list.hidden = !list.hidden; };
+      body.appendChild(head);
+      body.appendChild(list);
     }
     timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
   }
@@ -1147,7 +1165,9 @@
     tileClock();
     const tl = [];
     if (deps.length) tl.push([t("tile_next").replace("%s", depText(deps[0], false)), "m"]);
-    pickTodos(todos, deps.length ? 2 : 3).forEach((x) => tl.push([todoLine(x), x.overdue ? "late" : ""]));
+    const topTodos = pickTodos(todos, deps.length ? 2 : 3);
+    topTodos.forEach((x) => tl.push([todoLine(x), x.overdue ? "late" : ""]));
+    if (todoInfo.slipped && topTodos.length < 3) tl.push([t("slipped").replace("%s", todoInfo.slipped), "m"]);
     tileLines($("tile-today-list"), tl);
     // Weather: today's max big, min small, an icon for the sky, the rain chance and a summary; hidden without weather
     const w = glance && glance.weather;
@@ -1320,7 +1340,7 @@
     $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
     $("idle-weather").hidden = !$("idle-weather").textContent;
     fillLines($("idle-deps"), extras ? visibleDeps().slice(0, 3).map((d) => depText(d, true)) : []);
-    fillLines($("idle-todos"), extras ? pickTodos(todos, 5).map(todoLine) : []);
+    fillLines($("idle-todos"), extras && todoInfo.today ? [t("todosToday").replace("%s", todoInfo.today)] : []);
     shiftIdle();
   }
   let shiftAt = -1;

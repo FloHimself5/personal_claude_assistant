@@ -313,7 +313,7 @@ def test_kiosk_update_check_covers_every_served_page_file():
 
 def test_kiosk_new_strings_exist_in_both_languages():
     en, de = _web_js().split("    de: {", 1)
-    for key in ("scenes", "todosTitle", "overdue", "off", "on"):
+    for key in ("scenes", "todosTitle", "overdue", "off", "on", "todosToday", "slipped"):
         assert re.search(rf"\b{key}:", en), key
         assert re.search(rf"\b{key}:", de), key
 
@@ -511,3 +511,11 @@ def test_kiosk_heard_fade_is_not_restarted_by_a_redraw_of_an_old_message():
     render = js.split("function render(m) {", 1)[1].split("async function loadHistory", 1)[0]
     assert '!had && hasWords(m.text)) setHeard("text", m.text)' in render
     assert 'if (hasWords(echo)) { if (!had) setHeard("text", echo); }' in render
+
+
+def test_kiosk_todos_use_the_server_selection_and_idle_shows_only_a_count():
+    js = _web_js()
+    assert "todoInfo" in js and "slipped_items" in js  # the filtered feed + the collapsed Slipped section
+    assert "pickTodos(todos, 5)" not in js  # no to-do texts on the idle screen
+    assert re.search(r'fillLines\(\$\("idle-todos"\), extras && todoInfo\.today', js)
+    assert 'row todo' in js  # long titles wrap in the panel
