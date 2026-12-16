@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
 import subprocess
 import tarfile
@@ -244,3 +245,191 @@ def test_unpack_keeps_an_existing_registration_and_avoids_port_clash(env):
     again = transfer.unpack(arc, "bob", root, apply=True, platform="linux")  # second apply: entry kept
     assert any("already registered" in line for line in again.lines)
     assert find("bob", root).port == bob.port
+
+
+# --- symlinks, root archive, rewrite-home, hints ---
+
+
+def _link_world(tmp: Path) -> tuple[Path, Path]:
+    """Source root with a shared folder and an instance whose links point into it."""
+    src = make_src(tmp, "alice")
+    sroot = src.parent.parent
+    (sroot / "shared" / "google").mkdir(parents=True)
+    (sroot / "shared" / "google" / "tok.json").write_text("{}")
+    (sroot / "shared" / "ideas").mkdir()
+    (sroot / "shared" / "ideas" / "ideas.md").write_text("x")
+    (sroot / "shared" / "locks").mkdir()
+    (sroot / "shared" / "locks" / "slot-0.lock").write_text("")
+    (src / "data" / "google").symlink_to("../../../shared/google")
+    (src / "workspace" / "plans").mkdir()
+    (src / "workspace" / "plans" / "ideas.md").symlink_to("../../../../shared/ideas/ideas.md")
+    (src / "workspace" / "inner.md").symlink_to("notes.md")
+    (src / "workspace" / "out.md").symlink_to("../../../../../../elsewhere/x.md")
+    return src, sroot
+
+
+def test_symlinks_roundtrip_into_shared(env):
+    src, sroot = _link_world(env)
+    arc = env / "a.tar.gz"
+    man = transfer.pack(src, arc)
+    got = {x["path"]: x["target"] for x in man["links"]}
+    assert got["data/google"] == "../../../shared/google"
+    assert got["workspace/inner.md"] == "notes.md"
+    assert not any(n.startswith("files/data/google") for n in tarfile.open(arc).getnames())
+    root = env / "root"
+    dry = transfer.unpack(arc, "bob", root, platform="linux")
+    assert any(line.startswith("link: data/google") for line in dry.lines)
+    assert any("ln -s" in line and "out.md" in line for line in dry.lines)
+    assert not (root / "instances" / "bob" / "data" / "google").is_symlink()
+    transfer.unpack(arc, "bob", root, apply=True, platform="linux")
+    dest = root / "instances" / "bob"
+    assert (dest / "data" / "google").is_symlink()
+    assert os.readlink(dest / "data" / "google") == "../../../shared/google"
+    assert (dest / "workspace" / "inner.md").read_text() == "hello"
+    assert not (dest / "workspace" / "out.md").is_symlink()
+
+
+def test_absolute_link_inside_old_home_is_rewritten(env):
+    src = make_src(env)
+    (src / "workspace" / "abs.md").symlink_to(src / "workspace" / "notes.md")
+    arc = env / "a.tar.gz"
+    transfer.pack(src, arc)
+    root = env / "root"
+    transfer.unpack(arc, "bob", root, apply=True, platform="linux")
+    dest = root / "instances" / "bob"
+    assert os.readlink(dest / "workspace" / "abs.md") == str(dest / "workspace" / "notes.md")
+
+
+def test_root_roundtrip_and_registry_merge(env):
+    from personal_claude_assistant.instances.registry import Instance, load, load_admin, load_shared, save
+
+    src, sroot = _link_world(env)
+    save(
+        [Instance("alice", 8801, role="admin"), Instance("carol", 8802)],
+        sroot,
+        shared={"ideas": ["alice", "carol"]},
+        admin="alice",
+    )
+    arc = env / "root.tar.gz"
+    man = transfer.pack_root(sroot, arc)
+    assert "google/tok.json" in man["files"] and not any(f.startswith("locks/") for f in man["files"])
+    root = env / "root"
+    save([Instance("other", 8801)], root)
+    (root / "shared").mkdir()
+    (root / "shared" / "old.txt").write_text("old")
+    dry = transfer.unpack_root(arc, root)
+    assert dry.ok and not dry.applied and (root / "shared" / "old.txt").exists()
+    assert any("shared.ideas" in line for line in dry.lines)
+    rep = transfer.unpack_root(arc, root, apply=True)
+    assert rep.applied and rep.saved and (rep.saved / "old.txt").exists()
+    assert (root / "shared" / "google" / "tok.json").read_text() == "{}"
+    assert (root / "shared" / "locks").is_dir()
+    assert load_admin(root) == "alice" and load_shared(root) == {"ideas": ["alice", "carol"]}
+    names = {i.name: i.port for i in load(root)}
+    assert names["other"] == 8801 and names["alice"] != 8801 and "carol" in names
+    # instance links now resolve into the restored shared folder
+    arci = env / "i.tar.gz"
+    transfer.pack(src, arci)
+    transfer.unpack(arci, "alice", root, apply=True, platform="linux")
+    assert (root / "instances" / "alice" / "data" / "google" / "tok.json").read_text() == "{}"
+
+
+def test_root_registry_clash_refused_unless_forced(env):
+    from personal_claude_assistant.instances.registry import Instance, load_admin, load_shared, save
+
+    _, sroot = _link_world(env)
+    save([Instance("alice", 8801)], sroot, shared={"ideas": ["alice", "carol"]}, admin="alice")
+    arc = env / "root.tar.gz"
+    transfer.pack_root(sroot, arc)
+    root = env / "root"
+    save([Instance("alice", 8801)], root, shared={"ideas": ["alice"]}, admin="bob")
+    rep = transfer.unpack_root(arc, root, apply=True)
+    assert not rep.ok and not rep.applied
+    text = "\n".join(rep.problems)
+    assert "shared.ideas" in text and "admin" in text
+    assert not (root / "shared").exists() and load_shared(root) == {"ideas": ["alice"]}
+    rep = transfer.unpack_root(arc, root, apply=True, force_registry=True)
+    assert rep.applied and load_admin(root) == "alice"
+    assert load_shared(root) == {"ideas": ["alice", "carol"]}
+
+
+def test_root_archive_and_instance_archive_not_mixed(env):
+    src, sroot = _link_world(env)
+    arc, arci = env / "r.tar.gz", env / "i.tar.gz"
+    transfer.pack_root(sroot, arc)
+    transfer.pack(src, arci)
+    with pytest.raises(TransferError, match="unpack-root"):
+        transfer.unpack(arc, "bob", env / "root")
+    with pytest.raises(TransferError, match="not a root archive"):
+        transfer.unpack_root(arci, env / "root")
+
+
+def test_rewrite_home_and_agents_dynamic(env):
+    src = make_src(env)
+    agent_dir, repo = "/mnt/oldhome/proj/mailer", "/mnt/oldhome/code/repo"
+    (src / "agents.yaml").write_text(f"agents:\n  mailer:\n    path: {agent_dir}\n")
+    (src / "data" / "agents_dynamic.yaml").write_text(
+        f"agents:\n  helper:\n    path: {repo}\n    cwd: {src}/workspace\n"
+    )
+    cfg = src / "config.yaml"
+    cfg.write_text(cfg.read_text() + f"repo_path: {repo}\nother: /mnt/oldhome2/x\n")
+    (src / "data" / "foo_state.json").write_text(f'{{"p": "{repo}"}}')
+    arc = env / "a.tar.gz"
+    transfer.pack(src, arc)
+    root = env / "root"
+    maps = ["/mnt/oldhome=/mnt/newhome"]
+    dry = transfer.unpack(arc, "bob", root, platform="linux", rewrite_home=maps)
+    joined = "\n".join(dry.lines)
+    assert f"{agent_dir} -> /mnt/newhome/proj/mailer" in joined
+    assert "data/agents_dynamic.yaml: cwd" in joined
+    assert "foo_state.json mentions" in joined
+    assert "/mnt/oldhome2/x" in joined and "outside the old instance folder" in joined
+    transfer.unpack(arc, "bob", root, apply=True, platform="linux", rewrite_home=maps)
+    dest = root / "instances" / "bob"
+    assert "/mnt/newhome/proj/mailer" in (dest / "agents.yaml").read_text()
+    dyn = (dest / "data" / "agents_dynamic.yaml").read_text()
+    assert "/mnt/newhome/code/repo" in dyn and f"{dest}/workspace" in dyn
+    assert "/mnt/newhome/code/repo" in (dest / "config.yaml").read_text()
+    assert "/mnt/oldhome2/x" in (dest / "config.yaml").read_text()
+    assert repo in (dest / "data" / "foo_state.json").read_text()  # caches untouched
+    with pytest.raises(TransferError, match="OLD=NEW"):
+        transfer.unpack(arc, "bob", root, rewrite_home=["nonsense"])
+
+
+def test_hint_lines(env):
+    src = make_src(env)
+    (src / "agents.yaml").write_text(
+        "agents:\n  mailer:\n    path: /nonexistent-xyz/mailer\n    mcp_servers: [mail]\n"
+    )
+    cfg = src / "config.yaml"
+    cfg.write_text(
+        cfg.read_text() + "mail:\n  password_keychain: some-item\n"
+        "dashboard:\n  port: 8811\n  public_url: https://old.example.ts.net\n"
+        "backup:\n  offsite:\n    disk_path: /nonexistent-xyz/disk\n"
+    )
+    arc = env / "a.tar.gz"
+    transfer.pack(src, arc)
+    dry = transfer.unpack(arc, "bob", env / "root", platform="linux")
+    text = "\n".join(dry.lines)
+    assert "HINT: agent 'mailer': folder /nonexistent-xyz/mailer does not exist" in text
+    assert "claude mcp add" in text and "mailer" in text
+    assert "mail.password_keychain" in text and "Keychain" in text
+    assert "public_url is https://old.example.ts.net" in text
+    assert "backup.offsite" in text
+    assert "tailscale serve --bg --https=8811 http://127.0.0.1:8811" in text
+    assert dry.ok  # hints never fail
+
+
+def test_cli_pack_root_unpack_root_and_rewrite_flag(env, capsys):
+    src, sroot = _link_world(env)
+    arc = env / "root.tar.gz"
+    assert cli.main(["--root", str(sroot), "migrate", "pack-root", "--out", str(arc)]) == 0
+    root = env / "root"
+    assert cli.main(["--root", str(root), "migrate", "unpack-root", str(arc)]) == 0
+    assert "dry run" in capsys.readouterr().out and not (root / "shared").exists()
+    assert cli.main(["--root", str(root), "migrate", "unpack-root", str(arc), "--apply"]) == 0
+    assert (root / "shared" / "ideas" / "ideas.md").is_file()
+    arci = env / "i.tar.gz"
+    cli.main(["--root", str(sroot), "migrate", "pack", "alice", "--out", str(arci)])
+    args = ["--root", str(root), "migrate", "unpack", str(arci), "--as", "bob", "--rewrite-home", "/a=/b"]
+    assert cli.main(args) == 0

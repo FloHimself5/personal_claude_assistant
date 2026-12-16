@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform as _platform
 import re
 import shutil
@@ -125,10 +126,20 @@ def absolute_paths(node: Any, key: str = "") -> list[tuple[str, str]]:
     return out
 
 
+def yaml_files(home: Path) -> list[str]:
+    """Instance YAML files that may hold absolute paths: config.yaml, agents.yaml and every ``data/*.yaml``
+    (agents_dynamic.yaml, ...)."""
+    names = ["config.yaml", "agents.yaml"]
+    data = home / "data"
+    if data.is_dir():
+        names += [f"data/{p.name}" for p in sorted(data.iterdir()) if p.suffix in (".yaml", ".yml")]
+    return [n for n in names if (home / n).is_file()]
+
+
 def config_paths(home: Path) -> list[tuple[str, str, str]]:
     """``(file, key, value)`` absolute paths in the instance's YAML files."""
     out: list[tuple[str, str, str]] = []
-    for f in ("config.yaml", "agents.yaml"):
+    for f in yaml_files(home):
         p = home / f
         if not p.is_file():
             continue
@@ -143,18 +154,58 @@ def config_paths(home: Path) -> list[tuple[str, str, str]]:
 # --- pack -----------------------------------------------------------------------------------------------
 
 
-def _collect(home: Path, include_secrets: bool) -> list[str]:
+def _walk(base: Path, skip_top: tuple[str, ...] = ()) -> tuple[list[str], list[dict[str, str]]]:
+    """``(files, links)`` below ``base`` (relative, sorted). Symlinks are never followed: a link is only
+    recorded with its original target text."""
     rels: list[str] = []
-    for p in sorted(home.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
-        rel = p.relative_to(home).as_posix()
-        if _skip(rel):
-            continue
-        if rel in SECRET_FILES and not include_secrets:
-            continue
-        rels.append(rel)
-    return rels
+    links: list[dict[str, str]] = []
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        here = Path(dirpath)
+        if here == base:
+            dirnames[:] = [d for d in dirnames if d not in skip_top]
+        for n in dirnames + filenames:
+            p = here / n
+            rel = p.relative_to(base).as_posix()
+            if _skip(rel):
+                continue
+            if p.is_symlink():
+                links.append({"path": rel, "target": os.readlink(p)})
+            elif p.is_file():
+                rels.append(rel)
+    rels.sort()
+    links.sort(key=lambda x: x["path"])
+    return rels, links
+
+
+def _collect(home: Path, include_secrets: bool) -> list[str]:
+    return [r for r in _walk(home)[0] if include_secrets or r not in SECRET_FILES]
+
+
+def _stage_files(src_root: Path, rels: list[str], stage: Path) -> tuple[dict[str, str], dict[str, dict]]:
+    """Copy files into ``stage/files`` (SQLite via VACUUM INTO); returns ``(sha256, row counts)``."""
+    files: dict[str, str] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for rel in rels:
+        src, dst = src_root / rel, stage / PREFIX / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if _is_sqlite(src):
+            _vacuum_copy(src, dst)
+            counts[rel] = row_counts(dst)
+        else:
+            shutil.copyfile(src, dst)
+        files[rel] = _sha(dst)
+    (stage / "files").mkdir(parents=True, exist_ok=True)
+    return files, counts
+
+
+def _write_archive(t: str, stage: Path, manifest: dict[str, Any]) -> Path:
+    plain = Path(t) / "archive.tar.gz"
+    mf = Path(t) / MANIFEST
+    mf.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    with tarfile.open(plain, "w:gz") as tf:
+        tf.add(mf, arcname=MANIFEST)
+        tf.add(stage / "files", arcname="files")
+    return plain
 
 
 def _age(run: Run | None, which: Callable[[str], str | None]) -> Run:
@@ -189,19 +240,10 @@ def pack(
     if not include_secrets and out.name.endswith(".age"):
         raise TransferError("encrypted output is only for --include-secrets")
     rels = _collect(home, include_secrets)
-    files: dict[str, str] = {}
-    counts: dict[str, dict[str, int]] = {}
+    _, links = _walk(home)
     with tempfile.TemporaryDirectory(prefix="pack-") as t:
         stage = Path(t) / "stage"
-        for rel in rels:
-            src, dst = home / rel, stage / PREFIX / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if _is_sqlite(src):
-                _vacuum_copy(src, dst)
-                counts[rel] = row_counts(dst)
-            else:
-                shutil.copyfile(src, dst)
-            files[rel] = _sha(dst)
+        files, counts = _stage_files(home, rels, stage)
         manifest = {
             "format": 1,
             "version": __version__,
@@ -213,18 +255,14 @@ def pack(
             "registry": registry or {},
             "encrypted": include_secrets,
             "files": files,
+            "links": links,
             "secret_files": [r for r in rels if r in SECRET_FILES],
             "row_counts": counts,
             "absolute_paths": [
                 {"file": f, "key": k, "value": v} for f, k, v in config_paths(stage / "files")
             ],
         }
-        plain = Path(t) / "archive.tar.gz"
-        mf = Path(t) / MANIFEST
-        mf.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-        with tarfile.open(plain, "w:gz") as tf:
-            tf.add(mf, arcname=MANIFEST)
-            tf.add(stage / "files", arcname="files")
+        plain = _write_archive(t, stage, manifest)
         out.parent.mkdir(parents=True, exist_ok=True)
         if include_secrets:
             r = runner(
@@ -328,25 +366,133 @@ def verify_dbs(manifest: dict[str, Any], files_dir: Path) -> list[str]:
     return problems
 
 
-def rewrite_config_paths(files_dir: Path, old_home: str, new_home: str) -> tuple[list[str], list[str]]:
-    """Replace the source home prefix in the YAML files. Returns ``(rewritten, warnings)``; other absolute
-    paths (offsite disk_path, ...) are only flagged."""
+MAPPING_FILES = ("config.yaml", "agents.yaml", "data/agents_dynamic.yaml")
+
+
+def parse_rewrite_home(items: list[str] | None) -> list[tuple[str, str]]:
+    """``OLD=NEW`` strings -> ``(old, new)`` pairs (both absolute, no trailing slash)."""
+    out: list[tuple[str, str]] = []
+    for item in items or []:
+        old, sep, new = item.partition("=")
+        old, new = old.strip().rstrip("/\\"), new.strip().rstrip("/\\")
+        if not sep or not old or not new or not (_abs_path(old) and _abs_path(new)):
+            raise TransferError(f"--rewrite-home needs OLD=NEW with absolute paths, got {item!r}")
+        out.append((old, new))
+    return out
+
+
+def _under(v: str, base: str) -> bool:
+    base = base.rstrip("/\\")
+    return bool(base) and (v == base or v.startswith((base + "/", base + "\\")))
+
+
+def _map_path(v: str, mappings: list[tuple[str, str]]) -> str | None:
+    for old, new in mappings:
+        if _under(v, old):
+            return new + v[len(old) :]
+    return None
+
+
+def rewrite_config_paths(
+    files_dir: Path, old_home: str, new_home: str, mappings: list[tuple[str, str]] | None = None
+) -> tuple[list[str], list[str]]:
+    """Replace the source home prefix in the YAML files (config, agents, ``data/*.yaml``) and apply the
+    ``--rewrite-home`` pairs to paths outside the instance folder (config, agents, agents_dynamic).
+    Returns ``(rewritten, warnings)``; other absolute paths (offsite disk_path, ...) are only flagged."""
+    maps = mappings or []
     rewritten: list[str] = []
     warnings: list[str] = []
     for f, k, v in config_paths(files_dir):
-        base = old_home.rstrip("/\\")
-        if old_home and (v == old_home or v.startswith((base + "/", base + "\\"))):
+        mapped = _map_path(v, maps) if f in MAPPING_FILES else None
+        if old_home and _under(v, old_home):
             rewritten.append(f"{f}: {k}")
+        elif mapped is not None:
+            rewritten.append(f"{f}: {k} ({v} -> {mapped})")
         else:
             warnings.append(f"{f}: {k} = {v} (absolute path outside the old instance folder; fix by hand)")
-    if old_home and old_home != new_home:
-        for f in ("config.yaml", "agents.yaml"):
-            p = files_dir / f
-            if p.is_file():
-                text = p.read_text(encoding="utf-8")
-                if old_home in text:
-                    p.write_text(text.replace(old_home, new_home), encoding="utf-8")
+    for f in yaml_files(files_dir):
+        p = files_dir / f
+        text = orig = p.read_text(encoding="utf-8")
+        if old_home and old_home != new_home:
+            text = text.replace(old_home, new_home)
+        if f in MAPPING_FILES:
+            for old, new in maps:
+                text = re.sub(re.escape(old) + r"(?=[/\\\"'\s,\]}]|$)", lambda _m, n=new: n, text)
+        if text != orig:
+            p.write_text(text, encoding="utf-8")
     return rewritten, warnings
+
+
+def state_cache_warnings(files_dir: Path, olds: list[str]) -> list[str]:
+    """``data/*_state.json`` caches that still mention an old machine path (left untouched)."""
+    out: list[str] = []
+    data = files_dir / "data"
+    if not data.is_dir():
+        return out
+    for p in sorted(data.glob("*_state.json")):
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if any(o and o in text for o in olds):
+            out.append(
+                f"data/{p.name} mentions an old machine path (cache, left untouched; it refreshes itself)"
+            )
+    return out
+
+
+# --- symlinks --------------------------------------------------------------------------------------------
+
+
+def plan_links(
+    links: list[dict[str, str]],
+    base: Path,
+    root: Path,
+    old_home: str,
+    new_home: str,
+    mappings: list[tuple[str, str]] | None = None,
+) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """``(to_create, lines, warnings)``. A link is recreated when its target resolves under ``root``
+    (the instance itself, the shared folder, ...); otherwise the exact ``ln -s`` is printed."""
+    ok: list[tuple[str, str]] = []
+    lines: list[str] = []
+    warns: list[str] = []
+    root_n = Path(os.path.normpath(root))
+    for ln in links:
+        rel, tgt = str(ln.get("path", "")), str(ln.get("target", ""))
+        if not rel or rel.startswith("/") or ".." in Path(rel).parts or not tgt:
+            raise TransferError(f"unsafe link in manifest: {rel!r}")
+        if _abs_path(tgt):
+            if old_home and _under(tgt, old_home):
+                tgt = new_home.rstrip("/\\") + tgt[len(old_home.rstrip("/\\")) :]
+            else:
+                tgt = _map_path(tgt, mappings or []) or tgt
+            resolved = Path(os.path.normpath(tgt))
+        else:
+            resolved = Path(os.path.normpath(base / Path(rel).parent / tgt))
+        dest = base / rel
+        if resolved.is_relative_to(root_n):
+            ok.append((rel, tgt))
+            note = "" if resolved.exists() else " (target not there yet; unpack the shared folder too)"
+            lines.append(f"link: {rel} -> {tgt}{note}")
+        else:
+            warns.append(f"link {rel} -> {tgt} points outside {root}; recreate by hand: ln -s {tgt} {dest}")
+    return ok, lines, warns
+
+
+def create_links(base: Path, links: list[tuple[str, str]]) -> list[str]:
+    out: list[str] = []
+    for rel, tgt in links:
+        p = base / rel
+        if p.is_symlink() or p.exists():
+            out.append(f"WARNING: link {rel} not created: a file is already there")
+            continue
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(tgt, p)
+        except OSError as e:
+            out.append(f"WARNING: link {rel} not created ({type(e).__name__}); ln -s {tgt} {p}")
+    return out
 
 
 def _features_unavailable(files_dir: Path, platform: str | None) -> list[str]:
@@ -360,6 +506,84 @@ def _features_unavailable(files_dir: Path, platform: str | None) -> list[str]:
         return [f"inactive here: {i}" for i in inactive] + [f"needs setup: {p}" for p in problems]
     except Exception as e:  # noqa: BLE001 - a config that does not load is a finding, not a crash
         return [f"could not check features ({type(e).__name__})"]
+
+
+def _load_yaml(p: Path) -> Any:
+    try:
+        return yaml.safe_load(p.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+def _agents(files_dir: Path) -> list[tuple[str, dict]]:
+    out: list[tuple[str, dict]] = []
+    for f in ("agents.yaml", "data/agents_dynamic.yaml"):
+        data = _load_yaml(files_dir / f)
+        block = data.get("agents") if isinstance(data, dict) else None
+        if isinstance(block, dict):
+            out += [(str(k), v) for k, v in block.items() if isinstance(v, dict)]
+        elif isinstance(block, list):
+            out += [(str(v.get("name", "?")), v) for v in block if isinstance(v, dict)]
+    return out
+
+
+def _find_key(node: Any, key: str, path: str = "") -> list[tuple[str, Any]]:
+    out: list[tuple[str, Any]] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            p = f"{path}.{k}" if path else str(k)
+            if k == key:
+                out.append((p, v))
+            out += _find_key(v, key, p)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += _find_key(v, key, f"{path}[{i}]")
+    return out
+
+
+def doctor_hints(files_dir: Path) -> list[str]:
+    """HINT lines for what the tool cannot carry (never failures)."""
+    out: list[str] = []
+    cfg = _load_yaml(files_dir / "config.yaml")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    mcp_agents = []
+    for name, a in _agents(files_dir):
+        if a.get("mcp_servers"):
+            mcp_agents.append(name)
+        p = a.get("path")
+        if isinstance(p, str) and _abs_path(p) and not Path(p).expanduser().exists():
+            out.append(f"HINT: agent '{name}': folder {p} does not exist here (clone/copy it or fix `path:`)")
+    if mcp_agents:
+        out.append(
+            "HINT: agents naming mcp_servers: "
+            + ", ".join(mcp_agents)
+            + ". Register those servers with Claude Code on this machine: `claude mcp add ...` run "
+            "inside each agent's project folder. Wrapper scripts, Node and Keychain items are not moved."
+        )
+    for path, v in _find_key(cfg, "password_keychain"):
+        if v:
+            out.append(
+                f"HINT: config {path} reads the macOS Keychain; there is none here, set the secret "
+                "another way (file backend / .env) and change the setting"
+            )
+    url = (cfg.get("dashboard") or {}).get("public_url") if isinstance(cfg.get("dashboard"), dict) else None
+    if url:
+        out.append(
+            f"HINT: dashboard.public_url is {url}: probably the source machine; set this machine's name"
+        )
+    off = (cfg.get("backup") or {}).get("offsite") if isinstance(cfg.get("backup"), dict) else None
+    for k, v in absolute_paths(off):
+        if not Path(v).expanduser().exists():
+            out.append(f"HINT: backup.offsite {k} = {v} does not exist here")
+    return out
+
+
+def tailscale_hints(entries: list[tuple[str, int]]) -> list[str]:
+    return [
+        f"HINT: tailscale serve for '{n}': tailscale serve --bg --https={p} http://127.0.0.1:{p}"
+        for n, p in entries
+        if p
+    ]
 
 
 @dataclass
@@ -391,7 +615,9 @@ def unpack(
     run: Run | None = None,
     platform: str | None = None,
     doctor: Callable[[Path], list[str]] | None = None,
+    rewrite_home: list[str] | None = None,
 ) -> UnpackReport:
+    maps = parse_rewrite_home(rewrite_home)
     if not valid_name(name):
         raise TransferError(f"invalid instance name {name!r} (lowercase letters, digits, - and _)")
     target = instance_dir(name, root)
@@ -403,6 +629,8 @@ def unpack(
         man = rep.manifest = _extract(archive, stage, identity, run)
         files_dir = stage / "files"
         files_dir.mkdir(exist_ok=True)
+        if man.get("kind") == "root":
+            raise TransferError("this is a root archive (shared data + registry): use `migrate unpack-root`")
         rep.problems += verify_files(man, files_dir)
         if rep.problems:
             return rep
@@ -423,12 +651,25 @@ def unpack(
         rep.lines.append(
             "secrets in archive: " + (", ".join(sec) if sec else "none (set them up on this machine)")
         )
-        rewritten, warns = rewrite_config_paths(files_dir, str(man.get("source_home", "")), str(target))
+        old_home = str(man.get("source_home", ""))
+        rewritten, warns = rewrite_config_paths(files_dir, old_home, str(target), maps)
         rep.lines += [f"rewrite path: {r}" for r in rewritten]
         rep.lines += [f"WARNING: {w}" for w in warns]
+        olds = [old_home] + [o for o, _ in maps]
+        rep.lines += [f"WARNING: {w}" for w in state_cache_warnings(files_dir, olds)]
+        links, link_lines, link_warns = plan_links(
+            man.get("links", []), target, root, old_home, str(target), maps
+        )
+        rep.lines += link_lines + [f"WARNING: {w}" for w in link_warns]
+        rep.lines += doctor_hints(files_dir)
         rep.lines += [f"features: {f}" for f in _features_unavailable(files_dir, platform)]
         rep.problems += verify_dbs(man, files_dir)
         if rep.problems or not apply:
+            if not apply:
+                from .registry import load as _load_registry
+
+                known = [(i.name, i.port) for i in _load_registry(root) if i.name != name]
+                rep.lines += tailscale_hints(known + [(name, _config_port(files_dir))])
             return rep
         # swap: the old instance is moved aside, never deleted
         final = stage.parent / f".{name}.new-{_stamp()}"
@@ -441,7 +682,11 @@ def unpack(
             (target / rel).chmod(0o600)
         rep.applied = True
         rep.lines.append(f"restored to {target}" + (f"; previous kept at {rep.saved}" if rep.saved else ""))
+        rep.lines += create_links(target, links)
         rep.lines.append(_register(man, name, root, target))
+        from .registry import load as _load_registry
+
+        rep.lines += tailscale_hints([(i.name, i.port) for i in _load_registry(root)])
         if doctor:
             rep.lines += [f"doctor: {x}" for x in doctor(target)]
         rep.lines.append("not started: check the notes in docs/migration.md, then start it yourself")
@@ -511,6 +756,177 @@ def default_doctor(home: Path) -> list[str]:
         return [f"could not run: {type(e).__name__}"]
 
 
+# --- root: shared data + registry -------------------------------------------------------------------------
+
+SHARED_SKIP = ("locks",)
+
+
+def pack_root(root: Path, out: Path) -> dict[str, Any]:
+    """Archive ``<root>/shared/`` (without ``locks/``) plus the ``admin:`` / ``shared:`` settings and every
+    instance's registry entry of ``instances.yaml``. No secrets, so never encrypted."""
+    from .registry import load, load_admin, load_shared
+
+    root = root.resolve()
+    shared = root / "shared"
+    if out.name.endswith(".age"):
+        raise TransferError("a root archive holds no secrets and is not encrypted")
+    if not shared.is_dir() and not load(root):
+        raise TransferError(f"{root} has no shared folder and no instances.yaml")
+    rels, links = _walk(shared, SHARED_SKIP) if shared.is_dir() else ([], [])
+    with tempfile.TemporaryDirectory(prefix="pack-root-") as t:
+        stage = Path(t) / "stage"
+        files, counts = _stage_files(shared, rels, stage)
+        manifest = {
+            "format": 1,
+            "kind": "root",
+            "version": __version__,
+            "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "source_platform": os_name(None),
+            "source_machine": _platform.machine(),
+            "instance": "shared",
+            "source_home": str(shared),
+            "source_root": str(root),
+            "files": files,
+            "links": links,
+            "secret_files": [],
+            "row_counts": counts,
+            "registry_root": {
+                "admin": load_admin(root),
+                "shared": load_shared(root),
+                "instances": [
+                    {k: v for k, v in i.__dict__.items() if v not in ("", None)} for i in load(root)
+                ],
+            },
+        }
+        plain = _write_archive(t, stage, manifest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(plain, out)
+    return manifest
+
+
+def merge_registry(root: Path, incoming: dict[str, Any], *, force: bool) -> tuple[Any, list[str], list[str]]:
+    """``(plan, lines, clashes)``: what ``unpack-root`` writes into this machine's ``instances.yaml``.
+    Existing instance entries are kept; a clash of ``admin:`` or a ``shared:`` feature is a problem
+    unless ``force`` (then the archive wins)."""
+    from .registry import Instance, load, load_admin, load_shared, next_free_port
+
+    items = load(root)
+    admin = load_admin(root)
+    shared = {k: list(v) for k, v in load_shared(root).items()}
+    lines: list[str] = []
+    clashes: list[str] = []
+    in_admin = str(incoming.get("admin") or "")
+    if in_admin and in_admin != admin:
+        if admin:
+            clashes.append(f"admin: here '{admin}', archive '{in_admin}'")
+        if not admin or force:
+            admin = in_admin
+            lines.append(f"registry: admin set to '{in_admin}'")
+    for feat, names in (incoming.get("shared") or {}).items():
+        names = [str(n) for n in names]
+        cur = shared.get(feat)
+        if cur is None or cur == names:
+            if cur is None:
+                lines.append(f"registry: shared.{feat} = {names}")
+            shared[feat] = names
+        else:
+            clashes.append(f"shared.{feat}: here {cur}, archive {names}")
+            if force:
+                shared[feat] = names
+                lines.append(f"registry: shared.{feat} replaced by {names} (--force-registry)")
+    have = {i.name for i in items}
+    for e in incoming.get("instances") or []:
+        name = str(e.get("name", ""))
+        if not valid_name(name):
+            continue
+        if name in have:
+            lines.append(f"registry: instance '{name}' already here (kept)")
+            continue
+        port = int(e.get("port") or 0)
+        if not port or any(i.port == port for i in items):
+            port = next_free_port(items)
+            lines.append(f"WARNING: registry: '{name}' port from the archive is taken here; using {port}")
+        items.append(
+            Instance(
+                name=name,
+                port=port,
+                color=str(e.get("color") or ""),
+                enabled=bool(e.get("enabled", True)),
+                person=str(e.get("person") or ""),
+                role=str(e.get("role") or ""),
+            )
+        )
+        lines.append(f"registry: instance '{name}' added (port {port})")
+    return (items, shared, admin), lines, clashes
+
+
+def unpack_root(
+    archive: Path,
+    root: Path,
+    *,
+    apply: bool = False,
+    force_registry: bool = False,
+    rewrite_home: list[str] | None = None,
+) -> UnpackReport:
+    """Restore ``shared/`` under ``root`` and merge the registry settings (dry run unless ``apply``)."""
+    from .registry import save
+
+    maps = parse_rewrite_home(rewrite_home)
+    target = root / "shared"
+    rep = UnpackReport("shared", target)
+    root.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".shared.migrate-", dir=root))
+    try:
+        man = rep.manifest = _extract(archive, stage, None, None)
+        files_dir = stage / "files"
+        files_dir.mkdir(exist_ok=True)
+        if man.get("kind") != "root":
+            raise TransferError("not a root archive (made by `migrate pack-root`)")
+        rep.problems += verify_files(man, files_dir)
+        if rep.problems:
+            return rep
+        size = sum(p.stat().st_size for p in files_dir.rglob("*") if p.is_file())
+        rep.lines.append(
+            f"archive: shared data + registry from {man.get('source_platform')}, "
+            f"{len(man.get('files', {}))} files, {size // 1024} KiB"
+        )
+        rep.lines.append(
+            f"target: {target}" + (" (exists: moved to shared.pre-migrate-<time>)" if target.exists() else "")
+        )
+        if shutil.disk_usage(root).free < size * 2:
+            rep.problems.append("not enough free space")
+        links, link_lines, link_warns = plan_links(
+            man.get("links", []), target, root, str(man.get("source_home", "")), str(target), maps
+        )
+        rep.lines += link_lines + [f"WARNING: {w}" for w in link_warns]
+        rep.problems += verify_dbs(man, files_dir)
+        plan, reg_lines, clashes = merge_registry(root, man.get("registry_root") or {}, force=force_registry)
+        rep.lines += reg_lines
+        for c in clashes:
+            if force_registry:
+                rep.lines.append(f"WARNING: registry clash resolved by --force-registry: {c}")
+            else:
+                rep.problems.append(f"registry clash (use --force-registry to take the archive's): {c}")
+        if rep.problems or not apply:
+            return rep
+        final = stage.parent / f".shared.new-{_stamp()}"
+        files_dir.rename(final)
+        if target.exists():
+            rep.saved = root / f"shared.pre-migrate-{_stamp()}"
+            target.rename(rep.saved)
+        final.rename(target)
+        (target / "locks").mkdir(exist_ok=True)
+        rep.lines += create_links(target, links)
+        items, shared, admin = plan
+        save(items, root, shared=shared, admin=admin)
+        rep.applied = True
+        rep.lines.append(f"restored to {target}" + (f"; previous kept at {rep.saved}" if rep.saved else ""))
+        rep.lines.append("registry written; instances are unpacked separately (`migrate unpack`)")
+        return rep
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
 # --- rollback -------------------------------------------------------------------------------------------
 
 
@@ -529,4 +945,13 @@ def rollback(name: str, root: Path) -> str:
     return f"restored {prev.name} as {target}{note}"
 
 
-__all__ = ["TransferError", "pack", "unpack", "rollback", "default_doctor", "UnpackReport"]
+__all__ = [
+    "TransferError",
+    "pack",
+    "unpack",
+    "pack_root",
+    "unpack_root",
+    "rollback",
+    "default_doctor",
+    "UnpackReport",
+]

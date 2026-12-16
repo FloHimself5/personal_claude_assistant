@@ -283,17 +283,32 @@ def cmd_migrate(args: argparse.Namespace, root: Path) -> int:
                     f"{len(m['absolute_paths'])} absolute path(s) in the config; unpack rewrites/flags them"
                 )
             return 0
+        if args.action == "pack-root":
+            out = args.out or Path(f"root-{time.strftime('%Y%m%d-%H%M%S')}{transfer.SUFFIX}")
+            m = transfer.pack_root(root, out)
+            print(f"packed {len(m['files'])} shared files + registry ({len(m['links'])} links) -> {out}")
+            return 0
         if args.action == "rollback":
             print(transfer.rollback(args.name, root))
             return 0
-        rep = transfer.unpack(
-            args.archive,
-            args.name_as,
-            root,
-            apply=args.apply,
-            identity=args.age_identity,
-            doctor=transfer.default_doctor if args.apply else None,
-        )
+        if args.action == "unpack-root":
+            rep = transfer.unpack_root(
+                args.archive,
+                root,
+                apply=args.apply,
+                force_registry=args.force_registry,
+                rewrite_home=args.rewrite_home,
+            )
+        else:
+            rep = transfer.unpack(
+                args.archive,
+                args.name_as,
+                root,
+                apply=args.apply,
+                identity=args.age_identity,
+                doctor=transfer.default_doctor if args.apply else None,
+                rewrite_home=args.rewrite_home,
+            )
     except (transfer.TransferError, ValueError, OSError) as e:
         print(f"migrate: {e}")
         return 1
@@ -352,6 +367,21 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--as", dest="name_as", required=True, help="instance name on this machine")
     q.add_argument("--apply", action="store_true", help="do it (default: show the plan)")
     q.add_argument("--age-identity", type=Path, help="age identity file for an encrypted archive")
+    q.add_argument(
+        "--rewrite-home",
+        action="append",
+        metavar="OLD=NEW",
+        help="also rewrite this absolute prefix outside the instance folder (repeatable)",
+    )
+    q = ms.add_parser("pack-root", help="archive <root>/shared/ (no locks) + admin/shared/instances settings")
+    q.add_argument("--out", type=Path, help="archive file (default: ./root-<time>.tar.gz)")
+    q = ms.add_parser("unpack-root", help="restore shared/ and merge the registry (dry run by default)")
+    q.add_argument("archive", type=Path)
+    q.add_argument("--apply", action="store_true", help="do it (default: show the plan)")
+    q.add_argument(
+        "--force-registry", action="store_true", help="on a clash the archive's admin:/shared: wins"
+    )
+    q.add_argument("--rewrite-home", action="append", metavar="OLD=NEW", help="rewrite absolute link targets")
     q = ms.add_parser("rollback", help="put the newest <name>.pre-migrate-* folder back")
     q.add_argument("name")
     return ap
