@@ -10,18 +10,20 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel
 from .cards import log_text, post_log_card
+from .parse import parse
 from .service import WorkoutService, describe_sets
 
 NAMES = [
     f"mcp__workouts__workout_{n}"
-    for n in "log start finish last progress week templates exercise_add undo".split()
+    for n in "log start finish last progress week templates exercise_add undo types plan".split()
 ]
 WORKOUTS_PROMPT = (
     "Gym workouts (this person's own log, private to this Jarvis): when the user reports sets "
     '("Bankdrücken 3×8 mit 60", "squat 5x5 @ 100", "bench +2.5") call workout_log with text = their phrase '
     'for ONE exercise per call (never ask first; a card with Undo is shown). "What did I bench last time" -> '
     'workout_last; "how is my squat going" -> workout_progress; the week -> workout_week; start/finish a '
-    "session, templates, custom exercises: the other workout_* tools (search them). No streaks, no pressure."
+    "session, templates, planned targets (workout_types, workout_plan), custom exercises: the other "
+    "workout_* tools (search them). No streaks, no pressure."
 )
 
 
@@ -162,11 +164,85 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
     async def workout_undo(a: dict[str, Any]) -> dict[str, Any]:
         return _text(svc.undo_last())
 
+    @tool(
+        "workout_types",
+        "List the workout types (templates): exercises, progression rules and when each was last done.",
+        {"type": "object", "properties": {}},
+    )
+    async def workout_types(a: dict[str, Any]) -> dict[str, Any]:
+        ts = svc.templates()
+        if not ts:
+            return _text("No workout types yet.")
+        lines = []
+        for t in ts:
+            rules = {i["rule"]["kind"] for i in t["items"]} - {"none"}
+            last = f", last done {t['last_done'][:10]}" if t["last_done"] else ""
+            lines.append(f"• {t['name']} (rev {t['rev']}{last}): {', '.join(t['exercises'])}"
+                         + (f" [rules: {', '.join(sorted(rules))}]" if rules else ""))  # fmt: skip
+        return _text("\n".join(lines))
+
+    @tool(
+        "workout_plan",
+        "Show or edit the planned targets of a workout type in one call. Show: template (name). Edit one "
+        "exercise: template + exercise + any of text ('3x8 @ 60 kg' = planned sets), rule none|linear|double "
+        "(with step_kg, rep_min, rep_max), note. The exercise is added to the type when missing.",
+        {
+            "type": "object",
+            "properties": {
+                "template": S, "exercise": S, "text": S, "rule": S, "step_kg": {"type": "number"},
+                "rep_min": {"type": "integer"}, "rep_max": {"type": "integer"}, "note": S, "lang": S,
+            },
+            "required": ["template"],
+        },
+    )  # fmt: skip
+    async def workout_plan(a: dict[str, Any]) -> dict[str, Any]:
+        lang = _lang(a)
+        t = svc.find_template(str(a.get("template", "")))
+        if t is None:
+            return _text(f"Error: no workout type like {a.get('template')!r}")
+        try:
+            if a.get("exercise"):
+                ex = svc.exercise_or_error(str(a["exercise"]))
+                sets = None
+                if a.get("text"):
+                    p = parse(str(a["text"]), svc.unit)
+                    if p is None or not p.sets:
+                        return _text(f"Error: could not read sets from {a['text']!r} (try '3x8 @ 60 kg')")
+                    sets = [
+                        {"reps": s.reps, "weight_kg": s.weight_kg, "seconds": s.seconds, "metres": s.metres}
+                        for s in p.sets
+                    ]
+                rule = None
+                if a.get("rule"):
+                    keys = ("step_kg", "rep_min", "rep_max")
+                    rule = {"kind": str(a["rule"]), **{k: a[k] for k in keys if a.get(k) is not None}}
+                note = None if a.get("note") is None else str(a["note"])
+                t = svc.edit_template_exercise(t.id, ex.id, sets=sets, rule=rule, note=note)
+        except (LookupError, ValueError) as e:
+            return _text(f"Error: {e}")
+        names = {e.id: e for e in svc.store.exercises()}
+        lines = [f"{t.name} (rev {t.rev})"]
+        for it in t.items:
+            ex = names.get(it["exercise_id"])
+            sets = [s for s in it["sets"] if s.get("type", "working") == "working"]
+            plan = describe_sets(_rows(sets), svc.unit) if sets else "no plan"
+            rule = it["rule"]["kind"]
+            lines.append(
+                f"- {ex.name(lang) if ex else '?'}: {plan}" + (f" [{rule}]" if rule != "none" else "")
+            )
+        return _text("\n".join(lines))
+
     tools = [
         workout_log, workout_start, workout_finish, workout_last, workout_progress, workout_week,
-        workout_templates, workout_exercise_add, workout_undo,
+        workout_templates, workout_exercise_add, workout_undo, workout_types, workout_plan,
     ]  # fmt: skip
     return tools
+
+
+def _rows(sets: list[dict[str, Any]]) -> list[Any]:
+    from .parse import SetIn
+
+    return [SetIn(s.get("weight_kg"), s.get("reps"), s.get("seconds"), s.get("metres")) for s in sets]
 
 
 __all__ = ["NAMES", "WORKOUTS_PROMPT", "create_workouts_server", "describe_sets"]

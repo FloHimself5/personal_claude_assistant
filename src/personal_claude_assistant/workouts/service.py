@@ -14,6 +14,8 @@ from ..core import events as core_events
 from .events import FINISHED, STARTED, WorkoutEvent
 from .library import EQUIPMENT, KINDS, MUSCLES, allows_incline, is_cardio, norm
 from .parse import SetIn, parse
+from .plan import normalize_items, upgrade_items
+from .progression import Done, Planned, Rule, propose
 from .stats import (
     RANGES,
     e1rm,
@@ -27,6 +29,15 @@ from .stats import (
 from .store import Exercise, SetRow, Template, Workout, WorkoutStore
 
 log = logging.getLogger(__name__)
+
+
+class StaleTemplate(Exception):
+    """An edit based on an older revision than the stored one (HTTP 409 with the current document)."""
+
+    def __init__(self, template: dict[str, Any]) -> None:
+        super().__init__("template changed elsewhere")
+        self.template = template
+
 
 UNITS = ("kg", "lb")
 LB = 0.45359237
@@ -261,15 +272,23 @@ class WorkoutService:
         """(workout, created): the open workout when there is one, else a new one."""
         if (w := self.active()) is not None:
             return w, False
+        rev = None
         if template_id is not None:
             t = self.store.template(template_id)
             if t is None:
                 raise LookupError(f"no template #{template_id}")
-            title = title or t.name
+            title, rev = title or t.name, t.rev
             self.store.used_template(template_id)
-        w = self.store.start(self._now(), title.strip()[:80], template_id, source)
-        self._emit(WorkoutEvent(STARTED, "started", w.id, w.title, w.started_at, source=source or ""))
+        w = self.store.start(self._now(), title.strip()[:80], template_id, source, template_rev=rev)
+        self._emit_started(w)
         return w, True
+
+    def _emit_started(self, w: Workout) -> None:
+        self._emit(
+            WorkoutEvent(
+                STARTED, "started", w.id, w.title, w.started_at, source=w.source, template_id=w.template_id
+            )
+        )
 
     def _emit(self, event: WorkoutEvent) -> None:
         """Publish on the core bus when called inside the loop; silently skipped from plain sync code."""
@@ -288,11 +307,12 @@ class WorkoutService:
             raise LookupError("the workout had no sets; nothing saved")
         if w.finished_at is None:
             self.store.finish(w.id, self._now())
-        summary = self.summary(w.id)
-        return summary
+            self._propose(w.id)
+        return self.summary(w.id)
 
     async def finished(self, summary: dict[str, Any]) -> None:
         """Run the finish hooks (partner summary); errors are logged, never raised."""
+        props = summary.get("proposals") or []
         self._emit(
             WorkoutEvent(
                 FINISHED,
@@ -304,6 +324,11 @@ class WorkoutService:
                 int(summary.get("minutes", 0)),
                 len(summary.get("exercises", [])),
                 int(summary.get("sets", 0)),
+                str(summary.get("source") or ""),
+                summary.get("template_id"),
+                len(props),
+                sum(1 for p in props if p.get("action") == "increase"),
+                sum(1 for p in props if p.get("action") == "deload"),
             )
         )
         for hook in self.on_finish:
@@ -326,8 +351,10 @@ class WorkoutService:
         minutes = int(
             (datetime.fromisoformat(end) - datetime.fromisoformat(w.started_at)).total_seconds() // 60
         )
+        proposal = self.store.proposal(wid) or {}
         return {
             **w.as_dict(),
+            "proposals": proposal.get("items", []),
             "minutes": max(0, minutes),
             "sets": len([s for s in sets if not s.warmup]),
             "volume": volume(sets),
@@ -449,7 +476,9 @@ class WorkoutService:
                 self.store.add_set(
                     w.id, ex.id, at or self._now(), weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds,
                     metres=s.metres, rpe=s.rpe, warmup=s.warmup, client_id=cid, speed_kmh=s.speed_kmh,
-                    incline_pct=s.incline_pct, level=s.level,
+                    incline_pct=s.incline_pct, level=s.level, target_reps=s.target_reps,
+                    target_weight=s.target_weight, template_id=w.template_id, template_rev=w.template_rev,
+                    superset=s.superset,
                 )
             )  # fmt: skip
         prs, _ = walk(self.store.sets_for_exercise(ex.id))
@@ -532,11 +561,16 @@ class WorkoutService:
             return {"deleted": True, "workout": None, "finished_now": False}
         created = w is None
         if w is None:
-            if template_id is not None and self.store.template(template_id) is None:
-                template_id = None
-            if template_id is not None:
-                self.store.used_template(template_id)
-            w = self.store.start(started_at or self._now(), title.strip()[:80], template_id, "app", client_id)
+            tpl = self.store.template(template_id) if template_id is not None else None
+            template_id = tpl.id if tpl else None
+            if tpl:
+                self.store.used_template(tpl.id)
+            w = self.store.start(
+                started_at or self._now(), title.strip()[:80], template_id, "app", client_id,
+                template_rev=tpl.rev if tpl else None,
+            )  # fmt: skip
+            if not finished_at:  # a workout arriving already finished (offline) only gets the finished event
+                self._emit_started(w)
         elif title.strip() and title.strip()[:80] != w.title:
             self.store.set_title(w.id, title.strip()[:80])
         was_open = w.finished_at is None
@@ -545,6 +579,8 @@ class WorkoutService:
             row = self.store.upsert_set(
                 w.id, eid, at, cid, weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds, metres=s.metres,
                 rpe=s.rpe, warmup=s.warmup, speed_kmh=s.speed_kmh, incline_pct=s.incline_pct, level=s.level,
+                target_reps=s.target_reps, target_weight=s.target_weight, template_id=w.template_id,
+                template_rev=w.template_rev, superset=s.superset,
             )  # fmt: skip
             ids[cid] = row.id
         self.store.delete_by_client(w.id, [d for d in deleted or [] if d not in ids])
@@ -557,6 +593,7 @@ class WorkoutService:
                 self.store.delete_workout(w.id)
                 return {"deleted": True, "empty": True, "workout": None, "finished_now": False}
             self.store.finish(w.id, finished_at)
+            self._propose(w.id)
             finished_now = True
         template = None
         name = " ".join(save_template.split())[:60]
@@ -751,30 +788,144 @@ class WorkoutService:
         sets = self.store.sets_of(wid)
         if not sets:
             raise ValueError("the workout has no sets")
-        items: dict[int, list[dict[str, Any]]] = {}
+        items: dict[int, dict[str, Any]] = {}
         for s in sets:
             if s.warmup:
                 continue
-            items.setdefault(s.exercise_id, []).append(
+            it = items.setdefault(s.exercise_id, {"exercise_id": s.exercise_id, "sets": []})
+            it["sets"].append(
                 {"weight_kg": s.weight_kg, "reps": s.reps, "seconds": s.seconds, "metres": s.metres}
             )
+            if s.superset:
+                it["superset"] = s.superset
         name = " ".join((name or w.title or f"Workout {w.started_at[:10]}").split())[:60]
-        return self.store.add_template(
-            name, [{"exercise_id": e, "sets": v} for e, v in items.items()], self._now()
-        )
+        return self.store.add_template(name, upgrade_items(list(items.values())), self._now())
 
-    def templates(self) -> list[dict[str, Any]]:
+    def _known(self) -> set[int]:
+        return {e.id for e in self.store.exercises()}
+
+    def create_template(
+        self, name: str, items: Any = None, note: str = "", client_id: str | None = None
+    ) -> tuple[Template, bool]:
+        """A type from scratch (``items`` = v2 docs, see plan.py). (template, created); a replay with the same
+        ``client_id`` answers the first one (created False)."""
+        if client_id and (old := self.store.template_by_client(client_id)) is not None:
+            return old, False
+        name = " ".join(name.split())[:60]
+        if not name:
+            raise ValueError("name it")
+        docs = normalize_items(items or [], self._known())
+        return self.store.add_template(name, docs, self._now(), _note(note), client_id), True
+
+    def edit_template(
+        self,
+        tid: int,
+        rev: int | None = None,
+        *,
+        name: str | None = None,
+        items: Any = None,
+        note: str | None = None,
+        archived: bool | None = None,
+    ) -> Template:
+        """Edit with revision: ``rev`` is the revision the client based its edit on. An older one is refused
+        (StaleTemplate carries the current document) unless the edit changes nothing (a replay)."""
+        t = self.store.template(tid)
+        if t is None:
+            raise LookupError(f"no template #{tid}")
+        new_name = None if name is None else " ".join(name.split())[:60]
+        if new_name == "":
+            raise ValueError("name it")
+        docs = None if items is None else normalize_items(items, self._known())
+        new_note = None if note is None else _note(note)
+        same = (
+            (new_name is None or new_name == t.name)
+            and (docs is None or docs == t.items)
+            and (new_note is None or new_note == t.note)
+            and (archived is None or archived == t.archived)
+        )
+        if same:
+            return t
+        if rev is not None and rev < t.rev:
+            raise StaleTemplate(self.template_dict(t))
+        out = self.store.update_template(
+            tid, self._now(), name=new_name, items=docs, note=new_note, archived=archived
+        )
+        assert out is not None
+        return out
+
+    def reorder_template(self, tid: int, exercise_ids: list[int], rev: int | None = None) -> Template:
+        """New exercise order: ``exercise_ids`` must name exactly the template's exercises."""
+        t = self.store.template(tid)
+        if t is None:
+            raise LookupError(f"no template #{tid}")
+        pool = list(t.items)
+        out = []
+        for eid in exercise_ids:
+            hit = next((i for i, it in enumerate(pool) if it["exercise_id"] == eid), None)
+            if hit is None:
+                raise ValueError("exercise_ids must match the template's exercises")
+            out.append(pool.pop(hit))
+        if pool:
+            raise ValueError("exercise_ids must match the template's exercises")
+        return self.edit_template(tid, rev, items=out)
+
+    def remove_template(self, tid: int, archive: bool = False) -> bool:
+        if archive:
+            return self.store.template(tid) is not None and self.edit_template(tid, archived=True) is not None
+        return self.store.delete_template(tid)
+
+    def edit_template_exercise(
+        self,
+        tid: int,
+        eid: int,
+        *,
+        sets: Any = None,
+        rule: Any = None,
+        note: str | None = None,
+    ) -> Template:
+        """Change one exercise of a type (added at the end when missing): planned sets, rule and/or note."""
+        t = self.store.template(tid)
+        if t is None:
+            raise LookupError(f"no template #{tid}")
+        items = [dict(i) for i in t.items]
+        item = next((i for i in items if i["exercise_id"] == eid), None)
+        if item is None:
+            item = {"exercise_id": eid}
+            items.append(item)
+        if sets is not None:
+            item["sets"] = sets
+        if rule is not None:
+            item["rule"] = rule
+        if note is not None:
+            item["note"] = note
+        return self.edit_template(tid, items=items)
+
+    def previous_for_template(
+        self, tid: int, exclude: int | None = None
+    ) -> tuple[Workout | None, dict[int, list[SetRow]]]:
+        """'Previous = same type': the last finished session of template ``tid`` and its sets by exercise."""
+        w = self.store.last_workout_of_template(tid, exclude)
+        if w is None:
+            return None, {}
+        by: dict[int, list[SetRow]] = {}
+        for s in self.store.sets_of(w.id):
+            by.setdefault(s.exercise_id, []).append(s)
+        return w, by
+
+    def template_dict(self, t: Template, history: bool = False, exclude: int | None = None) -> dict[str, Any]:
         names = {e.id: e for e in self.store.exercises()}
-        return [
-            {
-                **t.as_dict(),
-                "exercises": [names[i["exercise_id"]].name_en for i in t.items if i["exercise_id"] in names],
-                "exercises_de": [
-                    names[i["exercise_id"]].name_de for i in t.items if i["exercise_id"] in names
-                ],
-            }
-            for t in self.store.templates()
-        ]
+        last, previous = self.previous_for_template(t.id, exclude)
+        return {
+            **t.as_dict(history),
+            "exercises": [names[i["exercise_id"]].name_en for i in t.items if i["exercise_id"] in names],
+            "exercises_de": [names[i["exercise_id"]].name_de for i in t.items if i["exercise_id"] in names],
+            "last_done": last.started_at if last else None,
+            "last_workout_id": last.id if last else None,
+            "previous": {str(e): [s.as_dict() for s in rows] for e, rows in previous.items()},
+        }
+
+    def templates(self, archived: bool = False) -> list[dict[str, Any]]:
+        return [self.template_dict(t) for t in self.store.templates(archived)]
 
     def find_template(self, name: str) -> Template | None:
         n = norm(name)
@@ -782,3 +933,97 @@ class WorkoutService:
             if norm(t.name) == n or (n and n in norm(t.name)):
                 return t
         return None
+
+    def start_plan(self, w: Workout) -> list[dict[str, Any]]:
+        """What the app shows for a workout started from a type: per exercise its plan (sets, rule, note,
+        superset), ``last`` (the exercise's most recent other session) and ``previous`` (same type)."""
+        t = self.store.template(w.template_id) if w.template_id is not None else None
+        if t is None:
+            return []
+        _, previous = self.previous_for_template(t.id, w.id)
+        plan = []
+        for item in t.items:
+            eid = int(item["exercise_id"])
+            if (ex := self.store.exercise(eid)) is None:
+                continue
+            plan.append(
+                {
+                    **item,
+                    "exercise": ex.as_dict(),
+                    "last": [s.as_dict() for s in self.last_sets(eid, w.id)],
+                    "previous": [s.as_dict() for s in previous.get(eid, [])],
+                }
+            )
+        return plan
+
+    # -- progression: proposals at finish, applied with one tap --------------------------------------
+    def _propose(self, wid: int) -> None:
+        """Compute the next targets of the finished workout's template and store them with the workout."""
+        w = self.store.workout(wid)
+        t = self.store.template(w.template_id) if w and w.template_id is not None else None
+        if w is None or t is None:
+            return
+        sets = self.store.sets_of(wid)
+        out: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for item in t.items:
+            eid = int(item["exercise_id"])
+            ex = self.store.exercise(eid)
+            if ex is None or eid in seen:
+                continue
+            seen.add(eid)
+            rows = item["sets"]
+            idx = [i for i, r in enumerate(rows) if (r.get("type") or "working") == "working"]
+            rule = Rule.from_dict(item["rule"])
+            done = [
+                Done(s.reps, s.weight_kg, s.target_reps)
+                for s in sets
+                if s.exercise_id == eid and not s.warmup
+            ]
+            res = propose(ex.kind, rule, [Planned.from_dict(rows[i]) for i in idx], done)
+            if res.action in ("none", "skipped", "hold"):
+                continue
+            nxt = [dict(r) for r in rows]
+            for i, p in zip(idx, res.sets, strict=True):
+                nxt[i] = {**rows[i], **p.as_dict()}
+            out.append(
+                {
+                    "exercise_id": eid, "name": ex.name_en, "name_de": ex.name_de, "rule": rule.kind,
+                    "action": res.action, "reason": res.reason, "fails": res.fails,
+                    "current": rows, "next": nxt, "applied": False,
+                }
+            )  # fmt: skip
+        self.store.set_proposal(wid, {"template_id": t.id, "base_rev": t.rev, "items": out})
+
+    def apply_proposals(self, wid: int, exercise_ids: list[int] | None = None) -> dict[str, Any]:
+        """Write the ticked proposals of workout ``wid`` into its template as the new targets (revision + 1).
+        ``exercise_ids`` None = all not yet applied; applying twice changes nothing."""
+        doc = self.store.proposal(wid)
+        if not doc:
+            raise LookupError("no proposals for this workout")
+        t = self.store.template(int(doc["template_id"]))
+        if t is None:
+            raise LookupError("the template no longer exists")
+        items = [dict(i) for i in t.items]
+        applied: list[int] = []
+        for e in doc["items"]:
+            if e.get("applied") or (exercise_ids is not None and e["exercise_id"] not in exercise_ids):
+                continue
+            item = next((i for i in items if i["exercise_id"] == e["exercise_id"]), None)
+            if item is None:
+                continue
+            item["sets"] = e["next"]
+            if e["rule"] != "none":
+                item["rule"] = {**item["rule"], "fails": e["fails"]}
+            e["applied"] = True
+            applied.append(e["exercise_id"])
+        if applied:
+            out = self.store.update_template(t.id, self._now(), items=items)
+            assert out is not None
+            t = out
+            self.store.set_proposal(wid, doc)
+        return {"applied": applied, "template": self.template_dict(t)}
+
+
+def _note(v: Any) -> str:
+    return " ".join(str(v or "").split())[:300]

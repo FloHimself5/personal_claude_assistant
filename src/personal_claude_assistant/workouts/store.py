@@ -13,6 +13,7 @@ from typing import Any
 
 from ..util.db import connect
 from .library import STARTER, keys_for
+from .plan import upgrade_items
 
 BUSY_MS = 5000
 _EX = "SELECT id, key, name_en, name_de, kind, aliases, custom, muscle, equipment FROM exercises"
@@ -100,6 +101,14 @@ class SetRow:
     incline_pct: float | None = None
     level: float | None = None
     """Cardio extras: treadmill/bike speed (km/h), treadmill incline (%), machine resistance level."""
+    target_reps: int | None = None
+    target_weight: float | None = None
+    """What this set was planned with (from the template); None for free sets."""
+    template_id: int | None = None
+    template_rev: int | None = None
+    """The template (and its revision) the plan came from."""
+    superset: str | None = None
+    """Superset group id copied from the template exercise."""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -113,6 +122,8 @@ class Workout:
     title: str
     template_id: int | None
     source: str
+    template_rev: int | None = None
+    """Revision of the template when the workout started."""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -123,29 +134,52 @@ class Template:
     id: int
     name: str
     items: list[dict[str, Any]]
-    """[{exercise_id, sets: [{weight_kg, reps, seconds, metres}]}] in order."""
+    """v2 items in order (see plan.py); v1 rows are upgraded on read."""
     created: str
     uses: int
+    note: str = ""
+    rev: int = 1
+    """Edit counter: +1 per change; the previous version goes to ``history``."""
+    updated: str = ""
+    archived: bool = False
+    history: list[dict[str, Any]] = field(default_factory=list)
+    """Older revisions, newest first: [{rev, at, name, note, items}] (at most HISTORY_MAX)."""
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    def as_dict(self, history: bool = False) -> dict[str, Any]:
+        d = asdict(self)
+        if not history:
+            d.pop("history")
+        return d
 
 
 _SET_COLS = (
     "id, workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, warmup, done_at, "
-    "speed_kmh, incline_pct, level"
+    "speed_kmh, incline_pct, level, target_reps, target_weight, template_id, template_rev, superset"
 )
+_PLAN_COLS = ("target_reps", "target_weight", "template_id", "template_rev", "superset")
+HISTORY_MAX = 20
 _CARDIO_COLS = ("speed_kmh", "incline_pct", "level")
 
 
 def _set(r: Any) -> SetRow:
     return SetRow(
-        r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12], r[13]
-    )
+        r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12], r[13],
+        r[14], r[15], r[16], r[17], r[18],
+    )  # fmt: skip
 
 
 def _workout(r: Any) -> Workout:
-    return Workout(r[0], r[1], r[2], r[3], r[4], r[5])
+    return Workout(r[0], r[1], r[2], r[3], r[4], r[5], r[6])
+
+
+_TCOLS = "id, name, items, created, uses, note, rev, updated, archived, history"
+
+
+def _template(r: Any) -> Template:
+    return Template(
+        r[0], r[1], upgrade_items(json.loads(r[2])), r[3], r[4], r[5] or "", r[6] or 1, r[7] or r[3],
+        bool(r[8]), json.loads(r[9] or "[]"),
+    )  # fmt: skip
 
 
 def _exercise(r: Any) -> Exercise:
@@ -185,6 +219,25 @@ class WorkoutStore:
         for col in _CARDIO_COLS:
             if col not in scols:
                 self._db.execute(f"ALTER TABLE sets ADD COLUMN {col} REAL")
+        for col, ddl in (("target_reps", "INTEGER"), ("target_weight", "REAL"), ("template_id", "INTEGER"),
+                         ("template_rev", "INTEGER"), ("superset", "TEXT")):  # fmt: skip
+            if col not in scols:
+                self._db.execute(f"ALTER TABLE sets ADD COLUMN {col} {ddl}")
+        for col, ddl in (("template_rev", "INTEGER"), ("proposal", "TEXT")):
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE workouts ADD COLUMN {col} {ddl}")
+        tcols = {r[1] for r in self._db.execute("PRAGMA table_info(templates)")}
+        for col, ddl in (
+            ("note", "TEXT NOT NULL DEFAULT ''"), ("rev", "INTEGER NOT NULL DEFAULT 1"), ("updated", "TEXT"),
+            ("archived", "INTEGER NOT NULL DEFAULT 0"), ("history", "TEXT NOT NULL DEFAULT '[]'"),
+            ("client_id", "TEXT"),
+        ):  # fmt: skip
+            if col not in tcols:
+                self._db.execute(f"ALTER TABLE templates ADD COLUMN {col} {ddl}")
+        self._db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS templates_client ON templates(client_id) "
+            "WHERE client_id IS NOT NULL"
+        )
         self._db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS workouts_client ON workouts(client_id) "
             "WHERE client_id IS NOT NULL"
@@ -245,7 +298,7 @@ class WorkoutStore:
         return e
 
     # -- workouts ----------------------------------------------------------------------------------
-    _W = "SELECT id, started_at, finished_at, title, template_id, source FROM workouts"
+    _W = "SELECT id, started_at, finished_at, title, template_id, source, template_rev FROM workouts"
 
     def workout(self, wid: int) -> Workout | None:
         r = self._db.execute(f"{self._W} WHERE id = ?", (wid,)).fetchone()
@@ -274,12 +327,13 @@ class WorkoutStore:
         template_id: int | None = None,
         source: str = "",
         client_id: str | None = None,
+        template_rev: int | None = None,
     ) -> Workout:
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO workouts (started_at, title, template_id, source, client_id) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (at, title, template_id, source, client_id),
+                "INSERT INTO workouts (started_at, title, template_id, source, client_id, template_rev) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (at, title, template_id, source, client_id, template_rev),
             )
         w = self.workout(int(cur.lastrowid or 0))
         assert w is not None
@@ -315,6 +369,11 @@ class WorkoutStore:
         speed_kmh: float | None = None,
         incline_pct: float | None = None,
         level: float | None = None,
+        target_reps: int | None = None,
+        target_weight: float | None = None,
+        template_id: int | None = None,
+        template_rev: int | None = None,
+        superset: str | None = None,
     ) -> SetRow:
         if client_id and (old := self.set_by_client(client_id)) is not None:
             return old  # a retried upload from the phone's offline queue
@@ -324,8 +383,9 @@ class WorkoutStore:
             ).fetchone()[0]
             cur = self._db.execute(
                 "INSERT INTO sets (workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, "
-                "warmup, done_at, client_id, speed_kmh, incline_pct, level) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "warmup, done_at, client_id, speed_kmh, incline_pct, level, target_reps, target_weight, "
+                "template_id, template_rev, superset) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     wid,
                     eid,
@@ -341,6 +401,11 @@ class WorkoutStore:
                     speed_kmh,
                     incline_pct,
                     level,
+                    target_reps,
+                    target_weight,
+                    template_id,
+                    template_rev,
+                    superset,
                 ),  # fmt: skip
             )
         s = self.set(int(cur.lastrowid or 0))
@@ -353,19 +418,21 @@ class WorkoutStore:
         old = self.set_by_client(client_id)
         if old is None:
             return self.add_set(wid, eid, at, client_id=client_id, **fields)
-        allowed = ("weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS)
+        allowed = ("weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS, *_PLAN_COLS)
         vals = [
             int(bool(fields.get(k)))
             if k == "warmup"
             else fields.get(k, getattr(old, k))
-            if k in _CARDIO_COLS
+            if k in (*_CARDIO_COLS, *_PLAN_COLS)
             else fields.get(k)  # old clients omit these
             for k in allowed
         ]
         with self._db:
             self._db.execute(
                 "UPDATE sets SET workout_id = ?, exercise_id = ?, weight_kg = ?, reps = ?, seconds = ?, "
-                "metres = ?, rpe = ?, warmup = ?, speed_kmh = ?, incline_pct = ?, level = ?, done_at = ? "
+                "metres = ?, rpe = ?, warmup = ?, speed_kmh = ?, incline_pct = ?, level = ?, "
+                "target_reps = ?, "
+                "target_weight = ?, template_id = ?, template_rev = ?, superset = ?, done_at = ? "
                 "WHERE id = ?",
                 (wid, eid, *vals, at, old.id),
             )
@@ -400,7 +467,7 @@ class WorkoutStore:
         return _set(r) if r else None
 
     def update_set(self, sid: int, **fields: Any) -> SetRow | None:
-        allowed = {"weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS}
+        allowed = {"weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS, *_PLAN_COLS}
         upd = {k: (int(v) if k == "warmup" else v) for k, v in fields.items() if k in allowed}
         if upd:
             with self._db:
@@ -437,28 +504,69 @@ class WorkoutStore:
         return self._db.execute("SELECT MAX(done_at) FROM sets WHERE workout_id = ?", (wid,)).fetchone()[0]
 
     # -- templates ---------------------------------------------------------------------------------
-    _T = "SELECT id, name, items, created, uses FROM templates"
+    _T = f"SELECT {_TCOLS} FROM templates"
 
-    def templates(self) -> list[Template]:
-        rows = self._db.execute(f"{self._T} ORDER BY uses DESC, name")
-        return [Template(r[0], r[1], json.loads(r[2]), r[3], r[4]) for r in rows]
+    def templates(self, archived: bool = False) -> list[Template]:
+        where = "" if archived else " WHERE archived = 0"
+        return [_template(r) for r in self._db.execute(f"{self._T}{where} ORDER BY uses DESC, name")]  # noqa: S608
 
     def template(self, tid: int) -> Template | None:
         r = self._db.execute(f"{self._T} WHERE id = ?", (tid,)).fetchone()
-        return Template(r[0], r[1], json.loads(r[2]), r[3], r[4]) if r else None
+        return _template(r) if r else None
 
-    def add_template(self, name: str, items: list[dict[str, Any]], at: str) -> Template:
+    def template_by_client(self, client_id: str) -> Template | None:
+        r = self._db.execute(f"{self._T} WHERE client_id = ?", (client_id,)).fetchone()
+        return _template(r) if r else None
+
+    def add_template(
+        self, name: str, items: list[dict[str, Any]], at: str, note: str = "", client_id: str | None = None
+    ) -> Template:
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO templates (name, items, created) VALUES (?, ?, ?)", (name, json.dumps(items), at)
+                "INSERT INTO templates (name, items, created, note, updated, client_id) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (name, json.dumps(items), at, note, at, client_id),
             )
         t = self.template(int(cur.lastrowid or 0))
         assert t is not None
         return t
 
-    def rename_template(self, tid: int, name: str) -> bool:
+    def update_template(
+        self,
+        tid: int,
+        at: str,
+        *,
+        name: str | None = None,
+        items: list[dict[str, Any]] | None = None,
+        note: str | None = None,
+        archived: bool | None = None,
+    ) -> Template | None:
+        """Change a template: ``rev`` + 1 and the previous version is pushed onto ``history``."""
+        old = self.template(tid)
+        if old is None:
+            return None
+        snap = {"rev": old.rev, "at": old.updated, "name": old.name, "note": old.note, "items": old.items}
+        history = [snap, *old.history][:HISTORY_MAX]
         with self._db:
-            return self._db.execute("UPDATE templates SET name = ? WHERE id = ?", (name, tid)).rowcount > 0
+            self._db.execute(
+                "UPDATE templates SET name = ?, items = ?, note = ?, archived = ?, rev = ?, updated = ?, "
+                "history = ? WHERE id = ?",
+                (
+                    old.name if name is None else name,
+                    json.dumps(old.items if items is None else items),
+                    old.note if note is None else note,
+                    int(old.archived if archived is None else archived),
+                    old.rev + 1,
+                    at,
+                    json.dumps(history),
+                    tid,
+                ),
+            )
+        return self.template(tid)
+
+    def rename_template(self, tid: int, name: str, at: str = "") -> bool:
+        t = self.template(tid)
+        return t is not None and self.update_template(tid, at or t.updated, name=name) is not None
 
     def used_template(self, tid: int) -> None:
         with self._db:
@@ -467,6 +575,24 @@ class WorkoutStore:
     def delete_template(self, tid: int) -> bool:
         with self._db:
             return self._db.execute("DELETE FROM templates WHERE id = ?", (tid,)).rowcount > 0
+
+    def last_workout_of_template(self, tid: int, exclude: int | None = None) -> Workout | None:
+        """The most recent finished workout started from template ``tid`` (for 'previous = same type')."""
+        r = self._db.execute(
+            f"{self._W} WHERE template_id = ? AND finished_at IS NOT NULL AND id != ? "
+            "ORDER BY started_at DESC, id DESC LIMIT 1",
+            (tid, exclude or 0),
+        ).fetchone()
+        return _workout(r) if r else None
+
+    # -- proposals (next-weight suggestions computed when a workout finishes) -------------------------
+    def set_proposal(self, wid: int, doc: dict[str, Any]) -> None:
+        with self._db:
+            self._db.execute("UPDATE workouts SET proposal = ? WHERE id = ?", (json.dumps(doc), wid))
+
+    def proposal(self, wid: int) -> dict[str, Any] | None:
+        r = self._db.execute("SELECT proposal FROM workouts WHERE id = ?", (wid,)).fetchone()
+        return json.loads(r[0]) if r and r[0] else None
 
     # -- prefs -------------------------------------------------------------------------------------
     def pref(self, key: str, default: str | None = None) -> str | None:

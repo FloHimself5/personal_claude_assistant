@@ -55,6 +55,10 @@ class SetIn:
     speed_kmh: float | None = None
     incline_pct: float | None = None
     level: float | None = None
+    target_reps: int | None = None
+    target_weight: float | None = None
+    superset: str | None = None
+    """Plan values from the template (app logging); None for free sets."""
 
     @property
     def has_cardio_extras(self) -> bool:
