@@ -93,13 +93,13 @@ class SendRoots:
         return self._agent_output(real)
 
     def _agent_output(self, real: Path) -> bool:
-        """A file in an `output/` folder below a registered agent's folder (finished work such as a CV)."""
+        """A file in an `output/` or `reports/` folder below an agent folder (finished work)."""
         for spec in self.registry.values():
             try:
                 rel = real.relative_to(spec.path.expanduser().resolve())
             except (OSError, RuntimeError, ValueError):
                 continue
-            if "output" in rel.parts[:-1]:
+            if {"output", "reports"} & set(rel.parts[:-1]):
                 return True
         return False
 

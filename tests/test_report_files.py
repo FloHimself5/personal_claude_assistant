@@ -298,3 +298,12 @@ def test_agent_output_folder_is_sendable_but_the_rest_of_the_agent_folder_is_not
     assert roots.resolve(str(cv)) == cv.resolve()
     with pytest.raises(LibraryError):
         roots.resolve(str(notes))
+
+
+def test_agent_reports_folder_is_sendable(env):
+    data, lib, jobs, registry, agent_dir = env
+    rep = agent_dir / "data" / "reports"
+    rep.mkdir(parents=True)
+    f = rep / "CV_Acme.pdf"
+    f.write_bytes(b"%PDF-1.4 cv")
+    assert SendRoots(data, lib, jobs, registry).resolve(str(f)) == f.resolve()
