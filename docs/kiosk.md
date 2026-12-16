@@ -148,11 +148,11 @@ auto-update check (`PAGE_FILES` in app.js).
 
 ## What Jarvis heard
 Directly under the orb an "I heard" block (DE "Ich habe verstanden") shows the transcript in quotes in large
-type (3 lines, then an ellipsis), as soon as the server's user message arrives, and keeps it until the next
-recording or typed message starts. Between release and transcript it says "Transcribing..." with a pulse
+type (3 lines, then an ellipsis), as soon as the transcript arrives, and **fades 10 seconds later** (`HEARD_SHOW_MS` in app.js; the
+latest request is the only one shown). Between release and transcript it says "Transcribing..." with a pulse
 (reduced motion: no pulse). An empty transcript or one without letters/digits shows "I could not understand
 that, please try again" and resets the orb (nothing stays "working"); a failed upload shows "Could not send,
-please try again". The reply stays below, set apart by an accent bar. On page load the last "I heard" and reply are restored from `GET /messages?limit=10`. There is no History tile or panel.
+please try again". The reply stays below, set apart by an accent bar. On page load only the last reply is restored from `GET /messages?limit=10` (an old "I heard" is not shown again). There is no History tile or panel.
 
 ## Open it on the Steam Deck
 Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair

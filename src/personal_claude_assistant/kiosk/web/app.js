@@ -27,6 +27,7 @@
   const BACKOFF_MAX_MS = 30000;
   const STALL_MS = 90000; // no bytes (the server pings every 15 s) for this long: reconnect
   const BANNER_AFTER_MS = 8000; // "Reconnecting..." appears after this much failure
+  const HEARD_SHOW_MS = 10000; // how long the "I heard" block stays after it shows
   const TRANSCRIBE_GUARD_MS = 45000; // still "Transcribing..." this long after sending: say it was not understood
   const LONG_DOWN_MS = 180000; // back after this long: page code may have changed, reload when idle
   const UPDATE_MS = 600000; // look for new page code every 10 minutes
@@ -164,9 +165,14 @@
   // the "I heard" block: what Jarvis understood, kept until the next recording or typed message
   let transcribeGuard = 0; // id of the newest "Transcribing..." wait; older timers do nothing
   let heard = { mode: "none", text: "" };
+  let heardTimer = 0;
   function setHeard(mode, text) {
+    clearTimeout(heardTimer);
     heard = { mode: mode, text: text || "" };
     renderHeard();
+    if (mode !== "none" && mode !== "transcribing") { // the block fades 10 s after it shows; "Transcribing..." waits
+      heardTimer = setTimeout(() => { if (heard.mode === mode) setHeard("none"); }, HEARD_SHOW_MS);
+    }
   }
   function renderHeard() {
     const box = $("heard");
@@ -493,22 +499,12 @@
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
     if (!had) refreshOrb();
   }
-  function lastHeard(msgs) { // what the newest user message said (a voice note's text comes from the echo after it)
-    let heard = "";
-    msgs.forEach((m) => {
-      if (m.role === "user") heard = m.text || "";
-      else if (!heard && echoText(m) !== null) heard = echoText(m);
-    });
-    return heard;
-  }
-  async function loadHistory() { // page load: restore the last "I heard" and reply; nothing is replayed or spoken
+  async function loadHistory() { // page load: restore the last reply; nothing is replayed or spoken (no old "I heard")
     const r = await api("/messages?limit=10");
     if (!r.ok) return;
     const msgs = (await r.json()).messages || [];
     msgs.forEach((m) => seen.set(m.id, true));
-    const heard = lastHeard(msgs);
     const lastBot = msgs.filter((m) => m.role !== "user" && echoText(m) === null).pop();
-    if (hasWords(heard)) setHeard("text", heard);
     if (lastBot) say(lastBot.text || "");
   }
   // connection state shared by the events stream and the status poll

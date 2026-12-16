@@ -166,7 +166,7 @@ def test_tile_grid_order_weather_tile_and_no_history_left():
         "exchanges(",
     ):
         assert needle not in html + js + css.replace("history.", ""), needle
-    assert "async function loadHistory()" in js and "setHeard(" in js  # the last "I heard" is still restored
+    assert "async function loadHistory()" in js and "setHeard(" in js
     for i in (
         "tile-weather-icon",
         "tile-weather-big",

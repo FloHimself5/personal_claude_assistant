@@ -386,7 +386,7 @@ def test_kiosk_talk_labels_in_both_languages_and_touch_css():
     assert "touch-action: none" in css and "user-select: none" in css and "-webkit-touch-callout: none" in css
 
 
-def test_kiosk_heard_block_and_restore_of_last_heard():
+def test_kiosk_heard_block_strings_and_markup():
     html = (_web_dir() / "index.html").read_text()
     js = _web_js()
     for i in ("heard", "heard-label", "you"):
@@ -408,9 +408,7 @@ def test_kiosk_heard_block_and_restore_of_last_heard():
     assert "Transcribing..." in en and "Ich höre nach..." in de
     assert "I could not understand that, please try again" in en
     assert "Could not send, please try again" in en
-    assert (
-        '"/messages?limit=10"' in js and "async function loadHistory()" in js
-    )  # restores the last "I heard"
+    assert '"/messages?limit=10"' in js and "async function loadHistory()" in js
     css = (_web_dir() / "style.css").read_text()
     assert "-webkit-line-clamp: 3" in css and ".heard.transcribing" in css
     assert not re.search(
@@ -489,3 +487,14 @@ def test_kiosk_silent_recording_is_answered_at_once_without_an_upload():
         Path(__file__).resolve().parents[1] / "src/personal_claude_assistant/kiosk/web/style.css"
     ).read_text()
     assert ".heard.silent" in css
+
+
+def test_kiosk_heard_block_fades_after_ten_seconds_and_is_not_restored():
+    js = _web_js()
+    assert re.search(r"const HEARD_SHOW_MS = 10000;", js)
+    body = js.split("function setHeard(mode, text) {", 1)[1].split("function renderHeard", 1)[0]
+    assert "clearTimeout(heardTimer)" in body and "HEARD_SHOW_MS" in body
+    assert 'mode !== "transcribing"' in body  # the wait for a transcript is not on a timer
+    assert 'setHeard("none")' in body
+    load = js.split("async function loadHistory()", 1)[1].split("connection state shared", 1)[0]
+    assert "setHeard(" not in load  # an old request is not shown again after a reload
