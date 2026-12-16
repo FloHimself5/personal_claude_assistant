@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Real-sky idle screen** (branch, pending merge): kiosk setting "Night sky: Decorative / Real" (`sky.js`, `skydata.js`); the real option draws the stars for the actual date, time and location.
+- **"Hey Jarvis" wake hook on the kiosk page and a Deck setup script** (branch, pending merge): the kiosk page reacts to the `kiosk.wake` event; a script sets up the wake listener on the Deck.
+- **Slim-install config migration** (branch, pending merge): `scripts/slim_config_migrate.py` converts an existing config to the slim install layout.
+- **Code map tooling** (branch, pending merge): codemap generator, usage overlay and interactive viewer in `scripts/codemap/`.
+- **Docs**: `docs/migrating-to-a-new-host.md`, a checklist of what `migrate` does not carry, gotchas and rollback.
+- Nothing else has landed on main since the 0.8.1 tag.
+
 ## 0.8.1 (2026-12-16) — The Steam Deck home server and the household kiosk
 - **Home server on Linux**: Jarvis now runs as a systemd user service on a Steam Deck (always on, Desktop mode, a watchdog that restarts hangs, linger so it survives logouts) and the household moved there from the Mac. New pieces: a portable secrets backend (Keychain on macOS, a 0600 file elsewhere), Linux guards and Tailscale CLI lookup, `Type=notify` units, an external watchdog script (`scripts/jarvis_watch.py`) with ntfy/webhook/macOS sinks, an app banner "server not reachable", and a **Change server** action in the app settings that keeps the pairing token. Guide: `docs/steamdeck.md`.
 - **Moving an instance** (`jarvis-instances migrate`): `pack`, `unpack` (dry run first, checksums, integrity checks, rollback), `--rewrite-home`, symlinks into the shared folder, `pack-root`/`unpack-root` for the shared data and the `admin:`/`shared:` registry settings, registration of the moved instance, and hints for what a tool cannot carry (per-project MCP tools, Keychain items, Node, Tailscale serve). Runbook: `docs/migration.md`.
