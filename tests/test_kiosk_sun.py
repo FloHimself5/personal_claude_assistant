@@ -53,5 +53,6 @@ async def test_is_day_with_injected_clock_and_no_home():
         sun = (await g("en"))["sun"]
         assert sun["is_day"] is expect
         assert sun["sunrise"] in ("04:42", "04:43", "04:44")
+        assert (sun["lat"], sun["lon"]) == (round(BERLIN[0], 2), round(BERLIN[1], 2))
     assert (await KioskGlance("Europe/Berlin", now=at(12, 0))("en"))["sun"] is None
     assert (await KioskGlance("Europe/Berlin", home=lambda: None)("en"))["sun"] is None

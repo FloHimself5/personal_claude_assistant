@@ -144,7 +144,14 @@ def sun_view(home: tuple[float, float] | None, now: datetime) -> dict[str, Any] 
     rise, sset = sun_times(home[0], home[1], now.date(), now.tzinfo)
     if rise is None or sset is None:  # polar day or night
         return None
-    return {"sunrise": rise.strftime("%H:%M"), "sunset": sset.strftime("%H:%M"), "is_day": rise <= now < sset}
+    return {
+        "sunrise": rise.strftime("%H:%M"),
+        "sunset": sset.strftime("%H:%M"),
+        "is_day": rise <= now < sset,
+        # rounded to ~1 km: enough for the real night sky (kiosk/web/sky.js), no street-level position
+        "lat": round(home[0], 2),
+        "lon": round(home[1], 2),
+    }
 
 
 class KioskGlance:

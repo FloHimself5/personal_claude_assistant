@@ -7,6 +7,7 @@
   const FALLBACK = { start: 7 * 60, end: 20 * 60 }; // no home location or a polar day / night: 07:00-20:00
   const STYLES = ["auto", "ember", "stars", "clock"];
   const DAYNIGHT = ["auto", "day", "night"];
+  const SKIES = ["decor", "real"]; // night sky: the decorative star field or the real sky over home (sky.js)
   const NIGHT_PCTS = [10, 25, 50];
   const DAY_PCTS = [50, 70, 100];
   const EVAL_MS = 60000; // the day / night decision is re-evaluated every minute
@@ -130,6 +131,8 @@
       idle_dn: "Day / night", idle_dn_auto: "By the sun", idle_dn_day: "Day", idle_dn_night: "Night",
       idle_night: "Night mode", idle_night_hint: "Calmer motion and a dimmer screen after sunset.",
       idle_night_bri: "Night screen brightness", idle_day_bri: "Day screen brightness",
+      idle_sky: "Night sky", idle_sky_decor: "Decorative", idle_sky_real: "Real", idle_sky_names: "Star names",
+      idle_sky_hint: "The real sky needs the home location; without it the decorative sky is shown.",
       idle_voice: "Wake on voice", idle_voice_hint: "The microphone listens locally while the screen is idle; nothing is recorded or sent until you speak.",
       idle_voice_blocked: "Microphone blocked", idle_mic: "Listening for your voice", idle_on: "On", idle_off: "Off",
     },
@@ -138,6 +141,8 @@
       idle_dn: "Tag / Nacht", idle_dn_auto: "Nach der Sonne", idle_dn_day: "Tag", idle_dn_night: "Nacht",
       idle_night: "Nachtmodus", idle_night_hint: "Ruhigere Bewegung und dunklerer Bildschirm nach Sonnenuntergang.",
       idle_night_bri: "Helligkeit nachts", idle_day_bri: "Helligkeit tagsueber",
+      idle_sky: "Nachthimmel", idle_sky_decor: "Dekorativ", idle_sky_real: "Echt", idle_sky_names: "Sternnamen",
+      idle_sky_hint: "Der echte Himmel braucht den Heimatort; ohne ihn erscheint der dekorative Himmel.",
       idle_voice: "Mit Stimme wecken", idle_voice_hint: "Das Mikrofon hoert nur lokal zu, solange der Ruhebildschirm an ist; erst wenn du sprichst, wird aufgenommen und gesendet.",
       idle_voice_blocked: "Mikrofon blockiert", idle_mic: "Hoert auf deine Stimme", idle_on: "An", idle_off: "Aus",
     },
@@ -191,6 +196,7 @@
     c.globalAlpha = 1;
   }
   function drawStars(c, w, h, t, o) {
+    if (o.real && root.JarvisSky) { root.JarvisSky.draw(c, w, h, t, o.real); return; }
     c.fillStyle = "#02040a";
     c.fillRect(0, 0, w, h);
     const k = h / 800;
@@ -254,11 +260,14 @@
       nightPct: num(h.store.get(K + "nightpct"), NIGHT_PCTS, 25),
       dayPct: num(h.store.get(K + "daypct"), DAY_PCTS, 100),
       voice: h.store.get(K + "voice") === "1",
+      sky: pick(h.store.get(K + "sky"), SKIES, "decor"),
+      names: h.store.get(K + "skynames") === "1",
     };
     const save = () => {
       h.store.set(K + "style", S.style); h.store.set(K + "daynight", S.daynight);
       h.store.set(K + "nightmode", S.nightMode ? "1" : "0"); h.store.set(K + "nightpct", String(S.nightPct));
       h.store.set(K + "daypct", String(S.dayPct)); h.store.set(K + "voice", S.voice ? "1" : "0");
+      h.store.set(K + "sky", S.sky); h.store.set(K + "skynames", S.names ? "1" : "0");
     };
     let phase = null;
     let evalAt = 0;
@@ -294,6 +303,11 @@
       const night = phase === "night";
       const o = { speed: night ? 0.6 : 1, glare: night ? (scene === "stars" ? 0.8 : 0.6) : 0.85, sparks: SPARKS, layers: SKY }; // calmer at night
       const t = (now - t0) / 1000;
+      const g = h.getGlance();
+      const sun = g && g.sun;
+      if (scene === "stars" && S.sky === "real" && sun && Number.isFinite(sun.lat) && Number.isFinite(sun.lon)) {
+        o.real = { lat: sun.lat, lon: sun.lon, now: new Date(), glare: o.glare, names: S.names };
+      }
       if (scene === "ember") drawEmber(ctx, canvas.width, canvas.height, t, o);
       else drawStars(ctx, canvas.width, canvas.height, t, o);
     }
@@ -465,6 +479,10 @@
       const t = h.t;
       box.appendChild(segRow(t("idle_style"), [["auto", t("idle_auto")], ["ember", t("idle_ember")], ["stars", t("idle_stars")], ["clock", t("idle_clock")]],
         S.style, (v) => { S.style = v; applyScene(); }));
+      if (root.JarvisSky) {
+        box.appendChild(segRow(t("idle_sky"), [["decor", t("idle_sky_decor")], ["real", t("idle_sky_real")]], S.sky, (v) => { S.sky = v; }));
+        if (S.sky === "real") box.appendChild(switchRow(t("idle_sky_names"), t("idle_sky_hint"), S.names, () => { S.names = !S.names; save(); renderSettings(); }));
+      }
       box.appendChild(segRow(t("idle_dn"), [["auto", t("idle_dn_auto")], ["day", t("idle_dn_day")], ["night", t("idle_dn_night")]],
         S.daynight, (v) => { S.daynight = v; evaluate(false); }));
       box.appendChild(switchRow(t("idle_night"), t("idle_night_hint"), S.nightMode, () => {
