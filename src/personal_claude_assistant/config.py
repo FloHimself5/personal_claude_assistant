@@ -605,6 +605,24 @@ class MediaConfig(BaseModel):
     """faster-whisper model size or Hugging Face repo (tiny, base, small, medium, large-v3-turbo, …)."""
     faster_whisper_compute: str = "int8"
     """CTranslate2 compute type: int8 (CPU), float16 (CUDA GPU), … Device is picked automatically."""
+    stt_hotwords: list[str] = ["Jarvis"]
+    """Words the recogniser should expect (faster-whisper hotwords; mlx: part of the initial prompt)."""
+    stt_prompt: str = ""
+    """Extra vocabulary text, appended to the hotword prompt."""
+    stt_vad: bool = True
+    """Voice-activity filter (faster-whisper): drops silence, steadier on short clips."""
+    stt_beam_size: int = 5
+    stt_corrections: dict[str, str] = {
+        "Java": "Jarvis",
+        "Dschavis": "Jarvis",
+        "Gervais": "Jarvis",
+        "Travis": "Jarvis",
+        "Jarvas": "Jarvis",
+        "Charvis": "Jarvis",
+        "Dscharvis": "Jarvis",
+    }
+    """Misheard word -> right word, applied only at the start of an utterance or after a greeting
+    (hey/hi/okay/hallo...). Empty = off."""
     max_mb: float = 20
     """Attachments larger than this are not downloaded."""
     max_audio_min: float = 10

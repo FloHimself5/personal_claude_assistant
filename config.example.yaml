@@ -251,6 +251,11 @@ media:
   stt_backend: auto           # auto | mlx (Apple Silicon) | faster-whisper (Linux, Windows, Intel Macs, Docker)
   whisper_model: mlx-community/whisper-large-v3-turbo   # mlx model; multilingual; downloaded on first use
   faster_whisper_model: small   # faster-whisper size or HF repo (tiny, base, small, medium, large-v3-turbo)
+  stt_hotwords: [Jarvis]      # words the recogniser should expect (docs/stt.md)
+  stt_prompt: ""              # extra vocabulary text, e.g. names: "Anna, Berlin"
+  stt_vad: true               # skip silence (faster-whisper); steadier on short clips
+  stt_beam_size: 5
+  stt_corrections: {Java: Jarvis, Dschavis: Jarvis, Gervais: Jarvis, Travis: Jarvis, Jarvas: Jarvis, Charvis: Jarvis, Dscharvis: Jarvis}   # only at the start / after "hey"; {} = off
   max_mb: 20                  # larger attachments are skipped
   max_audio_min: 10           # longer voice memos are rejected
   retention_days: 7           # inbox files older than this are deleted on startup

@@ -23,6 +23,8 @@ class Attachment:
     """Seconds, for voice messages (if the channel reports it)."""
     path: str | None = None
     """Local copy once downloaded (set by the media processor)."""
+    lang: str | None = None
+    """Spoken-language hint for voice (two lowercase letters, e.g. "de"); None = auto-detect."""
 
 
 @dataclass

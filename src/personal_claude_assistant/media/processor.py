@@ -15,6 +15,7 @@ import httpx
 from ..core.interfaces import Attachment
 from .documents import image_block, pdf_scan_images, pdf_text
 from .inbox import TooLarge, download
+from .stt_text import clean_lang
 from .transcribe import Transcriber, TranscriptionError
 
 log = logging.getLogger(__name__)
@@ -107,7 +108,9 @@ class MediaProcessor:
                 continue
             assert att.path
             try:
-                text = await self.transcriber.transcribe(Path(att.path))
+                lang = clean_lang(att.lang)
+                kw = {"language": lang} if lang else {}  # no hint: called as before (auto-detect)
+                text = await self.transcriber.transcribe(Path(att.path), **kw)
             except TranscriptionError as e:
                 res.errors.append(str(e))
                 continue

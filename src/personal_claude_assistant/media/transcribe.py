@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import shutil
 from pathlib import Path
 from typing import Protocol
+
+from .stt_text import SttTuning, apply_corrections, clean_lang
 
 SAMPLE_RATE = 16000
 
@@ -26,24 +29,25 @@ FASTER_WHISPER_HINT = (
 
 
 class Transcriber(Protocol):
-    async def transcribe(self, path: Path) -> str: ...
+    async def transcribe(self, path: Path, language: str | None = None) -> str: ...
 
 
 class WhisperTranscriber:
     """mlx-whisper with a size/duration cap; one transcription at a time."""
 
-    def __init__(self, model: str, max_audio_min: float) -> None:
+    def __init__(self, model: str, max_audio_min: float, tuning: SttTuning | None = None) -> None:
         self.model = model
         self.max_seconds = max_audio_min * 60
+        self.tuning = tuning or SttTuning()
         self._lock = asyncio.Lock()
 
-    async def transcribe(self, path: Path) -> str:
+    async def transcribe(self, path: Path, language: str | None = None) -> str:
         if shutil.which("ffmpeg") is None:
             raise TranscriptionError(FFMPEG_HINT)
         async with self._lock:
-            return await asyncio.to_thread(self._transcribe_sync, path)
+            return await asyncio.to_thread(self._transcribe_sync, path, clean_lang(language))
 
-    def _transcribe_sync(self, path: Path) -> str:
+    def _transcribe_sync(self, path: Path, language: str | None = None) -> str:
         try:
             import mlx_whisper
             from mlx_whisper.audio import load_audio
@@ -58,24 +62,51 @@ class WhisperTranscriber:
                 f"That voice memo is longer than {self.max_seconds / 60:g} minutes; "
                 "please send a shorter one."
             )
-        result = mlx_whisper.transcribe(audio, path_or_hf_repo=self.model, verbose=None)
-        return str(result.get("text") or "").strip()
+        kwargs: dict = {"path_or_hf_repo": self.model, "verbose": None, "condition_on_previous_text": False}
+        if language:
+            kwargs["language"] = language
+        if prompt := self.tuning.prompt_text():
+            kwargs["initial_prompt"] = prompt  # mlx has no hotwords: the prompt biases the vocabulary
+        result = mlx_whisper.transcribe(audio, **kwargs)
+        return apply_corrections(str(result.get("text") or "").strip(), self.tuning.corrections)
 
 
 class FasterWhisperTranscriber:
     """faster-whisper (CTranslate2; Linux, Windows, Intel Macs, Docker). Decodes audio with its bundled
     PyAV, so it needs no ffmpeg binary. The model is loaded on first use and kept."""
 
-    def __init__(self, model: str, max_audio_min: float, compute_type: str = "int8") -> None:
+    def __init__(
+        self, model: str, max_audio_min: float, compute_type: str = "int8", tuning: SttTuning | None = None
+    ) -> None:
         self.model = model
+        self.tuning = tuning or SttTuning()
         self.compute_type = compute_type
         self.max_seconds = max_audio_min * 60
         self._lock = asyncio.Lock()
         self._loaded: object | None = None
+        self._accepted: set[str] | None = None
 
-    async def transcribe(self, path: Path) -> str:
+    async def transcribe(self, path: Path, language: str | None = None) -> str:
         async with self._lock:
-            return await asyncio.to_thread(self._transcribe_sync, path)
+            return await asyncio.to_thread(self._transcribe_sync, path, clean_lang(language))
+
+    def _kwargs(self, model: object, language: str | None) -> dict:
+        """Tuning kwargs, limited to what the installed faster-whisper's ``transcribe`` accepts."""
+        if self._accepted is None:
+            try:
+                self._accepted = set(inspect.signature(model.transcribe).parameters)  # type: ignore[attr-defined]
+            except (TypeError, ValueError):
+                self._accepted = set()
+        t = self.tuning
+        wanted = {
+            "language": language,
+            "hotwords": " ".join(t.hotwords) or None,
+            "initial_prompt": t.prompt or None,
+            "vad_filter": t.vad,
+            "beam_size": t.beam_size,
+            "condition_on_previous_text": False,
+        }
+        return {k: v for k, v in wanted.items() if k in self._accepted and v is not None}
 
     def _load(self) -> object:
         if self._loaded is None:
@@ -86,10 +117,10 @@ class FasterWhisperTranscriber:
             self._loaded = WhisperModel(self.model, device="auto", compute_type=self.compute_type)
         return self._loaded
 
-    def _transcribe_sync(self, path: Path) -> str:
+    def _transcribe_sync(self, path: Path, language: str | None = None) -> str:
         model = self._load()
         try:
-            segments, info = model.transcribe(str(path))  # type: ignore[attr-defined]
+            segments, info = model.transcribe(str(path), **self._kwargs(model, language))  # type: ignore[attr-defined]
         except Exception as e:
             raise TranscriptionError("I couldn't decode that audio file.") from e
         if float(getattr(info, "duration", 0) or 0) > self.max_seconds:
@@ -97,7 +128,8 @@ class FasterWhisperTranscriber:
                 f"That voice memo is longer than {self.max_seconds / 60:g} minutes; "
                 "please send a shorter one."
             )
-        return "".join(seg.text for seg in segments).strip()  # lazy generator: decoding happens here
+        text = "".join(seg.text for seg in segments).strip()  # lazy generator: decoding happens here
+        return apply_corrections(text, self.tuning.corrections)
 
 
 def pick_backend(configured: str, apple_silicon: bool | None = None) -> str:
@@ -114,5 +146,10 @@ def pick_backend(configured: str, apple_silicon: bool | None = None) -> str:
 def make_transcriber(cfg, apple_silicon: bool | None = None) -> Transcriber:
     """The transcriber for a ``MediaConfig``."""
     if pick_backend(cfg.stt_backend, apple_silicon) == "mlx":
-        return WhisperTranscriber(cfg.whisper_model, cfg.max_audio_min)
-    return FasterWhisperTranscriber(cfg.faster_whisper_model, cfg.max_audio_min, cfg.faster_whisper_compute)
+        return WhisperTranscriber(cfg.whisper_model, cfg.max_audio_min, SttTuning.from_config(cfg))
+    return FasterWhisperTranscriber(
+        cfg.faster_whisper_model,
+        cfg.max_audio_min,
+        cfg.faster_whisper_compute,
+        SttTuning.from_config(cfg),
+    )

@@ -26,6 +26,7 @@ from ..core.kiosk import KIOSK_LANGS, kiosk_chat_id, set_kiosk_lang
 from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, stored_notifications
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
+from ..media.stt_text import clean_lang
 from . import help as help_request
 from .devices import Device, DeviceStore
 from .inbox_state import InboxState
@@ -558,12 +559,14 @@ def app_api_router(
             if not files:
                 raise HTTPException(400, "multipart field 'file' required")
             text = form.get("text") or ""
+            voice_lang = None
             cid = form.get("client_msg_id")
             if device.is_kiosk:  # voice only: one audio clip, never documents or images
                 if len(files) != 1 or not (files[0].content_type or "").startswith("audio/"):
                     raise HTTPException(415, "a kiosk may upload one voice message (audio) only")
                 text = ""
                 set_kiosk_lang(f"app:{chat_of(device)}", form.get("lang"))
+                voice_lang = clean_lang(form.get("lang"))
             if not isinstance(text, str) or len(text) > MAX_TEXT:
                 raise HTTPException(400, "text too long")
             atts, total = [], 0
@@ -578,7 +581,9 @@ def app_api_router(
                 name = _safe_name(file.filename or "upload")
                 dest = inbox / f"{time.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:6]}_{name}"
                 dest.write_bytes(content)
-                atts.append(Attachment(name, "", file.content_type, len(content), path=str(dest)))
+                atts.append(
+                    Attachment(name, "", file.content_type, len(content), path=str(dest), lang=voice_lang)
+                )
         finally:
             await form.close()
         cid = cid if isinstance(cid, str) and len(cid) <= 100 else None

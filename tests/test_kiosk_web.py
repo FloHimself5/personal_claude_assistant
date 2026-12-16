@@ -19,8 +19,12 @@ from personal_claude_assistant.core.kiosk import KIOSK_PROMPT, kiosk_chat_id, ki
 class StubMedia:
     """Stands in for MediaProcessor: every audio attachment 'says' the same words."""
 
+    seen: list = []
+
     async def transcribe(self, attachments):
         from personal_claude_assistant.media.processor import VoiceResult
+
+        self.seen.extend(a.lang for a in attachments)
 
         return VoiceResult(transcripts=["turn on the lamp"], rest=[])
 
@@ -202,6 +206,7 @@ async def test_kiosk_voice_upload_goes_to_its_own_chat_and_is_transcribed(parts,
         r = await client.post(f"{PREFIX}/upload", headers=kiosk_auth, files=files, data={"lang": "de"})
         assert r.status_code == 200
         await ch.drain()
+        assert StubMedia.seen == ["de"]
         session = f"app:{kiosk_chat_id(kdev.id)}"
         assert agent.prompts == [(session, "turn on the lamp")]
         assert "Deutsch" in kiosk_prompt(session)

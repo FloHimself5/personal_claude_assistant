@@ -308,3 +308,125 @@ async def test_master_agent_streams_image_blocks(tmp_path, monkeypatch):
     content = m["message"]["content"]
     assert m["type"] == "user" and content[0] == img
     assert content[1]["type"] == "text" and content[1]["text"].endswith("what's this?")
+
+
+# --- speech recognition tuning ------------------------------------------------------------------
+
+
+class _Seg:
+    def __init__(self, text):
+        self.text = text
+
+
+class _Info:
+    duration = 1.0
+
+
+def _fw(text="hello", params=None):
+    """A FasterWhisperTranscriber with a fake model that records the kwargs of transcribe()."""
+    import inspect
+
+    from personal_claude_assistant.media.transcribe import FasterWhisperTranscriber
+
+    seen: dict = {}
+    names = params or [
+        "audio",
+        "language",
+        "hotwords",
+        "initial_prompt",
+        "vad_filter",
+        "beam_size",
+        "condition_on_previous_text",
+    ]
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen.update(kw)
+            return [_Seg(text)], _Info()
+
+    Model.transcribe.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        [inspect.Parameter(n, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None) for n in names]
+    )
+    t = FasterWhisperTranscriber("small", 1)
+    t._loaded = Model()
+    return t, seen
+
+
+async def test_faster_whisper_gets_tuning_and_language():
+    from personal_claude_assistant.media.stt_text import SttTuning
+
+    t, seen = _fw()
+    t.tuning = SttTuning(hotwords=["Jarvis", "Anna"], prompt="Berlin", vad=True, beam_size=3)
+    await t.transcribe(Path("x.ogg"), "de")
+    assert seen == {
+        "language": "de",
+        "hotwords": "Jarvis Anna",
+        "initial_prompt": "Berlin",
+        "vad_filter": True,
+        "beam_size": 3,
+        "condition_on_previous_text": False,
+    }
+
+
+async def test_faster_whisper_no_or_invalid_language_passes_none():
+    t, seen = _fw()
+    await t.transcribe(Path("x.ogg"))
+    assert "language" not in seen and "initial_prompt" not in seen and seen["hotwords"] == "Jarvis"
+    for bad in ("DE", "deu", "d", "", "d1"):
+        t, seen = _fw()
+        await t.transcribe(Path("x.ogg"), bad)
+        assert "language" not in seen
+
+
+async def test_faster_whisper_only_passes_supported_kwargs():
+    t, seen = _fw(params=["audio", "language", "beam_size"])
+    await t.transcribe(Path("x.ogg"), "en")
+    assert seen == {"language": "en", "beam_size": 5}
+
+
+async def test_faster_whisper_applies_corrections():
+    t, _ = _fw("Hey Java, turn off the lights")
+    assert await t.transcribe(Path("x.ogg")) == "Hey Jarvis, turn off the lights"
+
+
+def test_apply_corrections():
+    from personal_claude_assistant.media.stt_text import DEFAULT_CORRECTIONS as T
+    from personal_claude_assistant.media.stt_text import apply_corrections as fix
+
+    assert fix("Java, turn off the lights", T) == "Jarvis, turn off the lights"
+    assert fix("Hey Java, turn off", T) == "Hey Jarvis, turn off"
+    assert fix("okay travis what time is it", T) == "okay Jarvis what time is it"
+    assert fix("Dschavis mach das Licht aus", T) == "Jarvis mach das Licht aus"
+    assert fix("  Hallo, Gervais! Wie spaet?", T) == "  Hallo, Jarvis! Wie spaet?"
+    assert fix("I am learning Java", T) == "I am learning Java"
+    assert fix("Please ask Travis about Java", T) == "Please ask Travis about Java"
+    assert fix("Javascript is fine", T) == "Javascript is fine"
+    assert fix("Java", T) == "Jarvis"
+    assert fix("Java, turn off the lights", {}) == "Java, turn off the lights"
+    assert fix("", T) == ""
+
+
+def test_stt_defaults():
+    from personal_claude_assistant.config import MediaConfig
+
+    m = MediaConfig()
+    assert m.stt_hotwords == ["Jarvis"] and m.stt_prompt == "" and m.stt_vad and m.stt_beam_size == 5
+    assert m.stt_corrections["Java"] == "Jarvis" and len(m.stt_corrections) == 7
+
+
+async def test_processor_passes_language_only_when_valid(tmp_path):
+    class T:
+        def __init__(self):
+            self.calls = []
+
+        async def transcribe(self, path, **kw):
+            self.calls.append(kw)
+            return "hi"
+
+    t = T()
+    media = MediaProcessor(tmp_path / "inbox", t, 1)
+    for lang in ("de", None, "DE"):
+        f = tmp_path / "v.ogg"
+        f.write_bytes(b"x")
+        await media.transcribe([Attachment("v.ogg", "", "audio/ogg", 1, path=str(f), lang=lang)])
+    assert t.calls == [{"language": "de"}, {}, {}]
