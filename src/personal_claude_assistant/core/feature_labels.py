@@ -12,7 +12,7 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "contracts")),
     ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes")),
     ("Me", ("health", "health_weekly", "checkups", "workouts", "learning", "learned", "interests", "notes",
-            "ideas", "memo", "capture", "spotify", "media", "tts")),
+            "ideas", "memo", "capture", "todos_upkeep", "spotify", "media", "tts")),
     ("On the go", ("driving", "commute", "location", "transit", "parking", "travel_auto", "warnings")),
     ("Jarvis", ("delegation", "inbox", "autonomy", "overview", "context", "credits", "fastpath",
                 "usersettings", "nightshift", "feedback", "regression", "claude_login", "dashboard",
@@ -32,6 +32,7 @@ FEATURE_LABELS = {
     "lidl": "Lidl receipts", "us": "Shared space", "app": "Phone app", "delegation": "Sub-agents",
     "context": "Day facts", "devbridge": "Developer inbox", "credits": "Credits",
     "fastpath": "Fast path", "notify": "Web push", "findphone": "Find my phone",
+    "todos_upkeep": "To-do upkeep",
 }  # fmt: skip
 GROUP_ORDER = [g for g, _ in FEATURE_GROUPS] + ["Plugins", "Other"]
 

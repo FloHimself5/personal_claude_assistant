@@ -99,12 +99,12 @@ def apply(db: Path, rows: list[dict[str, object]], stamp: str) -> Path:
     finally:
         store.close()
     log = db.with_name(f"{db.name}.cleanup-{stamp}.json")
-    log.write_text(json.dumps({"backup": bak.name, "actions": done}, indent=1))
+    log.write_text(json.dumps({"backup": bak.name, "actions": done}, indent=1), encoding="utf-8")
     return log
 
 
 def undo(db: Path, log: Path) -> int:
-    data = json.loads(log.read_text())
+    data = json.loads(log.read_text(encoding="utf-8"))
     store = TodoStore(db)
     restored = 0
     try:
@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     print_plan(rows)
     report = args.report or args.db.with_name(f"{args.db.name}.todos-report.json")
     ask = [{k: r[k] for k in ("id", "reason", "text")} for r in rows if r["action"] == "ask"]
-    report.write_text(json.dumps({"needs_you": ask}, indent=1))
+    report.write_text(json.dumps({"needs_you": ask}, indent=1), encoding="utf-8")
     print(f"report: {report} ({len(ask)} row(s) need you)")
     if args.apply:
         print(f"applied; undo with --undo {apply(args.db, rows, stamp)}")
