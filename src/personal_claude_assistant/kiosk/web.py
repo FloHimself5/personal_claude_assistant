@@ -18,6 +18,7 @@ ASSETS: dict[str, str] = {
     "orb.js": "text/javascript; charset=utf-8",
     "keyboard.js": "text/javascript; charset=utf-8",
     "idle.js": "text/javascript; charset=utf-8",
+    "tiles.js": "text/javascript; charset=utf-8",
     "idle.css": "text/css; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }

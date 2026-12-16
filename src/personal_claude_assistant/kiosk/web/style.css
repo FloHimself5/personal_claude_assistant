@@ -184,6 +184,56 @@ body.night .wxi .rays, body.night .wxi .drift, body.night .wxi .g-rain path, bod
 #drawer .close { min-width: 150px; min-height: 64px; border-color: var(--m); }
 #drawer-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; -webkit-overflow-scrolling: touch; }
 #drawer-body > * { flex: none; }
+
+/* rearranging tiles (tiles.js): a long-press starts edit mode (a calm wiggle; an outline under reduced motion or at
+   night), the lifted tile follows the finger and the others glide to their new slot (FLIP); Done ends it */
+#tiles .tile { touch-action: none; -webkit-touch-callout: none; }
+#tiles.editing .tile { animation: wiggle .36s ease-in-out infinite alternate; }
+#tiles.editing .tile:nth-child(2n) { animation-delay: -.18s; animation-direction: alternate-reverse; }
+#tiles.editing .tile:active { transform: none; }
+#tiles .tile.flipfrom { transform: translate(var(--fx, 0px), var(--fy, 0px)); animation: none; transition: none; }
+#tiles .tile.flip { transition: transform .24s var(--ease); animation: none; }
+#tiles.editing .tile.lift { transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(1.04); z-index: 5; animation: none; transition: none;
+  border-color: var(--a); box-shadow: 0 18px 48px #000b; cursor: grabbing; }
+@keyframes wiggle { from { transform: rotate(-.45deg); } to { transform: rotate(.45deg); } }
+.done-pill { min-height: 56px; min-width: 132px; border-radius: 99px; border-color: var(--a); background: var(--a); color: var(--at); font-weight: 700; }
+body.night #tiles.editing .tile:not(.lift) { animation: none; outline: 3px dashed color-mix(in srgb, var(--a) 60%, transparent); outline-offset: -8px; }
+
+/* weather days (tiles.js): a day label with dots and big arrows; the day slides with the finger, bounces at today */
+.wxnav { display: flex; align-items: center; gap: 12px; }
+.wxarrow { min-width: 88px; min-height: 64px; padding: 0 0 6px; font: 700 48px/1 system-ui, sans-serif; border-radius: 20px; }
+.wxarrow:disabled { opacity: .28; }
+.wxdaybox { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.wxday { max-width: 100%; font: 700 30px/1.1 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wxdots { display: flex; gap: 12px; }
+.wxdots i { width: 10px; height: 10px; border-radius: 50%; background: var(--b3); transition: transform .2s ease; }
+.wxdots i.on { background: var(--a); transform: scale(1.35); }
+.wxpage { overflow: hidden; touch-action: pan-y; }
+.wxslide { display: flex; flex-direction: column; gap: 12px; transform: translateX(var(--sx, 0px)); transition: transform .3s var(--ease); }
+.wxslide > * { flex: none; }
+.wxslide.drag { transition: none; }
+.wxslide.in-r { animation: wxin-r .34s var(--ease) both; }
+.wxslide.in-l { animation: wxin-l .34s var(--ease) both; }
+.wxslide.bounce-r { animation: wxbounce-r .46s var(--ease); }
+.wxslide.bounce-l { animation: wxbounce-l .46s var(--ease); }
+@keyframes wxin-r { from { transform: translateX(64px); opacity: 0; } }
+@keyframes wxin-l { from { transform: translateX(-64px); opacity: 0; } }
+@keyframes wxbounce-r { 40% { transform: translateX(32px); } 75% { transform: translateX(-6px); } }
+@keyframes wxbounce-l { 40% { transform: translateX(-32px); } 75% { transform: translateX(6px); } }
+.wxslide.settle { animation: wxsettle .5s var(--ease); }
+@keyframes wxsettle { from { transform: translateX(var(--bx, 0px)); } 55% { transform: translateX(calc(var(--bx, 0px) * -.18)); } to { transform: none; } }
+
+/* guest Wi-Fi (Settings): the QR big on its white quiet zone, the network name, the password on request */
+#wifi { position: fixed; inset: 0; z-index: 45; background: #000d; display: flex; align-items: center; justify-content: center; }
+.wifi-box { flex-direction: row; align-items: center; gap: 36px; max-width: 94vw; padding: 28px 36px; }
+.wifi-qr { flex: none; width: min(64vh, 500px); height: min(64vh, 500px); border-radius: 18px; overflow: hidden; background: #fff; }
+.wifi-qr:empty { background: var(--b2); }
+.wifi-qr svg { display: block; width: 100%; height: 100%; }
+.wifi-side { display: flex; flex-direction: column; gap: 16px; width: min(420px, 36vw); }
+.wifi-side p { margin: 0; }
+.wifi-net { display: flex; flex-direction: column; gap: 6px; font: 700 38px/1.15 system-ui, sans-serif; overflow-wrap: anywhere; }
+.wifi-pass { padding: 10px 16px; border-radius: 14px; background: var(--b2); font: 700 32px/1.25 ui-monospace, monospace; overflow-wrap: anywhere; }
+.wifi-side button { min-height: 72px; font-size: 26px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 72px; border-radius: 20px; background: var(--b2); border: 2px solid var(--b3);
   padding: 6px 14px 6px 20px; font-size: 26px; transition: opacity .4s ease .15s; }
 .row.on { border-color: var(--a); background: #123244; }
@@ -402,4 +452,5 @@ body.night #kb:not(.up) { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  #tiles.editing .tile:not(.lift) { outline: 3px dashed color-mix(in srgb, var(--a) 60%, transparent); outline-offset: -8px; }
 }

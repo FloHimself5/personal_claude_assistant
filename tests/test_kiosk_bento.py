@@ -139,6 +139,7 @@ def test_no_inline_code_navigation_or_new_files():
         "orb.js",
         "keyboard.js",
         "idle.js",
+        "tiles.js",
         "idle.css",
         "style.css",
     }

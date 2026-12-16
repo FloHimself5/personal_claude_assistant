@@ -26,6 +26,7 @@
       <span id="home-clock" class="hclock"></span>
       <h1 data-i18n="title">Jarvis kiosk</h1>
       <span id="state" class="pill">...</span>
+      <button id="tiles-done" type="button" class="done-pill" data-i18n="tiles_done" hidden>Done</button>
       <button id="speaker" type="button" class="icon" aria-pressed="true"><span id="speaker-ico" aria-hidden="true"></span><span id="speaker-txt"></span></button>
       <button id="lang" type="button" class="icon" aria-label="Language">DE</button>
       <button id="sun" type="button" class="icon gear" aria-label="Screen brightness" hidden><svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 17.7l1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg></button>
@@ -148,6 +149,8 @@
     </div>
     <div class="srow col"><span class="lbl" data-i18n="set_dim">Dim to clock after</span><div id="set-dim" class="segs"></div></div>
     <div class="srow"><span class="lbl" data-i18n="set_screen">Screen</span><button id="set-fs" type="button"></button></div>
+    <div class="srow" id="set-wifi-row" hidden><span class="lbl" data-i18n="wifi">Guest Wi-Fi</span><button id="set-wifi" type="button" data-i18n="wifi_show">Show QR</button></div>
+    <div class="srow"><span class="lbl" data-i18n="set_tiles">Tile layout</span><button id="set-tiles-reset" type="button" data-i18n="set_tiles_reset">Reset tile layout</button></div>
     <div class="srow"><span class="lbl"></span><button id="set-forget" type="button"></button></div>
     <div class="srow"><span class="lbl" data-i18n="set_about">About</span><span id="set-about" class="muted"></span></div>
   </div>
@@ -161,6 +164,21 @@
     <h2 id="screen-title" data-i18n="screen_title">Screen brightness</h2>
     <div id="screen-levels" class="segs big"></div>
     <button id="screen-close" type="button" data-i18n="close">Close</button>
+  </div>
+</div>
+<div id="wifi" role="dialog" aria-labelledby="wifi-title" hidden>
+  <div class="leave-box wifi-box">
+    <div id="wifi-qr" class="wifi-qr"></div>
+    <div class="wifi-side">
+      <h2 id="wifi-title" data-i18n="wifi_title">Guest Wi-Fi</h2>
+      <p class="muted" data-i18n="wifi_scan">Scan with the phone camera to join.</p>
+      <p id="wifi-err" class="err" data-i18n="wifi_err" hidden>The QR code cannot be shown right now.</p>
+      <p id="wifi-net" class="wifi-net" hidden><span class="lab" data-i18n="wifi_net">Network</span><span id="wifi-ssid"></span></p>
+      <p id="wifi-open" class="muted" data-i18n="wifi_open" hidden>Open network, no password.</p>
+      <p id="wifi-pass" class="wifi-pass" hidden></p>
+      <button id="wifi-show" type="button" aria-pressed="false" hidden></button>
+      <button id="wifi-close" type="button" data-i18n="close">Close</button>
+    </div>
   </div>
 </div>
 <div id="kb" hidden></div>
@@ -179,6 +197,7 @@
 <script src="/kiosk/orb.js"></script>
 <script src="/kiosk/keyboard.js"></script>
 <script src="/kiosk/idle.js"></script>
+<script src="/kiosk/tiles.js"></script>
 <script src="/kiosk/app.js"></script>
 </body>
 </html>

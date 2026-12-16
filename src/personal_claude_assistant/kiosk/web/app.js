@@ -110,6 +110,8 @@
   if (lang !== "de") lang = "en";
   Object.assign(T.en, window.JarvisIdle.STRINGS.en); // idle screen strings (idle.js)
   Object.assign(T.de, window.JarvisIdle.STRINGS.de);
+  Object.assign(T.en, window.JarvisTiles.STRINGS.en); // tiles, weather days, guest Wi-Fi strings (tiles.js)
+  Object.assign(T.de, window.JarvisTiles.STRINGS.de);
   const t = (k) => T[lang][k] || T.en[k] || k;
 
   // ---------- state
@@ -494,6 +496,7 @@
         busy = false; sending = false;
         if (m.text) say(m.text);
         wake();
+        TILES.replyArrived(); // a command may have changed lights, plugs, the list: refresh tiles and panel now
       }
     }
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
@@ -665,6 +668,7 @@
     clearInterval(timerView);
     clearTimeout(drawerAnim);
     d.classList.remove("grow");
+    TILES.panelClosed();
     if (animated === true && was && !d.hidden && !calm()) {
       aimDrawer(was);
       d.classList.add("shrink");
@@ -679,6 +683,7 @@
     clearInterval(timerView);
     const d = $("drawer");
     const opening = d.hidden || d.classList.contains("shrink") || panel !== name;
+    TILES.endEdit();
     panel = name;
     clearTimeout(drawerAnim);
     d.classList.remove("shrink");
@@ -1059,10 +1064,17 @@
     fill(body);
     const w = g && g.weather;
     if (!w) return body.appendChild(el("p", "muted", t("wx_none")));
+    // index 0 = today (the glance's own fields and next hours); later days come from weather.days (tiles.js pager)
+    const days = window.JarvisTiles.usableDays(w.days);
+    TILES.weatherPager(body, days, (i, box) => (i ? wxDay(box, days[i], window.JarvisTiles.sampleHours(days[i].hourly), false)
+      : wxDay(box, w, (g.hourly || []).slice(0, 8), true)));
+  }
+  function wxDay(body, w, hours, today) {
     const top = el("div", "wxbig");
     const icon = $("tile-weather-icon").cloneNode(true);
     icon.removeAttribute("id");
     setSkyIcon(icon, w);
+    if (!today) icon.classList.remove("night"); // a forecast day shows its day sky
     top.appendChild(icon);
     const temp = el("div", "wxtemp");
     temp.appendChild(el("span", "wxmax", w.max != null ? Math.round(w.max) + "\u00B0" : "-"));
@@ -1076,9 +1088,8 @@
     grid.appendChild(wxField(t("wx_rain"), w.rain_pct != null ? Math.round(w.rain_pct) + " %" : "-"));
     grid.appendChild(wxField(t("wx_sky"), t("sky_" + skyKind(w.sky))));
     body.appendChild(grid);
-    const hours = (g.hourly || []).slice(0, 8);
     if (hours.length) {
-      body.appendChild(el("div", "lab", t("wx_hourly")));
+      body.appendChild(el("div", "lab", today ? t("wx_hourly") : t("wx_hours_day")));
       const row = el("div", "wxhours");
       hours.forEach((h) => {
         const col = el("div", "wxh");
@@ -1117,6 +1128,7 @@
     keep("home", home);
     keep("plugs", plugs);
     if (plugs) plugLights = plugs.filter((p) => p && p.light === true);
+    renderTiles();
   }
   function tileLines(box, list) {
     box.textContent = "";
@@ -1180,6 +1192,16 @@
     });
     if (shown.length % 2) shown[shown.length - 1].classList.add("wide"); // a hidden tile leaves no hole in the grid
   }
+  // tiles.js: rearranging, the weather day pager, guest Wi-Fi, and the instant refresh after a reply
+  async function refreshNow() { // the tile feeds and the open panel, without a "Loading" flash
+    await Promise.all([loadTiles(), loadTodos(), loadGlance()]);
+    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, today: pToday, weather: pWeather }[panel];
+    if (!fn || (KB.isOpen() && $("drawer").contains(KB.active()))) return; // never under a finger typing in it
+    clearInterval(timerView);
+    await fn($("drawer-body"));
+  }
+  const TILES = window.JarvisTiles.create({ $, t, store, calm, api, lang: () => lang, panel: () => panel,
+    onReorder: () => renderTiles(), refresh: refreshNow });
   function tileClock() { const c = $("tile-today-clock"); if (c) c.textContent = clockText(); }
   function renderTimerTile() {
     const tile = $("tile-timer");
@@ -1353,6 +1375,7 @@
     if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
       KB.hide();
       closePanel();
+      TILES.onIdle();
       renderIdle();
       $("idle").hidden = false;
     }
@@ -1480,8 +1503,10 @@
     $("exit-msg").textContent = "";
     renderSettings();
     $("settings").hidden = false;
+    TILES.checkWifi(); // the Guest Wi-Fi row shows only when the server offers it
   }
   function closeSettings() {
+    TILES.closeWifi();
     clearTimeout(forgetArmed);
     forgetArmed = null;
     $("settings").hidden = true;
@@ -1719,7 +1744,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/idle.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/idle.js", "/kiosk/tiles.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {
