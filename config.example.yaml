@@ -125,6 +125,7 @@ routines:
   briefing: {enabled: true, weekdays: "08:00", weekends: "10:00", style: brief2}   # brief2: 3 lead lines + collapsed sections, facts stay local (template_only: true = no model); chief: leads with <=3 prioritised "what matters" items; classic: plain sections
   evening: {enabled: true, time: "21:00"}
   weekly_review: {enabled: true, day: sun, time: "18:00"}
+  todos_review: {enabled: false, day: sun, time: "19:00", language: de}   # opt-in weekly to-do review: slipped (3+ days late), Inbox items to confirm, oldest open; template text, no model; buttons reschedule / keep / archive; /routine run todos_review
   memory_upkeep: {enabled: true, time: "03:30", keep_days: 14}   # nightly: merge daily notes into MEMORY.md, follow-ups -> memory/open.md, old notes -> memory/archive/ (MEMORY backups kept 7); silent unless it fails; /routine run memory_upkeep
   mail_review: {enabled: true, day: fri, time: "18:00", agent: email}   # Trash review: rescued mails as cards (Keep/Trash)
   mail_summary:               # nightly automatic sort (junk -> Trash, old Trash -> provider trash) + summary (needs delegation)

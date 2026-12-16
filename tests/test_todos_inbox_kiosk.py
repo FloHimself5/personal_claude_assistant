@@ -57,7 +57,9 @@ def test_accepted_at_migration_is_idempotent(tmp_path):
         "CREATE TABLE todos (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, horizon TEXT NOT NULL,"
         " due TEXT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT, done_at TEXT)"
     )
-    db.execute("INSERT INTO todos (text, horizon, created_at) VALUES ('Old mail item', 'short', '2026-01-01')")
+    db.execute(
+        "INSERT INTO todos (text, horizon, created_at) VALUES ('Old mail item', 'short', '2026-01-01')"
+    )
     db.commit()
     db.close()
     s = TodoStore(path)
@@ -130,6 +132,6 @@ async def test_api_inbox_accept_drop_and_kiosk(parts, tmp_path):
         # the kiosk gets only the safe selection and cannot accept or drop
         k = (await c.get("/api/v1/todos", headers=kauth)).json()
         assert k["kiosk"] is True and k["slipped"] == 1
-        assert [i["text"] for i in k["items"]] == ["Take out the bins"]  # the accepted bill-ish mail item is automation
+        assert [i["text"] for i in k["items"]] == ["Take out the bins"]
         assert (await c.post(f"/api/v1/todos/{mail.id}/drop", headers=kauth)).status_code == 403
     store.close()

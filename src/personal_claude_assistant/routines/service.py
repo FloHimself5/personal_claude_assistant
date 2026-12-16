@@ -25,10 +25,11 @@ from ..delegation.manager import DelegationError, JobManager
 from ..delegation.report import IMPORTANT_SPEC, NEEDS_REPLY_SPEC, Report, parse_report
 from ..delegation.store import ACTIVE
 from ..diagnostics.redact import hide_personal
+from ..todos.parse import parse_when
 from .brief import Action
 from .brief_prefs import MODES, SECTIONS, BriefPrefs
 from .brief_sections import SWITCHES, resolve_switches
-from .brief_service import Brief2Mixin
+from .brief_service import BRIEF, Brief2Mixin
 from .collectors import CHIEF_ONLY, CollectCtx, collect
 from .compose import (
     OneShot,
@@ -44,6 +45,7 @@ from .drafts import DRAFT_MODE, MAX_BUTTONS, busy_blocks, button_label, draft_ta
 from .memory_upkeep import run_upkeep
 from .schedule import Schedule, parse_schedule
 from .store import Routine, RoutineStore
+from .todos_review import compose_review
 from .tools import describe
 
 log = logging.getLogger(__name__)
@@ -221,6 +223,17 @@ class RoutineService(Brief2Mixin):
                     f"{w.day} {w.time}",
                     parse_schedule(f"{w.day} {w.time}"),
                     lambda: self._report("weekly"),
+                )
+            )
+        if c.todos_review.enabled:
+            r = c.todos_review
+            out.append(
+                Builtin(
+                    "todos_review",
+                    "To-do review",
+                    f"{r.day} {r.time}",
+                    parse_schedule(f"{r.day} {r.time}"),
+                    self._todos_review,
                 )
             )
         if c.memory_upkeep.enabled and getattr(self.base_ctx, "workspace", None) is not None:
@@ -433,6 +446,8 @@ class RoutineService(Brief2Mixin):
                 out[a.label] = lambda a=a: self._block(a.data)
             elif a.kind == "add_todo":
                 out[a.label] = lambda a=a: self._add_todo(a.data["text"])
+            elif a.kind in ("todo_move", "todo_accept", "todo_drop"):
+                out[a.label] = lambda a=a: self._todo_action(a.kind, a.data)
             elif a.kind == "goal":
                 out[a.label] = lambda a=a: self._add_goal(a.data["text"])
             elif a.kind == "drop":
@@ -470,6 +485,42 @@ class RoutineService(Brief2Mixin):
         self.base_ctx.todos.add(text, source="routine")
         self._opened("todos")
         await self._post(f"Added to your list: {text}")
+
+    async def _todos_review(self) -> None:
+        """The opt-in weekly to-do review: one template message with reschedule / keep / archive buttons."""
+        review = compose_review(
+            self.base_ctx.todos, self._now().replace(tzinfo=None), self.cfg.todos_review.language
+        )
+        if review is None:
+            return
+        text, specs = review
+        await send_with_actions(
+            self.channel,
+            await self.target(),
+            text,
+            self._brief_actions(specs, None),
+            importance="normal",
+            notice=BRIEF,
+        )
+
+    async def _todo_action(self, kind: str, d: dict[str, Any]) -> None:
+        """Brief buttons for slipped to-dos (reschedule / drop) and inbox items (keep / drop)."""
+        todos = self.base_ctx.todos
+        try:
+            if kind == "todo_move":
+                due, k = parse_when(d["when"], self._now().replace(tzinfo=None))
+                t = todos.reschedule(int(d["id"]), due, k)
+                msg = f"Moved to {d['when']}: {t.text}" if t else "That to-do is gone."
+            elif kind == "todo_accept":
+                t = todos.accept(int(d["id"]))
+                msg = f"Kept on your list: {t.text}" if t else "That to-do is gone."
+            else:
+                t = todos.drop(int(d["id"]))
+                msg = f"Dropped: {t.text}" if t else "That to-do is gone."
+        except ValueError as e:
+            msg = f"Could not do that: {e}"
+        self._opened("todos")
+        await self._post(msg)
 
     async def _drop(self, section: str, person: str) -> None:
         self.prefs.set(section, "off", person)
@@ -774,6 +825,8 @@ class RoutineService(Brief2Mixin):
             if self.base_ctx.workspace is None:
                 return "Memory upkeep is not available (no workspace)."
             await self._memory_upkeep(self.UPKEEP_RETRIES)  # manual: no retries
+        elif name == "todos_review":
+            await self._todos_review()
         elif name == "mailreview":
             if not any(b.key == "mailreview" for b in self.builtins()):
                 return "Trash review is not available (needs delegation and the configured agent)."

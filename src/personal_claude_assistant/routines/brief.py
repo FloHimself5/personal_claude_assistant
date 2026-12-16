@@ -46,6 +46,7 @@ WHY = {
     "travel": "Travel day: today's timetable (calendar, transit, driving) and the destination's weather.",
     "week": "The week's shape from your calendar (Monday edition) and your goals for the week.",
     "more": "Quiet sections folded away: nothing notable or nothing new today.",
+    "confirm": "To-dos that mail, trips or birthdays created: keep or drop each one.",
 }
 HEADINGS = {
     "alerts": "Alerts",
@@ -100,6 +101,31 @@ class Brief:
 
 
 # --- sections ------------------------------------------------------------------------------------
+
+
+def confirm_lines(inbox: list[dict[str, Any]], limit: int = 4) -> list[str]:
+    lines = [f"{x['text']}" + (f" (due {x['due'][:10]})" if x.get("due") else "") for x in inbox[:limit]]
+    if len(inbox) > limit:
+        lines.append(f"+{len(inbox) - limit} more in your To-do inbox")
+    return lines
+
+
+def todo_actions(t: dict[str, Any]) -> list[Action]:
+    """Buttons for the oldest slipped to-do (tomorrow / next week / someday / drop) and the first inbox item
+    (keep / drop); one of each per brief, the rest follow on the next day."""
+    out: list[Action] = []
+    if slipped := t.get("slipped"):
+        x = max(slipped, key=lambda s: s.get("days", 0))
+        tag = x["text"][:22]
+        for when, label in (("tomorrow", "Tomorrow"), ("next week", "Next week"), ("someday", "Someday")):
+            out.append(Action(f"{label}: {tag}", "todo_move", {"id": x["id"], "when": when}))
+        out.append(Action(f"Drop: {tag}", "todo_drop", {"id": x["id"]}))
+    if inbox := t.get("inbox"):
+        x = inbox[0]
+        tag = x["text"][:22]
+        out.append(Action(f"Keep: {tag}", "todo_accept", {"id": x["id"]}))
+        out.append(Action(f"Skip: {tag}", "todo_drop", {"id": x["id"]}))
+    return out
 
 
 def _event_line(e: dict[str, Any]) -> str:
@@ -388,6 +414,9 @@ async def build_brief(
     cards = [
         CardSection(s.heading, s.lines, collapsed=s.key != "alerts", key=s.key, why=s.why) for s in shown
     ]
+    inbox = (facts.get("todos") or {}).get("inbox") or []
+    if inbox:  # D5: automation to-dos wait here until you keep or drop them
+        cards.append(CardSection("To confirm", confirm_lines(inbox), key="confirm", why=WHY["confirm"]))
     if folds:
         cards.append(CardSection("More", folds[:6], collapsed=True, key="more", why=WHY["more"]))
 
@@ -415,6 +444,7 @@ async def build_brief(
         if one["kind"] == "todo":
             buttons.append(CardButton("Move", SAY_PREFIX + f'Move my todo "{one["text"]}" to {a} today'))
         buttons.append(CardButton(f"Remind me at {a}", SAY_PREFIX + f"Remind me at {a} today: {one['text']}"))
+    actions += todo_actions(facts.get("todos") or {})
     for g in ask_goals or []:  # B51: pick the week's goals (asked once)
         actions.append(Action(f"Goal: {g[:40]}", "goal", {"text": g}))
     if one and one["kind"] in ("task", "tomorrow"):

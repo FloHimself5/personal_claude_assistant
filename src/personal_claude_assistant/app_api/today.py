@@ -228,11 +228,30 @@ def todo_items(todos: list[Any], now: datetime) -> list[dict[str, Any]]:
             continue
         act = _action("Done", "action", f"/done {t.id}")
         if due.date() < now.date():
-            out.append(_item(None, "todo", t.text, f"overdue since {due:%d.%m.}", act))
+            from ..todos.format import is_slipped
+
+            late = f"slipped, due {due:%d.%m.}" if is_slipped(t, now) else f"overdue since {due:%d.%m.}"
+            out.append(_item(None, "todo", t.text, late, act))
         elif due.date() == now.date():
             when = due.replace(tzinfo=now.tzinfo) if timed else None
             out.append(_item(when, "todo", t.text, "due today", act))
     return out
+
+
+def slipped_block(todos: list[Any], now: datetime, limit: int = 5) -> dict[str, Any]:
+    """`{count, items: [{id, text, due, days}]}`: open todos more than 3 days overdue (bills never slip).
+    Separate from `overdue`, which keeps its meaning for the app; triage via POST /todos/{id}/reschedule."""
+    from ..todos.format import is_slipped
+    from ..todos.store import parse_due
+
+    rows = [t for t in todos if is_slipped(t, now)]
+    return {
+        "count": len(rows),
+        "items": [
+            {"id": t.id, "text": t.text, "due": t.due, "days": (now.date() - parse_due(t.due).date()).days}
+            for t in rows[:limit]
+        ],
+    }
 
 
 def focus_block(todos: list[Any], now: datetime) -> dict[str, Any]:
@@ -415,6 +434,12 @@ class TodayFeed:
                 focus = focus_block(self.todos.list("open"), now)
             except Exception:
                 log.exception("today: focus todos unavailable")
+        slipped: dict[str, Any] = {"count": 0, "items": []}
+        if self.todos is not None:
+            try:
+                slipped = slipped_block(self.todos.list("open"), now)
+            except Exception:
+                log.exception("today: slipped todos unavailable")
         for name, src, fn in (
             ("todos", self.todos, lambda: todo_items(self.todos.list("open"), now)),
             ("jobs", self.jobs, lambda: job_items(self.jobs.list(limit=JOB_LOOKBACK), now)),
@@ -438,6 +463,7 @@ class TodayFeed:
             "date": now.date().isoformat(),
             "focus": focus["focus"],
             "more": focus["more"],
+            "slipped": slipped,
             "items": sort_items(items),
             "week": sort_week(week),
             "weather": weather,

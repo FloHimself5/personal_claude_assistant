@@ -332,6 +332,9 @@ def _pairs(lines: list[str]) -> list[str]:
 def _todo_lines(t: dict[str, Any]) -> list[str]:
     out = [f"⚠️ {x}" for x in t.get("overdue", [])]
     out += [f"• {x}" for x in t.get("today", [])]
+    if slipped := t.get("slipped"):
+        names = ", ".join(x["text"] for x in slipped[:2]) + (" …" if len(slipped) > 2 else "")
+        out.append(f"⏸ {len(slipped)} slipped (3+ days late): {names}. Move them?")
     out += [f"✓ {x}" for x in t.get("done_today", [])]
     out += [f"→ tomorrow: {x}" for x in t.get("tomorrow", [])]
     out += [f"✓ {x}" for x in t.get("done_this_week", [])]

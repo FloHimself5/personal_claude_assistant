@@ -357,6 +357,16 @@ class WeeklyReviewConfig(_Timed):
     time: str = "18:00"
 
 
+class TodosReviewConfig(_Timed):
+    """Weekly to-do review (slipped, Inbox, oldest open), a template message with buttons; off by default."""
+
+    enabled: bool = False
+    day: str = "sun"
+    time: str = "19:00"
+    language: Literal["de", "en"] = "de"
+    """Language of the fixed texts (match `notifications.language`)."""
+
+
 class MailReviewConfig(_Timed):
     """Weekly review of the auto-sorted Trash folder (rescues mail, learns style from Sent)."""
 
@@ -468,6 +478,7 @@ class RoutinesConfig(BaseModel):
     briefing: BriefingConfig = Field(default_factory=BriefingConfig)
     evening: EveningConfig = Field(default_factory=EveningConfig)
     weekly_review: WeeklyReviewConfig = Field(default_factory=WeeklyReviewConfig)
+    todos_review: TodosReviewConfig = Field(default_factory=TodosReviewConfig)
     memory_upkeep: MemoryUpkeepConfig = Field(default_factory=MemoryUpkeepConfig)
     mail_review: MailReviewConfig = Field(default_factory=MailReviewConfig)
     mail_summary: MailSummaryConfig = Field(default_factory=MailSummaryConfig)

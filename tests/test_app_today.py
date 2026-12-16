@@ -13,6 +13,7 @@ from personal_claude_assistant.app_api.today import (
     TodayFeed,
     car_item,
     event_items,
+    slipped_block,
     sort_items,
     sort_week,
     todo_items,
@@ -194,6 +195,17 @@ def test_todo_items_and_sort():
     assert [i["title"] for i in items] == ["z"] and items[0]["time"] is None
     rows = [{"time": "b"}, {"time": None}, {"time": "a"}]
     assert sort_items(rows) == [{"time": None}, {"time": "a"}, {"time": "b"}]
+
+
+def test_slipped_after_three_days_keeps_overdue_and_counts():
+    rows = [todo(1, "fresh", "2026-12-08"), todo(2, "old", "2026-12-01"), todo(3, "today", "2026-12-10")]
+    items = {i["title"]: i["detail"] for i in todo_items(rows, NOW)}
+    assert items["fresh"] == "overdue since 08.12." and items["old"] == "slipped, due 01.12."
+    block = slipped_block(rows, NOW)
+    assert block["count"] == 1 and block["items"][0]["id"] == 2 and block["items"][0]["days"] == 9
+    bill = todo(4, "bill", "2026-11-01")
+    bill.kind = "bill"
+    assert slipped_block([bill], NOW)["count"] == 0  # bills keep their deadline
 
 
 @pytest.fixture

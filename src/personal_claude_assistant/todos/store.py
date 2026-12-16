@@ -198,7 +198,9 @@ _MIGRATIONS = {
 
 def in_inbox(t: Todo) -> bool:
     """An open, unarchived to-do from an automation that the user has not accepted yet."""
-    return t.source in INBOX_SOURCES and t.accepted_at is None and t.archived_at is None and t.status == "open"
+    return (
+        t.source in INBOX_SOURCES and t.accepted_at is None and t.archived_at is None and t.status == "open"
+    )
 
 
 _INBOX_SQL = "(source IN ({m}) AND accepted_at IS NULL)".format(m=",".join("?" * len(INBOX_SOURCES)))
@@ -355,7 +357,8 @@ class TodoStore:
                 accepted = None
         cur = self._db.execute(
             "INSERT INTO todos (text, horizon, due, created_at, project, priority, repeat, remind_at,"
-            " source, kind, show_from, dedupe_key, updated_at, accepted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " source, kind, show_from, dedupe_key, updated_at, accepted_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 text,
                 horizon,

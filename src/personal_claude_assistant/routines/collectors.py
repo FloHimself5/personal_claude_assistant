@@ -22,8 +22,8 @@ import httpx
 from ..board.store import KvStore
 from ..config import RoutinesConfig, WebConfig
 from ..delegation.store import JobStore
-from ..todos.format import focus_todos, group_todos
-from ..todos.store import TodoStore
+from ..todos.format import focus_todos, group_todos, is_slipped
+from ..todos.store import TodoStore, parse_due
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore, combine, read_plan_file
 
@@ -411,8 +411,18 @@ async def todos(ctx: CollectCtx, kind: str) -> Any:
     if kind == "briefing":
         top, more = focus_todos(open_, now)
         overdue_ids = {t.id for t in groups["Overdue"]}
+        slipped = [t for t in groups["Overdue"] if is_slipped(t, now)]
+        slipped_ids = {t.id for t in slipped}
         return {
-            "overdue": [_todo(t) for t in groups["Overdue"]],
+            "overdue": [_todo(t) for t in groups["Overdue"] if t.id not in slipped_ids],
+            "slipped": [
+                {"id": t.id, "text": t.text, "days": (now.date() - parse_due(t.due).date()).days}
+                for t in slipped
+            ],
+            "inbox": [
+                {"id": t.id, "text": t.text, "due": t.due, "source": t.source}
+                for t in ctx.todos.list(inbox=True)
+            ],
             "today": [_todo(t) for t in groups["Today"]],
             "focus": [
                 {

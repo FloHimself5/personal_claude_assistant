@@ -518,4 +518,4 @@ def test_kiosk_todos_use_the_server_selection_and_idle_shows_only_a_count():
     assert "todoInfo" in js and "slipped_items" in js  # the filtered feed + the collapsed Slipped section
     assert "pickTodos(todos, 5)" not in js  # no to-do texts on the idle screen
     assert re.search(r'fillLines\(\$\("idle-todos"\), extras && todoInfo\.today', js)
-    assert 'row todo' in js  # long titles wrap in the panel
+    assert "row todo" in js  # long titles wrap in the panel

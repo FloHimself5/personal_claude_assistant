@@ -89,6 +89,13 @@ def _appointments(events: list[dict[str, Any]], leave: dict[str, Any] | None, we
 
 
 def _todos(t: dict[str, Any], n: int) -> tuple[list[str], list[dict[str, Any]]]:
+    lines, items = _todo_focus(t, n)
+    if slipped := t.get("slipped"):
+        lines.append(f"{len(slipped)} slipped: move them to tomorrow?")
+    return lines, items
+
+
+def _todo_focus(t: dict[str, Any], n: int) -> tuple[list[str], list[dict[str, Any]]]:
     focus = list(t.get("focus") or [])[:n]
     if focus:
         lines = [x["text"] + (f" (overdue, {x['due']})" if x.get("overdue") else "") for x in focus]

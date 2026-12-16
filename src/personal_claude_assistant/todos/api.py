@@ -9,8 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ..app_api.dedupe import ClientIds
 from .format import group_todos, is_slipped
-from .parse import parse_quick, parse_when
 from .kiosk_view import kiosk_todos
+from .parse import parse_quick, parse_when
 from .store import UNSET, Todo, TodoStore
 
 ReadJson = Callable[[Request, int], Awaitable[dict[str, Any]]]
