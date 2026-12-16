@@ -133,7 +133,7 @@ def test_order_is_saved_as_tile_ids_and_reset_from_settings():
 def test_app_hooks_close_edit_mode_reset_the_weather_day_and_refresh_after_replies():
     app = _read("app.js")
     assert "TILES.replyArrived();" in app
-    render = app[app.index("  function render(m) {") : app.index("  function lastHeard(")]
+    render = app[app.index("  function render(m) {") : app.index("  async function loadHistory(")]
     echo = render.index("else if (echo !== null)")
     assert render.index("TILES.replyArrived();") > echo  # the voice echo is "I heard", not a reply
     assert "TILES.panelClosed();" in app and "TILES.endEdit();" in app and "TILES.onIdle();" in app
