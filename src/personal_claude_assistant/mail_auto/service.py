@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import ssl
 import tempfile
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -39,6 +40,11 @@ from . import parse as P
 from .store import AutoStore
 
 log = logging.getLogger(__name__)
+
+# A dropped connection while fetching a mail (the mail server closes idle or busy links now and then) is
+# retried after these pauses (seconds) before the mail counts as not handled.
+FETCH_RETRY_DELAYS: tuple[float, ...] = (3.0, 10.0)
+_TRANSIENT = (ConnectionError, TimeoutError, ssl.SSLError)
 
 DELIVERY = "mail.delivery"
 CALENDAR = "mail.calendar_draft"
@@ -179,6 +185,23 @@ class MailAuto:
         own = own_names(raw, getattr(self.triage, "me", set())) if raw else []
         return [n for n in [row["name"], *self.triage.cfg.redact_names, *own] if n and "@" not in n]
 
+    async def _fetch_raw(self, row: dict[str, Any]) -> bytes:
+        """The raw mail; transient connection errors are retried after FETCH_RETRY_DELAYS, others propagate."""
+        for attempt, pause in enumerate((*FETCH_RETRY_DELAYS, None)):
+            try:
+                return await asyncio.to_thread(self.triage._fetch, row)
+            except _TRANSIENT as e:
+                if pause is None:
+                    raise
+                log.warning(
+                    "mail auto: fetching mail %s failed (%s), retry %d",
+                    row.get("id"),
+                    type(e).__name__,
+                    attempt + 1,
+                )
+                await asyncio.sleep(pause)
+        raise AssertionError("unreachable")  # pragma: no cover
+
     # ---- triggers ------------------------------------------------------------------------------
     async def on_arrived(self, e: MailArrived) -> None:
         for mail_id in e.ids:
@@ -210,7 +233,7 @@ class MailAuto:
         from ..mail_triage.service import TriageError, body_text
 
         try:
-            raw = await asyncio.to_thread(self.triage._fetch, row)
+            raw = await self._fetch_raw(row)
         except TriageError:
             return
         text = body_text(raw)
@@ -403,7 +426,7 @@ class MailAuto:
         row = self.triage.store.get(mail_id)
         if row is None:
             return []
-        return P.pdf_attachments(await asyncio.to_thread(self.triage._fetch, row))
+        return P.pdf_attachments(await self._fetch_raw(row))
 
     async def _invoice_do(self, p: dict[str, Any]) -> dict[str, Any]:
         from ..paperwork.schema import Deadline, Fields

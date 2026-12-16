@@ -547,3 +547,42 @@ async def test_events_carry_ids_only(env):
     await sync(env)
     (arrived,) = [e for e in seen if isinstance(e, MailArrived)]
     assert arrived.ids == (1,) and arrived.topic == "mail.arrived"
+
+
+async def test_fetch_retries_a_dropped_connection_then_gives_up(monkeypatch):
+    import ssl
+
+    from personal_claude_assistant.mail_auto import service as svc_mod
+    from personal_claude_assistant.mail_listener.bridge_client import BridgeError
+    from personal_claude_assistant.mail_triage.service import TriageError
+
+    monkeypatch.setattr(svc_mod, "FETCH_RETRY_DELAYS", (0.0, 0.0))
+    svc = object.__new__(svc_mod.MailAuto)
+    calls: list[int] = []
+
+    def flaky(row):
+        calls.append(1)
+        if len(calls) == 1:
+            raise BridgeError("IMAP login failed: ConnectionError: connect failed (SSLEOFError)")
+        if len(calls) == 2:
+            raise ssl.SSLEOFError("EOF")
+        return b"raw mail"
+
+    svc.triage = SimpleNamespace(_fetch=flaky)
+    assert await svc._fetch_raw({"id": 212}) == b"raw mail" and len(calls) == 3
+
+    calls.clear()
+    svc.triage = SimpleNamespace(
+        _fetch=lambda row: calls.append(1) or (_ for _ in ()).throw(BridgeError("down"))
+    )
+    with pytest.raises(BridgeError):
+        await svc._fetch_raw({"id": 212})
+    assert len(calls) == 3  # first try + two retries
+
+    calls.clear()
+    svc.triage = SimpleNamespace(
+        _fetch=lambda row: calls.append(1) or (_ for _ in ()).throw(TriageError("gone"))
+    )
+    with pytest.raises(TriageError):
+        await svc._fetch_raw({"id": 212})
+    assert len(calls) == 1  # not transient: no retry
