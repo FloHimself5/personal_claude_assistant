@@ -283,3 +283,18 @@ def test_report_page_auth_escaping_download(dash):
     assert md.text.startswith("# Verdict") and "- Agent: examiner" in md.text
     assert client.get("/tasks/nope").status_code == 404
     assert f'href="/tasks/{jid}"' in client.get("/panel/tasks").text
+
+
+def test_agent_output_folder_is_sendable_but_the_rest_of_the_agent_folder_is_not(env):
+    data, lib, jobs, registry, agent_dir = env
+    out = agent_dir / "applications" / "2026-01-01_Acme" / "output"
+    out.mkdir(parents=True)
+    cv = out / "CV_Acme.pdf"
+    cv.write_bytes(b"%PDF-1.4 cv")
+    notes = agent_dir / "master" / "profile.pdf"
+    notes.parent.mkdir()
+    notes.write_bytes(b"%PDF-1.4 private")
+    roots = SendRoots(data, lib, jobs, registry)
+    assert roots.resolve(str(cv)) == cv.resolve()
+    with pytest.raises(LibraryError):
+        roots.resolve(str(notes))

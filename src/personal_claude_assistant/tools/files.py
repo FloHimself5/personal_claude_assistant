@@ -88,7 +88,20 @@ class SendRoots:
                 return True
         if _inside(real, self.reports_dir) or _inside(real, self.data_dir / "agents"):
             return True
-        return real in self._report_files()
+        if real in self._report_files():
+            return True
+        return self._agent_output(real)
+
+    def _agent_output(self, real: Path) -> bool:
+        """A file in an `output/` folder below a registered agent's folder (finished work such as a CV)."""
+        for spec in self.registry.values():
+            try:
+                rel = real.relative_to(spec.path.expanduser().resolve())
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if "output" in rel.parts[:-1]:
+                return True
+        return False
 
     def locate(self, ref: str) -> Path:
         """Containment only: the existing regular file `ref` names (library id/#id or a path, symlinks
