@@ -148,7 +148,7 @@ auto-update check (`PAGE_FILES` in app.js).
 
 ## What Jarvis heard
 Directly under the orb an "I heard" block (DE "Ich habe verstanden") shows the transcript in quotes in large
-type (3 lines, then an ellipsis), as soon as the transcript arrives, and **fades 10 seconds later** (`HEARD_SHOW_MS` in app.js; the
+type (3 lines, then an ellipsis), as soon as the transcript arrives, and **fades 5 seconds later** (`HEARD_SHOW_MS` in app.js, restarted only by a new message; the
 latest request is the only one shown). Between release and transcript it says "Transcribing..." with a pulse
 (reduced motion: no pulse). An empty transcript or one without letters/digits shows "I could not understand
 that, please try again" and resets the orb (nothing stays "working"); a failed upload shows "Could not send,

@@ -27,7 +27,7 @@
   const BACKOFF_MAX_MS = 30000;
   const STALL_MS = 90000; // no bytes (the server pings every 15 s) for this long: reconnect
   const BANNER_AFTER_MS = 8000; // "Reconnecting..." appears after this much failure
-  const HEARD_SHOW_MS = 10000; // how long the "I heard" block stays after it shows
+  const HEARD_SHOW_MS = 5000; // how long the "I heard" block stays after it shows
   const TRANSCRIBE_GUARD_MS = 45000; // still "Transcribing..." this long after sending: say it was not understood
   const LONG_DOWN_MS = 180000; // back after this long: page code may have changed, reload when idle
   const UPDATE_MS = 600000; // look for new page code every 10 minutes
@@ -486,9 +486,9 @@
     if (m.role === "user") {
       if (!had) say("");
       // a voice note arrives with empty text: its transcript follows as a 🎙️ echo message, so empty is not a failure
-      if (hasWords(m.text)) setHeard("text", m.text);
+      if (!had && hasWords(m.text)) setHeard("text", m.text); // only a NEW message: a redraw must not restart the fade
     } else if (echo !== null) { // the transcript of a voice message: "I heard", not Jarvis's answer
-      if (hasWords(echo)) setHeard("text", echo);
+      if (hasWords(echo)) { if (!had) setHeard("text", echo); }
       else if (!had) { setHeard("fail"); busy = false; sending = false; }
     } else if (!had || m.text) {
       if (!had) {

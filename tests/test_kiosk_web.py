@@ -494,12 +494,20 @@ def test_kiosk_silent_recording_is_answered_at_once_without_an_upload():
     assert ".heard.silent" in css
 
 
-def test_kiosk_heard_block_fades_after_ten_seconds_and_is_not_restored():
+def test_kiosk_heard_block_fades_after_five_seconds_and_is_not_restored():
     js = _web_js()
-    assert re.search(r"const HEARD_SHOW_MS = 10000;", js)
+    assert re.search(r"const HEARD_SHOW_MS = 5000;", js)
     body = js.split("function setHeard(mode, text) {", 1)[1].split("function renderHeard", 1)[0]
     assert "clearTimeout(heardTimer)" in body and "HEARD_SHOW_MS" in body
     assert 'mode !== "transcribing"' in body  # the wait for a transcript is not on a timer
     assert 'setHeard("none")' in body
     load = js.split("async function loadHistory()", 1)[1].split("connection state shared", 1)[0]
     assert "setHeard(" not in load  # an old request is not shown again after a reload
+
+
+def test_kiosk_heard_fade_is_not_restarted_by_a_redraw_of_an_old_message():
+    """render() runs again for a seen message (stream replay): only a NEW one may restart the fade."""
+    js = _web_js()
+    render = js.split("function render(m) {", 1)[1].split("async function loadHistory", 1)[0]
+    assert '!had && hasWords(m.text)) setHeard("text", m.text)' in render
+    assert 'if (hasWords(echo)) { if (!had) setHeard("text", echo); }' in render
