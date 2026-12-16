@@ -790,7 +790,7 @@
     });
     if (!r.ok) throw new Error("plug " + r.status);
   }
-  async function plugLightsAll(body, on) { // "All lights" Off / 100 also switch the plug lights
+  async function plugLightsAll(body, on) { // "All lights" Off / any level / On also switch the plug lights (they only know on or off)
     const todo = plugLights.filter((p) => p.reachable !== false && (on || !p.critical) && !!p.on !== on);
     todo.forEach((p) => { p.on = on; });
     try { await Promise.all(todo.map((p) => plugPost(p, on))); } catch (e) { /* the next refresh shows the truth */ }
@@ -888,7 +888,7 @@
           g.on = p !== 0;
           if (p > 0 && dimmable) g.brightness = p;
           markPresets(row, btns, g);
-          if (g.all && plugLights.length && (p === 0 || p === 100)) plugLightsAll(body, p === 100);
+          if (g.all && plugLights.length) plugLightsAll(body, p !== 0);
           const pl = { action: "light", type: "grouped_light", id: g.grouped_light };
           if (p < 0) pl.on = true; else pl.brightness = p;
           lightAct(body, pl);

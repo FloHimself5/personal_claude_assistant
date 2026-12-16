@@ -354,8 +354,8 @@ def test_kiosk_self_healing_pairing_reconnect_and_update():
 def test_kiosk_plug_lights_in_lights_panel():
     js = _web_js()
     assert "p.light === true" in js and '"/plugs", { quiet: true }' in js
-    assert "quiet: true" in js and "plugLightsAll(body, p === 100)" in js
-    assert "p === 0 || p === 100" in js  # 25/50/75 leave the plugs alone
+    assert "quiet: true" in js and "plugLightsAll(body, p !== 0)" in js
+    assert "p === 0 || p === 100" not in js  # every level above 0 switches the plug lights on (they only know on/off)
 
 
 def test_kiosk_talk_is_hold_to_talk_with_pointer_events_not_a_toggle():
