@@ -164,7 +164,7 @@ class MemoService:
         t = it.type
         if t == "shopping":
             if self.kitchen is None:
-                self.todos.add(f"Buy: {it.text}", "short", None)
+                self.todos.add(f"Buy: {it.text}", "short", None, source="memo")
                 return "todo"
             qty, unit = None, None
             if it.qty and (m := _QTY.match(it.qty.strip())):
@@ -172,11 +172,11 @@ class MemoService:
             self.kitchen.store.shopping_add(it.text, qty, unit)
             return "shopping"
         if t == "reminder":
-            self.todos.add(it.text, "short", it.when)
+            self.todos.add(it.text, "short", it.when, source="memo")
             return "reminder"
         if t == "event":
             if self.calendar is None or not it.when:
-                self.todos.add(it.text + (f" ({it.when})" if it.when else ""), "short", None)
+                self.todos.add(it.text + (f" ({it.when})" if it.when else ""), "short", None, source="memo")
                 return "todo"
             from ..tools.calendar import calendar_add
 
@@ -192,5 +192,5 @@ class MemoService:
             if res.startswith("Error"):
                 raise RuntimeError(res)
             return "note"
-        self.todos.add(it.text, "short", None)
+        self.todos.add(it.text, "short", None, source="memo")
         return "todo"

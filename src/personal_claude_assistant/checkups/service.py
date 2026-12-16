@@ -213,7 +213,7 @@ class CheckupService:
         c = self.store.get(int(p["id"]))
         if c is None or self.todos is None:
             return {"undo": {"id": 0}}
-        t = self.todos.add(f"Book {c.name} appointment", due=p.get("due") or None)
+        t = self.todos.add(f"Book {c.name} appointment", due=p.get("due") or None, source="checkup")
         self.store.set_todo(c.id, t.id, str(p.get("due") or ""))
         return {"undo": {"id": c.id, "todo": t.id}}
 

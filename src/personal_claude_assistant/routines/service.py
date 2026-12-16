@@ -467,7 +467,7 @@ class RoutineService(Brief2Mixin):
         await self._post(f"Blocked {d['from']}–{d['to']}: {d['title']}")
 
     async def _add_todo(self, text: str) -> None:
-        self.base_ctx.todos.add(text)
+        self.base_ctx.todos.add(text, source="routine")
         self._opened("todos")
         await self._post(f"Added to your list: {text}")
 

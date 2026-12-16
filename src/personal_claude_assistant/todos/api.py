@@ -8,8 +8,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from ..app_api.dedupe import ClientIds
-from .format import group_todos
-from .parse import parse_quick
+from .format import group_todos, is_slipped
+from .parse import parse_quick, parse_when
 from .store import UNSET, Todo, TodoStore
 
 ReadJson = Callable[[Request, int], Awaitable[dict[str, Any]]]
@@ -33,6 +33,11 @@ def todo_json(t: Todo, flags: dict[int, str]) -> dict[str, Any]:
         "priority": t.priority,
         "repeat": t.repeat,
         "remind_at": t.remind_at,
+        "source": t.source,
+        "kind": t.kind,
+        "show_from": t.show_from,
+        "archived": t.archived_at is not None,
+        "slipped": is_slipped(t, datetime.now()),
     }
 
 
@@ -41,7 +46,13 @@ def todo_dicts(rows: list[Todo]) -> list[dict[str, Any]]:
     return [todo_json(t, flags) for t in rows]
 
 
-TEXT_FIELDS = ("text", "horizon", "due", "project", "priority", "repeat", "remind_at")
+TEXT_FIELDS = ("text", "horizon", "due", "project", "priority", "repeat", "remind_at", "show_from", "kind")
+APP_SOURCES = ("app", "kiosk")
+
+
+def _source(data: dict[str, Any]) -> str:
+    """`app` unless the client names itself `kiosk` (any other value is ignored)."""
+    return data["source"] if data.get("source") in APP_SOURCES else "app"
 
 
 def _texts(data: dict[str, Any]) -> None:
@@ -53,21 +64,27 @@ def _texts(data: dict[str, Any]) -> None:
 
 def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json: ReadJson, cap: int) -> None:
     seen = ClientIds(getattr(store, "_db", None))
-    added: dict[str, int] = {}
 
     def replay(cid: Any) -> dict[str, Any] | None:
-        """A repeated `client_id` (an offline add the phone re-sent) returns the first result."""
-        if seen.first_time("todo", cid):
+        """A repeated `client_id` (an offline add the phone re-sent) returns the first result; the id is kept
+        in the database, so it survives a restart."""
+        if not isinstance(cid, str) or not cid.strip():
             return None
-        old = store.get(added[cid]) if isinstance(cid, str) and cid in added else None
+        known = store.client_todo(cid)
+        if known is None and seen.first_time("todo", cid):
+            return None
+        old = store.get(known) if known is not None else None
         return {"ok": True, "duplicate": True, "todo": one(old) if old else None, **listing()}
 
     def remember(cid: Any, t: Todo) -> None:
         if isinstance(cid, str) and cid.strip():
-            added[cid] = t.id
+            store.remember_client(cid, t.id)
 
-    def listing(status: str | None = "open", project: str | None = None) -> dict[str, Any]:
-        return {"items": todo_dicts(store.list(status, project=project)), "open": len(store.list("open"))}
+    def listing(
+        status: str | None = "open", project: str | None = None, hidden: bool = False
+    ) -> dict[str, Any]:
+        rows = store.list(status, project=project, include_hidden=hidden)
+        return {"items": todo_dicts(rows), "open": len(store.list("open"))}
 
     def one(t: Todo) -> dict[str, Any]:
         return todo_json(t, _flags([t]))
@@ -77,11 +94,14 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
         return {"ok": True, "todo": one(t), "next": one(nxt) if nxt else None, **listing()}
 
     @router.get("/todos")
-    async def get_todos(device: authed, status: str = "open", project: str | None = None) -> dict[str, Any]:
-        """`{items: [todo], open}`; `status` open, done or all; `project` filters by name (any case)."""
-        if status not in ("open", "done", "all"):
-            raise HTTPException(400, "status must be open, done or all")
-        return listing(None if status == "all" else status, project)
+    async def get_todos(
+        device: authed, status: str = "open", project: str | None = None, hidden: bool = False
+    ) -> dict[str, Any]:
+        """`{items: [todo], open}`; `status` open, done, archived or all; `project` filters by name;
+        snoozed items (`show_from` in the future) are left out unless `hidden=true`."""
+        if status not in ("open", "done", "all", "archived"):
+            raise HTTPException(400, "status must be open, done, archived or all")
+        return listing(None if status == "all" else status, project, hidden)
 
     @router.get("/todos/projects")
     async def get_projects(device: authed) -> dict[str, Any]:
@@ -97,13 +117,21 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
             return dup
         try:
             p = parse_quick(str(data.get("text", "")), datetime.now())
-            t = store.add(
-                p["text"], "short", p["due"], p["project"], p["priority"], p["repeat"], p["remind_at"]
+            t, dup = store.add_checked(
+                p["text"],
+                "short",
+                p["due"],
+                p["project"],
+                p["priority"],
+                p["repeat"],
+                p["remind_at"],
+                _source(data),
+                p.get("kind"),
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         remember(data.get("client_id"), t)
-        return {"ok": True, "todo": one(t), **listing()}
+        return {"ok": True, **({"duplicate": True} if dup else {}), "todo": one(t), **listing()}
 
     @router.post("/todos")
     async def post_todo(request: Request, device: authed) -> dict[str, Any]:
@@ -113,7 +141,7 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
             return dup
         _texts(data)
         try:
-            t = store.add(
+            t, dup = store.add_checked(
                 str(data.get("text") or ""),
                 str(data.get("horizon") or "short"),
                 data.get("due"),
@@ -121,21 +149,28 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
                 data.get("priority"),
                 data.get("repeat"),
                 data.get("remind_at"),
+                _source(data),
+                data.get("kind"),
+                data.get("show_from"),
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         remember(data.get("client_id"), t)
-        return {"ok": True, "todo": one(t), **listing()}
+        return {"ok": True, **({"duplicate": True} if dup else {}), "todo": one(t), **listing()}
 
     @router.patch("/todos/{todo_id}")
     async def patch_todo(todo_id: int, request: Request, device: authed) -> dict[str, Any]:
-        """`{done?, text?, due?, horizon?, project?, priority?, repeat?, remind_at?}` (null clears
-        due, project, remind_at) -> `{ok, todo, next, items, open}`; `next`: the repeat occurrence."""
+        """`{done?, text?, due?, horizon?, project?, priority?, repeat?, remind_at?, show_from?, kind?,
+        archived?}` (null clears due, project, remind_at, show_from, kind) -> `{ok, todo, next, items, open}`;
+        `next`: the repeat occurrence."""
         data = await read_json(request, cap)
         done = data.get("done")
         if done is not None and not isinstance(done, bool):
             raise HTTPException(400, "done must be a boolean")
         _texts(data)
+        archived = data.get("archived")
+        if archived is not None and not isinstance(archived, bool):
+            raise HTTPException(400, "archived must be a boolean")
         try:
             t = store.update(
                 todo_id,
@@ -147,7 +182,27 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
                 priority=data.get("priority"),
                 repeat=data.get("repeat"),
                 remind_at=data["remind_at"] if "remind_at" in data else UNSET,
+                kind=data["kind"] if "kind" in data else UNSET,
+                show_from=data["show_from"] if "show_from" in data else UNSET,
+                archived=archived,
             )
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        if t is None:
+            raise HTTPException(404, "no such todo")
+        return result(t)
+
+    @router.post("/todos/{todo_id}/reschedule")
+    async def reschedule_todo(todo_id: int, request: Request, device: authed) -> dict[str, Any]:
+        """`{when}`: tomorrow, next week, someday, a weekday, `in 3 days` or `YYYY-MM-DD[ HH:MM]` (also
+        `{due}` as a date string). Moves `due`, clears a snooze; `someday` clears the date."""
+        data = await read_json(request, cap)
+        when = data.get("when", data.get("due"))
+        if not isinstance(when, str) or not when.strip():
+            raise HTTPException(400, "when must be text")
+        try:
+            due, kind = parse_when(when, datetime.now())
+            t = store.reschedule(todo_id, due, kind)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         if t is None:

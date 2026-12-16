@@ -113,10 +113,10 @@ class CaptureService:
                 raise ValueError("no items")
             return kind, {"ids": ids, "id": ids[0]}, ", ".join(n for n, _, _ in r.items)
         if kind == "reminder":
-            t = self.todos.add(r.text, "short", r.due)
+            t = self.todos.add(r.text, "short", r.due, source="capture")
             return kind, {"id": t.id}, f"{r.text} · {r.due}"
         if kind == "todo":
-            t = self.todos.add(r.text, "short", None)
+            t = self.todos.add(r.text, "short", None, source="capture")
             return kind, {"id": t.id}, r.text
         if kind == "idea":
             idea = self.ideas.add(r.text, r.tag, "app")  # same inbox, line format and author as chat/voice

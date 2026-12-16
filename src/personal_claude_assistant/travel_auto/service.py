@@ -390,7 +390,7 @@ class TravelAuto:
         ids: list[int] = []
         try:
             self.lists.add(ref, list(p["items"]))
-            ids = [self.todos.add(t["text"], due=t["due"]).id for t in p["todos"]]
+            ids = [self.todos.add(t["text"], due=t["due"], source="travel_auto").id for t in p["todos"]]
         except Exception:
             self.lists.delete(ref)
             for i in ids:
@@ -457,7 +457,7 @@ class TravelAuto:
         return sent
 
     def _gift_do(self, p: dict[str, Any]) -> dict[str, Any]:
-        return {"undo": {"todo": self.todos.add(p["text"], due=p["due"]).id}}
+        return {"undo": {"todo": self.todos.add(p["text"], due=p["due"], source="travel_auto").id}}
 
     def _gift_undo(self, p: dict[str, Any]) -> None:
         self.todos.delete(int(p["todo"]))

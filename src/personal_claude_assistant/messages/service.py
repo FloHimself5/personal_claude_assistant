@@ -214,10 +214,10 @@ class MessageService:
         if self.todos is None:
             return False  # no todo store here: leave it pending
         try:
-            self.todos.add(self._todo_marker(m), due=m.due)
+            self.todos.add(self._todo_marker(m), due=m.due, source="message")
         except ValueError:
             log.warning("messages: bad todo #%s, adding without due date", m.id)
-            self.todos.add(self._todo_marker(m))
+            self.todos.add(self._todo_marker(m), source="message")
         self.store.mark_delivered(m.id)
         self.store.mark_read(m.id)  # nothing to read: no "read by" line for todos
         due = f" (due {m.due})" if m.due else ""

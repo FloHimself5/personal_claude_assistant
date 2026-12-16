@@ -208,7 +208,7 @@ def test_chat_tool_add_and_update(store):
         == "Added #2."
     )
     assert store.get(2).repeat == "daily"
-    assert add_todo(store, {"text": "x", "priority": "bogus"}).startswith("Error")
+    assert add_todo(store, {"text": "xyz", "priority": "bogus"}).startswith("Error")
     assert update_todo(store, {"id": 2, "status": "done"}).startswith("Updated #2. Next #3")
     assert "#home" in list_todos(store, {"project": "home"})
 
@@ -273,7 +273,7 @@ async def test_api_quick_projects_and_repeat(parts, tmp_path):  # noqa: F811
         assert todo["due"].endswith("18:00")
         assert (await c.post("/api/v1/todos/quick", headers=auth, json={"text": "#x"})).status_code == 400
         await c.post(
-            "/api/v1/todos", headers=auth, json={"text": "r", "repeat": "daily", "due": "2099-01-01"}
+            "/api/v1/todos", headers=auth, json={"text": "run", "repeat": "daily", "due": "2099-01-01"}
         )
         p = (await c.get("/api/v1/todos/projects", headers=auth)).json()
         assert p == {"projects": [{"name": "errands", "open": 1}], "none_open": 1}

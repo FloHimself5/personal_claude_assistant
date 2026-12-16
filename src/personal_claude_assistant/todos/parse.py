@@ -3,7 +3,8 @@
 Pure function, no I/O. Recognised (case-insensitive): day (today/heute, tomorrow/morgen, day after tomorrow/
 übermorgen, weekday names, YYYY-MM-DD, DD.MM.), time (18:00, 6pm, 18 Uhr), priority (!high !low !normal,
 wichtig), repeat (every day/week/month/weekday, every monday, jeden Tag, täglich ...), project (#name),
-reminder (remind 17:30 / erinnere 17:30)."""
+reminder (remind 17:30 / erinnere 17:30), "next week" (the coming Monday), "in 3 days/weeks", and "someday"
+(no date; the result gets `kind: "someday"`). `parse_when` reads just a reschedule phrase."""
 
 from __future__ import annotations
 
@@ -36,6 +37,9 @@ _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _DOTTED = re.compile(r"\b(?:am\s+)?(\d{1,2})\.(\d{1,2})\.(?:(\d{4}))?(?!\d)", re.I)
 _REL = re.compile(r"\b(today|heute|tomorrow|morgen|day after tomorrow|übermorgen|uebermorgen)\b", re.I)
 _NAMED = re.compile(rf"\b{_PRE}({_DAY_RE})\b", re.I)
+_SOMEDAY = re.compile(r"\b(?:someday|some day|irgendwann|eventually)\b", re.I)
+_NEXT_WEEK = re.compile(r"\b(?:next week|nächste woche|naechste woche|kommende woche)\b", re.I)
+_IN_N = re.compile(r"\b(?:in|em)\s+(\d{1,3})\s+(days?|tagen?|weeks?|wochen?)\b", re.I)
 _TIME_RE = re.compile(rf"\b{_TIME}", re.I)
 _REL_DAYS = {"today": 0, "heute": 0, "tomorrow": 1, "morgen": 1}
 
@@ -103,6 +107,10 @@ def parse_quick(text: str, now: datetime) -> dict[str, Any]:
             day = _next_weekday(today - timedelta(days=1), _DAYS[m.group(1).lower()])
             rest = _cut(rest, m)
 
+    if m := _SOMEDAY.search(rest):
+        out["kind"] = "someday"
+        rest = _cut(rest, m)
+
     remind: tuple[int, int] | None = None
     if m := _REMIND.search(rest):
         remind = _clock(m)
@@ -123,6 +131,13 @@ def parse_quick(text: str, now: datetime) -> dict[str, Any]:
             rest = _cut(rest, m)
         except ValueError:
             pass
+    elif m := _NEXT_WEEK.search(rest):
+        day = _next_weekday(today, 0)
+        rest = _cut(rest, m)
+    elif m := _IN_N.search(rest):
+        n = int(m[1]) * (7 if m[2].lower().startswith("w") else 1)
+        day = today + timedelta(days=n)
+        rest = _cut(rest, m)
     elif m := _REL.search(rest):
         day = today + timedelta(days=_REL_DAYS.get(m.group(1).lower(), 2))
         rest = _cut(rest, m)
@@ -146,3 +161,18 @@ def parse_quick(text: str, now: datetime) -> dict[str, Any]:
     if not out["text"]:
         raise ValueError("Empty text.")
     return out
+
+
+def parse_when(phrase: str, now: datetime) -> tuple[str | None, str | None]:
+    """`(due, kind)` for a reschedule/snooze phrase: "tomorrow", "next week", "friday", "in 3 days",
+    "YYYY-MM-DD[ HH:MM]" (underscores read as spaces); "someday" -> `(None, "someday")`."""
+    p = " ".join(phrase.replace("_", " ").split())
+    if _SOMEDAY.fullmatch(p):
+        return None, "someday"
+    try:
+        out = parse_quick(f"x {p}", now)
+    except ValueError:
+        out = {}
+    if not out.get("due"):
+        raise ValueError("Could not read the date: use tomorrow, next week, someday or YYYY-MM-DD.")
+    return out["due"], None

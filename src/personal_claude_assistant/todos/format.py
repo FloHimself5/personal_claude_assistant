@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from ..core.interfaces import LIST_COLLAPSED_AFTER, Card, CardRow
-from .store import Todo, parse_due
+from .store import SLIP_DAYS, Todo, parse_due
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -28,13 +28,20 @@ def _line(t: Todo) -> str:
         s += f" #{t.project}"
     if t.repeat != "none":
         s += f" [{t.repeat}]"
+    if t.kind == "someday":
+        s += " [someday]"
+    if t.show_from:
+        s += f" [hidden until {t.show_from[:10]}]"
     if t.status == "done":
         s += " [done]"
     return s
 
 
-def format_compact(todos: list[Todo]) -> str:
-    return "\n".join(_line(t) for t in todos) if todos else "No todos."
+def format_compact(todos: list[Todo], mark_slipped: bool = False) -> str:
+    """One line per todo; `mark_slipped` adds " [slipped]" to open ones more than 3 days overdue."""
+    now = datetime.now()
+    lines = [_line(t) + (" [slipped]" if mark_slipped and is_slipped(t, now) else "") for t in todos]
+    return "\n".join(lines) if lines else "No todos."
 
 
 GROUPS = ("Overdue", "Today", "Next 7 days", "Later", "No date — short-term", "No date — long-term")
@@ -80,6 +87,13 @@ def is_overdue(t: Todo, now: datetime) -> bool:
         return False
     dt = parse_due(t.due)
     return dt.date() < now.date() or (" " in t.due and dt < now)
+
+
+def is_slipped(t: Todo, now: datetime, days: int = SLIP_DAYS) -> bool:
+    """Open and more than `days` days past its due day. Bills keep their deadline and never slip."""
+    if t.status != "open" or not t.due or t.kind == "bill":
+        return False
+    return (now.date() - parse_due(t.due).date()).days > days
 
 
 def focus_todos(todos: list[Todo], now: datetime, n: int = FOCUS) -> tuple[list[Todo], int]:
