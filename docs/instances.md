@@ -364,7 +364,7 @@ Two members of `shared.us` get the `us` feature (non-members: nothing; status fl
   the calling instance. No tool, prompt or notification reads the partner's workspace or memory
   (`tests/test_us.py` checks this with a marker string). `/us log` lists everything that crossed to the partner
   (notes, shared dates, revealed answers, surprises). Dates are private unless added as `shared`.
-- **Surprise mode.** `us_surprise_create(title, reveal_at, notes?, event_start?, event_end?)`: kept only in the
+- **Surprise mode.** `us_surprise(action=create, title, reveal_at, notes?, event_start?, event_end?)`: kept only in the
   owner's private db until reveal; an optional calendar event is created with `visibility: private` (others see
   busy). At `reveal_at` Jarvis asks "Reveal now?" (Reveal now / Later; asks again after 2 h or 24 h) and then tells the
   partner. Planner hook: `UsService.busy_slots()`. TODO: the expenses feature has no "hidden until" field yet.
@@ -374,7 +374,7 @@ Two members of `shared.us` get the `us` feature (non-members: nothing; status fl
   Answer / Skip; one gentle re-ask (`us.reask_hours`); skipping is silent. Answers are visible to the partner only
   after both answered, then both get "You both answered: ...". `/us answer <text>`, `/us skip`, `/us lang en|de`.
 - **Dates.** `/us dates`, `/us date <YYYY-MM-DD|MM-DD> <title> [anniversary|birthday|trip|concert]`, `/us remove <id>`,
-  tools `us_date_add/list/remove`. Yearly for birthdays/anniversaries; reminders `us.lead_days` (21, 7) and on the
+  tool `us_dates` (action add/list/remove). Yearly for birthdays/anniversaries; reminders `us.lead_days` (21, 7) and on the
   day, only to who added it (both when shared). Countdowns in the Today feed and `GET /api/v1/us/countdowns?days=`.
 - **Appreciation.** "Tell <partner> thanks for ..." (`us_thanks_send`, `/us thanks <text>`): delivered by the
   partner's Jarvis as "💛 from <person>: ..." at a calm moment (not at night `us.night_*`, not in

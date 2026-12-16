@@ -83,7 +83,7 @@ async def test_command_and_tool_names(pair):
     assert "ask" in out.lower()
     assert "Example FC" in await pair.a.command(None, "interests")
     assert "no longer" in await pair.a.command(None, "unshare Example")
-    assert "mcp__us__us_interest_share" in NAMES
+    assert "mcp__us__us_interest" in NAMES
     create_us_server(pair.a)
 
 
