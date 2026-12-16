@@ -118,3 +118,16 @@ def keys_for(en: str, de: str, aliases: tuple[str, ...] | list[str]) -> set[str]
         if n:
             out |= {n, n.replace(" ", "")}
     return out
+
+
+CARDIO_KEYS = frozenset({"rowing_machine", "treadmill", "bike", "stairmaster", "elliptical", "jump_rope"})
+INCLINE_KEYS = frozenset({"treadmill", "elliptical"})
+
+
+def is_cardio(key: str, muscle: str = "") -> bool:
+    """Cardio machines: speed, incline and level apply (and a weight never does)."""
+    return key in CARDIO_KEYS or muscle == "cardio"
+
+
+def allows_incline(key: str, muscle: str = "", custom: bool = False) -> bool:
+    return key in INCLINE_KEYS or (custom and muscle == "cardio")

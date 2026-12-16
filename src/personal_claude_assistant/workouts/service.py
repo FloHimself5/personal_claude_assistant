@@ -12,7 +12,7 @@ from typing import Any
 
 from ..core import events as core_events
 from .events import FINISHED, STARTED, WorkoutEvent
-from .library import EQUIPMENT, KINDS, MUSCLES, norm
+from .library import EQUIPMENT, KINDS, MUSCLES, allows_incline, is_cardio, norm
 from .parse import SetIn, parse
 from .stats import (
     RANGES,
@@ -53,24 +53,88 @@ def fmt_kg(kg: float | None, unit: str = "kg") -> str:
     return f"{r:g} {unit}"
 
 
+def _dur(secs: int, long: bool) -> str:
+    if long and secs >= 120:
+        m, r = divmod(secs, 60)
+        return f"{m} min" if not r else f"{m}:{r:02d} min"
+    return f"{secs} s"
+
+
+def cardio_extras(s: SetRow | SetIn) -> str:
+    """ " · 11 km/h · 5 % incline · level 4" for the cardio fields a set carries ("" when none)."""
+    out = []
+    if s.speed_kmh:
+        out.append(f"{s.speed_kmh:g} km/h")
+    if s.incline_pct is not None:
+        out.append(f"{s.incline_pct:g} % incline")
+    if s.level:
+        out.append(f"level {s.level:g}")
+    return "".join(f" · {x}" for x in out)
+
+
 def describe_sets(sets: list[SetRow] | list[SetIn], unit: str = "kg") -> str:
-    """ "3×8 · 60 kg", or "8, 8, 6 reps · 60 kg", "3×60 s", "2000 m", "3×10" (bodyweight)."""
+    """ "3×8 · 60 kg", or "8, 8, 6 reps · 60 kg", "3×60 s", "2000 m", "3×10" (bodyweight);
+    cardio: "30 min · 5 km · 11 km/h · 5 % incline"."""
     if not sets:
         return ""
     groups: list[tuple[tuple, int]] = []
     for s in sets:
-        key = (s.weight_kg, s.reps, s.seconds, s.metres, s.warmup)
+        key = (s.weight_kg, s.reps, s.seconds, s.metres, s.warmup, cardio_extras(s))
         if groups and groups[-1][0] == key:
             groups[-1] = (key, groups[-1][1] + 1)
         else:
             groups.append((key, 1))
     parts = []
-    for (w, reps, secs, metres, warm), n in groups:
-        amount = f"{reps}" if reps else f"{secs} s" if secs else f"{metres:g} m" if metres else "?"
-        head = f"{n}×{amount}" if n > 1 else (f"{amount} reps" if reps and not w else amount)
+    for (w, reps, secs, metres, warm, extra), n in groups:
+        if extra and not reps and (secs or metres):
+            amount = " · ".join(
+                x
+                for x in (
+                    _dur(secs, True) if secs else "",
+                    f"{metres / 1000:g} km"
+                    if metres and metres >= 1000
+                    else f"{metres:g} m"
+                    if metres
+                    else "",
+                )
+                if x
+            )
+        else:
+            amount = f"{reps}" if reps else f"{secs} s" if secs else f"{metres:g} m" if metres else "?"
+        if not (reps or secs or metres) and extra:
+            amount = ""
+        head = f"{n}×{amount}" if n > 1 and amount else (f"{amount} reps" if reps and not w else amount)
         txt = f"{head} · {fmt_kg(w, unit)}" if w else head
+        txt += extra if amount else extra.removeprefix(" · ")
         parts.append(("W " if warm else "") + txt)
     return " + ".join(parts)
+
+
+def check_cardio(ex: Exercise, sets: list[SetIn]) -> None:
+    """Refuse entries that cannot be right, with a message the model can act on."""
+    cardio = is_cardio(ex.key, ex.muscle)
+    for s in sets:
+        extras = s.speed_kmh is not None or s.incline_pct is not None or s.level is not None
+        if cardio and s.weight_kg is not None:
+            raise ValueError(
+                f"{ex.name_en} is cardio: a weight does not apply. Incline is '5 %', speed '11 km/h', "
+                "resistance as 'level 5' (e.g. 'treadmill 30 min 11 km/h incline 5%')"
+            )
+        if extras and not cardio:
+            raise ValueError(f"speed, incline and level are only for cardio exercises, not {ex.name_en}")
+        if s.incline_pct is not None and not allows_incline(ex.key, ex.muscle, ex.custom):
+            raise ValueError(f"{ex.name_en} has no incline")
+        if cardio and extras and not (s.seconds or s.metres):
+            raise ValueError(
+                f"{ex.name_en}: please give a duration or a distance too (e.g. '30 min' or '5 km')"
+            )
+        if s.speed_kmh and s.seconds and s.metres:
+            expected = s.speed_kmh * s.seconds / 3.6
+            if abs(expected - s.metres) > max(0.3 * expected, 300):
+                raise ValueError(
+                    f"{s.speed_kmh:g} km/h for {s.seconds // 60} min is about {expected / 1000:.1f} km, not "
+                    f"{s.metres / 1000:g} km: speed, duration and distance do not fit; which one is wrong?"
+                )
 
 
 class WorkoutService:
@@ -351,7 +415,7 @@ class WorkoutService:
             if plus_kg is not None:
                 w = (w or 0) + plus_kg
             r = s.reps + (plus_reps or 0) if s.reps else s.reps
-            out.append(SetIn(w, r, s.seconds, s.metres, None, False))
+            out.append(SetIn(w, r, s.seconds, s.metres, None, False, s.speed_kmh, s.incline_pct, s.level))
         return out
 
     def _last_top(self, eid: int, exclude: int | None) -> float | None:
@@ -370,6 +434,7 @@ class WorkoutService:
     ) -> Logged:
         if not sets:
             raise ValueError("no sets to log")
+        check_cardio(ex, sets)
         if workout_id is not None:
             w = self.store.workout(workout_id)
             if w is None:
@@ -383,7 +448,8 @@ class WorkoutService:
             saved.append(
                 self.store.add_set(
                     w.id, ex.id, at or self._now(), weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds,
-                    metres=s.metres, rpe=s.rpe, warmup=s.warmup, client_id=cid,
+                    metres=s.metres, rpe=s.rpe, warmup=s.warmup, client_id=cid, speed_kmh=s.speed_kmh,
+                    incline_pct=s.incline_pct, level=s.level,
                 )
             )  # fmt: skip
         prs, _ = walk(self.store.sets_for_exercise(ex.id))
@@ -478,7 +544,7 @@ class WorkoutService:
         for cid, eid, s, at in sets or []:
             row = self.store.upsert_set(
                 w.id, eid, at, cid, weight_kg=s.weight_kg, reps=s.reps, seconds=s.seconds, metres=s.metres,
-                rpe=s.rpe, warmup=s.warmup,
+                rpe=s.rpe, warmup=s.warmup, speed_kmh=s.speed_kmh, incline_pct=s.incline_pct, level=s.level,
             )  # fmt: skip
             ids[cid] = row.id
         self.store.delete_by_client(w.id, [d for d in deleted or [] if d not in ids])

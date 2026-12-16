@@ -59,6 +59,16 @@ class WorkoutsTest {
     }
 
     @Test
+    fun cardioNumbersShowAndOlderServersStillParse() {
+        val s = WorkoutParse.set(JSONObject("""{"id":1,"workout_id":1,"exercise_id":2,"seconds":1800,"speed_kmh":11.0,"incline_pct":5.0,"level":null,"warmup":false,"done_at":"2026-12-07T18:00:00"}"""))
+        assertEquals(" · 11 km/h · 5 % incline", WorkoutLogic.cardioText(WorkoutLogic.draftOf(s)))
+        assertEquals("30:00 · 11 km/h · 5 % incline".replace("30:00", WorkoutLogic.clock(1800)), WorkoutLogic.rowText(WorkoutLogic.draftOf(s), "kg"))
+        assertEquals(5.0, WorkoutLogic.setBody(2, WorkoutLogic.draftOf(s), "c1").getDouble("incline_pct"), 0.0)
+        val old = WorkoutParse.set(JSONObject("""{"id":2,"workout_id":1,"exercise_id":2,"reps":8,"weight_kg":60.0,"warmup":false,"done_at":"2026-12-07T18:00:00"}"""))
+        assertEquals("", WorkoutLogic.cardioText(WorkoutLogic.draftOf(old)))
+    }
+
+    @Test
     fun formatting() {
         assertEquals("62.5 kg", WorkoutLogic.fmtWeight(62.5, "kg"))
         assertEquals("135 lb", WorkoutLogic.fmtWeight(61.23, "lb"))

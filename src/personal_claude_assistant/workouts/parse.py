@@ -2,6 +2,7 @@
 
 "bench 3x8 @ 60kg", "Bankdrücken 3×8 mit 60", "3 Sätze à 8 mit 60 Kilo", "60 kg x 8", "pull-ups 3x10",
 "10 Klimmzüge", "plank 3x60s", "rower 2000 m", "bench +2.5" (last time's sets, 2.5 kg heavier),
+"treadmill 30 min 11 km/h incline 5%" (speed, incline, level),
 "squat +1 rep", "warm-up bench 5x40", "... rpe 8", "135 lb". Weights come back in kg (lb converted).
 
 `parse` returns None when a number is left over that it cannot place, or when two readings clash: the
@@ -21,6 +22,15 @@ MAX_KG = 500.0
 _W_UNIT = r"(kg|kgs|kilo|kilos|kilogramm|kilogram|kilograms|lbs?|pounds?|pfund)"
 _T_UNIT = r"(s|sec|secs|seconds?|sek|sekunden?|min|mins|minutes?|minuten?)"
 _D_UNIT = r"(km|m|meter|metres?|meters)"
+_SPEED_UNIT = r"(km\s*/\s*h|kmh|kph|km/std|mph)"
+_LEVEL_WORD = r"(?:level|lvl|stufe|resistance|widerstand)"
+_INCLINE_WORD = r"(?:incline|steigung|neigung|slope)"
+_SPEED_WORD = r"(?:speed|tempo|geschwindigkeit)"
+_OF = r"(?:of|von|at|bei|@)?"
+MPH = 1.609344
+MAX_SPEED_KMH = 40.0
+MAX_INCLINE_PCT = 40.0
+MAX_LEVEL = 100.0
 _REPS = r"(?:reps?|wdh\.?|wiederholungen|wiederholung|mal)"
 _SETS = r"(?:sets?|s[aä]tze|satz|saetze|runden|rounds?)"
 _NUM = r"(\d+(?:\.\d+)?)"
@@ -42,6 +52,13 @@ class SetIn:
     metres: float | None = None
     rpe: float | None = None
     warmup: bool = False
+    speed_kmh: float | None = None
+    incline_pct: float | None = None
+    level: float | None = None
+
+    @property
+    def has_cardio_extras(self) -> bool:
+        return any(v is not None for v in (self.speed_kmh, self.incline_pct, self.level))
 
 
 @dataclass
@@ -112,6 +129,34 @@ def parse(text: str, unit: str = "kg") -> Parsed | None:
     if m := c.take(rf"\+\s*{_NUM}\s*{_W_UNIT}?(?![\d.])"):
         plus_kg = to_kg(float(m[0][1]), m[0][2] or unit)
 
+    speed = incline = level = None
+    if m := c.take(rf"(?:\b{_SPEED_WORD}\s*{_OF}\s*)?{_NUM}\s*{_SPEED_UNIT}"):
+        if len(m) > 1:
+            return None
+        speed = round(float(m[0][1]) * (MPH if m[0][2].lower() == "mph" else 1), 2)
+        if not 0 < speed <= MAX_SPEED_KMH:
+            return None
+    if m := c.take(rf"\b{_SPEED_WORD}\s*{_OF}\s*{_NUM}(?![\w.%])"):
+        if len(m) > 1 or speed is not None:
+            return None
+        speed = float(m[0][1])  # a bare "speed 11" is km/h
+        if not 0 < speed <= MAX_SPEED_KMH:
+            return None
+    if m := c.take(
+        rf"(?:\b{_INCLINE_WORD}\s*{_OF}\s*)?{_NUM}\s*%(?:\s*{_INCLINE_WORD}\b)?"
+        rf"|\b{_INCLINE_WORD}\s*{_OF}\s*{_NUM}(?![\w.])"
+    ):
+        if len(m) > 1:
+            return None
+        incline = float(m[0][1] or m[0][2])
+        if not -MAX_INCLINE_PCT / 4 <= incline <= MAX_INCLINE_PCT:
+            return None
+    if m := c.take(rf"\b{_LEVEL_WORD}\s*{_OF}\s*{_NUM}(?![\w.])|\b{_NUM}\s*{_LEVEL_WORD}\b"):
+        if len(m) > 1:
+            return None
+        level = float(m[0][1] or m[0][2])
+        if not 0 < level <= MAX_LEVEL:
+            return None
     n_sets: int | None = None
     reps: int | None = None
     weight: float | None = None
@@ -186,12 +231,13 @@ def parse(text: str, unit: str = "kg") -> Parsed | None:
         words.pop()
     exercise = " ".join(words)
 
-    has_spec = any(v is not None for v in (reps, seconds, metres, weight, n_sets))
+    extras = (speed, incline, level)
+    has_spec = any(v is not None for v in (reps, seconds, metres, weight, n_sets, *extras))
     if not has_spec:
         if plus_kg is None and plus_reps is None:
             return None
         return Parsed(exercise, [], plus_kg, plus_reps)
-    if reps is None and seconds is None and metres is None:
+    if reps is None and seconds is None and metres is None and all(v is None for v in extras):
         return None  # "3 sets" or "mit 60 kg" alone: not a set
     n = n_sets or 1
     if not 1 <= n <= MAX_SETS or (reps is not None and not 1 <= reps <= MAX_REPS):
@@ -200,5 +246,5 @@ def parse(text: str, unit: str = "kg") -> Parsed | None:
         return None
     if plus_kg is not None and weight is not None:
         return None  # "3x8 @ 60 +2.5": two weights
-    one = SetIn(weight, reps, seconds, metres, rpe, warmup)
+    one = SetIn(weight, reps, seconds, metres, rpe, warmup, speed, incline, level)
     return Parsed(exercise, [SetIn(**vars(one)) for _ in range(n)], plus_kg, plus_reps)

@@ -22,6 +22,9 @@ data class WoSet(
     val warmup: Boolean,
     val doneAt: String,
     val pr: List<String> = emptyList(),
+    val speedKmh: Double? = null,
+    val inclinePct: Double? = null,
+    val level: Double? = null,
 )
 
 data class WoBlock(val exerciseId: Int, val nameEn: String, val nameDe: String, val kind: String, val sets: List<WoSet>, val key: String = "") {
@@ -84,7 +87,10 @@ data class WoState(
 )
 
 /** What the next set row is prefilled with (kg); also a template's planned set. */
-data class Draft(val weightKg: Double? = null, val reps: Int? = null, val seconds: Int? = null, val metres: Double? = null)
+data class Draft(
+    val weightKg: Double? = null, val reps: Int? = null, val seconds: Int? = null, val metres: Double? = null,
+    val speedKmh: Double? = null, val inclinePct: Double? = null, val level: Double? = null,
+)
 
 /** One row of an exercise in the active workout: done (a saved set) or still to do (ghost = last time's values). */
 data class SetLine(val index: Int, val done: WoSet?, val ghost: Draft?)
@@ -109,6 +115,7 @@ object WorkoutParse {
     fun set(o: JSONObject) = WoSet(
         o.optInt("id"), o.optInt("workout_id"), o.optInt("exercise_id"), dbl(o, "weight_kg"), int(o, "reps"),
         int(o, "seconds"), dbl(o, "metres"), o.optBoolean("warmup"), o.optString("done_at"), strs(o.optJSONArray("pr")),
+        dbl(o, "speed_kmh"), dbl(o, "incline_pct"), dbl(o, "level"),
     )
 
     fun sets(a: JSONArray?) = objs(a).map(::set)
@@ -124,7 +131,7 @@ object WorkoutParse {
 
     fun week(o: JSONObject?) = WoWeek(o?.optString("week").orEmpty(), o?.optInt("sessions") ?: 0, o?.optInt("sets") ?: 0, o?.optDouble("volume", 0.0) ?: 0.0, strs(o?.optJSONArray("prs")))
 
-    private fun draft(o: JSONObject) = Draft(dbl(o, "weight_kg"), int(o, "reps"), int(o, "seconds"), dbl(o, "metres"))
+    private fun draft(o: JSONObject) = Draft(dbl(o, "weight_kg"), int(o, "reps"), int(o, "seconds"), dbl(o, "metres"), dbl(o, "speed_kmh"), dbl(o, "incline_pct"), dbl(o, "level"))
 
     fun template(o: JSONObject) = WoTemplate(
         o.optInt("id"), o.optString("name"), strs(o.optJSONArray("exercises")), strs(o.optJSONArray("exercises_de")),
@@ -219,7 +226,7 @@ object WorkoutLogic {
 
     fun stepSeconds(sec: Int?, dir: Int): Int = max(0, (sec ?: 0) + dir * 15)
 
-    fun draftOf(s: WoSet) = Draft(s.weightKg, s.reps, s.seconds, s.metres)
+    fun draftOf(s: WoSet) = Draft(s.weightKg, s.reps, s.seconds, s.metres, s.speedKmh, s.inclinePct, s.level)
 
     /**
      * Rows of one exercise in the active workout: the saved sets first, then ghost rows for the rest of what last
@@ -243,7 +250,16 @@ object WorkoutLogic {
     }
 
     /** "60 × 8", "3×" style ghost/done text for a row. */
-    fun rowText(d: Draft, unit: String): String = when {
+    fun rowText(d: Draft, unit: String): String = baseRowText(d, unit) + cardioText(d)
+
+    /** " · 11 km/h · 5 % incline · level 4" for the cardio numbers a row carries (empty for older servers). */
+    fun cardioText(d: Draft): String = buildString {
+        d.speedKmh?.let { append(" · ${trim(it)} km/h") }
+        d.inclinePct?.let { append(" · ${trim(it)} % incline") }
+        d.level?.let { append(" · level ${trim(it)}") }
+    }
+
+    private fun baseRowText(d: Draft, unit: String): String = when {
         d.reps != null && d.weightKg != null && d.weightKg > 0 -> "${weightField(d.weightKg, unit)} × ${d.reps}"
         d.reps != null -> "× ${d.reps}"
         d.seconds != null -> clock(d.seconds)
@@ -309,6 +325,9 @@ object WorkoutLogic {
         d.reps?.let { put("reps", it) }
         d.seconds?.let { put("seconds", it) }
         d.metres?.let { put("metres", it) }
+        d.speedKmh?.let { put("speed_kmh", it) }
+        d.inclinePct?.let { put("incline_pct", it) }
+        d.level?.let { put("level", it) }
         if (warmup) put("warmup", true)
         put("client_id", clientId)
     }

@@ -45,6 +45,9 @@ def set_in(d: dict[str, Any]) -> SetIn:
         metres=_num(d.get("metres"), "metres", 0, 1_000_000),
         rpe=_num(d.get("rpe"), "rpe", 1, 10),
         warmup=bool(d.get("warmup", False)),
+        speed_kmh=_num(d.get("speed_kmh"), "speed_kmh", 0, 100),
+        incline_pct=_num(d.get("incline_pct"), "incline_pct", -10, 40),
+        level=_num(d.get("level"), "level", 0, 100),
     )
     if not (s.reps or s.seconds or s.metres):
         raise ValueError("a set needs reps, seconds or metres")
@@ -324,6 +327,7 @@ def register(router: APIRouter, deps: ApiDeps, svc: WorkoutService, rest_seconds
             for k, lo, hi, integer in (
                 ("weight_kg", 0, 1000, False), ("reps", 0, 1000, True), ("seconds", 0, 86400, True),
                 ("metres", 0, 1_000_000, False), ("rpe", 1, 10, False),
+                ("speed_kmh", 0, 100, False), ("incline_pct", -10, 40, False), ("level", 0, 100, False),
             ):  # fmt: skip
                 if k in d:
                     fields[k] = _num(d[k], k, lo, hi, integer)

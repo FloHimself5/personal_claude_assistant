@@ -96,6 +96,10 @@ class SetRow:
     rpe: float | None
     warmup: bool
     done_at: str
+    speed_kmh: float | None = None
+    incline_pct: float | None = None
+    level: float | None = None
+    """Cardio extras: treadmill/bike speed (km/h), treadmill incline (%), machine resistance level."""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -127,11 +131,17 @@ class Template:
         return asdict(self)
 
 
-_SET_COLS = "id, workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, warmup, done_at"
+_SET_COLS = (
+    "id, workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, warmup, done_at, "
+    "speed_kmh, incline_pct, level"
+)
+_CARDIO_COLS = ("speed_kmh", "incline_pct", "level")
 
 
 def _set(r: Any) -> SetRow:
-    return SetRow(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10])
+    return SetRow(
+        r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12], r[13]
+    )
 
 
 def _workout(r: Any) -> Workout:
@@ -171,6 +181,10 @@ class WorkoutStore:
         cols = {r[1] for r in self._db.execute("PRAGMA table_info(workouts)")}
         if "client_id" not in cols:
             self._db.execute("ALTER TABLE workouts ADD COLUMN client_id TEXT")
+        scols = {r[1] for r in self._db.execute("PRAGMA table_info(sets)")}
+        for col in _CARDIO_COLS:
+            if col not in scols:
+                self._db.execute(f"ALTER TABLE sets ADD COLUMN {col} REAL")
         self._db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS workouts_client ON workouts(client_id) "
             "WHERE client_id IS NOT NULL"
@@ -298,6 +312,9 @@ class WorkoutStore:
         rpe: float | None = None,
         warmup: bool = False,
         client_id: str | None = None,
+        speed_kmh: float | None = None,
+        incline_pct: float | None = None,
+        level: float | None = None,
     ) -> SetRow:
         if client_id and (old := self.set_by_client(client_id)) is not None:
             return old  # a retried upload from the phone's offline queue
@@ -307,9 +324,24 @@ class WorkoutStore:
             ).fetchone()[0]
             cur = self._db.execute(
                 "INSERT INTO sets (workout_id, exercise_id, pos, weight_kg, reps, seconds, metres, rpe, "
-                "warmup, "
-                "done_at, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (wid, eid, pos, weight_kg, reps, seconds, metres, rpe, int(warmup), at, client_id),
+                "warmup, done_at, client_id, speed_kmh, incline_pct, level) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    wid,
+                    eid,
+                    pos,
+                    weight_kg,
+                    reps,
+                    seconds,
+                    metres,
+                    rpe,
+                    int(warmup),
+                    at,
+                    client_id,
+                    speed_kmh,
+                    incline_pct,
+                    level,
+                ),  # fmt: skip
             )
         s = self.set(int(cur.lastrowid or 0))
         assert s is not None
@@ -321,12 +353,20 @@ class WorkoutStore:
         old = self.set_by_client(client_id)
         if old is None:
             return self.add_set(wid, eid, at, client_id=client_id, **fields)
-        allowed = ("weight_kg", "reps", "seconds", "metres", "rpe", "warmup")
-        vals = [int(bool(fields.get(k))) if k == "warmup" else fields.get(k) for k in allowed]
+        allowed = ("weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS)
+        vals = [
+            int(bool(fields.get(k)))
+            if k == "warmup"
+            else fields.get(k, getattr(old, k))
+            if k in _CARDIO_COLS
+            else fields.get(k)  # old clients omit these
+            for k in allowed
+        ]
         with self._db:
             self._db.execute(
                 "UPDATE sets SET workout_id = ?, exercise_id = ?, weight_kg = ?, reps = ?, seconds = ?, "
-                "metres = ?, rpe = ?, warmup = ?, done_at = ? WHERE id = ?",
+                "metres = ?, rpe = ?, warmup = ?, speed_kmh = ?, incline_pct = ?, level = ?, done_at = ? "
+                "WHERE id = ?",
                 (wid, eid, *vals, at, old.id),
             )
         s = self.set(old.id)
@@ -360,7 +400,7 @@ class WorkoutStore:
         return _set(r) if r else None
 
     def update_set(self, sid: int, **fields: Any) -> SetRow | None:
-        allowed = {"weight_kg", "reps", "seconds", "metres", "rpe", "warmup"}
+        allowed = {"weight_kg", "reps", "seconds", "metres", "rpe", "warmup", *_CARDIO_COLS}
         upd = {k: (int(v) if k == "warmup" else v) for k, v in fields.items() if k in allowed}
         if upd:
             with self._db:

@@ -45,7 +45,9 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
     @tool(
         "workout_log",
         "Log sets of ONE exercise from the user's phrase, e.g. 'Bankdrücken 3x8 mit 60', 'pull-ups 3x10', "
-        "'plank 3x60s', 'bench +2.5' (last time +2.5 kg), 'squat +1 rep'. Opens a workout if none is open. "
+        "'plank 3x60s', 'bench +2.5' (last time +2.5 kg), 'squat +1 rep'; cardio keeps its numbers apart: "
+        "'treadmill 30 min 11 km/h incline 5%', 'bike 20 min level 8', 'rower 2000 m' "
+        "(incline in %, speed in km/h or mph, never a weight). Opens a workout if none is open. "
         "Optional exercise (name) when the text leaves it out; lang en|de for the reply.",
         {"type": "object", "properties": {"text": S, "exercise": S, "lang": S}, "required": ["text"]},
     )
