@@ -12,6 +12,7 @@
   const VOICE_LEVEL = 0.06; // mic level (0..1, as drawn by the orb) that counts as speech
   const MIN_VOICED_FRAMES = 8; // about 0.13 s of speech; less means nothing was said: do not upload
   const DIM_KEY = "jarvis.kiosk.dim";
+  const IDLE_EXTRAS_KEY = "jarvis.kiosk.idle_extras"; // "1" = weather, departures and to-dos on the idle screen (default: clock + date only)
   const DEPS_KEY = "jarvis.kiosk.deps"; // "0" = departures off (Today tile, idle clock)
   const LINES_KEY = "jarvis.kiosk.lines"; // every line seen at the stop (JSON array, grows)
   const LINES_HIDDEN_KEY = "jarvis.kiosk.lines.hidden"; // lines the user switched off (JSON array)
@@ -67,7 +68,7 @@
       tile_more: "+ %s more", tile_next: "Next: %s", tile_left: "left",
       wx_min: "Low", wx_max: "High", wx_rain: "Rain chance", wx_sky: "Sky", wx_hourly: "Next hours", wx_none: "No weather data.",
       sky_clear: "Clear", sky_partly: "Partly cloudy", sky_cloud: "Cloudy", sky_rain: "Rain", sky_snow: "Snow", sky_storm: "Thunderstorm", sky_fog: "Fog",
-      set_deps: "Show departures", set_lines: "Show these lines", set_reset: "Reset", set_nolines: "Lines appear here once they show up at the stop.",
+      set_idle_extras: "Idle screen: weather, departures, to-dos", set_deps: "Show departures", set_lines: "Show these lines", set_reset: "Reset", set_nolines: "Lines appear here once they show up at the stop.",
     },
     de: {
       kbLabel: "Bildschirmtastatur", kbSpace: "Leertaste", kbShift: "Umschalt", kbCaps: "Feststelltaste", kbBack: "Rueckschritt", kbLeft: "Cursor links",
@@ -97,7 +98,7 @@
       tile_more: "+ %s weitere", tile_next: "Naechste: %s", tile_left: "uebrig",
       wx_min: "Tief", wx_max: "Hoch", wx_rain: "Regenwahrscheinlichkeit", wx_sky: "Himmel", wx_hourly: "Naechste Stunden", wx_none: "Keine Wetterdaten.",
       sky_clear: "Klar", sky_partly: "Teils bewoelkt", sky_cloud: "Bewoelkt", sky_rain: "Regen", sky_snow: "Schnee", sky_storm: "Gewitter", sky_fog: "Nebel",
-      set_deps: "Abfahrten zeigen", set_lines: "Diese Linien zeigen", set_reset: "Zuruecksetzen", set_nolines: "Linien erscheinen hier, sobald sie an der Haltestelle auftauchen.",
+      set_idle_extras: "Ruhebildschirm: Wetter, Abfahrten, Aufgaben", set_deps: "Abfahrten zeigen", set_lines: "Diese Linien zeigen", set_reset: "Zuruecksetzen", set_nolines: "Linien erscheinen hier, sobald sie an der Haltestelle auftauchen.",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -983,6 +984,7 @@
     try { const v = JSON.parse(store.get(key) || "[]"); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === "string") : []); } catch (e) { return new Set(); }
   }
   function writeSet(key, set) { store.set(key, JSON.stringify(Array.from(set))); }
+  function idleExtras() { return store.get(IDLE_EXTRAS_KEY) === "1"; }
   function showDeps() { return store.get(DEPS_KEY) !== "0"; }
   function noteLines() { // every line ever seen at the stop becomes a toggle in Settings
     const items = (glance && glance.departures && glance.departures.items) || [];
@@ -1314,11 +1316,11 @@
   function renderIdle() {
     $("idle-time").textContent = clockText();
     $("idle-date").textContent = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
-    $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
+    const extras = idleExtras();
+    $("idle-weather").textContent = extras && glance ? weatherLine(glance.weather) : "";
     $("idle-weather").hidden = !$("idle-weather").textContent;
-    const deps = visibleDeps();
-    fillLines($("idle-deps"), deps.slice(0, 3).map((d) => depText(d, true)));
-    fillLines($("idle-todos"), pickTodos(todos, 5).map(todoLine));
+    fillLines($("idle-deps"), extras ? visibleDeps().slice(0, 3).map((d) => depText(d, true)) : []);
+    fillLines($("idle-todos"), extras ? pickTodos(todos, 5).map(todoLine) : []);
     shiftIdle();
   }
   let shiftAt = -1;
@@ -1463,6 +1465,8 @@
     $("set-lang").textContent = lang === "de" ? "Deutsch / English" : "English / Deutsch";
     $("set-sound").textContent = speakerOn ? t("sound_on") : t("sound_off");
     $("set-sound").setAttribute("aria-pressed", speakerOn ? "true" : "false");
+    $("set-idle-extras").textContent = idleExtras() ? t("on") : t("off");
+    $("set-idle-extras").setAttribute("aria-pressed", idleExtras() ? "true" : "false");
     $("set-deps").textContent = showDeps() ? t("on") : t("off");
     $("set-deps").setAttribute("aria-pressed", showDeps() ? "true" : "false");
     const lines = Array.from(readSet(LINES_KEY)).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
@@ -1518,6 +1522,7 @@
     forgetArmed = null;
     $("settings").hidden = true;
   }
+  $("set-idle-extras").addEventListener("click", () => { store.set(IDLE_EXTRAS_KEY, idleExtras() ? "0" : "1"); renderSettings(); renderIdle(); });
   $("set-deps").addEventListener("click", () => { store.set(DEPS_KEY, showDeps() ? "0" : "1"); renderSettings(); renderTiles(); renderIdle(); });
   $("set-lines-reset").addEventListener("click", () => { store.set(LINES_HIDDEN_KEY, "[]"); renderSettings(); renderTiles(); renderIdle(); });
   $("gear").addEventListener("click", openSettings);
