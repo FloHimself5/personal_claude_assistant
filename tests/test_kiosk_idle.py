@@ -130,7 +130,7 @@ def test_idle_html_has_no_inline_code():
 
 
 def test_idle_screen_shows_no_gear_or_brightness_button():
-    """The idle screen is only a clock scene: settings and brightness appear on the home screen after a touch."""
+    """The idle screen is only a scene: settings and brightness show on the home screen after a touch."""
     from pathlib import Path
 
     css = (
