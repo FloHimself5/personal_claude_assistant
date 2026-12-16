@@ -207,6 +207,23 @@ def _weather_fn(settings, todo_store, kv=None):
     return weather
 
 
+def _forecast_fn(settings, todo_store, kv=None):
+    """`async () -> [{date, min, max, rain_pct, sky, hourly}] | None`: the next 7 days (kiosk glance)."""
+    rt = settings.routines
+    if not (rt.weather.city or (rt.weather.lat is not None and rt.weather.lon is not None)):
+        return None
+    from ..board.store import KvStore
+    from ..routines.collectors import CollectCtx, week_forecast
+
+    kv = kv if kv is not None else KvStore(settings.data_dir / "state.db")
+
+    async def forecast():
+        ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+        return await week_forecast(ctx)
+
+    return forecast
+
+
 def _hourly_fn(settings, todo_store, kv=None):
     """`async () -> [{h, temp, rain, wind}] | None`: today's hourly forecast (briefing collector)."""
     rt = settings.routines

@@ -304,6 +304,67 @@ async def weather(ctx: CollectCtx, kind: str) -> Any:
         return None
 
 
+FORECAST_DAYS = 7
+FORECAST_TIMEOUT = 5.0
+
+
+async def week_forecast(ctx: CollectCtx) -> list[dict[str, Any]] | None:
+    """Up to 7 days from Open-Meteo (same endpoint and coarse position as `weather`, index 0 = today):
+    `[{date, min, max, rain_pct, sky, hourly: [{time, temp, rain_pct}]}]`, hourly every 3 hours.
+    Not a briefing collector; the kiosk glance caches it. None on any failure."""
+    try:
+        loc = await _locate(ctx)
+        if loc is None:
+            return None
+        lat, lon, _ = loc
+        async with httpx.AsyncClient(timeout=FORECAST_TIMEOUT, transport=ctx.transport) as c:
+            r = await c.get(
+                FORECAST_URL,
+                params={
+                    "latitude": round(lat, COORD_DECIMALS),
+                    "longitude": round(lon, COORD_DECIMALS),
+                    "daily": ",".join(DAILY),
+                    "hourly": "temperature_2m,precipitation_probability",
+                    "timezone": "auto",
+                    "forecast_days": FORECAST_DAYS,
+                },
+            )
+            r.raise_for_status()
+        body = r.json()
+        d, h = body["daily"], body.get("hourly") or {}
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        probs = h.get("precipitation_probability") or []
+        for i, (stamp, t) in enumerate(zip(h.get("time") or [], h.get("temperature_2m") or [], strict=False)):
+            day, _, clock = str(stamp).partition("T")
+            if t is None or clock[:2].isdigit() is False or int(clock[:2]) % 3:
+                continue
+            p = probs[i] if i < len(probs) else None
+            by_day.setdefault(day, []).append(
+                {"time": f"{clock[:2]}:00", "temp": round(t), "rain_pct": round(p) if p is not None else None}
+            )
+        out = []
+        for i, day in enumerate(d["time"][:FORECAST_DAYS]):
+            lo, hi = d["temperature_2m_min"][i], d["temperature_2m_max"][i]
+            if lo is None or hi is None:
+                continue
+            code = d["weather_code"][i]
+            rain = d["precipitation_probability_max"][i]
+            out.append(
+                {
+                    "date": day,
+                    "min": round(lo),
+                    "max": round(hi),
+                    "rain_pct": round(rain) if rain is not None else None,
+                    "sky": WEATHER_CODES.get(int(code), "mixed") if code is not None else "mixed",
+                    "hourly": by_day.get(day, [])[:8],
+                }
+            )
+        return out or None
+    except Exception as e:  # network, bad payload: no multi-day forecast
+        log.warning("week forecast unavailable: %s", type(e).__name__)
+        return None
+
+
 # --- weather warnings + transit leave-by (services in ctx.extra, set up in main) ----------------
 
 

@@ -27,6 +27,9 @@ DeparturesFn = Callable[[], Awaitable[tuple[str, list[Any]] | None]]
 """`async () -> (stop name, [transit.client.Departure]) | None`."""
 HourlyFn = Callable[[], Awaitable[list[dict[str, Any]] | None]]
 """`async () -> [{h, temp, rain, wind}] | None` (today's hours, the briefing's `hourly` collector)."""
+ForecastFn = Callable[[], Awaitable[list[dict[str, Any]] | None]]
+"""`async () -> [{date, min, max, rain_pct, sky, hourly: [{time, temp, rain_pct}]}] | None` (up to 7 days)."""
+MAX_DAYS = 7
 
 _SUMMARY = {"de": "{sky}, {lo} bis {hi} °C, Regen {rain} %", "en": "{sky}, {lo} to {hi} °C, rain {rain}%"}
 
@@ -48,6 +51,46 @@ def weather_view(raw: dict[str, Any] | None, lang: str) -> dict[str, Any] | None
         return None
     summary = _SUMMARY.get(lang, _SUMMARY["en"]).format(sky=sky or "-", lo=_r(lo), hi=_r(hi), rain=_r(rain))
     return {"min": lo, "max": hi, "rain_pct": rain, "sky": sky, "summary": summary}
+
+
+def days_view(raw: list[dict[str, Any]] | None, lang: str) -> list[dict[str, Any]] | None:
+    """Whitelisted multi-day forecast for `weather.days`; None without usable data."""
+    out: list[dict[str, Any]] = []
+    for x in raw or []:
+        if not isinstance(x, dict):
+            continue
+        lo, hi, rain = _num(x.get("min")), _num(x.get("max")), _num(x.get("rain_pct"))
+        date, sky = str(x.get("date") or "")[:10], str(x.get("sky") or "")[:40]
+        if not date or (lo is None and hi is None):
+            continue
+        summary = _SUMMARY.get(lang, _SUMMARY["en"]).format(
+            sky=sky or "-", lo=_r(lo), hi=_r(hi), rain=_r(rain)
+        )
+        hours = []
+        for p in x.get("hourly") or []:
+            temp = _num(p.get("temp")) if isinstance(p, dict) else None
+            if temp is None:
+                continue
+            pr = _num(p.get("rain_pct"))
+            hours.append(
+                {
+                    "time": str(p.get("time") or "")[:5],
+                    "temp": round(temp),
+                    "rain_pct": round(pr) if pr is not None else None,
+                }
+            )
+        out.append(
+            {
+                "date": date,
+                "min": lo,
+                "max": hi,
+                "rain_pct": round(rain) if rain is not None else None,
+                "sky": sky,
+                "summary": summary,
+                "hourly": hours[:8],
+            }
+        )
+    return out[:MAX_DAYS] or None
 
 
 def hourly_view(raw: list[dict[str, Any]] | None, now: datetime) -> list[dict[str, Any]] | None:
@@ -113,6 +156,7 @@ class KioskGlance:
         weather: WeatherFn | None = None,
         departures: DeparturesFn | None = None,
         hourly: HourlyFn | None = None,
+        forecast: ForecastFn | None = None,
         clock: Callable[[], float] = time.monotonic,
         home: HomeFn | None = None,
         now: Callable[[], datetime] | None = None,
@@ -120,6 +164,7 @@ class KioskGlance:
         self.home, self._now = home, now
         self.tz = ZoneInfo(tz) if tz else None
         self.weather, self.departures, self.hourly, self._clock = weather, departures, hourly, clock
+        self.forecast = forecast
         self._cache: dict[str, tuple[float, Any]] = {}
 
     async def _cached(self, key: str, ttl: float, fn: Callable[[], Awaitable[Any]] | None) -> Any:
@@ -141,11 +186,18 @@ class KioskGlance:
         weather = await self._cached("weather", WEATHER_TTL, self.weather)
         deps = await self._cached("departures", DEPARTURES_TTL, self.departures)
         hourly = await self._cached("hourly", WEATHER_TTL, self.hourly)
+        wx = weather_view(weather, lang)
+        days = days_view(await self._cached("forecast", WEATHER_TTL, self.forecast), lang)
+        if days:
+            wx = {
+                **(wx or {k: days[0][k] for k in ("min", "max", "rain_pct", "sky", "summary")}),
+                "days": days,
+            }
         return {
             "time": now.isoformat(timespec="seconds"),
             "timezone": str(self.tz) if self.tz else (now.tzname() or ""),
             "lang": lang,
-            "weather": weather_view(weather, lang),
+            "weather": wx,
             "hourly": hourly_view(hourly, now),
             "departures": departures_view(deps, now.tzinfo),
             "sun": sun_view(self.home() if self.home else None, now),

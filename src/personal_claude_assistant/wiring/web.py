@@ -253,7 +253,7 @@ def _local_pairing(settings):
 def _kiosk_glance(settings, dctx, transit=None):
     """Kiosk glance (time, home weather, next departures of the saved stop); unset sources stay None."""
     from ..kiosk.glance import MAX_DEPARTURES, KioskGlance
-    from .features import _hourly_fn, _weather_fn
+    from .features import _forecast_fn, _hourly_fn, _weather_fn
 
     async def departures():
         place = await transit.home_stop()
@@ -271,6 +271,7 @@ def _kiosk_glance(settings, dctx, transit=None):
         weather=_weather_fn(settings, dctx.todo_store),
         departures=departures if transit is not None else None,
         hourly=_hourly_fn(settings, dctx.todo_store),
+        forecast=_forecast_fn(settings, dctx.todo_store),
     )
 
 
