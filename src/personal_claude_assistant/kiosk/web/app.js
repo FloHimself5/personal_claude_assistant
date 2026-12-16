@@ -107,6 +107,8 @@
   };
   let lang = (new URLSearchParams(location.search).get("lang") || store.get(LANG_KEY) || "en").toLowerCase();
   if (lang !== "de") lang = "en";
+  Object.assign(T.en, window.JarvisIdle.STRINGS.en); // idle screen strings (idle.js)
+  Object.assign(T.de, window.JarvisIdle.STRINGS.de);
   const t = (k) => T[lang][k] || T.en[k] || k;
 
   // ---------- state
@@ -1335,8 +1337,20 @@
   }
   // night: calmer motion (body.night in style.css); the idle-screen job sets it by the sun
   function setNight(on) { document.body.classList.toggle("night", !!on); }
+  // wake on voice (idle.js): a recording like a hold; idle.js ends it (send after silence, discard without speech)
+  function autoRecord() {
+    if (gesture || rec || !token || (busy && orbState !== "speaking") || ptt.down(Date.now(), false) !== "start") return null;
+    const g = { id: -1, x: 0, y: 0, el: null };
+    gesture = g;
+    pttStart = Date.now();
+    refreshOrb();
+    startRecording(g);
+    return { stop: (send) => { if (gesture === g) { if (send) gestureUp(); else gestureAbort(); } } };
+  }
+  const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance });
   function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
+    IDLE.tick(); // day / night, scene, wake on voice
     if (!$("idle").hidden) renderIdle();
     if (reloadWanted && idleNow()) location.reload(); // new page code; only while nothing is going on
     const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
@@ -1462,6 +1476,7 @@
     $("idle-gear").setAttribute("aria-label", t("gear"));
     $("sun").setAttribute("aria-label", t("screen_title"));
     $("idle-sun").setAttribute("aria-label", t("screen_title"));
+    IDLE.renderSettings();
   }
   function openSettings() {
     wake();
@@ -1525,10 +1540,11 @@
     const on = !!(info && info.available);
     $("sun").hidden = !on;
     $("idle-sun").hidden = !on;
+    IDLE.display(on); // night mode applies its day / night level from here
     if (!on) return;
     screenPct = info.percent;
     const saved = parseInt(store.get(SCREEN_KEY) || "", 10); // the level resets at boot: re-apply once
-    if (!screenApplied && SCREEN_LEVELS.indexOf(saved) >= 0) await postScreen(saved);
+    if (!screenApplied && !IDLE.ownsScreen() && SCREEN_LEVELS.indexOf(saved) >= 0) await postScreen(saved);
     screenApplied = true;
   }
   let screenApplied = false;
@@ -1707,7 +1723,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/idle.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {

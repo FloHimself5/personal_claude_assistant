@@ -133,7 +133,7 @@ def test_no_inline_code_navigation_or_new_files():
     html, js = _read("index.html"), _read("app.js")
     assert not re.search(r"<script(?![^>]*\bsrc=)|\sstyle=|\son[a-z]+=|<a\s", html)
     assert not re.search(r"location\.(assign|replace|href)|history\.|window\.open", js)
-    assert set(ASSETS) == {"index.html", "app.js", "orb.js", "keyboard.js", "style.css"}
+    assert set(ASSETS) == {"index.html", "app.js", "orb.js", "keyboard.js", "idle.js", "idle.css", "style.css"}
 
 
 def test_app_js_is_valid_syntax():
