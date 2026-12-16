@@ -5,10 +5,12 @@
     uv run python scripts/todos_cleanup.py --db data/state.db --undo data/state.db.cleanup-<ts>.json
 
 Rules (open, unarchived rows only):
-  IDEA   text starts with "Idea:" / "Idee:"            -> archived, kind=idea
+  IDEA   text starts with "Idea:" / "Idee:" / "Idea (gimmick):" / "Ideen für ..." -> archived, kind=idea
   NOTE   text starts with "Note:" / "Notiz:" / "Design:" -> archived, kind=note
-  TEST   test step / checklist text                      -> archived, kind=test
+  TEST   test step / checklist text, or "Test <word> ..." -> archived, kind=test (review the plan: a real
+         task that merely starts with "Test" would match too)
   ERR    error-looking text (error #N, Traceback, ...)   -> reported for you (archived with --archive-errors)
+  DEV    project "Jarvis" (a bug or dev task)             -> reported for you (archived with --archive-dev)
   SLIP   more than 3 days overdue                        -> reported for the user, untouched
 `--apply` first copies the database (`<db>.bak-<ts>`) and writes an action log with the before-images
 (`<db>.cleanup-<ts>.json`); `--undo <log>` restores those rows. Run it while the assistant is stopped or
@@ -29,31 +31,39 @@ from personal_claude_assistant.todos.format import is_slipped
 from personal_claude_assistant.todos.store import _ERROR_RE, _IDEA_RE, _TEST_RE, Todo, TodoStore
 
 _NOTE_RE = re.compile(r"^\s*(note|notiz|design)\s*[:\-]", re.I)
+# looser than the store's creation guards, for rows that already exist (the plan is reviewed before --apply)
+_IDEA_LOOSE_RE = re.compile(r"^\s*(ideas?|ideen?)\b\s*(\([^)]*\)\s*)?(:|-|für\b|for\b|zu\b|to\b)", re.I)
+_TEST_LOOSE_RE = re.compile(r"^\s*tests?\s+\w", re.I)
 SHOW = 40
 
 
 def classify(t: Todo, now: datetime) -> tuple[str, str | None]:
     """`(reason, kind)`: reason IDEA|NOTE|TEST|ERR|SLIP|KEEP; `kind` = archive kind or None."""
-    if _IDEA_RE.match(t.text):
+    if _IDEA_RE.match(t.text) or _IDEA_LOOSE_RE.match(t.text):
         return "IDEA", "idea"
     if _NOTE_RE.match(t.text):
         return "NOTE", "note"
-    if _TEST_RE.match(t.text):
+    if _TEST_RE.match(t.text) or _TEST_LOOSE_RE.match(t.text):
         return "TEST", "test"
     if _ERROR_RE.search(t.text):
         return "ERR", "error"
+    if (t.project or "").strip().lower() == "jarvis":
+        return "DEV", "dev"
     if is_slipped(t, now):
         return "SLIP", None
     return "KEEP", None
 
 
-def plan(store: TodoStore, now: datetime, archive_errors: bool = False) -> list[dict[str, object]]:
+def plan(
+    store: TodoStore, now: datetime, archive_errors: bool = False, archive_dev: bool = False
+) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     for t in store.list("open", include_hidden=True, now=now):
         reason, kind = classify(t, now)
         if reason == "KEEP":
             continue
-        archive = kind is not None and (reason != "ERR" or archive_errors)
+        held = (reason == "ERR" and not archive_errors) or (reason == "DEV" and not archive_dev)
+        archive = kind is not None and not held
         rows.append(
             {
                 "id": t.id,
@@ -123,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true", help="back up, then archive (default: dry run)")
     ap.add_argument("--undo", type=Path, metavar="LOG", help="restore the rows listed in an action log")
     ap.add_argument("--archive-errors", action="store_true", help="also archive error-looking rows")
+    ap.add_argument(
+        "--archive-dev", action="store_true", help="also archive rows of project Jarvis (bugs/dev tasks)"
+    )
     ap.add_argument("--report", type=Path, help="JSON list of rows that need you (default: next to the db)")
     args = ap.parse_args(argv)
     if not args.db.exists():
@@ -135,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     stamp = f"{now:%Y%m%d-%H%M%S}"
     store = TodoStore(args.db)
     try:
-        rows = plan(store, now, args.archive_errors)
+        rows = plan(store, now, args.archive_errors, args.archive_dev)
     finally:
         store.close()
     print_plan(rows)

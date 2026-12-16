@@ -399,3 +399,24 @@ def test_cleanup_apply_then_undo_restores_rows(tmp_path, capsys):
     log = next(tmp_path.glob("state.db.cleanup-*.json"))
     assert mod.main(["--db", str(db), "--undo", str(log)]) == 0
     assert _rows(db) == before
+
+
+def test_cleanup_loose_rules_for_existing_rows():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    mod = _script()
+    now = datetime(2026, 12, 16, 12, 0)
+
+    def cls(text, project=None):
+        t = SimpleNamespace(text=text, project=project, due=None, status="open", done_at=None, kind=None)
+        return mod.classify(t, now)[0]
+
+    assert cls("Idea (gimmick): show the stars tonight") == "IDEA"
+    assert cls("Ideen für die Gestaltung der Hauptseite") == "IDEA"
+    assert cls("Idea: offline support") == "IDEA"
+    assert cls("Test photo of letter") == "TEST" and cls("Test PDF intake") == "TEST"
+    assert cls("Fix workout log: wrong unit", project="Jarvis") == "DEV"
+    assert cls("Fix workout log: wrong unit", project="jarvis ") == "DEV"
+    assert cls("Pay the phone bill") == "KEEP" and cls("Start reading the thesis") == "KEEP"
+    assert cls("Ideal gift for Anna") == "KEEP"  # not an idea note
