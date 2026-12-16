@@ -6,7 +6,8 @@ from __future__ import annotations
 # The six "spaces" shared with the Android Apps tab (ui/Spaces.kt), plus System for infrastructure.
 FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Household", ("kitchen", "mealplan", "lists", "expenses", "lidl", "smarthome", "smarthome_auto", "plugs",
-                   "smarthome_groups", "recipe_drafts", "reminders", "care", "routines_care", "routines")),
+                   "smarthome_groups", "recipe_drafts", "reminders", "care", "routines_care", "routines",
+                   "kiosk_wake")),
     ("Papers", ("library", "files", "vault", "mail_listener", "mail_triage", "mail_auto", "paperwork",
                 "contracts")),
     ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes")),
@@ -22,7 +23,7 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )  # fmt: skip
 FEATURE_LABELS = {
     "routines": "Morning briefing", "kitchen": "Kitchen and shopping", "mealplan": "Meal plan",
-    "smarthome": "Smart home", "plugs": "Smart plugs",
+    "smarthome": "Smart home", "plugs": "Smart plugs", "kiosk_wake": "Kiosk wake word",
     "transit": "Public transport", "driving": "Driving times",
     "mail_listener": "Mail listener", "mail_triage": "Mail triage", "tts": "Voice replies",
     "discord_board": "Discord board", "device_actions": "Phone actions", "health_weekly": "Weekly health",
@@ -48,7 +49,7 @@ GROUP_DE = {
 }  # fmt: skip
 LABELS_DE = {
     "routines": "Morgenbriefing", "kitchen": "Küche und Einkauf", "mealplan": "Essensplan",
-    "smarthome": "Smart Home", "plugs": "Smarte Steckdosen",
+    "smarthome": "Smart Home", "plugs": "Smarte Steckdosen", "kiosk_wake": "Kiosk-Weckwort",
     "transit": "Nahverkehr", "driving": "Fahrzeiten", "reminders": "Erinnerungen",
     "mail_listener": "Mail-Überwachung", "mail_triage": "Mail-Sortierung", "tts": "Sprachantworten",
     "device_actions": "Handy-Aktionen", "findphone": "Handy finden",
