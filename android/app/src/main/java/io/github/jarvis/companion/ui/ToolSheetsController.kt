@@ -28,6 +28,8 @@ data class TodosUi(
     val filter: TodoFilter = TodoFilter.All,
     val asOf: Long = 0,
     val stale: Boolean = false,
+    /** Automation items waiting for accept/drop (`GET /todos?inbox=true`); empty when none or the server has no inbox. */
+    val inbox: List<TodoRow> = emptyList(),
 )
 
 data class CommuteUi(val data: CommuteData? = null, val loading: Boolean = false, val error: String? = null)
@@ -90,6 +92,7 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
                 val o = a.json("GET", "/todos")
                 remember(o)
                 setItems(TodosLogic.parse(o), stale = false)
+                refreshInbox(a)
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e) && cache?.getJson(TODOS_KEY) != null) {
                     val c = cache.getJson(TODOS_KEY)!!
@@ -99,6 +102,43 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
                 }
             }
         }
+    }
+
+    /** The "To confirm" strip: any error (older server, offline) just hides it. */
+    private suspend fun refreshInbox(a: Api) {
+        val rows = try { TodosLogic.parse(a.json("GET", "/todos?inbox=true")) } catch (e: Exception) { emptyList() }
+        _todos.update { it.copy(inbox = TodosLogic.inboxWithPending(rows, pendingOps())) }
+    }
+
+    /** Hides a todo until [showFrom] ("yyyy-MM-dd"). */
+    fun snooze(id: Int, showFrom: String) = idOp(TodosLogic.snoozeOp(id, showFrom)) { TodosLogic.without(it, id) }
+
+    /** Moves the due date to [whenDue] ("yyyy-MM-dd" or "someday") and clears a snooze. */
+    fun reschedule(id: Int, whenDue: String) = idOp(TodosLogic.rescheduleOp(id, whenDue)) { l ->
+        l.map { if (it.id == id) it.copy(due = whenDue.takeIf { w -> w != "someday" }, slipped = false, overdue = false) else it }
+    }
+
+    fun archive(id: Int) = idOp(TodosLogic.idOp(TodosLogic.ARCHIVE, id)) { TodosLogic.without(it, id) }
+
+    /** Takes an automation item from "To confirm" into the list. */
+    fun acceptInbox(id: Int) = inboxOp(TodosLogic.idOp(TodosLogic.ACCEPT, id))
+
+    /** Throws an automation item away. */
+    fun dropInbox(id: Int) = inboxOp(TodosLogic.idOp(TodosLogic.DROP, id))
+
+    private fun inboxOp(op: JSONObject) {
+        val api = api() ?: return
+        val id = op.optInt("id")
+        _todos.update { it.copy(inbox = it.inbox.filter { t -> t.id != id }) }
+        scope.launch { changeOrQueue(api, TodosLogic.opId(op.optString("op"), id), op) }
+    }
+
+    private fun idOp(op: JSONObject, local: (List<TodoRow>) -> List<TodoRow>) {
+        val api = api() ?: return
+        val id = op.optInt("id")
+        if (TodosLogic.isLocal(id)) return // not on the server yet
+        _todos.update { it.copy(items = local(it.items)) }
+        scope.launch { changeOrQueue(api, TodosLogic.opId(op.optString("op"), id), op) }
     }
 
     fun setFilter(f: TodoFilter) = _todos.update { it.copy(filter = f) }
@@ -163,7 +203,8 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     private suspend fun changeOrQueue(a: Api, id: String, op: JSONObject) {
         try {
             val o = apply(a, op)
-            if (o != null) { remember(o); setItems(TodosLogic.parse(o), stale = false) }
+            if (o != null && o.has("items")) { remember(o); setItems(TodosLogic.parse(o), stale = false) }
+            else if (o != null) refreshTodos() // accept/drop answer without a list
         } catch (e: Exception) {
             if (offline != null && OfflineLogic.isOffline(e)) queue(id, op)
             else { _todos.update { it.copy(error = msg(e)) }; refreshTodos() } // back to what the server has
@@ -193,10 +234,12 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
                 TodosLogic.DONE -> a.json("PATCH", "/todos/$id", JSONObject().put("done", true))
                 TodosLogic.EDIT -> a.json("PATCH", "/todos/$id", TodosLogic.editBody(op))
                 TodosLogic.DEL -> a.json("DELETE", "/todos/$id")
+                TodosLogic.SNOOZE, TodosLogic.ARCHIVE -> a.json("PATCH", "/todos/$id", TodosLogic.patchBody(op))
+                TodosLogic.RESCHEDULE, TodosLogic.ACCEPT, TodosLogic.DROP -> a.json("POST", "/todos/$id/${op.optString("op")}", TodosLogic.postBody(op))
                 else -> null
             }
         } catch (e: ApiException) {
-            if (e.code != 404 || op.optString("op") !in listOf(TodosLogic.DONE, TodosLogic.EDIT, TodosLogic.DEL)) throw e // todo already gone
+            if (e.code != 404 || op.optString("op") !in listOf(TodosLogic.DONE, TodosLogic.EDIT, TodosLogic.DEL) + TodosLogic.ID_OPS) throw e // todo already gone
             null
         }
     }
@@ -204,7 +247,7 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     private suspend fun send(a: Api, op: QueuedOp) {
         val o = JSONObject(op.text)
         val r = apply(a, o)
-        if (r != null) { remember(r); _todos.update { it.copy(items = TodosLogic.parse(r).let(::shown), error = null, stale = false) } }
+        if (r != null && r.has("items")) { remember(r); _todos.update { it.copy(items = TodosLogic.parse(r).let(::shown), error = null, stale = false) } }
     }
 
     // ---- Commute ----

@@ -68,6 +68,8 @@ data class DayInput(
     /** Focus top 3 todos and the number of other open ones (from `/today`); empty = the card counts the todo items. */
     val focus: List<TodoRow> = emptyList(),
     val moreTodos: Int = 0,
+    /** The server's slipped count (separate section); null = compute from the rows (overdue more than 3 days). */
+    val slipped: Int? = null,
 )
 
 object DayCards {
@@ -151,13 +153,20 @@ object DayCards {
             put(DayCard(CardKind.AGENDA, s.get(R.string.md_all_day), events.joinToString(" · ") { clean(it.title) }))
         }
 
-        val todos = open.filter { it.kind == "todo" }
-        if (i.focus.isNotEmpty()) {
-            val overdue = i.focus.count { it.overdue }
-            put(DayCard(CardKind.TODOS, "${i.focus.size + i.moreTodos}", clean(i.focus.first().text), overdue > 0, focus = i.focus, more = i.moreTodos))
+        val allTodos = open.filter { it.kind == "todo" }
+        // slipped todos (overdue > 3 days) are a count, not rows: the server's section, else computed from the rows
+        val slippedN = i.slipped ?: maxOf(TodosLogic.slippedFromDetails(allTodos.map { it.detail }, today), i.focus.count { it.slipped })
+        val todos = if (i.slipped == null) allTodos.filterNot { TodosLogic.slippedDetail(it.detail, today) } else allTodos
+        val focus = i.focus.filterNot { it.slipped }
+        val slipSub = if (slippedN > 0) s.get(R.string.md_todos_slipped, slippedN) else null
+        if (focus.isNotEmpty()) {
+            val overdue = focus.count { it.overdue }
+            put(DayCard(CardKind.TODOS, "${focus.size + i.moreTodos}", clean(focus.first().text), overdue > 0, sub = slipSub, focus = focus, more = i.moreTodos))
+        } else if (todos.isEmpty() && slippedN > 0) {
+            put(DayCard(CardKind.TODOS, "$slippedN", s.get(R.string.md_todos_slipped, slippedN)))
         } else if (todos.isNotEmpty()) {
             val overdue = todos.count { it.detail.startsWith("overdue") }
-            put(DayCard(CardKind.TODOS, "${todos.size}", if (overdue > 0) s.get(R.string.md_todos_overdue, overdue) else clean(todos.first().title), overdue > 0))
+            put(DayCard(CardKind.TODOS, "${todos.size}", if (overdue > 0) s.get(R.string.md_todos_overdue, overdue) else clean(todos.first().title), overdue > 0, sub = slipSub))
         }
 
         val waiting = maxOf(i.jobsWaiting, open.count { it.kind == "job" }) + open.count { it.kind == "decision" }

@@ -22,6 +22,15 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -63,11 +72,17 @@ fun TodosSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { c.refreshTodos() }
     var text by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    val rows = TodosLogic.forFilter(ui.items, ui.filter)
+    var snoozing by remember { mutableStateOf<Pair<TodoRow, Boolean>?>(null) } // todo, true = reschedule (slipped) / false = snooze
+    var inboxOpen by rememberSaveable { mutableStateOf(false) }
+    var slippedOpen by rememberSaveable { mutableStateOf(false) }
+    val (rows, slipped) = TodosLogic.split(TodosLogic.forFilter(ui.items, ui.filter))
     val project = TodosLogic.projectOf(ui.filter)
     ToolSheetFrame(stringResource(R.string.tool_todos_name), onDismiss) {
         AsOfMarker(ui.asOf, ui.stale)
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (ui.inbox.isNotEmpty()) {
+            Pill(stringResource(R.string.ts_todos_confirm, ui.inbox.size), Modifier.padding(bottom = 8.dp), strong = true) { inboxOpen = true }
+        }
         ProjectChips(ui, c::setFilter)
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -81,12 +96,112 @@ fun TodosSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
                 }
             },
         )
-        if (ui.loaded && rows.isEmpty()) {
+        if (ui.loaded && rows.isEmpty() && slipped.isEmpty()) {
             Text(stringResource(R.string.ts_todos_empty), Modifier.padding(top = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium)
         }
         rows.forEach { t ->
-            TodoLine(t, open = editing == t.id, onTick = { c.tick(t.id) }, onDelete = { c.deleteTodo(t.id) }, onToggle = { editing = if (editing == t.id) null else t.id })
+            SwipeTodo(t, onDone = { c.tick(t.id) }, onSnooze = { snoozing = t to false }) {
+                TodoLine(t, open = editing == t.id, onTick = { c.tick(t.id) }, onDelete = { c.deleteTodo(t.id) }, onToggle = { editing = if (editing == t.id) null else t.id })
+            }
             if (editing == t.id) TodoEditor(t, ui, onEdit = { c.editTodo(t.id, it) })
+        }
+        if (slipped.isNotEmpty()) {
+            Text(
+                (if (slippedOpen) "▾ " else "▸ ") + stringResource(R.string.ts_todos_slipped, slipped.size),
+                Modifier.fillMaxWidth().clickable { slippedOpen = !slippedOpen }.padding(top = 14.dp, bottom = 4.dp),
+                color = Jarvis.TextMuted, style = MaterialTheme.typography.titleSmall,
+            )
+            if (slippedOpen) slipped.forEach { t ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.text, color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        t.due?.let { Text(TodosLogic.dueLabel(it), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    TextButton(onClick = { snoozing = t to true }) { Text(stringResource(R.string.ts_todo_reschedule)) }
+                    TextButton(onClick = { c.archive(t.id) }) { Text(stringResource(R.string.ts_todo_archive)) }
+                }
+            }
+        }
+    }
+    snoozing?.let { (t, resched) ->
+        WhenSheet(
+            stringResource(if (resched) R.string.ts_reschedule_title else R.string.ts_snooze_title), t.text,
+            onPick = { date -> if (resched) c.reschedule(t.id, date ?: "someday") else if (date != null) c.snooze(t.id, date) else c.reschedule(t.id, "someday"); snoozing = null },
+            onDismiss = { snoozing = null },
+        )
+    }
+    if (inboxOpen && ui.inbox.isNotEmpty()) InboxSheet(ui.inbox, onAccept = { c.acceptInbox(it) }, onDrop = { c.dropInbox(it) }) { inboxOpen = false }
+    else if (inboxOpen) inboxOpen = false
+}
+
+/** Swipe right = done, swipe left = snooze sheet; the row always snaps back (the list update moves it away). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeTodo(t: TodoRow, onDone: () -> Unit, onSnooze: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = {
+        when (it) {
+            SwipeToDismissBoxValue.StartToEnd -> onDone()
+            SwipeToDismissBoxValue.EndToStart -> onSnooze()
+            else -> Unit
+        }
+        false
+    })
+    SwipeToDismissBox(state, backgroundContent = {
+        val toDone = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = if (toDone) Alignment.CenterStart else Alignment.CenterEnd) {
+            if (toDone) Icon(Icons.Default.Check, stringResource(R.string.ts_todos_add), tint = Jarvis.Accent)
+            else Icon(Icons.Default.DateRange, stringResource(R.string.ts_snooze_title), tint = Jarvis.TextMuted)
+        }
+    }) { Box(Modifier.background(Jarvis.Panel)) { content() } }
+}
+
+/** Bottom sheet: Tomorrow / Next week / Pick date / Someday. [onPick] gets a "yyyy-MM-dd" date, or null for Someday. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WhenSheet(title: String, text: String, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    var pickDate by remember { mutableStateOf(false) }
+    val today = LocalDate.now()
+    if (pickDate) {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = today.plusDays(1).toEpochDay() * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { pickDate = false },
+            confirmButton = {
+                TextButton(onClick = { picker.selectedDateMillis?.let { onPick(LocalDate.ofEpochDay(Math.floorDiv(it, 86_400_000L)).toString()) }; pickDate = false }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton(onClick = { pickDate = false }) { Text(stringResource(R.string.cancel)) } },
+        ) { DatePicker(picker) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            Text(text, color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(stringResource(R.string.ts_snooze_tomorrow)) { onPick(TodosLogic.snoozeDate(0, today)) }
+                Pill(stringResource(R.string.ts_snooze_next_week)) { onPick(TodosLogic.snoozeDate(1, today)) }
+                Pill(stringResource(R.string.ts_snooze_pick)) { pickDate = true }
+                Pill(stringResource(R.string.ts_snooze_someday)) { onPick(null) }
+            }
+        }
+    }
+}
+
+/** "To confirm": automation items with accept / drop each. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InboxSheet(items: List<TodoRow>, onAccept: (Int) -> Unit, onDrop: (Int) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Jarvis.Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ts_todos_confirm, items.size), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            items.forEach { t ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.text, color = Jarvis.Text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        t.due?.let { Text(TodosLogic.dueLabel(it), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    TextButton(onClick = { onAccept(t.id) }) { Text(stringResource(R.string.ts_todos_accept)) }
+                    TextButton(onClick = { onDrop(t.id) }) { Text(stringResource(R.string.ts_todos_drop)) }
+                }
+            }
         }
     }
 }

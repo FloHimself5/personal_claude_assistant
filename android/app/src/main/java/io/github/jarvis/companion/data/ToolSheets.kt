@@ -22,6 +22,12 @@ data class TodoRow(
     val priority: String = "none",
     val repeat: String = "none",
     val remindAt: String? = null,
+    /** Newer servers only: who made it (app, kiosk, automation...), its kind, snooze-until, archived, and "far past due". */
+    val source: String = "",
+    val kind: String = "",
+    val showFrom: String? = null,
+    val archived: Boolean = false,
+    val slipped: Boolean = false,
 )
 
 /** The project chip row of the sheet: everything, one project, or the todos without one. */
@@ -42,10 +48,51 @@ object TodosLogic {
 
     private fun str(o: JSONObject, k: String): String? = if (o.isNull(k)) null else o.optString(k).ifEmpty { null }
 
-    fun parseOne(it: JSONObject) = TodoRow(
-        it.optInt("id"), it.optString("text"), str(it, "due"), it.optBoolean("done"), it.optBoolean("overdue"), it.optBoolean("today"),
-        str(it, "project"), str(it, "priority") ?: "none", str(it, "repeat") ?: "none", str(it, "remind_at"),
-    )
+    /** Days past due after which an open todo counts as slipped (the server's rule; used when an older server omits `slipped`). */
+    const val SLIP_DAYS = 3
+
+    fun parseOne(it: JSONObject, today: LocalDate = LocalDate.now()): TodoRow {
+        val due = str(it, "due")
+        val kind = str(it, "kind") ?: ""
+        val done = it.optBoolean("done")
+        return TodoRow(
+            it.optInt("id"), it.optString("text"), due, done, it.optBoolean("overdue"), it.optBoolean("today"),
+            str(it, "project"), str(it, "priority") ?: "none", str(it, "repeat") ?: "none", str(it, "remind_at"),
+            source = str(it, "source") ?: "", kind = kind, showFrom = str(it, "show_from"), archived = it.optBoolean("archived"),
+            slipped = if (it.has("slipped") && !it.isNull("slipped")) it.optBoolean("slipped") else slippedLocal(due, kind, done, today),
+        )
+    }
+
+    /** More than [SLIP_DAYS] days past the due day, open; bills keep their deadline and never slip. */
+    fun slippedLocal(due: String?, kind: String, done: Boolean, today: LocalDate): Boolean {
+        if (done || due == null || kind == "bill") return false
+        val d = runCatching { LocalDate.parse(due.take(10)) }.getOrNull() ?: return false
+        return java.time.temporal.ChronoUnit.DAYS.between(d, today) > SLIP_DAYS
+    }
+
+    /** Open list without the slipped ones, and the slipped ones (collapsed section at the bottom). */
+    fun split(rows: List<TodoRow>): Pair<List<TodoRow>, List<TodoRow>> = rows.partition { !it.slipped }
+
+    /** The Today card's slipped count: the server's `slipped` section (array of rows, `{count, items}` or a number) when present, else null. */
+    fun slippedCount(o: JSONObject): Int? {
+        if (!o.has("slipped") || o.isNull("slipped")) return null
+        o.optJSONArray("slipped")?.let { return it.length() }
+        o.optJSONObject("slipped")?.let { s -> return if (s.has("count")) s.optInt("count") else s.optJSONArray("items")?.length() ?: 0 }
+        return if (o.optInt("slipped", -1) >= 0) o.optInt("slipped") else null
+    }
+
+    /** Local fallback for [slippedCount]: Today todo rows whose detail reads "overdue since DD.MM." more than [SLIP_DAYS] days ago. */
+    fun slippedFromDetails(details: List<String>, today: LocalDate): Int = details.count { slippedDetail(it, today) }
+
+    fun slippedDetail(detail: String, today: LocalDate): Boolean {
+        if (!detail.startsWith("overdue")) return false
+        val m = Regex("""(\d{1,2})\.(\d{1,2})\.""").find(detail) ?: return false
+        val day = m.groupValues[1].toInt()
+        val month = m.groupValues[2].toInt()
+        val d = runCatching { LocalDate.of(today.year, month, day) }.getOrNull() ?: return false
+        val due = if (d.isAfter(today)) d.minusYears(1) else d
+        return java.time.temporal.ChronoUnit.DAYS.between(due, today) > SLIP_DAYS
+    }
 
     fun toJson(items: List<TodoRow>): JSONObject = JSONObject().put(
         "items",
@@ -54,6 +101,8 @@ object TodosLogic {
                 JSONObject().put("id", t.id).put("text", t.text).put("due", t.due ?: JSONObject.NULL).put("done", t.done)
                     .put("overdue", t.overdue).put("today", t.today).put("project", t.project ?: JSONObject.NULL)
                     .put("priority", t.priority).put("repeat", t.repeat).put("remind_at", t.remindAt ?: JSONObject.NULL)
+                    .put("source", t.source).put("kind", t.kind).put("show_from", t.showFrom ?: JSONObject.NULL)
+                    .put("archived", t.archived).put("slipped", t.slipped)
             },
         ),
     )
@@ -155,6 +204,53 @@ object TodosLogic {
     const val DONE = "done"
     const val EDIT = "edit"
     const val DEL = "del"
+    const val SNOOZE = "snooze"
+    const val RESCHEDULE = "reschedule"
+    const val ARCHIVE = "archive"
+    const val ACCEPT = "accept"
+    const val DROP = "drop"
+
+    /** The ops on one existing todo that carry a `client_id` (the server applies a re-sent one once). */
+    val ID_OPS = listOf(SNOOZE, RESCHEDULE, ARCHIVE, ACCEPT, DROP)
+
+    /** An op on one existing todo: [extra] fields on top, and a fresh `client_id`. */
+    fun idOp(op: String, id: Int, extra: JSONObject = JSONObject()): JSONObject =
+        JSONObject().put("op", op).put("id", id).put("client_id", "td-" + java.util.UUID.randomUUID())
+            .also { o -> extra.keys().forEach { o.put(it, extra.get(it)) } }
+
+    /** Snooze: hide until [showFrom] ("yyyy-MM-dd"). */
+    fun snoozeOp(id: Int, showFrom: String) = idOp(SNOOZE, id, JSONObject().put("show_from", showFrom))
+
+    /** Reschedule: [whenDue] is "yyyy-MM-dd" or "someday". */
+    fun rescheduleOp(id: Int, whenDue: String) = idOp(RESCHEDULE, id, JSONObject().put("when", whenDue))
+
+    /** The date a sheet choice stands for: 0 Tomorrow, 1 Next week (next Monday), anything else Someday (null). */
+    fun snoozeDate(choice: Int, today: LocalDate): String? = when (choice) {
+        0 -> today.plusDays(1).toString()
+        1 -> today.plusDays((8 - today.dayOfWeek.value).toLong()).toString()
+        else -> null
+    }
+
+    /** Request body of the PATCH behind a snooze or archive op, with its `client_id`. */
+    fun patchBody(op: JSONObject): JSONObject = JSONObject().also { b ->
+        when (op.optString("op")) {
+            SNOOZE -> b.put("show_from", op.optString("show_from"))
+            ARCHIVE -> b.put("archived", true)
+        }
+        op.optString("client_id").ifEmpty { null }?.let { b.put("client_id", it) }
+    }
+
+    /** Body of `POST /todos/{id}/reschedule|accept|drop`. */
+    fun postBody(op: JSONObject): JSONObject = JSONObject().also { b ->
+        if (op.optString("op") == RESCHEDULE) b.put("when", op.optString("when"))
+        op.optString("client_id").ifEmpty { null }?.let { b.put("client_id", it) }
+    }
+
+    /** The inbox list without the items a queued accept/drop already handled. */
+    fun inboxWithPending(items: List<TodoRow>, ops: List<JSONObject>): List<TodoRow> {
+        val gone = ops.filter { it.optString("op") == ACCEPT || it.optString("op") == DROP }.map { it.optInt("id") }.toSet()
+        return items.filter { it.id !in gone }
+    }
 
     fun opId(op: String, id: Int) = "td:$op:$id"
 
@@ -175,7 +271,7 @@ object TodosLogic {
         return out
     }
 
-    private val EDIT_KEYS = listOf("text", "due", "project", "priority", "repeat", "remind_at", "horizon")
+    private val EDIT_KEYS = listOf("text", "due", "project", "priority", "repeat", "remind_at", "horizon", "show_from", "kind", "archived")
 
     /** The row with the edited [f] applied (`due`, `project`, `remind_at` may be null to clear). */
     fun applyFields(t: TodoRow, f: JSONObject): TodoRow {
@@ -201,6 +297,10 @@ object TodosLogic {
                 ADD, QUICK -> l = l + applyFields(TodoRow(o.optInt("tid"), o.optString("text"), null, false, false, false), o)
                 DONE, DEL -> l = without(l, id)
                 EDIT -> l = l.map { if (it.id == id) applyFields(it, o) else it }
+                SNOOZE, ARCHIVE -> l = without(l, id) // hidden until the date / archived
+                RESCHEDULE -> l = l.map {
+                    if (it.id != id) it else it.copy(due = o.optString("when").takeIf { w -> w.isNotEmpty() && w != "someday" }, slipped = false, overdue = false)
+                }
             }
         }
         return l
