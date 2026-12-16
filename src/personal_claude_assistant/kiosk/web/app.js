@@ -12,6 +12,9 @@
   const VOICE_LEVEL = 0.06; // mic level (0..1, as drawn by the orb) that counts as speech
   const MIN_VOICED_FRAMES = 8; // about 0.13 s of speech; less means nothing was said: do not upload
   const DIM_KEY = "jarvis.kiosk.dim";
+  const DEPS_KEY = "jarvis.kiosk.deps"; // "0" = departures off (Today tile, idle clock)
+  const LINES_KEY = "jarvis.kiosk.lines"; // every line seen at the stop (JSON array, grows)
+  const LINES_HIDDEN_KEY = "jarvis.kiosk.lines.hidden"; // lines the user switched off (JSON array)
   const DIM_CHOICES = [1, 2, 5, 10];
   const LIGHT_PRESETS = [0, 25, 50, 75, 100]; // brightness buttons per room; 0 = off
   const MAX_SCENES = 6;
@@ -53,9 +56,7 @@
       departures: "Departures", weather: "Weather", scenes: "Scenes", todosTitle: "To-dos", overdue: "overdue", rain: "rain", noData: "Nothing configured.", cancelled: "cancelled",
       speaking: "Speaking", loading: "Loading ...",
       iheard: "I heard", transcribing: "Transcribing...", nounderstand: "I could not understand that, please try again", silent: "I could not hear anything. Hold the orb and speak.",
-      sendfail: "Could not send, please try again", history: "History", histheard: "I heard: ", histjarvis: "Jarvis: ",
-      histempty: "No messages yet.",
-      leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
+      sendfail: "Could not send, please try again",       leave_title: "Leave kiosk?", leave_yes: "Leave", leave_no: "Stay",
       leave_fail: "This window cannot close itself. Press Alt+F4, or Steam button + X for the keyboard, then Alt+F4",
       settings: "Settings", set_lang: "Language", set_sound: "Sound", set_dim: "Dim to clock after", set_screen: "Screen",
       fs_on: "Full screen: on", fs_off: "Full screen: off", fs_na: "Full screen not available",
@@ -63,6 +64,9 @@
       exit_kiosk: "Exit kiosk", gear: "Settings", screen_title: "Screen brightness",
       tile_on: "%s on", tile_alloff: "All off", tile_plugs: "%s of %s on", tile_newtimer: "Tap to start", tile_shopempty: "The list is empty",
       tile_more: "+ %s more", tile_next: "Next: %s", tile_left: "left",
+      wx_min: "Low", wx_max: "High", wx_rain: "Rain chance", wx_sky: "Sky", wx_hourly: "Next hours", wx_none: "No weather data.",
+      sky_clear: "Clear", sky_partly: "Partly cloudy", sky_cloud: "Cloudy", sky_rain: "Rain", sky_snow: "Snow", sky_storm: "Thunderstorm", sky_fog: "Fog",
+      set_deps: "Show departures", set_lines: "Show these lines", set_reset: "Reset", set_nolines: "Lines appear here once they show up at the stop.",
     },
     de: {
       kbLabel: "Bildschirmtastatur", kbSpace: "Leertaste", kbShift: "Umschalt", kbCaps: "Feststelltaste", kbBack: "Rueckschritt", kbLeft: "Cursor links",
@@ -82,9 +86,7 @@
       departures: "Abfahrten", weather: "Wetter", scenes: "Szenen", todosTitle: "Aufgaben", overdue: "ueberfaellig", rain: "Regen", noData: "Nichts eingerichtet.", cancelled: "faellt aus",
       speaking: "Ich spreche", loading: "Laedt ...",
       iheard: "Ich habe verstanden", transcribing: "Ich höre nach...", nounderstand: "Das habe ich nicht verstanden, bitte noch einmal versuchen", silent: "Ich habe nichts gehört. Orb halten und sprechen.",
-      sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen", history: "Verlauf", histheard: "Ich habe verstanden: ", histjarvis: "Jarvis: ",
-      histempty: "Noch keine Nachrichten.",
-      leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
+      sendfail: "Senden fehlgeschlagen, bitte noch einmal versuchen",       leave_title: "Kiosk verlassen?", leave_yes: "Verlassen", leave_no: "Bleiben",
       leave_fail: "Dieses Fenster kann sich nicht selbst schliessen. Alt+F4 druecken, oder Steam-Taste + X fuer die Tastatur, dann Alt+F4",
       settings: "Einstellungen", set_lang: "Sprache", set_sound: "Ton", set_dim: "Uhr anzeigen nach", set_screen: "Bildschirm",
       fs_on: "Vollbild: an", fs_off: "Vollbild: aus", fs_na: "Vollbild nicht verfuegbar",
@@ -92,6 +94,9 @@
       exit_kiosk: "Kiosk beenden", gear: "Einstellungen", screen_title: "Bildschirmhelligkeit",
       tile_on: "%s an", tile_alloff: "Alles aus", tile_plugs: "%s von %s an", tile_newtimer: "Tippen zum Starten", tile_shopempty: "Die Liste ist leer",
       tile_more: "+ %s weitere", tile_next: "Naechste: %s", tile_left: "uebrig",
+      wx_min: "Tief", wx_max: "Hoch", wx_rain: "Regenwahrscheinlichkeit", wx_sky: "Himmel", wx_hourly: "Naechste Stunden", wx_none: "Keine Wetterdaten.",
+      sky_clear: "Klar", sky_partly: "Teils bewoelkt", sky_cloud: "Bewoelkt", sky_rain: "Regen", sky_snow: "Schnee", sky_storm: "Gewitter", sky_fog: "Nebel",
+      set_deps: "Abfahrten zeigen", set_lines: "Diese Linien zeigen", set_reset: "Zuruecksetzen", set_nolines: "Linien erscheinen hier, sobald sie an der Haltestelle auftauchen.",
     },
   };
   const $ = (id) => document.getElementById(id);
@@ -485,19 +490,23 @@
     }
     if (m.role !== "user" && m.audio && m.audio.url) playReply(m.audio.url);
     if (!had) refreshOrb();
-    if (!had && panel === "history") refreshHistory();
-    if (!had) { clearTimeout(histTileTimer); histTileTimer = setTimeout(tileHistory, 1500); }
   }
-  async function loadHistory() {
+  function lastHeard(msgs) { // what the newest user message said (a voice note's text comes from the echo after it)
+    let heard = "";
+    msgs.forEach((m) => {
+      if (m.role === "user") heard = m.text || "";
+      else if (!heard && echoText(m) !== null) heard = echoText(m);
+    });
+    return heard;
+  }
+  async function loadHistory() { // page load: restore the last "I heard" and reply; nothing is replayed or spoken
     const r = await api("/messages?limit=10");
     if (!r.ok) return;
     const msgs = (await r.json()).messages || [];
-    msgs.forEach((m) => seen.set(m.id, true)); // history is not replayed or spoken
-    const lastHeard = exchanges(msgs)[0]; // newest first; voice transcripts come from the 🎙️ echo
+    msgs.forEach((m) => seen.set(m.id, true));
+    const heard = lastHeard(msgs);
     const lastBot = msgs.filter((m) => m.role !== "user" && echoText(m) === null).pop();
-    tileCache.hist = exchanges(msgs)[0] || null;
-    renderTiles();
-    if (lastHeard && hasWords(lastHeard.heard)) setHeard("text", lastHeard.heard);
+    if (hasWords(heard)) setHeard("text", heard);
     if (lastBot) say(lastBot.text || "");
   }
   // connection state shared by the events stream and the status poll
@@ -687,63 +696,11 @@
     const body = $("drawer-body");
     body.textContent = "";
     body.appendChild(el("p", "muted", t("loading")));
-    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday, history: pHistory }[name];
+    const fn = { shopping: pShopping, lights: pLights, plugs: pPlugs, timer: pTimer, today: pToday, weather: pWeather }[name];
     fn(body).catch((e) => { if (panel === name && token) { body.textContent = ""; body.appendChild(el("p", "err", t("unavailable"))); } });
   }
   function fill(body) { body.textContent = ""; return body; }
   function unavailable(body) { fill(body).appendChild(el("p", "muted", t("unavailable"))); }
-
-  // history: the last 10 exchanges (what Jarvis heard, what it answered), newest first
-  const HIST_CUT = 200;
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
-  function histTime(sec) {
-    const d = new Date(sec * 1000);
-    const hm = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
-    return d.toDateString() === new Date().toDateString() ? hm : pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + ". " + hm;
-  }
-  function exchanges(msgs) {
-    const out = [];
-    msgs.forEach((m) => {
-      const echo = echoText(m);
-      if (m.role === "user") out.push({ at: m.created, heard: m.text || "", reply: "" });
-      else if (echo !== null) { // the transcript of the voice note just before it
-        if (out.length && !out[out.length - 1].heard) out[out.length - 1].heard = echo;
-      } else if (out.length && !out[out.length - 1].reply && m.text) out[out.length - 1].reply = m.text;
-    });
-    return out.slice(-10).reverse();
-  }
-  function histRow(x) {
-    const row = el("div", "row hist");
-    const box = el("div", "grow");
-    box.appendChild(el("span", "sub", histTime(x.at)));
-    box.appendChild(el("span", "hq", t("histheard") + x.heard));
-    if (x.reply) {
-      const long = x.reply.length > HIST_CUT;
-      const a = el("span", "ha", t("histjarvis") + (long ? x.reply.slice(0, HIST_CUT) + "\u2026" : x.reply));
-      box.appendChild(a);
-      if (long) {
-        let open = false;
-        row.classList.add("more");
-        row.addEventListener("click", () => {
-          open = !open;
-          a.textContent = t("histjarvis") + (open ? x.reply : x.reply.slice(0, HIST_CUT) + "\u2026");
-        });
-      }
-    }
-    row.appendChild(box);
-    return row;
-  }
-  async function pHistory(body) {
-    const r = await api("/messages?limit=40");
-    if (!r.ok) return unavailable(body);
-    const list = exchanges((await r.json()).messages || []);
-    const top = body.scrollTop;
-    fill(body);
-    if (!list.length) body.appendChild(el("p", "muted", t("histempty")));
-    list.forEach((x) => body.appendChild(histRow(x)));
-    body.scrollTop = top;
-  }
-  function refreshHistory() { pHistory($("drawer-body")).catch(() => { /* keep what is shown */ }); }
 
   // shopping
   async function pShopping(body) {
@@ -1005,7 +962,7 @@
     if (!token) return null;
     try {
       const r = await api("/kiosk/glance?lang=" + lang);
-      if (r.ok) glance = await r.json();
+      if (r.ok) { glance = await r.json(); noteLines(); }
     } catch (e) { /* keep the last one */ }
     renderIdle();
     renderTiles();
@@ -1015,6 +972,39 @@
     if (!w) return "";
     return [w.summary || w.sky, w.min != null && w.max != null ? Math.round(w.min) + " / " + Math.round(w.max) + " C" : "",
       w.rain_pct != null ? w.rain_pct + "% " + t("rain") : ""].filter(Boolean).join("  ·  ");
+  }
+  // departures: the "Show departures" switch and the line filter (both kept in localStorage)
+  function readSet(key) {
+    try { const v = JSON.parse(store.get(key) || "[]"); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === "string") : []); } catch (e) { return new Set(); }
+  }
+  function writeSet(key, set) { store.set(key, JSON.stringify(Array.from(set))); }
+  function showDeps() { return store.get(DEPS_KEY) !== "0"; }
+  function noteLines() { // every line ever seen at the stop becomes a toggle in Settings
+    const items = (glance && glance.departures && glance.departures.items) || [];
+    const seenLines = readSet(LINES_KEY);
+    const before = seenLines.size;
+    items.forEach((d) => { if (d && d.line) seenLines.add(String(d.line)); });
+    if (seenLines.size !== before) writeSet(LINES_KEY, seenLines);
+  }
+  function visibleDeps() { // the departures the user wants to see, wherever departures appear
+    if (!showDeps()) return [];
+    const hidden = readSet(LINES_HIDDEN_KEY);
+    return ((glance && glance.departures && glance.departures.items) || []).filter((d) => d && !hidden.has(String(d.line)));
+  }
+  // weather: the sky text from the server picks one of a few calm icons
+  function skyKind(sky) {
+    const s = String(sky || "").toLowerCase();
+    if (/thunder|storm|gewitter/.test(s)) return "storm";
+    if (/snow|sleet|schnee/.test(s)) return "snow";
+    if (/rain|drizzle|shower|regen|niesel|schauer/.test(s)) return "rain";
+    if (/fog|mist|nebel/.test(s)) return "fog";
+    if (/mostly clear|clear|sunny|klar|heiter/.test(s) && !/partly/.test(s)) return "clear";
+    if (/partly|mixed|teils|wechselhaft/.test(s)) return "partly";
+    return "cloud";
+  }
+  function setSkyIcon(svg, w) {
+    const night = !!(glance && glance.sun && glance.sun.is_day === false);
+    svg.setAttribute("class", "wxi k-" + skyKind(w && w.sky) + (night ? " night" : ""));
   }
   // open todos (read-only feed; 403/404/empty = no block)
   let todos = [];
@@ -1042,37 +1032,75 @@
   function todoLine(x) {
     return (x.overdue ? "! " : "") + x.text;
   }
+  function dateText(long) {
+    return new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
+  }
   async function pToday(body) {
-    const g = await loadGlance();
     await loadTodos();
     if (panel !== "today") return;
     fill(body);
-    if (!g) return unavailable(body);
     const c = el("div", "count", clockText());
     body.appendChild(c);
-    body.appendChild(el("div", "lab", t("weather")));
-    body.appendChild(el("div", "row", weatherLine(g.weather) || t("noData")));
-    body.appendChild(el("div", "lab", t("departures") + (g.departures && g.departures.stop ? " - " + g.departures.stop : "")));
-    const items = (g.departures && g.departures.items) || [];
-    if (!items.length) body.appendChild(el("div", "row", t("noData")));
-    items.slice(0, 6).forEach((d) => {
-      const row = el("div", "row" + (d.cancelled ? " done" : ""));
-      row.appendChild(el("span", "grow", d.time + "  " + d.line + "  " + d.direction));
-      if (d.cancelled) row.appendChild(el("span", "muted", t("cancelled")));
-      else if (d.delay_min) row.appendChild(el("span", "muted", "+" + d.delay_min));
-      body.appendChild(row);
-    });
+    body.appendChild(el("div", "sub", dateText(true)));
     if (todos.length) {
       body.appendChild(el("div", "lab", t("todosTitle")));
       todos.slice(0, 10).forEach((x) => body.appendChild(el("div", "row" + (x.overdue ? " late" : ""), x.text)));
     }
     timerView = setInterval(() => { c.textContent = clockText(); }, 1000);
   }
+  // weather panel: the big version of the tile with every field of the glance, plus the next hours when there are any
+  function wxField(label, value) {
+    const f = el("div", "wxf");
+    f.appendChild(el("span", "wxl", label));
+    f.appendChild(el("span", "wxv", value));
+    return f;
+  }
+  async function pWeather(body) {
+    const g = await loadGlance();
+    if (panel !== "weather") return;
+    fill(body);
+    const w = g && g.weather;
+    if (!w) return body.appendChild(el("p", "muted", t("wx_none")));
+    const top = el("div", "wxbig");
+    const icon = $("tile-weather-icon").cloneNode(true);
+    icon.removeAttribute("id");
+    setSkyIcon(icon, w);
+    top.appendChild(icon);
+    const temp = el("div", "wxtemp");
+    temp.appendChild(el("span", "wxmax", w.max != null ? Math.round(w.max) + "\u00B0" : "-"));
+    temp.appendChild(el("span", "wxmin", w.min != null ? Math.round(w.min) + "\u00B0" : ""));
+    top.appendChild(temp);
+    body.appendChild(top);
+    body.appendChild(el("div", "wxsum", w.summary || ""));
+    const grid = el("div", "wxgrid");
+    grid.appendChild(wxField(t("wx_max"), w.max != null ? Math.round(w.max) + " \u00B0C" : "-"));
+    grid.appendChild(wxField(t("wx_min"), w.min != null ? Math.round(w.min) + " \u00B0C" : "-"));
+    grid.appendChild(wxField(t("wx_rain"), w.rain_pct != null ? Math.round(w.rain_pct) + " %" : "-"));
+    grid.appendChild(wxField(t("wx_sky"), t("sky_" + skyKind(w.sky))));
+    body.appendChild(grid);
+    const hours = (g.hourly || []).slice(0, 8);
+    if (hours.length) {
+      body.appendChild(el("div", "lab", t("wx_hourly")));
+      const row = el("div", "wxhours");
+      hours.forEach((h) => {
+        const col = el("div", "wxh");
+        col.appendChild(el("span", "wxl", String(h.time || "").slice(0, 2)));
+        col.appendChild(el("span", "wxv", h.temp != null ? Math.round(h.temp) + "\u00B0" : "-"));
+        const bar = el("span", "bar v");
+        const fillBar = document.createElement("i");
+        fillBar.style.setProperty("--p", String(Math.max(0, Math.min(100, h.rain_pct || 0)) / 100));
+        bar.appendChild(fillBar);
+        col.appendChild(bar);
+        col.appendChild(el("span", "wxl", h.rain_pct != null ? Math.round(h.rain_pct) + "%" : ""));
+        row.appendChild(col);
+      });
+      body.appendChild(row);
+    }
+  }
 
   // ---------- glance tiles: the same feeds as the panels (cached both ways), refreshed every 30 s while home shows;
   // a feed that is refused or missing hides its tile quietly
-  const tileCache = { shop: undefined, home: undefined, plugs: undefined, hist: undefined }; // undefined = not loaded yet
-  let histTileTimer = 0;
+  const tileCache = { shop: undefined, home: undefined, plugs: undefined }; // undefined = not loaded yet
   async function feed(path, pick) {
     try {
       const r = await api(path, { quiet: true }); // an optional feed: a refusal must not unpair the kiosk
@@ -1091,12 +1119,6 @@
     keep("home", home);
     keep("plugs", plugs);
     if (plugs) plugLights = plugs.filter((p) => p && p.light === true);
-    await tileHistory();
-  }
-  async function tileHistory() {
-    if (!token) return;
-    keep("hist", await feed("/messages?limit=10", (j) => exchanges(j.messages || [])[0] || false));
-    renderTiles();
   }
   function tileLines(box, list) {
     box.textContent = "";
@@ -1105,15 +1127,25 @@
   function renderTiles() {
     const today = $("tile-today");
     if (!today) return;
-    // Today: weather, the next departure, the top to-dos (the glance and to-do feeds the idle clock uses)
-    const w = glance && glance.weather;
-    const deps = (glance && glance.departures && glance.departures.items) || [];
-    $("tile-today-big").textContent = w && w.max != null ? Math.round(w.max) + "\u00B0" : "";
-    $("tile-today-mid").textContent = (w && (w.summary || w.sky)) || new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    // Today: weekday and date, the clock, the next departure (when shown) and the top to-dos
+    const deps = visibleDeps();
+    $("tile-today-big").textContent = dateText(false);
+    tileClock();
     const tl = [];
     if (deps.length) tl.push([t("tile_next").replace("%s", depText(deps[0], false)), "m"]);
     pickTodos(todos, deps.length ? 2 : 3).forEach((x) => tl.push([todoLine(x), x.overdue ? "late" : ""]));
     tileLines($("tile-today-list"), tl);
+    // Weather: today's max big, min small, an icon for the sky, the rain chance and a summary; hidden without weather
+    const w = glance && glance.weather;
+    $("tile-weather").hidden = !w;
+    if (w) {
+      setSkyIcon($("tile-weather-icon"), w);
+      $("tile-weather-big").textContent = w.max != null ? Math.round(w.max) + "\u00B0" : "";
+      $("tile-weather-min").textContent = w.min != null ? Math.round(w.min) + "\u00B0" : "";
+      $("tile-weather-bar").style.setProperty("--p", String(Math.max(0, Math.min(100, w.rain_pct || 0)) / 100));
+      $("tile-weather-pct").textContent = w.rain_pct != null ? Math.round(w.rain_pct) + " % " + t("rain") : "";
+      $("tile-weather-mid").textContent = w.summary || w.sky || "";
+    }
     // Shopping: the first open items
     const shop = tileCache.shop;
     $("tile-shopping").hidden = shop === null;
@@ -1141,11 +1173,6 @@
     $("tile-plugs").classList.toggle("on", on.length > 0);
     $("tile-plugs-big").textContent = plugs ? t("tile_plugs").replace("%s", on.length).replace("%s", plugs.length) : "";
     $("tile-plugs-mid").textContent = watts > 0 ? Math.round(watts) + " W" : on.slice(0, 2).map((p) => p.name).join(", ");
-    // History: the last exchange
-    const h = tileCache.hist;
-    $("tile-history").hidden = h === null;
-    $("tile-history-q").textContent = h ? t("histheard") + h.heard : h === false ? t("histempty") : "";
-    $("tile-history-a").textContent = h && h.reply ? h.reply : "";
     renderTimerTile();
     const shown = [];
     document.querySelectorAll(".tile[data-panel]").forEach((n) => {
@@ -1155,6 +1182,7 @@
     });
     if (shown.length % 2) shown[shown.length - 1].classList.add("wide"); // a hidden tile leaves no hole in the grid
   }
+  function tileClock() { const c = $("tile-today-clock"); if (c) c.textContent = clockText(); }
   function renderTimerTile() {
     const tile = $("tile-timer");
     const left = timerEnd ? Math.max(0, timerEnd - Date.now()) : 0;
@@ -1266,7 +1294,7 @@
     $("idle-date").textContent = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
     $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
     $("idle-weather").hidden = !$("idle-weather").textContent;
-    const deps = glance && glance.departures && glance.departures.items ? glance.departures.items : [];
+    const deps = visibleDeps();
     fillLines($("idle-deps"), deps.slice(0, 3).map((d) => depText(d, true)));
     fillLines($("idle-todos"), pickTodos(todos, 5).map(todoLine));
     shiftIdle();
@@ -1395,6 +1423,25 @@
     $("set-lang").textContent = lang === "de" ? "Deutsch / English" : "English / Deutsch";
     $("set-sound").textContent = speakerOn ? t("sound_on") : t("sound_off");
     $("set-sound").setAttribute("aria-pressed", speakerOn ? "true" : "false");
+    $("set-deps").textContent = showDeps() ? t("on") : t("off");
+    $("set-deps").setAttribute("aria-pressed", showDeps() ? "true" : "false");
+    const lines = Array.from(readSet(LINES_KEY)).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+    const hidden = readSet(LINES_HIDDEN_KEY);
+    const box = $("set-lines");
+    box.textContent = "";
+    lines.forEach((ln) => {
+      const b = button(ln, "seg" + (hidden.has(ln) ? "" : " on"), () => {
+        const hs = readSet(LINES_HIDDEN_KEY);
+        if (hs.has(ln)) hs.delete(ln); else hs.add(ln);
+        writeSet(LINES_HIDDEN_KEY, hs);
+        renderSettings(); renderTiles(); renderIdle();
+      });
+      b.setAttribute("aria-pressed", hidden.has(ln) ? "false" : "true");
+      box.appendChild(b);
+    });
+    $("set-nolines").hidden = lines.length > 0;
+    $("set-lines-reset").hidden = !hidden.size;
+    $("set-lines-row").classList.toggle("dis", !showDeps());
     const dim = $("set-dim");
     dim.textContent = "";
     DIM_CHOICES.forEach((m) => {
@@ -1428,6 +1475,8 @@
     forgetArmed = null;
     $("settings").hidden = true;
   }
+  $("set-deps").addEventListener("click", () => { store.set(DEPS_KEY, showDeps() ? "0" : "1"); renderSettings(); renderTiles(); renderIdle(); });
+  $("set-lines-reset").addEventListener("click", () => { store.set(LINES_HIDDEN_KEY, "[]"); renderSettings(); renderTiles(); renderIdle(); });
   $("gear").addEventListener("click", openSettings);
   $("idle-gear").addEventListener("click", openSettings);
   $("settings-close").addEventListener("click", closeSettings);
@@ -1679,7 +1728,7 @@
     } catch (e) { /* server away: try again later */ }
   }
   setInterval(checkUpdate, UPDATE_MS);
-  setInterval(() => { timerTick(); idleTick(); }, 1000);
+  setInterval(() => { timerTick(); idleTick(); tileClock(); }, 1000);
   setInterval(loadGlance, 300000);
   setInterval(loadTodos, 120000);
   setInterval(loadTiles, TILE_MS);

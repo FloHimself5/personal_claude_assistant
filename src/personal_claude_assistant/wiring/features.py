@@ -207,6 +207,24 @@ def _weather_fn(settings, todo_store, kv=None):
     return weather
 
 
+def _hourly_fn(settings, todo_store, kv=None):
+    """`async () -> [{h, temp, rain, wind}] | None`: today's hourly forecast (briefing collector)."""
+    rt = settings.routines
+    if not (rt.weather.city or (rt.weather.lat is not None and rt.weather.lon is not None)):
+        return None
+    from ..board.store import KvStore
+    from ..routines.collectors import CollectCtx
+    from ..routines.collectors import hourly as collect_hourly
+
+    kv = kv if kv is not None else KvStore(settings.data_dir / "state.db")
+
+    async def hourly():
+        ctx = CollectCtx(datetime.now(), todo_store, None, None, None, None, settings.agent.web, rt, kv)
+        return await collect_hourly(ctx, "context")
+
+    return hourly
+
+
 def _make_context(settings, health, calendar, todo_store, dc, location=None):
     """ContextService (day-context line and/or glance block for Jarvis), None when both are off."""
     if not settings.context.enabled and not settings.agent.glance:

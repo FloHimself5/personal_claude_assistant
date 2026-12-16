@@ -252,14 +252,14 @@ def _local_pairing(settings):
 
 def _kiosk_glance(settings, dctx, transit=None):
     """Kiosk glance (time, home weather, next departures of the saved stop); unset sources stay None."""
-    from ..kiosk.glance import KioskGlance
-    from .features import _weather_fn
+    from ..kiosk.glance import MAX_DEPARTURES, KioskGlance
+    from .features import _hourly_fn, _weather_fn
 
     async def departures():
         place = await transit.home_stop()
         if place is None or not place.id:
             return None
-        return place.name, await transit.client.departures(place.id, 6)
+        return place.name, await transit.client.departures(place.id, MAX_DEPARTURES)
 
     def home():
         w = settings.routines.weather  # "Set home here" updates these live
@@ -270,6 +270,7 @@ def _kiosk_glance(settings, dctx, transit=None):
         home=home,
         weather=_weather_fn(settings, dctx.todo_store),
         departures=departures if transit is not None else None,
+        hourly=_hourly_fn(settings, dctx.todo_store),
     )
 
 

@@ -41,11 +41,11 @@ live data at a glance, with no tap needed:
 
 | tile | shows | feed (same as its panel) |
 |---|---|---|
-| Today | weather (max and summary, or the date), the next departure, the top to-dos | `GET /kiosk/glance`, `GET /todos` |
+| Today | weekday and date, the clock, the next departure (only with "Show departures" on, hidden lines left out), the top 2-3 to-dos (overdue first). No weather | `GET /kiosk/glance`, `GET /todos` |
+| Weather | an inline-SVG icon for the sky (sun, moon at night, partly cloudy, cloud, rain, snow, thunderstorm, fog; slow drift, none under reduced motion), today's max big with the min small, the rain chance as a bar, a summary line. Hidden without weather. The panel adds min, max, rain, sky and the next 8 hours (when the server has them) | `GET /kiosk/glance` |
 | Lights | how many rooms / plug-lights are on, the first two with their level | `GET /home`, `GET /plugs` |
 | Shopping | count of open items, the first 3-4 of them | `GET /kitchen/shopping` |
 | Plugs | how many are on of all, total power | `GET /plugs` |
-| History | the last exchange (I heard / Jarvis) | `GET /messages?limit=10` |
 | Timer | `+` to start, or the running countdown with a ring; amber when done | client side |
 
 Tiles refresh every 30 s while home is on screen (not on the idle clock), and the panels fill the same cache, so
@@ -87,14 +87,13 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   `{"on": bool}`, state refreshed every 30 s; the block hides if `/plugs` is refused or empty); on the "All lights" row
   Off and 100 % also switch every plug-light off / on (25/50/75 leave them alone; critical plugs are never switched
   off in bulk), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
-  client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, weather,
-  next departures from `GET /kiosk/glance`, refreshed every 5 min).
+  client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, date and the
+  to-dos, up to 10) and Weather (the tile's big version, every glance field, the next hours; `GET /kiosk/glance`, refreshed every 5 min).
 - **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
   departures (`GET /kiosk/glance`, every 5 min) and up to 5 open todos (`GET /todos`, every 2 min; overdue and due
   today first; read-only, no controls); any touch wakes it (so does a timer ring or an incoming reply). Missing data
   (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. The block shifts a
-  few pixels every 5 minutes against burn-in. The Today panel shows the same with weather min/max/rain, up to 6
-  departures with delay and up to 10 todos.
+  few pixels every 5 minutes against burn-in. Departures on the idle clock and in the Today tile obey the Settings "Departures" section below.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
 - **Offline and self-healing:** the event stream reconnects with exponential backoff (1 s doubling to 30 s,
   jitter) and drops a stalled stream (no bytes for 90 s; the server pings every 15 s); status is polled every
@@ -149,9 +148,7 @@ type (3 lines, then an ellipsis), as soon as the server's user message arrives, 
 recording or typed message starts. Between release and transcript it says "Transcribing..." with a pulse
 (reduced motion: no pulse). An empty transcript or one without letters/digits shows "I could not understand
 that, please try again" and resets the orb (nothing stays "working"); a failed upload shows "Could not send,
-please try again". The reply stays below, set apart by an accent bar. The **History** tile opens a panel with
-the last 10 exchanges of this kiosk's own chat (`GET /messages?limit=40`, already allowed): time, "I heard:",
-"Jarvis:" (cut at 200 characters, tap to expand), newest first, refreshed when opened and when a message arrives.
+please try again". The reply stays below, set apart by an accent bar. On page load the last "I heard" and reply are restored from `GET /messages?limit=10`. There is no History tile or panel.
 
 ## Open it on the Steam Deck
 Desktop Mode, Chromium or Firefox in kiosk mode (commands below), pointing at the server's `/kiosk` URL. Pair
@@ -214,3 +211,10 @@ keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >=
   opacity; reduced motion drops them. Strings: the `kb*` keys of the app.js table (DE/EN).
 - **New text field in a panel?** Give it `data-kb="add|start|send"` for the Enter label; nothing else is needed.
 - Tests: `tests/js/keyboard_test.js` (pure logic under node) and `tests/test_kiosk_keyboard.py` (static contract).
+
+## Settings: departures, and the glance's hourly weather
+- **Departures** section in Settings: the switch "Show departures" (default on; controls the Today tile and the idle clock, key `jarvis.kiosk.deps`) and a toggle per line (`jarvis.kiosk.lines` = every line ever seen at the stop, it grows; `jarvis.kiosk.lines.hidden` = switched off). A hidden line disappears everywhere departures appear; "Reset" shows all again. The glance returns up to 12 departures so a filter still leaves enough.
+- The glance has an additive `hourly: [{time, temp, rain_pct}]` (next 8 hours from the current hour, from the briefing's hourly forecast; `null` when unavailable); the Weather panel shows it as hour columns.
+
+## Developing the page
+Files in `kiosk/web/` are served from the `ASSETS` table, which is read once at server start: edits to existing files show on reload, but a NEW file there needs a server restart (and an entry in `ASSETS`).

@@ -60,9 +60,27 @@
         <nav id="tiles" aria-label="Quick actions">
           <button type="button" id="tile-today" class="tile" data-panel="today">
             <span class="lab" data-i18n="today">Today</span>
+            <span id="tile-today-clock" class="clk"></span>
             <span id="tile-today-big" class="big"></span>
             <span id="tile-today-mid" class="mid"></span>
             <span id="tile-today-list" class="tl"></span>
+          </button>
+          <button type="button" id="tile-weather" class="tile" data-panel="weather" hidden>
+            <span class="lab" data-i18n="weather">Weather</span>
+            <span class="wxrow">
+              <svg id="tile-weather-icon" class="wxi k-cloud" viewBox="8 10 84 84" aria-hidden="true">
+                <g class="g-sun"><g class="rays"><path d="M50 8v10M50 82v10M8 50h10M82 50h10M20.3 20.3l7 7M72.7 72.7l7 7M20.3 79.7l7-7M72.7 27.3l7-7"/></g><circle cx="50" cy="50" r="16"/></g>
+                <g class="g-moon"><path d="M60 22a30 30 0 1 0 22 50 24 24 0 0 1-22-50z"/></g>
+                <g class="g-fog"><path d="M22 36h56M16 50h60M26 64h56M20 78h48"/></g>
+                <g class="g-cloud"><g class="drift"><path d="M27 76h44a15 15 0 0 0 3-29.7A21 21 0 0 0 34 42a17 17 0 0 0-7 34z"/></g></g>
+                <g class="g-rain"><path d="M36 84l-3 8M50 84l-3 8M64 84l-3 8"/></g>
+                <g class="g-snow"><circle cx="36" cy="88" r="3"/><circle cx="50" cy="91" r="3"/><circle cx="64" cy="88" r="3"/></g>
+                <g class="g-bolt"><path d="M54 66l-9 14h8l-4 14 14-18h-9l4-10z"/></g>
+              </svg>
+              <span class="wxtemp"><span id="tile-weather-big" class="big"></span><span id="tile-weather-min" class="wxmin"></span></span>
+            </span>
+            <span class="wxrain"><span class="bar"><i id="tile-weather-bar"></i></span><span id="tile-weather-pct"></span></span>
+            <span id="tile-weather-mid" class="mid"></span>
           </button>
           <button type="button" id="tile-lights" class="tile" data-panel="lights">
             <span class="lab" data-i18n="lights">Lights</span>
@@ -77,11 +95,6 @@
             <span class="lab" data-i18n="plugs">Plugs</span>
             <span id="tile-plugs-big" class="big"></span>
             <span id="tile-plugs-mid" class="mid"></span>
-          </button>
-          <button type="button" id="tile-history" class="tile" data-panel="history">
-            <span class="lab" data-i18n="history">History</span>
-            <span id="tile-history-q" class="hq"></span>
-            <span id="tile-history-a" class="ha"></span>
           </button>
           <button type="button" id="tile-timer" class="tile" data-panel="timer">
             <span class="lab" data-i18n="timer">Timer</span>
@@ -124,6 +137,14 @@
   <div id="settings-body">
     <div class="srow"><span class="lbl" data-i18n="set_lang">Language</span><button id="set-lang" type="button"></button></div>
     <div class="srow"><span class="lbl" data-i18n="set_sound">Sound</span><button id="set-sound" type="button" aria-pressed="true"></button></div>
+    <h3 class="shead" data-i18n="departures">Departures</h3>
+    <div class="srow"><span class="lbl" data-i18n="set_deps">Show departures</span><button id="set-deps" type="button" aria-pressed="true"></button></div>
+    <div class="srow col" id="set-lines-row">
+      <span class="lbl" data-i18n="set_lines">Show these lines</span>
+      <div id="set-lines" class="segs wrap"></div>
+      <p id="set-nolines" class="muted" data-i18n="set_nolines">Lines appear here once they show up at the stop.</p>
+      <button id="set-lines-reset" type="button" data-i18n="set_reset">Reset</button>
+    </div>
     <div class="srow col"><span class="lbl" data-i18n="set_dim">Dim to clock after</span><div id="set-dim" class="segs"></div></div>
     <div class="srow"><span class="lbl" data-i18n="set_screen">Screen</span><button id="set-fs" type="button"></button></div>
     <div class="srow"><span class="lbl"></span><button id="set-forget" type="button"></button></div>

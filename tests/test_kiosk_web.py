@@ -124,7 +124,7 @@ async def test_kiosk_glance_is_time_only_without_sources(parts, clock, tmp_path)
         r = await client.get(f"{PREFIX}/kiosk/glance?lang=de", headers=kiosk_auth)
         assert r.status_code == 200
         body = r.json()
-        assert set(body) == {"time", "timezone", "lang", "weather", "departures", "sun"}
+        assert set(body) == {"time", "timezone", "lang", "weather", "hourly", "departures", "sun"}
         assert body["lang"] == "de" and body["weather"] is None and body["departures"] is None
 
 
@@ -149,7 +149,7 @@ async def test_glance_only_exposes_whitelisted_fields():
         return "Home Stop", [d]
 
     out = await KioskGlance("UTC", weather, departures)("en")
-    assert set(out) == {"time", "timezone", "lang", "weather", "departures", "sun"}
+    assert set(out) == {"time", "timezone", "lang", "weather", "hourly", "departures", "sun"}
     assert set(out["weather"]) == {"min", "max", "rain_pct", "sky", "summary"}
     assert "Placeville" not in str(out) and "calendar" not in str(out)
     assert out["departures"] == {
@@ -165,6 +165,28 @@ async def test_glance_only_exposes_whitelisted_fields():
 
     broken = await KioskGlance("UTC", boom, boom)("en")
     assert broken["weather"] is None and broken["departures"] is None
+
+
+async def test_glance_hourly_is_whitelisted_next_eight_hours_and_departures_capped_at_twelve():
+    from datetime import UTC, datetime
+
+    from personal_claude_assistant.kiosk.glance import MAX_DEPARTURES, KioskGlance
+    from personal_claude_assistant.transit.client import Departure
+
+    async def hourly():
+        return [{"h": h, "temp": 10.4 + h, "rain": h, "wind": 9, "secret": 1} for h in range(24)]
+
+    async def departures():
+        d = Departure(datetime(2026, 1, 1, 8, 5, tzinfo=UTC), None, "S11", "Central", "2", 0, False)
+        return "Central Station", [d] * 20
+
+    now = lambda: datetime(2026, 1, 1, 14, 30, tzinfo=UTC)  # noqa: E731
+    out = await KioskGlance("UTC", departures=departures, hourly=hourly, now=now)("en")
+    assert MAX_DEPARTURES == 12 and len(out["departures"]["items"]) == 12
+    assert [x["time"] for x in out["hourly"]] == [f"{h}:00" for h in range(14, 22)]
+    assert out["hourly"][0] == {"time": "14:00", "temp": 24, "rain_pct": 14}
+    assert "wind" not in str(out["hourly"]) and "secret" not in str(out["hourly"])
+    assert (await KioskGlance("UTC", now=now)("en"))["hourly"] is None
 
 
 async def test_kiosk_voice_upload_goes_to_its_own_chat_and_is_transcribed(parts, clock, tmp_path):  # noqa: F811
@@ -364,22 +386,21 @@ def test_kiosk_talk_labels_in_both_languages_and_touch_css():
     assert "touch-action: none" in css and "user-select: none" in css and "-webkit-touch-callout: none" in css
 
 
-def test_kiosk_heard_block_and_history_panel():
+def test_kiosk_heard_block_and_restore_of_last_heard():
     html = (_web_dir() / "index.html").read_text()
     js = _web_js()
     for i in ("heard", "heard-label", "you"):
         assert f'id="{i}"' in html
-    assert 'data-panel="history"' in html
+    assert (
+        'data-panel="history"' not in html
+        and "history" not in js.split("    de: {", 1)[0].split("en: {", 1)[1]
+    )
     en, de = js.split("    de: {", 1)
     for key in (
         "iheard",
         "transcribing",
         "nounderstand",
         "sendfail",
-        "history",
-        "histheard",
-        "histjarvis",
-        "histempty",
     ):
         assert re.search(rf"\b{key}:", en), key
         assert re.search(rf"\b{key}:", de), key
@@ -387,9 +408,9 @@ def test_kiosk_heard_block_and_history_panel():
     assert "Transcribing..." in en and "Ich höre nach..." in de
     assert "I could not understand that, please try again" in en
     assert "Could not send, please try again" in en
-    # the only new fetch is GET /messages (limit 40), through api()
-    assert '"/messages?limit=40"' in js
-    assert "history: pHistory" in js
+    assert (
+        '"/messages?limit=10"' in js and "async function loadHistory()" in js
+    )  # restores the last "I heard"
     css = (_web_dir() / "style.css").read_text()
     assert "-webkit-line-clamp: 3" in css and ".heard.transcribing" in css
     assert not re.search(
