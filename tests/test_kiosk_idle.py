@@ -127,3 +127,14 @@ def test_idle_js_is_csp_safe_and_never_navigates():
 def test_idle_html_has_no_inline_code():
     html = _read("index.html")
     assert "<script>" not in html and "<style" not in html and " onclick=" not in html
+
+
+def test_idle_screen_shows_no_gear_or_brightness_button():
+    """The idle screen is only a clock scene: settings and brightness appear on the home screen after a touch."""
+    from pathlib import Path
+
+    css = (
+        Path(__file__).resolve().parents[1] / "src/personal_claude_assistant/kiosk/web/idle.css"
+    ).read_text()
+    rule = css.split("The idle screen shows no controls", 1)[1]
+    assert "#idle .idle-gear" in rule and "#idle .idle-sun" in rule and "display: none" in rule

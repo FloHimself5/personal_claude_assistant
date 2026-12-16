@@ -48,3 +48,7 @@
   #idle-block, .idle-mic { animation: none; }
   .idle-scene { transition: none; }
 }
+
+/* The idle screen shows no controls: a touch wakes it, and the home screen has the gear and the brightness sun. */
+#idle .idle-gear,
+#idle .idle-sun { display: none !important; }
