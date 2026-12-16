@@ -160,6 +160,14 @@ servers do not answer the same messages. Claude can prepare a rehearsal config d
 - After the first SteamOS update: check `sshd`, Tailscale, linger and `jarvis-instances list`.
 - Later: the Raspberry Pi follows with the same steps.
 
+## Kiosk wake word (optional)
+"Hey Jarvis" on the Deck's kiosk screen (details: docs/kiosk.md, "Wake word"). From the laptop, a dry run prints the
+steps (`uv sync --extra voice --extra wake`, `uv run assistant kiosk wake-setup`); `--apply` runs them over SSH:
+
+    scripts/kiosk_wake_setup_deck.sh <ssh-host> [--apply] [--dir <repo dir on the Deck>]
+
+Then set `kiosk.wake_word.enabled: true` in the Deck's `config.yaml` and restart the server (the script does neither).
+
 ## When something breaks
 | Symptom | First thing to check |
 |---|---|

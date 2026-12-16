@@ -134,6 +134,7 @@ def test_no_inline_code_navigation_or_new_files():
     assert not re.search(r"<script(?![^>]*\bsrc=)|\sstyle=|\son[a-z]+=|<a\s", html)
     assert not re.search(r"location\.(assign|replace|href)|history\.|window\.open", js)
     assert set(ASSETS) == {
+        "wakehook.js",
         "index.html",
         "app.js",
         "orb.js",

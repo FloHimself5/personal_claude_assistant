@@ -20,6 +20,7 @@ ASSETS: dict[str, str] = {
     "idle.js": "text/javascript; charset=utf-8",
     "sky.js": "text/javascript; charset=utf-8",
     "skydata.js": "text/javascript; charset=utf-8",
+    "wakehook.js": "text/javascript; charset=utf-8",
     "tiles.js": "text/javascript; charset=utf-8",
     "idle.css": "text/css; charset=utf-8",
     "style.css": "text/css; charset=utf-8",

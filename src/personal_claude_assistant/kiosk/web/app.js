@@ -192,7 +192,7 @@
   function echoText(m) {
     if (!m || m.role === "user") return null;
     const x = VOICE_ECHO.exec(m.text || "");
-    return x ? x[1] : null;
+    return x ? window.JarvisWake.stripWakePhrase(x[1]) : null; // no "Hey Jarvis" in the shown transcript
   }
 
   const KB = window.JarvisKeyboard.create({ root: $("kb"), t: (k) => t(k), getLang: () => lang, onLayout: () => fitOrbSoon(), isCalm: () => calm() });
@@ -419,6 +419,7 @@
         if (orb) orb.setLevel(lvl);
         r.metered = true;
         if (lvl > VOICE_LEVEL) r.voiced++;
+        WAKEHOOK.onLevel(lvl);
         r.raf = requestAnimationFrame(loop);
       };
       loop();
@@ -581,6 +582,7 @@
       else if (l.startsWith("data:")) data += l.slice(5).trim();
     });
     if (id !== null && !isNaN(id)) lastEvent = id;
+    if (type === "kiosk.wake") { WAKEHOOK.trigger(); return; }
     if (type === "message.created" || type === "message.edited") {
       try { render(JSON.parse(data)); } catch (e) { /* ignore a broken frame */ }
     }
@@ -1366,6 +1368,11 @@
     return { stop: (send) => { if (gesture === g) { if (send) gestureUp(); else gestureAbort(); } } };
   }
   const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance });
+  // "Hey Jarvis" (wakehook.js): the server's kiosk.wake event wakes the screen and records until silence
+  const WAKEHOOK = window.JarvisWake.create({
+    wake, autoRecord, voiceLevel: VOICE_LEVEL,
+    state: () => ({ token: !!token, recording: !!rec, gesture: !!gesture, busy: busy && orbState !== "speaking", speaking: !!(audioEl && !audioEl.paused) || orbState === "speaking" }),
+  });
   function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
     IDLE.tick(); // day / night, scene, wake on voice
@@ -1744,7 +1751,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/idle.js", "/kiosk/tiles.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {
