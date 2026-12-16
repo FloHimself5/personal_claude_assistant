@@ -52,7 +52,7 @@ td.id{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   <p><button class="b" id="bAll">Expand all</button><button class="b" id="bCol">Collapse all</button><button class="b" id="bRe">Re-layout</button></p>
  </div>
  <div class="pane" id="p-d">
-  <div id="dcat"></div>
+  <div id="dwin" class="mut"></div><div id="dcat"></div>
   <table id="dt"><thead><tr><th data-k="cat">category</th><th data-k="id">node</th><th data-k="loc">loc</th><th data-k="fi">in</th><th data-k="calls">calls</th></tr></thead><tbody></tbody></table>
  </div>
  <div class="pane" id="p-i"><span class="mut">Click a node.</span></div>
@@ -65,7 +65,7 @@ td.id{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 "use strict";
 const G = JSON.parse(document.getElementById("graph").textContent);
 const KC = {py_module:"#3b82f6",feature:"#8b5cf6",llm_tool:"#ec4899",route:"#10b981",script:"#f59e0b",kt_file:"#06b6d4",kt_package:"#0e7490",agent:"#ef4444",skill:"#f97316",mcp_server:"#a855f7",config_key:"#9ca3af",test:"#84cc16",cluster:"#64748b"};
-const EC = {imports:"#94a3b8",registers:"#8b5cf6",calls_script:"#f59e0b",calls_route:"#10b981",tests:"#84cc16",uses_tool:"#ec4899",configures:"#9ca3af"};
+const EC = {imports:"#94a3b8",references:"#38bdf8",registers:"#8b5cf6",calls_script:"#f59e0b",calls_route:"#10b981",tests:"#84cc16",uses_tool:"#ec4899",configures:"#9ca3af"};
 const $ = s => document.querySelector(s);
 const N = G.nodes.map(r => ({id:r[0],kind:r[1],path:r[2],loc:r[3],cl:r[4],tags:r[5],fi:r[6],fo:r[7],calls:r[8],seen:r[9],x:0,y:0,vx:0,vy:0}));
 const byId = new Map(N.map(n => [n.id, n]));
@@ -224,6 +224,8 @@ for(const n of N){ const base={n,id:n.id,loc:n.loc,fi:n.fi,calls:n.calls==null?-
   if((n.kind==="py_module"||n.kind==="kt_file")&&n.loc>=250&&n.fi<=1&&!n.tags.includes("entry_point")) D.push({...base,cat:"big, low fan-in"}); }
 let dsort={k:"loc",dir:-1}, dcat="all";
 function renderD(){ const cats=["all",...new Set(D.map(d=>d.cat))]; $("#dcat").innerHTML=cats.map(c=>'<button class="b'+(c===dcat?" on":"")+'" data-c="'+c+'">'+c+(c==="all"?"":" "+D.filter(d=>d.cat===c).length)+'</button>').join("")+'<div class="mut">'+(hasUsage?"":"No usage data loaded - zero-call list empty. ")+'click a row to focus</div>';
+  const W=(G.summary||{}).usage_window; $("#dwin").textContent=W?"Usage window: "+W.first+" to "+W.last+" ("+W.days+" days, "+W.active_days+" with logs)":"Usage window: none";
+  document.querySelectorAll("#dt th").forEach(th=>{ const k=th.dataset.k; th.textContent=th.textContent.replace(/ [\u25b2\u25bc]$/,"")+(dsort.k===k?(dsort.dir>0?" \u25b2":" \u25bc"):""); });
   const total=D.filter(d=>dcat==="all"||d.cat===dcat).length;
   document.querySelectorAll("#dcat button").forEach(b=>b.onclick=()=>{ dcat=b.dataset.c; renderD(); });
   const rows=D.filter(d=>dcat==="all"||d.cat===dcat).sort((a,b)=>{ const x=a[dsort.k],y=b[dsort.k]; return (x<y?-1:x>y?1:0)*dsort.dir; });
