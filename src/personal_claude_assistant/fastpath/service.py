@@ -138,10 +138,12 @@ class FastPath:
         if "notes" in self.intents and (m := NOTE_PREFIX.match(text)) is not None:
             return self._note_plan(m["t"].strip(), text)
         if "ideas" in self.intents:
-            from ..ideas.service import IDEA_PREFIX
+            from ..ideas.service import ANNOY_PREFIX, ANNOYANCE, IDEA_PREFIX
 
             if (im := IDEA_PREFIX.match(text)) is not None:
                 return self._idea_plan(im["t"].strip(), text, channel)
+            if (am := ANNOY_PREFIX.match(text)) is not None:
+                return self._idea_plan(am["t"].strip(), text, channel, ANNOYANCE)
         if "lists" in self.intents:
             from . import lists_intent
 
@@ -195,15 +197,15 @@ class FastPath:
 
         return Plan("notes", lang, ("notes", body), run)
 
-    def _idea_plan(self, body: str, text: str, channel: str) -> Plan | None:
+    def _idea_plan(self, body: str, text: str, channel: str, tag: str = "") -> Plan | None:
         """ "idea: ..." / "Idee: ...": saved to this instance's ideas.md."""
         if not body or len(body) > 1000:
             return None
-        lang = "de" if re.match(r"\s*idee", text, re.I) else "en"
+        lang = "de" if re.match(r"\s*(?:idee|nervt|ärgert|stört)", text, re.I) else "en"
         source = "app" if channel == "app" else "chat"
 
         async def run() -> str:
-            self.ideas.add(body, source=source)
+            self.ideas.add(body, tag, source=source)
             return _t(lang, "Saved to your ideas list.", "In deiner Ideenliste gespeichert.")
 
         return Plan("ideas", lang, ("ideas", body), run)

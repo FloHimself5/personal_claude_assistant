@@ -1715,6 +1715,8 @@ class IdeasConfig(BaseModel):
     instance (never to PLAN.md or other plan files); the developer session reads the file later."""
 
     enabled: bool = True
+    weekly_line: bool = True
+    """Admin only: weekly-review line with the notes other household members added this week."""
 
 
 class InterestsConfig(BaseModel):

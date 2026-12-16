@@ -1413,13 +1413,13 @@ status: new|seen|working|done|wontdo, answer, updated, by: jarvis|app|dev}`; tex
 ## Ideas inbox: `/ideas` (`features.ideas`)
 
 Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/ideas.md` (one line each, newest at the bottom;
-see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app"}` (`id` = short hash of timestamp and text).
+see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app", by}` (`by` = author's display name, `""` for old notes; `id` = short hash of timestamp and text).
 
 - `GET /ideas?q=&limit=` -> `{ideas: [], count}` newest first; `q` filters by words.
 - `POST /ideas {text, tag?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty).
 - `DELETE /ideas/{id}` -> `{ok}` (404 when no idea has that id).
 
-The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, `/idea`, `/ideas`, tools `idea_add`, `ideas_list`.
+The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, plus `annoying:`/`annoys me:`/`nervt:`/`ärgert mich:`/`stört mich:` (tag `annoyance`), `/idea`, `/ideas [words|tag]`, tools `idea_add`, `ideas_list`.
 
 ## Vault: `/vault*` (`features.vault`)
 

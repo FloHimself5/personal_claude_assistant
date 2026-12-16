@@ -22,13 +22,13 @@ FILE_NAME = "ideas.md"
 HEADER = (
     "# Ideas inbox\n\n"
     "Ideas and wishes for Jarvis or the app, one per line, newest at the bottom.\n"
-    "Format: `- YYYY-MM-DD HH:MM — idea (tags: ...; from: chat|voice|app)`\n\n"
+    "Format: `- YYYY-MM-DD HH:MM — idea (tags: ...; from: chat|voice|app; by: Name)`\n\n"
 )
 MAX_TEXT = 1000
 SOURCES = ("chat", "voice", "app")
 LINE_RX = re.compile(
     r"^- (?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}) — (?P<text>.*?)"
-    r"(?: \(tags: (?P<tags>[^;)]*); from: (?P<src>[^)]*)\))?$"
+    r"(?: \(tags: (?P<tags>[^;)]*); from: (?P<src>[^;)]*)(?:; by: (?P<by>[^;)]*))?\))?$"
 )
 _TAG_RX = re.compile(r"[^\w-]+", re.UNICODE)
 
@@ -39,9 +39,13 @@ class Idea:
     text: str
     tags: list[str]
     source: str
+    by: str = ""  # display name of the author; "" = unknown (legacy line)
 
     def line(self) -> str:
-        return f"- {self.ts} — {self.text} (tags: {', '.join(self.tags) or 'general'}; from: {self.source})"
+        by = f"; by: {self.by}" if self.by else ""
+        return (
+            f"- {self.ts} — {self.text} (tags: {', '.join(self.tags) or 'general'}; from: {self.source}{by})"
+        )
 
     @property
     def id(self) -> str:
@@ -49,11 +53,22 @@ class Idea:
         return hashlib.sha1(f"{self.ts}|{self.text}".encode()).hexdigest()[:8]
 
     def as_dict(self) -> dict[str, object]:
-        return {"id": self.id, "ts": self.ts, "text": self.text, "tags": self.tags, "source": self.source}
+        return {
+            "id": self.id,
+            "ts": self.ts,
+            "text": self.text,
+            "tags": self.tags,
+            "source": self.source,
+            "by": self.by,
+        }
 
 
 def clean_text(text: str) -> str:
     return " ".join(text.split())[:MAX_TEXT]
+
+
+def clean_by(by: str) -> str:
+    return " ".join(re.sub(r"[;()]", " ", by).split())[:40]
 
 
 def clean_tags(tag: str) -> list[str]:
@@ -70,7 +85,7 @@ def parse_line(line: str) -> Idea | None:
     if m is None:
         return None
     tags = [t.strip() for t in (m["tags"] or "").split(",") if t.strip()]
-    return Idea(m["ts"], m["text"], tags, (m["src"] or "chat").strip())
+    return Idea(m["ts"], m["text"], tags, (m["src"] or "chat").strip(), (m["by"] or "").strip())
 
 
 def read_ideas(path: Path) -> list[Idea]:
@@ -83,16 +98,23 @@ def read_ideas(path: Path) -> list[Idea]:
 
 
 class IdeasStore:
-    def __init__(self, workspace: Path | str, clock: Callable[[], datetime] = datetime.now) -> None:
+    def __init__(
+        self, workspace: Path | str, clock: Callable[[], datetime] = datetime.now, by: str = ""
+    ) -> None:
         self.path = Path(workspace) / FILE_NAME
         self.clock = clock
+        self.by = clean_by(by)
 
-    def add(self, text: str, tag: str = "", source: str = "chat") -> Idea:
+    def add(self, text: str, tag: str = "", source: str = "chat", by: str = "") -> Idea:
         text = clean_text(text)
         if not text:
             raise ValueError("empty idea")
         idea = Idea(
-            f"{self.clock():%Y-%m-%d %H:%M}", text, clean_tags(tag), source if source in SOURCES else "chat"
+            f"{self.clock():%Y-%m-%d %H:%M}",
+            text,
+            clean_tags(tag),
+            source if source in SOURCES else "chat",
+            clean_by(by) or self.by,
         )
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -156,12 +178,20 @@ class IdeasStore:
 
     def search(self, query: str, n: int = 10) -> list[Idea]:
         words = query.lower().split()
-        hits = [i for i in self.all() if all(w in f"{i.text} {' '.join(i.tags)}".lower() for w in words)]
+        hits = [
+            i for i in self.all() if all(w in f"{i.text} {' '.join(i.tags)} {i.by}".lower() for w in words)
+        ]
         return list(reversed(hits[-max(1, n) :]))
 
     def count(self) -> int:
         return len(self.all())
 
 
+def show_line(i: Idea) -> str:
+    """Display line: the date, then `[Name]` when the author is known."""
+    by = f" [{i.by}]" if i.by else ""
+    return f"- {i.ts}{by} — {i.text} (tags: {', '.join(i.tags) or 'general'}; from: {i.source})"
+
+
 def format_ideas(ideas: list[Idea], empty: str = "No ideas saved yet.") -> str:
-    return "\n".join(i.line() for i in ideas) or empty
+    return "\n".join(show_line(i) for i in ideas) or empty

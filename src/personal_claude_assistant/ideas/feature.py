@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..config import IdeasConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
+from ..routines.collectors import Collector
+from .digest import weekly_digest
 
 
 class IdeasFeature(Feature):
@@ -20,18 +22,42 @@ class IdeasFeature(Feature):
 
     def __init__(self) -> None:
         self.svc: Any = None
+        self.weekly = False
+        self.me = ""
+        self.is_admin = True
 
     def build(self, ctx: FeatureContext, cfg: IdeasConfig) -> Any:
         from .service import IdeasService
         from .store import IdeasStore
 
-        self.svc = IdeasService(IdeasStore(ctx.settings.agent.workspace))
+        inst = getattr(ctx.settings, "instance", None)
+        self.me = (getattr(inst, "person", "") or getattr(inst, "name", "").capitalize()) if inst else ""
+        self.is_admin = getattr(inst, "role", "admin") == "admin"
+        self.weekly = getattr(cfg, "weekly_line", True)
+        self.svc = IdeasService(IdeasStore(ctx.settings.agent.workspace, by=self.me))
         return self.svc
 
     def mcp_servers(self) -> dict[str, McpServer]:
         from .tools import create_ideas_server
 
         return {"ideas": create_ideas_server(self.svc)} if self.svc else {}
+
+    def collectors(self) -> dict[str, Collector]:
+        if not (self.weekly and self.is_admin and self.svc):
+            return {}
+        from ..routines.collectors import KINDS
+
+        if "ideas" not in KINDS["weekly"]:
+            KINDS["weekly"].append("ideas")
+        store, me = self.svc.store, self.me
+
+        async def ideas(ctx: Any, kind: str) -> Any:
+            if kind != "weekly":
+                return None
+            line = weekly_digest(store.all(), me, ctx.now)
+            return [line] if line else None
+
+        return {"ideas": ideas}
 
     def commands(self) -> dict[str, CommandHandler]:
         from .commands import idea_command, ideas_command

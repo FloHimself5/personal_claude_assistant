@@ -20,10 +20,11 @@ def create_ideas_server(svc: IdeasService) -> tuple[McpSdkServerConfig, list[str
 
     @tool(
         "idea_add",
-        "Save an idea, wish or feature request for Jarvis or the app to the user's ideas list. Use it "
-        'whenever they share one ("I\'d like Jarvis to...", "it would be nice if the app...", '
-        '"Idee: ..."). Optional tag (app, kitchen, ...); source chat or voice. Then confirm with '
-        f'"{SAVED}".',
+        "Save an idea, wish, feature request or annoyance for Jarvis or the app to the ideas list. Use "
+        'it whenever they share an idea ("I\'d like Jarvis to...", "it would be nice if the app...", '
+        '"Idee: ...") and also when something annoys them, is confusing, broken or slow ("that is '
+        'annoying", "this doesn\'t work well", "das nervt"): then use tag "annoyance". Optional tag '
+        f'(app, kitchen, ...); source chat or voice. Then confirm with "{SAVED}".',
         {"type": "object", "properties": {"text": S, "tag": S, "source": S}, "required": ["text"]},
     )
     async def idea_add(a: dict[str, Any]) -> dict[str, Any]:
@@ -35,7 +36,8 @@ def create_ideas_server(svc: IdeasService) -> tuple[McpSdkServerConfig, list[str
 
     @tool(
         "ideas_list",
-        "The user's saved ideas for Jarvis or the app: the most recent N (default 10), or search by words.",
+        "The saved ideas and annoyances for Jarvis or the app, each with its author in [brackets]: the most "
+        'recent N (default 10), or search by words (a tag such as "annoyance" or a name works too).',
         {"type": "object", "properties": {"query": S, "limit": {"type": "integer"}}},
     )
     async def ideas_list(a: dict[str, Any]) -> dict[str, Any]:

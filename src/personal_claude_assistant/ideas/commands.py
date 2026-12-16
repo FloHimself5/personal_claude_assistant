@@ -1,4 +1,4 @@
-"""Direct commands: `/idea <text>` saves, `/ideas [words]` lists the latest or searches."""
+"""Direct commands: `/idea <text>` saves, `/ideas [words|tag]` lists or searches (`/ideas annoyance`)."""
 
 from __future__ import annotations
 
