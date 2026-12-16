@@ -24,8 +24,8 @@ object EntryPoints {
 
     /** Retired / alias page ids. */
     private val ALIASES = mapOf(
-        "training" to (MorePage.HEALTH to "training"),
-        "workouts" to (MorePage.HEALTH to "training"),
+        "training" to (Sections.TRAINING to null),
+        "workouts" to (Sections.TRAINING to null),
         MorePage.CONNECTION to (MorePage.CONNECTIONS to null),
         "shopping" to (MorePage.KITCHEN to null),
         "voice" to (MorePage.NOTIFICATIONS to "voice"),

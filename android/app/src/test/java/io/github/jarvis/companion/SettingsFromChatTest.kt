@@ -71,12 +71,13 @@ class SettingsFromChatTest {
 
     @Test fun everyHealthEntryPointOpensTheFullPage() {
         val health = NavTarget.Page(MorePage.HEALTH)
-        val training = NavTarget.Page(MorePage.HEALTH, "training")
+        val training = NavTarget.Page(Sections.TRAINING) // Training is its own section now; Health keeps a shortcut
+        val healthTraining = NavTarget.Page(MorePage.HEALTH, "training")
         assertEquals(health, EntryPoints.resolve(MorePage.HEALTH)) // More → Health, pinned tool, bottom tab
         assertEquals(health, EntryPoints.resolve("conn:health")) // settings search hit, Connections → Health card
         assertEquals(health, EntryPoints.resolve("connections/health")) // old sheet deep link
         assertEquals(training, EntryPoints.resolve("training"))
-        assertEquals(training, EntryPoints.parseLink("jarvis://open/health/training"))
+        assertEquals(healthTraining, EntryPoints.parseLink("jarvis://open/health/training"))
         assertEquals(health, EntryPoints.ofOpen("health")) // notification open=health
         assertEquals(training, EntryPoints.ofOpen("training"))
         assertNull(EntryPoints.ofOpen("chat"))

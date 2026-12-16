@@ -80,10 +80,10 @@ fun HealthPage(vm: AppViewModel, features: Map<String, Boolean>?, onViewTrends: 
     }
     when (cur) {
         HealthPageLogic.Tab.TODAY -> {
-            if (workouts) TrainingShortcut(vm.training) { sel = tabs.indexOf(HealthPageLogic.Tab.TRAINING) }
+            if (workouts) TrainingShortcut(vm.training) { vm.goTo(OPEN_PREFIX + Sections.TRAINING) }
             HealthTodayTab(vm.healthSummary, features?.get("health"))
         }
-        HealthPageLogic.Tab.TRAINING -> SettingsAnchor("health/training") { TrainingSection(vm.training) }
+        HealthPageLogic.Tab.TRAINING -> SettingsAnchor("health/training") { TrainingShortcut(vm.training) { vm.goTo(OPEN_PREFIX + Sections.TRAINING) } }
         HealthPageLogic.Tab.SYNC -> HealthSection(vm, features?.get("health"), onViewTrends, showTitle = false) { HcWriteRow(); TrainingSettingsRows(vm.training) }
         null -> {}
     }

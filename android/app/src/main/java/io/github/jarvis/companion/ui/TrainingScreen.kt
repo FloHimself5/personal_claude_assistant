@@ -92,64 +92,6 @@ private val PR_COLOR = Color(0xFFF0A030)
 @Composable
 internal fun isDe(): Boolean = AppLocale.current(LocalContext.current).startsWith("de")
 
-/** The Training part of More → Health: this week, start/continue, templates, weekly chart, recent workouts. */
-@Composable
-fun TrainingSection(training: TrainingController) {
-    val ui by training.state.collectAsStateWithLifecycle()
-    val de = isDe()
-    LaunchedEffect(Unit) { training.refresh() }
-    var showActive by remember { mutableStateOf(false) }
-    val st = ui.state
-    val unit = ui.unit
-    val active = ui.active
-    val next = WorkoutLogic.nextTemplate(st?.templates.orEmpty(), ui.list)
-    var seg by rememberSaveable { mutableIntStateOf(0) }
-    // Top: what to do now (continue the running workout, or the next template with one Start button).
-    GlassCard(Modifier.fillMaxWidth()) {
-        if (active != null) {
-            Text(active.title.ifBlank { stringResource(R.string.ui_wo_untitled) }, style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.ui_wo_running, active.startedAt.drop(11).take(5), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, active.sets, active.sets)), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { showActive = true }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(stringResource(R.string.ui_wo_continue)) }
-        } else {
-            if (next != null) {
-                MonoLabel(stringResource(R.string.ui_wo_next_up))
-                Text(next.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp))
-                Text(next.exercises(de).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 2)
-            }
-            Button(onClick = { if (next != null) training.start(next.id) else training.start(); showActive = true }, Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Text(if (next != null) stringResource(R.string.ui_wo_start_named, next.name) else stringResource(R.string.ui_wo_start))
-            }
-            if (next != null) TextButton(onClick = { training.start(); showActive = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_wo_start_empty)) }
-        }
-        val w = st?.week
-        Text(
-            if (w == null || w.sessions == 0) stringResource(R.string.ui_wo_week_none)
-            else stringResource(R.string.ui_wo_week, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sessions, w.sessions, w.sessions), androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, w.sets, w.sets), WorkoutLogic.fmtVolume(w.volume, unit)),
-            Modifier.padding(top = 10.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall,
-        )
-    }
-    if (!showActive) ui.snack?.let { s ->
-        Text(s.message, Modifier.padding(top = 8.dp), color = if (s.message.contains('◆')) PR_COLOR else Jarvis.Accent, style = MaterialTheme.typography.bodySmall)
-        LaunchedEffect(s.nonce) { delay(6000); training.dismissSnack() }
-    }
-    if (active == null && (st?.templates?.size ?: 0) > 1) {
-        MonoLabel(stringResource(R.string.ui_wo_templates), Modifier.padding(top = 14.dp, bottom = 6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            st?.templates.orEmpty().forEach { t ->
-                GlassCard(Modifier.widthIn(min = 140.dp, max = 220.dp), padding = 10.dp, onClick = { training.start(t.id); showActive = true }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-                        Icon(Icons.Default.Close, stringResource(R.string.ui_wo_cancel), Modifier.size(16.dp).clickable { training.deleteTemplate(t.id) }, tint = Jarvis.TextMuted)
-                    }
-                    Text(t.exercises(de).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 2)
-                }
-            }
-        }
-    }
-    TrainingHistory(training)
-    TrainingDialogs(training, showActive) { showActive = false }
-}
-
 /** History: List / Charts / Records (the Verlauf tab). */
 @Composable
 fun TrainingHistory(training: TrainingController) {
@@ -350,24 +292,6 @@ private val WO_EQUIPMENT = listOf(
 private fun exerciseSubtitle(e: io.github.jarvis.companion.data.WoExercise, de: Boolean): String {
     val tags = listOf(e.muscle to WO_MUSCLES, e.equipment to WO_EQUIPMENT).mapNotNull { (k, list) -> list.firstOrNull { it.first == k }?.let { stringResource(it.second) } }
     return (listOf(e.name(!de)) + tags).joinToString(" · ")
-}
-
-@Composable
-internal fun FinishedDialog(s: WoSummary, unit: String, training: TrainingController) {
-    var name by remember(s.id) { mutableStateOf(s.title) }
-    AlertDialog(
-        onDismissRequest = training::closeFinished,
-        title = { Text(stringResource(R.string.ui_wo_saved_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.ui_wo_summary, s.minutes, androidx.compose.ui.res.pluralStringResource(R.plurals.ui_wo_sets, s.sets, s.sets), WorkoutLogic.fmtVolume(s.volume, unit)))
-                if (s.prs > 0) Text("◆ " + stringResource(R.string.ui_wo_prs, s.prs), color = PR_COLOR)
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.ui_wo_template_name)) })
-            }
-        },
-        confirmButton = { TextButton(onClick = training::closeFinished) { Text(stringResource(R.string.ui_wo_done)) } },
-        dismissButton = { TextButton(onClick = { training.saveTemplate(s.id, name) }) { Text(stringResource(R.string.ui_wo_save_template)) } },
-    )
 }
 
 @Composable

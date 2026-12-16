@@ -2138,4 +2138,15 @@
     <string name="ui_tr_bodyweight">bodyweight</string>
     <string name="ui_tr_pending_edit">Saved on this phone, waiting to sync</string>
     <string name="ui_tr_previous">Previous</string>
+    <string name="ui_tr_summary_title">Workout saved</string>
+    <string name="ui_tr_next_time">Next time</string>
+    <string name="ui_tr_apply_n">Apply (%1$d)</string>
+    <string name="ui_tr_skip">Skip</string>
+    <string name="ui_tr_waiting_proposals">Proposals for next time appear once this workout has synced.</string>
+    <string name="ui_tr_prop_increase">Increase</string>
+    <string name="ui_tr_prop_deload">Deload</string>
+    <string name="ui_tr_prop_miss">Missed</string>
+    <string name="ui_tr_prop_reps">More reps</string>
+    <string name="ui_tr_prop_applied">applied</string>
+    <string name="ui_tr_open_section">Open Training</string>
 </resources>

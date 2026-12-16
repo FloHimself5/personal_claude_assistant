@@ -2137,4 +2137,15 @@
     <string name="ui_tr_bodyweight">Körpergewicht</string>
     <string name="ui_tr_pending_edit">Auf diesem Handy gespeichert, wartet auf Sync</string>
     <string name="ui_tr_previous">Vorher</string>
+    <string name="ui_tr_summary_title">Training gespeichert</string>
+    <string name="ui_tr_next_time">Nächstes Mal</string>
+    <string name="ui_tr_apply_n">Übernehmen (%1$d)</string>
+    <string name="ui_tr_skip">Überspringen</string>
+    <string name="ui_tr_waiting_proposals">Vorschläge fürs nächste Mal erscheinen, sobald dieses Training synchronisiert ist.</string>
+    <string name="ui_tr_prop_increase">Steigern</string>
+    <string name="ui_tr_prop_deload">Deload</string>
+    <string name="ui_tr_prop_miss">Nicht geschafft</string>
+    <string name="ui_tr_prop_reps">Mehr Wdh</string>
+    <string name="ui_tr_prop_applied">übernommen</string>
+    <string name="ui_tr_open_section">Training öffnen</string>
 </resources>
