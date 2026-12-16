@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ..core import events as core_events
+from .chatplan import fill_plan
 from .events import FINISHED, STARTED, WorkoutEvent
 from .library import EQUIPMENT, KINDS, MUSCLES, allows_incline, is_cardio, norm
 from .parse import SetIn, parse
@@ -507,7 +508,25 @@ class WorkoutService:
             ex = self.exercise_or_error(p.exercise)
         wid = workout_id if workout_id is not None else (w.id if (w := self.active()) else None)
         sets = self.resolve_sets(ex, p.sets, p.plus_kg, p.plus_reps, wid)
+        sets = fill_plan(self, self.store.workout(wid) if wid is not None else None, ex, sets)
         return self.log_sets(ex, sets, workout_id=workout_id, source=source, client_id=client_id)
+
+    def correct_last(
+        self, exercise_id: int | None = None, weight_kg: float | None = None, reps: int | None = None
+    ) -> SetRow:
+        """Change weight/reps of the latest set of the open workout (of ``exercise_id`` when given)."""
+        w = self.active()
+        if w is None:
+            raise LookupError("no open workout")
+        rows = [s for s in self.store.sets_of(w.id) if exercise_id in (None, s.exercise_id)]
+        if not rows:
+            raise LookupError("no set to correct")
+        if weight_kg is None and reps is None:
+            raise ValueError("nothing to change (give weight and/or reps)")
+        fields = {k: v for k, v in (("weight_kg", weight_kg), ("reps", reps)) if v is not None}
+        out = self.store.update_set(rows[-1].id, **fields)
+        assert out is not None
+        return out
 
     def undo(self, set_ids: list[int]) -> int:
         """Delete these sets; an auto-started workout left empty goes too."""

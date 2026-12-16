@@ -9,21 +9,26 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.interfaces import Channel
-from .cards import log_text, post_log_card
+from .cards import log_text, post_log_card, post_proposals
+from .chatplan import plan_text, progress
 from .parse import parse
-from .service import WorkoutService, describe_sets
+from .service import LB, WorkoutService, describe_sets
 
 NAMES = [
     f"mcp__workouts__workout_{n}"
-    for n in "log start finish last progress week templates exercise_add undo types plan".split()
+    for n in "log start finish last progress week templates exercise_add undo types plan apply".split()
 ]
 WORKOUTS_PROMPT = (
-    "Gym workouts (this person's own log, private to this Jarvis): when the user reports sets "
-    '("Bankdrücken 3×8 mit 60", "squat 5x5 @ 100", "bench +2.5") call workout_log with text = their phrase '
-    'for ONE exercise per call (never ask first; a card with Undo is shown). "What did I bench last time" -> '
-    'workout_last; "how is my squat going" -> workout_progress; the week -> workout_week; start/finish a '
-    "session, templates, planned targets (workout_types, workout_plan), custom exercises: the other "
-    "workout_* tools (search them). No streaks, no pressure."
+    "Gym workouts (private log): sets reported in chat -> workout_log(text = their phrase, ONE exercise per "
+    'call, never ask first; a card with Undo is shown), e.g. "Bankdrücken 3×8 mit 60", "3x8 at 60 bench", '
+    '"bench 60x8, 60x8, 55x6". In a running workout from a type they fill its next open planned sets (reply: '
+    '"Bench: 3/3 sets done, next: ..."); "make the last set 55" -> workout_log(fix_weight=55). '
+    '"start push day" / "starte Push" -> workout_start(template=type), read the plan out; "finish" / '
+    '"fertig" -> workout_finish: it posts the next-weight proposals as a card; say them in plain words '
+    "(server numbers only, never your own maths) and ask once whether to apply. "
+    '"yes"/"ja" -> workout_apply(); "only bench" -> workout_apply(exercises="bench"). Last time -> '
+    "workout_last; progress -> workout_progress; week -> workout_week; types/plans (workout_types, "
+    "workout_plan), custom exercises: other workout_* tools. No streaks, no pressure."
 )
 
 
@@ -50,25 +55,49 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
         "'plank 3x60s', 'bench +2.5' (last time +2.5 kg), 'squat +1 rep'; cardio keeps its numbers apart: "
         "'treadmill 30 min 11 km/h incline 5%', 'bike 20 min level 8', 'rower 2000 m' "
         "(incline in %, speed in km/h or mph, never a weight). Opens a workout if none is open. "
-        "Optional exercise (name) when the text leaves it out; lang en|de for the reply.",
-        {"type": "object", "properties": {"text": S, "exercise": S, "lang": S}, "required": ["text"]},
+        "Optional exercise (name) when the text leaves it out; lang en|de for the reply. Fills the open "
+        "workout's next planned sets when it has a plan. Correct the latest set: fix_weight and/or "
+        "fix_reps (text may then be empty).",
+        {
+            "type": "object",
+            "properties": {
+                "text": S,
+                "exercise": S,
+                "lang": S,
+                "fix_weight": {"type": "number"},
+                "fix_reps": {"type": "integer"},
+            },
+        },
     )
     async def workout_log(a: dict[str, Any]) -> dict[str, Any]:
         lang = _lang(a)
         try:
             eid = svc.exercise_or_error(str(a["exercise"])).id if a.get("exercise") else None
+            if a.get("fix_weight") is not None or a.get("fix_reps") is not None:
+                kg = a.get("fix_weight")
+                kg = None if kg is None else (float(kg) * LB if svc.unit == "lb" else float(kg))
+                r = svc.correct_last(eid, kg, a.get("fix_reps"))
+                ex = svc.store.exercise(r.exercise_id)
+                w = svc.store.workout(r.workout_id)
+                tail = progress(svc, w, ex, lang) if ex and w else ""
+                return _text(f"Corrected last set: {describe_sets([r], svc.unit)}. {tail}".strip())
+            if not str(a.get("text", "")).strip():
+                return _text("Error: text is empty")
             logged = svc.log_text(str(a.get("text", "")), eid, source="chat")
         except (LookupError, ValueError) as e:
             return _text(f"Error: {e}")
+        prog = progress(svc, logged.workout, logged.exercise, lang)
+        extra = f" {prog}" if prog else ""
         if channel is not None and chat_id:
             await post_log_card(channel, chat_id, logged, svc.unit, lang)
-            return _text(f"Saved and shown on a card with Undo: {log_text(logged, svc.unit, lang)}")
-        return _text(f"Saved: {log_text(logged, svc.unit, lang)}")
+            return _text(f"Saved and shown on a card with Undo: {log_text(logged, svc.unit, lang)}.{extra}")
+        return _text(f"Saved: {log_text(logged, svc.unit, lang)}.{extra}")
 
     @tool(
         "workout_start",
-        "Start a workout now (optional title, or template = a saved template's name).",
-        {"type": "object", "properties": {"title": S, "template": S}},
+        "Start a workout now: template = a workout type's name ('push day'; returns its plan), or a free "
+        "workout (optional title).",
+        {"type": "object", "properties": {"title": S, "template": S, "lang": S}},
     )
     async def workout_start(a: dict[str, Any]) -> dict[str, Any]:
         tid = None
@@ -81,9 +110,17 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
             w, new = svc.start(str(a.get("title", "")), tid, source="chat")
         except LookupError as e:
             return _text(f"Error: {e}")
-        return _text(f"{'Started' if new else 'Already open'}: workout #{w.id} ({w.title or 'no title'}).")
+        plan = plan_text(svc, w, _lang(a))
+        head = f"{'Started' if new else 'Already open'}: workout #{w.id} ({w.title or 'no title'})."
+        return _text(head + (f"\nPlan:\n{plan}" if plan else ""))
+        "Finish the open workout and save it; posts next-weight proposals (if any) as a card with Apply / "
 
-    @tool("workout_finish", "Finish the open workout and save it.", {"type": "object", "properties": {}})
+    @tool(
+        "workout_finish",
+        "Finish the open workout and save it; posts next-weight proposals (if any) as a card with Apply / "
+        "Skip and returns them as text.",
+        {"type": "object", "properties": {"lang": S}},
+    )
     async def workout_finish(a: dict[str, Any]) -> dict[str, Any]:
         try:
             s = svc.finish()
@@ -92,7 +129,13 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
         await svc.finished(s)
         names = ", ".join(x["name"] for x in s["exercises"])
         pr = f", {s['prs']} PR set(s)" if s["prs"] else ""
-        return _text(f"Saved: {s['minutes']} min, {s['sets']} sets ({names}), volume {s['volume']:g} kg{pr}.")
+        out = f"Saved: {s['minutes']} min, {s['sets']} sets ({names}), volume {s['volume']:g} kg{pr}."
+        if props := await post_proposals(channel, chat_id, svc, s, _lang(a)):
+            out += (
+                "\nProposed next targets (server rule, on a card with Apply/Skip; tell the user in plain "
+                "words, ask once, then workout_apply):\n" + props
+            )
+        return _text(out)
 
     @tool(
         "workout_last",
@@ -232,9 +275,33 @@ def workout_tools(svc: WorkoutService, channel: Channel | None = None, chat_id: 
             )
         return _text("\n".join(lines))
 
+    @tool(
+        "workout_apply",
+        "Apply the next-weight proposals of the latest finished workout to its type (omit exercises = all; "
+        "or comma separated names, e.g. 'bench').",
+        {"type": "object", "properties": {"exercises": S, "workout_id": {"type": "integer"}}},
+    )
+    async def workout_apply(a: dict[str, Any]) -> dict[str, Any]:
+        wid = a.get("workout_id")
+        if wid is None:
+            wid = next((w.id for w in svc.store.workouts(10) if svc.store.proposal(w.id)), None)
+        if wid is None:
+            return _text("Error: no proposals to apply")
+        try:
+            ids = None
+            if str(a.get("exercises", "")).strip():
+                names_in = str(a["exercises"]).split(",")
+                ids = [svc.exercise_or_error(x.strip()).id for x in names_in if x.strip()]
+            r = svc.apply_proposals(int(wid), ids)
+        except (LookupError, ValueError) as e:
+            return _text(f"Error: {e}")
+        names = {e.id: e.name_en for e in svc.store.exercises()}
+        got = ", ".join(names.get(i, "?") for i in r["applied"])
+        return _text(f"Applied: {got}." if got else "Nothing to apply (already applied or no match).")
+
     tools = [
         workout_log, workout_start, workout_finish, workout_last, workout_progress, workout_week,
-        workout_templates, workout_exercise_add, workout_undo, workout_types, workout_plan,
+        workout_templates, workout_exercise_add, workout_undo, workout_types, workout_plan, workout_apply,
     ]  # fmt: skip
     return tools
 

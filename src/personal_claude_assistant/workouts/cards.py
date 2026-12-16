@@ -10,7 +10,8 @@ import logging
 from typing import Any
 
 from ..core.actions import durable_choices, register_action
-from ..core.interfaces import Card, CardButton, Channel, OutgoingMessage, send_with_actions
+from ..core.interfaces import Card, CardButton, CardRow, Channel, OutgoingMessage, send_with_actions
+from .chatplan import proposal_lines
 from .service import Logged, WorkoutService, describe_sets
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,28 @@ def register_undo(svc: WorkoutService, channels: dict[str, Channel]) -> None:
             text = f"Entfernt ({n} Sätze)." if de else f"Removed ({n} set{'s' if n != 1 else ''})."
             await ch.send(OutgoingMessage(str(p["chat_id"]), f"🏋 {text}"))
 
+    async def apply(p: dict[str, Any]) -> None:
+        ch = channels.get(str(p.get("channel", "")))
+        de = p.get("lang") == "de"
+        try:
+            r = svc.apply_proposals(int(p["workout_id"]), p.get("exercise_ids"))
+            n = len(r["applied"])
+            text = (
+                (f"{n} Ziel(e) übernommen." if de else f"Applied {n} new target(s).")
+                if n
+                else ("Schon übernommen." if de else "Nothing left to apply.")
+            )
+        except LookupError as e:
+            text = str(e)
+        if ch is not None and p.get("chat_id"):
+            await ch.send(OutgoingMessage(str(p["chat_id"]), f"🏋 {text}"))
+
+    async def skip(p: dict[str, Any]) -> None:
+        return None
+
     register_action("workouts.undo", undo)
+    register_action("workouts.apply", apply)
+    register_action("workouts.skip", skip)
 
 
 async def post_log_card(
@@ -90,4 +112,51 @@ async def post_log_card(
         await send_with_actions(channel, chat_id, text, actions, card=card, once=True, importance="low")
     except Exception:  # noqa: BLE001 - the sets are saved; the card is a bonus
         log.exception("workouts: could not post the card")
+    return text
+
+
+def proposals_card(svc: WorkoutService, summary: dict[str, Any], lang: str = "en") -> tuple[str, Card] | None:
+    """The finish card: pre-ticked next targets (rows marked ✓) with Apply / Skip; None without proposals."""
+    lines = proposal_lines(svc, summary, lang)
+    if not lines:
+        return None
+    de = lang == "de"
+    head = "Nächstes Mal" if de else "Next time"
+    card = Card(
+        title=head,
+        subtitle=summary.get("title") or ("Training" if de else "Workout"),
+        accent="ok",
+        kind="list",
+        rows=[CardRow("✓ " + ln) for ln in lines],
+        buttons=[
+            CardButton("Übernehmen" if de else "Apply", "apply"),
+            CardButton("Überspringen" if de else "Skip", "skip"),
+        ],
+    )
+    return f"🏋 {head}:\n" + "\n".join(f"✓ {ln}" for ln in lines), card
+
+
+async def post_proposals(
+    channel: Channel | None, chat_id: str, svc: WorkoutService, summary: dict[str, Any], lang: str = "en"
+) -> str:
+    """Post the proposals card (Apply / Skip, durable); returns its plain text ("" without proposals)."""
+    built = proposals_card(svc, summary, lang)
+    if built is None:
+        return ""
+    text, card = built
+    if channel is None or not chat_id:
+        return text
+    base = {
+        "workout_id": summary["id"],
+        "channel": getattr(channel, "name", ""),
+        "chat_id": chat_id,
+        "lang": lang,
+    }
+    actions = durable_choices(
+        {"apply": ("workouts.apply", {**base, "exercise_ids": None}), "skip": ("workouts.skip", base)}
+    )
+    try:
+        await send_with_actions(channel, chat_id, text, actions, card=card, once=True, importance="low")
+    except Exception:  # noqa: BLE001 - the workout is saved; the card is a bonus
+        log.exception("workouts: could not post the proposals card")
     return text

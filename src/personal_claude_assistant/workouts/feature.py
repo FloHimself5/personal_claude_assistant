@@ -81,7 +81,11 @@ class WorkoutsFeature(Feature):
                 except LookupError as e:
                     return f"🏋 {e}."
                 await svc.finished(s)
-                return f"🏋 Saved: {s['minutes']} min, {s['sets']} sets, {s['volume']:g} kg volume."
+                from .chatplan import proposal_lines
+
+                tail = "".join(f"\n✓ {ln}" for ln in proposal_lines(svc, s))
+                tail = f"\nNext time (tell the assistant to apply):{tail}" if tail else ""
+                return f"🏋 Saved: {s['minutes']} min, {s['sets']} sets, {s['volume']:g} kg volume.{tail}"
             w = svc.active()
             head = f"Workout open since {w.started_at[11:16]}." if w else "No workout open."
             week = svc.week_line() or "No workouts this week yet."
@@ -91,13 +95,27 @@ class WorkoutsFeature(Feature):
         return {"workout": workout}
 
     def collectors(self) -> dict[str, Collector]:
-        if not self.cfg.weekly_line:
-            return {}
         from ..routines.collectors import KINDS
 
+        svc = self.svc
+        out: dict[str, Collector] = {}
+        if self.cfg.briefing_line:
+            if "training_next" not in KINDS["briefing"]:
+                KINDS["briefing"].append("training_next")
+
+            async def training_next(ctx: Any, kind: str) -> Any:
+                from .chatplan import next_up_line
+
+                if svc is None or kind != "briefing":
+                    return None
+                line = next_up_line(svc, ctx.now.date())
+                return [line] if line else None
+
+            out["training_next"] = training_next
+        if not self.cfg.weekly_line:
+            return out
         if "workouts" not in KINDS["weekly"]:
             KINDS["weekly"].append("workouts")
-        svc = self.svc
 
         async def workouts(ctx: Any, kind: str) -> Any:
             if svc is None or kind != "weekly":
@@ -105,7 +123,8 @@ class WorkoutsFeature(Feature):
             line = svc.week_line(ctx.now.date())
             return [line] if line else None
 
-        return {"workouts": workouts}
+        out["workouts"] = workouts
+        return out
 
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from .api import register

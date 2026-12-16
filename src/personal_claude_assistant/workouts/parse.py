@@ -118,8 +118,40 @@ class _Cut:
         return found
 
 
+_WXR = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|lbs?)?\s*x\s*(\d+)(?![\d.]|\s*(?:kg|lbs?|min|sec|s\b|m\b))", re.I)
+
+
+def _weight_x_reps_list(text: str, unit: str) -> Parsed | None:
+    """ "bench 60x8, 60x8, 55x6": two or more weight x reps groups, one set each (None = not this shape)."""
+    found = list(_WXR.finditer(text))
+    if len(found) < 2:
+        return None
+    for a, b in zip(found, found[1:], strict=False):
+        if not re.search(r"[,;&]|\band\b|\bund\b", text[a.end() : b.start()]):
+            return None  # "20x8x3x2" is not a list
+    rest = _WXR.sub(" ", text)
+    words = [w for w in re.split(r"[\s,;&+]+|\band\b|\bund\b", rest) if w]
+    if any(re.search(r"\d", w) for w in words):
+        return None
+    while words and words[0] in FILLERS:
+        words.pop(0)
+    while words and words[-1] in FILLERS:
+        words.pop()
+    sets = []
+    for m in found:
+        kg, reps = to_kg(float(m[1]), m[2] or unit), int(m[3])
+        if not (0 < kg <= MAX_KG and 1 <= reps <= MAX_REPS):
+            return None
+        sets.append(SetIn(kg, reps))
+    if not 1 <= len(sets) <= MAX_SETS:
+        return None
+    return Parsed(" ".join(words), sets)
+
+
 def parse(text: str, unit: str = "kg") -> Parsed | None:
     """`unit`: what a bare weight ("mit 60") means ("kg" or "lb")."""
+    if (multi := _weight_x_reps_list(_prep(text), unit)) is not None:
+        return multi
     c = _Cut(_prep(text))
     warmup = bool(c.take(_WARMUP.pattern))
     rpe = None

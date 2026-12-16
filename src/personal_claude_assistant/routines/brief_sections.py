@@ -137,7 +137,7 @@ def build(
         ),
         "todos": _todos(facts.get("todos") or {}, 2 if weekend else 3),
         "parcels": ([str(x) for x in facts.get("parcels") or []], []),
-        "health": ([str(x) for x in facts.get("health") or []], []),
+        "health": ([str(x) for x in [*(facts.get("health") or []), *(facts.get("training_next") or [])]], []),
         "foryou": ([str(x) for x in facts.get("for_you") or []], []),
         "app": ([x for x in (one_line, *(week or []), *(slept or [])) if x], []),
     }

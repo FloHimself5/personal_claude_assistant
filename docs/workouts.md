@@ -76,5 +76,6 @@ workouts:
   share_partner: false
   stale_hours: 4
   weekly_line: true
+  briefing_line: true  # "Next up: type (last done N days ago)" in the daily briefing
   rest_seconds: 120
 ```

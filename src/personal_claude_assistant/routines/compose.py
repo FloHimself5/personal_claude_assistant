@@ -193,6 +193,7 @@ def render_template(kind: str, facts: dict[str, Any], now: datetime) -> str:
     else:
         section("Markets", st or [])
     section("Football", facts.get("football") or [])
+    section("Training", facts.get("training_next") or [])
     section("For you", facts.get("for_you") or [])
     section("Headlines", [_headline(h) for h in facts.get("news") or []])
     m = facts.get("mail")

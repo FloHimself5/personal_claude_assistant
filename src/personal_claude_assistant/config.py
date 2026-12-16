@@ -1828,6 +1828,9 @@ class WorkoutsConfig(BaseModel):
     """An open workout idle this long is closed at its last set."""
     weekly_line: bool = True
     """Add the training line (sessions, sets, volume, PRs) to the weekly review."""
+    briefing_line: bool = True
+    """Add "Next up: <type> (last done N days ago)" to the daily briefing when a workout type exists and
+    no workout was started today (rotation in list order)."""
     rest_seconds: int = Field(120, ge=0, le=900)
     """Default rest timer on the phone."""
 
