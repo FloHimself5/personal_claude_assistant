@@ -10,7 +10,7 @@ Rules (open, unarchived rows only):
   TEST   test step / checklist text, or "Test <word> ..." -> archived, kind=test (review the plan: a real
          task that merely starts with "Test" would match too)
   ERR    error-looking text (error #N, Traceback, ...)   -> reported for you (archived with --archive-errors)
-  DEV    project "Jarvis" (a bug or dev task)             -> reported for you (archived with --archive-dev)
+  DEV    project "Jarvis" (a bug or dev task)   -> reported for you (--archive-dev archives as kind=note)
   SLIP   more than 3 days overdue                        -> reported for the user, untouched
 `--apply` first copies the database (`<db>.bak-<ts>`) and writes an action log with the before-images
 (`<db>.cleanup-<ts>.json`); `--undo <log>` restores those rows. Run it while the assistant is stopped or
@@ -48,7 +48,7 @@ def classify(t: Todo, now: datetime) -> tuple[str, str | None]:
     if _ERROR_RE.search(t.text):
         return "ERR", "error"
     if (t.project or "").strip().lower() == "jarvis":
-        return "DEV", "dev"
+        return "DEV", "note"
     if is_slipped(t, now):
         return "SLIP", None
     return "KEEP", None
