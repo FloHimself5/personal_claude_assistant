@@ -21,6 +21,7 @@ h4{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05e
 label{display:flex;align-items:center;gap:6px;padding:1px 0;cursor:pointer}
 .sw{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
 .sl{width:14px;height:3px;display:inline-block;flex:none}
+select{max-width:100%;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
 input[type=search]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
 button.b{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:3px 8px;cursor:pointer;font:inherit;margin:2px 2px 2px 0}
 button.b.on{background:#3b82f6;color:#fff;border-color:#3b82f6}
@@ -28,7 +29,7 @@ button.b.on{background:#3b82f6;color:#fff;border-color:#3b82f6}
 a.n{color:#3b82f6;cursor:pointer;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line);font-size:12px}
 th{cursor:pointer;position:sticky;top:-10px;background:var(--panel)}tr.r{cursor:pointer}tr.r:hover{background:var(--hull)}
-td.id{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td.id{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #stat{position:absolute;left:8px;bottom:6px;color:var(--mut);font-size:11px;pointer-events:none}
 #legend{position:absolute;right:8px;bottom:6px;color:var(--mut);font-size:11px;text-align:right;pointer-events:none}
 .cl{display:flex;justify-content:space-between;cursor:pointer;padding:1px 2px}.cl:hover{background:var(--hull)}
@@ -43,6 +44,7 @@ td.id{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   <h4>Node kinds</h4><div id="fk"></div>
   <h4>Edge kinds</h4><div id="fe"></div>
   <h4>Options</h4>
+  <label>edges: <select id="oEd"><option value="focus">focus only (in-cluster + selected/found)</option><option value="all">all</option></select></label>
   <label><input type="checkbox" id="oTT"> show import edges between test files</label>
   <label><input type="checkbox" id="oLab" checked> labels</label>
   <label><input type="checkbox" id="oHull" checked> cluster hulls</label>
@@ -75,7 +77,7 @@ for (const e of E) { outL.get(e.s).push(e); inL.get(e.d).push(e); }
 const kinds = [...new Set(N.map(n => n.kind))].sort();
 const ekinds = [...new Set(E.map(e => e.k))].sort();
 const clusters = [...new Set(N.map(n => n.cl))].sort();
-const S = {hideK:new Set(["test","config_key"]), hideE:new Set(), col:new Set(), sel:null, nb:0, hits:new Set(), ttEdges:false, labels:true, hulls:true};
+const S = {hideK:new Set(["test","config_key"]), hideE:new Set(), col:new Set(), sel:null, nb:0, hits:new Set(), ttEdges:false, labels:true, hulls:true, edges:"focus"};
 // cluster anchors on a spiral, spacing by size
 const anchor = new Map();
 { const cnt = new Map(); for (const n of N) cnt.set(n.cl,(cnt.get(n.cl)||0)+1);
@@ -91,8 +93,7 @@ function nbSet(){ if(!S.sel||!S.nb) return null; const seen=new Set([S.sel]); le
 function recompute(){
   const nb = nbSet(); rep = new Map(); V = []; const sm = new Map();
   for (const n of N) {
-    if (nb ? !nb.has(n) : S.hideK.has(n.kind)) continue;
-    if (nb && S.hideK.has(n.kind) && n !== S.sel && false) continue;
+    if (nb ? !nb.has(n) || (S.hideK.has(n.kind) && n !== S.sel) : S.hideK.has(n.kind)) continue;
     if (S.col.has(n.cl)) { const s = superNode(n.cl); if(!sm.has(s)){ s.members=[]; sm.set(s,1); V.push(s);} s.members.push(n); s.loc += 0; rep.set(n,s); }
     else { rep.set(n,n); V.push(n); }
   }
@@ -127,7 +128,7 @@ function step(){
 }
 let raf = 0;
 function tick(){ raf = 0; let mv = 1; for (let i=0;i<2;i++) mv = step(); draw();
-  if (alpha > 0.015 && (mv > 0.02 || alpha > 0.1)) raf = requestAnimationFrame(tick); else { alpha = 0; draw(); } }
+  if (alpha > 0.015 && (mv > 0.02 || alpha > 0.1)) raf = requestAnimationFrame(tick); else { alpha = 0; draw(); updateStats(); } }
 // ---- render
 const cv = $("#c"), ctx = cv.getContext("2d"); let W=0,H=0,T={x:0,y:0,k:1}, dpr = 1;
 function resize(){ dpr = window.devicePixelRatio||1; W = cv.clientWidth; H = cv.clientHeight; cv.width = W*dpr; cv.height = H*dpr; draw(); }
@@ -143,11 +144,11 @@ function draw(){
   if (S.hulls) { const by = new Map(); for (const n of V){ if(n.kind==="cluster") continue; let a=by.get(n.cl); if(!a){a=[];by.set(n.cl,a);} a.push(n);}
     ctx.lineJoin="round"; for (const [c,a] of by){ const pad=14*T.k; const pts=[]; for(const n of a){ const x=sx(n.x),y=sy(n.y); pts.push([x-pad,y-pad],[x+pad,y-pad],[x-pad,y+pad],[x+pad,y+pad]); }
       const h = hull(pts); if (h.length<3) continue; ctx.beginPath(); h.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.closePath(); ctx.fillStyle=css("--hull"); ctx.fill(); ctx.strokeStyle=css("--hullb"); ctx.lineWidth=1; ctx.stroke();
-      ctx.fillStyle=css("--mut"); ctx.font="bold 11px system-ui"; ctx.textAlign="center"; let mx=0,my=1e9; for(const p of h){ mx+=p[0]; if(p[1]<my) my=p[1]; } ctx.fillText(c+" ("+a.length+")", mx/h.length, my-3); } }
+      if (a.length<3 && T.k<0.8) continue; ctx.fillStyle=css("--mut"); ctx.font="bold 11px system-ui"; ctx.textAlign="center"; let mx=0,my=1e9; for(const p of h){ mx+=p[0]; if(p[1]<my) my=p[1]; } ctx.fillText(c+" ("+a.length+")", mx/h.length, my-3); } }
   const focus = S.sel, dim = S.hits.size>0;
   // edges
   ctx.globalAlpha = parseFloat(css("--edge"));
-  for (const e of VE){ const hot = focus && (e.s===focus||e.d===focus); if (dim && !(S.hits.has(e.s)||S.hits.has(e.d))) continue;
+  for (const e of VE){ const hot = focus && (e.s===focus||e.d===focus); const hit = dim && (S.hits.has(e.s)||S.hits.has(e.d)); if (S.edges==="focus" && !nbs && !hot && !hit && e.s.cl!==e.d.cl && e.s.kind!=="cluster" && e.d.kind!=="cluster") continue; if (dim && !(S.hits.has(e.s)||S.hits.has(e.d))) continue;
     ctx.strokeStyle = EC[e.k]||"#888"; ctx.lineWidth = hot?2.2:Math.min(0.6+Math.log2(1+e.w)*0.4,2); ctx.globalAlpha = hot?0.95:parseFloat(css("--edge"))*(e.s.cl===e.d.cl?1:0.3);
     ctx.beginPath(); ctx.moveTo(sx(e.s.x),sy(e.s.y)); ctx.lineTo(sx(e.d.x),sy(e.d.y)); ctx.stroke(); }
   ctx.globalAlpha = 1;
@@ -162,6 +163,7 @@ function draw(){
     if ((S.labels && T.k>1.6 && r>3.5) || n===S.sel || S.hits.has(n) || n.kind==="cluster"){ ctx.fillStyle=fg; ctx.font="10px system-ui"; ctx.textAlign="left"; ctx.fillText(n.kind==="cluster"?n.cl+" +"+n.fi:short(n.id), x+r+4, y+3); } }
   ctx.globalAlpha = 1;
 }
+const disp = id => id.replace(/^[a-z_]+:/,"").replace(/^personal_claude_assistant\./,"");
 const short = id => id.replace(/^[a-z_]+:/,"").split(".").slice(-2).join(".");
 function updateStats(){ $("#stat").textContent = V.length+" nodes, "+VE.length+" edges shown (of "+N.length+" / "+E.length+")"+(alpha>0?" - settling":""); }
 // ---- interaction
@@ -185,7 +187,7 @@ function tab(t){ document.querySelectorAll("#tabs button").forEach(b=>b.classLis
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function showNode(n){ const p=$("#p-i"); if(!n){ p.innerHTML='<span class="mut">Click a node.</span>'; return; } tab("i");
-  const li=(arr,key)=>arr.slice(0,200).map(e=>'<a class="n" data-id="'+esc(e[key].id)+'" title="'+esc(e.k)+'">'+esc(e[key].id)+' <span class="mut">'+esc(e.k)+'</span></a>').join("")||'<span class="mut">none</span>';
+  const li=(arr,key)=>arr.slice(0,200).map(e=>'<a class="n" data-id="'+esc(e[key].id)+'" title="'+esc(e.k)+'">'+esc(disp(e[key].id))+' <span class="mut">'+esc(e.k)+'</span></a>').join("")||'<span class="mut">none</span>';
   const ins=inL.get(n).filter(e=>e.k!=="tests"), outs=outL.get(n);
   p.innerHTML='<b style="word-break:break-all">'+esc(n.id)+'</b><br><span class="mut">'+esc(n.kind)+' - cluster '+esc(n.cl)+'</span><br>path: '+esc(n.path||"-")+'<br>loc: '+n.loc+' | fan-in '+n.fi+' | fan-out '+n.fo+(n.calls!=null?' | calls '+n.calls+(n.seen?' (last '+esc(n.seen)+')':''):'')+'<br>tags: '+(n.tags.join(", ")||"-")+
    '<p><button class="b'+(S.nb===0?" on":"")+'" data-nb="0">all</button><button class="b'+(S.nb===1?" on":"")+'" data-nb="1">neighbourhood 1</button><button class="b'+(S.nb===2?" on":"")+'" data-nb="2">neighbourhood 2</button><button class="b" id="bcol">collapse cluster</button></p>'+
@@ -200,6 +202,7 @@ function renderFilters(){ $("#fk").innerHTML=kinds.map(k=>'<label><input type="c
 function renderClusters(){ const cnt=new Map(); for(const n of N) if(!S.hideK.has(n.kind)) cnt.set(n.cl,(cnt.get(n.cl)||0)+1);
   $("#cl").innerHTML=[...cnt.entries()].sort((a,b)=>b[1]-a[1]).map(([c,k])=>'<div class="cl" data-c="'+esc(c)+'"><span>'+(S.col.has(c)?"[+] ":"[-] ")+esc(c)+'</span><span class="mut">'+k+'</span></div>').join("");
   document.querySelectorAll("#cl .cl").forEach(d=>d.onclick=()=>{ const c=d.dataset.c; S.col.has(c)?S.col.delete(c):S.col.add(c); recompute(); renderClusters(); }); }
+$("#oEd").onchange=e=>{ S.edges=e.target.value; draw(); };
 $("#oTT").onchange=e=>{ S.ttEdges=e.target.checked; recompute(); };
 $("#oLab").onchange=e=>{ S.labels=e.target.checked; draw(); };
 $("#oHull").onchange=e=>{ S.hulls=e.target.checked; draw(); };
@@ -221,10 +224,11 @@ for(const n of N){ const base={n,id:n.id,loc:n.loc,fi:n.fi,calls:n.calls==null?-
   if((n.kind==="py_module"||n.kind==="kt_file")&&n.loc>=250&&n.fi<=1&&!n.tags.includes("entry_point")) D.push({...base,cat:"big, low fan-in"}); }
 let dsort={k:"loc",dir:-1}, dcat="all";
 function renderD(){ const cats=["all",...new Set(D.map(d=>d.cat))]; $("#dcat").innerHTML=cats.map(c=>'<button class="b'+(c===dcat?" on":"")+'" data-c="'+c+'">'+c+(c==="all"?"":" "+D.filter(d=>d.cat===c).length)+'</button>').join("")+'<div class="mut">'+(hasUsage?"":"No usage data loaded - zero-call list empty. ")+'click a row to focus</div>';
+  const total=D.filter(d=>dcat==="all"||d.cat===dcat).length;
   document.querySelectorAll("#dcat button").forEach(b=>b.onclick=()=>{ dcat=b.dataset.c; renderD(); });
   const rows=D.filter(d=>dcat==="all"||d.cat===dcat).sort((a,b)=>{ const x=a[dsort.k],y=b[dsort.k]; return (x<y?-1:x>y?1:0)*dsort.dir; });
-  $("#dt tbody").innerHTML=rows.slice(0,600).map((d,i)=>'<tr class="r" data-i="'+i+'"><td>'+esc(d.cat)+'</td><td class="id" title="'+esc(d.id)+'">'+esc(d.id)+'</td><td>'+d.loc+'</td><td>'+d.fi+'</td><td>'+(d.calls<0?"-":d.calls)+'</td></tr>').join("");
-  $("#dt tbody").querySelectorAll("tr").forEach(tr=>tr.onclick=()=>{ const d=rows[+tr.dataset.i]; select(d.n,true); tab("d"); }); }
+  $("#dt tbody").innerHTML=rows.slice(0,600).map((d,i)=>'<tr class="r" data-i="'+i+'"><td>'+esc(d.cat)+'</td><td class="id" title="'+esc(d.id)+'">'+esc(disp(d.id))+'</td><td>'+d.loc+'</td><td>'+d.fi+'</td><td>'+(d.calls<0?"-":d.calls)+'</td></tr>').join("")+(total>600?'<tr><td colspan="5" class="mut">showing 600 of '+total+" - narrow with the category buttons</td></tr>":"");
+  $("#dt tbody").querySelectorAll("tr.r").forEach(tr=>tr.onclick=()=>{ const d=rows[+tr.dataset.i]; select(d.n,true); tab("d"); }); }
 document.querySelectorAll("#dt th").forEach(th=>th.onclick=()=>{ const k=th.dataset.k; dsort=dsort.k===k?{k,dir:-dsort.dir}:{k,dir:k==="id"||k==="cat"?1:-1}; renderD(); });
 renderFilters(); renderClusters(); renderD(); resize(); recompute(); for(let i=0;i<150;i++) step(), alpha*=0.97; alpha=0.3; fit(); heat(0.3);
 </script>

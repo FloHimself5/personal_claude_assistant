@@ -154,3 +154,21 @@ def test_viewer_self_contained(tmp_path):
     assert "http://" not in html and "https://" not in html
     assert "<script src" not in html and "<link" not in html
     assert "</script>" not in html.split('id="graph"')[1].split("</script>")[0]
+
+
+def test_viewer_controls_present(tmp_path):
+    make_tree(tmp_path / "repo")
+    html = viewer.render(build.build(tmp_path / "repo"))
+    for needle in (
+        'id="oEd"',
+        'value="focus"',
+        'value="all"',
+        'id="bRe"',
+        'id="bAll"',
+        'id="bCol"',
+        'data-nb="1"',
+        'data-nb="2"',
+        'id="dt"',
+        "showing 600 of",
+    ):
+        assert needle in html, needle
