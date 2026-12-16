@@ -172,6 +172,9 @@ def instance_row(r: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+WIFI_CACHE_SECONDS = 20.0
+
+
 def app_api_router(
     channel: AppChannel,
     devices: DeviceStore,
@@ -217,6 +220,7 @@ def app_api_router(
     glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
     display: Any | None = None,
     guest_wifi: Any | None = None,
+    wifi_current: Callable[[], Awaitable[Any]] | None = None,
     local_pairing: LocalKioskPairing | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=PREFIX)
@@ -226,6 +230,7 @@ def app_api_router(
     per_device: dict[int, SlidingLimit] = {}
     session_limit: dict[int, SlidingLimit] = {}
     secret = channel.log.secret()
+    wifi_cache: dict[str, tuple[float, Any]] = {}  # kiosk.guest_wifi source=current, WIFI_CACHE_SECONDS
 
     def limited() -> HTTPException:
         return HTTPException(429, "rate limited", headers={"Retry-After": "60"})
@@ -1094,11 +1099,21 @@ def app_api_router(
     @router.get("/kiosk/wifi")
     async def kiosk_wifi(device: Authed) -> JSONResponse:
         """Guest Wi-Fi + QR (`kiosk/wifi.py`, `kiosk.guest_wifi`); 404 when not configured. Never logged."""
-        from ..kiosk.wifi import wifi_info
+        from ..kiosk.wifi import current_wifi, wifi_info
 
         if guest_wifi is None:
             raise HTTPException(404, "guest Wi-Fi is not configured")
-        return JSONResponse(wifi_info(guest_wifi), headers={"Cache-Control": "no-store"})
+        info: Any = guest_wifi
+        if getattr(guest_wifi, "source", "config") == "current":
+            now = clock()
+            cached = wifi_cache.get("v")
+            if cached is None or now - cached[0] >= WIFI_CACHE_SECONDS:
+                cached = (now, await (wifi_current or current_wifi)())
+                wifi_cache["v"] = cached
+            info = cached[1]
+            if info is None:
+                raise HTTPException(404, "no Wi-Fi connection available")
+        return JSONResponse(wifi_info(info), headers={"Cache-Control": "no-store"})
 
     @router.post("/kiosk/display")
     async def kiosk_display_set(device: Authed, request: Request) -> dict[str, Any]:

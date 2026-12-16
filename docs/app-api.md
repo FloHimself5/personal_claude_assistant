@@ -44,7 +44,7 @@ token goes only to the device that redeems the code; it is stored hashed and nev
   set-home location body is 403), `GET /plugs`, `POST /plugs/{name}`, `GET /todos`, `POST /upload` (one audio clip only, other files `415`;
   transcribed into the kiosk's own chat, the spoken `audio` reply comes with its signed `/files/` URL as for the
   app) `GET /kiosk/glance?lang=de|en` and `GET`/`POST /kiosk/display` (host screen brightness, see below). Everything else is `403`.
-- **Guest Wi-Fi** (`kiosk.guest_wifi`, guest network only): `GET /kiosk/wifi` -> `{ssid, password, security, hidden, payload, qr_svg}` (`payload` = `WIFI:T:..;S:..;P:..;;` with escaping, `qr_svg` inline SVG); `404` when not configured; `Cache-Control: no-store`.
+- **Guest Wi-Fi** (`kiosk.guest_wifi`, guest network only): `GET /kiosk/wifi` -> `{ssid, password, security, hidden, payload, qr_svg}` (`payload` = `WIFI:T:..;S:..;P:..;;` with escaping, `qr_svg` inline SVG); `404` when not configured (or, with `source: current`, when no Wi-Fi is readable from NetworkManager; that result is cached 20 s); `Cache-Control: no-store`.
 - **Display** (`kiosk.display_control: true`, Linux with KDE Plasma, server and kiosk on the same machine): `GET /kiosk/display` -> `{available, percent, levels}`; `POST /kiosk/display {percent}` sets the host screen brightness through PowerDevil on the session bus (1..100; `0` is refused so the screen cannot be blacked out; `400` for a bad value, `404` when the option is off or the call fails).
 - **Glance:** `{time, timezone, lang, weather, departures, sun}`; `weather` = `{min, max, rain_pct, sky, summary}`
   (home weather), `departures` = `{stop, items: [{time, line, direction, delay_min, cancelled}]}` (saved transit

@@ -733,6 +733,10 @@ kiosk:                        # the /kiosk page's host (docs/kiosk.md)
   display_control: false      # true: the page may set the host screen brightness (Linux + KDE Plasma, user session only)
   auto_pair_local: false      # true: a kiosk page on THIS machine (loopback, no proxy) re-pairs itself without a code; any local process can then get a kiosk token (kiosk scope only)
   # guest_wifi:               # Settings shows a QR guests scan to join; use a GUEST network, the kiosk is a shared display
+  #   source: current         # recommended: the Wi-Fi this host is connected to right now (NetworkManager, service in the user session)
+  # Alternative, a fixed network:
+  # guest_wifi:
+  #   source: config          # default
   #   ssid: GuestNet
   #   password: correct-horse-battery   # 8-63 chars for WPA; empty for security: nopass
   #   security: WPA           # WPA | WEP | nopass

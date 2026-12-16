@@ -171,7 +171,14 @@ address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST
 by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
 
 ## Guest Wi-Fi QR (optional, off by default)
-`config.yaml`: `kiosk: {guest_wifi: {ssid: GuestNet, password: correct-horse-battery, security: WPA, hidden: false}}`
+Recommended: `config.yaml`: `kiosk: {guest_wifi: {source: current}}`. The QR then always describes the Wi-Fi the
+host is connected to **right now**, read live from NetworkManager (`nmcli`, fixed argv, no shell, 5 s timeouts),
+so it follows the network automatically; no ssid or password in the config. Needs Linux with NetworkManager and
+the server running in the user's own session (a systemd user service): only there `nmcli -s` may read the
+password without root. Result is cached for 20 s. `404` when there is no active Wi-Fi (Ethernet only), the
+network is WEP, or the password is unreadable (for example from a plain SSH session).
+
+Alternative, a fixed network (`source: config`, the default): `kiosk: {guest_wifi: {ssid: GuestNet, password: correct-horse-battery, security: WPA, hidden: false}}`
 (see `config.example.yaml`; `security` is `WPA` (password 8-63 chars), `WEP` or `nopass` (empty password); ssid 1-32
 chars). Use a **guest network only**: the kiosk is a shared display, so anybody at it can read the password.
 `GET /api/v1/kiosk/wifi` (kiosk allow-list, owner tokens too) returns `{ssid, password, security, hidden, payload,

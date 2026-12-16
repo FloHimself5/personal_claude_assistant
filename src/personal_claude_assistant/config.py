@@ -2111,15 +2111,20 @@ class PlugsConfig(BaseModel):
 
 class GuestWifiConfig(BaseModel):
     """`kiosk.guest_wifi`: the guest network shown as a QR code on the kiosk (`GET /api/v1/kiosk/wifi`).
-    Use a GUEST network only: the kiosk is a shared display."""
+    `source: current` reads the Wi-Fi the host is connected to right now from NetworkManager (no ssid/password
+    needed); `source: config` (default) uses the fixed values below. Use a GUEST network only: the kiosk is a
+    shared display."""
 
-    ssid: str
+    source: Literal["config", "current"] = "config"
+    ssid: str = ""
     password: str = ""
     security: Literal["WPA", "WEP", "nopass"] = "WPA"
     hidden: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> GuestWifiConfig:
+        if self.source == "current":
+            return self
         if not 1 <= len(self.ssid) <= 32:
             raise ValueError("kiosk.guest_wifi.ssid must be 1-32 characters")
         if self.security == "nopass":
