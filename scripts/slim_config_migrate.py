@@ -73,7 +73,13 @@ def features_from_diff(spec: str) -> list[str]:
         raise SystemExit("--from-diff expects OLD..NEW")
     srcs = []
     for ref in (old, new):
-        r = subprocess.run(["git", "show", f"{ref}:{_CONFIG_PY}"], capture_output=True, text=True)
+        r = subprocess.run(
+            ["git", "show", f"{ref}:{_CONFIG_PY}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         if r.returncode:
             raise SystemExit(f"git show {ref}:{_CONFIG_PY} failed: {r.stderr.strip()}")
         srcs.append(_paths(r.stdout))
@@ -206,7 +212,7 @@ def _load_features(args: argparse.Namespace) -> list[str]:
     elif args.features_file:
         names = [
             ln.split("#")[0].strip()
-            for ln in Path(args.features_file).read_text().splitlines()
+            for ln in Path(args.features_file).read_text(encoding="utf-8").splitlines()
             if ln.split("#")[0].strip()
         ]
         names = [n for ln in names for n in ln.replace(",", " ").split()]
