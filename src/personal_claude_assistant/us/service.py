@@ -471,7 +471,7 @@ class UsService:
             self.answering = False
             return None
         q = self._question_text(self.store.question_for(qdate) or "")
-        return f'[us: the user is answering "{q}". If their message is the answer call us_question_answer with their words; if they decline call us_question_skip.]'
+        return f'[us: the user is answering "{q}". If their message is the answer call us_question_answer with their words; if they decline call us_question_answer with skip=true.]'
 
     # -- appreciation notes (C31) --------------------------------------------------------------
     def send_note(self, text: str) -> str:
