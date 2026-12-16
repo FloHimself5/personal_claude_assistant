@@ -8,6 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "codemap"))
 import build  # noqa: E402
+import usage  # noqa: E402
+import viewer  # noqa: E402
 
 
 def w(root: Path, rel: str, text: str) -> None:
@@ -116,3 +118,39 @@ def test_usage_private_and_output(tmp_path):
     assert str(priv) not in (out / "graph.json").read_text()
     # without the flag nothing private is scanned
     assert "script:private/job.sh" not in {n["id"] for n in build.build(root)["nodes"]}
+
+
+LOG = (
+    "2026-12-14 10:40:32,105 INFO    x.tool_watch: tool search: key=K then_used=plug_set\n"
+    "2026-12-14 10:40:32,107 INFO    x.agent: turn done key=K turns=3 in=1 out=2 cost=0 error=False ms: "
+    "total=5 tools=ToolSearch,plug_set\n"
+    "2026-12-15 09:00:00,000 INFO    x.agent: turn done key=K turns=1 error=False ms: total=5 "
+    "tools=shopping_add:2,plug_set\n"
+    "2026-12-15 09:00:01,000 INFO    x.agent: turn done key=K turns=1 error=False ms: total=5 tools=-\n"
+    "2026-12-15 09:00:02,000 INFO    x.agent: user said secret words here\n"
+)
+
+
+def test_usage_aggregation(tmp_path):
+    d = tmp_path / "logs"
+    d.mkdir()
+    (d / "assistant-1.log").write_text(LOG)
+    out = tmp_path / "usage.json"
+    assert usage.main([str(d), "--out", str(out)]) == 0
+    u = json.loads(out.read_text())
+    assert u["plug_set"] == 2 and u["shopping_add"] == 2 and u["ToolSearch"] == 1
+    assert u["_last_seen"]["plug_set"] == "2026-12-15"
+    assert "secret" not in out.read_text()
+    root = tmp_path / "repo"
+    make_tree(root)
+    ids = {n["id"]: n for n in build.build(root, usage={"note_add": 0, "_last_seen": {}})["nodes"]}
+    assert ids["tool:note_add"]["meta"]["calls"] == 0
+
+
+def test_viewer_self_contained(tmp_path):
+    make_tree(tmp_path / "repo")
+    html = viewer.render(build.build(tmp_path / "repo"))
+    assert 'type="application/json"' in html and "tool:note_add" in html
+    assert "http://" not in html and "https://" not in html
+    assert "<script src" not in html and "<link" not in html
+    assert "</script>" not in html.split('id="graph"')[1].split("</script>")[0]

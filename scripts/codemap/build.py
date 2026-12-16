@@ -23,12 +23,12 @@ node: id, kind, path, loc, cluster, tags[], meta{}
 - meta.fan_in / meta.fan_out: distinct neighbours (inbound without test edges / outbound)
 - tags: orphan (no inbound edge, not an entry point), untested (py_module no test imports),
   entry_point, private (only from --private-dir), test
-- meta.calls: runtime call count from --usage (llm_tool nodes)
+- meta.calls: runtime call count from --usage (llm_tool; 0 = never seen), meta.last_seen
 
 edge: src, dst, kind, weight
 - kinds: imports registers calls_script calls_route tests uses_tool configures
 
---usage file format: JSON object {"tool_name": count}; a name matches llm_tool `tool:<name>`
+--usage file (see usage.py): {"tool_name": count, "_last_seen": {...}}; a name matches llm_tool `tool:<name>`
 (an `mcp__server__name` key matches by its last part).
 """
 
@@ -98,9 +98,15 @@ def finish(nodes: list[dict], edges: list[tuple], root: Path, usage: dict) -> di
             tags.add("untested")
         if x["kind"] == "llm_tool":
             name = i.split(":", 1)[1]
+            seen = usage.get("_last_seen", {})
             for k, v in usage.items():
+                if k.startswith("_"):
+                    continue
                 if k == name or k.rsplit("__", 1)[-1] == name:
                     x["meta"]["calls"] = x["meta"].get("calls", 0) + int(v)
+                    x["meta"]["last_seen"] = max(x["meta"].get("last_seen", ""), seen.get(k, ""))
+            if usage and "calls" not in x["meta"]:
+                x["meta"]["calls"] = 0
         x["tags"] = sorted(tags)
     nl = sorted(merged.values(), key=lambda n: (n["kind"], n["id"]))
     counts: dict[str, int] = {}
