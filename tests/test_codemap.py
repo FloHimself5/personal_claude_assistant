@@ -1,0 +1,118 @@
+"""Code map generator (scripts/codemap) on a small fixture tree."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "codemap"))
+import build  # noqa: E402
+
+
+def w(root: Path, rel: str, text: str) -> None:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def make_tree(root: Path) -> None:
+    pk = "src/mypkg"
+    w(root, "pyproject.toml", '[project.scripts]\nmyapp = "mypkg.main:run"\n')
+    w(root, f"{pk}/__init__.py", "")
+    w(root, f"{pk}/main.py", "from .core import util\ndef run(): ...\n")
+    w(root, f"{pk}/core/__init__.py", "")
+    w(root, f"{pk}/core/util.py", "X = 1\n")
+    w(root, f"{pk}/core/features_registry.py", 'BUILTIN: list[str] = ["notes.feature:NotesFeature"]\n')
+    w(root, f"{pk}/orphan.py", "Y = 2\n")
+    w(root, f"{pk}/notes/__init__.py", "")
+    w(
+        root,
+        f"{pk}/notes/feature.py",
+        "from ..core import util\n"
+        "class NotesFeature:\n"
+        "    def turn_servers(self):\n"
+        "        @tool('note_add', 'd', {})\n"
+        "        async def a(args): ...\n"
+        "        create_sdk_mcp_server(name='notes', tools=[a])\n"
+        "    def api_routes(self, router, deps):\n"
+        "        @router.get('/notes/{nid}')\n"
+        "        async def g(nid): ...\n",
+    )
+    w(root, "tests/test_notes.py", "from mypkg.notes import feature\n")
+    w(root, "scripts/a.py", "import subprocess\nsubprocess.run(['zsh', 'scripts/b.sh'])\n")
+    w(root, "scripts/b.sh", "uv run myapp\n")
+    w(root, "config.example.yaml", "notes: {}\nmcp_servers: {ext: {}}\n")
+    w(root, ".claude/agents/helper.md", "---\nname: helper\ntools: Read, note_add\n---\nbody\n")
+    w(
+        root,
+        "android/app/src/main/java/x/y/ui/Screen.kt",
+        'package x.y.ui\nimport x.y.net.Api\nclass Screen { fun f() = Api.get("/notes/${id}") }\n',
+    )
+    w(root, "android/app/src/main/java/x/y/net/Api.kt", "package x.y.net\nobject Api\n")
+    w(
+        root,
+        "android/app/src/main/java/x/y/MainActivity.kt",
+        "package x.y\nclass MainActivity : AppCompatActivity()\n",
+    )
+
+
+def edge_kinds(g: dict) -> set[tuple[str, str, str]]:
+    return {(e["src"], e["dst"], e["kind"]) for e in g["edges"]}
+
+
+def test_graph_nodes_and_edges(tmp_path):
+    make_tree(tmp_path)
+    g = build.build(tmp_path)
+    ids = {n["id"]: n for n in g["nodes"]}
+    ek = edge_kinds(g)
+    assert ids["tool:note_add"]["kind"] == "llm_tool"
+    assert ids["route:GET /notes/{nid}"]["kind"] == "route"
+    assert ids["feature:NotesFeature"]["kind"] == "feature"
+    assert ids["mcp:notes"]["kind"] == "mcp_server" and "mcp:ext" in ids
+    assert ids["cfg:notes"]["kind"] == "config_key"
+    assert ("feature:NotesFeature", "tool:note_add", "registers") in ek
+    assert ("feature:NotesFeature", "route:GET /notes/{nid}", "registers") in ek
+    assert ("py:mypkg.main", "py:mypkg.core.util", "imports") in ek
+    assert ("py:mypkg.core.features_registry", "py:mypkg.notes.feature", "imports") in ek
+    assert ("test:tests/test_notes.py", "py:mypkg.notes.feature", "tests") in ek
+    assert ("script:scripts/a.py", "script:scripts/b.sh", "calls_script") in ek
+    assert ("script:scripts/b.sh", "py:mypkg.main", "calls_script") in ek
+    assert ("agent:helper", "tool:note_add", "uses_tool") in ek
+    assert ("kt:android/app/src/main/java/x/y/ui/Screen.kt", "route:GET /notes/{nid}", "calls_route") in ek
+    assert any(k == "imports" and s.endswith("Screen.kt") and d.endswith("Api.kt") for s, d, k in ek)
+    assert ("cfg:notes", "py:mypkg.notes.feature", "configures") in ek
+
+
+def test_orphans_and_untested(tmp_path):
+    make_tree(tmp_path)
+    ids = {n["id"]: n for n in build.build(tmp_path)["nodes"]}
+    assert "orphan" in ids["py:mypkg.orphan"]["tags"]
+    assert "untested" in ids["py:mypkg.orphan"]["tags"]
+    assert "orphan" not in ids["py:mypkg.main"]["tags"]  # entry point
+    assert "untested" not in ids["py:mypkg.notes.feature"]["tags"]
+    assert ids["py:mypkg.core.util"]["meta"]["fan_in"] == 2
+    assert "entry_point" in ids["kt:android/app/src/main/java/x/y/MainActivity.kt"]["tags"]
+
+
+def test_usage_private_and_output(tmp_path):
+    root = tmp_path / "repo"
+    make_tree(root)
+    priv = tmp_path / "priv"
+    w(priv, "job.sh", "zsh scripts/b.sh\n")
+    out = tmp_path / "out"
+    usage = tmp_path / "u.json"
+    usage.write_text(json.dumps({"note_add": 7}))
+    rc = build.main(
+        ["--root", str(root), "--out", str(out), "--private-dir", str(priv), "--usage", str(usage)]
+    )
+    assert rc == 0
+    g = json.loads((out / "graph.json").read_text())
+    ids = {n["id"]: n for n in g["nodes"]}
+    assert ids["tool:note_add"]["meta"]["calls"] == 7
+    p = ids["script:private/job.sh"]
+    assert "private" in p["tags"] and p["path"] == ""
+    assert (out / "SCHEMA.md").exists() and (out / "nodes.csv").exists() and (out / "edges.csv").exists()
+    assert str(priv) not in (out / "graph.json").read_text()
+    # without the flag nothing private is scanned
+    assert "script:private/job.sh" not in {n["id"] for n in build.build(root)["nodes"]}
