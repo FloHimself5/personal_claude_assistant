@@ -26,8 +26,6 @@ LIBRARY_PROMPT = """\
 TOOL_NAMES = [
     "file_save",
     "file_find",
-    "file_info",
-    "file_list",
     "file_update",
     "file_delete",
     "file_write",
@@ -124,43 +122,37 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
 
     @tool(
         "file_find",
-        "Search the library (title, tags, summary, filename); best matches, newest first. Library ids can "
-        'be passed to create_agent as files. For "my files" as a whole, mention /files and the dashboard '
-        "Files page.",
+        "Look up library files. With id: details of one file (path, size, summary). With query: search "
+        "(title, tags, summary, filename), best matches first. With neither: the newest files (limit, "
+        "default 20), plus category counts when no category is given. category narrows search and list; "
+        '"vault" shows vault names only. Library ids can be passed to create_agent as files. For "my '
+        'files" as a whole, mention /files and the dashboard Files page.',
         {
             "type": "object",
-            "properties": {"query": {"type": "string"}, "category": {"type": "string"}},
-            "required": ["query"],
+            "properties": {
+                "id": file_id,
+                "query": {"type": "string", "description": "search text; omit to list the newest files"},
+                "category": {"type": "string"},
+                "limit": {"type": "integer", "description": "list mode only (default 20)"},
+            },
         },
     )
     async def file_find(args: dict[str, Any]) -> dict[str, Any]:
-        query, category = str(args.get("query") or ""), args.get("category") or None
-        is_vault = str(category or "").lower() == "vault"
-        lines = [] if is_vault else [e.line() for e in store.find(query, category)]
-        if category is None or is_vault:
-            lines += _vault_lines(store, query)
-        return _text("\n".join(lines) or "No matching files.")
-
-    @tool(
-        "file_info",
-        "Details of a library file (path, size, summary).",
-        {"type": "object", "properties": {"id": file_id}, "required": ["id"]},
-    )
-    async def file_info(args: dict[str, Any]) -> dict[str, Any]:
-        try:
-            e = store.get(_id(args))
-        except LibraryError as err:
-            return _text(str(err))
-        return _text(_info(store, e) if e else "No such file.")
-
-    @tool(
-        "file_list",
-        "Newest library files, optionally one category; without category also shows category counts.",
-        {"type": "object", "properties": {"category": {"type": "string"}, "limit": {"type": "integer"}}},
-    )
-    async def file_list(args: dict[str, Any]) -> dict[str, Any]:
         category = args.get("category") or None
-        if str(category or "").lower() == "vault":
+        is_vault = str(category or "").lower() == "vault"
+        if args.get("id") not in (None, ""):
+            try:
+                e = store.get(_id(args))
+            except LibraryError as err:
+                return _text(str(err))
+            return _text(_info(store, e) if e else "No such file.")
+        query = str(args.get("query") or "")
+        if query:
+            lines = [] if is_vault else [e.line() for e in store.find(query, category)]
+            if category is None or is_vault:
+                lines += _vault_lines(store, query)
+            return _text("\n".join(lines) or "No matching files.")
+        if is_vault:
             return _text("\n".join(_vault_lines(store)) or "The vault is empty.")
         entries = store.list(category, int(args.get("limit") or 20))
         vault = _vault_lines(store) if not category else []
@@ -286,7 +278,7 @@ def library_tools(store: LibraryStore, inbox: Path, choose: Choose | None = None
         except (LibraryError, OSError, ValueError) as err:
             return _text(str(err))
 
-    return [file_save, file_find, file_info, file_list, file_update, file_delete, file_write, file_read]
+    return [file_save, file_find, file_update, file_delete, file_write, file_read]
 
 
 def create_library_server(

@@ -134,16 +134,16 @@ async def test_tools_list_names_and_refuse_contents(lib, tmp_path):
     lib.vault.put(ID1, item_body())
     lib.vault.put(ID2, item_body("x", **HIDE))
     h = {t.name: t.handler for t in library_tools(lib, tmp_path / "inbox")}
-    listed = text(await h["file_list"]({}))
+    listed = text(await h["file_find"]({}))
     assert "🔒" in listed and "github-recovery-codes.txt" in listed and "Hidden item" in listed
     assert "vault 2" in listed
     found = text(await h["file_find"]({"query": "github"}))
     assert "🔒" in found and "github-recovery-codes.txt" in found and "Hidden item" not in found
-    assert "Hidden item" in text(await h["file_list"]({"category": "vault"}))
+    assert "Hidden item" in text(await h["file_find"]({"category": "vault"}))
     ref = f"vault:{ID1[:8]}"
     outputs = [
         text(await h["file_read"]({"id": ref})),
-        text(await h["file_info"]({"id": ref})),
+        text(await h["file_find"]({"id": ref})),
         text(await h["file_update"]({"id": ref, "title": "x"})),
         text(await h["file_delete"]({"id": ref})),
         text(await h["file_read"]({"category": "vault", "name": "github-recovery-codes.txt"})),
