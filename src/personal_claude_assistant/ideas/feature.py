@@ -27,11 +27,11 @@ class IdeasFeature(Feature):
         self.is_admin = True
 
     def build(self, ctx: FeatureContext, cfg: IdeasConfig) -> Any:
-        from .service import IdeasService
+        from .service import IdeasService, author_name
         from .store import IdeasStore
 
         inst = getattr(ctx.settings, "instance", None)
-        self.me = (getattr(inst, "person", "") or getattr(inst, "name", "").capitalize()) if inst else ""
+        self.me = author_name(ctx.settings)
         self.is_admin = getattr(inst, "role", "admin") == "admin"
         self.weekly = getattr(cfg, "weekly_line", True)
         self.svc = IdeasService(IdeasStore(ctx.settings.agent.workspace, by=self.me))

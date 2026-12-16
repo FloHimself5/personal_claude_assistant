@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import CaptureConfig
+from ..ideas.store import IdeasStore
 from ..tools.memory import append_daily
 from ..util.db import connect as locked_connect
 from .router import KINDS, Route, route
@@ -35,8 +36,10 @@ class CaptureService:
         kitchen: Any = None,
         classify: Classifier | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        ideas: IdeasStore | None = None,
     ) -> None:
         self.cfg, self.workspace, self.todos, self.kitchen = cfg, workspace, todos, kitchen
+        self.ideas = ideas if ideas is not None else IdeasStore(workspace, clock)
         self.classify, self.clock = classify, clock
         db.parent.mkdir(parents=True, exist_ok=True)
         self._db = locked_connect(db)
@@ -116,18 +119,8 @@ class CaptureService:
             t = self.todos.add(r.text, "short", None)
             return kind, {"id": t.id}, r.text
         if kind == "idea":
-            path = self.workspace / "plans" / "ideas.md"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            line = f"- {r.text}\n"
-            with path.open("a", encoding="utf-8") as f:
-                if (
-                    path.exists()
-                    and path.stat().st_size
-                    and not path.read_text(encoding="utf-8").endswith("\n")
-                ):
-                    f.write("\n")
-                f.write(line)
-            return kind, {"line": line}, r.text
+            idea = self.ideas.add(r.text, r.tag, "app")  # same inbox, line format and author as chat/voice
+            return kind, {"idea_id": idea.id}, r.text
         append_daily(self.workspace, r.text, self.clock())
         return "note", {"line": r.text}, r.text
 
@@ -146,7 +139,10 @@ class CaptureService:
         elif kind in ("reminder", "todo"):
             self.todos.delete(int(ref["id"]))
         elif kind == "idea":
-            self._drop_line(self.workspace / "plans" / "ideas.md", lambda ln: ln == ref["line"])
+            if "idea_id" in ref:
+                self.ideas.delete(ref["idea_id"])
+            else:  # token from before the ideas inbox: a raw line in plans/ideas.md
+                self._drop_line(self.workspace / "plans" / "ideas.md", lambda ln: ln == ref["line"])
         else:
             self._drop_line(
                 self.workspace / "memory" / f"{self.clock():%Y-%m-%d}.md",

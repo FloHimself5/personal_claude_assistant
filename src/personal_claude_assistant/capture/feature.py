@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..config import CaptureConfig
 from ..core.feature import ApiDeps, Feature, FeatureContext
+from ..ideas.service import author_name
+from ..ideas.store import IdeasStore
 from .service import CaptureService
 
 log = logging.getLogger("assistant")
@@ -43,6 +45,7 @@ class CaptureFeature(Feature):
             todos,
             ctx.get("kitchen"),
             self._classify,
+            ideas=IdeasStore(ctx.settings.agent.workspace, by=author_name(ctx.settings)),
         )
         return self.svc
 

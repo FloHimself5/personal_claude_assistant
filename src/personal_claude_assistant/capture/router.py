@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from ..ideas.service import ANNOY_PREFIX, ANNOYANCE
 from ..kitchen.units import parse_item
 
 KINDS = ("shopping", "reminder", "idea", "todo", "note")
@@ -22,6 +23,7 @@ class Route:
     due: str | None = None  # reminder: "YYYY-MM-DD HH:MM"
     items: list[tuple[str, float | None, str | None]] = field(default_factory=list)  # shopping
     rule: str = ""
+    tag: str = ""  # idea: tag for the ideas inbox ("annoyance")
 
 
 _PREFIX = re.compile(r"^\s*([A-Za-zäöüÄÖÜ\- ]{2,16}?)\s*[:：]\s*(.+)$", re.S)
@@ -158,6 +160,8 @@ def route(text: str, now: datetime | None = None) -> Route:
     raw = " ".join(text.split())
     if not raw:
         raise ValueError("empty text")
+    if (am := ANNOY_PREFIX.match(raw)) is not None:
+        return Route("idea", am["t"].strip(), rule="prefix annoyance", tag=ANNOYANCE)
     pm = _PREFIX.match(raw)
     forced = _PREFIXES.get(pm.group(1).strip().lower()) if pm else None
     body = pm.group(2).strip() if forced and pm else raw

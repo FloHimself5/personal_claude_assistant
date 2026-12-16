@@ -15,6 +15,7 @@ from personal_claude_assistant.capture.service import CaptureService
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.config import CaptureConfig
+from personal_claude_assistant.ideas.store import IdeasStore
 from personal_claude_assistant.kitchen.service import KitchenService
 from personal_claude_assistant.kitchen.store import KitchenStore
 from personal_claude_assistant.todos.store import TodoStore
@@ -96,10 +97,11 @@ async def test_files_and_undoes_each_kind(svc):
     svc.undo(out["undo_token"])
 
     out = await svc.capture("Idee: Pilz-App")
-    ideas = svc.workspace / "plans" / "ideas.md"
-    assert ideas.read_text() == "- Pilz-App\n"
-    svc.undo(out["undo_token"])
-    assert ideas.read_text() == ""
+    assert out["id"] is None and out["label"] == "ideas" and out["summary"] == "Pilz-App"
+    ideas = svc.workspace / "ideas.md"
+    assert "— Pilz-App (tags: general; from: app)" in ideas.read_text()
+    assert svc.undo(out["undo_token"])
+    assert "Pilz-App" not in ideas.read_text()
 
 
 async def test_unsure_line_uses_model_only_then_and_says_so(svc):
@@ -172,3 +174,47 @@ async def test_classify_sends_the_note_without_persona_or_memory():
 def test_feature_needs_todos(tmp_path):
     ctx = SimpleNamespace(get=lambda n: None)
     assert CaptureFeature().build(ctx, CaptureConfig()) is None
+
+
+def _svc(tmp_path, by, ws=None):
+    ws = ws or tmp_path / by
+    return CaptureService(
+        CaptureConfig(), tmp_path / f"{by}.db", ws, TodoStore(tmp_path / f"{by}-s.db"), None, None,
+        lambda: NOW, ideas=IdeasStore(ws, lambda: NOW, by=by),
+    )  # fmt: skip
+
+
+async def test_idea_is_stamped_and_annoyance_tagged_and_undone_exactly(tmp_path):
+    s = _svc(tmp_path, "Alex")
+    a = await s.capture("idea: dark mode")
+    b = await s.capture("Nervt: der Wasserkocher tropft")
+    c = await s.capture("annoys me: slow start")
+    lines = (s.workspace / "ideas.md").read_text().splitlines()
+    assert lines[-3] == "- 2026-12-11 10:00 — dark mode (tags: general; from: app; by: Alex)"
+    assert lines[-2].endswith("der Wasserkocher tropft (tags: annoyance; from: app; by: Alex)")
+    assert lines[-1].endswith("slow start (tags: annoyance; from: app; by: Alex)")
+    assert all(set(x) == {"routed_to", "label", "id", "undo_token", "via", "summary"} for x in (a, b, c))
+    assert s.undo(b["undo_token"])
+    text = (s.workspace / "ideas.md").read_text()
+    assert "Wasserkocher" not in text and "dark mode" in text and "slow start" in text
+
+
+async def test_annoyance_prefix_only_at_the_start():
+    assert route("annoying: x", NOW).tag == "annoyance"
+    assert route("Stört mich: Lärm", NOW).text == "Lärm"
+    assert route("this is annoying: x", NOW).tag == ""
+
+
+async def test_two_instances_share_one_file_and_legacy_lines_survive(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    legacy = "- old plain idea\n"
+    (shared / "ideas.md").write_text(legacy)
+    a, b = _svc(tmp_path, "Alex", shared), _svc(tmp_path, "Sam", shared)
+    await a.capture("idea: one")
+    t = await b.capture("idea: two")
+    ideas = IdeasStore(shared).all()
+    assert [(i.text, i.by) for i in ideas] == [("one", "Alex"), ("two", "Sam")]
+    assert (shared / "ideas.md").read_text().startswith(legacy)
+    assert b.undo(t["undo_token"]) and [i.by for i in IdeasStore(shared).all()] == ["Alex"]
+    assert (shared / "ideas.md").read_text().startswith(legacy)

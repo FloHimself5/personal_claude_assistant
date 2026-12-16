@@ -14,6 +14,12 @@ ANNOYANCE = "annoyance"
 SAVED = "Saved to your ideas list"
 
 
+def author_name(settings: object) -> str:
+    """Display name stamped as `by`: the instance's person, else its capitalised name."""
+    inst = getattr(settings, "instance", None)
+    return (getattr(inst, "person", "") or getattr(inst, "name", "").capitalize()) if inst else ""
+
+
 class IdeasService:
     def __init__(self, store: IdeasStore) -> None:
         self.store = store
