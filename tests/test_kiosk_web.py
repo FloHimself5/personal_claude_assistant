@@ -355,7 +355,7 @@ def test_kiosk_plug_lights_in_lights_panel():
     js = _web_js()
     assert "p.light === true" in js and '"/plugs", { quiet: true }' in js
     assert "quiet: true" in js and "plugLightsAll(body, p !== 0)" in js
-    assert "p === 0 || p === 100" not in js  # every level above 0 switches the plug lights on (they only know on/off)
+    assert "p === 0 || p === 100" not in js  # any level above 0 switches plug lights on
 
 
 def test_kiosk_talk_is_hold_to_talk_with_pointer_events_not_a_toggle():
