@@ -8,7 +8,7 @@ import org.junit.Test
 
 class BiasingWordsTest {
     @Test fun parseTrimsSplitsAndDedupes() {
-        assertEquals(listOf("Jarvis", "alex"),BiasingWords.parse(" Jarvis, flo\n jarvis ,, Flo\r\n"))
+        assertEquals(listOf("Jarvis", "alex"),BiasingWords.parse(" Jarvis, alex\n jarvis ,, Alex\r\n"))
     }
 
     @Test fun parseEmpty() {
