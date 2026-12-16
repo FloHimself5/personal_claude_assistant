@@ -214,14 +214,23 @@ async def call(tools, name, args):
 
 async def test_tools_tables_capped_and_safe(s):
     tools = analysis_tools(s)
-    out = await call(tools, "expenses_top", {"n": 2})
+    out = await call(tools, "expenses_query", {"view": "top", "limit": 2})
     assert "Rent" in out.splitlines()[1] and "more" in out
     out = await call(tools, "expenses_query", {"text": "rewe", "sort_by": "amount", "limit": 1})
     assert out.startswith("2 match") and "1 more" in out
-    assert "groceries" in await call(tools, "expenses_breakdown", {"by": "category", "period": "2026"})
-    assert "%" in await call(tools, "expenses_breakdown", {"extra": "month_over_month", "group": "old"})
-    assert "paid" in await call(tools, "expenses_breakdown", {"extra": "paid_vs_consumed"})
-    assert "netflix" in await call(tools, "expenses_recurring", {})
+    assert "groceries" in await call(
+        tools, "expenses_query", {"view": "breakdown", "by": "category", "period": "2026"}
+    )
+    assert "%" in await call(
+        tools, "expenses_query", {"view": "breakdown", "extra": "month_over_month", "group": "old"}
+    )
+    assert "paid" in await call(tools, "expenses_query", {"view": "breakdown", "extra": "paid_vs_consumed"})
+    assert "netflix" in await call(tools, "expenses_query", {"view": "recurring"})
+    assert "Rent" in await call(tools, "expenses_query", {"view": "recent"})
+    assert "groceries" in await call(
+        tools, "expenses_query", {"view": "summary", "by": "category", "mine": True}
+    )
+    assert (await call(tools, "expenses_query", {"view": "bogus"})).startswith("Error")
     assert (await call(tools, "expenses_query", {"period": "never"})).startswith("Error")
     assert (await call(tools, "expenses_query", {"sort_by": "1; drop"})).startswith("Error")
     # cap: a huge limit is clamped to 50 rows

@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 NAMES = [
     f"mcp__expenses__expense_{n}"
     for n in (
-        "add list balance settle mark_paid edit delete undo query trip_start trip_end recurring_add "
+        "add balance settle mark_paid edit delete undo trip_start trip_end recurring_add "
         "recurring_list propose"
     ).split()
 ] + ANALYSIS_NAMES
@@ -310,15 +310,6 @@ def create_expenses_server(
         return _text(await propose_receipt(svc, channel, chat_id, a, stock, inbox))
 
     @tool(
-        "expense_list",
-        "The last expenses (default 10, max 30) of a group, with ids.",
-        {"type": "object", "properties": {"group": S, "limit": {"type": "integer"}}},
-    )
-    @guard
-    async def expense_list(a: dict[str, Any]) -> dict[str, Any]:
-        return _text(svc.recent_text(a.get("group"), max(1, min(int(a.get("limit") or 10), 30))))
-
-    @tool(
         "expense_balance",
         "Who owes whom (balances and the minimal transfers) in a group (default household).",
         {"type": "object", "properties": {"group": S}},
@@ -399,34 +390,6 @@ def create_expenses_server(
         return _text(f"Undone: {svc.describe(svc.undo(str(ref)))}")
 
     @tool(
-        "expense_query",
-        "'How much did we spend on X': sum + count only. by = category|period|payer|group; period = "
-        "day|week|month|year (by=period); since/until YYYY-MM-DD; mine=true adds the user's share.",
-        {
-            "type": "object",
-            "properties": {
-                "by": S, "period": S, "since": S, "until": S, "category": S, "payer": S, "group": S,
-                "mine": {"type": "boolean"},
-            },
-        },
-    )  # fmt: skip
-    @guard
-    async def expense_query(a: dict[str, Any]) -> dict[str, Any]:
-        by = a.get("by") or "category"
-        rows = svc.query(
-            by, bucket=a.get("period") or "month", since=a.get("since"), until=a.get("until"),
-            category=a.get("category"), payer=a.get("payer"), group=a.get("group"),
-        )  # fmt: skip
-        if not rows:
-            return _text("No matching expenses.")
-        lines = [f"{r['key'] or '-'}: {money(r['total_cents'], r['currency'])} ({r['count']}x)" for r in rows]
-        if a.get("mine"):
-            gid = svc.group(a["group"])["id"] if a.get("group") else None
-            mine = svc.store.my_share(svc.me, gid, a.get("since") or "", a.get("until") or "")
-            lines.append(f"Your share: {money(mine)}")
-        return _text("\n".join(lines))
-
-    @tool(
         "expense_trip_start",
         "Start trip mode: a new group that gets new entries until it ends. currency default EUR, until "
         "YYYY-MM-DD, guests = names of people without Jarvis.",
@@ -486,8 +449,8 @@ def create_expenses_server(
         )
 
     tools = [
-        expense_add, expense_propose, expense_list, expense_balance, expense_settle, expense_mark_paid, expense_edit,
-        expense_delete, expense_undo, expense_query, expense_trip_start, expense_trip_end,
+        expense_add, expense_propose, expense_balance, expense_settle, expense_mark_paid, expense_edit,
+        expense_delete, expense_undo, expense_trip_start, expense_trip_end,
         expense_recurring_add, expense_recurring_list, *analysis_tools(svc),
     ]  # fmt: skip
     return create_sdk_mcp_server(name="expenses", tools=tools), list(NAMES)

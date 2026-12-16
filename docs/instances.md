@@ -340,8 +340,8 @@ Enable: `uv run jarvis-instances share expenses alice bob --apply` (nothing to m
   Rounding is largest-remainder, so allocations always add up exactly.
 - Chat: "I paid 42.50 for groceries, split 50/50, yesterday" / "ich hab 42,50 für Einkauf bezahlt" is parsed
   locally (tool `expense_add` with `text`); the entry is saved at once and a card with Edit / Undo is shown.
-- Tools: `expense_add|list|balance|settle|mark_paid|edit|delete|undo|query|trip_start|trip_end|recurring_add|
-  recurring_list`. `expense_query` only returns fixed aggregates (by category, period, payer, group); Claude never
+- Tools: `expense_add|balance|settle|mark_paid|edit|delete|undo|trip_start|trip_end|recurring_add|
+  recurring_list`. `expenses_query` (views rows|top|recent|breakdown|summary|recurring) returns capped rows or aggregates; Claude never
   gets the raw ledger. Every change is kept as an event (who, when, old/new); `undo` reverts the last step.
 - Settle-up: balances per member and currency; the fewest transfers (exact search for up to 10 open members,
   greedy beyond); `mark_paid` records a transfer entry. Trip mode (`expense_trip_start`) routes chat entries
