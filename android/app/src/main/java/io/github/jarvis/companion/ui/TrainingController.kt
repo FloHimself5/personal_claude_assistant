@@ -5,6 +5,9 @@ import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.LocalType
 import io.github.jarvis.companion.data.PlanItem
+import io.github.jarvis.companion.data.PlanSet
+import io.github.jarvis.companion.data.RunLogic
+import io.github.jarvis.companion.data.RunRow
 import io.github.jarvis.companion.data.PlanLogic
 import io.github.jarvis.companion.data.TypeOverlay
 import io.github.jarvis.companion.data.WoTemplate
@@ -53,7 +56,14 @@ data class TrainingUi(
     val order: List<Int> = emptyList(),
     val last: Map<Int, List<WoSet>> = emptyMap(),
     val planned: Map<Int, List<Draft>> = emptyMap(),
-    val drafts: Map<Int, Draft> = emptyMap(),
+    /** The type's plan per exercise of the running workout (planned sets, rule, rest, superset). */
+    val plan: Map<Int, PlanItem> = emptyMap(),
+    /** Notes typed per exercise during the session. */
+    val notes: Map<Int, String> = emptyMap(),
+    /** Values edited on a row that is not ticked yet, keyed "exerciseId:rowIndex". */
+    val drafts: Map<String, Draft> = emptyMap(),
+    /** Rows added with "+ set" per exercise. */
+    val extra: Map<Int, Int> = emptyMap(),
     val restEndMs: Long? = null,
     val restTotal: Int = 120,
     val list: List<WoListItem> = emptyList(),
@@ -175,7 +185,7 @@ class TrainingController(
         localEx = localEx.filter { it.cid != lx.cid }
         saveLocalEx()
         pack = pack.copy(exercises = pack.exercises.filter { it.id != e.id } + e)
-        _state.update { u -> u.copy(exercises = (pack.exercises + localExercises()), drafts = u.drafts.mapKeys { (k, _) -> if (k == lx.id) e.id else k }) }
+        _state.update { u -> u.copy(exercises = (pack.exercises + localExercises()), extra = u.extra.mapKeys { (k, _) -> if (k == lx.id) e.id else k }) }
         for (w in localWorkouts()) local.update(WorkoutOffline.remapExercise(w, lx.id, e.id))
         local.active()?.let { commit(it) } ?: showLocal()
     }
@@ -204,14 +214,11 @@ class TrainingController(
             u.copy(
                 active = a?.let { WorkoutOffline.summary(it, ex) },
                 order = a?.order.orEmpty(), planned = a?.planned.orEmpty(), last = a?.last.orEmpty(),
-                drafts = if (a == null) emptyMap() else a.order.associateWith { eid -> u.drafts[eid] ?: nextDraft(a, eid) },
+                plan = a?.plan.orEmpty(), notes = a?.notes.orEmpty(),
                 list = unsynced.reversed().map { WorkoutOffline.listItem(it, ex) } + serverList.filter { it.id !in synced },
             )
         }
     }
-
-    private fun nextDraft(w: LocalWorkout, eid: Int): Draft =
-        WorkoutLogic.nextDraft(w.sets.filter { it.exerciseId == eid }.map { WorkoutOffline.woSet(it, w.localId) }, w.last[eid].orEmpty(), w.planned[eid].orEmpty())
 
     /** Saves [w] as the active workout (badges recomputed), shows it and puts its snapshot in the outbox. */
     private fun commit(w: LocalWorkout, upload: Boolean = true) {
@@ -261,10 +268,13 @@ class TrainingController(
         val plan = tpl?.items.orEmpty()
         val w = LocalWorkout(
             cid = OfflineLogic.newId(), localId = local.newLocalId(), startedAt = WorkoutOffline.localTime(now(), zone),
-            title = tpl?.name.orEmpty(), templateId = tpl?.id, order = plan.map { it.first }.distinct(),
-            planned = plan.toMap(), last = plan.associate { it.first to lastOf(it.first) },
+            title = tpl?.name.orEmpty(), templateId = tpl?.id.takeIf { (it ?: 0) > 0 }, order = plan.map { it.first }.distinct(),
+            planned = plan.toMap(),
+            // "previous" = last time of the same type; an exercise missing there falls back to its latest session anywhere
+            last = plan.associate { it.first to (tpl?.previous?.get(it.first)?.takeIf { p -> p.isNotEmpty() } ?: lastOf(it.first)) },
+            plan = tpl?.plan.orEmpty().associateBy { it.exerciseId }, templateRev = tpl?.rev?.takeIf { tpl.id > 0 },
         )
-        _state.update { it.copy(finished = null, drafts = emptyMap()) }
+        _state.update { it.copy(finished = null, drafts = emptyMap(), extra = emptyMap()) }
         commit(w)
     }
 
@@ -279,35 +289,50 @@ class TrainingController(
     fun removePlanned(exerciseId: Int) {
         val w = local.active() ?: return
         if (w.sets.any { it.exerciseId == exerciseId }) return
-        _state.update { it.copy(drafts = it.drafts - exerciseId) }
-        commit(w.copy(order = w.order - exerciseId, planned = w.planned - exerciseId), upload = false)
+        _state.update { u -> u.copy(drafts = u.drafts.filterKeys { !it.startsWith("$exerciseId:") }, extra = u.extra - exerciseId) }
+        commit(w.copy(order = w.order - exerciseId, planned = w.planned - exerciseId, plan = w.plan - exerciseId), upload = false)
     }
 
-    fun setDraft(exerciseId: Int, d: Draft) = _state.update { it.copy(drafts = it.drafts + (exerciseId to d)) }
+    /** The running workout (null when none). */
+    fun localWorkout(): LocalWorkout? = local.active()
 
-    fun stepWeight(exerciseId: Int, dir: Int) = _state.update { u ->
-        val d = u.drafts[exerciseId] ?: Draft()
-        u.copy(drafts = u.drafts + (exerciseId to d.copy(weightKg = WorkoutLogic.stepWeight(d.weightKg, u.unit, dir))))
-    }
+    private fun key(exerciseId: Int, index: Int) = "$exerciseId:$index"
 
-    fun stepReps(exerciseId: Int, dir: Int) = _state.update { u ->
-        val d = u.drafts[exerciseId] ?: Draft()
-        val next = if (d.seconds != null && d.reps == null) d.copy(seconds = WorkoutLogic.stepSeconds(d.seconds, dir)) else d.copy(reps = WorkoutLogic.stepReps(d.reps, dir))
-        u.copy(drafts = u.drafts + (exerciseId to next))
-    }
+    /** The rows of one exercise of the running workout (plan, previous values of the same type, saved sets). */
+    fun rowsOf(w: LocalWorkout, exerciseId: Int, extra: Int = _state.value.extra[exerciseId] ?: 0): List<RunRow> =
+        RunLogic.rows(w.plan[exerciseId] ?: w.planned[exerciseId]?.let { d -> PlanItem(exerciseId, d.map { PlanSet("working", it.reps, it.weightKg, it.seconds, it.metres) }) },
+            w.sets.filter { it.exerciseId == exerciseId }.map { WorkoutOffline.woSet(it, w.localId) }, w.last[exerciseId].orEmpty(), extra)
 
-    /** Tick the current row: the set is saved on the phone at once, the rest timer starts, the upload follows. */
-    fun tick(exerciseId: Int) {
+    /** Edit the values of a row that is not ticked yet (kept until it is ticked). */
+    fun setRowDraft(exerciseId: Int, index: Int, d: Draft) = _state.update { it.copy(drafts = it.drafts + (key(exerciseId, index) to d)) }
+
+    /** "+ set": one more row for [exerciseId], prefilled from the last set done. */
+    fun addSetRow(exerciseId: Int) = _state.update { it.copy(extra = it.extra + (exerciseId to ((it.extra[exerciseId] ?: 0) + 1))) }
+
+    fun setNote(exerciseId: Int, text: String) {
         val w = local.active() ?: return
-        val d = _state.value.drafts[exerciseId] ?: return
+        commit(w.copy(notes = if (text.isBlank()) w.notes - exerciseId else w.notes + (exerciseId to text)), upload = false)
+    }
+
+    /**
+     * One tap on the check of row [index]: the set is saved on the phone with the row's values (the plan target unless edited),
+     * the plan target and superset group attached, the rest timer starts (the exercise's own time; none before a drop set or inside a superset).
+     */
+    fun tickRow(exerciseId: Int, index: Int) {
+        val w = local.active() ?: return
+        val rows = rowsOf(w, exerciseId)
+        val row = rows.getOrNull(index)?.takeIf { it.done == null } ?: return
+        val carry = w.sets.lastOrNull { it.exerciseId == exerciseId && !it.warmup }?.draft()
+        val d = _state.value.drafts[key(exerciseId, index)] ?: RunLogic.tickDraft(row, carry)
         if (!WorkoutLogic.canTick(d)) return
-        val s = LocalSet(
-            OfflineLogic.newId(), local.newLocalId(), exerciseId, d.weightKg, d.reps, d.seconds, d.metres, false,
-            WorkoutOffline.localTime(now(), zone),
-        )
-        _state.update { it.copy(drafts = it.drafts - exerciseId) } // the next draft follows from this set
+        val item = w.plan[exerciseId]
+        val s = RunLogic.tickSet(OfflineLogic.newId(), local.newLocalId(), exerciseId, row, d, item, WorkoutOffline.localTime(now(), zone))
+        _state.update { it.copy(drafts = it.drafts - key(exerciseId, index)) }
         commit(w.copy(sets = w.sets + s, order = (w.order + exerciseId).distinct()))
-        startRest()
+        val group = RunLogic.groups(w.order, w.plan).firstOrNull { exerciseId in it }
+        val midSuperset = item?.superset != null && group != null && group.last() != exerciseId
+        val secs = RunLogic.restAfter(item, rows.getOrNull(index + 1)?.type, _state.value.restTotal)
+        if (!midSuperset && secs > 0) startRest(secs)
         if (local.active()?.sets?.firstOrNull { it.cid == s.cid }?.pr?.isNotEmpty() == true) snack(R.string.ui_wo_pr_snack)
     }
 
@@ -323,7 +348,7 @@ class TrainingController(
         val gone = w.sets.filter { it.localId in setIds }
         if (gone.isEmpty()) return
         val left = w.copy(sets = w.sets - gone.toSet(), deleted = (w.deleted + gone.map { it.cid }).distinct())
-        _state.update { it.copy(snack = null, drafts = it.drafts - gone.map { s -> s.exerciseId }.toSet()) }
+        _state.update { it.copy(snack = null) }
         local.setActive(left)
         commit(left, upload = false)
         if (left.serverId != null || offline?.queued(QueuedOp.WORKOUT)?.any { it.id == opId(w.cid) } == true) submit(left)
@@ -356,7 +381,6 @@ class TrainingController(
                         s.warmup, s.doneAt, s.id, s.pr, prConfirmed = true,
                     )
                 }
-                _state.update { it.copy(drafts = it.drafts - exerciseId) }
                 commit(cur.copy(serverId = w.serverId, sets = cur.sets + added, order = (cur.order + exerciseId).distinct()))
                 val d = saved.firstOrNull()?.let(WorkoutLogic::draftOf) ?: Draft()
                 val what = "${saved.size}× " + WorkoutLogic.rowText(d, _state.value.unit)
@@ -376,7 +400,6 @@ class TrainingController(
         val eid = v.exerciseId ?: exerciseId
         val at = WorkoutOffline.localTime(now(), zone)
         val added = (1..v.sets).map { LocalSet(OfflineLogic.newId(), local.newLocalId(), eid, v.weightKg, v.reps, null, null, false, at) }
-        _state.update { it.copy(drafts = it.drafts - eid) }
         commit(w.copy(sets = w.sets + added, order = (w.order + eid).distinct()))
         val what = "${added.size}× " + WorkoutLogic.rowText(Draft(v.weightKg, v.reps, null, null), _state.value.unit)
         _state.update { it.copy(snack = TrainingSnack(str.get(R.string.ui_wo_voice_saved, what), added.map { s -> s.localId })) }
@@ -419,7 +442,7 @@ class TrainingController(
         val done = w.copy(finishedAt = WorkoutOffline.localTime(now(), zone), restEndMs = null)
         local.putPending(done)
         local.setActive(null)
-        _state.update { it.copy(drafts = emptyMap(), finished = WorkoutOffline.summary(done, it.exercises)) }
+        _state.update { it.copy(drafts = emptyMap(), extra = emptyMap(), finished = WorkoutOffline.summary(done, it.exercises)) }
         showLocal()
         submit(done)
     }
@@ -433,7 +456,7 @@ class TrainingController(
     private fun discardLocal(w: LocalWorkout) {
         local.setActive(null)
         local.removePending(w.cid)
-        _state.update { it.copy(drafts = emptyMap()) }
+        _state.update { it.copy(drafts = emptyMap(), extra = emptyMap()) }
         showLocal()
         val o = offline ?: return
         val queued = o.queued(QueuedOp.WORKOUT).any { it.id == opId(w.cid) }

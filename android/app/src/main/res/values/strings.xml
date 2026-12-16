@@ -2137,4 +2137,5 @@
     <string name="ui_tr_warm_short">warm-up</string>
     <string name="ui_tr_bodyweight">bodyweight</string>
     <string name="ui_tr_pending_edit">Saved on this phone, waiting to sync</string>
+    <string name="ui_tr_previous">Previous</string>
 </resources>
