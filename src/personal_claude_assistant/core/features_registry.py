@@ -22,6 +22,7 @@ BUILTIN: list[str] = [
     "parking.feature:ParkingFeature",
     "learning.feature:LearningFeature",
     "tts.feature:TtsFeature",
+    "kiosk.feature:KioskWakeFeature",  # kiosk.wake_word: local "Hey Jarvis" listener (Linux, extra wake)
     "device_actions.feature:DeviceActionsFeature",
     "capture.feature:CaptureFeature",
     "routines_care.feature:CareFeature",

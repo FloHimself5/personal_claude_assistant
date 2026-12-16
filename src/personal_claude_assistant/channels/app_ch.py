@@ -421,6 +421,15 @@ class AppChannel:
         """Ephemeral live event (no id, not replayed) to every open stream of the user's chat."""
         self._publish(self.chat_id, {"type": type_, "data": data})
 
+    def broadcast_kiosk(self, type_: str, data: dict[str, Any]) -> int:
+        """Ephemeral live event to the open streams of kiosk devices ONLY (never the owner's chat);
+        returns how many streams got it."""
+        n = 0
+        for chat_id in [c for c in self._subs if is_kiosk_chat(c)]:
+            n += len(self._subs[chat_id])
+            self._publish(chat_id, {"type": type_, "data": data})
+        return n
+
     async def drain(self) -> None:
         """Wait for background work (routed messages, clicks); for tests and shutdown."""
         while self._tasks:

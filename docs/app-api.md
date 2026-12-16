@@ -44,6 +44,7 @@ token goes only to the device that redeems the code; it is stored hashed and nev
   set-home location body is 403), `GET /plugs`, `POST /plugs/{name}`, `GET /todos`, `POST /upload` (one audio clip only, other files `415`;
   transcribed into the kiosk's own chat, the spoken `audio` reply comes with its signed `/files/` URL as for the
   app) `GET /kiosk/glance?lang=de|en` and `GET`/`POST /kiosk/display` (host screen brightness, see below). Everything else is `403`.
+- **Wake word** (`kiosk.wake_word.enabled`, Linux, server and kiosk on the same machine): the event `kiosk.wake` `{score, at}` on `GET /events` (see the event table); a kiosk page may react by waking and listening. Owner devices never receive it.
 - **Guest Wi-Fi** (`kiosk.guest_wifi`, guest network only): `GET /kiosk/wifi` -> `{ssid, password, security, hidden, payload, qr_svg}` (`payload` = `WIFI:T:..;S:..;P:..;;` with escaping, `qr_svg` inline SVG); `404` when not configured (or, with `source: current`, when no Wi-Fi is readable from NetworkManager; that result is cached 20 s); `Cache-Control: no-store`.
 - **Display** (`kiosk.display_control: true`, Linux with KDE Plasma, server and kiosk on the same machine): `GET /kiosk/display` -> `{available, percent, levels}`; `POST /kiosk/display {percent}` sets the host screen brightness through PowerDevil on the session bus (1..100; `0` is refused so the screen cannot be blacked out; `400` for a bad value, `404` when the option is off or the call fails).
 - **Glance:** `{time, timezone, lang, weather, hourly, departures, sun}`; `weather` = `{min, max, rain_pct, sky, summary, days?}`
@@ -207,6 +208,7 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
 | `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
+| `kiosk.wake` | `{"score": 0.87, "at": "2026-12-16T18:04:05+00:00"}`: the local "Hey Jarvis" wake word was heard (`kiosk.wake_word`, docs/kiosk.md). Sent **only** to the event streams of kiosk-role devices (never to owner devices); no audio, only the score and the UTC time | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
 Streaming: a long reply is posted early and then edited about every 1.2 s, with ` ▌` at the end while it is

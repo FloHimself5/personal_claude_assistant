@@ -73,6 +73,11 @@ desktop = [
     "pillow>=13.0.0",
     "pywebview>=6.2.1",  # desktop window (macOS/Windows/Linux GTK or Qt); the menu bar item is macOS only
 ]
+wake = [
+    # "Hey Jarvis" wake word for the kiosk (kiosk.wake_word); runs on onnxruntime. openwakeword 0.6 also lists
+    # tflite-runtime on Linux (no wheel for Python 3.12); the [tool.uv] override below drops it: we use onnx only.
+    "openwakeword>=0.6",
+]
 dev = [  # same as the `dev` dependency group (which `uv sync` installs by default); for pip users
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -82,6 +87,9 @@ dev = [  # same as the `dev` dependency group (which `uv sync` installs by defau
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+override-dependencies = ["tflite-runtime ; python_version < '3.12'"]
 
 [dependency-groups]
 dev = [

@@ -741,6 +741,13 @@ autonomy:                     # what Jarvis does on its own (docs/plugins.md "Au
 kiosk:                        # the /kiosk page's host (docs/kiosk.md)
   display_control: false      # true: the page may set the host screen brightness (Linux + KDE Plasma, user session only)
   auto_pair_local: false      # true: a kiosk page on THIS machine (loopback, no proxy) re-pairs itself without a code; any local process can then get a kiosk token (kiosk scope only)
+  # wake_word:                # local "Hey Jarvis" (Linux, same machine as the kiosk; uv sync --extra wake; docs/kiosk.md)
+  #   enabled: true             # then: uv run assistant kiosk wake-setup, restart. Audio never leaves the machine, nothing is recorded
+  #   model: hey_jarvis         # pretrained name or a path to a custom .onnx model
+  #   threshold: 0.5            # 0.1-0.99; raise it for fewer false wakes
+  #   cooldown_seconds: 8
+  #   min_consecutive: 1        # 80 ms frames in a row above the threshold
+  #   command: [pw-record, --rate, "16000", --channels, "1", --format, s16, "-"]   # fallback: [parec, --rate=16000, --channels=1, --format=s16le]
   # guest_wifi:               # Settings shows a QR guests scan to join; use a GUEST network, the kiosk is a shared display
   #   source: current         # recommended: the Wi-Fi this host is connected to right now (NetworkManager, service in the user session)
   # Alternative, a fixed network:

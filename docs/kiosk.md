@@ -198,6 +198,33 @@ by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button st
 - Pure logic (day/night, brightness plan, wake detector, end-of-speech watch) is tested under node:
   `tests/js/idle_test.js` via `tests/test_kiosk_idle.py`.
 
+## Wake word (Hey Jarvis)
+A small listener inside the Jarvis server hears the phrase "Hey Jarvis" and tells the kiosk page (event
+`kiosk.wake`, docs/app-api.md) so it can wake and listen. It uses the open-source openWakeWord detector with its
+pretrained `hey_jarvis` model, so it only reacts to the phrase (better than a loudness trigger). Linux only, and
+the server must run on the same machine as the kiosk (the Deck, later a Raspberry Pi).
+
+Setup on the Deck:
+1. `uv sync --extra wake` (installs openwakeword on onnxruntime; the tflite runtime is not needed).
+2. `uv run assistant kiosk wake-setup` (downloads the small pretrained models, a few MB; also done on the first start when online).
+3. In `config.yaml`: `kiosk.wake_word.enabled: true` (see `config.example.yaml`), then restart the server.
+
+If it stays off, the server log has one line saying why (not Linux, no `pw-record`, extra missing, model missing
+and offline). `uv run assistant doctor` also notes a missing capture command or extra.
+
+Privacy: the microphone is read on the machine the server runs on, frame by frame (80 ms) in memory. Audio never
+leaves the machine, nothing is recorded, stored or logged; only a detection and its score are logged. PipeWire
+lets the browser use the microphone at the same time, so the page's own listening keeps working.
+
+Tuning: `threshold` (0.1-0.99, default 0.5): raise it for fewer false wakes, lower it if "Hey Jarvis" is missed.
+`min_consecutive` (default 1, 80 ms frames) needs the score above the threshold that many frames in a row.
+`cooldown_seconds` (default 8) is the quiet time after a detection. `command` is the capture argv (no shell); it
+must write raw 16 kHz mono s16le to stdout. Without PipeWire use `[parec, --rate=16000, --channels=1, --format=s16le]`.
+`model` may be a path to a custom `.onnx` model. A capture failure restarts it with a growing pause (2 s up to 60 s).
+
+Licence: openWakeWord's pretrained models are CC BY-NC-SA 4.0 (non-commercial): fine for a household. For a
+public release, train a custom word instead (openWakeWord can train from synthetic speech) and point `model` to it.
+
 ## Guest Wi-Fi QR (optional, off by default)
 Recommended: `config.yaml`: `kiosk: {guest_wifi: {source: current}}`. The QR then always describes the Wi-Fi the
 host is connected to **right now**, read live from NetworkManager (`nmcli`, fixed argv, no shell, 5 s timeouts),

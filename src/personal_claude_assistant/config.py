@@ -2157,6 +2157,44 @@ class GuestWifiConfig(BaseModel):
         return self
 
 
+class WakeWordConfig(BaseModel):
+    """Local "Hey Jarvis" wake word for the kiosk (`kiosk/wake.py`, openWakeWord, `uv sync --extra wake`).
+    Linux only, the microphone of the machine the server runs on; off by default."""
+
+    enabled: bool = False
+    model: str = "hey_jarvis"
+    """A pretrained model name (`hey_jarvis`, ...) or a path to a custom `.onnx` model."""
+    threshold: float = Field(default=0.5, ge=0.1, le=0.99)
+    cooldown_seconds: float = Field(default=8.0, ge=0.0, le=3600.0)
+    command: list[str] = Field(
+        default_factory=lambda: ["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", "-"]
+    )
+    """Capture argv (no shell): must write raw 16 kHz mono s16le to stdout. Fallback:
+    `parec --rate=16000 --channels=1 --format=s16le`."""
+    min_consecutive: int = Field(default=1, ge=1, le=20)
+    """Frames (80 ms each) in a row above the threshold before it fires."""
+
+    @field_validator("command")
+    @classmethod
+    def _command(cls, v: list[str]) -> list[str]:
+        if not v or not all(isinstance(a, str) and a.strip() for a in v):
+            raise ValueError("kiosk.wake_word.command must be a non-empty argv list (no shell)")
+        return v
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("kiosk.wake_word.model must not be empty")
+        if "/" in v or "\\" in v or v.endswith(".onnx"):
+            if not v.endswith(".onnx"):
+                raise ValueError("kiosk.wake_word.model: a path must end in .onnx")
+        elif not re.fullmatch(r"[A-Za-z0-9_.-]+", v):
+            raise ValueError("kiosk.wake_word.model: a model name (letters, digits, _ - .) or a .onnx path")
+        return v
+
+
 class KioskConfig(BaseModel):
     """Kiosk page host (docs/kiosk.md). `display_control`: let a kiosk token set the host screen brightness
     (`GET/POST /api/v1/kiosk/display`, KDE PowerDevil over the session D-Bus; Linux only, off by default)."""
@@ -2166,6 +2204,7 @@ class KioskConfig(BaseModel):
     """Self-healing pairing: a kiosk page opened on the server's own machine (loopback peer, loopback Host, no
     proxy headers) may fetch a kiosk token without a code (`POST /api/v1/kiosk/pair/local`).
     Off by default."""
+    wake_word: WakeWordConfig = Field(default_factory=WakeWordConfig)
     guest_wifi: GuestWifiConfig | None = None
     """Optional guest network for the Settings QR; absent = feature off. The password is masked in the
     diagnostics bundle (key name `password`)."""

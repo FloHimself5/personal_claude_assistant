@@ -29,6 +29,7 @@ fails only when an enabled feature is missing a tool or package.
 | Voice memos (speech-to-text) | mlx-whisper on Apple Silicon; faster-whisper on Intel | faster-whisper (`--extra voice`) | faster-whisper (`--extra voice`)¹ | faster-whisper (in the image) |
 | Spoken replies (Piper TTS) | yes | yes | yes¹ | yes |
 | Spoken replies in the designed Qwen3 voice (`tts.engine: qwen3`) | Apple Silicon (`--extra voice-mlx`); Piper on Intel | Piper instead | Piper instead | Piper instead |
+| Kiosk wake word "Hey Jarvis" (`kiosk.wake_word`, openWakeWord) | no | yes (`--extra wake`, `pw-record` or `parec`) | no | no |
 | Mail listener (IMAP IDLE) | yes | yes | yes¹ | yes (`password_env`) |
 | Mail password from the OS secret store | Keychain (`security`) | Secret Service/KWallet via `keyring` (`--extra secrets`) | Credential Manager via `keyring`¹ | no (use `password_env`) |
 | `imap_via: system_python` (LibreSSL workaround) | yes | not needed (use `native`) | no | no |

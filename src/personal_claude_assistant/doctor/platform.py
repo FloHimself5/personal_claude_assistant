@@ -192,6 +192,12 @@ def platform_report(
             problems.append("voice memos: ffmpeg is not installed")
         elif backend == "faster-whisper" and not has_module("faster_whisper"):
             problems.append("voice memos: faster-whisper is not installed (`uv sync --extra voice`)")
+    ww = getattr(getattr(settings, "kiosk", None), "wake_word", None)
+    if name == "linux" and ww is not None and getattr(ww, "enabled", False):
+        if which(ww.command[0]) is None:
+            problems.append(f"kiosk wake word: the capture command {ww.command[0]!r} is not installed")
+        elif not has_module("openwakeword"):
+            problems.append("kiosk wake word: openwakeword is not installed (`uv sync --extra wake`)")
     tts = getattr(settings, "tts", None)
     if tts is not None and getattr(tts, "enabled", False):
         if which("ffmpeg") is None:
