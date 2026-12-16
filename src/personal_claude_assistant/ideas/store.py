@@ -8,6 +8,7 @@ created or changed. The developer session reads the file later; Jarvis never tou
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import time
@@ -17,6 +18,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ..util.filelock import try_lock, unlock
+
+log = logging.getLogger(__name__)
 
 FILE_NAME = "ideas.md"
 HEADER = (
@@ -97,13 +100,97 @@ def read_ideas(path: Path) -> list[Idea]:
     return [i for line in text.splitlines() if (i := parse_line(line)) is not None]
 
 
+def resolve_ideas_path(workspace: Path | str) -> Path:
+    """THE ideas file of this workspace: the shared file when ``plans/ideas.md`` is a symlink (the
+    ``ideas`` share point), else ``<workspace>/ideas.md``."""
+    ws = Path(workspace)
+    link = ws / "plans" / FILE_NAME
+    if link.is_symlink():
+        return link.resolve()
+    return ws / FILE_NAME
+
+
+def _norm(line: str) -> str:
+    return " ".join(line.split())
+
+
+def _lock(fd: int, wait: float = 3.0) -> None:
+    end = time.monotonic() + wait
+    while not try_lock(fd):
+        if time.monotonic() > end:
+            raise TimeoutError("ideas.md is busy")
+        time.sleep(0.02)
+
+
+def merge_legacy(shared: Path, legacy: Path, today: str = "") -> int:
+    """Fold ``legacy`` (a regular per-instance ideas.md) into the ``shared`` file, once.
+
+    Runs under the shared file's exclusive lock and re-checks ``legacy`` inside it, so two instances
+    starting together neither lose nor duplicate a line. Lines already there (whitespace-normalised) are
+    skipped; parseable lines go in by timestamp, others at the end. ``legacy`` is renamed to
+    ``ideas.md.pre-share-<YYYYMMDD>``. Returns the number of lines added."""
+    if legacy.is_symlink() or not legacy.is_file():
+        return 0
+    shared.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(shared, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        _lock(fd)
+        try:
+            if legacy.is_symlink() or not legacy.is_file():  # the other instance was faster
+                return 0
+            try:
+                extra = legacy.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                return 0
+            with os.fdopen(os.dup(fd), "r", encoding="utf-8", closefd=True) as fh:
+                lines = fh.read().splitlines()
+            if not lines:
+                lines = HEADER.rstrip("\n").split("\n") + [""]
+            seen = {_norm(ln) for ln in lines}
+            added = 0
+            for ln in extra:
+                idea = parse_line(ln)
+                if not ln.lstrip().startswith("- ") or _norm(ln) in seen:
+                    continue
+                seen.add(_norm(ln))
+                at = len(lines)
+                for k in range(len(lines) - 1 if idea else -1, -1, -1):
+                    cur = parse_line(lines[k])
+                    if cur is not None and idea is not None and cur.ts <= idea.ts:
+                        at = k + 1
+                        break
+                    if cur is not None:
+                        at = k  # newer than the new one: keep looking further up
+                lines.insert(at, ln.rstrip())
+                added += 1
+            if added:
+                os.ftruncate(fd, 0)
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, ("\n".join(lines) + "\n").encode("utf-8"))
+                os.fsync(fd)
+            day = today or datetime.now().strftime("%Y%m%d")
+            legacy.replace(legacy.with_name(f"{legacy.name}.pre-share-{day}"))
+        finally:
+            unlock(fd)
+    finally:
+        os.close(fd)
+    log.info("ideas: merged %d line(s) from %s into the shared file", added, legacy.name)
+    return added
+
+
 class IdeasStore:
     def __init__(
         self, workspace: Path | str, clock: Callable[[], datetime] = datetime.now, by: str = ""
     ) -> None:
-        self.path = Path(workspace) / FILE_NAME
+        self.path = resolve_ideas_path(workspace)
         self.clock = clock
         self.by = clean_by(by)
+        legacy = Path(workspace) / FILE_NAME
+        if self.path != legacy and legacy.is_file() and not legacy.is_symlink():
+            try:
+                merge_legacy(self.path, legacy, f"{clock():%Y%m%d}")
+            except (OSError, TimeoutError) as e:
+                log.warning("ideas: could not merge %s into the shared file: %s", legacy.name, e)
 
     def add(self, text: str, tag: str = "", source: str = "chat", by: str = "") -> Idea:
         text = clean_text(text)
@@ -161,13 +248,7 @@ class IdeasStore:
         finally:
             os.close(fd)
 
-    @staticmethod
-    def _lock(fd: int, wait: float = 3.0) -> None:
-        end = time.monotonic() + wait
-        while not try_lock(fd):
-            if time.monotonic() > end:
-                raise TimeoutError("ideas.md is busy")
-            time.sleep(0.02)
+    _lock = staticmethod(_lock)
 
     def all(self) -> list[Idea]:
         return read_ideas(self.path)

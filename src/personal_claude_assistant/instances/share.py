@@ -13,8 +13,11 @@ every touched file to ``<root>/backups/`` first):
   first use). Members need not be stopped; they pick it up on their next start.
 - ideas: the first member's real ``workspace/plans/ideas.md`` moves to ``<root>/shared/ideas/ideas.md``;
   the other members' files are appended (lines already there skipped) and renamed ``*.pre-share``; then
-  every member's ``workspace/plans/ideas.md`` becomes a relative symlink to the shared file. Members need
-  not be stopped; a restart lets their workspace guard allow the shared file.
+  every member's ``workspace/plans/ideas.md`` becomes a relative symlink to the shared file. The members'
+  own inbox files (``workspace/ideas.md``, where chat/voice/app notes were written before sharing) are
+  folded in as well (by timestamp, lines already there skipped) and renamed ``ideas.md.pre-share-<date>``,
+  so the shared file works from the first message. Members need not be stopped; a restart lets their
+  workspace guard allow the shared file (the store also merges a leftover own file on its first start).
 
 An existing shared file is kept (then every member's own copy is renamed). Members must be stopped, or
 ``--restart`` stops them, migrates and starts them again. Dry run unless ``apply``."""
@@ -31,6 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..ideas.store import merge_legacy
 from ..util.db import read_only_uri
 from .home import instance_dir
 from .registry import find, load, load_shared, save
@@ -66,13 +70,15 @@ class SharePlan:
     """Members' own files renamed to ``*.pre-share`` (ideas: after appending their lines)."""
     links: list[Path] = field(default_factory=list)
     """ideas: members' ``plans/ideas.md`` paths that become symlinks to the shared file."""
+    legacy: list[Path] = field(default_factory=list)
+    """ideas: members' own inbox files (``workspace/ideas.md``) folded into the shared file."""
     root: Path | None = None
     """contracts: the instances root (to find every member's ``contracts.db``, library and paperwork)."""
 
     @property
     def touched(self) -> list[Path]:
         files = [self.source] if self.source else []
-        files += self.retire
+        files += self.retire + self.legacy
         if self.target.exists():
             files.append(self.target)
         out: list[Path] = []
@@ -90,6 +96,10 @@ class SharePlan:
             lines.append("  nothing to bring along; created on first use")
         merge = "append new lines to the shared file, then " if self.feature == "ideas" else ""
         lines += [f"  {merge}rename {f} -> {f.name}{PRE}" for f in self.retire]
+        lines += [
+            f"  merge {f} into the shared file, then rename it -> {f.name}.pre-share-<date>"
+            for f in self.legacy
+        ]
         lines += [f"  link {f} -> {self.target}" for f in self.links]
         if self.feature == "contracts" and self.root is not None:
             lines.append(
@@ -135,6 +145,11 @@ def plan(feature: str, names: list[str], root: Path) -> SharePlan:
     if feature == "ideas":
         own = [(n, f) for n, f in own if not _links_to(f, target)]
         p.links = [f for _n, f in own]
+        p.legacy = [
+            f
+            for n in names
+            if (f := instance_dir(n, root) / "workspace" / IDEAS).is_file() and not f.is_symlink()
+        ]
         own = [(n, f) for n, f in own if not f.is_symlink()]  # a link elsewhere is just replaced
     first = own[0][1] if own else None
     if first is not None and not target.exists() and first.exists():
@@ -279,7 +294,9 @@ def apply(p: SharePlan, root: Path) -> Path | None:
                     side.replace(side.with_name(side.name + PRE))
         f.replace(f.with_name(f.name + PRE))  # replace: Windows' rename refuses an existing target
     if p.feature == "ideas":
-        if not p.target.exists():
+        for f in p.legacy:
+            merge_legacy(p.target, f, time.strftime("%Y%m%d"))
+        if not p.target.exists() or p.target.stat().st_size == 0:
             p.target.write_text(IDEAS_HEADER, encoding="utf-8")
         for link in p.links:
             _link(link, p.target)

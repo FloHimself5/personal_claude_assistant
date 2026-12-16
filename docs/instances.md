@@ -267,7 +267,7 @@ shared:
   kitchen: [alice, bob]   # one <root>/shared/kitchen/kitchen.db
   home: [alice, bob]      # one Hue bridge key: <root>/shared/home/hue/credentials.json
   messages: [alice, bob]  # messages between the members' Jarvis: <root>/shared/messages/messages.db
-  ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md
+  ideas: [alice, bob]     # one ideas list: <root>/shared/ideas/ideas.md (each plans/ideas.md links to it)
   car: [alice, bob]       # one car: <root>/shared/car/parking.db
   jokes: [alice, bob]     # inside jokes: <root>/shared/jokes/jokes.db
   expenses: [alice, bob]  # shared ledger: <root>/shared/expenses/expenses.db
@@ -435,3 +435,7 @@ uv run jarvis-instances start alice
 The migration moves `config.yaml`, `agents.yaml`, `.env`, `data/`, `workspace/` (`private/` stays),
 keeps symlinks (relative links inside the moved set stay; broken or absolute ones are rewritten),
 re-points `library.finder_link` and lists absolute paths in the YAML files that point into the repo.
+
+`share ideas` also folds each member's own inbox file (`workspace/ideas.md`, where chat/voice/app notes went before
+sharing) into the shared file (by timestamp, existing lines skipped) and renames it `ideas.md.pre-share-<date>`, so the
+shared file works from the first message. A member who is not migrated this way gets the same merge on its next start.

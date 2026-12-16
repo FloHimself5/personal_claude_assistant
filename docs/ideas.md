@@ -1,7 +1,7 @@
 # Ideas inbox
 
 Tell Jarvis an idea for Jarvis or the app ("idea: smart plugs for the lamps", "I'd like Jarvis to ...") and it is saved to
-`<instance workspace>/ideas.md`, one file per instance (admin and partner each have their own):
+`<instance workspace>/ideas.md`, one file per instance, or one shared file when the `ideas` share point is on (see below):
 
     - 2026-12-11 14:03 — smart plugs for the lamps (tags: app; from: chat)
 
@@ -24,3 +24,16 @@ Tell Jarvis an idea for Jarvis or the app ("idea: smart plugs for the lamps", "I
   them, is confusing, broken or slow. `/ideas annoyance` lists only those (a tag or any word filters).
 - Weekly review (admin instance only, `ideas.weekly_line: true`): `New notes this week: Sam 3 (1 annoyance), you 2` counts
   notes of the last 7 days written by other people; nothing when there are none.
+
+## Where the file is (one resolver)
+
+`resolve_ideas_path(workspace)` (`ideas/store.py`) decides, for the store, chat/voice/app capture, the API, tools,
+commands and the weekly digest alike: if `<workspace>/plans/ideas.md` is a symlink (the share point, see
+`docs/instances.md`) the shared file `<root>/shared/ideas/ideas.md` is THE file; otherwise `<workspace>/ideas.md`
+exactly as before (unshared setups are unchanged).
+
+When the shared file is chosen and a regular `<workspace>/ideas.md` still exists (notes written before sharing), the store
+folds it in once on start: under the shared file's exclusive lock it appends the lines not yet there (whitespace-normalised
+compare, inserted by timestamp), renames the old file to `ideas.md.pre-share-<YYYYMMDD>` and logs one INFO line with the
+count. Two instances starting together cannot lose or duplicate a line (the old file is re-checked inside the lock). Old
+plain `- text` lines are kept as they are.

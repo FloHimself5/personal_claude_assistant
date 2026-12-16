@@ -647,3 +647,41 @@ def test_share_apply_with_an_older_pre_share_copy_in_the_way(tmp_path, fake_lc, 
     assert not (b / "kitchen.db").exists()
     assert (b / "kitchen.db.pre-share").read_bytes().startswith(b"SQLite format 3")
     assert registry.load_shared(root) == {"kitchen": ["alice", "bob"]}
+
+
+IDEAS_HDR = "# Ideas inbox\n\n"
+
+
+def _idea_line(ts, text, by):
+    return f"- {ts} — {text} (tags: general; from: chat; by: {by})"
+
+
+def test_share_ideas_folds_inbox_files(tmp_path, fake_lc, capsys):
+    from datetime import datetime
+
+    from personal_claude_assistant.ideas.store import IdeasStore as _IdeasStore
+
+    root = tmp_path / "root"
+    for n in ("alex", "sam"):
+        assert cli.main(["new", n, "--no-service"]) == 0
+    ws = {n: root / f"instances/{n}/workspace" for n in ("alex", "sam")}
+    (ws["alex"] / "plans").mkdir(parents=True, exist_ok=True)
+    (ws["alex"] / "plans/ideas.md").write_text("# Ideas\n\n- 2026-01-01 — old\n")
+    (ws["alex"] / "ideas.md").write_text(IDEAS_HDR + _idea_line("2026-12-02 10:00", "a1", "Alex") + "\n")
+    (ws["sam"] / "ideas.md").write_text(IDEAS_HDR + _idea_line("2026-12-01 10:00", "s1", "Sam") + "\n")
+    capsys.readouterr()
+    assert cli.main(["share", "ideas", "alex", "sam"]) == 0
+    out = capsys.readouterr().out
+    assert "dry run" in out and "merge" in out and (ws["alex"] / "ideas.md").exists()
+    assert registry.load_shared(root) == {}
+    assert cli.main(["share", "ideas", "alex", "sam", "--apply"]) == 0
+    target = root / "shared/ideas/ideas.md"
+    body = target.read_text()
+    assert body.index("s1") < body.index("a1") and "\n- 2026-01-01 — old\n" in body
+    for n in ("alex", "sam"):
+        assert not (ws[n] / "ideas.md").exists()
+        assert list(ws[n].glob("ideas.md.pre-share-*"))
+    store = _IdeasStore(ws["sam"], clock=lambda: datetime(2026, 12, 11, 14, 3), by="Sam")
+    assert store.path == target.resolve() and store.count() == 2  # the plain old line is kept but is no entry
+    assert cli.main(["share", "ideas", "alex", "sam", "--apply"]) == 0
+    assert target.read_text() == body
