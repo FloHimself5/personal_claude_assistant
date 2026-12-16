@@ -36,7 +36,8 @@
 #idle.waking .idle-mic { opacity: 0; }
 
 /* Settings rows */
-#set-idle { display: flex; flex-direction: column; gap: 12px; }
+#set-idle { display: flex; flex-direction: column; gap: 12px; flex: none; }
+#settings-body > * { flex-shrink: 0; } /* with these rows the panel scrolls: rows must keep their height */
 #set-idle .idle-hint { display: block; font-size: 18px; margin-top: 4px; }
 #set-idle .segs { flex-wrap: wrap; }
 

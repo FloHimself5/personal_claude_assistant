@@ -61,7 +61,8 @@ a highlight slides to the new level and the bulb dot brightens; timer done = the
 spread out (with the banner and chime); panels grow from / shrink into their tile; wake = the idle clock flies to
 the header clock while home fades in (the waking touch never reaches a button). The orb's state changes are the
 app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `body.night`, which calms it further
-(panels only fade, the waves run twice, the clock fades instead of flying); for now it is always off.
+(panels only fade, the waves run twice, the clock fades instead of flying); `idle.js` turns it on at night (see
+"Idle screen" below).
 
 **Try it on a laptop** (fictional demo instance, no real data): `scripts/screenshots/run_kiosk_demo.sh` opens a
 1280x800 app window (the first run seeds the demo; later `--no-seed`), and
@@ -94,6 +95,9 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   today first; read-only, no controls); any touch wakes it (so does a timer ring or an incoming reply). Missing data
   (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. The block shifts a
   few pixels every 5 minutes against burn-in. Departures on the idle clock and in the Today tile obey the Settings "Departures" section below.
+  few pixels every 5 minutes and drifts slowly against burn-in; behind it runs the idle scene (Ember by day, Stars
+  by night, see "Idle screen" below); at night only the clock and date show. The Today panel shows the same with weather min/max/rain, up to 6
+  departures with delay and up to 10 todos.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
 - **Offline and self-healing:** the event stream reconnects with exponential backoff (1 s doubling to 30 s,
   jitter) and drops a stalled stream (no bytes for 90 s; the server pings every 15 s); status is polled every
@@ -166,6 +170,33 @@ at boot). How: the server (a systemd user service on the same machine) calls `gd
 address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST /api/v1/kiosk/display`
 (kiosk allow-list). 0 % is never allowed (minimum 1 %): a black screen on a touch-only kiosk cannot be undone
 by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
+
+## Idle screen (`kiosk/web/idle.js`, `idle.css`)
+- **Day / night** by the sun: `glance.sun` (`sunrise`/`sunset` as times of day, else `is_day`), re-checked every
+  minute; without a home location or on polar day / night (`sun: null`) a fixed 07:00-20:00 is day. The times are
+  the server's local clock, compared with the kiosk's clock (same machine on the Deck). Settings `Day / night` can
+  force Day or Night.
+- **Scenes** (canvas behind the unchanged idle clock block): **Ember** by day (a low fireplace glow that flickers
+  and wanders, a few rising sparks; warm clock), **Stars** by night (two star layers drifting at different speeds, a
+  constellation drawing in and fading somewhere new every 30 s; cool thin clock). Calm intensity, 30 fps cap (20 at
+  night, slower motion), paused while the idle screen is hidden or the page is in the background; with reduced
+  motion one still frame. No static bright pixels: the glow wanders, stars drift, the clock block drifts (4-6 min
+  loop) on top of the 5-minute shift. Settings `Idle screen`: Auto (sun) / Ember / Stars / Clock only (the plain
+  dim clock). At night the idle shows only the dim clock and date (no weather, departures or to-dos).
+- **Night mode** (Settings switch, default on): `body.night` at night, so the whole UI calms down (the night CSS
+  rules); with the display control (`GET /kiosk/display` -> `available`) it also sets `Night screen brightness`
+  (10/25/50 %, default 25) and `Day screen brightness` (50/70/100 %, default 100) on page load and at each
+  day / night change. A level picked with the sun button stays until the next change. The brightness rows hide
+  when there is no display control (e.g. a laptop). Everything is kept in localStorage (`jarvis.kiosk.idle.*`).
+- **Wake on voice** (Settings switch, default **off**; the first switch-on asks for the microphone): while the idle
+  screen shows, the mic is opened with an analyser only (levels, no recorder; a tiny dim dot bottom left shows it).
+  An adaptive noise floor learns the room; a voice level above it for ~400 ms wakes the screen (clock to corner) and
+  starts a recording through the normal hold-to-talk path, ended by 1.2 s of silence or after 10 s. No speech within
+  5 s: cancelled, nothing is sent. At most one wake per 20 s and 10 per hour. The mic closes when the idle screen
+  goes, when switched off or when the page is hidden. Chromium may keep audio suspended until the page has been
+  touched once since loading (kiosk start flag `--autoplay-policy=no-user-gesture-required` avoids that).
+- Pure logic (day/night, brightness plan, wake detector, end-of-speech watch) is tested under node:
+  `tests/js/idle_test.js` via `tests/test_kiosk_idle.py`.
 
 ## Guest Wi-Fi QR (optional, off by default)
 Recommended: `config.yaml`: `kiosk: {guest_wifi: {source: current}}`. The QR then always describes the Wi-Fi the

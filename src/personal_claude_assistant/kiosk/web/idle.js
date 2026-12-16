@@ -200,7 +200,7 @@
         const x = (((s.x * w - off) % w) + w) % w;
         c.globalAlpha = s.a * L.alpha * o.glare * (0.8 + 0.2 * Math.sin(t * s.tw + s.ph));
         c.fillStyle = s.blue ? "#b9cfe8" : "#e6edf5";
-        c.fillRect(x, s.y * h, s.r, s.r);
+        c.beginPath(); c.arc(x, s.y * h, s.r * k * 0.6 + 0.4, 0, 6.2832); c.fill();
       });
     });
     // a constellation draws in and fades, each time somewhere else (30 s cycle, 40 % of it visible)
@@ -233,7 +233,7 @@
       period, alpha,
       stars: Array.from({ length: count }, () => ({ x: r(), y: r(), r: size + (r() < 0.2 ? 1 : 0), a: 0.35 + r() * 0.55, tw: 0.2 + r() * 0.5, ph: r() * 6.28, blue: r() < 0.4 })),
     });
-    return [layer(90, 400, 1, 1.4), layer(50, 240, 0.6, 1)];
+    return [layer(90, 400, 1, 2), layer(50, 240, 0.65, 1.5)];
   }
   function sparks() {
     const r = rng(7);
@@ -292,7 +292,7 @@
     function frame(now) {
       if (!ctx || scene === "clock" || !canvas.width) return;
       const night = phase === "night";
-      const o = { speed: night ? 0.6 : 1, glare: night ? 0.6 : 0.85, sparks: SPARKS, layers: SKY }; // calmer at night
+      const o = { speed: night ? 0.6 : 1, glare: night ? (scene === "stars" ? 0.8 : 0.6) : 0.85, sparks: SPARKS, layers: SKY }; // calmer at night
       const t = (now - t0) / 1000;
       if (scene === "ember") drawEmber(ctx, canvas.width, canvas.height, t, o);
       else drawStars(ctx, canvas.width, canvas.height, t, o);
@@ -334,7 +334,8 @@
     }
 
     // ---------- wake on voice
-    let listen = null; // {stream, ctx, an, buf, timer, det, watch, rec}
+    let listen = null; // {stream, ctx, an, buf, timer, watch, rec}
+    let micFailAt = 0;
     function level(L) {
       L.an.getByteTimeDomainData(L.buf);
       let sum = 0;
@@ -353,13 +354,13 @@
       mic.hidden = true;
     }
     async function startListening() {
-      if (listen || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      if (listen || Date.now() - micFailAt < 60000 || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
       const L = { stream: null };
       listen = L;
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      } catch (e) { listen = null; return; }
+      } catch (e) { listen = null; micFailAt = Date.now(); return; } // blocked / no mic: try again in a minute
       if (listen !== L || !wantListening()) { stream.getTracks().forEach((x) => x.stop()); if (listen === L) listen = null; return; }
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -444,6 +445,7 @@
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         s.getTracks().forEach((x) => x.stop());
         S.voice = true;
+        micFailAt = 0;
       } catch (e) { voiceMsg = h.t("idle_voice_blocked"); }
       save();
       renderSettings();

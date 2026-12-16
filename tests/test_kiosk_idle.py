@@ -66,7 +66,13 @@ def test_app_js_only_hooks_into_idle_js():
     assert "window.JarvisIdle.create(" in app
     assert "Object.assign(T.en, window.JarvisIdle.STRINGS.en)" in app
     assert "Object.assign(T.de, window.JarvisIdle.STRINGS.de)" in app
-    for hook in ("IDLE.tick()", "IDLE.renderSettings()", "IDLE.display(on)", "IDLE.ownsScreen()", "function autoRecord()"):
+    for hook in (
+        "IDLE.tick()",
+        "IDLE.renderSettings()",
+        "IDLE.display(on)",
+        "IDLE.ownsScreen()",
+        "function autoRecord()",
+    ):
         assert hook in app, hook
 
 
@@ -97,9 +103,19 @@ def test_idle_css_animates_only_transform_and_opacity_and_respects_reduced_motio
 
 def test_idle_js_is_csp_safe_and_never_navigates():
     js = _read("idle.js")
-    for bad in ("eval(", "new Function", "innerHTML", "setAttribute(\"style\"", "location.", "window.open", "href"):
+    for bad in (
+        "eval(",
+        "new Function",
+        "innerHTML",
+        'setAttribute("style"',
+        "location.",
+        "window.open",
+        "href",
+    ):
         assert bad not in js, bad
-    assert "fetch(" not in js  # display + glance come through app.js hooks (GET /kiosk/glance, /kiosk/display)
+    assert (
+        "fetch(" not in js
+    )  # display + glance come through app.js hooks (GET /kiosk/glance, /kiosk/display)
     assert "MediaRecorder" not in js  # wake on voice only measures levels
     assert "AnalyserNode" in js or "createAnalyser" in js
     assert "requestAnimationFrame" in js and "document.hidden" in js
