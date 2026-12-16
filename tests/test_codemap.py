@@ -7,10 +7,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "codemap"))
+
+# Import order differs between a dev machine (a local ./build dir exists) and CI: keep it unsorted.
+# isort: off
 import usage  # noqa: E402
 import viewer  # noqa: E402
-
 import build  # noqa: E402
+# isort: on
 
 
 def w(root: Path, rel: str, text: str) -> None:
