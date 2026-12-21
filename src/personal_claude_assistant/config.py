@@ -1505,6 +1505,18 @@ class AppUpdateConfig(BaseModel):
     instance: only a higher minor/major version, or one the admin released), manual (only released ones)."""
 
 
+class AppInboxConfig(BaseModel):
+    """What the app's action inbox lists (``app_api/inbox_rules.py``): only real asks from the chat;
+    information expires. The same defaults apply to every instance."""
+
+    only_asks: bool = True
+    """Chat cards enter the inbox only when they ask something (false: informational cards too)."""
+    info_ttl_hours: float = Field(24, ge=0)
+    """Digests and other information leave the inbox after this many hours (0 = never)."""
+    card_max_age_days: float = Field(3, ge=0)
+    """Chat cards with buttons older than this no longer count (still clickable in the chat; 0 = no limit)."""
+
+
 class AppConfig(BaseModel):
     """Companion phone app: JSON API under ``/api/v1`` on the dashboard server (``docs/app-api.md``).
     Devices pair with a one-time code (``/app pair`` or ``uv run app-pair``) and use a bearer token."""
@@ -1520,6 +1532,7 @@ class AppConfig(BaseModel):
     keep_events: int = Field(200, ge=10)
     """Events kept for ``Last-Event-ID`` resume."""
     app_update: AppUpdateConfig = Field(default_factory=AppUpdateConfig)
+    inbox: AppInboxConfig = Field(default_factory=AppInboxConfig)
 
 
 class HueConfig(BaseModel):

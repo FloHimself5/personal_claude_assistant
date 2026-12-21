@@ -11,7 +11,7 @@ from typing import Any
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..core.actions import durable_choices, register_action
-from ..core.interfaces import Card, CardButton, Channel, OutgoingMessage, send_with_actions
+from ..core.interfaces import Card, CardButton, Channel, Notice, OutgoingMessage, send_with_actions
 from ..instances import overrides
 from .hue import HueError
 from .service import HomeService, alias_members, norm
@@ -101,8 +101,11 @@ class AliasManager:
             accent="ok",
             buttons=[CardButton(_t(lang, "Undo", "Rückgängig"), "undo")],
         )
+        info = Notice(inbox_ask=False)  # a confirmation with Undo: chat only, not the action inbox
         try:
-            await send_with_actions(channel, chat_id, text, actions, card=card, once=True, importance="low")
+            await send_with_actions(
+                channel, chat_id, text, actions, card=card, once=True, importance="low", notice=info
+            )
         except Exception:  # noqa: BLE001 - the change is saved; the card is a bonus
             log.exception("smarthome: could not post the group card")
 

@@ -20,6 +20,7 @@ from typing import Any
 
 from ..core.notice import LANGUAGES
 from ..delegation.phrasing import approval_options
+from .inbox_rules import DEFAULT_RULES, InboxRules, clearable, is_ask
 from .inbox_state import CONTROLS, InboxState, fingerprint
 
 log = logging.getLogger(__name__)
@@ -146,8 +147,13 @@ def _actions(mid: str, body: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def card_items(channel: Any) -> list[dict[str, Any]]:
-    """Newest first: chat messages with live buttons, plus unread digests."""
+def card_items(
+    channel: Any, rules: InboxRules = DEFAULT_RULES, now: float | None = None
+) -> list[dict[str, Any]]:
+    """Newest first: chat messages with live buttons that ask something (`inbox_rules`), plus unread digests
+    that are not older than the info TTL."""
+    if now is None:  # the log's own clock stamped `created`
+        now = getattr(channel.log, "clock", rules.clock)()
     items: list[dict[str, Any]] = []
     for m in reversed(channel.log.history(channel.chat_id, None, SCAN)):
         body = m["body"]
@@ -155,11 +161,15 @@ def card_items(channel: Any) -> list[dict[str, Any]]:
             continue
         notice = body.get("notice") or {}
         mid = str(m["id"])
+        created = created_ts(m["created"])
         if notice.get("inbox") == "digest" and not body.get("inbox_read"):
-            kind, acts = "digest", []
+            kind, acts, ask = "digest", [], False
+            if not rules.keep_info(created, now):
+                continue
         elif body.get("actions_open") and channel.actionable(m["id"]):
             kind, acts = _kind(m["text"], body, notice), _actions(mid, body)
-            if not acts:
+            ask = is_ask(notice, acts)
+            if not acts or not rules.keep_card(created, ask, now):
                 continue
         else:
             continue
@@ -175,18 +185,23 @@ def card_items(channel: Any) -> list[dict[str, Any]]:
                 "actions": acts,
                 "open": notice.get("open") or "chat",
                 "created": m["created"],
+                "ask": ask,
             }
         )
     return items
 
 
-def collect(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]]) -> list[dict[str, Any]]:
-    """Every open item (cards, then feature items) before snooze/dismiss, each with `fp` and `controls`."""
-    items = card_items(channel)
+def collect(
+    channel: Any, sources: list[Callable[[], list[dict[str, Any]]]], rules: InboxRules = DEFAULT_RULES
+) -> list[dict[str, Any]]:
+    """Every open item (cards, then feature items) before snooze/dismiss, each with `fp`, `controls` and
+    `ask` (feature items count as asks unless they say otherwise)."""
+    items = card_items(channel, rules)
     for source in sources:
         try:
             for it in source():
-                items.append({"actions": [], "open": "", "body": "", **it})
+                ask = it.get("ask")
+                items.append({"actions": [], "open": "", "body": "", **it, "ask": ask is not False})
         except Exception:  # noqa: BLE001 - one broken source must not empty the inbox
             log.exception("inbox: source failed")
     seen: set[str] = set()
@@ -199,19 +214,46 @@ def collect(channel: Any, sources: list[Callable[[], list[dict[str, Any]]]]) -> 
 
 
 def build_inbox(
-    channel: Any, sources: list[Callable[[], list[dict[str, Any]]]], state: InboxState | None = None
+    channel: Any,
+    sources: list[Callable[[], list[dict[str, Any]]]],
+    state: InboxState | None = None,
+    rules: InboxRules = DEFAULT_RULES,
 ) -> dict[str, Any]:
-    items = collect(channel, sources)
+    """The visible items, `count` (the badge), `info_count` (what "Clear info" would dismiss) and snoozed."""
+    items = collect(channel, sources, rules)
     snoozed: list[dict[str, Any]] = []
     if state is not None:
         items, snoozed = state.split(items)
-    return {"items": items, "count": len(items), "snoozed": snoozed, "snoozed_count": len(snoozed)}
+    return {
+        "items": items,
+        "count": len(items),
+        "info_count": sum(1 for i in items if clearable(i)),
+        "snoozed": snoozed,
+        "snoozed_count": len(snoozed),
+    }
+
+
+def clear_info(
+    channel: Any,
+    sources: list[Callable[[], list[dict[str, Any]]]],
+    state: InboxState,
+    rules: InboxRules = DEFAULT_RULES,
+) -> list[str]:
+    """Dismiss every visible information item (never an ask); returns their ids (for undo via restore)."""
+    items, _ = state.split(collect(channel, sources, rules))
+    done = [i for i in items if clearable(i)]
+    for it in done:
+        state.dismiss(it)
+    return [str(i["id"]) for i in done]
 
 
 def find(
-    channel: Any, sources: list[Callable[[], list[dict[str, Any]]]], item_id: str
+    channel: Any,
+    sources: list[Callable[[], list[dict[str, Any]]]],
+    item_id: str,
+    rules: InboxRules = DEFAULT_RULES,
 ) -> dict[str, Any] | None:
-    return next((i for i in collect(channel, sources) if i["id"] == item_id), None)
+    return next((i for i in collect(channel, sources, rules) if i["id"] == item_id), None)
 
 
 def mark_read(channel: Any, item_id: str) -> bool:

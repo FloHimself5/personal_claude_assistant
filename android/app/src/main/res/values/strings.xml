@@ -1390,6 +1390,11 @@
     <string name="inbox_snooze">Snooze</string>
     <string name="inbox_later">Remind me later</string>
     <string name="inbox_dismiss">Dismiss</string>
+    <string name="inbox_clear_info">Clear info (%1$d)</string>
+    <plurals name="inbox_cleared_msg">
+        <item quantity="one">Cleared %1$d info item</item>
+        <item quantity="other">Cleared %1$d info items</item>
+    </plurals>
     <string name="inbox_undo">Undo</string>
     <string name="inbox_restore">Bring back</string>
     <string name="inbox_snooze_later">Later today</string>

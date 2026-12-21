@@ -10,7 +10,7 @@ import logging
 from typing import Any
 
 from ..core.actions import durable_choices, register_action
-from ..core.interfaces import Card, CardButton, CardRow, Channel, OutgoingMessage, send_with_actions
+from ..core.interfaces import Card, CardButton, CardRow, Channel, Notice, OutgoingMessage, send_with_actions
 from .chatplan import proposal_lines
 from .service import Logged, WorkoutService, describe_sets
 
@@ -108,8 +108,11 @@ async def post_log_card(
         "lang": lang,
     }
     actions = durable_choices({"undo": ("workouts.undo", payload)})
+    info = Notice(inbox_ask=False)  # a confirmation with Undo: chat only, not the action inbox
     try:
-        await send_with_actions(channel, chat_id, text, actions, card=card, once=True, importance="low")
+        await send_with_actions(
+            channel, chat_id, text, actions, card=card, once=True, importance="low", notice=info
+        )
     except Exception:  # noqa: BLE001 - the sets are saved; the card is a bonus
         log.exception("workouts: could not post the card")
     return text
@@ -155,8 +158,11 @@ async def post_proposals(
     actions = durable_choices(
         {"apply": ("workouts.apply", {**base, "exercise_ids": None}), "skip": ("workouts.skip", base)}
     )
+    ask = Notice(inbox_ask=True)  # apply / skip the progression: a real ask for the action inbox
     try:
-        await send_with_actions(channel, chat_id, text, actions, card=card, once=True, importance="low")
+        await send_with_actions(
+            channel, chat_id, text, actions, card=card, once=True, importance="low", notice=ask
+        )
     except Exception:  # noqa: BLE001 - the workout is saved; the card is a bonus
         log.exception("workouts: could not post the proposals card")
     return text

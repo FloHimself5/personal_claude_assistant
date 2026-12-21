@@ -1344,6 +1344,11 @@
     <string name="inbox_snooze">Zurückstellen</string>
     <string name="inbox_later">Später erinnern</string>
     <string name="inbox_dismiss">Ausblenden</string>
+    <string name="inbox_clear_info">Infos leeren (%1$d)</string>
+    <plurals name="inbox_cleared_msg">
+        <item quantity="one">%1$d Info ausgeblendet</item>
+        <item quantity="other">%1$d Infos ausgeblendet</item>
+    </plurals>
     <string name="inbox_undo">Rückgängig</string>
     <string name="inbox_restore">Zurückholen</string>
     <string name="inbox_snooze_later">Später heute</string>

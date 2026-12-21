@@ -78,6 +78,13 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
             if (snackbar.showSnackbar(msg, ctx.getString(R.string.inbox_undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) inbox.restore(u.item)
         }
     }
+    LaunchedEffect(Unit) {
+        inbox.cleared.collect { ids ->
+            snackbar.currentSnackbarData?.dismiss()
+            val msg = ctx.resources.getQuantityString(R.plurals.inbox_cleared_msg, ids.size, ids.size)
+            if (snackbar.showSnackbar(msg, ctx.getString(R.string.inbox_undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) inbox.restoreAll(ids)
+        }
+    }
     Box(modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = inbox::refresh, modifier = Modifier.fillMaxSize()) {
             if (ui.loaded && ui.items.isEmpty() && ui.snoozed.isEmpty()) {
@@ -91,6 +98,12 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
                 val at = InboxLogic.indexOf(ui.items, ui.focusId)
                 LaunchedEffect(at, ui.focusId) { if (at >= 0) listState.animateScrollToItem(at) }
                 LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val info = ui.infoCount
+                    if (InboxLogic.canClearInfo(info)) {
+                        item(key = "clear-info") {
+                            TextButton(inbox::clearInfo) { Text(stringResource(R.string.inbox_clear_info, info ?: 0), color = Jarvis.TextMuted) }
+                        }
+                    }
                     items(ui.items, key = { it.id }) { item -> InboxCard(item, inbox, onOpen, focused = item.id == ui.focusId, busy = item.id in ui.answering) { pickFor = item } }
                     if (ui.snoozed.isNotEmpty()) {
                         item(key = "snoozed-header") {

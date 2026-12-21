@@ -1219,7 +1219,14 @@ server-side per instance, keyed by the item `id` and `fp`; new kinds get both au
 - `POST /inbox/snooze {id, when}`: `when` is `later_today | tomorrow | next_week | YYYY-MM-DD` (08:00) or a future epoch.
   The item disappears until then. 404 unknown item, 400 bad `when`.
 - `POST /inbox/dismiss {id}`: hidden until its content changes (a settle-up amount, a new expense, ...), then it returns.
-- `POST /inbox/restore {id}` -> `{ok}`: undo either (the app's Undo).
+  `{ids: [...]}` dismisses several -> `{ok, dismissed, count}`.
+- `POST /inbox/restore {id}` -> `{ok}`: undo either (the app's Undo); `{ids: [...]}` -> `{ok, count}`.
+- `POST /inbox/clear {scope: "info"}` -> `{ok, ids, count}`: dismiss every information item (`ask: false`, urgency
+  low/normal; never an approval, question or pending draft). `GET /inbox` gives `info_count` (the app's
+  "Clear info (n)"; servers without it omit the field) and `ask` per item.
+- Only real asks from the chat are listed (`app_api/inbox_rules.py`: notice `inbox_ask`, ask tags / needs_you /
+  conversation, or a decision button; Details/Open/Undo/Retry-only cards stay in the chat). Digests leave after
+  `app.inbox.info_ttl_hours` (24), chat cards after `app.inbox.card_max_age_days` (3).
 Item kinds and what they offer (besides snooze and dismiss): approval/question/calendar/invite/nightshift: the card's own
 buttons; digest: Mark read; money (settle up): Settle now (opens Money); money (uncategorised): Open; recipe draft and
 paperwork (draft or letter to act on): Review (opens the page); any other kind: Open when it has a target. In chat:

@@ -35,10 +35,18 @@ data class InboxItem(
     val created: Long? = null,
     /** Null on servers without inline answers (the old buttons then apply). */
     val answer: InboxAnswer? = null,
+    /** True for a real ask, false for information ("Clear info" may dismiss it); null on older servers. */
+    val ask: Boolean? = null,
 )
 
 /** The inbox as the server returns it: what waits ([count] = open items), and what is snoozed (hidden until `until`). */
-data class InboxData(val items: List<InboxItem>, val snoozed: List<InboxItem>, val count: Int = items.size)
+data class InboxData(
+    val items: List<InboxItem>,
+    val snoozed: List<InboxItem>,
+    val count: Int = items.size,
+    /** How many items "Clear info" would dismiss; null on servers without `POST /inbox/clear` (the action is hidden). */
+    val infoCount: Int? = null,
+)
 
 /** What a failed answer means for the user. */
 enum class AnswerProblem { OFFLINE, ALREADY, EXPIRED, GONE, FAILED }
@@ -55,7 +63,24 @@ object InboxLogic {
 
     fun parseAll(o: JSONObject): InboxData {
         val items = parse(o)
-        return InboxData(items, parse(o, "snoozed"), if (o.has("count")) o.optInt("count") else items.size)
+        val info = if (o.has("info_count")) o.optInt("info_count") else null
+        return InboxData(items, parse(o, "snoozed"), if (o.has("count")) o.optInt("count") else items.size, info)
+    }
+
+    /** "Clear info (n)" shows only when the server knows it ([infoCount] not null) and there is something to clear. */
+    fun canClearInfo(infoCount: Int?): Boolean = infoCount != null && infoCount > 0
+
+    /** Request body of `POST /inbox/clear`. */
+    fun clearBody(): JSONObject = JSONObject().put("scope", "info")
+
+    /** The ids a `POST /inbox/clear` answer dismissed. */
+    fun clearedIds(o: JSONObject): List<String> =
+        o.optJSONArray("ids")?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
+
+    /** The list after a clear: the dismissed ids leave it at once (asks always stay). */
+    fun withoutIds(items: List<InboxItem>, ids: Collection<String>): List<InboxItem> {
+        val gone = ids.toSet()
+        return items.filterNot { it.id in gone && it.ask != true }
     }
 
     /** Request body of `POST /inbox/<id>/answer`; [kind] is approve, deny, option or text. */
@@ -154,6 +179,7 @@ object InboxLogic {
                 urgency = it.optString("urgency").ifEmpty { "normal" },
                 created = if (it.has("created") && !it.isNull("created")) it.optDouble("created").toLong() else null,
                 answer = parseAnswer(it.optJSONObject("answer")),
+                ask = if (it.has("ask") && !it.isNull("ask")) it.optBoolean("ask") else null,
             )
         }.filter { it.id.isNotEmpty() }
     }

@@ -112,10 +112,12 @@ def draft_ref(d: dict[str, str]) -> str:
     return f"({uid}subject {d.get('subject', '?')!r})"
 
 
-def _notice_dict(n: Notice) -> dict[str, str]:
-    d = {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
+def _notice_dict(n: Notice) -> dict[str, Any]:
+    d: dict[str, Any] = {"kind": n.kind, "tier": n.tier, "open": n.open, "title": n.title, "body": n.body}
     if n.inbox_id:
         d["inbox_id"] = n.inbox_id
+    if n.inbox_ask is not None:
+        d["inbox_ask"] = n.inbox_ask
     return d
 
 
@@ -790,7 +792,10 @@ class ChatBridge:
         """The one clean notification of a finished job: "<Agent>: <what is done>" and 1-2 short sentences."""
         title = result_title(agent_label(job.agent), report.headline or "", self.lang, "done")
         text = clean(body or fallback_body(report) or report.headline or "")
-        return make_notice("report", tier, f"task:{job.id}", title, text)  # type: ignore[return-value]
+        # a report is information, not an ask: it stays in the chat (buttons work), not in the action inbox
+        return make_notice(  # type: ignore[return-value]
+            "report", tier, f"task:{job.id}", title, text, inbox_ask=False
+        )
 
     @staticmethod
     def _header(job: Job, spec: AgentSpec | None) -> str:

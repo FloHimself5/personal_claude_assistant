@@ -354,6 +354,7 @@ def _mount_app_api(
             briefing=getattr(routines, "briefing_hero", None) or getattr(routines, "briefing_today", None),
             brief_prefs=routines,
             inbox_sources=[a.feature.inbox_items for a in features if overrides(a.feature, "inbox_items")],
+            inbox_rules=_inbox_rules(settings),
             inbox_answerers=[
                 a.feature.inbox_answer for a in features if overrides(a.feature, "inbox_answer")
             ],
@@ -365,6 +366,13 @@ def _mount_app_api(
     if dctx.job_manager is not None:  # live sub-agent activity -> job.updated / job.finished on /events
         dctx.job_manager.live.listeners.append(channel.broadcast)
     log.info("Companion app API on /api/v1 (pair: /app pair or uv run app-pair)")
+
+
+def _inbox_rules(settings: object) -> object:
+    """`app.inbox` as the inbox filters (only asks, information expires)."""
+    from ..app_api.inbox_rules import InboxRules
+
+    return InboxRules.from_config(settings.app.inbox)  # type: ignore[attr-defined]
 
 
 def _apk_path(base_dir: Path, apk_path: Path) -> Path:

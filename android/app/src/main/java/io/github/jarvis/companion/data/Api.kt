@@ -143,6 +143,14 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(post("/inbox/dismiss", JSONObject().put("id", id)))
     }
 
+    /** Dismisses every information item, never an ask (`POST /inbox/clear` {scope: info}); returns the dismissed ids. */
+    suspend fun inboxClearInfo(): List<String> = InboxLogic.clearedIds(call(post("/inbox/clear", InboxLogic.clearBody())))
+
+    /** Brings several dismissed items back (`POST /inbox/restore` {ids}): the Undo of "Clear info". */
+    suspend fun inboxRestoreAll(ids: List<String>) {
+        call(post("/inbox/restore", JSONObject().put("ids", org.json.JSONArray(ids))))
+    }
+
     /** Undoes a snooze or dismiss (`POST /inbox/restore`). */
     suspend fun inboxRestore(id: String) {
         call(post("/inbox/restore", JSONObject().put("id", id)))

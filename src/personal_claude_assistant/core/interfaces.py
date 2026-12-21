@@ -173,6 +173,9 @@ class Notice:
     """Action inbox kind (approval | question | calendar | nightshift | digest | invite); "" = derived."""
     inbox_id: str = ""
     """Id of the action-inbox item this notice is about (`GET /inbox`), so a tap opens it; "" = none."""
+    inbox_ask: bool | None = None
+    """Whether this card is a real ask for the action inbox (True/False); None = classified by its buttons
+    (`app_api/inbox_rules.py`). The chat shows the buttons either way."""
     auto_open: float | None = None
     """Files in this message open on the phone by themselves up to this size in MB (app only)."""
 

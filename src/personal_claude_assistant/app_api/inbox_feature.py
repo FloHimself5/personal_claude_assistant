@@ -11,6 +11,7 @@ from typing import Any
 from ..core.feature import Feature, FeatureContext, McpServer, overrides
 from ..core.interfaces import IncomingMessage
 from .inbox import build_inbox
+from .inbox_rules import DEFAULT_RULES, InboxRules
 from .inbox_state import PRESETS, InboxState, parse_when
 
 log = logging.getLogger("assistant")
@@ -23,17 +24,20 @@ TOOL = "inbox"
 
 
 class InboxChat:
-    def __init__(self, channel: Any, active: list[Any], clock: Any = time.time) -> None:
+    def __init__(
+        self, channel: Any, active: list[Any], clock: Any = time.time, rules: InboxRules = DEFAULT_RULES
+    ) -> None:
         self.channel = channel
         self.active = active
         self.state = InboxState(channel.log.connection(), clock)
         self.clock = clock
+        self.rules = rules
 
     def sources(self) -> list[Any]:
         return [a.feature.inbox_items for a in self.active if overrides(a.feature, "inbox_items")]
 
     def view(self) -> dict[str, Any]:
-        return build_inbox(self.channel, self.sources(), self.state)
+        return build_inbox(self.channel, self.sources(), self.state, self.rules)
 
     def text(self) -> str:
         v = self.view()
@@ -104,7 +108,9 @@ class InboxFeature(Feature):
         channel = ctx.channels.get("app")
         if channel is None or not hasattr(channel, "log"):
             return None
-        self.chat = InboxChat(channel, ctx.active)
+        app_cfg = getattr(getattr(ctx, "settings", None), "app", None)
+        rules = InboxRules.from_config(getattr(app_cfg, "inbox", None))
+        self.chat = InboxChat(channel, ctx.active, rules=rules)
         return self.chat
 
     def commands(self) -> dict[str, Any]:

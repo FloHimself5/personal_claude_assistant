@@ -77,6 +77,8 @@ def _notice_json(n: Notice) -> dict[str, Any]:
         d["inbox"] = n.inbox
     if n.inbox_id:
         d["inbox_id"] = n.inbox_id
+    if n.inbox_ask is not None:
+        d["inbox_ask"] = n.inbox_ask
     return d
 
 
@@ -106,6 +108,7 @@ def _card_notice(card: Card | None) -> Notice | None:
         open=str(raw.get("open", "")),
         title=str(raw.get("title", "")),
         body=str(raw.get("body", "")),
+        inbox_ask=raw["inbox_ask"] if isinstance(raw.get("inbox_ask"), bool) else None,
     )
 
 

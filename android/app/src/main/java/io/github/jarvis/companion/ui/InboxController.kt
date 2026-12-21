@@ -28,7 +28,16 @@ data class InboxUi(
     val showDid: Boolean = false,
     /** Ids with an answer in flight. */
     val answering: Set<String> = emptySet(),
+    /** What "Clear info" would dismiss; null when the server has no such action (it is hidden then). */
+    val infoCount: Int? = null,
 )
+
+/** The state right after "Clear info" dismissed [ids]: they leave the list, the badge and the info count at once. */
+fun afterClear(ui: InboxUi, ids: List<String>): InboxUi {
+    val items = InboxLogic.withoutIds(ui.items, ids)
+    val gone = ui.items.size - items.size
+    return ui.copy(items = items, count = maxOf(0, ui.count - gone), infoCount = ui.infoCount?.let { maxOf(0, it - gone) })
+}
 
 /** A snooze or dismiss that can be undone from the snackbar ([snoozedFor] is the snooze time, null for a dismiss). */
 data class InboxUndo(val item: InboxItem, val snoozedFor: String?)
@@ -92,7 +101,7 @@ class InboxController(
         scope.launch {
             try {
                 val all = a.inboxAll()
-                _state.update { it.copy(items = all.items, snoozed = all.snoozed, count = all.count, loaded = true, loading = false) }
+                _state.update { it.copy(items = all.items, snoozed = all.snoozed, count = all.count, infoCount = all.infoCount, loaded = true, loading = false) }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false) }
             }
@@ -154,6 +163,41 @@ class InboxController(
         scope.launch {
             try {
                 call(a)
+            } catch (e: Exception) {
+                onError(e)
+            }
+            refresh()
+        }
+    }
+
+    private val _cleared = MutableSharedFlow<List<String>>(extraBufferCapacity = 4)
+
+    /** Emits the ids "Clear info" dismissed, so the screen can offer Undo. */
+    val cleared: SharedFlow<List<String>> = _cleared
+
+    /** Dismisses all information in one tap (never an ask); the snackbar's Undo calls [restoreAll]. */
+    fun clearInfo() {
+        val a = api() ?: return
+        if (!InboxLogic.canClearInfo(_state.value.infoCount)) return
+        scope.launch {
+            try {
+                val ids = a.inboxClearInfo()
+                _state.update { afterClear(it, ids) }
+                if (ids.isNotEmpty()) _cleared.tryEmit(ids)
+            } catch (e: Exception) {
+                onError(e)
+            }
+            refresh()
+        }
+    }
+
+    /** Undo of "Clear info": the dismissed items come back. */
+    fun restoreAll(ids: List<String>) {
+        val a = api() ?: return
+        if (ids.isEmpty()) return
+        scope.launch {
+            try {
+                a.inboxRestoreAll(ids)
             } catch (e: Exception) {
                 onError(e)
             }

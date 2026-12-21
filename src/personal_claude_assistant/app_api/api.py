@@ -218,6 +218,7 @@ def app_api_router(
     admin_ops: Any | None = None,
     inbox_sources: Sequence[Callable[[], list[dict[str, Any]]]] = (),
     inbox_answerers: Sequence[Callable[[str, dict[str, Any]], Awaitable[str | None]]] = (),
+    inbox_rules: Any | None = None,
     glance: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
     display: Any | None = None,
     guest_wifi: Any | None = None,
@@ -989,6 +990,9 @@ def app_api_router(
         add_todo_routes(router, todos, Authed, read_json, SMALL_BODY)
 
     inbox_states: list[InboxState] = []
+    from .inbox_rules import DEFAULT_RULES
+
+    rules = inbox_rules or DEFAULT_RULES  # app.inbox: only asks, information expires
 
     def state_() -> InboxState:  # made on first use (the shared app.db connection)
         if not inbox_states:
@@ -1010,7 +1014,7 @@ def app_api_router(
         `POST /actions` like a chat button. Every item can be snoozed or dismissed."""
         from .inbox import build_inbox
 
-        return build_inbox(channel, all_sources(), state_())
+        return build_inbox(channel, all_sources(), state_(), rules)
 
     @router.post("/inbox/{item_id}/answer")
     async def inbox_answer(item_id: str, request: Request, device: Authed) -> dict[str, Any]:
@@ -1046,7 +1050,7 @@ def app_api_router(
         from .inbox_state import parse_when
 
         data = await read_json(request, SMALL_BODY)
-        item = find(channel, all_sources(), str(data.get("id") or ""))
+        item = find(channel, all_sources(), str(data.get("id") or ""), rules)
         if item is None:
             raise HTTPException(404, "no such inbox item")
         until = parse_when(data.get("when"), wall())
@@ -1057,20 +1061,43 @@ def app_api_router(
 
     @router.post("/inbox/dismiss")
     async def inbox_dismiss(request: Request, device: Authed) -> dict[str, Any]:
-        """Body {id}: hidden until the item's content changes (the amount, a new expense, ...)."""
-        from .inbox import find
+        """Body {id} or {ids: [...]}: hidden until the item's content changes (the amount, a new expense,
+        ...). With `ids`, unknown ids are skipped and `dismissed` lists the ones that were hidden."""
+        from .inbox import collect, find
 
         data = await read_json(request, SMALL_BODY)
-        item = find(channel, all_sources(), str(data.get("id") or ""))
+        if isinstance(data.get("ids"), list):
+            wanted = {str(x) for x in data["ids"][:500]}
+            hit = [i for i in collect(channel, all_sources(), rules) if i["id"] in wanted]
+            for it in hit:
+                state_().dismiss(it)
+            return {"ok": True, "dismissed": [i["id"] for i in hit], "count": len(hit)}
+        item = find(channel, all_sources(), str(data.get("id") or ""), rules)
         if item is None:
             raise HTTPException(404, "no such inbox item")
         state_().dismiss(item)
         return {"ok": True}
 
+    @router.post("/inbox/clear")
+    async def inbox_clear(request: Request, device: Authed) -> dict[str, Any]:
+        """Body {scope: "info"}: dismiss every information item (urgency low/normal, not an ask; never an
+        approval, question or pending draft). Returns `ids` (undo: `/inbox/restore` {ids}) and `count`."""
+        from .inbox import clear_info
+
+        data = await read_json(request, SMALL_BODY)
+        if (data.get("scope") or "info") != "info":
+            raise HTTPException(400, "scope: info")
+        ids = clear_info(channel, all_sources(), state_(), rules)
+        log.info("app: inbox cleared %d info item(s) from %r", len(ids), device.name)
+        return {"ok": True, "ids": ids, "count": len(ids)}
+
     @router.post("/inbox/restore")
     async def inbox_restore(request: Request, device: Authed) -> dict[str, Any]:
-        """Body {id}: undo a snooze or dismiss."""
+        """Body {id} or {ids: [...]}: undo a snooze or dismiss."""
         data = await read_json(request, SMALL_BODY)
+        if isinstance(data.get("ids"), list):
+            n = sum(state_().restore(str(x)) for x in data["ids"][:500])
+            return {"ok": n > 0, "count": n}
         return {"ok": state_().restore(str(data.get("id") or ""))}
 
     @router.post("/inbox/read")
