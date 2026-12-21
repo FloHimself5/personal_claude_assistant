@@ -61,6 +61,14 @@ def contract_lines(views: list[dict[str, Any]], days: int = CONTRACT_DAYS) -> li
     return out
 
 
+@collector("eat_soon")
+async def eat_soon(ctx: CollectCtx, kind: str) -> Any:
+    """One line for the `eatsoon` section: fridge items near or past their best-before (kitchen)."""
+    svc = ctx.extra.get("kitchen")
+    line = svc.eat_soon_line() if svc is not None else None
+    return [line] if line else None
+
+
 @collector("money")
 async def money(ctx: CollectCtx, kind: str) -> Any:
     """Alerts only: contracts whose notice deadline is near (max 3 lines)."""

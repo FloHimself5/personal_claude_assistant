@@ -75,6 +75,7 @@ KINDS: dict[str, list[str]] = {
         "transit",
         "commute",
         "kitchen",
+        "eat_soon",
         "health",
         "todos",
         "plan",

@@ -47,6 +47,10 @@ def missing_text(c: Cookable) -> str:
     return ", ".join(f"{m.name} {fmt_qty(m.qty, m.unit)}".strip() for m in c.missing)
 
 
+EAT_SOON_DAYS = 2
+"""Fridge items within this many days of their best-before make the brief's "eat soon" line."""
+
+
 class KitchenService:
     def __init__(self, store: KitchenStore, off: OpenFoodFacts | None = None, expiring_days: int = 2) -> None:
         self.store, self.off, self.expiring_days = store, off, expiring_days
@@ -127,6 +131,16 @@ class KitchenService:
             if sugg:
                 line += f" → try {sugg[0].recipe.title}"
         return line
+
+    def eat_soon_line(self, days: int = EAT_SOON_DAYS, top: int = 5) -> str | None:
+        """Brief line: fridge items to eat within `days` (expired ones first); None when nothing."""
+        rows = [r for r in self.store.eat_soon() if r["days_left"] is not None and r["days_left"] <= days]
+        if not rows:
+            return None
+        today = self.store.today()
+        parts = [f"{r['product']} ({when(r['best_before'], today)})" for r in rows[:top]]
+        more = f" +{len(rows) - top} more" if len(rows) > top else ""
+        return ", ".join(parts) + more
 
     def use_it_up(self, days: int = DEFAULT_DAYS, top: int = 3) -> tuple[list[Expiring], list[Suggestion]]:
         """Stock expiring within `days` and the top recipes that use it (local ranking, no model)."""

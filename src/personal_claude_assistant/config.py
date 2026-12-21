@@ -1579,6 +1579,10 @@ class KitchenConfig(BaseModel):
     """Briefing line for stock whose best-before is within this many days."""
     open_food_facts: bool = True
     """Barcode lookups on world.openfoodfacts.org (results cached in the products table)."""
+    default_best_before: bool = True
+    """Fridge items added without a date get one from their category / name (kitchen/shelf_life.py)."""
+    shelf_life_days: dict[str, int] = Field(default_factory=dict)
+    """Overrides for that: category or name keyword -> days, e.g. ``{dairy: 5, skyr: 14}``."""
     db: Path = Path("kitchen.db")
     """Relative to data_dir (or to ``<root>/shared/kitchen/`` for a member of the ``kitchen`` share
     point); made absolute at load time."""

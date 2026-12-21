@@ -16,6 +16,7 @@ from typing import Any
 
 from personal_claude_assistant.util.db import connect as locked_connect
 
+from .shelf_life import default_best_before
 from .units import name_key, normalize, stem
 
 LOCATIONS = ("storage", "fridge", "freezer")
@@ -39,6 +40,8 @@ CATEGORY_LOCATION = {"dairy": "fridge", "meat": "fridge", "fresh": "fridge", "fr
 ADDED_BY = ("user", "auto", "recipe")
 EXPIRY_BONUS_DAYS = 3
 MAX_NAME = 120
+PORTION = {"pcs": 1.0, "g": 150.0, "ml": 200.0}
+"""One serving taken by "ate some" without an amount (other units: 1)."""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -102,6 +105,15 @@ CREATE TABLE IF NOT EXISTS cook_log (
 );
 CREATE INDEX IF NOT EXISTS stock_product ON stock(product_id);
 CREATE INDEX IF NOT EXISTS ingredients_recipe ON recipe_ingredients(recipe_id);
+CREATE TABLE IF NOT EXISTS waste (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    qty REAL NOT NULL,
+    unit TEXT NOT NULL,
+    date TEXT NOT NULL,
+    added_by_instance TEXT
+);
 CREATE TABLE IF NOT EXISTS recipe_drafts (
     id TEXT PRIMARY KEY,
     data TEXT NOT NULL
@@ -253,6 +265,10 @@ def norm_location(value: str | None) -> str | None:
     return key[:40]
 
 
+def _prefix(short: str, word: str) -> bool:
+    return len(short) >= 3 and word.startswith(short)
+
+
 def _clean_name(name: str | None) -> str:
     name = " ".join((name or "").split())[:MAX_NAME]
     if not name:
@@ -293,6 +309,9 @@ class KitchenStore:
         self.instance = instance
         self.on_low: Callable[[Product, float, str], bool] | None = None
         """Low-stock hook (kitchen/automations.py): True = taken over, no direct shopping entry."""
+        self.shelf_life: dict[str, int] | None = None
+        """Not None: fridge items added without a best-before get one from kitchen/shelf_life.py (these
+        days override the defaults per category/keyword). Set by wiring from ``kitchen.shelf_life_days``."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -509,6 +528,8 @@ class KitchenStore:
         q, base = self._amount(p, qty, unit)
         loc = norm_location(location) or self.default_location(p)
         bb = _bb(best_before)
+        if bb is None and loc == "fridge" and self.shelf_life is not None:
+            bb = default_best_before(p.name, p.category, self.today(), self.shelf_life)
         row = self._db.execute(
             "SELECT id FROM stock WHERE product_id=? AND location=? AND unit=? AND best_before IS ?",
             (p.id, loc, base, bb),
@@ -685,6 +706,161 @@ class KitchenStore:
             "WHERE s.best_before IS NOT NULL AND s.best_before<=? ORDER BY s.best_before, p.name"
         )
         return [StockItem(*r) for r in self._db.execute(sql, (limit,))]
+
+    # ---- fridge: eat soon, ate / used up / thrown away --------------------------------------------
+
+    def days_left(self, best_before: str | None) -> int | None:
+        return (date.fromisoformat(best_before) - self.today()).days if best_before else None
+
+    def eat_soon(self, location: str = "fridge") -> list[dict[str, Any]]:
+        """Stock at `location`, soonest best-before first (expired flagged), undated last."""
+        rows = self.stock(location=location)
+        rows.sort(key=lambda r: (r.best_before is None, r.best_before or "", name_key(r.name)))
+        out = []
+        for r in rows:
+            left = self.days_left(r.best_before)
+            out.append(
+                {
+                    "id": r.id,
+                    "product_id": r.product_id,
+                    "product": r.name,
+                    "qty": r.qty,
+                    "unit": r.unit,
+                    "best_before": r.best_before,
+                    "days_left": left,
+                    "expired": left is not None and left < 0,
+                }
+            )
+        return out
+
+    def _row(self, sid: Any) -> StockItem:
+        if isinstance(sid, bool):
+            raise ValueError("id must be a stock row id")
+        try:
+            n = int(sid)
+        except (TypeError, ValueError):
+            raise ValueError("id must be a stock row id") from None
+        row = self._db.execute(
+            f"SELECT {self._SCOLS} FROM stock s JOIN products p ON p.id=s.product_id WHERE s.id=?", (n,)
+        ).fetchone()
+        if row is None:
+            raise LookupError("Stock entry not found (already gone?).")
+        return StockItem(*row)
+
+    def _take_row(self, r: StockItem, qty: float) -> float:
+        take = min(r.qty, qty)
+        if take >= r.qty - 1e-9:
+            self._db.execute("DELETE FROM stock WHERE id=?", (r.id,))
+        else:
+            self._db.execute("UPDATE stock SET qty=qty-?, updated=? WHERE id=?", (take, _now(), r.id))
+        return take
+
+    def stock_action(self, sid: Any, action: str, qty: Any = None) -> dict[str, Any]:
+        """One stock row: ``ate`` (qty in the row's unit, default one portion), ``used_up`` (row gone) or
+        ``thrown`` (row or qty gone, logged as waste). Returns {action, product, qty, unit, left}."""
+        if action not in ("ate", "used_up", "thrown"):
+            raise ValueError("action must be ate, used_up or thrown")
+        r = self._row(sid)
+        q = _qty(qty)
+        if action == "used_up" or (action == "thrown" and q is None):
+            q = r.qty
+        elif q is None:
+            q = PORTION.get(r.unit, 1.0)
+        took = self._take_row(r, q)
+        waste_id = self._log_waste(r.product_id, r.name, took, r.unit) if action == "thrown" else None
+        self._db.commit()
+        p = self.product(r.product_id)
+        if p is not None:
+            self.check_min(p)
+        return {
+            "action": action,
+            "id": r.id,
+            "product_id": r.product_id,
+            "product": r.name,
+            "qty": took,
+            "unit": r.unit,
+            "left": max(0.0, r.qty - took),
+            "location": r.location,
+            "best_before": r.best_before,
+            "waste_id": waste_id,
+        }
+
+    def stock_undo(self, done: dict[str, Any]) -> None:
+        """Reverse a `stock_action` result: the amount goes back (same place and date), a waste entry
+        it logged is dropped."""
+        p = self.product(int(done.get("product_id") or 0)) if done.get("product_id") else None
+        p = p or self._need_product(str(done.get("product") or ""))
+        q = _qty(done.get("qty"))
+        unit, loc = str(done.get("unit") or ""), norm_location(done.get("location"))
+        if not q or not unit or not loc:
+            raise ValueError("undo needs product, qty, unit and location")
+        self._put(p, loc, q, unit, _bb(done.get("best_before")))
+        if done.get("waste_id"):
+            self._db.execute("DELETE FROM waste WHERE id=?", (int(done["waste_id"]),))
+        self._db.commit()
+
+    def consume(
+        self,
+        name: str,
+        qty: Any = None,
+        unit: str | None = None,
+        location: str | None = None,
+        thrown: bool = False,
+    ) -> tuple[Product, float, str]:
+        """Eaten (or thrown away) by name: no qty = one portion of the soonest-dated row (thrown: all of
+        it). Thrown amounts go to the waste log. Returns (product, removed, unit)."""
+        p = self._need_product(name)
+        loc = norm_location(location)
+        rows = self.stock_of(p.id, loc)
+        if not rows:
+            raise LookupError(f"No {p.name} in stock" + (f" ({loc})." if loc else "."))
+        if _qty(qty) is None:
+            if thrown:
+                for r in rows:
+                    self._log_waste(p.id, p.name, r.qty, r.unit)
+                _, took, base = self.stock_remove(name, None, None, location)
+                return p, took, base
+            r = rows[0]
+            took = self._take_row(r, PORTION.get(r.unit, 1.0))
+            self._db.commit()
+            self.check_min(p)
+            return p, took, r.unit
+        p, took, base = self.stock_remove(name, qty, unit, location)
+        if thrown and took:
+            self._log_waste(p.id, p.name, took, base)
+            self._db.commit()
+        return p, took, base
+
+    def find_stocked(self, name: str) -> Product | None:
+        """Product match for eating/throwing away: exact/alias/plural first, else a product in stock whose
+        name contains the words ("Skyr" -> "Skyr Natur"), the soonest-dated one when several fit."""
+        p = self.find_product(name)
+        if p is not None or not name_key(name):
+            return p
+        words = [stem(w) for w in name_key(name).split()]
+        rows = sorted(self.stock(), key=lambda r: (r.best_before is None, r.best_before or ""))
+        for r in rows:
+            have = [stem(w) for w in name_key(r.name).split()]
+            if all(any(_prefix(w, h) or _prefix(h, w) for h in have) for w in words):
+                return self.product(r.product_id)
+        return None
+
+    def _log_waste(self, product_id: int | None, name: str, qty: float, unit: str) -> int | None:
+        return self._db.execute(
+            "INSERT INTO waste (product_id, name, qty, unit, date, added_by_instance) VALUES (?,?,?,?,?,?)",
+            (product_id, name, qty, unit, self.today().isoformat(), self.instance),
+        ).lastrowid
+
+    def waste(self, days: int = 90) -> list[dict[str, Any]]:
+        """Waste log entries of the last `days` days, newest first."""
+        since = (self.today() - timedelta(days=days)).isoformat()
+        rows = self._db.execute(
+            "SELECT id, product_id, name, qty, unit, date, added_by_instance FROM waste WHERE date>=? "
+            "ORDER BY date DESC, id DESC",
+            (since,),
+        )
+        keys = ("id", "product_id", "product", "qty", "unit", "date", "added_by_instance")
+        return [dict(zip(keys, r, strict=True)) for r in rows]
 
     # ---- shopping ------------------------------------------------------------------------------
 

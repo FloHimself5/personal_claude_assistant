@@ -312,6 +312,7 @@ SECTION_WHY = {
     "alerts": WHY["alerts"], "weather": "Today's forecast and what to wear.",
     "appointments": "Your first appointment today and the leave-by.",
     "todos": WHY["todos"], "parcels": "Parcels on their way (from the mail sort).",
+    "eatsoon": "Fridge food to eat in the next days (best-before).",
     "mail": WHY["mail"], "health": WHY["health"], "money": "Money alerts and big market moves.",
     "foryou": WHY["for_you"], "app": "The one thing, the week's shape and what happened overnight.",
 }  # fmt: skip
