@@ -1579,6 +1579,10 @@ class KitchenConfig(BaseModel):
     """Briefing line for stock whose best-before is within this many days."""
     open_food_facts: bool = True
     """Barcode lookups on world.openfoodfacts.org (results cached in the products table)."""
+    staples: list[str] = Field(
+        default_factory=lambda: ["Salz", "Pfeffer", "Wasser", "Pflanzenöl", "Olivenöl", "Zucker"]
+    )
+    """Products always counted as available for "what can I cook" (name or alias); [] turns it off."""
     db: Path = Path("kitchen.db")
     """Relative to data_dir (or to ``<root>/shared/kitchen/`` for a member of the ``kitchen`` share
     point); made absolute at load time."""
