@@ -7,6 +7,7 @@ LookupError for unknown products/recipes/entries.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -131,7 +132,8 @@ _COLUMNS: dict[str, list[tuple[str, str]]] = {
     "stock": [("added_by_instance", "TEXT")],
     "cook_log": [("added_by_instance", "TEXT")],
     "recipe_ingredients": [("note", "TEXT")],
-    "recipes": [("created", "TEXT")],
+    # image: file name of the dish photo in <kitchen dir>/recipe-images/ (set from the app, never import)
+    "recipes": [("created", "TEXT"), ("image", "TEXT")],
 }
 
 
@@ -198,6 +200,14 @@ class Ingredient:
         return dict(self.__dict__)
 
 
+def image_url(recipe_id: int, image: str | None) -> str | None:
+    """App path of a recipe's dish photo, versioned by the file's hash (cache key), or None."""
+    if not image:
+        return None
+    version = image.rsplit("-", 1)[-1].split(".", 1)[0]
+    return f"/api/v1/kitchen/recipes/{recipe_id}/image?v={version}"
+
+
 @dataclass
 class Recipe:
     id: int
@@ -209,11 +219,13 @@ class Recipe:
     notes: str | None
     rating: int | None
     last_cooked: str | None
+    image: str | None = None
     ingredients: list[Ingredient] = field(default_factory=list)
     steps: list[str] = field(default_factory=list)
 
     def json(self, full: bool = True) -> dict[str, Any]:
         d = {k: v for k, v in self.__dict__.items() if k not in ("ingredients", "steps")}
+        d["image"] = image_url(self.id, self.image)
         if full:
             d["ingredients"] = [i.json() for i in self.ingredients]
             d["steps"] = list(self.steps)
@@ -315,6 +327,8 @@ class KitchenStore:
     ) -> None:
         """``instance``: this Jarvis's name, stored as ``added_by_instance`` on new rows (None: classic)."""
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.images_dir = path.parent / "recipe-images"
+        """Dish photos ``<recipe id>-<hash>.jpg`` (+ ``.thumb.jpg``) next to kitchen.db (shared too)."""
         self.today = today
         self.instance = instance
         self.on_low: Callable[[Product, float, str], bool] | None = None
@@ -1018,7 +1032,7 @@ class KitchenStore:
 
     # ---- recipes -------------------------------------------------------------------------------
 
-    _RCOLS = "id, title, servings, time_min, tags, source_url, notes, rating, last_cooked"
+    _RCOLS = "id, title, servings, time_min, tags, source_url, notes, rating, last_cooked, image"
 
     def recipe_add(
         self,
@@ -1132,7 +1146,70 @@ class KitchenStore:
         r = self.resolve_recipe(ref)
         self._db.execute("DELETE FROM recipes WHERE id=?", (r.id,))
         self._db.commit()
+        self._remove_image_files(r.image)
         return r
+
+    # ---- dish photo ----------------------------------------------------------------------------
+
+    def _image_files(self, name: str | None) -> list[Path]:
+        if not name or "/" in name or "\\" in name or not name.endswith(".jpg"):
+            return []
+        return [self.images_dir / name, self.images_dir / (name[:-4] + ".thumb.jpg")]
+
+    def _remove_image_files(self, name: str | None) -> None:
+        for f in self._image_files(name):
+            f.unlink(missing_ok=True)
+
+    def recipe_image_set(self, recipe_id: int, full: bytes, thumb: bytes) -> Recipe:
+        """Stores the (already re-encoded) photo; the previous one's files are removed."""
+        r = self.recipe(int(recipe_id))
+        if r is None:
+            raise LookupError(f"No recipe #{recipe_id}.")
+        name = f"{r.id}-{hashlib.sha256(full).hexdigest()[:12]}.jpg"
+        self.images_dir.mkdir(parents=True, exist_ok=True)
+        main, small = self._image_files(name)
+        for dest, data in ((main, full), (small, thumb)):
+            tmp = dest.with_suffix(".part")
+            tmp.write_bytes(data)
+            tmp.replace(dest)
+        self._db.execute("UPDATE recipes SET image=? WHERE id=?", (name, r.id))
+        self._db.commit()
+        if r.image != name:
+            self._remove_image_files(r.image)
+        out = self.recipe(r.id)
+        assert out
+        return out
+
+    def recipe_image_clear(self, recipe_id: int) -> Recipe:
+        r = self.recipe(int(recipe_id))
+        if r is None:
+            raise LookupError(f"No recipe #{recipe_id}.")
+        self._db.execute("UPDATE recipes SET image=NULL WHERE id=?", (r.id,))
+        self._db.commit()
+        self._remove_image_files(r.image)
+        r.image = None
+        return r
+
+    def recipe_image_path(self, recipe_id: int, thumb: bool = False) -> Path | None:
+        """The stored photo file (thumb falls back to the full image), or None."""
+        r = self.recipe(int(recipe_id))
+        files = [f for f in self._image_files(r.image if r else None) if f.is_file()]
+        if not files:
+            return None
+        return files[-1] if thumb else files[0]
+
+    def recipe_image_move(self, src_id: int, dst_id: int) -> None:
+        """Hands a recipe's photo to its replacement (import "update" re-creates the recipe)."""
+        src, dst = self.recipe(int(src_id)), self.recipe(int(dst_id))
+        if src is None or dst is None or not src.image:
+            return
+        name = f"{dst.id}-{src.image.split('-', 1)[1]}"
+        for old, new in zip(self._image_files(src.image), self._image_files(name), strict=True):
+            if old.is_file():
+                old.replace(new)
+        self._db.execute("UPDATE recipes SET image=NULL WHERE id=?", (src.id,))
+        self._db.execute("UPDATE recipes SET image=? WHERE id=?", (name, dst.id))
+        self._db.commit()
 
     # ---- cooking -------------------------------------------------------------------------------
 

@@ -1012,6 +1012,7 @@ class RecipeImporter:
             None,
         )
         if old:  # the new recipe exists before the old one goes: a crash never loses both
+            self.store.recipe_image_move(old.id, r.id)  # the user's dish photo stays with the recipe
             self.store.recipe_delete(old.id)
         if old and (old.rating or old.last_cooked):
             self.store._db.execute(

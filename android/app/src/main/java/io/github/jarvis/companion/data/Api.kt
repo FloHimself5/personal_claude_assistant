@@ -604,6 +604,26 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun kitchenRecipe(id: Int): RecipeDetail = KitchenParse.detail(call(request("/kitchen/recipes/$id").build()))
 
+    /** JPEG bytes of a recipe's dish photo ([path] as the recipe JSON sends it), or null on 404. */
+    suspend fun kitchenRecipeImage(path: String, thumb: Boolean): ByteArray? = withContext(Dispatchers.IO) {
+        val p = path.removePrefix("/api/v1") + if (thumb) "&size=thumb" else ""
+        http.newCall(request(p).build()).execute().use { r ->
+            if (r.code == 404) null else if (!r.isSuccessful) throw ApiException(r.code, "HTTP ${r.code}") else r.body.bytes()
+        }
+    }
+
+    /** `PUT /kitchen/recipes/{id}/image`: the finished-dish photo (server shrinks it and drops EXIF). */
+    suspend fun kitchenRecipeImageUpload(id: Int, file: java.io.File) {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "dish.jpg", file.asRequestBody("image/jpeg".toMediaTypeOrNull())).build()
+        val req = request("/kitchen/recipes/$id/image").put(form).build()
+        withContext(Dispatchers.IO) { uploadHttp.newCall(req).execute().use { r -> checked(r) } }
+    }
+
+    suspend fun kitchenRecipeImageDelete(id: Int) {
+        call(request("/kitchen/recipes/$id/image").delete().build())
+    }
+
     suspend fun kitchenCooked(id: Int) {
         call(post("/kitchen/recipes/$id/cooked", JSONObject()))
     }

@@ -6,8 +6,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from ..app_api.dedupe import ClientIds
+from . import images
 from .off import LookupFailed
 from .recipe_import import MAX_PHOTOS, DraftRecipe, apply_edits, parse_ingredient_line
 from .service import KitchenService
@@ -190,6 +192,53 @@ def add_kitchen_routes(
         if r is None:
             raise HTTPException(404, "no such recipe")
         return {**r.json(), "coverage": st.coverage(recipe_id, servings).json()}
+
+    @router.put("/kitchen/recipes/{recipe_id}/image")
+    async def put_recipe_image(recipe_id: int, request: Request, device: authed) -> dict[str, Any]:
+        """The finished-dish photo: multipart `file` or a raw image body (JPEG/PNG/WebP, <= 15 MB).
+        Re-encoded server-side (max 1280 px, JPEG, no EXIF/GPS) plus a 320 px thumb; replaces the old one."""
+        if st.recipe(recipe_id) is None:
+            raise HTTPException(404, "no such recipe")
+        declared = request.headers.get("content-length")
+        if declared is None or not declared.isdigit():
+            raise HTTPException(411, "Content-Length required")
+        if int(declared) > images.MAX_UPLOAD_BYTES + 64 * 1024:
+            raise HTTPException(413, "photo too large")
+        ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if ctype == "multipart/form-data":
+            form = await request.form(max_files=1, max_fields=2)
+            try:
+                files = [f for f in form.getlist("file") if not isinstance(f, str)]
+                if files and not (files[0].content_type or "image/").startswith("image/"):
+                    raise HTTPException(415, "send an image")
+                blob = await files[0].read(images.MAX_UPLOAD_BYTES + 1) if files else b""
+            finally:
+                await form.close()
+        elif ctype.startswith("image/"):
+            blob = await request.body()
+        else:
+            raise HTTPException(415, "send an image")
+        if len(blob) > images.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "photo too large")
+        if not blob:
+            raise HTTPException(400, "no image")
+        full, thumb = _errors(lambda: images.process(blob))
+        r = _errors(lambda: st.recipe_image_set(recipe_id, full, thumb))
+        return {"ok": True, "recipe": r.json(full=False)}
+
+    @router.delete("/kitchen/recipes/{recipe_id}/image")
+    async def delete_recipe_image(recipe_id: int, device: authed) -> dict[str, Any]:
+        r = _errors(lambda: st.recipe_image_clear(recipe_id))
+        return {"ok": True, "recipe": r.json(full=False)}
+
+    @router.get("/kitchen/recipes/{recipe_id}/image")
+    async def get_recipe_image(recipe_id: int, device: authed, size: str | None = None) -> FileResponse:
+        """The photo (`?size=thumb`: 320 px). Immutable per `v`: the recipe JSON's URL changes with it."""
+        path = st.recipe_image_path(recipe_id, thumb=size == "thumb")
+        if path is None:
+            raise HTTPException(404, "no photo")
+        headers = {"Cache-Control": "private, max-age=31536000, immutable", "ETag": f'"{path.stem}"'}
+        return FileResponse(path, media_type="image/jpeg", headers=headers)
 
     @router.post("/kitchen/recipes")
     async def post_recipe(request: Request, device: authed) -> dict[str, Any]:
