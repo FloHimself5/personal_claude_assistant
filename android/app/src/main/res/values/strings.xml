@@ -790,6 +790,11 @@
     <string name="ui_learn_week_detail">%1$d min · %2$d new words · recall %3$s</string>
     <string name="ui_percent">%1$d%%</string>
     <string name="ui_cookable">Cookable</string>
+    <string name="ui_recipe_list_search">Search recipe or ingredient</string>
+    <string name="ui_recipe_sort_az">A–Z</string>
+    <string name="ui_recipe_sort_cookable">Most cookable</string>
+    <string name="ui_recipe_n_of_m">%1$d of %2$d recipes</string>
+    <string name="ui_recipe_no_match">No recipe matches \'%1$s\'</string>
     <string name="w_commute_min">%1$d min</string>
     <string name="w_commute_traffic"> · +%1$d traffic</string>
     <string name="w_commute_leave">leave %1$s</string>

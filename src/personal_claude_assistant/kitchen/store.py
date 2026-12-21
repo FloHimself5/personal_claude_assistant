@@ -913,15 +913,17 @@ class KitchenStore:
         return [r for i in ids if (r := self.recipe(i)) is not None]
 
     def recipe_find(self, query: str | None = None) -> list[Recipe]:
-        """Title, tag or ingredient contains the query (all recipes when empty)."""
+        """Title, tag, ingredient or ingredient alias contains the query (all recipes when empty)."""
         recipes = self.recipes()
         q = name_key(query or "")
         if not q:
             return recipes
         sq = stem(q)
+        aliases = {p.id: p.aliases for p in self.products()}
 
         def hit(r: Recipe) -> bool:
-            words = [r.title, *r.tags, *(i.name for i in r.ingredients)]
+            names = [n for i in r.ingredients for n in (i.name, *aliases.get(i.product_id, []))]
+            words = [r.title, *r.tags, *names]
             return any(q in name_key(w) or sq in name_key(w) for w in words)
 
         return [r for r in recipes if hit(r)]

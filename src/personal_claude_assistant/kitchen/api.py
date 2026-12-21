@@ -138,7 +138,21 @@ def add_kitchen_routes(
 
     @router.get("/kitchen/recipes")
     async def get_recipes(device: authed, q: str | None = None) -> dict[str, Any]:
-        return {"recipes": [r.json(full=False) for r in st.recipe_find(q)]}
+        """Recipes A-Z (case-insensitive), each with `share` (0..1 of required ingredients in stock), the
+        ingredient names and their product aliases (`aliases`), so the app can search and sort locally."""
+        found = st.recipe_find(q)
+        shares = {c.recipe.id: c.share for c in st.cookable(None, 1_000_000)}
+        aliases = {p.id: p.aliases for p in st.products()}
+        out = []
+        for r in sorted(found, key=lambda r: (r.title.casefold(), r.id)):
+            share = shares.get(r.id, 0.0)
+            ing = r.ingredients
+            names = [i.name for i in ing]
+            alias = sorted({a for i in ing for a in aliases.get(i.product_id, [])})
+            out.append(
+                {**r.json(full=False), "share": round(share, 3), "ingredients": names, "aliases": alias}
+            )
+        return {"recipes": out}
 
     @router.get("/kitchen/recipes/{recipe_id}")
     async def get_recipe(recipe_id: int, device: authed, servings: int | None = None) -> dict[str, Any]:
