@@ -277,6 +277,23 @@ def add_kitchen_routes(
         _errors(lambda: tidy_duplicate(st, pid, str(data.get("keep") or "")))
         return {"ok": True, **stock(), "duplicates": duplicates(st)}
 
+    @router.post("/kitchen/products/family")
+    async def post_product_family(request: Request, device: authed) -> dict[str, Any]:
+        """{"ids": [product ids], "family": "<name>"|null}: link products as similar (null clears).
+        Returns {"products": [{id, name, family, ...}]}."""
+        data = await read_json(request, cap)
+        ids = data.get("ids")
+        if not isinstance(ids, list) or not ids or not all(type(i) is int for i in ids):
+            raise HTTPException(400, "ids must be a non-empty list of integers")
+        fam = data.get("family")
+        if fam is not None and not isinstance(fam, str):
+            raise HTTPException(400, "family must be a string or null")
+        try:
+            products = st.set_family(ids, fam)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        return {"products": [p.json() for p in products]}
+
     add_draft_routes(router, svc, authed, read_json, cap)
 
     @router.get("/kitchen/barcode/{code}")
@@ -448,7 +465,14 @@ def add_draft_routes(
         """Kitchen products (to match a recipe line): name or alias contains `q`."""
         key = name_key(q or "")
         rows = [
-            {"id": p.id, "name": p.name, "aliases": p.aliases, "unit": p.default_unit, "category": p.category}
+            {
+                "id": p.id,
+                "name": p.name,
+                "aliases": p.aliases,
+                "unit": p.default_unit,
+                "category": p.category,
+                "family": p.family,
+            }
             for p in st.products()
             if not key or key in name_key(p.name) or any(key in name_key(a) for a in p.aliases)
         ]

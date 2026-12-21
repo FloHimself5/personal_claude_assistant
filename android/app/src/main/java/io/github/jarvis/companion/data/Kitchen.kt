@@ -44,8 +44,18 @@ data class RecipeSummary(
 
 data class Missing(val name: String, val qty: Double?, val unit: String)
 
-/** One `/kitchen/cookable` hit (or a recipe's `coverage`). */
-data class Coverage(val recipeId: Int, val share: Double, val servings: Int, val missing: List<Missing>, val expiring: List<String>)
+/** A recipe ingredient ([want]) not in stock but covered by a similar product on the shelf ([have]). */
+data class Similar(val want: String, val have: String)
+
+/** One `/kitchen/cookable` hit (or a recipe's `coverage`). [similar] is empty on servers without families. */
+data class Coverage(
+    val recipeId: Int,
+    val share: Double,
+    val servings: Int,
+    val missing: List<Missing>,
+    val expiring: List<String>,
+    val similar: List<Similar> = emptyList(),
+)
 
 data class RecipeIngredient(val name: String, val qty: Double?, val unit: String, val optional: Boolean, val note: String?)
 
@@ -141,6 +151,10 @@ object KitchenFormat {
     /** Whether an ingredient is listed as missing (case-insensitive name match). */
     fun isMissing(ing: RecipeIngredient, c: Coverage?): Boolean =
         c?.missing?.any { it.name.equals(ing.name, ignoreCase = true) } == true
+
+    /** The similar product standing in for [ing] ("helle Soja Sauce"), or null. */
+    fun similarFor(ing: RecipeIngredient, c: Coverage?): String? =
+        c?.similar?.firstOrNull { it.want.equals(ing.name, ignoreCase = true) }?.have
 }
 
 private fun JSONObject.str(key: String) = if (isNull(key)) "" else optString(key, "")
@@ -207,6 +221,7 @@ object KitchenParse {
         servings = o.optInt("servings", 0),
         missing = o.optJSONArray("missing").objs { Missing(it.str("name"), it.dbl("qty"), it.str("unit")) },
         expiring = o.optJSONArray("expiring").strings(),
+        similar = o.optJSONArray("similar").objs { Similar(it.str("want"), it.str("have")) }.filter { it.want.isNotBlank() && it.have.isNotBlank() },
     )
 
     fun cookable(o: JSONObject): List<Coverage> = o.optJSONArray("recipes").objs(::coverage)

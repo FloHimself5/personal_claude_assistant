@@ -563,6 +563,7 @@
     <string name="ui_settle_up">Settle up?</string>
     <string name="ui_share">Share</string>
     <string name="ui_shop_missing">Shop missing</string>
+    <string name="ui_similar_have">≈ you have %1$s</string>
     <string name="ui_show_answer">Show answer</string>
     <string name="ui_sign_in_again">Sign in again</string>
     <string name="ui_signed_out_of_the_dashboar">Signed out of the dashboard.</string>

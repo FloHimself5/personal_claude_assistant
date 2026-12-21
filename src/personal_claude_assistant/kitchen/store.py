@@ -109,7 +109,10 @@ CREATE TABLE IF NOT EXISTS recipe_drafts (
 """
 # Columns added after the first schema (idempotent ALTERs): table -> [(column, declaration)].
 _COLUMNS: dict[str, list[tuple[str, str]]] = {
-    "products": [("brand", "TEXT"), ("pack_qty", "REAL"), ("pack_unit", "TEXT"), ("created", "TEXT")],
+    "products": [("brand", "TEXT"), ("pack_qty", "REAL"), ("pack_unit", "TEXT"), ("created", "TEXT")]
+    # family: products with the same non-empty family are "similar" (light/dark soy sauce): one stands in
+    # for the other when a recipe checks stock. One family per product.
+    + [("family", "TEXT")],
     # added_by_instance: the Jarvis instance that created the row (share points; NULL: classic mode or
     # older rows). Not "added_by", which on shopping is the source (user|auto|recipe).
     "shopping": [("checked_at", "TEXT"), ("added_by_instance", "TEXT")],
@@ -132,6 +135,7 @@ class Product:
     brand: str | None = None
     pack_qty: float | None = None
     pack_unit: str | None = None
+    family: str | None = None
 
     def json(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -225,6 +229,8 @@ class Cookable:
     servings: int
     staples: list[str] = field(default_factory=list)
     """Required ingredients counted as covered because they are staples (salt, oil, ...)."""
+    similar: list[dict[str, str]] = field(default_factory=list)
+    """Ingredients covered by a similar product in stock: [{"want": recipe name, "have": stocked name}]."""
 
     def json(self) -> dict[str, Any]:
         return {
@@ -235,6 +241,7 @@ class Cookable:
             "missing": [m.json() for m in self.missing],
             "expiring": self.expiring,
             "staples": self.staples,
+            "similar": self.similar,
         }
 
 
@@ -340,7 +347,7 @@ class KitchenStore:
 
     # ---- products ------------------------------------------------------------------------------
 
-    _PCOLS = "id, name, default_unit, category, barcode, min_qty, aliases, brand, pack_qty, pack_unit"
+    _PCOLS = "id, name, default_unit, category, barcode, min_qty, aliases, brand, pack_qty, pack_unit, family"
 
     def _product(self, row: Any) -> Product:
         p = Product(*row)
@@ -418,7 +425,7 @@ class KitchenStore:
         return out
 
     def update_product(self, product_id: int, **fields: Any) -> Product:
-        allowed = {"name", "default_unit", "category", "barcode", "min_qty", "aliases", "brand"}
+        allowed = {"name", "default_unit", "category", "barcode", "min_qty", "aliases", "brand", "family"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown product fields: {', '.join(sorted(bad))}")
@@ -957,16 +964,78 @@ class KitchenStore:
         """Product ids of the configured staples (name/alias, plural-tolerant; unknown names skipped)."""
         return {p.id for n in self.staples if (p := self.find_product(n)) is not None}
 
+    # ---- similar products (families) -------------------------------------------------------------
+
+    def set_family(self, product_ids: list[int], family: str | None) -> list[Product]:
+        """Link products as similar (same family); ``None``/empty clears their family."""
+        fam = " ".join((family or "").split()) or None
+        ids = list(dict.fromkeys(product_ids))
+        unknown = [pid for pid in ids if self.product(pid) is None]
+        if unknown:
+            raise LookupError(f"No product #{', #'.join(map(str, unknown))}.")
+        self._db.executemany("UPDATE products SET family=? WHERE id=?", [(fam, pid) for pid in ids])
+        self._db.commit()
+        return [p for pid in ids if (p := self.product(pid)) is not None]
+
+    def clear_families(self) -> int:
+        """Undo all similar links. Returns how many products had a family."""
+        cur = self._db.execute("UPDATE products SET family=NULL WHERE family IS NOT NULL")
+        self._db.commit()
+        return cur.rowcount
+
+    def similar_of(self, product_id: int) -> list[Product]:
+        """Other products in the same family."""
+        p = self.product(product_id)
+        if p is None or not p.family:
+            return []
+        rows = self._db.execute(
+            f"SELECT {self._PCOLS} FROM products WHERE family=? AND id<>? ORDER BY name", (p.family, p.id)
+        )
+        return [self._product(r) for r in rows]
+
+    def _similar_index(self) -> tuple[dict[int, str], dict[str, list[tuple[int, str]]]]:
+        """(product id -> family, family -> stocked members [(id, name)]) in two queries."""
+        fam = {
+            pid: f
+            for pid, f in self._db.execute(
+                "SELECT id, family FROM products WHERE family IS NOT NULL AND family<>''"
+            )
+        }
+        stocked: dict[str, list[tuple[int, str]]] = {}
+        if fam:
+            for pid, name in self._db.execute(
+                "SELECT DISTINCT p.id, p.name FROM stock s JOIN products p ON p.id=s.product_id "
+                "WHERE p.family IS NOT NULL AND p.family<>'' AND s.qty>0 ORDER BY p.name"
+            ):
+                stocked.setdefault(fam[pid], []).append((pid, name))
+        return fam, stocked
+
     def _coverage(
-        self, r: Recipe, servings: int, soon: set[int], staples: set[int] | None = None
+        self,
+        r: Recipe,
+        servings: int,
+        soon: set[int],
+        staples: set[int] | None = None,
+        similar: tuple[dict[int, str], dict[str, list[tuple[int, str]]]] | None = None,
     ) -> Cookable:
         scale = servings / max(r.servings, 1)
         required = [i for i in r.ingredients if not i.optional]
         staples = self.staple_ids() if staples is None else staples
+        family_of, stocked = self._similar_index() if similar is None else similar
         fracs: list[float] = []
         missing: list[Missing] = []
         expiring: list[str] = []
         used_staples: list[str] = []
+        subs: list[dict[str, str]] = []
+
+        def substitute(ing: Ingredient) -> bool:
+            fam = family_of.get(ing.product_id)
+            have = [n for pid, n in stocked.get(fam, []) if pid != ing.product_id] if fam else []
+            if have:
+                fracs.append(1.0)  # same rule as an unconvertible unit: it is there
+                subs.append({"want": ing.name, "have": have[0]})
+            return bool(have)
+
         for ing in required:
             if ing.product_id in staples:
                 fracs.append(1.0)
@@ -976,8 +1045,10 @@ class KitchenStore:
             if ing.product_id in soon:
                 expiring.append(ing.name)
             if ing.qty is None:
-                fracs.append(1.0 if rows else 0.0)
-                if not rows:
+                if rows:
+                    fracs.append(1.0)
+                elif not substitute(ing):
+                    fracs.append(0.0)
                     missing.append(Missing(ing.name, None, ing.unit))
                 continue
             need = ing.qty * scale
@@ -986,21 +1057,25 @@ class KitchenStore:
                 fracs.append(1.0)
                 continue
             have = sum(x.qty for x in same)
+            if have < need - 1e-9 and substitute(ing):
+                continue
             fracs.append(min(1.0, have / need) if need > 0 else 1.0)
             if have < need - 1e-9:
                 missing.append(Missing(ing.name, need - have, ing.unit))
         share = sum(fracs) / len(fracs) if fracs else 0.0
         bonus = min(0.3, 0.1 * len(expiring))
-        return Cookable(r, share + bonus, share, missing, expiring, servings, used_staples)
+        return Cookable(r, share + bonus, share, missing, expiring, servings, used_staples, subs)
 
     def _soon_products(self, days: int = EXPIRY_BONUS_DAYS) -> set[int]:
         return {s.product_id for s in self.expiring(days)}
 
     def cookable(self, servings: int | None = None, limit: int = 10) -> list[Cookable]:
         """Recipes ranked by covered share of ingredients (+ bonus for using up soon-expiring stock)."""
-        soon, staples = self._soon_products(), self.staple_ids()
+        soon, staples, similar = self._soon_products(), self.staple_ids(), self._similar_index()
         out = [
-            self._coverage(r, servings or r.servings, soon, staples) for r in self.recipes() if r.ingredients
+            self._coverage(r, servings or r.servings, soon, staples, similar)
+            for r in self.recipes()
+            if r.ingredients
         ]
         out.sort(key=lambda c: (-c.score, len(c.missing), c.recipe.title.lower()))
         return out[:limit]

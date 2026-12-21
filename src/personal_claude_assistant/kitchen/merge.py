@@ -3,6 +3,9 @@
 Recipes, stock and shopping rows move to the kept product; the other names become its aliases, so
 later imports and stock entries match it. An ingredient whose wording differs from the kept name keeps
 that wording as its note ("Hühnerbrühe (siehe Seite 25)" stays readable in the recipe).
+
+Real variants (light vs dark soy sauce) are not merged: a plan group with ``"mode": "similar"`` only puts
+them in one family, so one stands in for the other when a recipe checks stock (undo: clear the family).
 """
 
 from __future__ import annotations
@@ -22,17 +25,25 @@ _NOTE_SQL = (
 )
 
 
+MODES = ("merge", "similar")
+
+
 @dataclass
 class MergeGroup:
     name: str
     ids: list[int]
     keep: int | None = None
+    mode: str = "merge"
+    """"merge": one product (spelling duplicates); "similar": keep them apart, same family."""
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> MergeGroup:
         ids = [int(i) for i in raw.get("ids") or []]
         keep = raw.get("keep")
-        return cls(str(raw.get("name") or "").strip(), ids, int(keep) if keep is not None else None)
+        mode = str(raw.get("mode") or "merge").strip().lower()
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r} (merge|similar)")
+        return cls(str(raw.get("name") or "").strip(), ids, int(keep) if keep is not None else None, mode)
 
 
 @dataclass
@@ -103,7 +114,7 @@ def merge_products(store: KitchenStore, group: MergeGroup) -> MergeResult:
                 result.moved[table] = result.moved.get(table, 0) + cur.rowcount
         fill = {
             col: next((getattr(o, col) for o in others if getattr(o, col)), None)
-            for col in ("category", "barcode", "brand", "min_qty")
+            for col in ("category", "barcode", "brand", "min_qty", "family")
             if not getattr(keep, col)
         }
         fill = {k: v for k, v in fill.items() if v is not None}
@@ -117,6 +128,24 @@ def merge_products(store: KitchenStore, group: MergeGroup) -> MergeResult:
         db.rollback()
         raise
     return result
+
+
+def link_similar(store: KitchenStore, group: MergeGroup) -> list[Product]:
+    """Put ``group.ids`` in one family (named ``group.name``, else the first product's name)."""
+    ids = list(dict.fromkeys(group.ids))
+    if len(ids) < 2:
+        raise ValueError("a similar group needs at least two products")
+    first = store.product(ids[0])
+    family = group.name or (first.name if first else "")
+    return store.set_family(ids, family)
+
+
+def apply_group(store: KitchenStore, group: MergeGroup) -> int:
+    """Merge or link one plan group; returns the number of rows moved (0 for a similar group)."""
+    if group.mode == "similar":
+        link_similar(store, group)
+        return 0
+    return sum(merge_products(store, group).moved.values())
 
 
 def base_key(name: str) -> str:

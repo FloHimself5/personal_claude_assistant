@@ -98,6 +98,8 @@ class KitchenService:
             pct = round(c.share * 100)
             extra = f" · use up: {', '.join(c.expiring)}" if c.expiring else ""
             miss = f" · missing: {missing_text(c)}" if c.missing else " · all there"
+            sim = "; ".join(f"≈ {s['have']} instead of {s['want']}" for s in c.similar)
+            extra += f" · {sim}" if sim else ""
             lines.append(f"• #{c.recipe.id} {c.recipe.title} ({c.servings} serv.) — {pct}%{miss}{extra}")
         return "What you can cook:\n" + "\n".join(lines)
 

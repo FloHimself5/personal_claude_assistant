@@ -177,13 +177,21 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
                 MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
                 d.ingredients.forEach { ing ->
                     val missing = KitchenFormat.isMissing(ing, d.coverage)
+                    val similar = if (missing) null else KitchenFormat.similarFor(ing, d.coverage)
                     Row {
-                        Text(if (missing) "✗ " else "✓ ", color = if (missing) Jarvis.Error else Jarvis.Ok)
                         Text(
-                            ing.name + (if (ing.optional) " (optional)" else ""),
-                            Modifier.weight(1f),
-                            color = if (missing) Jarvis.Text else Jarvis.TextMuted,
+                            if (missing) "✗ " else if (similar != null) "≈ " else "✓ ",
+                            color = if (missing) Jarvis.Error else if (similar != null) Jarvis.Accent else Jarvis.Ok,
                         )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                ing.name + (if (ing.optional) " (optional)" else ""),
+                                color = if (missing) Jarvis.Text else Jarvis.TextMuted,
+                            )
+                            if (similar != null) {
+                                Text(stringResource(R.string.ui_similar_have, similar), color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         Text(KitchenFormat.qty(ing.qty, ing.unit), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 }

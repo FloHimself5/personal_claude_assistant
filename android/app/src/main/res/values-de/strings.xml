@@ -517,6 +517,7 @@
     <string name="ui_settle_up">Ausgleichen?</string>
     <string name="ui_share">Teilen</string>
     <string name="ui_shop_missing">Fehlendes einkaufen</string>
+    <string name="ui_similar_have">≈ du hast %1$s</string>
     <string name="ui_show_answer">Antwort zeigen</string>
     <string name="ui_sign_in_again">Erneut anmelden</string>
     <string name="ui_signed_out_of_the_dashboar">Vom Dashboard abgemeldet.</string>

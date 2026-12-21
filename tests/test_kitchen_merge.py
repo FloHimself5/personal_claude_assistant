@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from personal_claude_assistant.kitchen.merge import MergeGroup, base_key, merge_products, pick_keep, suggest
+from personal_claude_assistant.kitchen.merge import (
+    MergeGroup,
+    apply_group,
+    base_key,
+    merge_products,
+    pick_keep,
+    suggest,
+)
 from personal_claude_assistant.kitchen.store import KitchenStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,10 +106,50 @@ def test_script_dry_run_leaves_db_and_apply_backs_up(tmp_path: Path, store: Kitc
 
     groups = [mod.MergeGroup.parse(x) for x in json.loads(plan.read_text())]
     out = mod.run(db, groups, apply=False)
-    assert "DRY RUN: 1 groups, products 4 -> 1" in out
+    assert "DRY RUN: 1 merge groups, 0 similar groups, products 4 -> 1" in out
     assert len(store.products()) == 4
     assert not list(tmp_path.glob("kitchen.db.bak-*"))
 
     assert mod.main(["--db", str(db), "--plan", str(plan), "--apply"]) == 0
     assert len(store.products()) == 1
     assert len(list(tmp_path.glob("kitchen.db.bak-*"))) == 1
+
+
+def test_merge_keeps_family_or_fills_it(store: KitchenStore) -> None:
+    ids = _setup(store)
+    store.set_family([ids["Sojasoße"]], "Soja")
+    merge_products(store, MergeGroup("Sojasauce", [ids["helle Soja Sauce"], ids["Sojasoße"]]))
+    assert store.product(ids["helle Soja Sauce"]).family == "Soja"  # type: ignore[union-attr]
+
+
+def test_similar_mode_links_without_merging(store: KitchenStore) -> None:
+    ids = _setup(store)
+    with pytest.raises(ValueError):
+        MergeGroup.parse({"name": "x", "ids": [1, 2], "mode": "fuse"})
+    g = MergeGroup.parse({"name": "Sojasauce", "ids": list(ids.values()), "mode": "similar"})
+    assert apply_group(store, g) == 0
+    assert len(store.products()) == 4
+    assert {p.family for p in store.products()} == {"Sojasauce"}
+    c = store.coverage("Ramen")
+    assert c.share == 1.0 and c.missing == [] and len(c.similar) == 2
+
+
+def test_script_similar_groups_and_clear_families(tmp_path: Path, store: KitchenStore) -> None:
+    ids = _setup(store)
+    db = tmp_path / "kitchen.db"
+    plan = [
+        MergeGroup("Sojasoße", [ids["Sojasoße"], ids["japanische Sojasoße"]]),
+        MergeGroup("Sojasauce", [ids["helle Soja Sauce"], ids["Sojasauce (dunkel)"]], mode="similar"),
+    ]
+    mod = _script()
+    out = mod.run(db, plan, apply=False)
+    assert out.index("merge groups:") < out.index("similar groups:")
+    assert "DRY RUN: 1 merge groups, 1 similar groups, products 4 -> 3" in out
+    assert "cookable before: Ramen 0%" in out and "cookable after:  Ramen 50%" in out
+    assert {p.family for p in store.products()} == {None}  # dry run
+
+    mod.run(db, plan[1:], apply=True)
+    assert len(store.products()) == 4 and store.coverage("Ramen").share == 0.5
+    assert mod.main(["--db", str(db), "--clear-families", "--apply"]) == 0
+    assert {p.family for p in store.products()} == {None}
+    assert len(list(tmp_path.glob("kitchen.db.bak-*"))) >= 1
