@@ -17,7 +17,6 @@ from typing import Any
 from personal_claude_assistant.util.db import connect as locked_connect
 
 from .nonfood import HOUSEHOLD, is_nonfood
-from .shelf_life import default_best_before
 from .units import name_key, normalize, stem
 
 LOCATIONS = ("storage", "fridge", "freezer", HOUSEHOLD)
@@ -331,11 +330,8 @@ class KitchenStore:
         """Low-stock hook (kitchen/automations.py): True = taken over, no direct shopping entry."""
         self.staples: list[str] = []
         """Product names always counted as in stock for recipes (set by the service from config)."""
-        self.shelf_life: dict[str, int] | None = None
         self.nonfood_keywords: list[str] = []
         """Extra keywords for kitchen/nonfood.py (config ``kitchen.nonfood_keywords``)."""
-        """Not None: fridge items added without a best-before get one from kitchen/shelf_life.py (these
-        days override the defaults per category/keyword). Set by wiring from ``kitchen.shelf_life_days``."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -558,8 +554,6 @@ class KitchenStore:
         q, base = self._amount(p, qty, unit)
         loc = norm_location(location) or self.default_location(p)
         bb = _bb(best_before)
-        if bb is None and loc == "fridge" and self.shelf_life is not None:
-            bb = default_best_before(p.name, p.category, self.today(), self.shelf_life)
         row = self._db.execute(
             "SELECT id FROM stock WHERE product_id=? AND location=? AND unit=? AND best_before IS ?",
             (p.id, loc, base, bb),

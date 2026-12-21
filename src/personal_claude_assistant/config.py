@@ -1583,10 +1583,6 @@ class KitchenConfig(BaseModel):
         default_factory=lambda: ["Salz", "Pfeffer", "Wasser", "Pflanzenöl", "Olivenöl", "Zucker"]
     )
     """Products always counted as available for "what can I cook" (name or alias); [] turns it off."""
-    default_best_before: bool = True
-    """Fridge items added without a date get one from their category / name (kitchen/shelf_life.py)."""
-    shelf_life_days: dict[str, int] = Field(default_factory=dict)
-    """Overrides for that: category or name keyword -> days, e.g. ``{dairy: 5, skyr: 14}``."""
     nonfood_keywords: list[str] = Field(default_factory=list)
     """Extra name keywords for non-food (kitchen/nonfood.py): such products go to the "household" location,
     which recipes, cookable, use-it-up and eat-soon skip."""

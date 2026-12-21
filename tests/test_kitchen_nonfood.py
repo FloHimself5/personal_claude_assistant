@@ -16,7 +16,6 @@ TODAY = date(2026, 12, 21)
 @pytest.fixture
 def store(tmp_path: Path):
     s = KitchenStore(tmp_path / "kitchen.db", today=lambda: TODAY)
-    s.shelf_life = {}
     yield s
     s.close()
 
@@ -84,29 +83,27 @@ def _script():
     return mod
 
 
-def test_cleanup_script_dry_run_apply_and_fill(tmp_path: Path) -> None:
+def test_cleanup_script_dry_run_and_apply(tmp_path: Path) -> None:
     mod = _script()
     db = tmp_path / "kitchen.db"
     s = KitchenStore(db)
     s.stock_add("Deo Spray", 2, location="storage")
     s.stock_add("Conditioner", 1, location="fridge")
     s.stock_add("Milch", 1, location="fridge")
-    s.stock_add("Skyr", 1, location="fridge", best_before="2027-01-30")
     s.close()
 
-    out = mod.run(db, apply=False, fill=True)
+    out = mod.run(db, apply=False)
     assert "Deo Spray  [storage]" in out and "Conditioner  [fridge]" in out and "DRY RUN" in out
-    assert "Milch  ->" in out and "Skyr  ->" not in out
+    assert "Milch" not in out
     s = KitchenStore(db)
     assert {r.location for r in s.stock()} == {"storage", "fridge"}  # dry run left the db alone
     s.close()
 
-    out = mod.run(db, apply=True, fill=True)
+    out = mod.run(db, apply=True)
     assert "backup:" in out and "APPLIED" in out
     assert list(tmp_path.glob("kitchen.db.bak-*"))
     s = KitchenStore(db)
     rows = {r.name: r for r in s.stock()}
     assert rows["Deo Spray"].location == HOUSEHOLD and rows["Conditioner"].location == HOUSEHOLD
-    assert rows["Milch"].best_before is not None
-    assert rows["Skyr"].best_before == "2027-01-30"
+    assert rows["Milch"].location == "fridge" and rows["Milch"].best_before is None
     s.close()

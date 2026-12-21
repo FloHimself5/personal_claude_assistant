@@ -1,4 +1,4 @@
-"""Fridge "eat soon": default best-before, ate / used up / thrown (+ waste log, undo), chat removal of
+"""Fridge "eat soon": ate / used up / thrown (+ waste log, undo), chat removal of
 several items, the brief section."""
 
 from datetime import date, datetime
@@ -14,7 +14,6 @@ from personal_claude_assistant.app_api.devices import DeviceStore
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.kitchen.service import KitchenService
-from personal_claude_assistant.kitchen.shelf_life import default_best_before, shelf_days
 from personal_claude_assistant.kitchen.store import KitchenStore
 from personal_claude_assistant.kitchen.tools import KITCHEN_PROMPT, kitchen_tools
 from personal_claude_assistant.routines import brief_sections
@@ -26,7 +25,6 @@ TODAY = date(2026, 3, 10)
 @pytest.fixture
 def store(tmp_path: Path):
     s = KitchenStore(tmp_path / "kitchen.db", today=lambda: TODAY)
-    s.shelf_life = {}
     yield s
     s.close()
 
@@ -36,27 +34,16 @@ def svc(store):
     return KitchenService(store, None)
 
 
-def test_shelf_days_category_keyword_override():
-    assert shelf_days("Whatever", "meat") == 3
-    assert shelf_days("Skyr Natur", None) == 10
-    assert shelf_days("Bergkäse", None) == 14
-    assert shelf_days("Hackfleisch gemischt", None) == 1
-    assert shelf_days("Eier", None) == 21
-    assert shelf_days("Schraubenzieher", None) is None
-    assert shelf_days("Skyr", None, {"skyr": 14}) == 14
-    assert shelf_days("x", "Dairy", {"dairy": 5}) == 5
-    assert default_best_before("Milch", None, TODAY) == "2026-03-15"
+def test_no_guessed_best_before(store):
+    assert store.stock_add("Skyr", 1, None, "fridge").best_before is None
+    assert store.stock_add("Schinken", 1, None, "fridge", "2026-03-11").best_before == "2026-03-11"
 
 
-def test_default_best_before_only_fridge_and_never_overwrites(store):
-    s = store.stock_add("Skyr", 1, None, "fridge")
-    assert s.best_before == "2026-03-20"
-    s = store.stock_add("Schinken", 1, None, "fridge", "2026-03-11")
-    assert s.best_before == "2026-03-11"
-    assert store.stock_add("Reis", 1, "kg", "storage").best_before is None
-    assert store.stock_add("Dings", 1, None, "fridge").best_before is None  # no match: no guess
-    store.shelf_life = None  # config off
-    assert store.stock_add("Quark", 1, None, "fridge").best_before is None
+def test_old_config_keys_still_load():
+    from personal_claude_assistant.config import KitchenConfig
+
+    kc = KitchenConfig.model_validate({"default_best_before": True, "shelf_life_days": {"skyr": 14}})
+    assert not hasattr(kc, "shelf_life_days")
 
 
 def test_eat_soon_order_and_flags(store):
@@ -121,7 +108,7 @@ async def test_api_fridge(tmp_path, svc):
     auth = {"Authorization": f"Bearer {token}"}
     app = FastAPI()
     app.include_router(app_api_router(ch, devices, clock=clock, wall=clock, kitchen=svc))
-    svc.store.stock_add("Skyr", 2, None, "fridge")
+    svc.store.stock_add("Skyr", 2, None, "fridge", "2026-03-20")
     k = "/api/v1/kitchen"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         items = (await c.get(f"{k}/fridge", headers=auth)).json()["items"]
