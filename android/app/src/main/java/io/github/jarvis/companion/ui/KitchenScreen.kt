@@ -56,6 +56,8 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     val scan = rememberBarcodeScanner(onCode = kitchen::lookup)
     LaunchedEffect(ui.scanRequest) { if (ui.scanRequest) { kitchen.scanStarted(); scan() } }
     LaunchedEffect(Unit) { if (!ui.loaded) kitchen.refresh() }
+    val fridgeUi by kitchen.fridge.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (fridgeUi.available == null) kitchen.fridge.probe() }
 
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -63,6 +65,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                 MonoLabel(stringResource(R.string.ui_kitchen_counts, ui.shopping.size, ui.stock.size))
                 if (ui.expiringIds.isNotEmpty()) MonoLabel(stringResource(R.string.ui_kitchen_expiring, ui.expiringIds.size), color = Jarvis.Warn)
             }
+            if (fridgeUi.available == true) Pill(stringResource(R.string.fridge_btn)) { kitchen.fridge.open() }
             Pill(stringResource(R.string.ui_stocktake_btn)) { kitchen.stockTake.open() }
             Pill(stringResource(R.string.tool_scan_name), strong = true) { scan() }
         }
@@ -105,6 +108,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
         MealAcceptSheet(weekUi, kitchen.week)
     }
     StockTakeSheet(kitchen.stockTake)
+    FridgeSheet(kitchen.fridge)
     RecipeAddSheet(kitchen.recipeAdd)
 }
 

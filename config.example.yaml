@@ -533,6 +533,8 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
   expiring_days: 2            # briefing line for items whose best-before is this close
   open_food_facts: true       # barcode lookup on world.openfoodfacts.org (cached locally)
   staples: [Salz, Pfeffer, Wasser, Pflanzenöl, Olivenöl, Zucker]  # always "in stock" for /cook (name or alias); [] = off
+  default_best_before: true   # fridge items added without a date get one by category / name (skyr, ham, eggs...)
+  shelf_life_days: {}         # overrides: category or name keyword -> days, e.g. {dairy: 5, skyr: 14}
 
 messages:                     # messages between Jarvis instances; only active for a member of the
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell;

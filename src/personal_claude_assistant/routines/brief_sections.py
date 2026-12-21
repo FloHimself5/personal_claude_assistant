@@ -15,24 +15,28 @@ from typing import Any
 from . import brief_rules as rules
 from .compose import _mail_sentence, _market_lines
 
-ORDER = ("alerts", "weather", "appointments", "todos", "parcels", "mail", "health", "money", "foryou", "app")
+ORDER = (
+    "alerts", "weather", "appointments", "todos", "parcels", "eatsoon", "mail", "health", "money", "foryou",
+    "app",
+)  # fmt: skip
 """Fixed display order. ``chat`` is a switch only (the short chat message), not a section."""
 SWITCHES = (*ORDER, "chat")
 DEFAULT_SWITCHES = {k: k != "chat" for k in SWITCHES}
 TITLES = {
     "alerts": "Alerts", "weather": "Weather", "appointments": "Appointments", "todos": "Todos",
-    "parcels": "Parcels", "mail": "Mail", "health": "Health", "money": "Money", "foryou": "For you",
+    "parcels": "Parcels", "eatsoon": "Eat soon", "mail": "Mail", "health": "Health", "money": "Money",
+    "foryou": "For you",
     "app": "Today",
 }  # fmt: skip
 ICONS = {
     "alerts": "alert", "weather": "weather", "appointments": "calendar", "todos": "check", "parcels": "box",
-    "mail": "mail", "health": "heart", "money": "coins", "foryou": "star", "app": "sun",
+    "eatsoon": "fridge", "mail": "mail", "health": "heart", "money": "coins", "foryou": "star", "app": "sun",
 }  # fmt: skip
 PRIORITY = {
     "alerts": 100, "appointments": 90, "todos": 80, "weather": 60, "mail": 55, "parcels": 50, "app": 45,
-    "health": 40, "money": 35, "foryou": 20,
+    "eatsoon": 42, "health": 40, "money": 35, "foryou": 20,
 }  # fmt: skip
-ACTIONABLE = {"alerts", "appointments", "todos", "mail", "app"}
+ACTIONABLE = {"alerts", "appointments", "todos", "mail", "app", "eatsoon"}
 """Sections that stay on an adaptive day even when nothing changed since yesterday."""
 WEEKEND_OFF = {"mail", "money"}
 TRAVEL_ON = {"alerts", "weather", "appointments", "parcels", "app"}
@@ -137,6 +141,7 @@ def build(
         ),
         "todos": _todos(facts.get("todos") or {}, 2 if weekend else 3),
         "parcels": ([str(x) for x in facts.get("parcels") or []], []),
+        "eatsoon": ([str(x) for x in facts.get("eat_soon") or []], []),
         "health": ([str(x) for x in [*(facts.get("health") or []), *(facts.get("training_next") or [])]], []),
         "foryou": ([str(x) for x in facts.get("for_you") or []], []),
         "app": ([x for x in (one_line, *(week or []), *(slept or [])) if x], []),
@@ -189,7 +194,8 @@ def chat_text(context: str, sections: list[BriefSection], switches: dict[str, bo
 _EMOJI = re.compile("[←-⯿️‍\U0001f000-\U0001faff]")
 _LEAD = {
     "alerts": "Heads up: ", "weather": "Weather: ", "appointments": "First up: ", "todos": "Your focus: ",
-    "mail": "Mail: ", "parcels": "Parcels: ", "health": "Health: ", "money": "Money: ", "foryou": "For you: ",
+    "mail": "Mail: ", "parcels": "Parcels: ", "eatsoon": "Eat soon: ", "health": "Health: ",
+    "money": "Money: ", "foryou": "For you: ",
 }  # fmt: skip
 
 

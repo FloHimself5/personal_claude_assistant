@@ -1583,6 +1583,10 @@ class KitchenConfig(BaseModel):
         default_factory=lambda: ["Salz", "Pfeffer", "Wasser", "Pflanzenöl", "Olivenöl", "Zucker"]
     )
     """Products always counted as available for "what can I cook" (name or alias); [] turns it off."""
+    default_best_before: bool = True
+    """Fridge items added without a date get one from their category / name (kitchen/shelf_life.py)."""
+    shelf_life_days: dict[str, int] = Field(default_factory=dict)
+    """Overrides for that: category or name keyword -> days, e.g. ``{dairy: 5, skyr: 14}``."""
     db: Path = Path("kitchen.db")
     """Relative to data_dir (or to ``<root>/shared/kitchen/`` for a member of the ``kitchen`` share
     point); made absolute at load time."""

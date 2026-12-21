@@ -120,6 +120,36 @@ def add_kitchen_routes(
         _errors(lambda: st.stock_move(name, str(to or ""), frm, qty, unit))
         return {"ok": True, **stock()}
 
+    @router.get("/kitchen/fridge")
+    async def get_fridge(device: authed, location: str = "fridge") -> dict[str, Any]:
+        """{"items": [{id, product_id, product, qty, unit, best_before, days_left, expired}]}: soonest
+        best-before first, undated last."""
+        return _errors(lambda: {"items": st.eat_soon(location)})
+
+    @router.post("/kitchen/fridge")
+    async def post_fridge(request: Request, device: authed) -> dict[str, Any]:
+        """{"action": "ate"|"used_up"|"thrown", "id", qty?} on one stock row (ate without qty = one
+        portion: 1 pcs, 150 g, 200 ml); {"action": "undo", "done": <a previous "done">} reverses it."""
+        data = await read_json(request, cap)
+        action = data.get("action")
+
+        def run() -> dict[str, Any] | None:
+            if action == "undo":
+                done = data.get("done")
+                if not isinstance(done, dict):
+                    raise ValueError("done must be an object")
+                st.stock_undo(done)
+                return None
+            return st.stock_action(data.get("id"), str(action or ""), data.get("qty"))
+
+        done = _errors(run)
+        return {"ok": True, "done": done, "items": st.eat_soon(str(data.get("location") or "fridge"))}
+
+    @router.get("/kitchen/waste")
+    async def get_waste(device: authed, days: int = 90) -> dict[str, Any]:
+        """Thrown-away log: {"items": [{id, product_id, product, qty, unit, date, added_by_instance}]}."""
+        return {"items": st.waste(max(1, min(days, 3650)))}
+
     @router.get("/kitchen/expiring")
     async def get_expiring(device: authed, days: int = 3) -> dict[str, Any]:
         return {"items": [s.json() for s in st.expiring(max(0, min(days, 60)))]}

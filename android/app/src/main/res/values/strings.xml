@@ -929,6 +929,18 @@
     <string name="drive_read">Read last message</string>
     <string name="drive_close">Close</string>
     <string name="ui_stocktake_btn">Stock take</string>
+    <string name="fridge_btn">Fridge</string>
+    <string name="fridge_title">Fridge: eat soon</string>
+    <string name="fridge_empty">Nothing in the fridge.</string>
+    <string name="fridge_ate">Ate some</string>
+    <string name="fridge_used_up">Used up</string>
+    <string name="fridge_thrown">Thrown away</string>
+    <string name="fridge_thrown_msg">%1$s thrown away</string>
+    <string name="fridge_expired">Expired</string>
+    <string name="fridge_today">Today</string>
+    <string name="fridge_tomorrow">Tomorrow</string>
+    <string name="fridge_days">%1$d days</string>
+    <string name="fridge_no_date">No date</string>
     <string name="ui_stocktake_title">STOCK TAKE</string>
     <string name="ui_stocktake_where">Which place?</string>
     <string name="ui_stocktake_loc_fridge">Fridge</string>
@@ -2043,6 +2055,7 @@
     <string name="brief_sec_appointments">Appointments</string>
     <string name="brief_sec_todos">To-dos</string>
     <string name="brief_sec_parcels">Parcels</string>
+    <string name="brief_sec_eatsoon">Eat soon</string>
     <string name="brief_sec_mail">Mail</string>
     <string name="brief_sec_health">Health</string>
     <string name="brief_sec_money">Money</string>

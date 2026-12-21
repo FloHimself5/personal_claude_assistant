@@ -45,6 +45,10 @@ KITCHEN_PROMPT = (
     "the list, only then "
     "`purchases_add`. Recipe photo/PDF/card/link, or 'save the recipe we just talked about': "
     "`import_recipe` (a draft), then `show_recipe_draft` for the Save/Discard card; never free text. "
+    "Eating without a recipe ('hatte 2 Eier und einen Skyr', 'had some ham for breakfast', 'Käse ist "
+    "alle'): one `stock_remove` call with all items (how=ate; 'alle'/'leer'/'used up' = used_up), "
+    "no asking back when it is clear; 'some'/'etwas' = no qty. Spoiled or thrown away ('Schinken ist "
+    "schlecht, weggeworfen'): how=thrown (logged as waste). Reply with the tool's short confirmation. "
     "Commands: `/shop`, "
     "`/stock`, `/cook`.\n"
 )
@@ -121,11 +125,39 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         return msg
 
     async def _stock_remove(args: dict[str, Any]) -> str:
-        p, took, unit = st.stock_remove(
-            str(args.get("name") or ""), args.get("qty"), _str(args, "unit"), _str(args, "location")
-        )
-        left = fmt_qty(st.total(p.id, unit), unit) if unit else "?"
-        return f"Removed {fmt_qty(took, unit)} {p.name}; {left} left."
+        items = [i for i in _list(args.get("items")) if isinstance(i, dict)]
+        if not items:
+            items = [{k: args.get(k) for k in ("name", "qty", "unit", "location", "how")}]
+        how_all = _str(args, "how")
+        done, missing = [], []
+        for i in items:
+            how = str(i.get("how") or how_all or ("used_up" if len(items) == 1 else "ate")).strip()
+            if how not in ("ate", "used_up", "thrown"):
+                how = "used_up"
+            name = str(i.get("name") or "").strip()
+            unit_in = str(i.get("unit") or "").strip() or None
+            loc_in = str(i.get("location") or "").strip() or None
+            try:
+                hit = st.find_stocked(name)
+                name = hit.name if hit is not None else name
+                if how == "used_up":
+                    p, took, unit = st.stock_remove(name, i.get("qty"), unit_in, loc_in)
+                else:
+                    p, took, unit = st.consume(name, i.get("qty"), unit_in, loc_in, thrown=how == "thrown")
+            except LookupError as e:
+                missing.append(f"{name or '?'} ({e})" if "No " in str(e) else name or "?")
+                continue
+            except ValueError as e:
+                missing.append(f"{name}: {e}")
+                continue
+            have = st.total(p.id, unit) if unit else 0.0
+            left = fmt_qty(have, unit) if have > 1e-9 else ""
+            tag = " (thrown away, logged)" if how == "thrown" else ""
+            done.append(f"{fmt_qty(took, unit)} {p.name}{tag}; {left or 'none'} left")
+        out = ("Removed " + " · ".join(done) + ".") if done else ""
+        if missing:
+            out += (" " if out else "") + "Not in stock: " + ", ".join(missing) + "."
+        return out or "Nothing removed."
 
     async def _stock_move(args: dict[str, Any]) -> str:
         p, moved, unit = st.stock_move(
@@ -316,16 +348,33 @@ def kitchen_tools(svc: KitchenService) -> list[SdkMcpTool[Any]]:
         ),
         (
             "stock_remove",
-            "Take something out of stock (used up, thrown away). No qty = remove it completely.",
+            "Take things out of stock, several at once via `items`. how: ate (eaten; no qty = one "
+            "portion: 1 piece, 150 g, 200 ml), used_up (no qty = all of it gone), thrown (spoiled/thrown "
+            "away; no qty = all of it; logged as waste). Default: ate for a list, used_up for one name. "
+            "Answers what was removed, what is left and what was not found.",
             {
                 "type": "object",
                 "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "qty": {"type": "number"},
+                                "unit": {"type": "string"},
+                                "location": {"type": "string"},
+                                "how": {"type": "string", "enum": ["ate", "used_up", "thrown"]},
+                            },
+                            "required": ["name"],
+                        },
+                    },
                     "name": {"type": "string"},
                     "qty": {"type": "number"},
                     "unit": {"type": "string"},
                     "location": {"type": "string"},
+                    "how": {"type": "string", "enum": ["ate", "used_up", "thrown"]},
                 },
-                "required": ["name"],
             },
             _stock_remove,
         ),
