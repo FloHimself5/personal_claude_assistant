@@ -903,6 +903,13 @@
     <string name="ui_stocktake_loc_household">Haushalt</string>
     <string name="ui_stocktake_camera">Kamera</string>
     <string name="ui_stocktake_gallery">Galerie</string>
+    <string name="ui_recipe_photo_add">Foto hinzufügen</string>
+    <string name="ui_recipe_photo_change">Foto ändern</string>
+    <string name="ui_recipe_photo_remove">Foto entfernen</string>
+    <string name="ui_crop_free">Frei</string>
+    <string name="ui_crop_square">1:1</string>
+    <string name="ui_crop_4_3">4:3</string>
+    <string name="ui_crop_use">Übernehmen</string>
     <string name="ui_stocktake_photos">%1$d von 3 Fotos</string>
     <string name="ui_stocktake_text_hint">Oder tippen / diktieren: Milch, 2 Joghurt, Butter</string>
     <string name="ui_stocktake_analyze">Analysieren</string>

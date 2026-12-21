@@ -1,6 +1,31 @@
 package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import io.github.jarvis.companion.data.RecipeTile
+import io.github.jarvis.companion.share.Staging
+import java.io.File
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -123,6 +148,8 @@ private fun originLabel(origin: String) = when (origin) {
 private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenController) {
     GlassCard(Modifier.fillMaxWidth(), padding = 12.dp, onClick = { kitchen.openRecipe(r.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            RecipePhoto(r, kitchen, thumb = true, Modifier.size(52.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(r.title, style = MaterialTheme.typography.titleMedium, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val meta = listOfNotNull(r.timeMin?.let { "$it min" }, "${r.servings} servings", r.tags.take(3).joinToString(", ").ifEmpty { null })
@@ -136,6 +163,106 @@ private fun RecipeCard(r: RecipeSummary, c: Coverage?, kitchen: KitchenControlle
             when {
                 KitchenFormat.cookable(c) || RecipeSearch.band(share) == RecipeSearch.Band.FULL -> Badge(stringResource(R.string.ui_cookable), ok = true)
                 share != null -> ShareChip(share)
+            }
+        }
+    }
+}
+
+/** Dish photo ([thumb]: list row size) or, without one / while loading, the coloured letter tile. */
+@Composable
+private fun RecipePhoto(r: RecipeSummary, kitchen: KitchenController, thumb: Boolean, modifier: Modifier) {
+    val path = r.image
+    val bmp by produceState<android.graphics.Bitmap?>(null, path, thumb) { value = path?.let { kitchen.recipePhoto(it, thumb) } }
+    Box(modifier.clip(RoundedCornerShape(if (thumb) 12.dp else 16.dp)), contentAlignment = Alignment.Center) {
+        val b = bmp
+        if (b != null) Image(b.asImageBitmap(), r.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else LetterTile(r.title, large = !thumb)
+    }
+}
+
+/** Theme tokens the letter tiles pick from (by [RecipeTile.colorIndex]). */
+private val tilePalette: List<Color> @Composable get() = listOf(Jarvis.Accent, Jarvis.Ok, Jarvis.Warn, Jarvis.Error, Jarvis.TextMuted)
+
+@Composable
+private fun LetterTile(title: String, large: Boolean) {
+    val palette = tilePalette
+    val color = palette[RecipeTile.colorIndex(title, palette.size)]
+    Box(Modifier.fillMaxSize().background(color.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+        Text(
+            RecipeTile.letter(title), color = color,
+            style = if (large) MaterialTheme.typography.displayMedium else MaterialTheme.typography.titleLarge,
+        )
+    }
+}
+
+/** Recipe detail header: photo or letter tile, and Add/Change (camera or gallery) / Remove photo. */
+@Composable
+private fun PhotoHeader(r: RecipeSummary, kitchen: KitchenController) {
+    val ctx = LocalContext.current
+    val busy = kitchen.state.collectAsState().value.photoBusy
+    var choosing by remember { mutableStateOf(false) }
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cropFile by remember { mutableStateOf<File?>(null) } // picked/taken photo waiting for the crop step
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { recipeTemp(ctx, it) }?.let { cropFile = it }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cameraFile
+        if (ok && f != null) cropFile = f else f?.delete()
+        cameraFile = null
+    }
+    cropFile?.let { f ->
+        PhotoCropDialog(f) { out ->
+            cropFile = null
+            if (out != null) kitchen.setRecipePhoto(r.id, out)
+        }
+    }
+    fun takePhoto() {
+        val f = File(Staging.dir(ctx), "dish-${System.currentTimeMillis()}.jpg")
+        cameraFile = f
+        camera.launch(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
+    }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) takePhoto() else Toast.makeText(ctx, ctx.getString(R.string.ui_cam_needed), Toast.LENGTH_SHORT).show()
+    }
+    val maxH = (LocalConfiguration.current.screenHeightDp * 0.4f).dp
+    val path = r.image
+    val full by produceState<android.graphics.Bitmap?>(null, path) { value = path?.let { kitchen.recipePhoto(it, false) } }
+    Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxH), contentAlignment = Alignment.Center) {
+        val b = full
+        // the whole (already cropped) dish picture, fit to width; the letter tile while loading / without one
+        if (b != null) {
+            Image(b.asImageBitmap(), r.title, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Fit)
+        } else {
+            Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp))) { LetterTile(r.title, large = true) }
+        }
+        if (busy) {
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Jarvis.Panel.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                BreathSpinner(size = 40.dp)
+            }
+        }
+    }
+    if (!r.photos) return // older server: letter tile only
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (choosing) {
+            Pill(stringResource(R.string.ui_stocktake_camera), enabled = !busy) {
+                choosing = false
+                if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
+                else perm.launch(android.Manifest.permission.CAMERA)
+            }
+            Pill(stringResource(R.string.ui_stocktake_gallery), enabled = !busy) {
+                choosing = false
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.cancel)) }
+        } else {
+            TextButton(onClick = { choosing = true }, enabled = !busy) {
+                Text(stringResource(if (r.image == null) R.string.ui_recipe_photo_add else R.string.ui_recipe_photo_change))
+            }
+            if (r.image != null) {
+                TextButton(onClick = { kitchen.removeRecipePhoto(r.id) }, enabled = !busy) {
+                    Text(stringResource(R.string.ui_recipe_photo_remove), color = Jarvis.TextMuted)
+                }
             }
         }
     }
@@ -172,7 +299,8 @@ fun RecipeDetailDialog(d: RecipeDetail, kitchen: KitchenController) {
         containerColor = Jarvis.Panel,
         title = { Text(d.summary.title) },
         text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PhotoHeader(d.summary, kitchen)
                 KitchenFormat.badge(d.coverage, LocalContext.current.appStrings())?.let { Badge(it, ok = KitchenFormat.cookable(d.coverage)) }
                 MonoLabel(stringResource(R.string.ui_ingredients, d.coverage?.servings ?: d.summary.servings), Modifier.padding(top = 6.dp))
                 d.ingredients.forEach { ing ->

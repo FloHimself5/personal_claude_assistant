@@ -805,6 +805,11 @@ in full form); product `{"id", "name", "default_unit", "category", "barcode", "m
   strong suggestion; `/lidl/review` items carry `strong`); `{"confirm": true}` maps them -> `{mapped, pairs, remaining}`.
 - `GET /kitchen/recipes?q=` → `{"recipes": [recipe]}` (title, tag or ingredient match).
 - `GET /kitchen/recipes/<id>?servings=` → full recipe + `"coverage"` (as in `/cookable`).
+- Dish photo (one per recipe, set in the app; recipe import never stores one): every recipe JSON has `"image"`
+  (null or `/api/v1/kitchen/recipes/<id>/image?v=<hash>`). `PUT /kitchen/recipes/<id>/image` (multipart `file`
+  or a raw `image/*` body, ≤ 15 MB) re-encodes it (≤ 1280 px JPEG, EXIF/GPS dropped, plus a 320 px thumb) into
+  `<kitchen dir>/recipe-images/` and replaces the old file → `{"ok", "recipe"}`; `DELETE` removes it;
+  `GET …/image[?size=thumb]` serves the JPEG (immutable per `v`). Deleting the recipe deletes the files.
 - `POST /kitchen/recipes` with `{"title", "ingredients": [{"name", "qty"?, "unit"?, "optional"?}], "steps"?,
   "servings"?, "time_min"?, "tags"?, "source_url"?, "notes"?}` → `{"ok": true, "recipe": {…}}`.
 - `POST /kitchen/recipes/<id>/cooked` with `{"servings"?}` → subtracts the scaled ingredients, logs it:

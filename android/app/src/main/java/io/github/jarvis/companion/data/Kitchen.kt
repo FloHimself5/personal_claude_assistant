@@ -40,7 +40,25 @@ data class RecipeSummary(
     val share: Double? = null,
     val ingredients: List<String> = emptyList(),
     val aliases: List<String> = emptyList(),
+    /** Dish photo path (`/api/v1/kitchen/recipes/{id}/image?v=…`, versioned), or null: letter tile. */
+    val image: String? = null,
+    /** The server knows dish photos (sends `image`, even null); older ones: letter tiles only, no actions. */
+    val photos: Boolean = false,
 )
+
+/** Placeholder tile of a recipe without a photo: first letter of the title, colour picked from the title. */
+object RecipeTile {
+    fun letter(title: String): String =
+        title.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+
+    /** Deterministic palette index (stable across runs and devices; case/space-insensitive). */
+    fun colorIndex(title: String, paletteSize: Int): Int {
+        if (paletteSize <= 0) return 0
+        var h = 0
+        title.trim().lowercase(Locale.ROOT).forEach { h = 31 * h + it.code }
+        return Math.floorMod(h, paletteSize)
+    }
+}
 
 data class Missing(val name: String, val qty: Double?, val unit: String)
 
@@ -205,6 +223,8 @@ object KitchenParse {
         o.optInt("servings", 2),
         o.intOrNull("time_min"),
         o.optJSONArray("tags").strings(),
+        image = if (o.isNull("image")) null else o.optString("image").takeIf { it.startsWith("/") },
+        photos = o.has("image"),
     )
 
     fun recipes(o: JSONObject): List<RecipeSummary> = o.optJSONArray("recipes").objs {

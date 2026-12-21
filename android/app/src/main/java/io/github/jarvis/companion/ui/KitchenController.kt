@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** In-memory dish photo cache (decoded bitmaps; a 320 px thumb is ~0.4 MB, a full photo ~5 MB). */
+private const val PHOTO_CACHE_BYTES = 32 * 1024 * 1024
+
 /** The barcode being confirmed: [hit] is null while the lookup runs or when it failed. */
 data class ScanCandidate(val barcode: String, val hit: BarcodeHit? = null, val looking: Boolean = true)
 
@@ -54,6 +57,8 @@ data class KitchenUi(
     val cookView: Boolean = false,
     /** The barcode scanner should start as soon as the Kitchen page shows ("Scan purchases"). */
     val scanRequest: Boolean = false,
+    /** A dish photo is being uploaded or removed (recipe detail shows a spinner). */
+    val photoBusy: Boolean = false,
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -269,6 +274,58 @@ class KitchenController(
     }
 
     fun closeRecipe() = _state.update { it.copy(detail = null) }
+
+    // --- dish photos ---
+    private val photoCache = object : android.util.LruCache<String, android.graphics.Bitmap>(PHOTO_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+    }
+
+    /** Decoded dish photo ([thumb]: 320 px) from the in-memory cache or the server; null when missing/failed. */
+    suspend fun recipePhoto(path: String, thumb: Boolean): android.graphics.Bitmap? {
+        val key = (if (thumb) "t:" else "f:") + path
+        photoCache.get(key)?.let { return it }
+        val a = api() ?: return null
+        return try {
+            val bytes = a.kitchenRecipeImage(path, thumb) ?: return null
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+            bmp?.also { photoCache.put(key, it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Uploads [file] (camera or gallery copy, deleted afterwards) as the recipe's dish photo. */
+    fun setRecipePhoto(id: Int, file: java.io.File) = photoJob(id, file) { a -> a.kitchenRecipeImageUpload(id, file) }
+
+    fun removeRecipePhoto(id: Int) = photoJob(id, null) { a -> a.kitchenRecipeImageDelete(id) }
+
+    private fun photoJob(id: Int, file: java.io.File?, block: suspend (Api) -> Unit) {
+        val a = api()
+        if (a == null) {
+            file?.delete()
+            return
+        }
+        _state.update { it.copy(photoBusy = true) }
+        scope.launch {
+            try {
+                block(a)
+                val d = a.kitchenRecipe(id)
+                _state.update { s ->
+                    s.copy(
+                        detail = if (s.detail?.summary?.id == id) d else s.detail,
+                        recipes = s.recipes.map { r -> if (r.id == id) r.copy(image = d.summary.image) else r },
+                    )
+                }
+            } catch (e: Exception) {
+                onError(e)
+            } finally {
+                file?.delete()
+                _state.update { it.copy(photoBusy = false) }
+            }
+        }
+    }
 
     fun cooked(id: Int) = run { a ->
         a.kitchenCooked(id)

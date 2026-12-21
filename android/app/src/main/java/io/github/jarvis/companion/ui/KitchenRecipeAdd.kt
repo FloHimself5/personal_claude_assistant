@@ -354,7 +354,7 @@ private fun PhotoPage(c: RecipeAddController) {
 }
 
 /** Gallery pick → a private temp file (deleted after the upload); null when it cannot be read. */
-private fun recipeTemp(ctx: android.content.Context, uri: android.net.Uri): File? = runCatching {
+internal fun recipeTemp(ctx: android.content.Context, uri: android.net.Uri): File? = runCatching {
     val f = File(Staging.dir(ctx), "recipe-${System.nanoTime()}.tmp")
     ctx.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: return null
     f
