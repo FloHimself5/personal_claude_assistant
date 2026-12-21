@@ -27,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -49,11 +52,23 @@ fun PostScreen(post: PostController) {
     LaunchedEffect(ui.openUrl) {
         ui.openUrl?.let { runCatching { uri.openUri(it) }; post.urlOpened() }
     }
-    BackHandler(enabled = ui.open != null) { if (ui.draft != null) post.discardDraft() else post.close() }
+    var askDiscard by remember { mutableStateOf(false) }
+    val draftBack: () -> Unit = {
+        if (MailLogic.shouldConfirmDiscard(ui.draft, ui.draftOriginal)) askDiscard = true else post.discardDraft()
+    }
+    BackHandler(enabled = ui.open != null) { if (ui.draft != null) draftBack() else post.close() }
     when {
-        ui.open != null && ui.draft != null -> DraftEditor(ui, post)
+        ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
         ui.open != null -> MailDetail(ui, post)
         else -> Overview(ui, post)
+    }
+    if (askDiscard && ui.draft != null) {
+        AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text(stringResource(R.string.post_discard_title)) },
+            confirmButton = { TextButton(onClick = { askDiscard = false; post.discardDraft() }) { Text(stringResource(R.string.post_discard)) } },
+            dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) } },
+        )
     }
     ui.confirmUnsub?.let { m ->
         AlertDialog(
@@ -238,12 +253,12 @@ private fun MailDetail(ui: PostUi, post: PostController) {
 }
 
 @Composable
-private fun DraftEditor(ui: PostUi, post: PostController) {
+private fun DraftEditor(ui: PostUi, post: PostController, onBack: () -> Unit) {
     val d = ui.draft ?: return
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { post.discardDraft() }) { Text(stringResource(R.string.post_back)) }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.post_back)) }
                 MonoLabel(stringResource(R.string.post_draft_not_sent), Modifier.weight(1f), color = Jarvis.Warn)
             }
         }

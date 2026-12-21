@@ -47,6 +47,10 @@ object MailLogic {
     const val BULK = "bulk"
     val CATEGORIES = listOf(REPLY, INFO, BULK)
 
+    /** Back from the editor asks first only when the draft has text the user changed (not empty, not as Jarvis wrote it). */
+    fun shouldConfirmDiscard(draft: MailDraft?, original: MailDraft?): Boolean =
+        draft != null && (draft.subject.isNotBlank() || draft.body.isNotBlank()) && draft != original
+
     fun parseItem(o: JSONObject) = MailItem(
         id = o.optInt("id"),
         category = o.optString("category", INFO),

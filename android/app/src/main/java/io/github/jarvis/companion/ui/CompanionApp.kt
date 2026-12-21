@@ -241,11 +241,8 @@ fun CompanionApp(vm: AppViewModel) {
                 onOpen = openCard, onTodos = { toolSheet = ToolSheet.TODOS.id }, onTickTodo = vm.toolSheets::tick,
             )
             Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs, onOpenConnections = { open(MorePage.CONNECTIONS) }, onLeaving = lightsOff)
-            Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt)
-            Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = openCard)
-            Sections.HOME -> HomeScreen(vm.home, plugs = vm.plugs)
             Sections.MONEY -> MoneyScreen(vm.money, contracts = if (state.status?.features?.get("contracts") == true) vm.contracts else null, onScanReceipt = vm::scanReceipt, onOpenReceipt = vm::openMoneyReceipt, onOpenContractDoc = vm::openContractDoc)
-            Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = { if (it == "recipes" || it == "paperwork") vm.goTo(it) else open(when (it) { "money" -> Sections.MONEY; "post" -> Sections.POST; else -> Sections.JARVIS }) })
+            Sections.INBOX -> InboxHost(vm.inbox, if (state.status?.features?.get("autonomy") == true) vm.autonomy else null, onOpen = openCard)
             Sections.POST -> PostScreen(vm.post)
             MorePage.DASHBOARD -> if (dashboard != null) DashboardScreen(dashboard)
             Sections.TRAINING -> TrainingScreen(vm.training)

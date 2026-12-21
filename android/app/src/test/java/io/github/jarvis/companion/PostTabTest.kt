@@ -121,4 +121,15 @@ class PostTabTest {
         assertEquals("post", InboxLogic.target("post"))
         assertNull(InboxLogic.target("nowhere"))
     }
+
+    @Test
+    fun discardConfirmOnlyForChangedNonEmptyDraft() {
+        val jarvis = MailDraft("a@x.example", "Re: Hi", "Hello")
+        assertFalse(MailLogic.shouldConfirmDiscard(null, null))
+        assertFalse(MailLogic.shouldConfirmDiscard(jarvis, jarvis))
+        assertFalse(MailLogic.shouldConfirmDiscard(MailDraft("a@x.example", " ", ""), jarvis))
+        assertTrue(MailLogic.shouldConfirmDiscard(jarvis.copy(body = "Hello there"), jarvis))
+        assertTrue(MailLogic.shouldConfirmDiscard(jarvis.copy(subject = "Re: Hi!"), jarvis))
+        assertTrue(MailLogic.shouldConfirmDiscard(jarvis, null))
+    }
 }

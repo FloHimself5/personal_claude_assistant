@@ -28,6 +28,8 @@ data class PostUi(
     val redacted: String = "",
     /** Draft editor: Jarvis drafts, the user edits; Send needs [reviewed]. */
     val draft: MailDraft? = null,
+    /** The draft as Jarvis delivered it; back asks before dropping edits that differ from it. */
+    val draftOriginal: MailDraft? = null,
     val drafting: Boolean = false,
     val reviewed: Boolean = false,
     /** The open draft was prepared ahead by Jarvis (stored on the server; "Discard draft" deletes it there). */
@@ -99,7 +101,7 @@ class PostController(
         _state.update { it.copy(open = m, body = "", redacted = "", draft = null, prepared = false, reviewed = false, error = null) }
         run { a ->
             val (mail, body, prepared) = a.mailDetail(m.id)
-            _state.update { it.copy(open = mail, body = body, draft = prepared, prepared = prepared != null, reviewed = false) }
+            _state.update { it.copy(open = mail, body = body, draft = prepared, draftOriginal = prepared, prepared = prepared != null, reviewed = false) }
             if (_state.value.settings.summaries && mail.summary.isBlank()) summarize()
         }
     }
@@ -128,7 +130,7 @@ class PostController(
         _state.update { it.copy(drafting = true, reviewed = false) }
         run { a ->
             val (d, redacted) = a.mailDraft(m.id, hint, current)
-            _state.update { it.copy(drafting = false, draft = d, redacted = redacted, reviewed = false) }
+            _state.update { it.copy(drafting = false, draft = d, draftOriginal = d, redacted = redacted, reviewed = false) }
         }
     }
 

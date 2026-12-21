@@ -1362,6 +1362,9 @@
     <string name="post_unsub_done">Unsubscribed</string>
     <string name="post_cancel">Cancel</string>
     <string name="post_back">Back</string>
+    <string name="post_discard_title">Discard draft?</string>
+    <string name="post_discard">Discard</string>
+    <string name="post_keep_editing">Keep editing</string>
     <string name="post_summary">Summary</string>
     <string name="post_summarize">Summarise</string>
     <string name="post_summarizing">Summarising…</string>
