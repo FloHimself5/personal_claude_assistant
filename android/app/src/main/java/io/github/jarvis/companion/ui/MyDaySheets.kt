@@ -178,6 +178,7 @@ private fun briefSectionLabel(key: String): Int = when (key) {
     "appointments" -> R.string.brief_sec_appointments
     "todos" -> R.string.brief_sec_todos
     "parcels" -> R.string.brief_sec_parcels
+    "eatsoon" -> R.string.brief_sec_eatsoon
     "mail" -> R.string.brief_sec_mail
     "health" -> R.string.brief_sec_health
     "money" -> R.string.brief_sec_money

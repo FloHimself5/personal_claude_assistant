@@ -79,6 +79,9 @@ class KitchenController(
     /** The guided stock take (Kitchen → Stock take). */
     val stockTake = StockTakeController(scope, api, str) { refresh() }
 
+    /** Kitchen → Fridge: eat-soon list with Ate some / Used up / Thrown away (hidden on an older server). */
+    val fridge = FridgeController(scope, api, str) { refresh() }
+
     /** Kitchen → Week: the meal plan (`features.mealplan`); shopping/stock reload after it changed them. */
     val week = MealPlanController(scope, api, str, onError, onShopping = { refresh() }, onStock = { refresh() })
 

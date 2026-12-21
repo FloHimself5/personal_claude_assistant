@@ -578,6 +578,21 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     /** Stock expiring within [days] and the top recipes that use it (local ranking). */
     suspend fun kitchenUseItUp(days: Int = 3): UseItUp = KitchenParse.useItUp(call(request("/kitchen/use-it-up?days=$days").build()))
 
+    /** `GET /kitchen/fridge`: fridge stock, soonest best-before first; null on an older server (404). */
+    suspend fun kitchenFridge(): List<FridgeRow>? = try {
+        Fridge.rows(call(request("/kitchen/fridge").build()))
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** `POST /kitchen/fridge` {action: ate|used_up|thrown, id}: returns what was done (for Undo) and the new rows. */
+    suspend fun kitchenFridgeAction(id: Int, action: String): Pair<JSONObject?, List<FridgeRow>> =
+        call(post("/kitchen/fridge", JSONObject().put("action", action).put("id", id))).let { it.optJSONObject("done") to Fridge.rows(it) }
+
+    /** `POST /kitchen/fridge` {action: undo, done}: puts the amount back (and drops a waste entry). */
+    suspend fun kitchenFridgeUndo(done: JSONObject): List<FridgeRow> =
+        Fridge.rows(call(post("/kitchen/fridge", JSONObject().put("action", "undo").put("done", done))))
+
     /** Receipt unit-price series of a product, or null (older server, Lidl off, never bought). */
     suspend fun kitchenPrices(name: String): PriceSeries? =
         KitchenParse.prices(call(request("/kitchen/prices?name=${java.net.URLEncoder.encode(name, "UTF-8")}").build()))
