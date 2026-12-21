@@ -48,8 +48,17 @@ def missing_text(c: Cookable) -> str:
 
 
 class KitchenService:
-    def __init__(self, store: KitchenStore, off: OpenFoodFacts | None = None, expiring_days: int = 2) -> None:
+    def __init__(
+        self,
+        store: KitchenStore,
+        off: OpenFoodFacts | None = None,
+        expiring_days: int = 2,
+        staples: list[str] | None = None,
+    ) -> None:
+        """``staples``: product names always counted as in stock for recipes (None: keep the store's)."""
         self.store, self.off, self.expiring_days = store, off, expiring_days
+        if staples is not None:
+            store.staples = list(staples)
         self.importer: Any = None  # RecipeImporter, attached by the wiring once the model is available
         self.prices: Any = None  # lidl.prices.PriceBook, attached by the lidl feature (receipt unit prices)
 

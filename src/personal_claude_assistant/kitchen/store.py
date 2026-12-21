@@ -223,6 +223,8 @@ class Cookable:
     missing: list[Missing]
     expiring: list[str]
     servings: int
+    staples: list[str] = field(default_factory=list)
+    """Required ingredients counted as covered because they are staples (salt, oil, ...)."""
 
     def json(self) -> dict[str, Any]:
         return {
@@ -232,6 +234,7 @@ class Cookable:
             "servings": self.servings,
             "missing": [m.json() for m in self.missing],
             "expiring": self.expiring,
+            "staples": self.staples,
         }
 
 
@@ -293,6 +296,8 @@ class KitchenStore:
         self.instance = instance
         self.on_low: Callable[[Product, float, str], bool] | None = None
         """Low-stock hook (kitchen/automations.py): True = taken over, no direct shopping entry."""
+        self.staples: list[str] = []
+        """Product names always counted as in stock for recipes (set by the service from config)."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
         self._db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -946,13 +951,25 @@ class KitchenStore:
 
     # ---- cooking -------------------------------------------------------------------------------
 
-    def _coverage(self, r: Recipe, servings: int, soon: set[int]) -> Cookable:
+    def staple_ids(self) -> set[int]:
+        """Product ids of the configured staples (name/alias, plural-tolerant; unknown names skipped)."""
+        return {p.id for n in self.staples if (p := self.find_product(n)) is not None}
+
+    def _coverage(
+        self, r: Recipe, servings: int, soon: set[int], staples: set[int] | None = None
+    ) -> Cookable:
         scale = servings / max(r.servings, 1)
         required = [i for i in r.ingredients if not i.optional]
+        staples = self.staple_ids() if staples is None else staples
         fracs: list[float] = []
         missing: list[Missing] = []
         expiring: list[str] = []
+        used_staples: list[str] = []
         for ing in required:
+            if ing.product_id in staples:
+                fracs.append(1.0)
+                used_staples.append(ing.name)
+                continue
             rows = self.stock_of(ing.product_id)
             if ing.product_id in soon:
                 expiring.append(ing.name)
@@ -972,15 +989,17 @@ class KitchenStore:
                 missing.append(Missing(ing.name, need - have, ing.unit))
         share = sum(fracs) / len(fracs) if fracs else 0.0
         bonus = min(0.3, 0.1 * len(expiring))
-        return Cookable(r, share + bonus, share, missing, expiring, servings)
+        return Cookable(r, share + bonus, share, missing, expiring, servings, used_staples)
 
     def _soon_products(self, days: int = EXPIRY_BONUS_DAYS) -> set[int]:
         return {s.product_id for s in self.expiring(days)}
 
     def cookable(self, servings: int | None = None, limit: int = 10) -> list[Cookable]:
         """Recipes ranked by covered share of ingredients (+ bonus for using up soon-expiring stock)."""
-        soon = self._soon_products()
-        out = [self._coverage(r, servings or r.servings, soon) for r in self.recipes() if r.ingredients]
+        soon, staples = self._soon_products(), self.staple_ids()
+        out = [
+            self._coverage(r, servings or r.servings, soon, staples) for r in self.recipes() if r.ingredients
+        ]
         out.sort(key=lambda c: (-c.score, len(c.missing), c.recipe.title.lower()))
         return out[:limit]
 
