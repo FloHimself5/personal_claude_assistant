@@ -535,6 +535,8 @@ kitchen:                      # shopping list, stock, recipes (data/kitchen.db);
   staples: [Salz, Pfeffer, Wasser, Pflanzenöl, Olivenöl, Zucker]  # always "in stock" for /cook (name or alias); [] = off
   default_best_before: true   # fridge items added without a date get one by category / name (skyr, ham, eggs...)
   shelf_life_days: {}         # overrides: category or name keyword -> days, e.g. {dairy: 5, skyr: 14}
+  nonfood_keywords: []        # extra non-food words (deo, shampoo, bin bags... are built in): such purchases go to
+                              # the "household" location, which recipes / cookable / eat soon skip
 
 messages:                     # messages between Jarvis instances; only active for a member of the
   enabled: true               # "messages" share point (docs/instances.md): send_message tool, /tell;

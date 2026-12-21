@@ -176,6 +176,7 @@ fun MealDaySheet(ui: MealPlanUi, week: MealPlanController, openRecipe: (Int) -> 
                 MonoLabel(stringResource(R.string.ui_week_missing, d.missing.size))
                 d.missing.forEach { m -> Text("✗ ${m.name} ${KitchenFormat.qty(m.qty, m.unit)}".trim(), style = MaterialTheme.typography.bodySmall, color = Jarvis.Warn) }
             }
+            d.similar.forEach { s -> Text("${s.want} ${stringResource(R.string.ui_similar_have, s.have)}", style = MaterialTheme.typography.bodySmall, color = Jarvis.Accent) }
             if (editable) {
                 MonoLabel(stringResource(R.string.ui_week_who_cooks))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

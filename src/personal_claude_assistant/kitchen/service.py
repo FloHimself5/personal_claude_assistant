@@ -11,7 +11,7 @@ from .store import Cookable, KitchenStore, Product, Recipe, ShopItem, StockItem
 from .units import fmt_qty
 from .useitup import DEFAULT_DAYS, Expiring, Suggestion, expiring_items, rank_recipes
 
-LOCATION_LABEL = {"storage": "Pantry", "fridge": "Fridge", "freezer": "Freezer"}
+LOCATION_LABEL = {"storage": "Pantry", "fridge": "Fridge", "freezer": "Freezer", "household": "Household"}
 MAX_BATCH = 100
 
 

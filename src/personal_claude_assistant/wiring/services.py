@@ -245,6 +245,7 @@ def _make_kitchen(settings):
 
     store = KitchenStore(db, instance=by)
     store.shelf_life = dict(kc.shelf_life_days) if kc.default_best_before else None
+    store.nonfood_keywords = list(kc.nonfood_keywords)
     svc = KitchenService(store, off, kc.expiring_days, kc.staples)
     register_automations(svc)
     return svc

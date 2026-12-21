@@ -266,6 +266,37 @@ def test_shared_ingredient_counts_once_through_the_week(env):
     assert names == {"Spinach", "Feta"}  # Tuesday: spinach 300 - 200 = 100 < 200; feta used up
 
 
+def test_missing_uses_kitchen_coverage_staples_similar_household(env):
+    svc, *_ = env
+    st = svc.kstore
+    from personal_claude_assistant.mealplan.planner import Day
+    from personal_claude_assistant.mealplan.store import Plan
+
+    st.recipe_add(
+        "Soy noodles",
+        [
+            {"name": "Salt", "qty": 5, "unit": "g"},
+            {"name": "Soy sauce light", "qty": 30, "unit": "ml"},
+            {"name": "Noodles", "qty": 200, "unit": "g"},
+        ],
+    )
+    r = next(x for x in st.recipes() if x.title == "Soy noodles")
+    st.staples = ["Salt"]
+    st.stock_add("Soy sauce dark", 500, "ml")
+    st.set_family([st.find_product(n).id for n in ("Soy sauce light", "Soy sauce dark")], "soy sauce")
+    st.stock_add("Noodles", 500, "g", "household")  # misfiled: household stock is not food
+    plan = Plan("2026-12-14", days=[Day("2026-12-14", "recipe", r.id)])
+    subs: dict = {}
+    per_day = svc.day_missing(plan, subs)
+    assert [m["name"] for m in per_day["2026-12-14"]] == ["Noodles"]
+    assert subs["2026-12-14"] == [{"want": "Soy sauce light", "have": "Soy sauce dark"}]
+    v = svc.view(plan)
+    day = next(d for d in v["days"] if d["date"] == "2026-12-14")
+    assert day["similar"] == [{"want": "Soy sauce light", "have": "Soy sauce dark"}]
+    assert v["similar"] == [{"want": "Soy sauce light", "have": "Soy sauce dark", "days": ["2026-12-14"]}]
+    assert "Soy sauce light ≈ you have Soy sauce dark" in svc.day_line(day)
+
+
 # ---- cards and durable actions -----------------------------------------------------------------------
 
 

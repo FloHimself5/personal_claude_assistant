@@ -24,7 +24,11 @@ data class MealDay(
     val leftoversOf: String?,
     val servings: Int?,
     val missing: List<MealMissing>,
+    /** Ingredients a similar stocked product stands in for (want -> have); older servers send none. */
+    val similar: List<MealSimilar> = emptyList(),
 )
+
+data class MealSimilar(val want: String, val have: String)
 
 data class MealBudget(val estimateEur: Double, val priced: Int, val unpriced: Int, val limitEur: Double?)
 
@@ -78,6 +82,7 @@ object MealPlanParse {
         leftoversOf = o.sOrNull("leftovers_of"),
         servings = o.iOrNull("servings"),
         missing = o.optJSONArray("missing").each(::missing),
+        similar = o.optJSONArray("similar").each { MealSimilar(it.s("want"), it.s("have")) },
     )
 
     fun plan(o: JSONObject?): MealPlan? {

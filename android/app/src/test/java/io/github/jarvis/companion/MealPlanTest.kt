@@ -55,6 +55,16 @@ class MealPlanTest {
     }
 
     @Test
+    fun similarStandIns() {
+        val p = MealPlanParse.result(JSONObject(json)).plan!!
+        assertTrue(p.days[0].similar.isEmpty()) // older servers send none
+        val d = MealPlanParse.day(JSONObject("""{"date": "2026-12-14", "kind": "recipe", "missing": [],
+            "similar": [{"want": "Soy sauce light", "have": "Soy sauce dark"}]}"""))
+        assertEquals("Soy sauce dark", d.similar.single().have)
+        assertEquals("Soy sauce light", d.similar.single().want)
+    }
+
+    @Test
     fun noPlanAndHint() {
         val r = MealPlanParse.result(JSONObject("""{"plan": null, "hint": "Add a few recipes", "cooks": []}"""))
         assertNull(r.plan)

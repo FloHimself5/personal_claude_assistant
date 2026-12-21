@@ -47,6 +47,21 @@ def _short_day(iso: str) -> str:
     return weekday_name(iso)[:3]
 
 
+def similar_text(x: dict[str, str]) -> str:
+    """'Hafermilch ≈ you have Milch' (a similar product in stock stands in)."""
+    return f"{x['want']} ≈ you have {x['have']}"
+
+
+def similar_merged(per_day: dict[str, list[dict[str, str]]]) -> list[dict[str, Any]]:
+    """Plan-wide stand-ins merged by wanted name: [{want, have, days}]."""
+    out: dict[str, dict[str, Any]] = {}
+    for iso in sorted(per_day):
+        for x in per_day[iso]:
+            cur = out.setdefault(name_key(x["want"]), {"want": x["want"], "have": x["have"], "days": []})
+            cur["days"].append(iso)
+    return list(out.values())
+
+
 class MealPlanService:
     def __init__(
         self,
@@ -174,10 +189,16 @@ class MealPlanService:
     def _recipe(self, rid: int | None) -> Recipe | None:
         return self.kstore.recipe(rid) if rid else None
 
-    def day_missing(self, plan: Plan) -> dict[str, list[dict[str, Any]]]:
+    def day_missing(
+        self, plan: Plan, similar: dict[str, list[dict[str, str]]] | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         """Missing ingredients per day (date -> [{name, qty, unit, product_id}]), walking the open days in
-        order and using the stock up as they go (two recipes on the same spinach both count)."""
+        order and using the stock up as they go (two recipes on the same spinach both count). Same rules as
+        the kitchen's recipe coverage: staples are there, household stock does not count, and an ingredient
+        a similar product stands in for (``KitchenStore.coverage(...).similar``) is not missing; those go to
+        ``similar`` (date -> [{want, have}]) when given."""
         st, today = self.kstore, self.today()
+        staples = st.staple_ids()
         rows: dict[int, list[Any]] = {}
         left: dict[tuple[int, str], float] = {}
         out: dict[str, list[dict[str, Any]]] = {}
@@ -186,13 +207,25 @@ class MealPlanService:
             if r is None or d.cooked or d.date < today.isoformat():
                 continue
             scale = (d.servings or r.servings) / max(r.servings, 1)
+            cov = st.coverage(r.id, d.servings or r.servings)
+            subs = {name_key(x["want"]): x["have"] for x in cov.similar}
             miss: list[dict[str, Any]] = []
+            day_subs: list[dict[str, str]] = []
+
+            def stands_in(
+                name: str, subs: dict[str, str] = subs, out: list[dict[str, str]] = day_subs
+            ) -> bool:
+                have = subs.get(name_key(name))
+                if have is not None:
+                    out.append({"want": name, "have": have})
+                return have is not None
+
             for ing in r.ingredients:
-                if ing.optional:
+                if ing.optional or ing.product_id in staples:
                     continue
-                have_rows = rows.setdefault(ing.product_id, st.stock_of(ing.product_id))
+                have_rows = rows.setdefault(ing.product_id, st.food_stock_of(ing.product_id))
                 if ing.qty is None:
-                    if not have_rows:
+                    if not have_rows and not stands_in(ing.name):
                         miss.append(
                             {"name": ing.name, "qty": None, "unit": ing.unit, "product_id": ing.product_id}
                         )
@@ -205,11 +238,15 @@ class MealPlanService:
                 need = ing.qty * scale
                 if have >= need - 1e-9:
                     left[key] = have - need
+                elif stands_in(ing.name):
+                    continue
                 else:
                     left[key] = 0.0
                     miss.append({"name": ing.name, "qty": round(need - have, 2), "unit": ing.unit,
                                  "product_id": ing.product_id})  # fmt: skip
             out[d.date] = miss
+            if similar is not None and day_subs:
+                similar[d.date] = day_subs
         return out
 
     def missing(
@@ -262,7 +299,8 @@ class MealPlanService:
 
     def view(self, plan: Plan) -> dict[str, Any]:
         """The plan as the app and the card see it (recipes, cooks, missing counts, budget)."""
-        per_day = self.day_missing(plan)
+        subs: dict[str, list[dict[str, str]]] = {}
+        per_day = self.day_missing(plan, subs)
         missing = self.missing(plan, per_day)
         days = []
         for d in plan.days:
@@ -278,6 +316,7 @@ class MealPlanService:
                     "cook_name": self.cook_name(d.cook),
                     "missing": [{k: m[k] for k in ("name", "qty", "unit")} for m in miss],
                     "missing_count": len(miss),
+                    "similar": subs.get(d.date, []),
                 }
             )  # fmt: skip
         open_missing = [m for m in missing if not m["on_list"]]
@@ -291,6 +330,7 @@ class MealPlanService:
             "days": days,
             "missing": [{k: m[k] for k in ("name", "qty", "unit", "days", "on_list")} for m in missing],
             "missing_open": len(open_missing),
+            "similar": similar_merged(subs),
             "budget": self.budget(missing),
             "short_by": plan.short_by,
             "hint": hint,
@@ -522,6 +562,7 @@ class MealPlanService:
             parts.append(d["reasons"][0])
         if d["missing_count"]:
             parts.append(f"{d['missing_count']} missing")
+        parts.extend(similar_text(x) for x in d.get("similar", [])[:2])
         if d["kind"] != "out":
             parts.append(d["cook_name"])
         if d.get("partner") in ("yes", "no", "away", "asked"):
@@ -649,6 +690,8 @@ class MealPlanService:
                 for m in d["missing"][:6]
             )
             parts.append(f"still missing: {items}")
+        if d.get("similar"):
+            parts.append(", ".join(similar_text(x) for x in d["similar"][:3]))
         t = d["recipe"].get("time_min")
         if t and t >= self.cfg.prep_min:
             parts.append(f"takes {t} min, start in good time")

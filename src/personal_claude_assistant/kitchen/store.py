@@ -16,10 +16,13 @@ from typing import Any
 
 from personal_claude_assistant.util.db import connect as locked_connect
 
+from .nonfood import HOUSEHOLD, is_nonfood
 from .shelf_life import default_best_before
 from .units import name_key, normalize, stem
 
-LOCATIONS = ("storage", "fridge", "freezer")
+LOCATIONS = ("storage", "fridge", "freezer", HOUSEHOLD)
+FOOD_EXCLUDED = frozenset({HOUSEHOLD})
+"""Locations the food logic skips (coverage, cookable, expiring, eat soon, default best-before)."""
 BUSY_TIMEOUT_MS = 5000
 """Several instances may share one kitchen.db (share points): a writer waits instead of failing."""
 LOCATION_ALIASES = {
@@ -35,6 +38,13 @@ LOCATION_ALIASES = {
     "gefrierschrank": "freezer",
     "gefrierfach": "freezer",
     "tk": "freezer",
+    "haushalt": HOUSEHOLD,
+    "bad": HOUSEHOLD,
+    "badezimmer": HOUSEHOLD,
+    "bathroom": HOUSEHOLD,
+    "drogerie": HOUSEHOLD,
+    "nonfood": HOUSEHOLD,
+    "non food": HOUSEHOLD,
 }
 CATEGORY_LOCATION = {"dairy": "fridge", "meat": "fridge", "fresh": "fridge", "frozen": "freezer"}
 ADDED_BY = ("user", "auto", "recipe")
@@ -322,6 +332,8 @@ class KitchenStore:
         self.staples: list[str] = []
         """Product names always counted as in stock for recipes (set by the service from config)."""
         self.shelf_life: dict[str, int] | None = None
+        self.nonfood_keywords: list[str] = []
+        """Extra keywords for kitchen/nonfood.py (config ``kitchen.nonfood_keywords``)."""
         """Not None: fridge items added without a best-before get one from kitchen/shelf_life.py (these
         days override the defaults per category/keyword). Set by wiring from ``kitchen.shelf_life_days``."""
         self._db = locked_connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
@@ -474,6 +486,8 @@ class KitchenStore:
         return p
 
     def default_location(self, p: Product) -> str:
+        if is_nonfood(p.name, p.category, self.nonfood_keywords):
+            return HOUSEHOLD
         return CATEGORY_LOCATION.get((p.category or "").lower(), "storage")
 
     # ---- stock ---------------------------------------------------------------------------------
@@ -505,6 +519,10 @@ class KitchenStore:
             args.append(location)
         sql += " ORDER BY s.best_before IS NULL, s.best_before, s.id"
         return [StockItem(*r) for r in self._db.execute(sql, args)]
+
+    def food_stock_of(self, product_id: int) -> list[StockItem]:
+        """Stock rows the food logic counts (household and other non-food locations left out)."""
+        return [r for r in self.stock_of(product_id) if r.location not in FOOD_EXCLUDED]
 
     def total(self, product_id: int, unit: str) -> float:
         row = self._db.execute(
@@ -717,7 +735,7 @@ class KitchenStore:
             f"SELECT {self._SCOLS} FROM stock s JOIN products p ON p.id=s.product_id "
             "WHERE s.best_before IS NOT NULL AND s.best_before<=? ORDER BY s.best_before, p.name"
         )
-        return [StockItem(*r) for r in self._db.execute(sql, (limit,))]
+        return [StockItem(*r) for r in self._db.execute(sql, (limit,)) if r[3] not in FOOD_EXCLUDED]
 
     # ---- fridge: eat soon, ate / used up / thrown away --------------------------------------------
 
@@ -726,6 +744,8 @@ class KitchenStore:
 
     def eat_soon(self, location: str = "fridge") -> list[dict[str, Any]]:
         """Stock at `location`, soonest best-before first (expired flagged), undated last."""
+        if norm_location(location) in FOOD_EXCLUDED:
+            return []
         rows = self.stock(location=location)
         rows.sort(key=lambda r: (r.best_before is None, r.best_before or "", name_key(r.name)))
         out = []
@@ -1181,7 +1201,8 @@ class KitchenStore:
         if fam:
             for pid, name in self._db.execute(
                 "SELECT DISTINCT p.id, p.name FROM stock s JOIN products p ON p.id=s.product_id "
-                "WHERE p.family IS NOT NULL AND p.family<>'' AND s.qty>0 ORDER BY p.name"
+                "WHERE p.family IS NOT NULL AND p.family<>'' AND s.qty>0 AND s.location<>? ORDER BY p.name",
+                (HOUSEHOLD,),
             ):
                 stocked.setdefault(fam[pid], []).append((pid, name))
         return fam, stocked
@@ -1217,7 +1238,7 @@ class KitchenStore:
                 fracs.append(1.0)
                 used_staples.append(ing.name)
                 continue
-            rows = self.stock_of(ing.product_id)
+            rows = self.food_stock_of(ing.product_id)
             if ing.product_id in soon:
                 expiring.append(ing.name)
             if ing.qty is None:
