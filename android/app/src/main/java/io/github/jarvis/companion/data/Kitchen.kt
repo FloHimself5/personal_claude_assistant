@@ -29,7 +29,18 @@ data class StockRow(
     val category: String? = null,
 )
 
-data class RecipeSummary(val id: Int, val title: String, val servings: Int, val timeMin: Int?, val tags: List<String>)
+/** A recipe row; [share] (0..1 of required ingredients in stock), [ingredients] and [aliases] come from
+ *  `GET /kitchen/recipes` on newer servers (older ones: null / empty, so no chip and title/tag search only). */
+data class RecipeSummary(
+    val id: Int,
+    val title: String,
+    val servings: Int,
+    val timeMin: Int?,
+    val tags: List<String>,
+    val share: Double? = null,
+    val ingredients: List<String> = emptyList(),
+    val aliases: List<String> = emptyList(),
+)
 
 data class Missing(val name: String, val qty: Double?, val unit: String)
 
@@ -182,7 +193,13 @@ object KitchenParse {
         o.optJSONArray("tags").strings(),
     )
 
-    fun recipes(o: JSONObject): List<RecipeSummary> = o.optJSONArray("recipes").objs(::summary)
+    fun recipes(o: JSONObject): List<RecipeSummary> = o.optJSONArray("recipes").objs {
+        summary(it).copy(
+            share = if (it.has("share") && !it.isNull("share")) it.optDouble("share").takeIf { d -> !d.isNaN() } else null,
+            ingredients = it.optJSONArray("ingredients").strings(),
+            aliases = it.optJSONArray("aliases").strings(),
+        )
+    }
 
     fun coverage(o: JSONObject) = Coverage(
         recipeId = o.optJSONObject("recipe")?.optInt("id") ?: 0,

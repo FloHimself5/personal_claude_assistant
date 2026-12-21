@@ -79,6 +79,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
             // Swipe between Shopping / Stock / Recipes; each page keeps its own list scroll and inputs.
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = TABS.size - 1, key = { it }) { page ->
                 val stockFilter = rememberSaveable(saver = StockFilterState.Saver) { StockFilterState() }
+                val recipeFilter = rememberSaveable(saver = RecipeFilterState.Saver) { RecipeFilterState() }
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
@@ -90,7 +91,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                     when (page) {
                         0 -> shoppingTab(ui, kitchen)
                         1 -> stockTab(ui, kitchen, stockFilter)
-                        2 -> recipesTab(ui, kitchen)
+                        2 -> recipesTab(ui, kitchen, recipeFilter)
                         else -> weekTab(weekUi, kitchen.week)
                     }
                 }
