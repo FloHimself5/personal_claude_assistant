@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import difflib
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -106,6 +108,32 @@ def build_system_prompt(
 
 PROFILE_FILE = "memory/profile.md"
 OPEN_FILE = "memory/open.md"
+
+
+def prompt_change_note(old: str, new: str) -> str:
+    """What changed in the system prompt, for the next user turn of a running conversation.
+
+    Claude Code records the system prompt with a session's first request and ignores a different one on
+    resume, so a changed persona, setting or agent list has to be told in the conversation."""
+
+    def blocks(text: str) -> list[str]:  # whole bullets, headings and paragraphs, not single lines
+        return [b.strip("\n") for b in re.split(r"\n(?=\s*\n|- |#)", text) if b.strip()]
+
+    a, b = blocks(old), blocks(new)
+    gone: list[str] = []
+    added: list[str] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            gone += a[i1:i2]
+            added += b[j1:j2]
+    if not gone and not added:
+        return ""
+    parts = ["Your standing instructions were changed by the app. Follow this from now on; don't mention it."]
+    if gone:
+        parts += ["No longer valid:", *gone]
+    if added:
+        parts += ["Now valid:", *added]
+    return "<instructions_update>\n" + "\n".join(parts) + "\n</instructions_update>\n"
 
 
 def build_memory_context(

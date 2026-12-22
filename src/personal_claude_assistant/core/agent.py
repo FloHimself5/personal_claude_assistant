@@ -39,7 +39,7 @@ from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .kiosk import filter_kiosk_tools, is_kiosk_session, kiosk_prompt, make_kiosk_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
 from .models import Answered, resolve_model, same_model
-from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
+from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt, prompt_change_note
 from .sessions import SessionStore
 from .tool_search import (
     DEFAULT_CORE_TOOLS,
@@ -472,9 +472,12 @@ class MasterAgent:
             kiosk_prompt(session_key) if kiosk else self._build_prompt(now)
         )  # no persona, notes or profile
         frozen = info.system_prompt if info and info.system_prompt else None
-        if frozen and frozen != system_prompt:
-            # The static part changed (persona file, new agent...): the rebuilt prompt is stored below.
-            log.info("system prompt outdated for %s, rebuilding", session_key)
+        change = ""
+        if resume and frozen and frozen != system_prompt:
+            # The static part changed (persona file, new agent...). A resumed session keeps its first system
+            # prompt, so the change rides in this user turn; the new prompt is stored below (told once).
+            change = prompt_change_note(frozen, system_prompt)
+            log.info("system prompt outdated for %s: change told in this turn", session_key)
         texts: list[str] = []
         result: ResultMessage | None = None
 
@@ -507,6 +510,7 @@ class MasterAgent:
             head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
             if not resume and not kiosk:  # fresh session: profile, open items and notes ride in the user turn
                 head = self._memory_block(now) + head
+            head = change + head
             content = user_content(head + prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
