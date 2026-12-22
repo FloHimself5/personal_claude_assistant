@@ -266,6 +266,8 @@ class NoticeGate:
         now = now or self.clock()
         if not self.due(now):
             return False
+        with closing(self._db()) as db:  # what arrives while the digest is posted waits for the next one
+            top = db.execute("SELECT COALESCE(MAX(id), 0) FROM held").fetchone()[0]
         rows = self.pending()
         built = self.digest_text(rows)
         sent = False
@@ -275,7 +277,7 @@ class NoticeGate:
             await send(f"{title}\n{body}", notice=notice)
             sent = True
         with closing(self._db()) as db:
-            db.execute("UPDATE held SET released=1 WHERE released=0 AND shown=0")
+            db.execute("UPDATE held SET released=1 WHERE released=0 AND shown=0 AND id<=?", (top,))
             db.execute("DELETE FROM held WHERE released=1 OR at < ?", ((now - KEEP).isoformat(),))
             db.execute("INSERT OR REPLACE INTO meta VALUES ('released', ?)", (now.isoformat(),))
             db.commit()

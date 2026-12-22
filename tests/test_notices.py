@@ -596,3 +596,16 @@ def test_night_items_are_in_one_briefing_not_in_the_next_day_too(tmp_path):
     assert g.morning_info() == ["Parcel"] and g.morning_info() == ["Parcel"]
     clock.now = at("07:00", 12)
     assert g.morning_info() is None
+
+
+async def test_an_item_held_while_the_digest_is_posted_is_not_lost(tmp_path):
+    g, clock = gate(tmp_path, "11:00")
+    g.consider("One", make_notice("report", "whenever"))
+    clock.now = at("12:31")
+
+    async def send(text, **kw):
+        assert "One" in text
+        g.consider("Two", make_notice("report", "whenever"))
+
+    assert await g.release(send)
+    assert [line for _, line, _ in g.pending()] == ["Two"]
