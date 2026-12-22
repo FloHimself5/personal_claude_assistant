@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.3 (2026-12-22) — Backups that work, and eight fixes
+- **Backup**: works on a new machine (missing folders are created); copies are plain files that open without side files, with a restore-and-read test. It now includes the workspace (memory), `config.yaml` and `agents.yaml`; secrets are left out or masked and skipped files are listed. A failing backup alerts the admin and stays under "Needs you". New guide: `docs/restore.md`.
+- **Night shift (app)**: the settings row shows the status; starting a shift is its own row with a confirmation.
+- **Approvals**: the whole command is shown in chat and inbox (secrets masked); notifications say when it is shortened.
+- **Paperwork**: deadlines like "15.1." or "15 Jan" are understood; lines that can't be read are marked instead of dropped.
+- **Post**: a mail stays in the list until you confirm it was sent; drafts with gaps like `[?]` can't be sent.
+- **Learn**: "5 min" is a short session of at most 10 cards.
+- **Contracts**: a failed save keeps the form open and shows the error.
+- **Language (app)**: follows the phone's language until you pick one.
+- **Upgrade note**: update the server and the app together; an older app shows answered mails again.
+
 ## 0.8.2 (2026-12-22) — Training, kitchen, to-dos and a calmer inbox
 - **Training (app)**: its own section with Today, Plan and History; the running workout is one scrolling list with set tables, inline edit, supersets and rest per exercise; plans with rules and revisions; a finish summary with proposals to apply; cardio fields (speed, incline, level) kept apart from weight; plan-aware logging and corrections by chat.
 - **Kitchen**: recipe search with a "cookable" share, dish photos with a crop step, staples that count as in stock, similar products that stand in for each other, merging of duplicates, a fridge list ("eat soon", used up, thrown away with undo) and a separate place for household items. Guessed best-before dates are gone.
