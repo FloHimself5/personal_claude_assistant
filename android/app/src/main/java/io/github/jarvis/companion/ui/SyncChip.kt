@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,11 +31,12 @@ import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.AsOfLogic
 import io.github.jarvis.companion.data.OutboxItem
 import io.github.jarvis.companion.data.OutboxLogic
+import kotlinx.coroutines.delay
 
 /** Which string a queued write's kind shows ("Message", "Shopping", ...). */
 private fun kindRes(kind: String): Int = when {
     kind == "chat" -> R.string.sync_kind_chat
-    kind == "shopping" -> R.string.sync_kind_shopping
+    kind == "shopping" || kind == "shop_edit" -> R.string.sync_kind_shopping
     kind == "note" -> R.string.sync_kind_note
     kind.startsWith("money") -> R.string.sync_kind_money
     kind.startsWith("upload") -> R.string.sync_kind_upload
@@ -54,6 +56,10 @@ fun SyncChip(vm: AppViewModel, modifier: Modifier = Modifier) {
     val items = remember(offline.pending, money.pending, uploads) { vm.outbox.items() }
     val chip = OutboxLogic.chip(items, vm.outbox.lastSynced, System.currentTimeMillis()) ?: return
     var open by remember { mutableStateOf(false) }
+    // a write that goes straight through is queued for a moment only: no chip flashing at every tick
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(1_500); waited = true }
+    if (!waited && !open && chip.failed == 0) return
     val text = buildString {
         append(if (chip.failed > 0) stringResource(R.string.sync_chip_failed, chip.count, chip.failed) else stringResource(R.string.sync_chip, chip.count))
         append(" · ")
@@ -95,4 +101,15 @@ private fun SyncSheet(items: List<OutboxItem>, onRetry: (OutboxItem) -> Unit, on
 fun AsOfMarker(asOf: Long, stale: Boolean, modifier: Modifier = Modifier) {
     if (!AsOfLogic.visible(stale) || asOf <= 0) return
     MonoLabel(stringResource(R.string.asof_offline, AsOfLogic.hm(asOf)), modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = Jarvis.TextMuted)
+}
+
+/**
+ * Tells "no connection" apart from "nothing there": "as of 14:32 · offline" over data that is still shown, "Offline, not
+ * loaded yet" when this phone never got any ([asOf] = 0). Nothing while the server answers.
+ */
+@Composable
+fun OfflineNote(offline: Boolean, asOf: Long, modifier: Modifier = Modifier) {
+    if (!offline) return
+    if (asOf > 0) AsOfMarker(asOf, true, modifier)
+    else MonoLabel(stringResource(R.string.offline_not_loaded), modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = Jarvis.TextMuted)
 }

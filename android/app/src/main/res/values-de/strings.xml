@@ -2199,4 +2199,5 @@
     <string name="ui_tr_prop_reps">Mehr Wdh</string>
     <string name="ui_tr_prop_applied">übernommen</string>
     <string name="ui_tr_open_section">Training öffnen</string>
+    <string name="offline_not_loaded">Offline, noch nicht geladen</string>
 </resources>

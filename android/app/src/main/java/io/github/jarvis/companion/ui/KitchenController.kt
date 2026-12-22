@@ -2,14 +2,20 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.BarcodeHit
 import io.github.jarvis.companion.data.Coverage
 import io.github.jarvis.companion.data.DuplicateRow
+import io.github.jarvis.companion.data.KitchenParse
+import io.github.jarvis.companion.data.OfflineCache
+import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.PriceSeries
 import io.github.jarvis.companion.data.PurchaseItem
+import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.RecipeDetail
 import io.github.jarvis.companion.data.RecipeSummary
 import io.github.jarvis.companion.data.ShopEntry
+import io.github.jarvis.companion.data.ShoppingOffline
 import io.github.jarvis.companion.data.StockRow
 import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.data.UseItUp
@@ -59,6 +65,9 @@ data class KitchenUi(
     val scanRequest: Boolean = false,
     /** A dish photo is being uploaded or removed (recipe detail shows a spinner). */
     val photoBusy: Boolean = false,
+    /** No connection: the page shows the copy of [asOf] (0 = nothing was ever loaded on this phone). */
+    val offline: Boolean = false,
+    val asOf: Long = 0,
 )
 
 /** The offer to book a shopping trip as an expense: the usual amount of the category (from the ledger). */
@@ -76,6 +85,7 @@ class KitchenController(
     private val onError: (Exception) -> Unit,
     private val str: Strings,
     private val offerEnabled: () -> Boolean = { false },
+    private val cache: OfflineCache? = null,
     private val me: () -> String = { "" },
 ) {
     private val _state = MutableStateFlow(KitchenUi())
@@ -106,25 +116,72 @@ class KitchenController(
         }
     }
 
+    // --- shopping list: the server's rows with this phone's unsent changes on top ---
+    private var serverShopping: List<ShopEntry> = emptyList()
+
+    /** Counts the answers to writes: a list that was asked for before such an answer is older and must not replace it. */
+    private var writes = 0
+
+    private fun shoppingOps(): List<QueuedOp> = offline?.state?.value?.pending.orEmpty()
+
+    private fun showShopping() = _state.update { it.copy(shopping = ShoppingOffline.withPending(serverShopping, shoppingOps())) }
+
+    /** The server's list as just answered: shown, and kept for the next start without a connection. */
+    private fun setShopping(items: List<ShopEntry>) {
+        serverShopping = items
+        cache?.put(SHOPPING, KitchenParse.shoppingJson(items))
+        showShopping()
+    }
+
+    /** Runs a write whose answer is the new list. */
+    private suspend fun writeShopping(call: suspend () -> List<ShopEntry>): List<ShopEntry> = call().also { writes++; setShopping(it) }
+
+    /** The last good copies of all tabs, shown until the server answers; [failed] = it did not (no connection). */
+    private fun showCached(failed: Boolean) {
+        fun get(key: String) = cache?.getJson(key)
+        val shop = get(SHOPPING)
+        if (!_state.value.loaded && shop != null) {
+            serverShopping = KitchenParse.shopping(shop)
+            val stock = get(STOCK)
+            _state.update {
+                it.copy(
+                    stock = stock?.let(KitchenParse::stock).orEmpty(),
+                    locations = stock?.let(KitchenParse::locations).orEmpty(),
+                    expiringIds = get(EXPIRING)?.let(KitchenParse::stock).orEmpty().map { r -> r.id }.toSet(),
+                    recipes = get(RECIPES)?.let(KitchenParse::recipes).orEmpty(),
+                    cookable = get(COOKABLE)?.let(KitchenParse::cookable).orEmpty().associateBy { r -> r.recipeId },
+                    loaded = true, me = me(),
+                )
+            }
+        }
+        showShopping()
+        if (failed) _state.update { it.copy(loading = false, offline = true, asOf = cache?.savedAt(SHOPPING) ?: 0, error = null) }
+    }
+
+    private suspend fun fetch(a: Api, key: String, query: String = ""): JSONObject = a.json("GET", "/$key$query").also { cache?.put(key, it) }
+
     fun refresh() {
         val a = api() ?: return
+        if (!_state.value.loaded) showCached(failed = false)
         _state.update { it.copy(loading = true) }
+        val before = writes
         scope.launch {
             try {
                 // coroutineScope: a failing async child must throw here (caught below), not cancel the launch and crash
                 kotlinx.coroutines.coroutineScope {
                 val shop = async { a.kitchenShopping() }
-                val stock = async { a.kitchenStock() }
-                val exp = async { a.kitchenExpiring() }
-                val rec = async { a.kitchenRecipes() }
-                val cook = async { a.kitchenCookable() }
+                val stock = async { fetch(a, STOCK).let { KitchenParse.stock(it) to KitchenParse.locations(it) } }
+                val exp = async { KitchenParse.stock(fetch(a, EXPIRING, "?days=3")) }
+                val rec = async { KitchenParse.recipes(fetch(a, RECIPES)) }
+                val cook = async { KitchenParse.cookable(fetch(a, COOKABLE, "?limit=50")) }
                 val dups = async { runCatching { a.kitchenDuplicates() }.getOrDefault(emptyList()) } // older servers: none
                 val useUp = async { runCatching { a.kitchenUseItUp() }.getOrNull() } // older servers: no section
                 val drafts = async { runCatching { a.recipeDrafts() }.getOrDefault(emptyList()) } // older servers: none
+                val list = shop.await()
+                if (writes == before) setShopping(list)
                 val (rows, locs) = stock.await()
                 _state.update {
                     it.copy(
-                        shopping = shop.await(),
                         stock = rows,
                         locations = locs,
                         expiringIds = exp.await().map { r -> r.id }.toSet(),
@@ -136,12 +193,14 @@ class KitchenController(
                         loaded = true,
                         loading = false,
                         error = null,
+                        offline = false,
                         me = me(),
                     )
                 }
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "$e") }
+                if (OfflineLogic.isOffline(e)) showCached(failed = true)
+                else _state.update { it.copy(loading = false, error = e.message ?: "$e") }
             }
         }
     }
@@ -152,7 +211,10 @@ class KitchenController(
         return runCatching { a.kitchenPrices(name) }.getOrNull()
     }
 
-    fun clear() = _state.update { KitchenUi() }
+    fun clear() {
+        serverShopping = emptyList()
+        _state.update { KitchenUi() }
+    }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
@@ -164,39 +226,73 @@ class KitchenController(
     fun scanStarted() = _state.update { it.copy(scanRequest = false) }
 
     // --- shopping ---
+    // Every change goes into the outbox first (kept on disk) and is sent from there, so it survives a dead spot, an
+    // app restart and a refresh that still carries the old list.
+
+    /** The shared outbox; set by the view model (registers the shopping senders). */
+    var offline: OfflineController? = null
+        set(v) {
+            field = v
+            if (v == null) return
+            v.register(QueuedOp.SHOPPING) { a, op -> reportRefusal { sendAdd(a, op) } }
+            v.register(QueuedOp.SHOP_EDIT) { a, op -> reportRefusal { sendEdit(a, op) } }
+            scope.launch { v.state.collect { showShopping() } } // sent, refused, discarded: the list follows
+        }
+
     fun addShopping(name: String, qty: Double?, unit: String?) {
         if (name.isBlank()) return
-        val item = JSONObject().put("name", name.trim()).apply {
-            qty?.let { put("qty", it) }
-            unit?.takeIf { it.isNotBlank() }?.let { put("unit", it.trim()) }
-        }
-        val a = api() ?: return
-        val id = io.github.jarvis.companion.data.OfflineLogic.newId()
-        scope.launch {
-            try {
-                val items = a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", id))
-                _state.update { it.copy(shopping = items) }
-            } catch (e: Exception) {
-                val q = offline
-                if (q != null && io.github.jarvis.companion.data.OfflineLogic.isOffline(e)) {
-                    q.enqueue(io.github.jarvis.companion.data.QueuedOp.SHOPPING, item.toString(), id)
-                } else {
-                    onError(e)
-                    refresh()
-                }
-            }
+        offline?.submit(QueuedOp.SHOPPING, OfflineLogic.newId(), ShoppingOffline.addOp(name, qty, unit).toString())
+        showShopping()
+    }
+
+    /** A refusal (not a missing connection) is said once; the change stays in the sync list as "refused". */
+    private suspend fun reportRefusal(send: suspend () -> Unit) {
+        try {
+            send()
+        } catch (e: Exception) {
+            if (e is ApiException && !OfflineLogic.isOffline(e) && e.code != 429) onError(e)
+            throw e
         }
     }
 
-    /** Set by the view model: a shopping add made while the server is unreachable waits there. */
-    var offline: OfflineController? = null
+    private suspend fun sendAdd(a: Api, op: QueuedOp) {
+        val item = JSONObject(op.text)
+        val bought = item.remove(ShoppingOffline.BOUGHT) == true
+        val before = serverShopping
+        val after = writeShopping {
+            a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", op.id))
+        }
+        if (bought) ShoppingOffline.addedRow(before, after, item.optString("name"))?.let { sendAction(a, ShoppingOffline.CHECK, it) }
+    }
+
+    private suspend fun sendEdit(a: Api, op: QueuedOp) = JSONObject(op.text).let { sendAction(a, it.optString("action"), it.optInt("id")) }
+
+    /** Tick or delete by id. Both are safe to repeat: the server ignores a second tick, and "not found" means someone was faster. */
+    private suspend fun sendAction(a: Api, action: String, id: Int) {
+        writeShopping {
+            try {
+                a.kitchenShoppingAction(JSONObject().put("action", action).put("id", id))
+            } catch (e: ApiException) {
+                if (e.code != 404) throw e
+                a.kitchenShopping()
+            }
+        }
+        if (action == ShoppingOffline.CHECK) scope.launch { runCatching { reloadStock(a) } }
+    }
 
     /** Ticks an entry off (bought → into stock); the row disappears right away. */
     fun check(id: Int) {
         val before = _state.value.shopping.size
-        _state.update { s -> s.copy(shopping = s.shopping.filter { it.id != id }) }
-        shop(JSONObject().put("action", "check").put("id", id), refreshStock = true)
+        val local = ShoppingOffline.localAdd(shoppingOps(), id)
+        if (local != null) offline?.submit(QueuedOp.SHOPPING, local.id, JSONObject(local.text).put(ShoppingOffline.BOUGHT, true).toString())
+        else submitEdit(ShoppingOffline.CHECK, id)
+        showShopping()
         if (KitchenOffer.tripFinished(before, _state.value.shopping.size)) suggestExpense()
+    }
+
+    private fun submitEdit(action: String, id: Int) {
+        val name = serverShopping.firstOrNull { it.id == id }?.text.orEmpty()
+        offline?.submit(QueuedOp.SHOP_EDIT, ShoppingOffline.editId(action, id), ShoppingOffline.edit(action, id, name).toString())
     }
 
     /** Looks up the usual grocery amount and offers to book it (only when the Money tab exists). */
@@ -213,14 +309,9 @@ class KitchenController(
     fun dismissOffer() = _state.update { it.copy(expenseOffer = null) }
 
     fun removeShopping(id: Int) {
-        _state.update { s -> s.copy(shopping = s.shopping.filter { it.id != id }) }
-        shop(JSONObject().put("action", "remove").put("id", id))
-    }
-
-    private fun shop(body: JSONObject, refreshStock: Boolean = false) = run { a ->
-        val items = a.kitchenShoppingAction(body)
-        _state.update { it.copy(shopping = items) }
-        if (refreshStock) reloadStock(a)
+        val local = ShoppingOffline.localAdd(shoppingOps(), id)
+        if (local != null) offline?.drop(local.id) else submitEdit(ShoppingOffline.REMOVE, id)
+        showShopping()
     }
 
     // --- stock ---
@@ -336,9 +427,9 @@ class KitchenController(
 
     fun shopMissing(id: Int) = run { a ->
         val before = _state.value.shopping.size
-        val items = a.kitchenShopMissing(id)
+        val items = writeShopping { a.kitchenShopMissing(id) }
         val added = (items.size - before).coerceAtLeast(0)
-        _state.update { it.copy(shopping = items, notice = if (added > 0) str.get(R.string.ui_kitchen_added_items, added) else str.get(R.string.ui_kitchen_list_updated)) }
+        _state.update { it.copy(notice = if (added > 0) str.get(R.string.ui_kitchen_added_items, added) else str.get(R.string.ui_kitchen_list_updated)) }
     }
 
     // --- scan purchases ---
@@ -391,8 +482,9 @@ class KitchenController(
     }
 
     private suspend fun reloadShopping(a: Api) {
+        val before = writes
         val items = a.kitchenShopping()
-        _state.update { it.copy(shopping = items) }
+        if (writes == before) setShopping(items)
     }
 
     private fun run(block: suspend (Api) -> Unit) {
@@ -405,5 +497,14 @@ class KitchenController(
                 refresh() // undo optimistic changes
             }
         }
+    }
+
+    private companion object {
+        /** Cache keys = the `/api/v1` paths. */
+        const val SHOPPING = "kitchen/shopping"
+        const val STOCK = "kitchen/stock"
+        const val EXPIRING = "kitchen/expiring"
+        const val RECIPES = "kitchen/recipes"
+        const val COOKABLE = "kitchen/cookable"
     }
 }

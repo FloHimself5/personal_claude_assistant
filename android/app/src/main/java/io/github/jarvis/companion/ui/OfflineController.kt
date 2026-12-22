@@ -18,8 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
 
 data class OfflineUi(
     val pending: List<QueuedOp> = emptyList(),
@@ -117,11 +115,6 @@ class OfflineController(
 
     fun queued(kind: String): List<QueuedOp> = OfflineLogic.ordered(queue.all().filter { it.kind == kind })
 
-    fun enqueueShopping(name: String, qty: Double?, unit: String?) = enqueue(
-        QueuedOp.SHOPPING,
-        JSONObject().put("name", name).apply { qty?.let { put("qty", it) }; unit?.let { put("unit", it) } }.toString(),
-    )
-
     /** Call when the server is reachable again (SSE opened) or the app starts. */
     fun flush() {
         scope.launch { flushNow() }
@@ -147,11 +140,13 @@ class OfflineController(
     private suspend fun flushNow() = lock.withLock {
         val a = api() ?: return@withLock
         refreshState()
-        for (op in OfflineLogic.sendable(queue.all(), now(), oldApproved)) {
+        for (listed in OfflineLogic.sendable(queue.all(), now(), oldApproved)) {
+            // taken back or edited while an earlier item was on the wire: send what is queued now, or nothing
+            val op = queue.get(listed.id) ?: continue
             try {
                 send(a, op)
             } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) {
+                if (OfflineLogic.isOffline(e) || (e as? ApiException)?.code == 429) { // 429 = slow down, not a refusal
                     scheduleRetry()
                     return@withLock
                 }
@@ -169,13 +164,11 @@ class OfflineController(
     }
 
     private suspend fun send(a: Api, op: QueuedOp) {
+        senders[op.kind]?.let { return it.send(a, op) }
         when (op.kind) {
             QueuedOp.CHAT -> onChatSent(a.chat(op.text, op.id))
             QueuedOp.NOTE -> a.noteAdd(op.text, op.id)
-            QueuedOp.SHOPPING -> a.kitchenShoppingAction(
-                JSONObject().put("action", "add").put("items", JSONArray().put(JSONObject(op.text))).put("client_id", op.id),
-            )
-            else -> senders[op.kind]?.send(a, op) ?: throw ApiException(400, "unknown kind")
+            else -> throw ApiException(400, "unknown kind")
         }
     }
 }

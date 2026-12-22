@@ -55,7 +55,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     LaunchedEffect(pager.settledPage) { if (pager.targetPage == pager.settledPage) tab = pager.settledPage }
     val scan = rememberBarcodeScanner(onCode = kitchen::lookup)
     LaunchedEffect(ui.scanRequest) { if (ui.scanRequest) { kitchen.scanStarted(); scan() } }
-    LaunchedEffect(Unit) { if (!ui.loaded) kitchen.refresh() }
+    LaunchedEffect(Unit) { if (!ui.loaded || ui.offline) kitchen.refresh() }
     val fridgeUi by kitchen.fridge.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (fridgeUi.available == null) kitchen.fridge.probe() }
 
@@ -69,6 +69,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
             Pill(stringResource(R.string.ui_stocktake_btn)) { kitchen.stockTake.open() }
             Pill(stringResource(R.string.tool_scan_name), strong = true) { scan() }
         }
+        OfflineNote(ui.offline, ui.asOf)
         ui.notice?.let { Notice(it, kitchen::dismissNotice) }
         ui.expenseOffer?.let { o -> ExpenseOfferCard(o, { onAddExpense(o); kitchen.dismissOffer() }, kitchen::dismissOffer) }
         if (ui.purchases.isNotEmpty()) PurchasesCard(ui, kitchen, scan)

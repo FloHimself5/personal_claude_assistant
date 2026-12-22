@@ -40,7 +40,7 @@ object OutboxLogic {
 
     /** A readable line for a queued op (`text` is chat text, a note, or the JSON of a shopping add / state upload). */
     fun label(kind: String, text: String): String = when (kind) {
-        QueuedOp.SHOPPING -> runCatching { JSONObject(text).optString("name") }.getOrNull().orEmpty().ifBlank { text }.let(::preview)
+        QueuedOp.SHOPPING, QueuedOp.SHOP_EDIT -> runCatching { JSONObject(text).optString("name") }.getOrNull().orEmpty().ifBlank { text }.let(::preview)
         QueuedOp.CHAT, QueuedOp.NOTE -> preview(text)
         else -> runCatching { JSONObject(text).let { it.optString("title").ifBlank { it.optString("name") }.ifBlank { it.optString("text") } } }
             .getOrNull().orEmpty().ifBlank { kind }.let(::preview)

@@ -181,7 +181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val plugs = PlugsController(safeScope, { api }, ::handleError)
 
     /** Kitchen page (shopping, stock, recipes, scan), shown when the server reports `features.kitchen`. */
-    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
+    val kitchen = KitchenController(safeScope, { api }, ::handleError, app.appStrings(), { _state.value.status?.features?.get("expenses") == true }, offlineCache) { _state.value.status?.instanceName.orEmpty() }.also { it.offline = offline }
 
     /** Money tab (`/money/...`), shown when the server reports `features.expenses`. */
     val money: MoneyController = MoneyController(safeScope, { api }, MoneyOutbox(java.io.File(app.filesDir, "money_outbox.json")), app.appStrings()).also { it.watchNetwork(app); it.onSynced = { outbox.markSynced() } }

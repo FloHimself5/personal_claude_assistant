@@ -2200,4 +2200,5 @@
     <string name="ui_tr_prop_reps">More reps</string>
     <string name="ui_tr_prop_applied">applied</string>
     <string name="ui_tr_open_section">Open Training</string>
+    <string name="offline_not_loaded">Offline, not loaded yet</string>
 </resources>

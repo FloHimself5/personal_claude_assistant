@@ -49,15 +49,17 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A chat message deleted while offline (id `cd:<message id>`, text = message id); the server's delete is idempotent. */
         const val CHAT_DELETE = "chat_delete"
 
+        /** A shopping item ticked or deleted (JSON `{action: check|remove, id, name}`; id `se:<action>:<item id>`; see ShoppingOffline). */
+        const val SHOP_EDIT = "shop_edit"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT)
     }
 }
 
 /** Pure rules of the offline queue (unit-tested): what is queued, the order, the backoff and the old-item prompt. */
 object OfflineLogic {
     const val OLD_MS = 24L * 3600 * 1000
-    const val MAX_QUEUE = 200
     const val MAX_BACKOFF_MS = 60_000L
 
     fun newId(): String = UUID.randomUUID().toString()
@@ -83,9 +85,9 @@ object OfflineLogic {
     /** 1 s, 2 s, 4 s ... capped at a minute; [failures] is the number of failed rounds so far (0 = first retry). */
     fun backoffMs(failures: Int): Long = (1_000L shl failures.coerceIn(0, 6)).coerceAtMost(MAX_BACKOFF_MS)
 
-    /** Adds [op] unless an op with the same id is queued already. */
+    /** Adds [op] unless an op with the same id is queued already. No cap: dropping the oldest would lose it silently. */
     fun withOp(ops: List<QueuedOp>, op: QueuedOp): List<QueuedOp> =
-        if (ops.any { it.id == op.id }) ops else (ops + op).takeLast(MAX_QUEUE)
+        if (ops.any { it.id == op.id }) ops else ops + op
 
     /**
      * [op] replaces the queued op with the same id (new text, but the first time and place stay, so the
@@ -93,7 +95,7 @@ object OfflineLogic {
      */
     fun upserted(ops: List<QueuedOp>, op: QueuedOp): List<QueuedOp> {
         val i = ops.indexOfFirst { it.id == op.id }
-        return if (i < 0) (ops + op).takeLast(MAX_QUEUE) else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind, failed = false) }
+        return if (i < 0) ops + op else ops.toMutableList().also { it[i] = it[i].copy(text = op.text, kind = op.kind, failed = false) }
     }
 
     /** [ops] without [sent] when it is unchanged; an op edited while it was on the wire stays to go again. */
