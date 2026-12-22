@@ -3,6 +3,7 @@ package io.github.jarvis.companion.ui
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.MailDraft
+import io.github.jarvis.companion.data.MailDraftStore
 import io.github.jarvis.companion.data.MailItem
 import io.github.jarvis.companion.data.MailLogic
 import io.github.jarvis.companion.data.MailSettings
@@ -44,6 +45,8 @@ data class PostUi(
     val toast: String? = null,
     /** The reply handed to the mail app: "Sent?" is asked when the user is back; until yes the mail stays. */
     val askSent: MailItem? = null,
+    /** Changed replies that are not sent yet, by mail id (kept sealed on the phone, see [MailDraftStore]). */
+    val unsent: Map<Int, MailDraft> = emptyMap(),
 ) {
     /** The draft goes to the mail app: nothing leaves the list and the draft stays open. */
     fun handedOver(m: MailItem, url: String) = copy(openUrl = url, askSent = m, error = null)
@@ -62,9 +65,10 @@ data class PostUi(
 class PostController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
+    private val drafts: MailDraftStore? = null,
     private val onChanged: () -> Unit = {},
 ) {
-    private val _state = MutableStateFlow(PostUi())
+    private val _state = MutableStateFlow(PostUi(unsent = drafts?.all().orEmpty()))
     val state: StateFlow<PostUi> = _state
 
     private fun fail(e: Exception) = _state.update {
@@ -111,11 +115,61 @@ class PostController(
 
     fun selectTab(tab: String) = _state.update { it.copy(tab = tab) }
 
+    /** Keeps what the user changed in the open draft; called shortly after typing and when the app is left. */
+    fun keepEdits() {
+        saving?.cancel()
+        val st = _state.value
+        val id = st.open?.id ?: return
+        val d = st.draft ?: return
+        if (MailLogic.shouldConfirmDiscard(d, st.draftOriginal)) drafts?.put(id, d) else drafts?.remove(id)
+        showUnsent()
+    }
+
+    private var saving: kotlinx.coroutines.Job? = null
+
+    private fun keepSoon() {
+        saving?.cancel()
+        saving = scope.launch {
+            kotlinx.coroutines.delay(KEEP_MS)
+            keepEdits()
+        }
+    }
+
+    private fun showUnsent() = _state.update { it.copy(unsent = drafts?.all().orEmpty()) }
+
+    private fun forgetEdits(id: Int) {
+        saving?.cancel()
+        drafts?.remove(id)
+        showUnsent()
+    }
+
+    /** Back into a kept reply; works without a connection too (the mail itself then stays unread by the phone). */
+    fun resume(id: Int) {
+        val d = _state.value.unsent[id] ?: return
+        val m = _state.value.mails.firstOrNull { it.id == id } ?: _state.value.open?.takeIf { it.id == id }
+            ?: MailItem(id, MailLogic.REPLY, "", d.to, d.to, d.subject, "", false, "", null)
+        if (_state.value.open?.id != id) open(m)
+        _state.update { it.copy(draft = d, draftOriginal = null, reviewed = false) }
+    }
+
+    /** Leaves the editor but keeps the reply for later. */
+    fun putAside() {
+        keepEdits()
+        _state.update { it.copy(draft = null, reviewed = false) }
+    }
+
     fun open(m: MailItem) {
+        keepEdits()
         _state.update { it.copy(open = m, body = "", redacted = "", draft = null, prepared = false, reviewed = false, error = null) }
         run { a ->
             val (mail, body, prepared) = a.mailDetail(m.id)
-            _state.update { it.copy(open = mail, body = body, draft = prepared, draftOriginal = prepared, prepared = prepared != null, reviewed = false) }
+            _state.update {
+                when {
+                    it.open?.id != m.id -> it // closed or another mail opened meanwhile
+                    it.draft != null -> it.copy(open = mail, body = body, prepared = prepared != null) // already writing: hands off
+                    else -> it.copy(open = mail, body = body, draft = prepared?.let { p -> it.unsent[m.id] ?: p }, draftOriginal = prepared, prepared = prepared != null, reviewed = false)
+                }
+            }
             if (_state.value.settings.summaries && mail.summary.isBlank()) summarize()
         }
     }
@@ -141,26 +195,41 @@ class PostController(
     fun draft(hint: String = "") {
         val m = _state.value.open ?: return
         val current = _state.value.draft?.body.orEmpty()
+        keepEdits()
         _state.update { it.copy(drafting = true, reviewed = false) }
         run { a ->
             val (d, redacted) = a.mailDraft(m.id, hint, current)
-            _state.update { it.copy(drafting = false, draft = d, draftOriginal = d, redacted = redacted, reviewed = false) }
+            if (_state.value.open?.id != m.id) return@run _state.update { it.copy(drafting = false) } // another mail is open now
+            // a rewrite of the user's own text is still the user's: it stays kept, and leaving it asks first
+            val own = m.id in _state.value.unsent
+            _state.update { it.copy(drafting = false, draft = d, draftOriginal = if (own) null else d, redacted = redacted, reviewed = false) }
+            if (own) keepEdits()
         }
     }
 
-    fun editDraft(body: String) = _state.update { st -> st.draft?.let { st.copy(draft = it.copy(body = body), reviewed = false) } ?: st }
+    fun editDraft(body: String) {
+        _state.update { st -> st.draft?.let { st.copy(draft = it.copy(body = body), reviewed = false) } ?: st }
+        keepSoon()
+    }
 
-    fun editSubject(subject: String) = _state.update { st -> st.draft?.let { st.copy(draft = it.copy(subject = subject), reviewed = false) } ?: st }
+    fun editSubject(subject: String) {
+        _state.update { st -> st.draft?.let { st.copy(draft = it.copy(subject = subject), reviewed = false) } ?: st }
+        keepSoon()
+    }
 
     fun setReviewed(on: Boolean) = _state.update { it.copy(reviewed = on) }
 
     /** Back from the editor; a prepared draft stays on the server and comes back when the mail is opened again. */
-    fun discardDraft() = _state.update { it.copy(draft = null, reviewed = false) }
+    fun discardDraft() {
+        _state.value.open?.let { forgetEdits(it.id) }
+        _state.update { it.copy(draft = null, reviewed = false) }
+    }
 
     /** "Discard draft": drops it for good (also on the server when Jarvis prepared it). */
     fun deleteDraft() {
         val st = _state.value
         val m = st.open ?: return
+        forgetEdits(m.id)
         _state.update { it.copy(draft = null, prepared = false, reviewed = false) }
         if (st.prepared) run { a -> a.mailDraftDiscard(m.id) }
     }
@@ -171,6 +240,7 @@ class PostController(
         val m = st.open ?: return
         val d = st.draft ?: return
         if (!MailLogic.canSend(st.reviewed, d)) return
+        keepEdits() // the mail app comes to the front: Android may close this one
         run { a ->
             val url = a.mailSend(m.id, d, reviewed = true)
             _state.update { it.handedOver(m, url) }
@@ -184,6 +254,7 @@ class PostController(
         if (!yes) return
         run { a ->
             a.mailPatch(m.id, JSONObject().put("replied", true))
+            forgetEdits(m.id)
             _state.update { it.sent(m.id) }
             onChanged()
         }
@@ -253,5 +324,14 @@ class PostController(
 
     fun toastShown() = _state.update { it.copy(toast = null) }
 
-    fun clear() = _state.update { PostUi() }
+    fun clear() {
+        saving?.cancel()
+        drafts?.clear()
+        _state.update { PostUi() }
+    }
+
+    private companion object {
+        /** Pause in typing after which the draft is written. */
+        const val KEEP_MS = 500L
+    }
 }

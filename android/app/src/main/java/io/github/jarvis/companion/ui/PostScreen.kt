@@ -48,6 +48,7 @@ import java.time.ZoneId
 fun PostScreen(post: PostController) {
     val ui by post.state.collectAsState()
     LaunchedEffect(Unit) { post.refresh() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { post.keepEdits() }
     val uri = LocalUriHandler.current
     val noApp = stringResource(R.string.post_no_mail_app)
     LaunchedEffect(ui.openUrl) {
@@ -71,7 +72,12 @@ fun PostScreen(post: PostController) {
             onDismissRequest = { askDiscard = false },
             title = { Text(stringResource(R.string.post_discard_title)) },
             confirmButton = { TextButton(onClick = { askDiscard = false; post.discardDraft() }) { Text(stringResource(R.string.post_discard)) } },
-            dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askDiscard = false; post.putAside() }) { Text(stringResource(R.string.post_keep_later)) }
+                    TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) }
+                }
+            },
         )
     }
     ui.askSent?.let { m ->
@@ -132,6 +138,14 @@ private fun Overview(ui: PostUi, post: PostController) {
                     else -> t.toIntOrNull()?.let { stringResource(R.string.post_archived, it) } ?: t
                 }
                 Text(text, color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { post.toastShown() })
+            }
+        }
+        ui.unsent.forEach { (id, d) ->
+            item(key = "unsent-$id") {
+                GlassCard(Modifier.fillMaxWidth().clickable { post.resume(id) }, padding = 10.dp, border = Jarvis.Warn) {
+                    MonoLabel(stringResource(R.string.post_unsent), color = Jarvis.Warn)
+                    Text(d.subject.ifBlank { d.to }, color = Jarvis.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         if (ui.tab == MailLogic.BULK && list.isNotEmpty()) {
@@ -243,7 +257,8 @@ private fun MailDetail(ui: PostUi, post: PostController) {
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill(stringResource(if (ui.drafting) R.string.post_drafting else R.string.post_write_draft), strong = true, enabled = !ui.drafting) { post.draft() }
+                if (m.id in ui.unsent) Pill(stringResource(R.string.post_continue_draft), strong = true) { post.resume(m.id) }
+                else Pill(stringResource(if (ui.drafting) R.string.post_drafting else R.string.post_write_draft), strong = true, enabled = !ui.drafting) { post.draft() }
                 Pill(stringResource(R.string.post_archive)) { post.archive(listOf(m.id)) }
                 Pill(stringResource(R.string.post_done)) { post.done(m) }
             }

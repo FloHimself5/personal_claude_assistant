@@ -2210,4 +2210,7 @@
     <string name="cap_speak">🎙 Speak</string>
     <string name="cap_saving">Saving…</string>
     <string name="cap_save">Save</string>
+    <string name="post_unsent">Reply not sent yet</string>
+    <string name="post_continue_draft">Continue reply</string>
+    <string name="post_keep_later">Keep for later</string>
 </resources>

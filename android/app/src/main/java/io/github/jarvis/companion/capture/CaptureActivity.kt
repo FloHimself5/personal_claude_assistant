@@ -141,7 +141,7 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
         )
     }
     // closed without Save: what was typed (or heard so far) is there again next time
-    val unsaved = rememberUpdatedState(if (kept) "" else if (listening && partial.isNotBlank()) partial else text)
+    val unsaved = rememberUpdatedState(if (kept) "" else if (listening) CaptureLogic.mergeDraft(text, partial) else text)
     fun keepDraft() {
         if (shared.isBlank()) draft.text = unsaved.value
         else if (unsaved.value.isNotBlank()) draft.text = CaptureLogic.mergeDraft(draft.text, unsaved.value)

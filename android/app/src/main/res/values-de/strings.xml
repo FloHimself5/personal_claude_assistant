@@ -2209,4 +2209,7 @@
     <string name="cap_speak">🎙 Sprechen</string>
     <string name="cap_saving">Speichert…</string>
     <string name="cap_save">Speichern</string>
+    <string name="post_unsent">Antwort noch nicht gesendet</string>
+    <string name="post_continue_draft">Antwort weiterschreiben</string>
+    <string name="post_keep_later">Für später behalten</string>
 </resources>
