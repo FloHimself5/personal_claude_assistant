@@ -205,7 +205,8 @@ pretrained `hey_jarvis` model, so it only reacts to the phrase (better than a lo
 the server must run on the same machine as the kiosk (the Deck, later a Raspberry Pi).
 
 Setup on the Deck:
-1. `uv sync --extra wake` (installs openwakeword on onnxruntime; the tflite runtime is not needed).
+1. `uv sync --extra voice --extra wake` (installs openwakeword on onnxruntime; the tflite runtime is not needed).
+   Name every extra the server uses: `uv sync` removes the others ([updating.md](updating.md)).
 2. `uv run assistant kiosk wake-setup` (downloads the small pretrained models, a few MB; also done on the first start when online).
 3. In `config.yaml`: `kiosk.wake_word.enabled: true` (see `config.example.yaml`), then restart the server.
 

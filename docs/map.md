@@ -9,7 +9,7 @@ Where things live in `src/personal_claude_assistant/`. Open only what your task 
 (workspace lock), `sessions.py`, `streaming.py`, `notify.py` (proactive target app|discord|both, FanoutChannel)
 **Instances:** `instances/` home (`--instance`/`JARVIS_HOME`/`JARVIS_ROOT`), registry (`instances.yaml`),
 launchd/systemd/service (systemd: Type=notify + watchdog via util/sdnotify.py, doctor linger note; stdlib; `make_service` picks per OS), migrate (`scripts/migrate_to_instance.py`), transfer (`jarvis-instances migrate pack/unpack/rollback`, machine-to-machine move, `docs/migration.md`), cli
-(`jarvis-instances`) · `docs/instances.md`
+(`jarvis-instances`), update (`jarvis-instances update`: plan, detached worker, extras, rollback; `scripts/update_server.sh` over ssh; `docs/updating.md`) · `docs/instances.md`
 **Platforms:** `util/osinfo.py` (OS, log folder), `util/secrets.py` (Keychain or 0600 file backend, `secrets.backend`, migration `python -m personal_claude_assistant.util.secrets`), `util/filelock.py`, `util/console.py` (stdout that cannot fail on a character), `doctor/platform.py` (Platform check), `Brewfile`,
 `scripts/bootstrap/`, `Dockerfile` + `docker-compose.yml` + `docker/entrypoint.sh` · `docs/platforms.md` (support matrix,
 dependency inventory, extras, migration). macOS-only code must guard itself and show up in the Platform check. Linux core boot: `test_full_app_boots_with_linux_platform`; `connectivity/tailscale.find_cli` (PATH, ~/.local/bin).

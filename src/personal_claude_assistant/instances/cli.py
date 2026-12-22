@@ -322,6 +322,12 @@ def cmd_migrate(args: argparse.Namespace, root: Path) -> int:
     return 0
 
 
+def cmd_update(args: argparse.Namespace, root: Path) -> int:
+    from .update.cli import run as update_run
+
+    return update_run(args, root)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="jarvis-instances", description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, help="default: $JARVIS_ROOT or ~/Jarvis")
@@ -338,6 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
         if c == "restart":
             p.add_argument("--timeout", type=float, default=600, help="max seconds to wait for jobs")
             p.add_argument("--force", action="store_true", help="don't wait for running jobs")
+    from .update.cli import add_arguments
+
+    add_arguments(sub.add_parser("update", help="update the code, check every instance, undo on failure"))
     p = sub.add_parser("role", help="set an instance's role (admin gets system notices; docs/instances.md)")
     p.add_argument("name")
     p.add_argument("role", choices=ROLES)
@@ -400,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         "share": cmd_share,
         "migrate": cmd_migrate,
         "role": cmd_role,
+        "update": cmd_update,
         "app-release": cmd_app_release,
     }
     handler = handlers.get(args.cmd, cmd_start_stop)
@@ -408,3 +418,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def run() -> None:
     sys.exit(main())
+
+
+if __name__ == "__main__":
+    run()

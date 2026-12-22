@@ -70,6 +70,7 @@ uv run jarvis-instances start|stop|restart <name|all> [--timeout 600] [--force]
 uv run jarvis-instances remove alice
 uv run jarvis-instances share kitchen|home|messages|ideas|car|jokes|expenses|us alice bob [--apply] [--restart]
 uv run jarvis-instances role alice admin|user
+.venv/bin/jarvis-instances update [--dry-run] [--to <tag>|main] [--status] [--rollback]
 ```
 
 - `new`: next free port from 8787, folder from the repo's `*.example` templates and `workspace.example/`,
@@ -77,6 +78,9 @@ uv run jarvis-instances role alice admin|user
   The new folder is readable by its owner only (mode 700; no effect on Windows); folders made before this
   rule keep their mode (`chmod 700 <folder>` does the same by hand).
 - `restart` waits until the instance's `data/state.db` has no queued/running/waiting sub-agent job.
+- `update`: new version for all instances of this checkout, with a backup, a check of every restarted instance
+  and an automatic way back: [updating.md](updating.md). Don't update by hand with a bare `uv sync`: it removes
+  the extras you do not name. `restart` only restarts, it does not look at the start check.
 - `remove`: unloads the job, moves the folder to `archive/`, drops it from the registry.
 - `role`: sets `role:` on the instance (see Roles); `admin` also sets the top-level `admin:` (one admin: a
   previous admin becomes a user). Restart the instance to apply.

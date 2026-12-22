@@ -113,7 +113,8 @@ without it; everything else only matters for the named feature.
 | `desktop` | pywebview, Pillow | `jarvis-desktop` window |
 | `dev` | pytest, pytest-asyncio, ruff | pip users; `uv sync` installs the equal `dev` group by default |
 
-`uv sync --extra voice --extra secrets` combines them.
+`uv sync --extra voice --extra secrets` combines them. `uv sync` removes extras that are not named;
+`jarvis-instances update` works out the right set ([updating.md](updating.md)).
 
 ## Claude login
 
