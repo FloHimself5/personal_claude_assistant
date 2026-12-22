@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -14,13 +13,17 @@ import kotlinx.coroutines.launch
  * would still open the app), so this runs on MY_PACKAGE_REPLACED, on app start and after the microphone grant.
  */
 object WidgetRefresh {
-    private fun widgets(): List<GlanceAppWidget> = listOf(
+    /** The widgets that draw data fetched by [WidgetWork]. */
+    internal fun data(): List<GlanceAppWidget> = listOf(
         AskWidget(), NextUpWidget(), TodosWidget(), JobHuntWidget(), ShoppingWidget(), TodayWidget(), ScenesWidget(),
         RoomsWidget(), AgentsWidget(), MessagesWidget(), ParkingWidget(), BriefingWidget(), LearnWidget(),
     )
 
+    private fun widgets(): List<GlanceAppWidget> =
+        data() + listOf(TalkOrbWidget(), io.github.jarvis.companion.capture.CaptureWidget(), io.github.jarvis.companion.money.ExpenseWidget())
+
     suspend fun allNow(ctx: Context) {
-        widgets().forEach { w -> runCatching { w.updateAll(ctx) } }
+        widgets().forEach { w -> runCatching { w.redrawPlaced(ctx) } }
     }
 
     /** Fire and forget (off the main thread). */

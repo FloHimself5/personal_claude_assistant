@@ -55,6 +55,10 @@ import kotlinx.coroutines.launch
  * Opened from the quick-settings tile, the app shortcut, the "+" widget and the share sheet (text is saved at once).
  */
 class CaptureActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(io.github.jarvis.companion.ui.AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val shared = if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {

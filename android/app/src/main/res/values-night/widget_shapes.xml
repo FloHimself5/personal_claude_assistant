@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- glass widget backgrounds while the app's theme is "system": the launcher picks day or night by itself -->
+<resources>
+    <drawable name="bg_glass_card_system">@drawable/bg_glass_card</drawable>
+    <drawable name="bg_glass_pill_system">@drawable/bg_glass_pill</drawable>
+</resources>

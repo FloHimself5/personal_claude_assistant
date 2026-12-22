@@ -1,6 +1,7 @@
 package io.github.jarvis.companion
 
 import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.widget.AskError
 import io.github.jarvis.companion.widget.AskPhase
 import io.github.jarvis.companion.widget.AskReply
 import io.github.jarvis.companion.widget.AskReplyTracker
@@ -10,7 +11,6 @@ import io.github.jarvis.companion.widget.AskText
 import io.github.jarvis.companion.widget.AskWait
 import io.github.jarvis.companion.widget.ResumePoint
 import io.github.jarvis.companion.widget.SilenceDetector
-import io.github.jarvis.companion.widget.UpdateThrottle
 import io.github.jarvis.companion.widget.SilenceDetector.Verdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -61,9 +61,9 @@ class AskWidgetTest {
     }
 
     @Test fun errorAndRetry() {
-        val e = AskState().startRecording(1).failed("Offline", 2)
+        val e = AskState().startRecording(1).failed(AskError.OFFLINE, 2)
         assertEquals(AskPhase.ERROR, e.phase)
-        assertEquals("Offline", e.error)
+        assertEquals(AskError.OFFLINE, e.error)
         assertEquals(AskPhase.IDLE, e.tidied(2 + AskState.ERROR_TTL_MS + 1).phase)
         assertEquals(AskPhase.LISTENING, e.startRecording(10).phase) // mic works again straight away
         assertEquals(AskState(), e.cancelled())
@@ -149,23 +149,23 @@ class AskWidgetTest {
 
     @Test fun progressTextWalksThroughTheSteps() {
         var s = AskState().startRecording(0)
-        assertEquals("Listening… 0:03", s.progress(3_000))
-        assertEquals("Listening… 1:05", s.progress(65_000))
+        assertEquals("Listening… 0:03", s.progress(3_000, S))
+        assertEquals("Listening… 1:05", s.progress(65_000, S))
         s = s.stopRecording(10_000)
-        assertEquals("Sending…", s.progress(10_500))
+        assertEquals("Sending…", s.progress(10_500, S))
         s = s.uploaded("", 11_000)
-        assertEquals("Transcribing…", s.progress(11_500))
+        assertEquals("Transcribing…", s.progress(11_500, S))
         s = s.transcribed("hi")
-        assertEquals("Thinking… 5 s", s.progress(16_000))
+        assertEquals("Thinking… 5 s", s.progress(16_000, S))
         s = s.answered("Hel", 17_000)
-        assertEquals("Answering…", s.progress(17_500))
+        assertEquals("Answering…", s.progress(17_500, S))
     }
 
     @Test fun stallAfterThirtySecondsWithoutEvents() {
         val s = AskState().startRecording(0).stopRecording(0).uploaded("hi", 0)
         assertFalse(s.stalled(29_999))
-        assertEquals("Still thinking… 30 s", s.progress(30_000))
-        assertEquals("Thinking… 40 s", s.touched(35_000).progress(40_000)) // a typing event revives it
+        assertEquals("Still thinking… 30 s", s.progress(30_000, S))
+        assertEquals("Thinking… 40 s", s.touched(35_000).progress(40_000, S)) // a typing event revives it
         assertTrue(s.touched(35_000).stalled(65_000))
     }
 
@@ -176,7 +176,7 @@ class AskWidgetTest {
             AskState().startRecording(0).stopRecording(1).uploaded("x", 2),
             AskState().startRecording(0).stopRecording(1).uploaded("x", 2).answered("a", 3),
             AskState().startRecording(0).stopRecording(1).uploaded("x", 2).answered("a", 3).finished(4),
-            AskState().failed("e", 1),
+            AskState().failed(AskError.OTHER, 1),
         )
         states.forEach { assertEquals(AskState(), it.cancelled()) }
         assertTrue(states.take(4).all { it.busy })
@@ -186,8 +186,8 @@ class AskWidgetTest {
         val s = AskState().startRecording(0).stopRecording(1).uploaded("x", 2)
         val t = s.busyTap(10_000)
         assertEquals(AskPhase.THINKING, t.phase)
-        assertEquals("Still working… ✕ to cancel", t.progress(11_000))
-        assertEquals("Thinking… 15 s", t.progress(16_000)) // notice fades
+        assertEquals("Still working…", t.progress(11_000, S))
+        assertEquals("Thinking… 15 s", t.progress(16_000, S)) // notice fades
         val listening = AskState().startRecording(0)
         assertEquals(listening, listening.busyTap(5)) // while listening the tap sends instead
         assertEquals(AskState(), AskState().busyTap(5))
@@ -207,15 +207,6 @@ class AskWidgetTest {
         assertEquals(AskPhase.ANSWER, s.finished(9).phase)
         // an audio-only edit still passes
         assertNotNull(t.onEvent("message.edited", msg("11", "assistant", "", "/f/2")))
-    }
-
-    @Test fun throttleCoalescesUpdates() {
-        val t = UpdateThrottle(500)
-        assertTrue(t.tryAcquire(1_000))
-        assertFalse(t.tryAcquire(1_200))
-        assertFalse(t.tryAcquire(1_499))
-        assertTrue(t.tryAcquire(1_500))
-        assertTrue(t.tryAcquire(1_501, force = true))
     }
 
     // The server echoes the transcript as an ASSISTANT message before the real reply: it must never be the answer.
@@ -303,7 +294,7 @@ class AskWidgetTest {
     private val long = (1..40).joinToString(" ") { "Sentence number $it is here." }
 
     @Test fun pagingFitsMoreInTallerWidgets() {
-        val p1 = AskPaging.charsPerPage(435f, 100f, 12)
+        val p1 = AskPaging.charsPerPage(435f, 120f, 12)
         val p2 = AskPaging.charsPerPage(435f, 200f, 12)
         val p3 = AskPaging.charsPerPage(435f, 300f, 14)
         assertTrue(p1 in 100..300)

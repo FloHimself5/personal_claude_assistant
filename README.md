@@ -32,7 +32,7 @@ plain code. The model is called when language is actually needed, and every call
 - **Native, offline-first Android app.** Kotlin/Jetpack Compose client that keeps a copy of what it last loaded
   (with an "as of" marker) and queues changes in one outbox with a sync chip; live streaming chat (SSE), My day
   and Home tabs,
-  kitchen screens with barcode scanning, a share target, an in-app file viewer, twelve Glance home-screen widgets,
+  kitchen screens with barcode scanning, a share target, an in-app file viewer, thirteen Glance home-screen widgets,
   a quick settings tile, location sharing with geofences and a Health Connect sync.
 - **Voice in and out, locally.** Voice memos are transcribed on-device with Whisper (mlx-whisper on Apple
   Silicon); spoken replies are synthesised offline with Piper TTS.
@@ -380,7 +380,7 @@ See also [PRIVACY.md](PRIVACY.md).
 | Chat | Live SSE stream with resume, cards and buttons, push-to-talk, spoken replies, attachments |
 | My day / Home | Day overview with focus todos and the briefing card; Hue rooms, lights and scenes |
 | Offline-first | Cached screens with an "as of" marker, one outbox with a sync chip (Retry / Discard), background upload, "needs Tailscale" banner when the server link is down |
-| Widgets | Next up, Todos, Today, Ask, Shopping, Scenes, Rooms, Agents, Messages, Parking, Briefing, Job hunt |
+| Widgets | Talk to Jarvis (orb, and orb with text line), Next up, Todos, Today, Shopping, Scenes, Rooms, Agents, Messages, Parking, Briefing, Job hunt |
 | System integration | Share target, quick settings tile, shortcuts, notifications over its own background connection |
 | Sensors | Location sharing with geofences, car Bluetooth events for parking, Health Connect sync |
 | Connections | Calendar, contacts, music, home, Hue, mail and health linked from the phone; disconnect deletes the data |

@@ -2,6 +2,7 @@ package io.github.jarvis.companion
 
 import io.github.jarvis.companion.assist.AssistLogic
 import io.github.jarvis.companion.capture.CaptureLogic
+import io.github.jarvis.companion.widget.AskError
 import io.github.jarvis.companion.widget.AskPhase
 import io.github.jarvis.companion.widget.AskState
 import org.json.JSONObject
@@ -37,22 +38,23 @@ class CaptureAssistTest {
     @Test fun overlayFollowsTheAskState() {
         val t0 = 1_000L
         val listening = AskState().startRecording(t0)
-        val m = AssistLogic.overlay(listening, t0 + 3_000, micGranted = true)
+        val m = AssistLogic.overlay(listening, t0 + 3_000, micGranted = true, S)
         assertTrue(m.canSend && m.listening)
         assertEquals("Listening… 0:03", m.headline)
 
         val streaming = AskState(AskPhase.STREAMING, transcript = "q", answer = "Hel", since = t0)
-        val s = AssistLogic.overlay(streaming, t0, micGranted = true)
+        val s = AssistLogic.overlay(streaming, t0, micGranted = true, S)
         assertEquals("Hel", s.body)
         assertFalse(s.canSend)
 
         val done = AskState(AskPhase.ANSWER, answer = "Hello", since = t0)
-        assertTrue(AssistLogic.overlay(done, t0, true).canAskAgain)
-        assertEquals("boom", AssistLogic.overlay(AskState(AskPhase.ERROR, error = "boom", since = t0), t0, true).body)
+        assertTrue(AssistLogic.overlay(done, t0, true, S).canAskAgain)
+        val failed = AskState(AskPhase.ERROR, error = AskError.NOTHING_HEARD, since = t0)
+        assertEquals("I did not hear anything.", AssistLogic.overlay(failed, t0, true, S).body)
     }
 
     @Test fun withoutMicrophoneTheOverlayAsksToOpenTheApp() {
-        val m = AssistLogic.overlay(AskState(), 0, micGranted = false)
+        val m = AssistLogic.overlay(AskState(), 0, micGranted = false, S)
         assertTrue(m.needsMic)
         assertFalse(m.canSend)
     }

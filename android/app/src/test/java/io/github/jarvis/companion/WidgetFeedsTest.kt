@@ -78,7 +78,7 @@ class WidgetFeedsTest {
         assertEquals("plug", RoomsLogic.toggleBody(rows[2]).getString("type"))
         assertEquals("on", RoomsLogic.value(RoomRow("x", "room", "Hall", true, null, null), S))
         assertEquals(1, RoomsLogic.slots(40))
-        assertEquals(3, RoomsLogic.slots(120))
+        assertEquals(2, RoomsLogic.slots(120)) // 48 dp rows
     }
 
     @Test

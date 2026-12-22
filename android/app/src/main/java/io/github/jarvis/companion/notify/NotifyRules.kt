@@ -195,9 +195,12 @@ object NotifyRules {
         return all.distinctBy { it.actionId }.take(max)
     }
 
+    /** [text] without the cursor the server puts at the end while a reply is still streaming. */
+    fun withoutMark(text: String): String = text.trimEnd().removeSuffix(STREAMING_MARK).trim()
+
     /** Plain-ish text for the notification body (markdown markers removed, streaming mark dropped). */
     fun bodyText(m: Message): String {
-        val base = m.text.removeSuffix(STREAMING_MARK).trim()
+        val base = withoutMark(m.text)
         return base.replace(Regex("\\*\\*|__|`"), "").replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
     }
 

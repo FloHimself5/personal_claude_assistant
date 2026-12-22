@@ -1,5 +1,7 @@
 package io.github.jarvis.companion.assist
 
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.widget.AskPhase
 import io.github.jarvis.companion.widget.AskState
 
@@ -15,18 +17,18 @@ data class OverlayModel(
 )
 
 object AssistLogic {
-    fun overlay(st: AskState, now: Long, micGranted: Boolean): OverlayModel {
+    fun overlay(st: AskState, now: Long, micGranted: Boolean, s: Strings): OverlayModel {
         if (!micGranted) {
-            return OverlayModel("Microphone needed", "Open Jarvis once to allow the microphone.", false, false, false, needsMic = true)
+            return OverlayModel(s.get(R.string.talk_problem), s.get(R.string.talk_err_mic), false, false, false, needsMic = true)
         }
         val answer = st.answer.ifBlank { st.transcript.takeIf { st.phase == AskPhase.THINKING }.orEmpty() }
         return when (st.phase) {
-            AskPhase.IDLE -> OverlayModel("Starting…", "", false, false, false)
-            AskPhase.LISTENING -> OverlayModel(st.progress(now), st.transcript, true, false, true)
-            AskPhase.SENDING, AskPhase.THINKING -> OverlayModel(st.progress(now), st.transcript, false, false, false)
-            AskPhase.STREAMING -> OverlayModel("Answering…", answer, false, false, false)
+            AskPhase.IDLE -> OverlayModel(s.get(R.string.talk_starting), "", false, false, false)
+            AskPhase.LISTENING -> OverlayModel(st.progress(now, s), st.transcript, true, false, true)
+            AskPhase.SENDING, AskPhase.THINKING -> OverlayModel(st.progress(now, s), st.transcript, false, false, false)
+            AskPhase.STREAMING -> OverlayModel(st.progress(now, s), answer, false, false, false)
             AskPhase.ANSWER -> OverlayModel("Jarvis", st.answer, false, true, false)
-            AskPhase.ERROR -> OverlayModel("Jarvis", st.error, false, true, false)
+            AskPhase.ERROR -> OverlayModel("Jarvis", st.progress(now, s), false, true, false)
         }
     }
 

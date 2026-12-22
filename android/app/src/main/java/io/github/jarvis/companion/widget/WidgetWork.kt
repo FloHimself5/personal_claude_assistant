@@ -3,7 +3,6 @@ package io.github.jarvis.companion.widget
 import android.content.Context
 import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -17,7 +16,7 @@ import androidx.work.workDataOf
 import io.github.jarvis.companion.location.Uploader
 import java.util.concurrent.TimeUnit
 
-/** Last `/widgets` response (raw JSON) + when it was fetched; shared by all three widgets. */
+/** Last `/widgets` response (raw JSON) + when it was fetched; shared by all widgets. */
 class WidgetStore private constructor(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("widgets", Context.MODE_PRIVATE)
 
@@ -36,7 +35,11 @@ class WidgetStore private constructor(ctx: Context) {
     /** Raw JSON of the extra feeds ([FEED_SHOPPING], [FEED_TODAY], [FEED_HOME]); null before the first fetch. */
     fun feed(name: String): String? = prefs.getString("feed_$name", null)
 
-    fun saveFeed(name: String, json: String) = prefs.edit().putString("feed_$name", json).remove("off_$name").apply()
+    /** When a feed was last fetched (0 = never). */
+    fun feedAt(name: String): Long = prefs.getLong("at_$name", 0)
+
+    fun saveFeed(name: String, json: String) =
+        prefs.edit().putString("feed_$name", json).putLong("at_$name", System.currentTimeMillis()).remove("off_$name").apply()
 
     /** The server answered 404 for this feed: the feature is off, the widget says so. */
     fun feedOff(name: String): Boolean = prefs.getBoolean("off_$name", false)
@@ -137,17 +140,10 @@ object WidgetWork {
     private const val SOON = "widgets-soon"
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    private val ALL = listOf(
-        NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
-        ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
-        RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
-        ParkingWidget::class.java, BriefingWidget::class.java, LearnWidget::class.java,
-    )
-
     /** Widget classes with at least one instance on a home screen. */
     suspend fun placed(ctx: Context): Set<Class<out androidx.glance.appwidget.GlanceAppWidget>> {
         val m = GlanceAppWidgetManager(ctx)
-        return ALL.filter { m.getGlanceIds(it).isNotEmpty() }.toSet()
+        return WidgetRefresh.data().map { it.javaClass }.filter { m.getGlanceIds(it).isNotEmpty() }.toSet()
     }
 
     suspend fun anyPlaced(ctx: Context): Boolean = placed(ctx).isNotEmpty()
@@ -177,19 +173,7 @@ object WidgetWork {
     }
 
     suspend fun redraw(ctx: Context) {
-        bumpAll(ctx)
-        NextUpWidget().updateAll(ctx)
-        TodosWidget().updateAll(ctx)
-        JobHuntWidget().updateAll(ctx)
-        ShoppingWidget().updateAll(ctx)
-        TodayWidget().updateAll(ctx)
-        ScenesWidget().updateAll(ctx)
-        RoomsWidget().updateAll(ctx)
-        AgentsWidget().updateAll(ctx)
-        MessagesWidget().updateAll(ctx)
-        ParkingWidget().updateAll(ctx)
-        BriefingWidget().updateAll(ctx)
-        LearnWidget().updateAll(ctx)
+        WidgetRefresh.data().forEach { it.redrawPlaced(ctx) }
     }
 
     fun cancelAll(ctx: Context) {

@@ -109,7 +109,10 @@ object RoomsLogic {
     fun toggleBody(r: RoomRow): JSONObject =
         JSONObject().put("action", "light").put("type", if (r.plug) "plug" else "grouped_light").put("id", r.id).put("on", !r.on)
 
-    fun slots(heightDp: Int): Int = ((heightDp - 14) / 34).coerceIn(1, 6)
+    /** Row height: the toggle needs a 48 dp touch target. */
+    const val ROW_DP = 48
+
+    fun slots(heightDp: Int): Int = ((heightDp - 14) / ROW_DP).coerceIn(1, 6)
 }
 
 // ---- Agents (`GET /jobs`) ----

@@ -20,9 +20,7 @@ import androidx.glance.text.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.glance.ImageProvider
 import androidx.glance.background
-import io.github.jarvis.companion.R
-import io.github.jarvis.companion.ui.Jarvis
-import androidx.glance.unit.ColorProvider
+import io.github.jarvis.companion.widget.Glass
 
 /** 1x1 "+" widget: one tap opens the quick-capture sheet. */
 class CaptureWidget : GlanceAppWidget() {
@@ -34,13 +32,13 @@ class CaptureWidget : GlanceAppWidget() {
     private fun Plus(ctx: Context) {
         Box(
             GlanceModifier.fillMaxSize()
-                .background(ImageProvider(R.drawable.bg_glass_pill))
+                .background(ImageProvider(Glass.pill))
                 .clickable(actionStartActivity(CaptureActivity.intent(ctx))),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 "+",
-                style = TextStyle(color = ColorProvider(Jarvis.Accent), fontSize = 30.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+                style = TextStyle(color = Glass.accent, fontSize = 30.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
             )
         }
     }

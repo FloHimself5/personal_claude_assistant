@@ -31,18 +31,9 @@ class WidgetLogicTest {
     }
 
     @Test
-    fun shopLinesAreCappedAndCounted() {
+    fun shopLinesAreCapped() {
         val items = (1..6).map { shop(it, "x$it", null, null) }
         assertEquals(3, WidgetLogic.shopLines(items, "", 3).size)
-        assertEquals("+3 more", WidgetLogic.more(6, 3))
-        assertNull(WidgetLogic.more(3, 3))
-    }
-
-    @Test
-    fun rowsFollowHeight() {
-        assertEquals(1, WidgetLogic.rowsFor(60))
-        assertEquals(2, WidgetLogic.rowsFor(120))
-        assertEquals(7, WidgetLogic.rowsFor(300))
     }
 
     @Test

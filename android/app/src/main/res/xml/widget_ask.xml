@@ -6,7 +6,7 @@
     android:previewLayout="@layout/widget_ask_preview"
     android:minWidth="250dp"
     android:minHeight="48dp"
-    android:minResizeWidth="250dp"
+    android:minResizeWidth="110dp"
     android:minResizeHeight="48dp"
     android:maxResizeHeight="250dp"
     android:resizeMode="horizontal|vertical"

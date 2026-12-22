@@ -318,7 +318,7 @@ fun TodayScreen(
                         Text(stringResource(R.string.md_quiet), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
                         ui.nextUp?.let { n ->
                             Text(
-                                stringResource(R.string.today_next, n.title, WidgetFormat.nextWhen(n)),
+                                stringResource(R.string.today_next, n.title, WidgetFormat.nextWhen(n, io.github.jarvis.companion.data.Strings { id, a -> ctx.getString(id, *a) })),
                                 Modifier.padding(top = 4.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyMedium,
                             )
                         }
