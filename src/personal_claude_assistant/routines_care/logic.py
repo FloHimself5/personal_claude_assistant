@@ -87,12 +87,12 @@ def doses_between(med: Med, start: datetime, now: datetime) -> int:
 
 
 def runout(med: Med, now: datetime) -> date | None:
-    """The day the supply no longer covers a dose: the count at `supply_day` minus the scheduled doses since,
-    then forward dose by dose. None when not tracked or without a schedule."""
+    """The day the supply no longer covers a dose: the count at `supply_day`, then dose by dose. It stays the
+    same day once it has passed (`now` does not move it). None when not tracked or without a schedule."""
     if med.supply is None or not med.supply_day or not med.days or med.per_dose <= 0:
         return None
-    left = med.supply - doses_between(med, datetime.fromisoformat(med.supply_day), now) * med.per_dose
-    for at in _slots(med, now):
+    left = med.supply
+    for at in _slots(med, datetime.fromisoformat(med.supply_day), now + timedelta(days=800)):
         if left < med.per_dose - 1e-9:
             return at.date()
         left -= med.per_dose
