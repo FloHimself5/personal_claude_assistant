@@ -90,7 +90,7 @@ class BoardWidget : GlanceAppWidget() {
             }
             // his sentence: a question opens with its buttons, everything else is answered by writing back
             Box(
-                GlanceModifier.defaultWeight().height(maxOf(plan.orbDp, 48).dp).padding(start = 10.dp, end = 4.dp).clickable(talk(ctx, if (asks) TalkMode.QUESTION else TalkMode.TYPE)),
+                GlanceModifier.defaultWeight().height(plan.headDp.dp).padding(start = 10.dp, end = 4.dp).clickable(talk(ctx, if (asks) TalkMode.QUESTION else TalkMode.TYPE)),
                 contentAlignment = Alignment.CenterStart,
             ) { Text(face.line, style = Glass.t(if (asks) Glass.warn else Glass.text, 15), maxLines = plan.lines) }
         }

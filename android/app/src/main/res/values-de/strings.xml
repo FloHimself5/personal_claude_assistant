@@ -2306,7 +2306,7 @@
     <string name="talk_err_no_answer">Noch keine Antwort. Sie erscheint im Chat.</string>
     <string name="talk_err_expired">Diese Frage ist nicht mehr offen.</string>
     <string name="nt_widget_text">Nachrichtentext auf Widgets zeigen</string>
-    <string name="nt_widget_text_sub">Die letzte Antwort und die neueste Nachricht stehen auf dem Startbildschirm, wo andere sie sehen können</string>
+    <string name="nt_widget_text_sub">Die letzte Antwort, die neueste Nachricht und Fragen von Jarvis stehen auf dem Startbildschirm, wo andere sie sehen können</string>
     <string name="w_new_message">Neue Nachricht</string>
     <string name="w_last_message">Letzte Nachricht</string>
     <string name="w_as_of">Stand %1$s</string>

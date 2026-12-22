@@ -58,8 +58,8 @@ class BoardWidgetTest {
     @Test fun nothingIsCutAtAnySizeOrFont() {
         for (font in listOf(1f, 1.15f, 1.3f, 1.6f, 2f)) for (w in 180..420 step 40) for (h in 60..700 step 10) {
             val p = BoardLogic.plan(w, h, font, all)
-            val head = maxOf(p.orbDp.toFloat(), p.lines * 21 * font)
-            val need = 2 * BoardLogic.PAD + head + p.rows.size * (BoardLogic.need(p.sub, font) + BoardLogic.GAP)
+            assertTrue(p.lines >= 2 && p.lines * 18 * font <= p.headDp + 1 && p.headDp >= p.orbDp)
+            val need = 2 * BoardLogic.PAD + p.headDp + p.rows.size * (BoardLogic.need(p.sub, font) + BoardLogic.GAP)
             if (p.rows.isNotEmpty()) assertTrue("$w x $h at $font needs $need", need <= h + .5f)
             if (font >= 1.6f || w < 220) assertTrue(p.rows.all { it.size == 1 })
         }

@@ -38,8 +38,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
-/** How the board fills one widget size. [rows]: tile ids, one or two per row. [sub]: room for the tiles' third line. */
-data class BoardPlan(val rows: List<List<String>>, val sub: Boolean, val orbDp: Int, val lines: Int)
+/** How the board fills one widget size. [rows]: tile ids, one or two per row. [sub]: room for the tiles' third line. [headDp], [lines]: his line. */
+data class BoardPlan(val rows: List<List<String>>, val sub: Boolean, val orbDp: Int, val headDp: Int, val lines: Int)
 
 /** Everything the "Jarvis board" draws. */
 data class BoardFace(val line: String, val questions: Int, val tiles: Map<String, TileFace>)
@@ -53,17 +53,20 @@ object BoardLogic {
     const val PAD = 10
 
     /** With less than this for a third row the tiles grow instead (a 4x4 board shows four, a taller one more). */
-    private const val COMFORT = 100
+    private const val COMFORT = 115
     private const val TWO_COLUMNS = 220
+
+    /** One line of his sentence (15 sp). */
+    private const val LINE = 18
 
     /** What a tile needs: name, figure and, with [sub], the small line. */
     fun need(sub: Boolean, font: Float): Float = 14 + (15 + 27 + if (sub) 17 else 0) * font
 
     /** [tiles] are the front page's, in its order. */
     fun plan(width: Int, height: Int, font: Float, tiles: List<String>): BoardPlan {
-        val lines = if (height < 110 || width < TWO_COLUMNS) 2 else 3
         val orb = if (height < 90) 48 else 62
-        val free = height - 2 * PAD - maxOf(orb.toFloat(), lines * 21 * font) - GAP
+        val head = maxOf(orb, Math.ceil(2.0 * LINE * font).toInt())
+        val free = height - 2f * PAD - head - GAP
         val columns = if (width < TWO_COLUMNS || font >= FrontLayout.ONE_COLUMN_FONT) 1 else 2
         fun fit(need: Float) = ((free + GAP) / (need + GAP)).toInt().coerceAtLeast(0)
         val small = 2 * (3 - columns) // rows of the normal board: 2 x 2, or four under each other
@@ -72,7 +75,7 @@ object BoardLogic {
         // My day's news is Jarvis's line already, so its wide tile only comes with a row to spare
         val rows = if (count > small) { if (columns == 1) tiles.chunked(1) else FrontLayout.rows(tiles, font).map { it.tiles } }
         else (tiles - Sections.TODAY).ifEmpty { tiles }.chunked(columns)
-        return BoardPlan(rows.take(count), sub, orb, lines)
+        return BoardPlan(rows.take(count), sub, orb, head, (head / (LINE * font)).toInt())
     }
 
     /**

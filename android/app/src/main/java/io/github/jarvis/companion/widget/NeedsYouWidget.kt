@@ -56,29 +56,44 @@ class NeedsYouWidget : GlanceAppWidget() {
         val face = NeedsYouLogic.face(NeedsYou.known(ctx), NeedsYou.laterMap(ctx), WidgetPrivacy.showText(ctx), System.currentTimeMillis(), strs())
         if (!face.waiting) return Calm(face.headline, asOf(NeedsYou.FEED))
         val view = actionStartActivity(TalkActivity.intent(ctx, TalkMode.QUESTION))
-        val height = LocalSize.current.height
-        // one row high: no room for two buttons, the whole card opens the question
-        val roomy = height >= ROOMY_DP.dp
-        Column(
-            GlanceModifier.fillMaxSize().background(ImageProvider(Glass.askCard)).padding(horizontal = 16.dp, vertical = 8.dp).clickable(view),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val size = LocalSize.current
+        val font = ctx.resources.configuration.fontScale
+        val look = NeedsYouLogic.look(size.width.value.toInt(), size.height.value.toInt(), font, face.title != null)
+        val frame = GlanceModifier.fillMaxSize().background(ImageProvider(Glass.askCard)).padding(horizontal = 16.dp, vertical = 8.dp).clickable(view)
+        if (look.below) {
+            Column(frame, verticalAlignment = Alignment.CenterVertically) {
+                Words(face, look.titleLines, GlanceModifier.fillMaxWidth())
+                Spacer(GlanceModifier.height(4.dp))
+                Row(GlanceModifier.fillMaxWidth()) { Buttons(view, look.later) }
+            }
+        } else {
+            Row(frame, verticalAlignment = Alignment.CenterVertically) {
+                Words(face, look.titleLines, GlanceModifier.defaultWeight().padding(end = 8.dp))
+                Buttons(view, look.later)
+            }
+        }
+    }
+
+    @Composable
+    private fun Words(face: NeedsFace, lines: Int, modifier: GlanceModifier) {
+        Column(modifier) {
             val meta = listOfNotNull(face.more, asOf(NeedsYou.FEED)).joinToString(" · ")
             if (face.title != null) {
                 Text(face.headline, style = Glass.t(Glass.warn, 12), maxLines = 1)
-                Text(face.title, style = Glass.t(Glass.text, 15, bold = true), maxLines = if (height >= TALL_DP.dp) 3 else 1)
+                Text(face.title, style = Glass.t(Glass.text, 15, bold = true), maxLines = lines)
             } else {
                 Text(face.headline, style = Glass.t(Glass.warn, 16, bold = true), maxLines = 2)
             }
             if (meta.isNotEmpty()) Text(meta, style = Glass.t(Glass.muted, 11), maxLines = 1)
-            if (roomy) {
-                Spacer(GlanceModifier.height(4.dp))
-                Row(GlanceModifier.fillMaxWidth()) {
-                    WidgetButton(L(R.string.needs_view), view, strong = true)
-                    Spacer(GlanceModifier.width(8.dp))
-                    WidgetButton(L(R.string.needs_later), actionRunCallback<LaterAction>(), label = L(R.string.needs_later_label))
-                }
-            }
+        }
+    }
+
+    @Composable
+    private fun Buttons(view: Action, later: Boolean) {
+        WidgetButton(L(R.string.needs_view), view, strong = true)
+        if (later) {
+            Spacer(GlanceModifier.width(8.dp))
+            WidgetButton(L(R.string.needs_later), actionRunCallback<LaterAction>(), label = L(R.string.needs_later_label))
         }
     }
 
@@ -90,12 +105,6 @@ class NeedsYouWidget : GlanceAppWidget() {
             Text(text, style = Glass.t(Glass.muted, 14), maxLines = 2)
             note?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
         }
-    }
-
-    private companion object {
-        /** From here on there is room for the buttons (48 dp) under a line of text. */
-        const val ROOMY_DP = 96
-        const val TALL_DP = 150
     }
 }
 

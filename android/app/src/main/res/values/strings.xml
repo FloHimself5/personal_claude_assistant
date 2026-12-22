@@ -2307,7 +2307,7 @@
     <string name="talk_err_no_answer">No answer yet. It will appear in the chat.</string>
     <string name="talk_err_expired">That question is no longer open.</string>
     <string name="nt_widget_text">Show message text on widgets</string>
-    <string name="nt_widget_text_sub">The last answer and the latest message appear on the home screen, where others may see them</string>
+    <string name="nt_widget_text_sub">The last answer, the latest message and Jarvis\'s questions appear on the home screen, where others may see them</string>
     <string name="w_new_message">New message</string>
     <string name="w_last_message">Latest message</string>
     <string name="w_as_of">As of %1$s</string>

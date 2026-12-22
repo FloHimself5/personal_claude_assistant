@@ -8,7 +8,7 @@
         android:text="🚗  34 min · +6 traffic" android:textColor="#FFD8F3FF" android:textSize="13sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
         android:text="🚆  07:42 → 08:31 · S6" android:textColor="#FFD8F3FF" android:textSize="13sp" />
-    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:background="#2E8CDCFF" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:background="#2E8CDCFF" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
         android:text="11:00  Dentist" android:textColor="#FFD8F3FF" android:textSize="13sp" android:textStyle="bold" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"

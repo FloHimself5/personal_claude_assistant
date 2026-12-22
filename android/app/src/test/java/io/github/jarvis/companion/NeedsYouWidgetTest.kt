@@ -11,6 +11,7 @@ import io.github.jarvis.companion.data.Message
 import io.github.jarvis.companion.data.Notice
 import io.github.jarvis.companion.widget.AnswerButton
 import io.github.jarvis.companion.widget.AskChoice
+import io.github.jarvis.companion.widget.NeedsLook
 import io.github.jarvis.companion.widget.NeedsYouLogic
 import io.github.jarvis.companion.widget.OpenQuestion
 import io.github.jarvis.companion.widget.QuestionLogic
@@ -85,6 +86,15 @@ class NeedsYouWidgetTest {
         assertEquals(mapOf("a" to hour, "b" to hour, "c" to hour + 1000), second)
         assertEquals(setOf("c"), NeedsYouLogic.putOff(listOf(OpenQuestion("c", "")), later, now = hour).keys)
         assertNull(NeedsYouLogic.nextReturn(emptyList(), later, 1)) // answered meanwhile
+    }
+
+    @Test fun buttonsFindTheirPlace() {
+        assertEquals(NeedsLook(below = true, later = true, titleLines = 3), NeedsYouLogic.look(360, 170, 1f, title = true))
+        assertTrue(NeedsYouLogic.look(360, 95, 1f, title = false).below)
+        val low = NeedsYouLogic.look(360, 95, 1f, title = true)
+        assertTrue(!low.below && low.later)
+        assertFalse("narrow and low: only View", NeedsYouLogic.look(200, 60, 1f, title = false).later)
+        assertFalse(NeedsYouLogic.look(360, 95, 2f, title = false).below)
     }
 
     @Test fun eventsThatMatter() {

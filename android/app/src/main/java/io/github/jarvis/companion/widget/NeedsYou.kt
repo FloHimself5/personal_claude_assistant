@@ -35,6 +35,9 @@ data class OpenQuestion(val id: String, val title: String)
 /** What the "Needs you" widget draws. [title] is only filled when the owner allowed text on widgets. */
 data class NeedsFace(val headline: String, val title: String?, val more: String?, val waiting: Boolean)
 
+/** [below]: buttons under the text, else beside it. [later]: room for the second button. */
+data class NeedsLook(val below: Boolean, val later: Boolean, val titleLines: Int)
+
 /** Rules of the "Needs you" widget (pure, unit tested). */
 object NeedsYouLogic {
     const val LATER_MS = 60 * 60_000L
@@ -58,6 +61,13 @@ object NeedsYouLogic {
     /** "Later": everything shown right now rests for an hour. A question that arrives meanwhile still shows up. */
     fun putOff(all: List<OpenQuestion>, later: Map<String, Long>, now: Long): Map<String, Long> =
         later.filterValues { it > now } + visible(all, later, now).associate { it.id to now + LATER_MS }
+
+    /** Buttons (48 dp) go under the text where both fit; one row high they stand beside it. */
+    fun look(width: Int, height: Int, font: Float, title: Boolean): NeedsLook {
+        val room = height - 16 - 52 - if (title) 32 * font else 0f // headline and "+2 more" next to the question
+        val below = room >= 21 * font
+        return NeedsLook(below, later = below || width >= 300, titleLines = if (below) (room / (20 * font)).toInt().coerceIn(1, 4) else 1)
+    }
 
     /** When the first resting question comes back; null when none rests. */
     fun nextReturn(all: List<OpenQuestion>, later: Map<String, Long>, now: Long): Long? = all.mapNotNull { later[it.id] }.filter { it > now }.minOrNull()

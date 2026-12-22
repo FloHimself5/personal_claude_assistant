@@ -7,7 +7,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="🛋 Living room" android:textColor="#FFD8F3FF" android:textSize="13sp" />
-    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="80%" android:textColor="#FF4CC9F0" android:textSize="12sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
@@ -16,7 +16,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="🛏 Bedroom" android:textColor="#FFD8F3FF" android:textSize="13sp" />
-    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="off" android:textColor="#FF8FB4C6" android:textSize="12sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
@@ -25,7 +25,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="🔌 Coffee machine" android:textColor="#FFD8F3FF" android:textSize="13sp" />
-    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
         android:text="850 W" android:textColor="#FF4CC9F0" android:textSize="12sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp"
