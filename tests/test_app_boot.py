@@ -134,6 +134,16 @@ def home(tmp_path, monkeypatch):
     return home
 
 
+async def test_a_missing_discord_token_does_not_keep_the_app_from_starting(home, caplog):
+    settings = load_settings("config.yaml")
+    settings.channels.discord.enabled, settings.discord_token = True, ""  # the default of a config without it
+    app = build_core(settings)
+    assert app is not None and set(app.ctx.channels) == {"app", "notify"}
+    assert "DISCORD_TOKEN is missing" in caplog.text
+    settings.app.enabled = False
+    assert build_core(settings) is None  # nothing left to talk through
+
+
 async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     import uvicorn
 
@@ -157,6 +167,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
 
     # router + commands
     assert app.router is not None and app.agent is not None
+    assert app.messages.held("conversation", None) is False  # wired to the notice gate (no quiet hours set)
     for cmd in ("shop", "stock", "cook", "recipes", "light", "tell", "todo-for", "park", "location", "app"):
         assert cmd in app.router.commands, cmd
 
