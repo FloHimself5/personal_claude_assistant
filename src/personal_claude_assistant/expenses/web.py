@@ -107,7 +107,7 @@ def build_view(svc: ExpenseService, q: dict[str, str]) -> dict[str, Any]:
 def stats_view(svc: ExpenseService, today: date | None = None) -> dict[str, Any]:
     """The stats page: the last 12 months (totals, categories, paid vs consumed, largest entries)."""
     today = today or svc.today()
-    first = date(today.year - 1, today.month, 1) if today.month < 12 else date(today.year, 1, 1)
+    first = date(today.year - 1, today.month + 1, 1) if today.month < 12 else date(today.year, 1, 1)
     f = analysis.Filters(since=first.isoformat(), until=today.isoformat(), currency=svc.currency)
     cats = analysis.aggregate(svc.store, f, "category")
     total = sum(c["sum_cents"] for c in cats)
