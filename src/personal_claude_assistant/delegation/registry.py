@@ -165,7 +165,7 @@ class AgentSpec(BaseModel):
     """Display name on report cards (default: the name, capitalized)."""
     model: str | None = None
     models: dict[str, str] = Field(default_factory=dict)
-    """Per-task models: mode -> model (e.g. ``{draft: claude-sonnet-5-5}``); delegate picks a mode."""
+    """Per-task models: mode -> model (e.g. ``{draft: claude-sonnet-5-6}``); delegate picks a mode."""
     tools: list[str] = Field(default_factory=list)
     """Built-in tools available to the agent."""
     rules: list[Rule] = Field(default_factory=list)

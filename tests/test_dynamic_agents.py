@@ -17,7 +17,7 @@ from personal_claude_assistant.delegation.registry import AgentSpec, decide, loa
 from personal_claude_assistant.tools.agents import create_agent_tools
 from personal_claude_assistant.tools.tasks import agents_prompt
 
-MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}
 
 
 @pytest.fixture
@@ -108,14 +108,14 @@ def test_validate_and_collision(env):
     for args in (
         {"name": "mail", "purpose": "p", "model": "opus"},
         {"name": "Bad Name!", "purpose": "p", "model": "opus"},
-        {"name": "ok", "purpose": "p", "model": "claude-opus-5-5"},
+        {"name": "ok", "purpose": "p", "model": "claude-opus-5-6"},
         {"name": "ok", "purpose": "", "model": "opus"},
         {"name": "ok", "purpose": "p", "model": "opus", "folder": str(root / "thesis"), "files": ["a.pdf"]},
     ):
         with pytest.raises(AgentSetupError):
             dyn.validate(args)
     req = dyn.validate({"name": "proof", "purpose": "p", "model": "opus", "folder": str(root / "thesis")})
-    assert req.model == "claude-opus-5-5" and not req.managed and "proof" in req.card()
+    assert req.model == "claude-opus-5-6" and not req.managed and "proof" in req.card()
 
 
 async def test_confirm_required_and_create(env):
@@ -154,7 +154,7 @@ async def test_confirm_required_and_create(env):
     out = await handlers["create_agent"](args)
     assert "Created" in out["content"][0]["text"]
     spec = reg["proof"]
-    assert spec.model == "claude-opus-5-5" and spec.max_turns == 20 and spec.max_budget_usd == 3.0
+    assert spec.model == "claude-opus-5-6" and spec.max_turns == 20 and spec.max_budget_usd == 3.0
     assert spec.mcp_servers == [] and spec.tools == ["Read", "Glob", "Grep"]
     assert (spec.path / "thesis.pdf").read_bytes() == b"pdf" and "Check citations" in spec.instructions
     assert changes == [1]

@@ -108,8 +108,8 @@ def make_agent(tmp_path, **kw):
 
 def test_set_model(tmp_path):
     a = make_agent(tmp_path)
-    assert a.set_model("k", "sonnet") == "claude-sonnet-5-5"
-    assert a.current_model("k") == "claude-sonnet-5-5"
+    assert a.set_model("k", "sonnet") == "claude-sonnet-5-6"
+    assert a.current_model("k") == "claude-sonnet-5-6"
     a.set_model("k", "default")
     assert a.current_model("k") == "default"
     with pytest.raises(ValueError, match="haiku"):

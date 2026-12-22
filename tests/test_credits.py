@@ -121,6 +121,7 @@ def test_record_bot_raw(tmp_path):
 def test_pricing():
     m = 1_000_000
     assert price("claude-opus-5-5", {"input": m, "output": m}, PRICES) == 24
+    assert price("claude-opus-5-6", {"input": m, "output": m}, PRICES) == 24
     # cache writes: 5m vs 1h
     assert price("claude-opus-5-5", {"cache_write_5m": m}, PRICES) == 5
     assert price("claude-opus-5-5", {"cache_write_1h": m}, PRICES) == 8
@@ -128,6 +129,7 @@ def test_pricing():
     assert abs(price("claude-haiku-5-5", {"input": 50_000, "output": m}, PRICES) - (0.005 + 0.5)) < 1e-9
     assert abs(price("claude-haiku-5-5", {"input": 200_000, "output": m}, PRICES) - (0.1 + 2.5)) < 1e-9
     assert price("claude-sonnet-5-5-20260101", {"cache_read": m}, PRICES) == 0.1
+    assert price("claude-sonnet-5-6", {"input": m, "output": m}, PRICES) == 12
     assert price("claude-unknown", {"input": 5}, PRICES) is None
 
 

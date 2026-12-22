@@ -98,7 +98,7 @@ class AgentConfig(BaseModel):
     web: WebConfig = Field(default_factory=WebConfig)
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
     models: dict[str, str] = Field(
-        default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
+        default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6"}
     )
     """Aliases usable with /model."""
     user_models: list[str] = Field(default_factory=lambda: ["haiku", "sonnet"])
@@ -176,8 +176,8 @@ class DelegationConfig(BaseModel):
     models: dict[str, str] = Field(
         default_factory=lambda: {
             "haiku": "claude-haiku-5-5",
-            "sonnet": "claude-sonnet-5-5",
-            "opus": "claude-opus-5-5",
+            "sonnet": "claude-sonnet-5-6",
+            "opus": "claude-opus-5-6",
         }
     )
     """Aliases create_agent may use; the only way a created agent gets a model."""
@@ -772,7 +772,11 @@ def _default_prices() -> dict[str, ModelPrice]:
     # https://platform.claude.com/docs/en/about-claude/pricing (matched by model-id prefix)
     haiku_long = ModelPrice(input=0.5, cache_write_5m=0.625, cache_write_1h=1, cache_read=0.05, output=2.5)
     return {
+        "claude-opus-5-6": ModelPrice(input=4, cache_write_5m=5, cache_write_1h=8, cache_read=0.2, output=20),
         "claude-opus-5-5": ModelPrice(input=4, cache_write_5m=5, cache_write_1h=8, cache_read=0.2, output=20),
+        "claude-sonnet-5-6": ModelPrice(
+            input=2, cache_write_5m=2.5, cache_write_1h=4, cache_read=0.1, output=10
+        ),
         "claude-sonnet-5-5": ModelPrice(
             input=2, cache_write_5m=2.5, cache_write_1h=4, cache_read=0.1, output=10
         ),

@@ -22,7 +22,7 @@ notify:
   # quiet_hours: {start: "22:30", end: "07:30"}   # results of scheduled tasks finishing in this window are held until it ends or the briefing; nothing new = no card
 
 agent:
-  model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-5
+  model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-6
   workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
   builtin_tools: []           # memory + web tools are always on; WebSearch/WebFetch can be re-added here (costs tokens)
   tool_search: on             # on | auto | off: only core_tools go with every request, the rest are found by search
@@ -33,7 +33,7 @@ agent:
     searxng_url: null         # e.g. http://localhost:8080
     fetch_max_chars: 4000
   prompt_files: [IDENTITY.md, SOUL.md, USER.md, AGENTS.md, TOOLS.md, MEMORY.md]
-  models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5}   # aliases for /model
+  models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-6}   # aliases for /model
   user_models: [haiku, sonnet] # on a user instance (role in instances.yaml): the /model aliases allowed
   daily_reset_hour: 4         # local hour; older sessions get summarized into daily notes and restarted (null = off)
   recent_notes_days: 2        # days of daily notes shown to a new session (with MEMORY.md)
@@ -64,7 +64,7 @@ delegation:
   #                           # globs here enable some again, e.g. ["mcp__github__*"] (docs/instances.md "Roles")
   # Helper agents Jarvis sets up on request (create_agent; you confirm with a button).
   # Stored in data/agents_dynamic.yaml; model aliases are the only models they can get.
-  models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-5, opus: claude-opus-5-5}
+  models: {haiku: claude-haiku-5-5, sonnet: claude-sonnet-5-6, opus: claude-opus-5-6}
   agent_roots: ["~/Documents"]  # a given folder must lie inside one of these
   created:
     expire_days: 7            # non-persistent agents are removed after this long unused

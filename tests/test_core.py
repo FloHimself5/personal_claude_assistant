@@ -178,7 +178,7 @@ async def test_router_model_command():
     await router.handle(msg("/model"))
     assert "claude-haiku-5-5" in ch.sent[0].text and "sonnet" in ch.sent[0].text
     await router.handle(msg("/model sonnet"))
-    assert "claude-sonnet-5-5" in ch.sent[1].text
+    assert "claude-sonnet-5-6" in ch.sent[1].text
     await router.handle(msg("/model x"))
     assert "Unknown model" in ch.sent[2].text
 

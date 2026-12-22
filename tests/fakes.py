@@ -202,7 +202,7 @@ class FakeAgent:
         return self.model
 
     def model_aliases(self):
-        return {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}
+        return {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6"}
 
     def set_model(self, key, alias):
         if alias not in ("haiku", "sonnet"):
