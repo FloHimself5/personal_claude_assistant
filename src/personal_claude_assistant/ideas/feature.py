@@ -68,9 +68,11 @@ class IdeasFeature(Feature):
 
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import read_json
+        from ..app_api.dedupe import ClientIds
 
         Authed = Annotated[Any, Depends(deps.auth)]
         svc = self.svc
+        seen = ClientIds()
 
         @router.get("/ideas")
         async def ideas_list(device: Authed, q: str = "", limit: int = 100) -> dict[str, Any]:
@@ -85,6 +87,8 @@ class IdeasFeature(Feature):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise HTTPException(400, "text required")
+            if not seen.first_time("idea", data.get("client_id")):
+                return {"ok": True, "duplicate": True}  # replayed from the phone's offline queue
             tag = data.get("tag")
             return {"ok": True, "idea": svc.add(text, tag if isinstance(tag, str) else "", "app").as_dict()}
 

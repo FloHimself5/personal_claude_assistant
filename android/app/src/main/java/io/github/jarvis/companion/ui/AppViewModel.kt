@@ -164,6 +164,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         offline.register(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE) { a, op -> a.chatDelete(op.text) }
         offline.register(io.github.jarvis.companion.data.QueuedOp.CAPTURE) { a, op -> io.github.jarvis.companion.capture.CaptureOutbox.post(a, offlineQueue, op) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.REPLY) { a, op -> upsert(io.github.jarvis.companion.data.BackgroundSends.sendReply(a, op)) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.EXPENSE) { a, op -> a.moneyAdd(JSONObject(op.text)) }
     }
 
     /** Ids of messages deleted on this phone whose delete has not reached the server yet (kept out of the list). */
@@ -262,7 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** The brief on the Today tab (`/briefing/today`, section prefs, "for tomorrow"). */
-    val brief = BriefController(safeScope, { api }, offlineCache)
+    val brief = BriefController(safeScope, { api }, offlineCache, ::handleError)
 
     /** Native sheets behind the Apps tools: todos, commute, messages. */
     val toolSheets = ToolSheetsController(safeScope, { api }, offlineCache).also { it.offline = offline }

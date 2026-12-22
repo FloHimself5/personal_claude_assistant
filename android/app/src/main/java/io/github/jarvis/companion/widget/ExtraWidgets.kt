@@ -44,7 +44,11 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.github.jarvis.companion.MainActivity
+import io.github.jarvis.companion.data.BackgroundSends
 import io.github.jarvis.companion.data.KitchenParse
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
+import io.github.jarvis.companion.data.ShoppingOffline
 import io.github.jarvis.companion.data.parseHome
 import io.github.jarvis.companion.data.parseToday
 import io.github.jarvis.companion.location.Uploader
@@ -138,15 +142,17 @@ class ShoppingWidget : GlanceAppWidget() {
     }
 }
 
-/** Ticks one entry off through the kitchen API; the row vanishes at once and is restored by a refresh on failure. */
+/** Ticks one entry off through the kitchen API; the row vanishes at once. Without a connection the tick waits in the outbox; a refusal brings the row back. */
 class CheckShoppingAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[ShoppingWidget.ITEM] ?: return
         val store = WidgetStore.get(context)
         val api = Uploader.api(context) ?: return
+        var name = ""
         store.feed(WidgetStore.FEED_SHOPPING)?.let { raw ->
             runCatching {
                 val o = JSONObject(raw)
+                name = KitchenParse.shopping(o).firstOrNull { it.id == id }?.text.orEmpty()
                 val kept = org.json.JSONArray()
                 val arr = o.getJSONArray("items")
                 for (i in 0 until arr.length()) if (arr.getJSONObject(i).optInt("id") != id) kept.put(arr.get(i))
@@ -158,7 +164,10 @@ class CheckShoppingAction : ActionCallback {
             store.saveFeed(WidgetStore.FEED_SHOPPING, api.rawShoppingAction(JSONObject().put("action", "check").put("id", id)))
             WidgetWork.redraw(context)
         } catch (e: Exception) {
-            WidgetWork.refreshNow(context, force = false)
+            if (OfflineLogic.isOffline(e)) {
+                val op = ShoppingOffline.edit(ShoppingOffline.CHECK, id, name)
+                BackgroundSends.keep(context, QueuedOp(ShoppingOffline.editId(ShoppingOffline.CHECK, id), QueuedOp.SHOP_EDIT, op.toString(), System.currentTimeMillis()))
+            } else WidgetWork.refreshNow(context, force = false)
         }
     }
 }

@@ -2214,4 +2214,5 @@
     <string name="post_keep_later">Für später behalten</string>
     <string name="sync_kind_mail_archive">Mail archivieren</string>
     <string name="ts_todo_deleted">Aufgabe gelöscht</string>
+    <string name="notif_reply_later">Geht raus, sobald du online bist: %1$s</string>
 </resources>

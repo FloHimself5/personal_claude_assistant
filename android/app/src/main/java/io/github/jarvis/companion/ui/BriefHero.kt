@@ -76,6 +76,8 @@ data class BriefUi(
     /** Today's spoken brief ("" = none yet: the "Read it to me" button stays hidden). */
     val spoken: String = "",
     val switches: BriefSwitches = BriefSwitches(emptyList(), emptyMap()),
+    /** A "for tomorrow" line that did not go through: it is put back into its field. */
+    val unsent: String? = null,
 )
 
 /** The brief on the Today screen: loads `/briefing/today` (cached for offline), re-checks the leave-by, saves section prefs and switches. */
@@ -83,6 +85,7 @@ class BriefController(
     private val scope: CoroutineScope,
     private val api: () -> Api?,
     private val cache: OfflineCache? = null,
+    private val onError: (Exception) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(BriefUi())
     val state: StateFlow<BriefUi> = _state
@@ -120,8 +123,11 @@ class BriefController(
         val a = api() ?: return
         _state.update { it.copy(switches = BriefLogic.withSwitch(it.switches, key, on)) }
         scope.launch {
-            runCatching { a.briefingSetSwitch(key, on) }.onFailure {
+            try {
+                a.briefingSetSwitch(key, on)
+            } catch (e: Exception) {
                 _state.update { it.copy(switches = BriefLogic.withSwitch(it.switches, key, !on)) }
+                onError(e)
             }
         }
     }
@@ -135,10 +141,15 @@ class BriefController(
         val a = api() ?: return
         scope.launch {
             // from a chat card the hero may not be loaded yet: read the current prefs first
-            val hero = _state.value.hero ?: runCatching { a.briefing() }.getOrNull() ?: return@launch
+            val hero = try { _state.value.hero ?: a.briefing() } catch (e: Exception) { return@launch onError(e) }
             val prefs = (hero.prefs + (section to mode)).filterValues { it != "normal" }
             _state.update { it.copy(hero = it.hero?.copy(prefs = prefs) ?: hero.copy(prefs = prefs)) }
-            runCatching { a.briefingSetPrefs(prefs) }
+            try {
+                a.briefingSetPrefs(prefs)
+            } catch (e: Exception) {
+                _state.update { it.copy(hero = it.hero?.copy(prefs = hero.prefs)) } // back to what the server has
+                onError(e)
+            }
         }
     }
 
@@ -150,8 +161,13 @@ class BriefController(
     fun tomorrow(text: String) {
         val a = api() ?: return
         scope.launch {
-            runCatching { a.briefingTomorrow(text) }.onSuccess {
+            _state.update { it.copy(unsent = null) }
+            try {
+                a.briefingTomorrow(text)
                 _state.update { it.copy(sent = true, hero = it.hero?.copy(tomorrow = text)) }
+            } catch (e: Exception) {
+                _state.update { it.copy(unsent = text) }
+                onError(e)
             }
         }
     }
@@ -260,7 +276,7 @@ fun BriefSheetBody(brief: BriefController, onTick: (Int) -> Unit = {}, onOpenTod
             if (hero.closing.isNotEmpty()) Text(hero.closing, style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted)
         }
         if (BriefLogic.canSpeak(ui.spoken)) Pill(stringResource(R.string.brief_read), onClick = { speak(ui.spoken) })
-        ForTomorrow(hero.tomorrow, ui.sent) { brief.tomorrow(it) }
+        ForTomorrow(hero.tomorrow, ui.sent, ui.unsent) { brief.tomorrow(it) }
     }
 }
 
@@ -340,8 +356,9 @@ fun BriefSectionView(
 }
 
 @Composable
-fun ForTomorrow(current: String?, sent: Boolean, onSend: (String) -> Unit) {
+fun ForTomorrow(current: String?, sent: Boolean, unsent: String?, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(unsent) { if (unsent != null && text.isBlank()) text = unsent }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = text,

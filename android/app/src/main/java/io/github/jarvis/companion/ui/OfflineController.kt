@@ -173,7 +173,7 @@ class OfflineController(
         refreshState()
         for (listed in OfflineLogic.sendable(queue.all(), now(), oldApproved)) {
             // taken back or edited while an earlier item was on the wire: send what is queued now, or nothing
-            val op = queue.get(listed.id) ?: continue
+            val op = queue.get(listed.id)?.takeIf { !OfflineLogic.isHeld(it, now()) } ?: continue
             try {
                 send(a, op)
             } catch (e: Exception) {

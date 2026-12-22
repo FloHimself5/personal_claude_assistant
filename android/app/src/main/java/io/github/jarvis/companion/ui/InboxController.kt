@@ -145,7 +145,11 @@ class InboxController(
         val a = api() ?: return
         _state.update { it.copy(items = InboxLogic.without(it.items, item)) }
         scope.launch {
-            runCatching { a.inboxRead(item.id) }
+            try {
+                a.inboxRead(item.id)
+            } catch (e: Exception) {
+                onError(e) // it comes back with the refresh
+            }
             refresh()
         }
     }

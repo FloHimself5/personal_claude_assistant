@@ -236,6 +236,11 @@ object KitchenParse {
         ShopEntry(it.optInt("id"), it.str("text"), it.dbl("qty"), it.strOrNull("unit"), it.str("added_by"), it.strOrNull("added_by_instance"))
     }
 
+    /** The kept scan session, written with [PurchaseItem.json]. */
+    fun purchases(o: JSONObject): List<PurchaseItem> = o.optJSONArray("items").objs {
+        PurchaseItem(it.str("name"), it.strOrNull("barcode"), it.dbl("qty"), it.strOrNull("unit"))
+    }
+
     /** Cache form of the list (`GET /kitchen/shopping` shape), read back with [shopping]. */
     fun shoppingJson(rows: List<ShopEntry>): JSONObject = JSONObject().put(
         "items",

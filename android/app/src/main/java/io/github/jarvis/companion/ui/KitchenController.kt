@@ -90,7 +90,7 @@ class KitchenController(
     private val cache: OfflineCache? = null,
     private val me: () -> String = { "" },
 ) {
-    private val _state = MutableStateFlow(KitchenUi())
+    private val _state = MutableStateFlow(KitchenUi(purchases = cache?.getJson(PURCHASES)?.let(KitchenParse::purchases).orEmpty()))
     val state: StateFlow<KitchenUi> = _state
 
     /** The guided stock take (Kitchen → Stock take). */
@@ -461,13 +461,25 @@ class KitchenController(
         }
     }
 
-    fun confirm(item: PurchaseItem) = _state.update { it.copy(candidate = null, purchases = it.purchases + item) }
+    /** The scanned items; kept on the phone until they are sent or discarded. */
+    private fun setPurchases(items: List<PurchaseItem>) {
+        cache?.put(PURCHASES, JSONObject().put("items", JSONArray(items.map { it.json() })))
+        _state.update { it.copy(purchases = items) }
+    }
+
+    fun confirm(item: PurchaseItem) {
+        setPurchases(_state.value.purchases + item)
+        _state.update { it.copy(candidate = null) }
+    }
 
     fun skipCandidate() = _state.update { it.copy(candidate = null) }
 
-    fun removePurchase(index: Int) = _state.update { s -> s.copy(purchases = s.purchases.filterIndexed { i, _ -> i != index }) }
+    fun removePurchase(index: Int) = setPurchases(_state.value.purchases.filterIndexed { i, _ -> i != index })
 
-    fun discardPurchases() = _state.update { it.copy(purchases = emptyList(), candidate = null) }
+    fun discardPurchases() {
+        setPurchases(emptyList())
+        _state.update { it.copy(candidate = null) }
+    }
 
     fun submitPurchases() {
         val a = api() ?: return
@@ -478,7 +490,8 @@ class KitchenController(
             try {
                 // The confirm sheet always sends a name, so `unknown` stays empty (the name teaches the barcode).
                 val (text, _) = a.kitchenPurchases(items)
-                _state.update { it.copy(purchases = emptyList(), sending = false, notice = text) }
+                setPurchases(_state.value.purchases.drop(items.size)) // what was scanned meanwhile stays
+                _state.update { it.copy(sending = false, notice = text) }
                 reloadStock(a)
                 reloadShopping(a)
             } catch (e: Exception) {
@@ -521,5 +534,8 @@ class KitchenController(
         const val EXPIRING = "kitchen/expiring"
         const val RECIPES = "kitchen/recipes"
         const val COOKABLE = "kitchen/cookable"
+
+        /** Not an answer of the server: the scan session of this phone. */
+        const val PURCHASES = "kitchen/scanned"
     }
 }

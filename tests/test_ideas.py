@@ -156,6 +156,13 @@ async def test_api(tmp_path):
         r = await c.post("/api/v1/ideas", json={"text": "dark mode", "tag": "app"}, headers=h)
         assert r.status_code == 200 and r.json()["idea"]["source"] == "app"
         assert (await c.post("/api/v1/ideas", json={"text": " "}, headers=h)).status_code == 400
+        twice = {"text": "from the train", "client_id": "c1"}  # replayed by the phone's offline queue
+        first = (await c.post("/api/v1/ideas", json=twice, headers=h)).json()
+        assert (await c.post("/api/v1/ideas", json=twice, headers=h)).json() == {
+            "ok": True,
+            "duplicate": True,
+        }
+        await c.delete(f"/api/v1/ideas/{first['idea']['id']}", headers=h)
         got = (await c.get("/api/v1/ideas", headers=h)).json()
         assert got["count"] == 1 and got["ideas"][0]["text"] == "dark mode"
         assert (await c.get("/api/v1/ideas?q=zebra", headers=h)).json()["ideas"] == []

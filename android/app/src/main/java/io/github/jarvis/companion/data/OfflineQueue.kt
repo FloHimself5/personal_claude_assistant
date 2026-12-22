@@ -66,8 +66,20 @@ data class QueuedOp(
         /** Archive mails (JSON `{ids, mark_read}`, never mail content; id `ma:<uuid>`); archiving twice does nothing. */
         const val MAIL_ARCHIVE = "mail_archive"
 
+        /** A chat message typed into a notification (JSON `{text, reply_to?}`; id = `client_msg_id`). */
+        const val REPLY = "reply"
+
+        /** A quick expense from the tile (JSON = the `POST /money/entries` body; id = its uuid). */
+        const val EXPENSE = "expense"
+
+        /** An idea (JSON `{text}`; id = the server's dedupe `client_id`). */
+        const val IDEA = "idea"
+
+        /** A day's journal line (JSON `{day, text, base}`; id `jr:<day>`, the latest one wins; [base] = what it replaces). */
+        const val JOURNAL = "journal"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT, CAPTURE, MAIL_ARCHIVE)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT, CAPTURE, MAIL_ARCHIVE, EXPENSE, IDEA, JOURNAL)
     }
 }
 

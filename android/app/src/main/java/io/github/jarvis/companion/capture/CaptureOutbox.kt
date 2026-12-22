@@ -1,20 +1,12 @@
 package io.github.jarvis.companion.capture
 
 import android.content.Context
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.OfflineQueue
+import io.github.jarvis.companion.data.OutboxWorker
 import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.UploadLogic
-import io.github.jarvis.companion.location.Uploader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,11 +14,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /**
  * Quick captures go into the shared outbox before anything is sent, so the text is safe however the sheet ends.
- * Three senders look after them (the sheet, the app's flush, [CaptureWorker]); [post] lets one through at a time.
+ * Three senders look after them (the sheet, the app's flush, [OutboxWorker]); [post] lets one through at a time.
  */
 object CaptureOutbox {
     /** What became of a capture: filed ([result] null = another sender was faster), waiting for a connection, or refused. */
@@ -68,31 +59,8 @@ object CaptureOutbox {
         val queue = OfflineQueue.shared(app)
         val op = op(id, text, System.currentTimeMillis())
         queue.upsert(op)
-        CaptureWorker.schedule(app)
+        OutboxWorker.schedule(app)
         return scope.async { trySend(api, queue, op) }.await()
-    }
-}
-
-/** Sends waiting captures once there is a connection, also when the app is not opened again. */
-class CaptureWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
-        val queue = OfflineQueue.shared(applicationContext)
-        val waiting = queue.all().filter { it.kind == QueuedOp.CAPTURE && !it.failed }
-        if (waiting.isEmpty()) return Result.success()
-        val api = Uploader.api(applicationContext) ?: return Result.success() // unpaired: the queue is cleared with it
-        val outcomes = waiting.map { CaptureOutbox.trySend(api, queue, it) }
-        return if (outcomes.any { it is CaptureOutbox.Outcome.Later }) Result.retry() else Result.success()
-    }
-
-    companion object {
-        fun schedule(ctx: Context) {
-            val req = OneTimeWorkRequestBuilder<CaptureWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInitialDelay(20, TimeUnit.SECONDS) // the sheet itself sends first
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-                .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("capture-outbox", ExistingWorkPolicy.REPLACE, req)
-        }
     }
 }
 

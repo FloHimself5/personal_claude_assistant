@@ -1,5 +1,10 @@
 package io.github.jarvis.companion.notify
 
+import io.github.jarvis.companion.ui.AppLocale
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.BackgroundSends
+import io.github.jarvis.companion.data.Api
+import io.github.jarvis.companion.R
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -47,16 +52,14 @@ class NotifyReceiver : BroadcastReceiver() {
                     ACTION_JOB_REPLY -> {
                         val text = typed(intent)
                         if (text == null) null else {
-                            api.chat(text, UUID.randomUUID().toString(), replyTo = mid)
-                            "Gesendet: $text"
+                            say(ctx, api, text, mid) ?: "Gesendet: $text"
                         }
                     }
                     ACTION_QUIZ_REPLY -> {
                         val text = typed(intent)
                         if (text == null) null else {
                             val hit = NotifyRules.matchOption(intent.getStringArrayExtra(EXTRA_OPTS)?.toList().orEmpty(), text)
-                            if (hit != null) api.action(mid, hit) else api.chat(text, UUID.randomUUID().toString())
-                            "Gesendet: $text"
+                            (if (hit != null) { api.action(mid, hit); null } else say(ctx, api, text)) ?: "Gesendet: $text"
                         }
                     }
                     ACTION_BUTTON -> {
@@ -67,13 +70,12 @@ class NotifyReceiver : BroadcastReceiver() {
                                 "In ${NotifyRules.SNOOZE_MINUTES} min wieder da"
                             }
                             "TOMORROW" -> {
-                                api.chat("Erinnere mich morgen: ${title.ifBlank { body }}", UUID.randomUUID().toString())
-                                "Auf morgen verschoben"
+                                say(ctx, api, "Erinnere mich morgen: ${title.ifBlank { body }}") ?: "Auf morgen verschoben"
                             }
                             else -> {
-                                if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
-                                else if (aid.isNotEmpty()) api.action(mid, aid)
-                                "Erledigt"
+                                val later = if (aid.startsWith("say:")) say(ctx, api, aid.removePrefix("say:")) else null
+                                if (!aid.startsWith("say:") && aid.isNotEmpty()) api.action(mid, aid)
+                                later ?: "Erledigt"
                             }
                         }
                     }
@@ -103,6 +105,20 @@ class NotifyReceiver : BroadcastReceiver() {
         const val EXTRA_BODY = "body"
         const val EXTRA_KIND = "kind"
         const val EXTRA_TIER = "tier"
+
+        /** Sends [text] to the chat; without a connection it is kept and sent later: then the line to show, else null. */
+        private suspend fun say(ctx: Context, api: Api, text: String, replyTo: String? = null): String? {
+            val op = BackgroundSends.reply(UUID.randomUUID().toString(), text, replyTo, System.currentTimeMillis())
+            try {
+                BackgroundSends.sendReply(api, op)
+                return null
+            } catch (e: Exception) {
+                if (!OfflineLogic.isOffline(e)) throw e
+                BackgroundSends.keep(ctx, op)
+                return AppLocale.wrap(ctx).getString(R.string.notif_reply_later, text)
+            }
+        }
+
         private fun typed(intent: Intent) =
             RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         const val ACTION_BUTTON = "io.github.jarvis.companion.notify.BUTTON"
