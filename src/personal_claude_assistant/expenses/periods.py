@@ -77,10 +77,13 @@ def _parse(t: str, today: date) -> tuple[date, date] | None:
         a, b = MONTHS.get(m[1]), MONTHS.get(m[2])
         if a and b:
             y = int(m[3] or today.year)
+            if not m[3] and date(y - (b < a), a, 1) > today:
+                y -= 1
             return _span(y - (b < a), a, y, b)
     if m := re.fullmatch(r"([a-zäöü]+)(?:\s+(\d{4}))?", t):
         if mo := MONTHS.get(m[1]):
-            return _month_range(int(m[2] or today.year), mo)
+            # without a year: the latest one ("december" asked in January is last month)
+            return _month_range(int(m[2] or today.year - (mo > today.month)), mo)
     return None
 
 

@@ -544,3 +544,11 @@ def test_one_recurring_cost_that_does_not_add_up_never_stops_the_others(tmp_path
     svc.store._db.commit()
     svc.add_recurring("Rent", 50000, 1)
     assert svc.materialise(svc.today().replace(day=28) + timedelta(days=10)) == 1
+
+
+def test_a_date_without_a_year_around_new_year():
+    day = lambda text, today: parse_expense(f"I paid 40 for fireworks, {text}", today).day  # noqa: E731
+    assert day("31.12.", date(2027, 1, 2)) == date(2026, 12, 31)
+    assert day("2.1.", date(2027, 1, 2)) == date(2027, 1, 2)
+    assert day("5.1.2027", date(2026, 12, 30)) == date(2027, 1, 5)
+    assert day("20.12.", date(2026, 12, 22)) == date(2026, 12, 20)

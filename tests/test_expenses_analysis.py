@@ -349,3 +349,11 @@ async def test_app_api_query_breakdown_top(tmp_path, s):
         assert (await c.get("/api/v1/money/query", params={"period": "nope"}, headers=h)).status_code == 400
         assert (await c.get("/api/v1/money/query", params={"payer": "zed"}, headers=h)).status_code == 404
         assert (await c.get("/api/v1/money/query", params={"sort": "x"}, headers=h)).status_code == 400
+
+
+def test_month_names_without_a_year_mean_the_latest_one():
+    jan = date(2027, 1, 2)
+    assert parse_period("december", jan)[:2] == ("2026-12-01", "2026-12-31")
+    assert parse_period("january", jan)[:2] == ("2027-01-01", "2027-01-31")
+    assert parse_period("oct-dec", jan)[:2] == ("2026-10-01", "2026-12-31")
+    assert parse_period("december 2027", jan)[:2] == ("2027-12-01", "2027-12-31")
