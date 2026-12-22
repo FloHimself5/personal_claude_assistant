@@ -385,6 +385,19 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture" />
         </receiver>
+        <!-- "Scan" widget: camera at once, then receipt or letter; not shown over the lock screen -->
+        <activity
+            android:name=".capture.ScanActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/w_scan"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Companion.Sheet" />
+        <receiver android:name=".capture.ScanReceiver" android:exported="true" android:label="@string/widget_scan">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_scan" />
+        </receiver>
         <receiver android:name=".widget.NextUpReceiver" android:exported="true" android:label="@string/widget_next_up">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_up" />

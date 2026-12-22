@@ -256,7 +256,7 @@ private fun Answer(text: String, modifier: Modifier = Modifier, muted: Boolean =
 
 /** Like the app's pill, but at least 48 dp high and with a label that may wrap (approval texts, large fonts). */
 @Composable
-private fun TalkButton(text: String, modifier: Modifier = Modifier, strong: Boolean = false, onClick: () -> Unit) {
+internal fun TalkButton(text: String, modifier: Modifier = Modifier, strong: Boolean = false, onClick: () -> Unit) {
     val shape = Jarvis.Control
     Box(
         modifier.heightIn(min = TOUCH).widthIn(min = TOUCH).clip(shape)

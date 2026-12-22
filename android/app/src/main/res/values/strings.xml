@@ -45,6 +45,26 @@
     <string name="widget_briefing_desc">What matters today: the top items of the morning briefing</string>
     <string name="widget_scenes">Jarvis: Home scenes</string>
     <string name="widget_scenes_desc">Light scene buttons and All off; one tap, no app</string>
+    <string name="widget_scan">Jarvis: Scan</string>
+    <string name="widget_scan_desc">One tap opens the camera: photograph a receipt or a letter and Jarvis files it</string>
+    <string name="w_scan">Scan a receipt or letter</string>
+    <string name="w_scan_waiting">Scan. One photo still has to be sorted</string>
+    <string name="scan_which">Receipt or letter?</string>
+    <string name="scan_receipt">Receipt</string>
+    <string name="scan_receipt_sub">Becomes an expense you confirm</string>
+    <string name="scan_letter">Letter</string>
+    <string name="scan_letter_sub">Jarvis reads it, files it and keeps the deadline</string>
+    <string name="scan_photo">Your photo</string>
+    <string name="scan_kept">The photo stays on this phone until you choose.</string>
+    <string name="scan_new_photo">New photo</string>
+    <string name="scan_delete">Delete photo</string>
+    <string name="scan_open_camera">Open camera</string>
+    <string name="scan_sending_sub">Jarvis is reading the photo. You can close this, it goes on by itself.</string>
+    <string name="scan_waiting">Saved, not sent yet</string>
+    <string name="scan_waiting_sub">Jarvis is not reachable right now. The photo is saved on this phone and goes out by itself as soon as he is back.</string>
+    <string name="scan_refused">The server did not take the photo. It is still saved: in the app under "Waiting to send" you can try again.</string>
+    <string name="scan_not_kept">The photo could not be saved. Is the phone\'s storage full? Please take it again.</string>
+    <string name="scan_not_queued">That did not work. The photo is still here, try again.</string>
     <!-- more tab, connections, setup, update, notifications, tools (generated pairs with values-de) -->
     <string name="tab_more">Apps</string>
     <string name="sec_jarvis_title">Jarvis</string>

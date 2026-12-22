@@ -20,7 +20,7 @@ object WidgetRefresh {
     )
 
     private fun widgets(): List<GlanceAppWidget> =
-        data() + listOf(TalkOrbWidget(), io.github.jarvis.companion.capture.CaptureWidget(), io.github.jarvis.companion.money.ExpenseWidget())
+        data() + listOf(TalkOrbWidget(), io.github.jarvis.companion.capture.ScanWidget(), io.github.jarvis.companion.capture.CaptureWidget(), io.github.jarvis.companion.money.ExpenseWidget())
 
     suspend fun allNow(ctx: Context) {
         widgets().forEach { w -> runCatching { w.redrawPlaced(ctx) } }

@@ -28,7 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,26 +69,29 @@ internal fun scanTemp(ctx: Context, uri: Uri, ext: String): File? = runCatching 
  * "Scan document": Google's ML Kit Document Scanner (edge detection, crop, multi-page; on-device, its own UI, no
  * camera permission). The PDF it makes is uploaded (or its JPEG pages when there is no PDF). When the scanner is
  * unavailable (no Play services / module not installable) it falls back to the camera plus a manual crop.
+ * [pdf] false: always the pages as JPEGs. [onCancel]: closed without a photo.
  */
 @Composable
-fun rememberDocScanner(onFiles: (List<File>) -> Unit): () -> Unit {
+fun rememberDocScanner(pdf: Boolean = true, onCancel: () -> Unit = {}, onFiles: (List<File>) -> Unit): () -> Unit {
     val ctx = LocalContext.current
-    var fallback by remember { mutableStateOf(false) }
+    var fallback by rememberSaveable { mutableStateOf(false) }
+    fun done(files: List<File>) = if (files.isEmpty()) onCancel() else onFiles(files)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        if (res.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val scan = GmsDocumentScanningResult.fromActivityResultIntent(res.data) ?: return@rememberLauncherForActivityResult
-        val pdf = scan.pdf?.uri?.let { scanTemp(ctx, it, "pdf") }
-        val files = if (pdf != null) listOf(pdf) else scan.pages.orEmpty().mapNotNull { scanTemp(ctx, it.imageUri, "jpg") }
-        if (files.isNotEmpty()) onFiles(files)
+        val scan = if (res.resultCode == Activity.RESULT_OK) GmsDocumentScanningResult.fromActivityResultIntent(res.data) else null
+        val doc = if (pdf) scan?.pdf?.uri?.let { scanTemp(ctx, it, "pdf") } else null
+        done(if (doc != null) listOf(doc) else scan?.pages.orEmpty().mapNotNull { scanTemp(ctx, it.imageUri, "jpg") })
     }
-    if (fallback) CameraCropScanner(onDone = { fallback = false; if (it.isNotEmpty()) onFiles(it) })
-    return remember(ctx) {
+    if (fallback) CameraCropScanner(onDone = { fallback = false; done(it) })
+    return remember(ctx, pdf) {
         {
             val act = ctx.activity()
             val opts = GmsDocumentScannerOptions.Builder()
                 .setGalleryImportAllowed(true)
                 .setPageLimit(10)
-                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .apply {
+                    if (pdf) setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                    else setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                }
                 .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                 .build()
             if (act == null) {
@@ -106,9 +112,11 @@ fun rememberDocScanner(onFiles: (List<File>) -> Unit): () -> Unit {
 @Composable
 private fun CameraCropScanner(onDone: (List<File>) -> Unit) {
     val ctx = LocalContext.current
-    val pages = remember { mutableStateListOf<File>() }
-    var shot by remember { mutableStateOf<File?>(null) }
-    var cropping by remember { mutableStateOf<File?>(null) }
+    // saved: the camera app may push this one out of memory, and the photo must still be there afterwards
+    val pages = rememberSaveable(saver = listSaver({ l -> l.map(File::getPath) }, { l -> l.map { File(it) }.toMutableStateList() })) { mutableStateListOf<File>() }
+    var shot by rememberSaveable { mutableStateOf<File?>(null) }
+    var cropping by rememberSaveable { mutableStateOf<File?>(null) }
+    var started by rememberSaveable { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot
         if (ok && f != null) cropping = f else { f?.delete(); if (pages.isEmpty()) onDone(emptyList()) }
@@ -126,10 +134,10 @@ private fun CameraCropScanner(onDone: (List<File>) -> Unit) {
         if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) take()
         else perm.launch(android.Manifest.permission.CAMERA)
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) { start() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (!started) { started = true; start() } }
     val file = cropping
     if (file != null) {
-        CropDialog(file, onCropped = { out -> file.delete(); cropping = null; pages += out }, onCancel = { file.delete(); cropping = null })
+        CropDialog(file, onCropped = { out -> file.delete(); cropping = null; pages += out }, onCancel = { file.delete(); cropping = null; if (pages.isEmpty()) onDone(emptyList()) })
     } else if (pages.isNotEmpty() && shot == null) {
         AlertDialog(
             onDismissRequest = {},
