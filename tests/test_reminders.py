@@ -104,6 +104,18 @@ async def test_morning_bundled_into_one_message(env):
     ]
 
 
+async def test_short_notice_todo_left_open_is_not_announced_again_after_a_month(env):
+    todos, svc, sink = env
+    t = todos.add("tea")
+    todos._db.execute(
+        "UPDATE todos SET due=?, created_at=? WHERE id=?", ("2026-03-10 15:20", "2026-03-10T15:00:00", t.id)
+    )
+    todos._db.commit()
+    for day in ("2026-03-10 15:20", "2026-04-09 15:19", "2026-04-09 15:21", "2026-04-20 09:00"):
+        await svc.tick(dt(day))
+    assert len(sink.texts) == 1
+
+
 async def test_changed_deadline_rearms(env):
     todos, svc, sink = env
     t = todos.add("call", due="2026-03-10 15:00")
