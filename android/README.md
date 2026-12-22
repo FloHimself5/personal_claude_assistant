@@ -67,7 +67,25 @@ may clear it too). Chat links are signed and expire after 15 minutes; reopen the
 
 ## Widgets
 
-Three home-screen widgets (Jetpack Glance) fed by `GET /api/v1/widgets`:
+### Talk to Jarvis
+
+Ask from the home screen without opening the app. Two widgets, both resizable:
+
+- **Talk to Jarvis (orb)** (1x1): tap it and speak.
+- **Talk to Jarvis** (4x1, formerly *Ask Jarvis*): orb and mic listen, the text line opens the keyboard. A taller one also
+  shows the next appointment.
+
+A tap opens a sheet over the home screen (`widget/TalkActivity.kt`, its own task). It shows what you said, streams the
+answer and plays the spoken reply. Tap the orb again to interrupt or ask a follow-up; approvals show their buttons there;
+*Open in app* goes to the same conversation. Closing the sheet, pressing home or locking the phone ends listening and
+speaking at once; an answer still on its way arrives in the chat. The sheet never shows over the lock screen.
+
+The widgets show no message text unless *Notifications → Show message text on widgets* is on (off by default, applies to
+the Messages widget too). On Android 16+ widgets with personal content opt out of the lock screen (`res/xml-v36`).
+
+### Data widgets
+
+Among others, fed by `GET /api/v1/widgets`:
 
 - **Next up**: the next appointment (today/tomorrow), leave-by time, line and delay from the transit service;
   highlighted when delayed or cancelled.
@@ -75,9 +93,10 @@ Three home-screen widgets (Jetpack Glance) fed by `GET /api/v1/widgets`:
 - **Job hunt**: one line from the job-hunt pipeline; tap → asks Jarvis how it's going.
 
 **Add one**: long-press the home screen → *Widgets* → *Jarvis* → drag *Next up*, *Todos* or *Job hunt* onto the
-screen (resizable). **Refresh**: every 30 min (WorkManager, needs network), when the app opens, about 30 s after
-a new Jarvis message while the background connection runs (Notifications), and when you tap the title or the
-"updated … ↻" line (bypasses the server's 5-minute cache). Offline, the last data stays with "offline · …".
+screen (resizable). **Refresh**: every 15 min (WorkManager, needs network), when the app opens, about 30 s after
+a new Jarvis message while the background connection runs (Notifications), and when you tap ↻
+(bypasses the server's 5-minute cache). Offline, the last data stays with "… · offline"; other widgets say "As of 14:05"
+once their data is older than an hour.
 
 ## Shortcuts, tile and voice
 
@@ -100,7 +119,7 @@ a new Jarvis message while the background connection runs (Notifications), and w
 
 Jarvis registers a voice interaction service, so it can be the phone's **digital assistant**: long-press power (or the
 assist gesture / headset button) shows a compact overlay and starts push-to-talk at once; the answer streams into the
-overlay (same engine as the Ask widget), **Open chat ›** continues in the app. Set it once: *More → Make Jarvis your
+overlay (same engine as the Talk widgets), **Open chat ›** continues in the app. Set it once: *More → Make Jarvis your
 assistant* (opens Settings → Default digital assistant app). Limits: Samsung hides it behind **Settings → Apps →
 Choose default apps → Device assistance app** (and the side key may need "Wake Bixby" set to *double press* for
 long-press to reach it); some launchers or OEMs keep their own gesture. Needs the microphone permission (open Jarvis

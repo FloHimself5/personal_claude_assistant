@@ -24,9 +24,11 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -35,6 +37,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.size
 import androidx.glance.layout.padding
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -67,20 +71,27 @@ class RefreshAction : ActionCallback {
 @Composable
 private fun Frame(title: String, updated: String, content: @Composable () -> Unit) {
     Column(
-        GlanceModifier.fillMaxSize().background(GlanceTheme.colors.widgetBackground).cornerRadius(16.dp).padding(12.dp),
+        GlanceModifier.fillMaxSize().background(GlanceTheme.colors.widgetBackground).cornerRadius(16.dp).padding(start = 12.dp, bottom = 8.dp),
     ) {
-        Row(GlanceModifier.fillMaxWidth().clickable(actionRunCallback<RefreshAction>()), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface), maxLines = 1)
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(GlanceModifier.defaultWeight()) {
+                Text(title, style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface), maxLines = 1)
+                Text(updated, style = TextStyle(fontSize = 11.sp, color = GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
+            }
+            RefreshButton()
         }
-        content()
-        Spacer(GlanceModifier.height(4.dp))
-        Text(
-            "$updated · ↻",
-            modifier = GlanceModifier.clickable(actionRunCallback<RefreshAction>()),
-            style = TextStyle(fontSize = 11.sp, color = GlanceTheme.colors.onSurfaceVariant),
-            maxLines = 1,
-        )
+        Column(GlanceModifier.fillMaxWidth().padding(end = 12.dp)) { content() }
     }
+}
+
+/** 48 dp "↻". */
+@Composable
+private fun RefreshButton() {
+    val label = L(R.string.w_refresh)
+    Box(
+        GlanceModifier.size(48.dp).clickable(actionRunCallback<RefreshAction>()).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text("↻", style = TextStyle(fontSize = 20.sp, color = GlanceTheme.colors.primary)) }
 }
 
 private fun body(color: ColorProvider, bold: Boolean = false) =
@@ -102,11 +113,11 @@ class NextUpWidget : JarvisWidget() {
         val ctx = LocalContext.current
         val (d, at, err) = widgetData()
         val n = d?.nextUp
-        Frame(L(R.string.w_next_up), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
+        Frame(L(R.string.w_next_up), WidgetFormat.updated(at, System.currentTimeMillis(), err != null, strs())) {
             Column(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openApp(ctx)))) {
-                Text(WidgetFormat.nextTitle(n), style = body(GlanceTheme.colors.onSurface, bold = true), maxLines = 1)
-                Text(WidgetFormat.nextWhen(n), style = body(GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
-                WidgetFormat.leaveLine(n)?.let {
+                Text(WidgetFormat.nextTitle(n, strs()), style = body(GlanceTheme.colors.onSurface, bold = true), maxLines = 1)
+                Text(WidgetFormat.nextWhen(n, strs()), style = body(GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
+                WidgetFormat.leaveLine(n, strs())?.let {
                     Text(it, style = body(if (WidgetFormat.leaveAlert(n)) ALERT else GlanceTheme.colors.primary, bold = true), maxLines = 2)
                 }
             }
@@ -119,12 +130,12 @@ class TodosWidget : JarvisWidget() {
     override fun Content() {
         val ctx = LocalContext.current
         val (d, at, err) = widgetData()
-        Frame(WidgetFormat.todosHeader(d), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
+        Frame(WidgetFormat.todosHeader(d, strs()), WidgetFormat.updated(at, System.currentTimeMillis(), err != null, strs())) {
             Column(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openApp(ctx, MainActivity.ACTION_SAY, "/todos")))) {
                 val items = d?.todos.orEmpty()
                 if (items.isEmpty()) Text(L(R.string.w_nothing_open), style = body(GlanceTheme.colors.onSurfaceVariant))
                 items.forEach { t ->
-                    Text(WidgetFormat.todoLine(t), style = body(if (t.overdue) ALERT else GlanceTheme.colors.onSurface), maxLines = 1)
+                    Text(WidgetFormat.todoLine(t, strs()), style = body(if (t.overdue) ALERT else GlanceTheme.colors.onSurface), maxLines = 1)
                 }
             }
         }
@@ -136,9 +147,9 @@ class JobHuntWidget : JarvisWidget() {
     override fun Content() {
         val ctx = LocalContext.current
         val (d, at, err) = widgetData()
-        Frame(L(R.string.w_job_hunt), WidgetFormat.updated(at, System.currentTimeMillis(), err)) {
+        Frame(L(R.string.w_job_hunt), WidgetFormat.updated(at, System.currentTimeMillis(), err != null, strs())) {
             Text(
-                WidgetFormat.jobLine(d),
+                WidgetFormat.jobLine(d, strs()),
                 modifier = GlanceModifier.clickable(actionStartActivity(openApp(ctx, MainActivity.ACTION_SAY, "How is my job hunt going?"))),
                 style = body(GlanceTheme.colors.onSurface),
                 maxLines = 3,
@@ -147,18 +158,13 @@ class JobHuntWidget : JarvisWidget() {
     }
 }
 
-/** Bumps every placed widget's state so it recomposes with the stored data. */
-internal suspend fun bumpAll(ctx: Context) {
-    val m = GlanceAppWidgetManager(ctx)
+/** Redraws every placed instance with the stored data; the stamp makes a still running composition read it again. */
+internal suspend fun GlanceAppWidget.redrawPlaced(ctx: Context) {
+    val ids = GlanceAppWidgetManager(ctx).getGlanceIds(javaClass)
+    if (ids.isEmpty()) return
     val now = System.currentTimeMillis()
-    listOf(
-        NextUpWidget::class.java, TodosWidget::class.java, JobHuntWidget::class.java,
-        ShoppingWidget::class.java, TodayWidget::class.java, ScenesWidget::class.java,
-        RoomsWidget::class.java, AgentsWidget::class.java, MessagesWidget::class.java,
-        ParkingWidget::class.java, BriefingWidget::class.java, LearnWidget::class.java,
-    ).forEach { cls ->
-        m.getGlanceIds(cls).forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
-    }
+    ids.forEach { id -> updateAppWidgetState(ctx, id) { it[STAMP] = now } }
+    updateAll(ctx)
 }
 
 abstract class JarvisWidgetReceiver : GlanceAppWidgetReceiver() {

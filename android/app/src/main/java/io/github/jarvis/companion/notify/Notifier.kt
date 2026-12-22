@@ -128,6 +128,8 @@ object Notifier {
         val isShown = m.id in shown
         if (!NotifyRules.shouldPost(type, m, isShown, System.currentTimeMillis() / 1000.0)) return
         if (AppVisibility.chatVisible || !canPost(ctx)) return
+        val live = AppVisibility.overlayVisible && io.github.jarvis.companion.widget.AskService.active
+        if (io.github.jarvis.companion.widget.TalkLogic.coveredByOverlay(live, AppVisibility.wasSeen(m.id), m.notice.kind)) return
         post(ctx, m, silent = isShown)
         shown += m.id
         while (shown.size > 50) shown.remove(shown.first())

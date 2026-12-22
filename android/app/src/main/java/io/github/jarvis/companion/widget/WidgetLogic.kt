@@ -20,9 +20,6 @@ object WidgetLogic {
     fun shopLines(items: List<ShopEntry>, me: String, max: Int): List<ShopLine> =
         items.take(max).map { ShopLine(it.id, it.text, KitchenFormat.qty(it.qty, it.unit), KitchenFormat.byOther(it.addedByInstance, me)) }
 
-    /** "+3 more" when the widget is too small for the whole list, else null. */
-    fun more(total: Int, shown: Int): String? = (total - shown).takeIf { it > 0 }?.let { "+$it more" }
-
     /** Next [max] rows of the day: untimed rows first as the server sorts them, finished rows skipped. */
     fun todayRows(items: List<TodayItem>, max: Int = 3): List<TodayItem> = items.filter { !it.done }.take(max)
 
@@ -62,7 +59,4 @@ object WidgetLogic {
         selected.size >= MAX_SCENES -> selected
         else -> selected + id
     }
-
-    /** Rows that fit in a widget of [heightDp] (header 32 dp, row 36 dp), at least one. */
-    fun rowsFor(heightDp: Int, header: Int = 40, row: Int = 36): Int = ((heightDp - header) / row).coerceAtLeast(1)
 }

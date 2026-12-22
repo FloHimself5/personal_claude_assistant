@@ -30,11 +30,14 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -46,17 +49,35 @@ import io.github.jarvis.companion.data.parseHome
 import io.github.jarvis.companion.data.LearnLogic
 import io.github.jarvis.companion.data.LearnWidgetLogic
 import io.github.jarvis.companion.location.Uploader
-import io.github.jarvis.companion.ui.Jarvis
+import io.github.jarvis.companion.ui.Appearance
+import io.github.jarvis.companion.ui.Palette
+import io.github.jarvis.companion.ui.Palettes
+import io.github.jarvis.companion.ui.ThemeMode
 import org.json.JSONObject
 
-/** "Jarvis Core" look for the glass widgets: colours from [Jarvis] (Theme.kt), not Material You. */
+/**
+ * "Jarvis Core" look for the glass widgets: colours from the app's palette, not Material You. With the theme on
+ * "system" both sets travel with the widget and the launcher picks one, so a day/night switch needs no redraw.
+ */
 internal object Glass {
-    val text = ColorProvider(Jarvis.Text)
-    val muted = ColorProvider(Jarvis.TextMuted)
-    val accent = ColorProvider(Jarvis.Accent)
-    val warn = ColorProvider(Jarvis.Warn)
-    val ok = ColorProvider(Jarvis.Ok)
-    val divider = ColorProvider(Color(0x2E8CDCFF))
+    private val followsSystem get() = Appearance.mode == ThemeMode.SYSTEM
+
+    private fun color(pick: (Palette) -> Long): ColorProvider {
+        fun of(dark: Boolean) = Color(pick(Palettes.resolve(Appearance.accent, dark)))
+        return if (followsSystem) androidx.glance.color.ColorProvider(day = of(false), night = of(true)) else ColorProvider(of(Appearance.dark))
+    }
+
+    private fun shape(system: Int, light: Int, dark: Int) = if (followsSystem) system else if (Appearance.dark) dark else light
+
+    val text get() = color { it.text }
+    val muted get() = color { it.textMuted }
+    val accent get() = color { it.accent }
+    val warn get() = color { it.warn }
+    val ok get() = color { it.ok }
+    val divider get() = color { it.borderSoft }
+
+    val card get() = shape(R.drawable.bg_glass_card_system, R.drawable.bg_glass_card_light, R.drawable.bg_glass_card)
+    val pill get() = shape(R.drawable.bg_glass_pill_system, R.drawable.bg_glass_pill_light, R.drawable.bg_glass_pill)
 
     fun t(color: ColorProvider = text, size: Int = 13, bold: Boolean = false) =
         TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal)
@@ -79,7 +100,7 @@ internal fun GlassCard(
 ) {
     Column(
         modifier.fillMaxSize()
-            .background(ImageProvider(if (pill) R.drawable.bg_glass_pill else R.drawable.bg_glass_card))
+            .background(ImageProvider(if (pill) Glass.pill else Glass.card))
             .padding(horizontal = (pad + 2).dp, vertical = pad.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
@@ -118,6 +139,19 @@ internal fun L(id: Int, vararg args: Any): String = io.github.jarvis.companion.u
 @Composable
 private fun Hint(text: String) = Text(text, style = Glass.t(Glass.muted), maxLines = 2)
 
+/** How old a feed is, once it is too old to pass as current; null while fresh. */
+@Composable
+internal fun asOf(feed: String): String? {
+    val store = WidgetStore.get(LocalContext.current)
+    return WidgetFormat.asOf(store.feedAt(feed), System.currentTimeMillis(), store.error != null, strs())
+}
+
+/** [asOf] as a small line of its own. */
+@Composable
+internal fun AsOf(feed: String) {
+    asOf(feed)?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
+}
+
 private fun feedModel(ctx: Context, name: String): Pair<String?, Boolean> =
     WidgetStore.get(ctx).let { it.feed(name) to it.feedOff(name) }
 
@@ -146,7 +180,7 @@ class AgentsWidget : FeedWidget() {
                 else -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight()) {
                         Text(AgentsLogic.line(s, strs()), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
-                        AgentsLogic.more(s, strs())?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
+                        listOfNotNull(AgentsLogic.more(s, strs()), asOf(WidgetStore.FEED_JOBS)).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
                     }
                     AgentsLogic.chip(s, strs())?.let { Chip(it, "warn") }
                 }
@@ -179,7 +213,9 @@ class MessagesWidget : FeedWidget() {
                         Text(m.person, modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 14, bold = true), maxLines = 1)
                         if (m.unread) Chip(L(R.string.badge_new))
                     }
-                    Text(MessageLogic.snippet(m.text), style = Glass.t(Glass.muted, 12), maxLines = 1)
+                    // message text only when the owner allowed it: a home screen is easily read by others
+                    val line = if (WidgetPrivacy.showText(ctx)) MessageLogic.snippet(m.text) else L(if (m.unread) R.string.w_new_message else R.string.w_last_message)
+                    Text(listOfNotNull(line, asOf(WidgetStore.FEED_MESSAGE)).joinToString(" · "), style = Glass.t(Glass.muted, 12), maxLines = 1)
                 }
             }
         }
@@ -234,6 +270,7 @@ class BriefingWidget : FeedWidget() {
         GlassCard(GlanceModifier.clickable(actionStartActivity(goToTab(ctx, "today")))) {
             Column(GlanceModifier.fillMaxWidth()) {
                 Text(L(R.string.w_matters), style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                AsOf(WidgetStore.FEED_BRIEFING)
                 Spacer(GlanceModifier.height(4.dp))
                 when {
                     off -> Hint(L(R.string.w_briefing_off))
@@ -279,22 +316,25 @@ class RoomsWidget : GlanceAppWidget() {
                     val rows = RoomsLogic.rows(home)
                     if (rows.isEmpty()) Hint(L(R.string.w_no_rooms))
                     rows.take(slots).forEach { r ->
-                        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(GlanceModifier.fillMaxWidth().height(RoomsLogic.ROW_DP.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(RoomsLogic.icon(r), modifier = GlanceModifier.width(26.dp), style = Glass.t(Glass.text, 15))
                             Text(r.name, modifier = GlanceModifier.defaultWeight(), style = Glass.t(Glass.text, 13, bold = true), maxLines = 1)
                             Text(RoomsLogic.value(r, strs()), modifier = GlanceModifier.padding(end = 8.dp), style = Glass.mono(if (r.on) Glass.accent else Glass.muted, 12), maxLines = 1)
-                            Chip(
-                                RoomsLogic.pill(r, strs()),
-                                if (r.on) "accent" else "off",
-                                GlanceModifier.clickable(
+                            val state = RoomsLogic.pill(r, strs())
+                            // the pill stays small, the area that reacts is the whole row height
+                            Box(
+                                GlanceModifier.width(56.dp).fillMaxHeight().clickable(
                                     actionRunCallback<RoomToggleAction>(
                                         actionParametersOf(ROOM_ID to r.id, ROOM_KIND to r.kind, ROOM_ON to r.on),
                                     ),
-                                ),
-                            )
+                                ).semantics { contentDescription = "${r.name}: $state" },
+                                contentAlignment = Alignment.Center,
+                            ) { Chip(state, if (r.on) "accent" else "off") }
                         }
                     }
-                    if (rows.size > slots) Text(L(R.string.w_more, rows.size - slots), style = Glass.t(Glass.muted, 11))
+                    val more = if (rows.size > slots) L(R.string.w_more, rows.size - slots) else null
+                    listOfNotNull(more, asOf(WidgetStore.FEED_HOME)).joinToString(" · ").takeIf { it.isNotEmpty() }
+                        ?.let { Text(it, style = Glass.t(Glass.muted, 11), maxLines = 1) }
                 }
             }
         }
@@ -355,6 +395,7 @@ class LearnWidget : FeedWidget() {
                             style = Glass.t(Glass.muted, 11), maxLines = 1,
                         )
                         val words = LearnWidgetLogic.wordsLine(t)
+                        AsOf(WidgetStore.FEED_LEARN)
                         if (words.isNotEmpty()) Text(words, style = Glass.t(Glass.accent, 12), maxLines = 1)
                     }
                     Chip(L(R.string.w_learn_start), modifier = GlanceModifier.clickable(session))

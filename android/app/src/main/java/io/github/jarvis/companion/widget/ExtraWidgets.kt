@@ -24,6 +24,8 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
@@ -36,8 +38,11 @@ import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.size
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -66,7 +71,7 @@ private fun small(color: ColorProvider, bold: Boolean = false, size: Int = 13) =
     TextStyle(fontSize = size.sp, fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal, color = color)
 
 @Composable
-private fun Card(modifier: GlanceModifier = GlanceModifier, content: @Composable () -> Unit) {
+private fun Card(modifier: GlanceModifier = GlanceModifier, content: @Composable androidx.glance.layout.ColumnScope.() -> Unit) {
     Column(
         modifier.fillMaxSize().background(GlanceTheme.colors.widgetBackground).cornerRadius(16.dp).padding(10.dp),
     ) { content() }
@@ -91,7 +96,6 @@ class ShoppingWidget : GlanceAppWidget() {
         val store = WidgetStore.get(ctx)
         val raw = store.feed(WidgetStore.FEED_SHOPPING)
         val items = raw?.let { runCatching { KitchenParse.shopping(JSONObject(it)) }.getOrNull() }
-        val rows = WidgetLogic.rowsFor(LocalSize.current.height.value.toInt())
         Card {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -100,21 +104,22 @@ class ShoppingWidget : GlanceAppWidget() {
                     style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface),
                     maxLines = 1,
                 )
-                Text(
-                    "+",
-                    modifier = GlanceModifier.padding(horizontal = 8.dp).clickable(actionStartActivity(quickAdd(ctx))),
-                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, color = GlanceTheme.colors.primary),
-                )
+                val add = L(R.string.w_add_item)
+                Box(
+                    GlanceModifier.size(48.dp).clickable(actionStartActivity(quickAdd(ctx))).semantics { contentDescription = add },
+                    contentAlignment = Alignment.Center,
+                ) { Text("+", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, color = GlanceTheme.colors.primary)) }
             }
+            asOf(WidgetStore.FEED_SHOPPING)?.let { Text(it, style = small(GlanceTheme.colors.onSurfaceVariant, size = 11), maxLines = 1) }
             when {
                 store.feedOff(WidgetStore.FEED_SHOPPING) -> Hint(L(R.string.w_kitchen_off))
                 items == null -> Hint(L(R.string.w_load_list))
                 items.isEmpty() -> Text(L(R.string.w_all_done), style = small(GlanceTheme.colors.primary, bold = true, size = 15))
                 else -> {
-                    val lines = WidgetLogic.shopLines(items, store.instanceName, rows)
-                    lines.forEach { l ->
-                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            CheckBox(false, actionRunCallback<CheckShoppingAction>(actionParametersOf(ITEM to l.id)))
+                    val lines = WidgetLogic.shopLines(items, store.instanceName, MAX_ITEMS)
+                    LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) { items(lines, { it.id.toLong() }) { l ->
+                        Row(GlanceModifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CheckBox(false, actionRunCallback<CheckShoppingAction>(actionParametersOf(ITEM to l.id)), GlanceModifier.size(48.dp))
                             Column(GlanceModifier.defaultWeight()) {
                                 Text(
                                     listOf(l.name, l.qty).filter { it.isNotEmpty() }.joinToString(" · "),
@@ -124,16 +129,14 @@ class ShoppingWidget : GlanceAppWidget() {
                                 l.by?.let { Text(it, style = small(GlanceTheme.colors.primary, size = 10), maxLines = 1) }
                             }
                         }
-                    }
-                    WidgetLogic.more(items.size, lines.size)?.let {
-                        Text(it, modifier = GlanceModifier.clickable(actionStartActivity(goTo(ctx, "shopping"))), style = small(GlanceTheme.colors.onSurfaceVariant, size = 11))
-                    }
+                    } }
                 }
             }
         }
     }
 
     companion object {
+        private const val MAX_ITEMS = 60
         val ITEM = ActionParameters.Key<Int>("item")
     }
 }
@@ -189,7 +192,7 @@ class TodayWidget : GlanceAppWidget() {
                 data == null -> Hint(L(R.string.w_load_today))
                 CommuteFormat.show(commute, nowHm) -> CommuteLayout(commute!!, data, nowHm)
                 else -> Column(GlanceModifier.fillMaxWidth()) {
-                    Text(L(R.string.sec_today_title), style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                    Text(listOfNotNull(L(R.string.sec_today_title), asOf(WidgetStore.FEED_TODAY)).joinToString(" · "), style = Glass.mono(Glass.accent, 12), maxLines = 1)
                     Spacer(GlanceModifier.height(2.dp))
                     val rows = WidgetLogic.todayRows(data.items)
                     if (rows.isEmpty()) Text(L(R.string.w_nothing_more), style = Glass.t(Glass.accent, 14, bold = true))
@@ -275,7 +278,7 @@ class ScenesWidget : GlanceAppWidget() {
             scenes.forEach { s ->
                 SceneButton(s.name, pressed?.takeIf { it.first == s.id }?.second, actionRunCallback<SceneAction>(actionParametersOf(SCENE to s.id)))
             }
-            SceneButton("All off", pressed?.takeIf { it.first == ALL_OFF }?.second, actionRunCallback<SceneAction>(actionParametersOf(SCENE to ALL_OFF)), quiet = true)
+            SceneButton(L(R.string.w_all_off), pressed?.takeIf { it.first == ALL_OFF }?.second, actionRunCallback<SceneAction>(actionParametersOf(SCENE to ALL_OFF)), quiet = true)
         }
     }
 

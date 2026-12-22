@@ -1,11 +1,10 @@
 package io.github.jarvis.companion.widget
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -24,34 +23,77 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.action.actionStartService
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
-import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import io.github.jarvis.companion.MainActivity
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.Appearance
+import io.github.jarvis.companion.ui.OrbState
+import io.github.jarvis.companion.ui.orbBitmap
 
 private val PAGE_DELTA = androidx.glance.action.ActionParameters.Key<Int>("delta")
 private val PAGE_MAX = androidx.glance.action.ActionParameters.Key<Int>("max")
 
+/** Opens the Talk overlay (never the app). */
+private fun talk(ctx: Context, mode: TalkMode): Action = actionStartActivity(TalkActivity.intent(ctx, mode))
+
+/** The app's own orb in the state of the running question, drawn once for this size. */
+@Composable
+private fun OrbImage(state: OrbState, side: Dp, modifier: GlanceModifier = GlanceModifier) {
+    val px = (side.value * LocalContext.current.resources.displayMetrics.density).toInt().coerceIn(48, MAX_ORB_PX)
+    val hue = Appearance.accent.hue
+    val dark = Appearance.dark
+    val bmp = remember(state, px, hue, dark) { orbBitmap(state, hue, dark, px) }
+    Image(ImageProvider(bmp), L(R.string.w_talk), modifier.size(side))
+}
+
+/** Orb only, as large as the widget allows; the whole area is the button. */
+@Composable
+private fun OrbOnly(face: TalkFace) {
+    val ctx = LocalContext.current
+    val size = LocalSize.current
+    Box(GlanceModifier.fillMaxSize().clickable(talk(ctx, face.mode)), contentAlignment = Alignment.Center) {
+        OrbImage(face.orb, minOf(size.width, size.height))
+    }
+}
+
+/** Small "Talk to Jarvis" widget: just the orb. A tap opens the overlay and it listens. */
+class TalkOrbWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            GlanceTheme {
+                currentState(STAMP)
+                val ctx = LocalContext.current
+                OrbOnly(TalkFace.of(AskStore.load(ctx), showText = false, strs()))
+            }
+        }
+    }
+}
+
+class TalkOrbReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = TalkOrbWidget()
+}
+
 /**
- * Search-bar widget with a voice round trip inside it: the bar text opens the chat with the keyboard, the mic
- * records in [AskService] (no app), then the widget shows the transcript and Jarvis's answer ([AskState]).
- * 4x1 shows the first lines, taller sizes scroll the whole answer.
+ * Wide "Talk to Jarvis" widget: the orb (and the mic) listen, the text line types, both in the overlay over the home
+ * screen. Below the line: the next appointment, or the last answer when the owner allowed message text on widgets.
  */
 class AskWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -60,54 +102,36 @@ class AskWidget : GlanceAppWidget() {
         provideContent { GlanceTheme { AskBar() } }
     }
 
-    private fun openChat(ctx: Context, action: String = MainActivity.ACTION_ASK) =
-        Intent(ctx, MainActivity::class.java).setAction(action)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-
-    private fun service(ctx: Context, action: String): Action =
-        actionStartService(AskService.intent(ctx, action), isForegroundService = true)
-
     @Composable
     private fun AskBar() {
         currentState(STAMP) // subscribe: AskStore bumps it on every step
         val ctx = LocalContext.current
-        val st = AskStore.load(ctx)
         val size = LocalSize.current
-        val chat = actionStartActivity(openChat(ctx))
-        // no microphone permission yet: the one case that opens the app (its permission flow)
-        val mic = if (AskService.micGranted(ctx)) service(ctx, AskService.ACTION_TOGGLE) else actionStartActivity(openChat(ctx, MainActivity.ACTION_MEMO))
-        val bg = GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp).background(ImageProvider(R.drawable.bg_glass_pill))
-        when (st.phase) {
-            AskPhase.IDLE -> Bar(bg, ctx.getString(R.string.widget_ask_hint), Glass.muted, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent)
-            AskPhase.LISTENING, AskPhase.SENDING, AskPhase.THINKING, AskPhase.STREAMING -> Row(bg, verticalAlignment = Alignment.CenterVertically) {
-                val now = System.currentTimeMillis()
-                val streaming = st.phase == AskPhase.STREAMING
-                Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
-                Column(GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(if (st.phase == AskPhase.LISTENING) service(ctx, AskService.ACTION_TOGGLE) else chat)) {
-                    Text(st.progress(now), style = TextStyle(fontSize = 16.sp, color = Glass.text), maxLines = 1)
-                    if (streaming && st.answer.isNotBlank()) Text(st.answer, style = Glass.t(Glass.text, 13), maxLines = if (size.height >= TALL_DP.dp) 6 else 1)
-                    else if (st.transcript.isNotBlank()) Text(L(R.string.w_you, st.transcript), style = Glass.t(Glass.muted, 12), maxLines = if (size.height >= TALL_DP.dp) 3 else 1)
-                }
-                // mic: listening → send now; later → "Still working…" (handled by the service), never ignored
-                Image(ImageProvider(R.drawable.ic_mic), if (st.phase == AskPhase.LISTENING) L(R.string.ui_send) else L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(service(ctx, AskService.ACTION_TOGGLE)), colorFilter = ColorFilter.tint(if (st.phase == AskPhase.LISTENING) Glass.warn else Glass.muted))
-                Text("✕", modifier = GlanceModifier.padding(horizontal = 12.dp, vertical = 8.dp).clickable(service(ctx, AskService.ACTION_CANCEL)), style = TextStyle(fontSize = 18.sp, color = Glass.muted))
+        val st = AskStore.load(ctx)
+        val face = TalkFace.of(st, WidgetPrivacy.showText(ctx), strs())
+        if (size.width < BAR_DP.dp) return OrbOnly(face)
+        val voice = talk(ctx, face.mode)
+        val type = talk(ctx, if (face.mode == TalkMode.SHOW) TalkMode.SHOW else TalkMode.TYPE)
+        val bg = GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp).background(ImageProvider(Glass.pill))
+        if (face.answer != null && size.height >= SCROLL_DP.dp) return AnswerTall(bg, st, actionStartActivity(goToTab(ctx, "jarvis")), voice, size.width, size.height)
+        val below = face.answer ?: TalkFace.nextLine(WidgetStore.get(ctx).data()?.nextUp, strs()).takeIf { size.height >= TWO_LINES_DP.dp }
+        val calm = st.phase != AskPhase.ERROR && st.choice?.blocking != true
+        Row(bg, verticalAlignment = Alignment.CenterVertically) {
+            Box(GlanceModifier.size(TOUCH_DP.dp).clickable(voice), contentAlignment = Alignment.Center) { OrbImage(face.orb, TOUCH_DP.dp) }
+            Column(GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 6.dp).clickable(type), verticalAlignment = Alignment.CenterVertically) {
+                Text(face.line, style = Glass.t(if (calm) Glass.muted else Glass.warn, if (calm) 16 else 14), maxLines = if (below == null) 2 else 1)
+                below?.let { Text(it, style = Glass.t(Glass.text, 13), maxLines = if (size.height >= SCROLL_DP.dp) 2 else 1) }
             }
-            AskPhase.ERROR -> Bar(bg, st.error.ifBlank { L(R.string.w_went_wrong) } + " · " + L(R.string.w_open_chat), Glass.warn, chat, mic, R.drawable.ic_widget_orb_glow, Glass.accent, lines = 2)
-            AskPhase.ANSWER -> if (size.height >= SCROLL_DP.dp) AnswerTall(bg, st, chat, mic, size.width, size.height) else Row(bg, verticalAlignment = Alignment.CenterVertically) {
-                Image(ImageProvider(R.drawable.ic_widget_orb_glow), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
-                Text(st.answer, modifier = GlanceModifier.defaultWeight().padding(horizontal = 6.dp).clickable(chat), style = TextStyle(fontSize = 13.sp, color = Glass.text), maxLines = 2)
-                Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(mic), colorFilter = ColorFilter.tint(Glass.accent))
-            }
+            MicButton(voice)
         }
     }
 
     @Composable
-    private fun Bar(bg: GlanceModifier, text: String, color: androidx.glance.unit.ColorProvider, onText: Action, onMic: Action, orb: Int, micTint: androidx.glance.unit.ColorProvider, lines: Int = 1) {
-        Row(bg.clickable(onText), verticalAlignment = Alignment.CenterVertically) {
-            Image(ImageProvider(orb), "Jarvis", GlanceModifier.size(44.dp).padding(start = 2.dp))
-            Text(text, modifier = GlanceModifier.defaultWeight().padding(start = 6.dp), style = TextStyle(fontSize = if (lines > 1) 13.sp else 16.sp, color = color), maxLines = lines)
-            Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(44.dp).padding(10.dp).clickable(onMic), colorFilter = ColorFilter.tint(micTint))
-        }
+    private fun MicButton(onMic: Action) {
+        Image(
+            ImageProvider(R.drawable.ic_mic), L(R.string.w_talk),
+            GlanceModifier.size(TOUCH_DP.dp).padding(12.dp).clickable(onMic), colorFilter = ColorFilter.tint(Glass.accent),
+        )
     }
 
     @Composable
@@ -128,24 +152,43 @@ class AskWidget : GlanceAppWidget() {
                     Text(L(R.string.w_tip_taller), style = Glass.t(Glass.muted, 11), modifier = GlanceModifier.clickable(actionRunCallback<AskTipAction>()))
                 }
             }
-            Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(GlanceModifier.fillMaxWidth().height(TOUCH_DP.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (pages.size > 1) {
-                    Text("‹", modifier = GlanceModifier.padding(horizontal = 8.dp, vertical = 4.dp).clickable(turn(-1)), style = Glass.mono(if (page > 0) Glass.accent else Glass.muted, 14))
+                    PageButton("‹", L(R.string.talk_page_back), page > 0, turn(-1))
                     Text("${page + 1}/${pages.size}", style = Glass.mono(Glass.muted, 12))
-                    Text("›", modifier = GlanceModifier.padding(horizontal = 8.dp, vertical = 4.dp).clickable(turn(1)), style = Glass.mono(if (page < pages.size - 1) Glass.accent else Glass.muted, 14))
-                    Spacer(GlanceModifier.width(8.dp))
+                    PageButton("›", L(R.string.talk_page_next), page < pages.size - 1, turn(1))
                 }
-                Text(L(R.string.w_open_chat), modifier = GlanceModifier.defaultWeight().clickable(onChat), style = Glass.mono(Glass.accent, 12))
-                Image(ImageProvider(R.drawable.ic_mic), L(R.string.w_talk), GlanceModifier.size(30.dp).padding(6.dp).clickable(onMic), colorFilter = ColorFilter.tint(Glass.accent))
+                Box(GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 8.dp).clickable(onChat), contentAlignment = Alignment.CenterStart) {
+                    Text(L(R.string.w_open_chat), style = Glass.mono(Glass.accent, 12), maxLines = 1)
+                }
+                MicButton(onMic)
             }
         }
     }
 
+    @Composable
+    private fun PageButton(sign: String, label: String, on: Boolean, action: Action) {
+        Box(
+            GlanceModifier.size(TOUCH_DP.dp).clickable(action).semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) { Text(sign, style = Glass.mono(if (on) Glass.accent else Glass.muted, 18)) }
+    }
+
     private companion object {
         const val TALL_DP = 90
-        const val SCROLL_DP = 70
+
+        /** From here on a long answer scrolls and pages inside the widget. */
+        const val SCROLL_DP = 110
+
+        const val TWO_LINES_DP = 64
+
+        /** Narrower than this there is no room for text: only the orb. */
+        const val BAR_DP = 150
     }
 }
+
+private const val TOUCH_DP = 48
+private const val MAX_ORB_PX = 360
 
 /** Page-turn tap (no app open): moves the stored page within bounds and redraws. */
 class AskPageAction : ActionCallback {
@@ -166,10 +209,10 @@ class AskTipAction : ActionCallback {
 
 /** Paging math: how much answer text fits a widget size, and the chunks. */
 object AskPaging {
-    /** Approximate characters per page: width/(0.52 em) per line x height/(1.3 em) lines, minus chrome (controls, transcript, padding). */
+    /** Approximate characters per page: width/(0.52 em) per line x height/(1.3 em) lines, minus chrome (48 dp of controls, transcript, padding). */
     fun charsPerPage(widthDp: Float, heightDp: Float, fontSp: Int): Int {
         val perLine = ((widthDp - 20f) / (fontSp * 0.52f)).toInt().coerceAtLeast(10)
-        val lines = ((heightDp - 8f - 30f - 16f) / (fontSp * 1.3f)).toInt().coerceAtLeast(1)
+        val lines = ((heightDp - 8f - 48f - 16f) / (fontSp * 1.3f)).toInt().coerceAtLeast(1)
         return perLine * lines
     }
 
@@ -205,6 +248,6 @@ object AskText {
     private val ECHO = Regex("^\uD83C\uDF99\uFE0F?\\s*\"(.*)\"$", RegexOption.DOT_MATCHES_ALL)
 }
 
-class AskReceiver : GlanceAppWidgetReceiver() {
+class AskReceiver : JarvisWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AskWidget()
 }

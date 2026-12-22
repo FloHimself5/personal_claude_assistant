@@ -20,9 +20,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import io.github.jarvis.companion.R
-import io.github.jarvis.companion.ui.Jarvis
+import io.github.jarvis.companion.widget.Glass
 
 /** 1x1 "€+" widget: one tap opens the small add-expense dialog. */
 class ExpenseWidget : GlanceAppWidget() {
@@ -34,11 +32,11 @@ class ExpenseWidget : GlanceAppWidget() {
     private fun Button(ctx: Context) {
         Box(
             GlanceModifier.fillMaxSize()
-                .background(ImageProvider(R.drawable.bg_glass_pill))
+                .background(ImageProvider(Glass.pill))
                 .clickable(actionStartActivity(QuickAddActivity.intent(ctx))),
             contentAlignment = Alignment.Center,
         ) {
-            Text("€+", style = TextStyle(color = ColorProvider(Jarvis.Accent), fontSize = 24.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+            Text("€+", style = TextStyle(color = Glass.accent, fontSize = 24.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
         }
     }
 }

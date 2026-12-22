@@ -83,19 +83,19 @@ def open_picker(term: str = "Jarvis") -> None:
         980, 627
     )  # expand the Jarvis app row (it may remember being expanded: toggle back if the list is hidden)
     time.sleep(2)
-    if not any(t.startswith("Jarvis: ") or t == "Ask Jarvis" for t, _ in nodes()):
+    if not any(t.startswith("Jarvis: ") or t == "Talk to Jarvis" for t, _ in nodes()):
         tap(980, 627)
         time.sleep(2)
 
 
 def add(label: str, drop: tuple[int, int]) -> None:
     open_picker(
-        "Ask" if label == "Ask Jarvis" else "Jarvis"
+        "Talk" if label == "Talk to Jarvis" else "Jarvis"
     )  # (a list at its top would close on a down-swipe)
     for _ in range(30):
         b = find(label)
         if b and 640 < b[1] < 2380:
-            y = b[1] - (150 if label == "Ask Jarvis" else 260)  # the preview sits above its label
+            y = b[1] - (150 if label == "Talk to Jarvis" else 260)  # the preview sits above its label
             adb("shell", "input", "draganddrop", "540", str(y), str(drop[0]), str(drop[1]), "2500")
             time.sleep(3)
             print("placed", label)
@@ -156,7 +156,7 @@ def main() -> None:
     shot("widgets-home")
     if not only:
         remove_widget_at(540, 1700)  # the Learn widget
-        add("Ask Jarvis", (540, 1690))
+        add("Talk to Jarvis", (540, 1690))
         shot("widgets-ask")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
 

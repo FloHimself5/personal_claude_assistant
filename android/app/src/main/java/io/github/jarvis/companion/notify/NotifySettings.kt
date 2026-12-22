@@ -59,4 +59,18 @@ object AppVisibility {
     @Volatile var chatVisible = false
     /** Any app screen is in the foreground (no ongoing job notifications then). */
     @Volatile var appVisible = false
+    /** The Talk overlay is on screen (the app itself is not). */
+    @Volatile var overlayVisible = false
+
+    private val seen = LinkedHashSet<String>()
+
+    /** Answers the overlay showed to the end: a later edit (the spoken version) must not notify about them. */
+    @Synchronized
+    fun markSeen(ids: Collection<String>) {
+        seen += ids
+        while (seen.size > 50) seen.remove(seen.first())
+    }
+
+    @Synchronized
+    fun wasSeen(id: String) = id in seen
 }

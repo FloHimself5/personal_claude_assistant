@@ -19,7 +19,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import io.github.jarvis.companion.MainActivity
+import io.github.jarvis.companion.R
 import io.github.jarvis.companion.device.DeviceActionRunner
+import io.github.jarvis.companion.ui.appStrings
 import io.github.jarvis.companion.widget.AskPhase
 import io.github.jarvis.companion.widget.AskService
 import io.github.jarvis.companion.widget.AskState
@@ -68,16 +70,17 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
             }
             setOnClickListener { onClick() }
         }
+        val s = ctx.appStrings()
         orb = View(ctx).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ACCENT) }
         }
         headline = TextView(ctx).apply { setTextColor(ACCENT); textSize = 12f; typeface = Typeface.MONOSPACE }
         body = TextView(ctx).apply { setTextColor(TEXT); textSize = 16f; setTextIsSelectable(false) }
         note = TextView(ctx).apply { setTextColor(OK); textSize = 13f; visibility = View.GONE }
-        permission = pill("Open Jarvis", true) { openApp(MainActivity.ACTION_MEMO) }
-        send = pill("Send", true) { ctx.startService(AskService.intent(ctx, AskService.ACTION_STOP)) }
-        again = pill("Ask again", false) { start() }
-        val chat = pill("Open chat ›", false) { openApp(MainActivity.ACTION_ASK) }
+        permission = pill(s.get(R.string.talk_open_app), true) { openApp(MainActivity.ACTION_MEMO) }
+        send = pill(s.get(R.string.ui_send), true) { ctx.startService(AskService.intent(ctx, AskService.ACTION_STOP)) }
+        again = pill(s.get(R.string.w_talk), false) { start() }
+        val chat = pill(s.get(R.string.w_open_chat), false) { openApp(MainActivity.ACTION_ASK) }
         val close = pill("✕", false) { stop(cancel = true); hide() }
 
         val head = LinearLayout(ctx).apply {
@@ -153,7 +156,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
 
     private fun render() {
         val mic = AskService.micGranted(ctx)
-        val m = AssistLogic.overlay(AskStore.load(ctx), System.currentTimeMillis(), mic)
+        val m = AssistLogic.overlay(AskStore.load(ctx), System.currentTimeMillis(), mic, ctx.appStrings())
         headline.text = m.headline.uppercase()
         body.text = m.body
         send.visibility = if (m.canSend) View.VISIBLE else View.GONE

@@ -25,8 +25,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -43,7 +46,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -178,6 +183,19 @@ fun OrbCanvas(
     }
 }
 
+/** One still frame of the orb as a bitmap, for places Compose can't draw in (home-screen widgets). Same drawing as [OrbCanvas]. */
+fun orbBitmap(state: OrbState, hue: Float, dark: Boolean, px: Int): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+    val morph = OrbMorph(state, OrbMorph.target(state, 0, hue, dark))
+    val canvas = androidx.compose.ui.graphics.Canvas(bmp.asImageBitmap())
+    CanvasDrawScope().draw(Density(px / STILL_DP), LayoutDirection.Ltr, canvas, Size(px.toFloat(), px.toFloat())) {
+        translate(size.width / 2, size.height / 2) { drawOrb(OrbPainter(dark), morph, FROZEN_LEVEL) }
+    }
+    return bmp
+}
+
+/** The still frame is drawn as if this many dp wide, so its strokes stay visible at widget size. */
+private const val STILL_DP = 72f
 private const val FROZEN_LEVEL = .45f
 private const val S150 = 150f
 private const val TRAIL_STEP = .07f

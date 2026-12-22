@@ -16,6 +16,9 @@ object Appearance {
     var mapStyle by mutableStateOf(MapStyle.AUTO); private set
     var systemDark by mutableStateOf(true)
 
+    /** Called after the accent or the light/dark choice changed (home-screen widgets redraw). */
+    var onChange: () -> Unit = {}
+
     val accent: Accent by derivedStateOf { AccentChoice.resolve(choice, instanceColor) }
     val dark: Boolean by derivedStateOf { mode.isDark(systemDark) }
     val palette: Palette by derivedStateOf { Palettes.resolve(accent, dark) }
@@ -35,11 +38,13 @@ object Appearance {
     fun chooseAccent(v: String) {
         choice = AccentChoice.parse(v)
         prefs?.edit()?.putString("accent", choice)?.apply()
+        onChange()
     }
 
     fun chooseMode(m: ThemeMode) {
         mode = m
         prefs?.edit()?.putString("mode", m.id)?.apply()
+        onChange()
     }
 
     fun chooseMapStyle(m: MapStyle) {
@@ -52,5 +57,6 @@ object Appearance {
         if (c == instanceColor) return
         instanceColor = c
         prefs?.edit()?.putString("instance_color", c)?.apply()
+        onChange()
     }
 }

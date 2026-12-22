@@ -393,6 +393,20 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todos" />
         </receiver>
+        <!-- "Talk to Jarvis" over the home screen: own task, no lock-screen use, the app itself stays closed -->
+        <activity
+            android:name=".widget.TalkActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/w_talk"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Companion.Sheet"
+            android:windowSoftInputMode="adjustResize|stateUnspecified" />
+        <receiver android:name=".widget.TalkOrbReceiver" android:exported="true" android:label="@string/widget_talk">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_talk" />
+        </receiver>
         <receiver android:name=".widget.AskReceiver" android:exported="true" android:label="@string/widget_ask">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask" />
@@ -491,7 +505,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- "Ask Jarvis" widget: records a voice memo in the background (started from the widget click) -->
+        <!-- Talk overlay and phone assistant: records the question (started while the overlay is visible) -->
         <service
             android:name=".widget.AskService"
             android:exported="false"

@@ -1,6 +1,29 @@
 package io.github.jarvis.companion.widget
 
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Message
+import io.github.jarvis.companion.data.Strings
+import io.github.jarvis.companion.notify.NotifyRules
+
+/** Why a round trip failed. The text is looked up when it is drawn, so it follows the app's language. */
+enum class AskError(val text: Int) {
+    NOT_PAIRED(R.string.talk_err_unpaired),
+    NO_MIC(R.string.talk_err_mic),
+    MIC_BUSY(R.string.talk_err_mic_busy),
+    IN_CALL(R.string.talk_err_call),
+    NOTHING_HEARD(R.string.talk_err_silence),
+    TOO_SHORT(R.string.talk_err_short),
+    VPN_OFF(R.string.talk_err_vpn),
+    OFFLINE(R.string.talk_err_offline),
+    SERVER(R.string.talk_err_server),
+    NO_ANSWER(R.string.talk_err_no_answer),
+    EXPIRED(R.string.talk_err_expired),
+    OTHER(R.string.w_went_wrong),
+}
+
+/** Open buttons of a reply. [blocking]: an approval or question the work waits for (`kind: needs_you`). */
+data class AskChoice(val messageId: String, val buttons: List<Button>, val blocking: Boolean)
 
 /** Where the "Ask Jarvis" widget stands: idle → listening → sending → thinking → streaming → answer → idle (or error). */
 enum class AskPhase { IDLE, LISTENING, SENDING, THINKING, STREAMING, ANSWER, ERROR }
@@ -8,27 +31,44 @@ enum class AskPhase { IDLE, LISTENING, SENDING, THINKING, STREAMING, ANSWER, ERR
 /**
  * Immutable state of the widget's voice round trip (pure Kotlin, unit tested). Times are epoch milliseconds in
  * [since]; every transition returns a new state, illegal ones return `this`. [lastEvent] is the last sign of life
- * from the server (any `/events` frame), [notice] a short-lived hint such as "Still working…" shown until
+ * from the server (any `/events` frame), [busyNotice] a short-lived "Still working…" shown until
  * [noticeAt] + [NOTICE_MS].
  */
 data class AskState(
     val phase: AskPhase = AskPhase.IDLE,
     val transcript: String = "",
     val answer: String = "",
-    val error: String = "",
+    val error: AskError? = null,
     val since: Long = 0L,
     val lastEvent: Long = 0L,
-    val notice: String = "",
+    val busyNotice: Boolean = false,
     val noticeAt: Long = 0L,
+    /** Open buttons Jarvis waits for, null when there are none. */
+    val choice: AskChoice? = null,
 ) {
     val busy get() = phase == AskPhase.LISTENING || phase == AskPhase.SENDING || phase == AskPhase.THINKING || phase == AskPhase.STREAMING
 
     /** Mic tapped. Only from a resting state; a running round trip ignores it (the toggle is [stopRecording]). */
     fun startRecording(now: Long) = if (busy) this else AskState(AskPhase.LISTENING, since = now)
 
+    /** A typed question: there is nothing to record or transcribe. */
+    fun startText(text: String, now: Long) =
+        if (busy || text.isBlank()) this else AskState(AskPhase.SENDING, transcript = text.trim(), since = now, lastEvent = now)
+
+    /** A button of the last reply was tapped: the work goes on under the same question. */
+    fun chosen(now: Long) =
+        if (choice == null) this else copy(phase = AskPhase.THINKING, error = null, choice = null, since = now, lastEvent = now)
+
+    /** The overlay was closed. An open approval stays reachable from the widget; anything still running is dropped. */
+    fun closed(now: Long) = when {
+        choice?.blocking == true -> copy(phase = AskPhase.ANSWER, since = now, busyNotice = false)
+        busy -> AskState()
+        else -> this
+    }
+
     /** Mic tapped while Jarvis is already sending/thinking/answering: say so instead of silently ignoring it. */
     fun busyTap(now: Long) =
-        if (busy && phase != AskPhase.LISTENING) copy(notice = "Still working… ✕ to cancel", noticeAt = now) else this
+        if (busy && phase != AskPhase.LISTENING) copy(busyNotice = true, noticeAt = now) else this
 
     fun stopRecording(now: Long) = if (phase == AskPhase.LISTENING) copy(phase = AskPhase.SENDING, since = now, lastEvent = now) else this
 
@@ -43,17 +83,17 @@ data class AskState(
     fun touched(now: Long) = if (busy) copy(lastEvent = now) else this
 
     /** The answer so far ([text] is the full text of the message, as the chat's edits deliver it): streams in. */
-    fun answered(text: String, now: Long) = when (phase) {
-        AskPhase.THINKING -> copy(phase = AskPhase.STREAMING, answer = text.trim(), since = now, lastEvent = now)
-        AskPhase.STREAMING -> copy(answer = text.trim(), lastEvent = now)
-        AskPhase.ANSWER -> copy(answer = text.trim())
+    fun answered(text: String, now: Long, choice: AskChoice? = null) = when (phase) {
+        AskPhase.THINKING -> copy(phase = AskPhase.STREAMING, answer = text.trim(), since = now, lastEvent = now, choice = choice)
+        AskPhase.STREAMING -> copy(answer = text.trim(), lastEvent = now, choice = choice)
+        AskPhase.ANSWER -> copy(answer = text.trim(), choice = choice)
         else -> this
     }
 
     /** The stream went quiet: the answer is complete. */
     fun finished(now: Long) = if (phase == AskPhase.STREAMING || phase == AskPhase.THINKING) copy(phase = AskPhase.ANSWER, since = now) else this
 
-    fun failed(message: String, now: Long) = AskState(AskPhase.ERROR, transcript = transcript, error = message, since = now)
+    fun failed(error: AskError, now: Long) = AskState(AskPhase.ERROR, transcript = transcript, error = error, since = now)
 
     fun cancelled() = AskState()
 
@@ -61,19 +101,27 @@ data class AskState(
     fun stalled(now: Long) = (phase == AskPhase.THINKING || phase == AskPhase.STREAMING) && now - maxOf(since, lastEvent) >= STALL_MS
 
     /** The one-line progress text for the widget and the notification. */
-    fun progress(now: Long): String {
-        if (notice.isNotEmpty() && now - noticeAt < NOTICE_MS) return notice
-        val sec = ((now - since).coerceAtLeast(0) / 1000)
+    fun progress(now: Long, s: Strings): String {
+        if (busyNotice && now - noticeAt < NOTICE_MS) return s.get(R.string.talk_still_working)
+        val sec = ((now - since).coerceAtLeast(0) / 1000).toInt()
         return when (phase) {
-            AskPhase.IDLE -> "Ask Jarvis anything…"
-            AskPhase.LISTENING -> "Listening… %d:%02d".format(sec / 60, sec % 60)
-            AskPhase.SENDING -> "Sending…"
-            AskPhase.THINKING ->
-                if (stalled(now)) "Still thinking… $sec s"
-                else if (transcript.isBlank()) "Transcribing…" else "Thinking… $sec s"
-            AskPhase.STREAMING -> if (stalled(now)) "Still answering…" else "Answering…"
+            AskPhase.IDLE -> s.get(R.string.widget_ask_hint)
+            AskPhase.LISTENING -> s.get(R.string.talk_listening, "%d:%02d".format(sec / 60, sec % 60))
+            AskPhase.SENDING -> s.get(R.string.talk_sending)
+            AskPhase.THINKING -> when {
+                stalled(now) -> s.get(R.string.talk_still_thinking, sec)
+                transcript.isBlank() -> s.get(R.string.talk_transcribing)
+                else -> s.get(R.string.talk_thinking, sec)
+            }
+            AskPhase.STREAMING -> s.get(
+                when {
+                    choice?.blocking == true -> R.string.talk_needs_you
+                    stalled(now) -> R.string.talk_still_answering
+                    else -> R.string.talk_answering
+                },
+            )
             AskPhase.ANSWER -> answer
-            AskPhase.ERROR -> error
+            AskPhase.ERROR -> s.get((error ?: AskError.OTHER).text)
         }
     }
 
@@ -110,18 +158,6 @@ data class AskState(
     }
 }
 
-/** Lets at most one widget redraw through per [minMs] (Glance updates are expensive); `force` always passes. */
-class UpdateThrottle(private val minMs: Long = 500L) {
-    private var last = Long.MIN_VALUE / 2
-
-    @Synchronized
-    fun tryAcquire(now: Long, force: Boolean = false): Boolean {
-        if (!force && now - last < minMs) return false
-        last = now
-        return true
-    }
-}
-
 /** Decides when a hands-free recording ends: ~2 s of silence after speech, [AskState.MAX_RECORD_MS] max, or nobody spoke at all. */
 class SilenceDetector(
     private val startedAt: Long,
@@ -132,7 +168,9 @@ class SilenceDetector(
     enum class Verdict { CONTINUE, SEND, GIVE_UP }
 
     private var lastVoice = startedAt
-    private var heard = false
+    /** Whether any speech was picked up so far. */
+    var heard = false
+        private set
 
     fun feed(level: Float, now: Long): Verdict {
         if (level >= threshold) {
@@ -177,7 +215,8 @@ sealed interface AskEvent {
 /** What an `/events` message means for the pending voice request. */
 sealed interface AskReply {
     data class Transcript(val text: String) : AskReply
-    data class Answer(val id: String, val text: String, val audioUrl: String?) : AskReply
+    /** [choice]: the reply's open buttons, null when it has none (or they were answered). */
+    data class Answer(val id: String, val text: String, val audioUrl: String?, val choice: AskChoice? = null) : AskReply
 }
 
 /**
@@ -189,6 +228,11 @@ sealed interface AskReply {
 class AskReplyTracker {
     private var userId: Long? = null
     private val parts = sortedMapOf<Long, String>()
+    private val choices = sortedMapOf<Long, AskChoice>()
+
+    /** Ids of the messages that made up the answer (the overlay showed them, so they need no notification). */
+    val ids: Set<String> get() = parts.keys.map { it.toString() }.toSet()
+
     private val early = mutableListOf<Pair<String, Message>>()
 
     fun bind(id: String): List<AskReply> {
@@ -206,25 +250,40 @@ class AskReplyTracker {
             return null
         }
         if (m.isUser) return if (m.order == uid && m.text.isNotBlank()) AskReply.Transcript(m.text) else null
-        if (m.order <= uid) return null
+        // an answered approval closes its buttons
+        if (!m.actionsOpen) choices.remove(m.order)
+        if (m.order <= uid || m.notice.kind in UNRELATED) return null
         AskText.echo(m.text)?.let { return AskReply.Transcript(it) }
-        val text = m.text.ifBlank { m.card?.title.orEmpty() }
+        val text = NotifyRules.withoutMark(m.text).ifBlank { m.notice.title }.ifBlank { m.card?.title.orEmpty() }
+        val buttons = NotifyRules.actionButtons(m, MAX_BUTTONS)
+        if (buttons.isNotEmpty()) choices[m.order] = AskChoice(m.id, buttons, m.notice.kind == NEEDS_YOU)
         if (text.isBlank() && m.audioUrl == null) return null
         // streaming = edits carrying the whole text so far; an older, shorter frame must not shrink the answer
         val shown = parts[m.order].orEmpty()
         if (text.isNotBlank() && text.length < shown.length && shown.startsWith(text)) return null
         if (text.isNotBlank()) parts[m.order] = text
-        return AskReply.Answer(m.id, answer(), m.audioUrl)
+        return AskReply.Answer(m.id, answer(), m.audioUrl, choice())
     }
 
     /** A partial message was withdrawn (the server re-sends the reply): the answer without it, null if untouched. */
     fun onDeleted(id: String): AskReply? {
         val key = id.toLongOrNull() ?: return null
+        choices.remove(key)
         parts.remove(key) ?: return null
-        return AskReply.Answer(id, answer(), null)
+        return AskReply.Answer(id, answer(), null, choice())
     }
 
+    private fun choice(): AskChoice? = choices.values.lastOrNull { it.blocking } ?: choices.values.lastOrNull()
+
     private fun answer() = parts.values.joinToString("\n\n")
+
+    private companion object {
+        const val MAX_BUTTONS = 5
+        const val NEEDS_YOU = "needs_you"
+
+        /** Messages that can arrive in the middle of a turn but never answer it. */
+        val UNRELATED = setOf("progress", "nudge", "conversation")
+    }
 }
 
 /**
@@ -239,6 +298,7 @@ class AskWait(private val wantAudio: Boolean, now: Long) {
     private var audio = false
     private var typing = false
     private var ended = false
+    private var held = false
     private var last = now
 
     fun frame(now: Long) {
@@ -257,23 +317,34 @@ class AskWait(private val wantAudio: Boolean, now: Long) {
         if (hasAudio) audio = true
     }
 
+    /** An approval or question is open: the turn is not over until it is answered (or [AskState.WORKING_MS] passed). */
+    fun hold(on: Boolean, now: Long) {
+        if (on == held) return
+        held = on
+        last = now
+        if (!on) { // what follows the tapped button is still to come
+            ended = false
+            audio = false
+        }
+    }
+
     fun reconnected() {
         typing = false
     }
 
     /** The answer text is final: show it as the answer (the spoken version may still follow). */
-    fun complete(now: Long) = answered && !typing && (ended || audio || now - last >= AskState.SETTLE_MS)
+    fun complete(now: Long) = answered && !typing && !held && (ended || audio || now - last >= AskState.SETTLE_MS)
 
     fun done(now: Long) = now >= deadline()
 
     /** Milliseconds until the next decision ([complete] or [done]) without a new frame. */
     fun nextWake(now: Long): Long {
-        val settle = if (answered && !typing && !ended && !audio) last + AskState.SETTLE_MS else Long.MAX_VALUE
+        val settle = if (answered && !typing && !held && !ended && !audio) last + AskState.SETTLE_MS else Long.MAX_VALUE
         return (minOf(deadline(), settle.takeIf { it > now } ?: Long.MAX_VALUE) - now).coerceAtLeast(0)
     }
 
     private fun deadline(): Long = last + when {
-        typing -> AskState.WORKING_MS
+        typing || held -> AskState.WORKING_MS
         !answered -> AskState.REPLY_TIMEOUT_MS
         audio -> 0L
         wantAudio -> AskState.AUDIO_WAIT_MS
