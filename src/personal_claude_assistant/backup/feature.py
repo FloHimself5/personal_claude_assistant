@@ -15,6 +15,7 @@ from ..core.interfaces import CommandHandler, IncomingMessage, admin_only
 from ..core.notice import t
 from ..doctor.checks import Check
 from ..instances.overrides import FILE_NAME as OVERRIDES_FILE
+from ..util.clock import stopped_within
 from .offsite import Offsite
 from .service import BackupService
 from .tidy import KIND as TIDY_KIND
@@ -176,11 +177,8 @@ class BackupFeature(Feature):
     async def _nightly(self, stop: asyncio.Event) -> None:
         assert self.svc is not None
         while not stop.is_set():
-            try:
-                await asyncio.wait_for(stop.wait(), self.svc.seconds_until())
+            if await stopped_within(stop, self.svc.seconds_until()):
                 return
-            except TimeoutError:
-                pass
             try:
                 await asyncio.to_thread(self.svc.run_sync)  # a failure is announced by _alerts
             except Exception:

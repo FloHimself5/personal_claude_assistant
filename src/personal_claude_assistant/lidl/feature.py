@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from ..config import LidlConfig
 from ..core.feature import ApiDeps, BackgroundTask, DoctorCheck, Feature, FeatureContext
 from ..core.interfaces import CommandHandler
-from ..util.clock import seconds_until
+from ..util.clock import seconds_until, stopped_within
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -219,7 +219,7 @@ class LidlFeature(Feature):
     async def _nightly(self, stop: asyncio.Event) -> None:
         tz = self.ctx.tz if self.ctx else None
         while not stop.is_set():
-            if await self._wait(stop, self.seconds_until(datetime.now(tz))):
+            if await stopped_within(stop, self.seconds_until(datetime.now(tz))):
                 return
             try:
                 async with self.sync_lock:

@@ -13,7 +13,7 @@ from typing import Any
 from ..config import SecurityCheckConfig
 from ..core.feature import BackgroundTask, Feature, FeatureContext
 from ..core.interfaces import Card, CommandHandler, IncomingMessage, admin_only
-from ..util.clock import seconds_until
+from ..util.clock import seconds_until, stopped_within
 from . import report
 from .scan import Finding, Scanner, ScanResult
 
@@ -103,11 +103,8 @@ class SecurityCheck:
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
-            try:
-                await asyncio.wait_for(stop.wait(), self.seconds_until())
+            if await stopped_within(stop, self.seconds_until()):
                 return
-            except TimeoutError:
-                pass
             try:
                 await self.run_once()
             except Exception:
