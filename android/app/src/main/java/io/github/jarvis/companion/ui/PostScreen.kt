@@ -49,8 +49,12 @@ fun PostScreen(post: PostController) {
     val ui by post.state.collectAsState()
     LaunchedEffect(Unit) { post.refresh() }
     val uri = LocalUriHandler.current
+    val noApp = stringResource(R.string.post_no_mail_app)
     LaunchedEffect(ui.openUrl) {
-        ui.openUrl?.let { runCatching { uri.openUri(it) }; post.urlOpened() }
+        ui.openUrl?.let {
+            if (runCatching { uri.openUri(it) }.isFailure) post.openFailed(noApp)
+            post.urlOpened()
+        }
     }
     var askDiscard by remember { mutableStateOf(false) }
     val draftBack: () -> Unit = {
@@ -68,6 +72,15 @@ fun PostScreen(post: PostController) {
             title = { Text(stringResource(R.string.post_discard_title)) },
             confirmButton = { TextButton(onClick = { askDiscard = false; post.discardDraft() }) { Text(stringResource(R.string.post_discard)) } },
             dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.post_keep_editing)) } },
+        )
+    }
+    ui.askSent?.let { m ->
+        AlertDialog(
+            onDismissRequest = { post.confirmSent(false) },
+            title = { Text(stringResource(R.string.post_sent_title)) },
+            text = { Text(stringResource(R.string.post_sent_body, m.name)) },
+            confirmButton = { TextButton(onClick = { post.confirmSent(true) }) { Text(stringResource(R.string.post_sent_yes)) } },
+            dismissButton = { TextButton(onClick = { post.confirmSent(false) }) { Text(stringResource(R.string.post_sent_not_yet)) } },
         )
     }
     ui.confirmUnsub?.let { m ->
@@ -279,7 +292,8 @@ private fun DraftEditor(ui: PostUi, post: PostController, onBack: () -> Unit) {
         if (ui.redacted.isNotBlank()) {
             item { Text(stringResource(R.string.post_sent_to_claude, ui.redacted), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall) }
         }
-        if (MailLogic.hasPlaceholder(d.body)) {
+        ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
+        if (MailLogic.hasPlaceholder(d.body) || MailLogic.hasPlaceholder(d.subject)) {
             item { Text(stringResource(R.string.post_placeholder_left), color = Jarvis.Warn, style = MaterialTheme.typography.bodySmall) }
         }
         item {

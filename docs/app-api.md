@@ -1619,13 +1619,15 @@ Mail: `{id, category, reason, sender, name, subject, date (ISO UTC), unread, sum
   the server. Nothing goes to Claude until a mail is opened or asked about. The summary is kept for the list.
 - `POST /mail/{id}/draft {hint?: shorter|formal|rewrite|<text>, current?}` -> `{draft: {to, subject, body}, redacted, sent: false}`.
 - `POST /mail/{id}/send {to, subject, body, reviewed: true}` -> `{ok, mode: "mail_app", mailto, sent: false}`. **Never auto-send**:
-  400 unless `reviewed` is exactly `true` (the app's "I checked the draft" tick) or while the text still has a placeholder. Jarvis has
-  no SMTP path: the phone opens `mailto` in its mail app, and the user presses send there. The mail leaves the reply section.
+  400 unless `reviewed` is exactly `true` (the app's "I checked the draft" tick) or while the text still has a placeholder or a gap like `[?]`. Jarvis has
+  no SMTP path: the phone opens `mailto` in its mail app, and the user presses send there. The mail
+  stays in the reply section (and the inbox) until the app reports `PATCH /mail/{id} {replied: true}` ("Sent?" - yes).
 - `POST /mail/archive {ids: []}` or `{category: "bulk", keep: [id, ...]}`, optional `mark_read` (default
   `mail_triage.mark_read_on_archive`) -> `{ok, archived}`; moves to the first existing `archive_folders` entry.
 - `POST /mail/{id}/unsubscribe {confirm}`: `one_click` (https + `List-Unsubscribe-Post`, RFC 8058) is POSTed by the server **only
   with `confirm: true`** (else `{needs_confirm: true}`) -> `{done}`; `mailto` and `link` return `{open: <url>}` for the phone to open.
-- `PATCH /mail/{id} {category?, done?}` re-sorts (moving to `reply` remembers the sender) or hides a mail.
+- `PATCH /mail/{id} {category?, done?, replied?}` re-sorts (moving to `reply` remembers the sender), hides a mail or marks it
+  answered (drops a prepared draft; `false` puts the mail back).
 - `POST /mail/known {emails: []}` adds phone contacts as known senders (stored only as hashes).
 
 Needs-reply mail also appears in `GET /inbox` (`kind: "mail"`, `open: "post"`). Logs carry counts only. Config: `mail_triage.*`

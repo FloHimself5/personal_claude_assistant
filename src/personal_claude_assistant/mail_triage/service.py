@@ -21,7 +21,7 @@ from typing import Any
 from ..mail_listener.imap import MailSession
 from . import unsubscribe as unsub
 from .events import MailArrived, MailMoved
-from .redact import _PLACEHOLDER, redact_many, restore
+from .redact import _GAP, _PLACEHOLDER, redact_many, restore
 from .store import TriageStore
 from .triage import BULK, CATEGORIES, INFO, REPLY, Known, addr_hash, classify, own_names, parse_headers
 
@@ -403,7 +403,8 @@ class MailTriage:
         }
 
     def send(self, mail_id: int, to: str, subject: str, body: str, reviewed: Any) -> dict[str, Any]:
-        """Never sends by itself: only a draft the user marked as checked is handed to the mail app."""
+        """Never sends by itself: only a draft the user marked as checked is handed to the mail app. Whether it
+        was sent there is not known here: the mail stays open until the app reports it (`set_replied`)."""
         if reviewed is not True:
             raise TriageError("Tick 'I checked the draft' before sending")
         self._row(mail_id)
@@ -411,8 +412,8 @@ class MailTriage:
             raise TriageError("to and body are required")
         if _PLACEHOLDER.search(body) or _PLACEHOLDER.search(subject):
             raise TriageError("The draft still has placeholders like [NAME_1]; edit them first")
-        self.store.update(mail_id, state="replied")
-        self.prepared.pop(mail_id, None)
+        if _GAP.search(body) or _GAP.search(subject):
+            raise TriageError("The draft still has a gap like [?]; fill it in first")
         return {"ok": True, "mode": SEND_MODE, "mailto": unsub.mailto_url(to, subject, body), "sent": False}
 
     def discard_draft(self, mail_id: int) -> dict[str, Any]:
@@ -433,6 +434,15 @@ class MailTriage:
     def set_done(self, mail_id: int, done: bool = True) -> dict[str, Any]:
         self._row(mail_id)
         self.store.update(mail_id, state="done" if done else "")
+        return self.view(self._row(mail_id))
+
+    def set_replied(self, mail_id: int, replied: bool = True) -> dict[str, Any]:
+        """The user confirmed that the answer went out: the mail leaves the reply section, a prepared draft
+        is no longer needed. False puts the mail back."""
+        self._row(mail_id)
+        self.store.update(mail_id, state="replied" if replied else "")
+        if replied:
+            self.prepared.pop(mail_id, None)
         return self.view(self._row(mail_id))
 
     def add_contacts(self, emails: list[str]) -> int:

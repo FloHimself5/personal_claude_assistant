@@ -157,7 +157,8 @@ class MailTriageFeature(Feature):
 
         @router.patch("/mail/{ref}")
         async def mail_patch(ref: str, request: Request, device: Authed) -> dict[str, Any]:
-            """`{category}` re-sorts (reply also remembers the sender), `{done: bool}` hides / restores."""
+            """`{category}` re-sorts (reply also remembers the sender), `{done: bool}` hides / restores,
+            `{replied: bool}`: the answer was sent from the mail app (or was not after all)."""
             data = await read_json(request, SMALL_BODY)
             i = mail_id(ref)
             out = None
@@ -165,8 +166,10 @@ class MailTriageFeature(Feature):
                 out = await guard(svc.set_category, i, str(data["category"]))
             if "done" in data:
                 out = await guard(svc.set_done, i, bool(data["done"]))
+            if "replied" in data:
+                out = await guard(svc.set_replied, i, bool(data["replied"]))
             if out is None:
-                raise HTTPException(400, "category or done required")
+                raise HTTPException(400, "category, done or replied required")
             return {"ok": True, "mail": out}
 
         @router.post("/mail/{ref}/summary")

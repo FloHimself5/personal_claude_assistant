@@ -605,7 +605,25 @@ async def test_draft_never_sends_and_send_needs_review(tmp_path):
     out = svc.send(mid, d["draft"]["to"], d["draft"]["subject"], body, True)
     assert out["mode"] == "mail_app" and out["sent"] is False
     assert out["mailto"].startswith("mailto:info@hv-beispiel.example?subject=Re%3A%20Rauchmelder")
-    assert svc.overview()["counts"][REPLY] == 0
+    assert svc.overview()["counts"][REPLY] == 1  # only handed over: nobody knows yet whether it was sent
+    assert [i["id"] for i in svc.inbox_items()] == [f"mail:{mid}"]
+    svc.prepared[mid] = d["draft"]
+    assert svc.set_replied(mid)["state"] == "replied" and mid not in svc.prepared
+    assert svc.overview()["counts"][REPLY] == 0 and svc.inbox_items() == []
+    svc.set_replied(mid, False)
+    assert svc.overview()["counts"][REPLY] == 1
+
+
+async def test_send_refuses_unfilled_gaps(tmp_path):
+    svc, _ = seeded(tmp_path)
+    svc.sync()
+    mid = svc.overview(REPLY)["mails"][0]["id"]
+    for gap in ("[?]", "[ ? ]", "[Datum?]", "[...]", "[…]", "[___]"):
+        with pytest.raises(TriageError, match="gap"):
+            svc.send(mid, "a@b.example", "Re", f"Ich komme am {gap}.", True)
+        with pytest.raises(TriageError, match="gap"):
+            svc.send(mid, "a@b.example", f"Re {gap}", "Hallo", True)
+    assert svc.send(mid, "a@b.example", "Re", "Passt das? [1] siehe unten [Anlage]", True)["ok"]
 
 
 async def test_archive_bulk_marks_read_and_moves(tmp_path):
@@ -689,6 +707,8 @@ async def test_api(parts, tmp_path):
         assert r.status_code == 400 and "checked" in r.json()["detail"]
         r = await c.post(f"/api/v1/mail/{mid}/send", headers=auth, json={**payload, "reviewed": True})
         assert r.json()["mode"] == "mail_app" and r.json()["mailto"].startswith("mailto:")
+        r = await c.patch(f"/api/v1/mail/{mid}", headers=auth, json={"replied": True})
+        assert r.json()["mail"]["state"] == "replied"
         bulk = (await c.get("/api/v1/mail", headers=auth, params={"category": "bulk"})).json()["mails"]
         shop = next(m for m in bulk if m["sender"] == "news@shop.example")
         r = await c.post(f"/api/v1/mail/{shop['id']}/unsubscribe", headers=auth, json={})

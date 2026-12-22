@@ -1393,10 +1393,15 @@
     <string name="post_formal">More formal</string>
     <string name="post_rewrite">Rewrite</string>
     <string name="post_sent_to_claude">Sent to Claude: only this mail. Replaced: %1$s</string>
-    <string name="post_placeholder_left">The draft still has a placeholder like [NAME_1]. Replace it before sending.</string>
+    <string name="post_placeholder_left">The draft still has a gap like [?] or [NAME_1]. Fill it in before sending.</string>
     <string name="post_reviewed">I have checked the draft</string>
     <string name="post_send">Send</string>
     <string name="post_send_hint">Opens your mail app with the draft</string>
+    <string name="post_sent_title">Sent?</string>
+    <string name="post_sent_body">Did you send the reply to %1$s in your mail app? Until then the mail stays in your list.</string>
+    <string name="post_sent_yes">Yes, sent</string>
+    <string name="post_sent_not_yet">Not yet</string>
+    <string name="post_no_mail_app">No app on this phone can open this link.</string>
     <!-- settings from chat / Health page -->
     <string name="search_kw_health">health training workouts gym steps sleep health connect trends</string>
     <string name="cs_open_health_page">Open Health page (today, trends, Training)</string>
