@@ -163,6 +163,22 @@ def test_totals_by_category(svc):
     assert "Total EUR: 42.00/month, 504.00/year" in text and "Old" not in text
 
 
+async def test_a_notice_that_could_not_be_posted_is_tried_again(svc, sent):
+    svc.add(
+        {"name": "Gym", "amount": 30, "start": "2026-01-15", "min_term": "12 months", "notice": "1 month"}
+    )
+    ok, now = svc.post, datetime.combine(TODAY, datetime.min.time()).replace(hour=10)
+
+    async def down(*a):
+        raise RuntimeError("no channel")
+
+    svc.post = down
+    with pytest.raises(RuntimeError):
+        await svc.check(now)
+    svc.post = ok
+    assert (await svc.check(now), await svc.check(now)) == (1, 0)
+
+
 def test_cancel_stops_reminders(svc):
     c = svc.add(
         {"name": "Gym", "amount": 30, "start": "2026-01-15", "min_term": "12 months", "notice": "1 month"}

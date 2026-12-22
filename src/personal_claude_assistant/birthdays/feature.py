@@ -39,6 +39,7 @@ class BirthdaysFeature(Feature):
                 tier="for_you" if when == "today" else None,
                 open="chat",
                 title=title,
+                must_deliver=True,
             )
 
         self.svc = BirthdayService(

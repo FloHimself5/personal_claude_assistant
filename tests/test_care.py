@@ -97,3 +97,31 @@ async def test_meds_command(parts):
     assert await svc.command(None, "taken") == "Nothing open."
     assert await svc.command(None, "rm 1") == "Removed."
     assert "Usage" in await svc.command(None, "huh") or "/meds" in await svc.command(None, "huh")
+
+
+async def test_a_reminder_that_could_not_be_sent_is_tried_again(parts):
+    svc, sent, clock = parts
+    svc.add("Vitamin D", "08:00")
+    ok, down = svc.send, True
+
+    async def send(text, actions=None):
+        if down:
+            raise RuntimeError("no channel")
+        await ok(text, actions)
+
+    svc.send = send
+    clock.now = datetime(2026, 12, 11, 8, 0)
+    await svc.tick()
+    assert sent == []
+    down = False
+    clock.now = datetime(2026, 12, 11, 8, 1)
+    await svc.tick()
+    await svc.tick()
+    assert len(sent) == 1
+    down = True
+    clock.now = datetime(2026, 12, 11, 8, 40)
+    await svc.tick()
+    down = False
+    await svc.tick()
+    await svc.tick()
+    assert len(sent) == 2

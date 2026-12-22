@@ -59,12 +59,16 @@ class CareService:
                 if step.kind == "remind" and step.med is not None:
                     slot = self.store.open_slot(step.med.id, now)
                     if slot is not None:
-                        await self._say(f"💊 {step.med.text}", slot)
+                        try:
+                            await self._say(f"💊 {step.med.text}", slot)
+                        except Exception:
+                            self.store.drop_slot(slot.id)  # not announced: the next tick tries again
+                            raise
                 elif step.slot is not None:
                     med = meds.get(step.slot.med_id)
-                    self.store.followed_up(step.slot.id, now)
                     if med is not None:
                         await self._say(f"💊 Still open: {med.text}. Taken?", step.slot)
+                    self.store.followed_up(step.slot.id, now)
             except Exception:
                 log.exception("care reminder failed")
 

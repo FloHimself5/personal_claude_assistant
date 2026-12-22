@@ -152,7 +152,13 @@ def _alert_sender(settings, ctx, notify):
             return None
 
         async def send(text: str, actions=None, *, notice=None, **_) -> None:
-            await notify.send(text, actions, importance="alert" if notice is None else None, notice=notice)
+            await notify.send(
+                text,
+                actions,
+                importance="alert" if notice is None else None,
+                notice=notice,
+                must_deliver=True,
+            )
 
         return send
     channel = ctx.channels.get(rc.channel)

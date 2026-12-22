@@ -47,6 +47,10 @@ READY_GRACE = 10.0
 """How long a notice waits for a second channel that is not connected (seconds)."""
 
 
+class NotDelivered(RuntimeError):
+    """A post that must arrive reached none of its channels."""
+
+
 @dataclass(frozen=True)
 class Target:
     channel: str
@@ -427,11 +431,13 @@ class Notify:
         title: str = "",
         audience: str = USER_AUDIENCE,
         user_text: str = "",
+        must_deliver: bool = False,
     ) -> list[str]:
         """Post now to the current targets. `kind` / `tier` / `open` / `title` (or a ready `notice`) say what
         the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it.
         ``audience="system"`` on a user instance: the text goes to the admin, and only `user_text` (if any)
-        is posted here as a plain status line."""
+        is posted here as a plain status line. `must_deliver`: raise `NotDelivered` when every channel
+        failed, so that a caller that remembers "sent" can try again."""
         if audience == SYSTEM_AUDIENCE and self.role == "user":
             await self.to_admin(text)
             if not user_text:
@@ -450,7 +456,7 @@ class Notify:
             return []
         await self.fanout.wait_ready()
         self._count(notice, "sent")
-        return await send_with_actions(
+        ids = await send_with_actions(
             self.fanout,  # type: ignore[arg-type]
             MAIN,
             text,
@@ -461,6 +467,9 @@ class Notify:
             once=once,
             notice=notice,
         )
+        if must_deliver and not ids:
+            raise NotDelivered("no channel took the message")
+        return ids
 
     def _count(self, notice: Notice | None, outcome: str) -> None:
         if self.counter is None:

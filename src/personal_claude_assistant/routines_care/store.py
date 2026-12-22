@@ -134,6 +134,10 @@ class CareStore:
         ).fetchone()
         return self._slot(r)
 
+    def drop_slot(self, slot_id: int) -> None:
+        self._db.execute("DELETE FROM care_slots WHERE id=? AND status='pending'", (slot_id,))
+        self._db.commit()
+
     def followed_up(self, slot_id: int, now: datetime) -> None:
         """The one follow-up went out: the slot is `missed` unless the user answers later."""
         self._db.execute(

@@ -14,7 +14,7 @@ from personal_claude_assistant.channels.app_log import AppLog
 from personal_claude_assistant.config import RoutinesConfig, Settings, WebConfig
 from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.interfaces import AppContext, Card, CardButton
-from personal_claude_assistant.core.notify import FANOUT, MAIN, Target, resolve_targets
+from personal_claude_assistant.core.notify import FANOUT, MAIN, NotDelivered, Target, resolve_targets
 from personal_claude_assistant.core.router import Router
 from personal_claude_assistant.delegation.bridge import ChatBridge
 from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
@@ -343,3 +343,24 @@ async def test_the_only_channel_is_waited_for(app):
     ready.set()
     await task
     assert discord.sent == [("42", "hi")]
+
+
+async def test_reminder_that_reached_no_channel_is_sent_again(app, tmp_path, monkeypatch):
+    from personal_claude_assistant.config import RemindersConfig
+    from personal_claude_assistant.reminders.service import ReminderService, ReminderStore
+
+    notify, ctx = make_notify("app", app)
+    todos = TodoStore(tmp_path / "t.db")
+    todos.add("Call the doctor", due="2026-12-24")
+    svc = ReminderService(
+        todos, ReminderStore(tmp_path / "t.db"), _alert_sender(Settings(), ctx, notify), RemindersConfig()
+    )
+    with monkeypatch.context() as m:
+        m.setattr(AppChannel, "_post", lambda *a, **k: 1 / 0)  # e.g. the disk is full
+        await svc.tick(datetime(2026, 12, 24, 9, 0))
+        with pytest.raises(NotDelivered):
+            await notify.send("x", must_deliver=True)
+    assert app_messages(app[0]) == []
+    await svc.tick(datetime(2026, 12, 24, 9, 1))
+    await svc.tick(datetime(2026, 12, 24, 9, 2))
+    assert ["Call the doctor" in m["text"] for m in app_messages(app[0])] == [True]
