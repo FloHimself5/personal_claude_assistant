@@ -2201,4 +2201,13 @@
     <string name="ui_tr_prop_applied">applied</string>
     <string name="ui_tr_open_section">Open Training</string>
     <string name="offline_not_loaded">Offline, not loaded yet</string>
+    <string name="cap_refused">Not accepted: %1$s. It stays in the list of waiting items.</string>
+    <string name="cap_later">Kept on this phone, goes out when you are online</string>
+    <string name="cap_mic_needed">Microphone permission needed</string>
+    <string name="cap_listening">Listening…</string>
+    <string name="cap_hint">Milk, call Mum tomorrow 9, idea: …</string>
+    <string name="cap_stop">■ Stop</string>
+    <string name="cap_speak">🎙 Speak</string>
+    <string name="cap_saving">Saving…</string>
+    <string name="cap_save">Save</string>
 </resources>

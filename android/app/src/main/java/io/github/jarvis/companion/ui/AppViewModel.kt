@@ -154,14 +154,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What was said or added while the server was unreachable; sent in order when it is back (`OfflineController`). */
+    private val offlineQueue = io.github.jarvis.companion.data.OfflineQueue.shared(app)
     val offline: OfflineController = OfflineController(
-        safeScope, { api }, io.github.jarvis.companion.data.OfflineQueue(java.io.File(app.filesDir, "offline_queue.json")),
+        safeScope, { api }, offlineQueue,
         onChatSent = { upsert(it) },
         onSent = { outbox.markSynced() },
     )
 
     init {
         offline.register(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE) { a, op -> a.chatDelete(op.text) }
+        offline.register(io.github.jarvis.companion.data.QueuedOp.CAPTURE) { a, op -> io.github.jarvis.companion.capture.CaptureOutbox.post(a, offlineQueue, op) }
     }
 
     /** Ids of messages deleted on this phone whose delete has not reached the server yet (kept out of the list). */
@@ -343,6 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.clear()
         offlineCache.clear() // cached pages belong to the server just left
         offline.clear() // queued chat/note/list writes too
+        io.github.jarvis.companion.capture.CaptureDraft(ctx).text = ""
         uploads.clearAll()
         CookieManager.getInstance().removeAllCookies(null)
         api = null

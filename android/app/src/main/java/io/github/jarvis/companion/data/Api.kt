@@ -120,8 +120,9 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(post("/chat/stop", JSONObject()))
     }
 
-    suspend fun capture(text: String): io.github.jarvis.companion.capture.CaptureResult =
-        io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text))))
+    /** [clientId]: a retry with the same id files nothing twice; [at] = epoch seconds when it was written. */
+    suspend fun capture(text: String, clientId: String, at: Long): io.github.jarvis.companion.capture.CaptureResult =
+        io.github.jarvis.companion.capture.CaptureLogic.parse(call(post("/capture", JSONObject().put("text", text).put("client_id", clientId).put("at", at))))
 
     suspend fun undoCapture(token: String) {
         call(post("/capture/undo", JSONObject().put("undo_token", token)))

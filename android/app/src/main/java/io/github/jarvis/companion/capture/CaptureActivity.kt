@@ -30,9 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.ui.CompanionTheme
 import io.github.jarvis.companion.ui.Jarvis
@@ -57,11 +61,25 @@ import kotlinx.coroutines.launch
 class CaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        show(intent)
+    }
+
+    /** A second share or tile tap while the sheet is still open: a fresh sheet for it (the first one keeps its text). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        show(intent)
+    }
+
+    private var opened = 0
+
+    private fun show(intent: Intent?) {
         val shared = if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             CaptureLogic.fromShare(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT))
         } else ""
         val voice = intent?.getBooleanExtra(EXTRA_VOICE, false) == true
-        setContent { CompanionTheme { CaptureSheet(shared, voice, onClose = { finish() }) } }
+        val n = ++opened
+        setContent { CompanionTheme { key(n) { CaptureSheet(shared, voice, onClose = { finish() }) } } }
     }
 
     companion object {
@@ -77,7 +95,12 @@ class CaptureActivity : ComponentActivity() {
 private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf(shared) }
+    val draft = remember { CaptureDraft(ctx) }
+    var text by rememberSaveable { mutableStateOf(shared.ifBlank { draft.text }) }
+    /** One id per text: pressing Save again after a refusal replaces the queued line instead of adding a second one. */
+    val id = rememberSaveable { OfflineLogic.newId() }
+    var kept by rememberSaveable { mutableStateOf(false) } // the text is in the outbox
+    var later by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf("") }
     var listening by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -89,16 +112,17 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
         if (!CaptureLogic.sendable(line) || busy) return
         val api = Uploader.api(ctx)
         if (api == null) {
-            error = "Not paired, open Jarvis first"
+            error = ctx.getString(R.string.cap_not_paired)
             return
         }
         busy = true
         error = null
         scope.launch {
-            try {
-                result = api.capture(line.trim())
-            } catch (e: Exception) {
-                error = "Could not save: ${e.message ?: e.javaClass.simpleName}"
+            kept = true
+            when (val r = CaptureOutbox.save(ctx, api, id, line)) {
+                is CaptureOutbox.Outcome.Filed -> if (r.result != null) result = r.result else onClose()
+                CaptureOutbox.Outcome.Later -> later = true
+                is CaptureOutbox.Outcome.Refused -> error = ctx.getString(R.string.cap_refused, r.message)
             }
             busy = false
         }
@@ -111,15 +135,22 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
             onResult = { t ->
                 listening = false
                 partial = ""
-                if (t.isNotBlank()) { text = t; save(t) }
+                if (t.isNotBlank()) { text = CaptureLogic.mergeDraft(text, t); save(text) } // typed text stays
             },
             onError = { msg -> listening = false; partial = ""; error = msg },
         )
     }
-    DisposableEffect(Unit) { onDispose { speech.stop() } }
+    // closed without Save: what was typed (or heard so far) is there again next time
+    val unsaved = rememberUpdatedState(if (kept) "" else if (listening && partial.isNotBlank()) partial else text)
+    fun keepDraft() {
+        if (shared.isBlank()) draft.text = unsaved.value
+        else if (unsaved.value.isNotBlank()) draft.text = CaptureLogic.mergeDraft(draft.text, unsaved.value)
+    }
+    if (shared.isBlank()) LaunchedEffect(unsaved.value) { delay(300); keepDraft() }
+    DisposableEffect(Unit) { onDispose { speech.stop(); keepDraft() } }
     fun listen() { error = null; listening = true; speech.start() }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) listen() else error = "Microphone permission needed"
+        if (granted) listen() else error = ctx.getString(R.string.cap_mic_needed)
     }
     fun mic() {
         if (listening) { speech.stop(); listening = false; return }
@@ -131,8 +162,8 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
         if (shared.isNotBlank()) save(shared) else if (startVoice) mic()
     }
     // the confirmation closes itself unless the user is about to undo
-    LaunchedEffect(result) {
-        if (result != null) { delay(3500); onClose() }
+    LaunchedEffect(result, later) {
+        if (result != null || later) { delay(3500); onClose() }
     }
 
     Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClick = onClose)) {
@@ -146,7 +177,9 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
             val undoFailed = stringResource(R.string.cap_undo_failed)
             MonoLabel(stringResource(R.string.cap_title))
             val r = result
-            if (r != null) {
+            if (later) {
+                Text(stringResource(R.string.cap_later), color = Jarvis.Accent)
+            } else if (r != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         if (undone) stringResource(R.string.cap_undone) else CaptureLogic.confirmation(r),
@@ -166,17 +199,17 @@ private fun CaptureSheet(shared: String, startVoice: Boolean, onClose: () -> Uni
             } else {
                 OutlinedTextField(
                     value = if (listening && partial.isNotEmpty()) partial else text,
-                    onValueChange = { text = it.take(CaptureLogic.MAX_CHARS) },
+                    onValueChange = { text = it.take(CaptureLogic.MAX_CHARS); kept = false },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(if (listening) "Listening…" else "Milk, call Mum tomorrow 9, idea: …") },
+                    placeholder = { Text(stringResource(if (listening) R.string.cap_listening else R.string.cap_hint)) },
                     minLines = 2,
                     maxLines = 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { save(text) }),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Pill(if (listening) "■ Stop" else "🎙 Speak") { mic() }
-                    Pill(if (busy) "Saving…" else "Save", strong = true, enabled = CaptureLogic.sendable(text) && !busy) { save(text) }
+                    Pill(stringResource(if (listening) R.string.cap_stop else R.string.cap_speak)) { mic() }
+                    Pill(stringResource(if (busy) R.string.cap_saving else R.string.cap_save), strong = true, enabled = CaptureLogic.sendable(text) && !busy) { save(text) }
                 }
             }
             error?.let { Text(it, color = Jarvis.Error, style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }

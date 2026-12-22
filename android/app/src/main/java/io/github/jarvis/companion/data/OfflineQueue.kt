@@ -52,8 +52,11 @@ data class QueuedOp(val id: String, val kind: String, val text: String, val ts: 
         /** A shopping item ticked or deleted (JSON `{action: check|remove, id, name}`; id `se:<action>:<item id>`; see ShoppingOffline). */
         const val SHOP_EDIT = "shop_edit"
 
+        /** A quick capture (JSON `{text, at}`; id = the server's dedupe `client_id`); its own time goes along, so it needs no "send old items?". */
+        const val CAPTURE = "capture"
+
         /** State uploads (the latest version wins), never "old messages" that need a yes before sending. */
-        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT)
+        val STATE_KINDS = setOf(CHAT_DELETE, WORKOUT, TEMPLATE, TEMPLATE_NEW, APPLY, LIST, EXERCISE, INTEREST, REVIEW, NOTE_EDIT, LIST_EDIT, TODO, SHOP_EDIT, CAPTURE)
     }
 }
 
@@ -105,6 +108,9 @@ object OfflineLogic {
 /** Small persistent queue (JSON file) of offline writes; same shape as the money outbox. */
 class OfflineQueue(private val file: File) {
     private var ops: MutableList<QueuedOp>? = null
+
+    /** Called after every change, also one made outside the app's own screens (quick capture, its worker). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     @Synchronized
     fun all(): List<QueuedOp> = load().toList()
@@ -176,6 +182,15 @@ class OfflineQueue(private val file: File) {
         val a = JSONArray()
         load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("text", it.text).put("ts", it.ts).put("failed", it.failed)) }
         writeAtomic(file, a.toString())
+        onChange?.invoke()
+    }
+
+    companion object {
+        @Volatile private var instance: OfflineQueue? = null
+
+        /** The app's one queue: a second object on the same file would overwrite what the first one added. */
+        fun shared(ctx: android.content.Context): OfflineQueue =
+            instance ?: synchronized(this) { instance ?: OfflineQueue(File(ctx.applicationContext.filesDir, "offline_queue.json")).also { instance = it } }
     }
 }
 

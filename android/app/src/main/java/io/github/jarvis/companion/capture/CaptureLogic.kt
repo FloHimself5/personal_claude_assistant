@@ -44,6 +44,10 @@ object CaptureLogic {
         return joined.take(MAX_CHARS)
     }
 
+    /** The unsaved draft after a share that could not be saved: added to what was typed before, never instead of it. */
+    fun mergeDraft(before: String, text: String): String =
+        listOf(before.trim(), text.trim()).filter { it.isNotEmpty() }.distinct().joinToString("\n").take(MAX_CHARS)
+
     /** Whether [text] can be sent. */
     fun sendable(text: String) = text.isNotBlank()
 }

@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 private fun kindRes(kind: String): Int = when {
     kind == "chat" -> R.string.sync_kind_chat
     kind == "shopping" || kind == "shop_edit" -> R.string.sync_kind_shopping
+    kind == "capture" -> R.string.cap_title
     kind == "note" -> R.string.sync_kind_note
     kind.startsWith("money") -> R.string.sync_kind_money
     kind.startsWith("upload") -> R.string.sync_kind_upload

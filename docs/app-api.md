@@ -554,7 +554,9 @@ Server side: `core/device_actions.py`, tools `set_timer`, `set_alarm`, `suggest_
 
 ### Quick capture (`POST /capture`, `POST /capture/undo`)
 
-`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "..."}` (non-empty) ->
+`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "...", "client_id"?, "at"?}` (non-empty text;
+a repeated `client_id` answers like the first time plus `"duplicate": true`; `at` = epoch seconds when it was written, for
+lines from the phone's offline queue, so "tomorrow" counts from then) ->
 `{"routed_to": "shopping|reminder|idea|todo|note", "label", "id": int|null, "undo_token", "via": "rules|model|fallback",
 "summary", "note"?}`. Local rules decide first: `idea:`/`Idee:` -> `workspace/plans/ideas.md`; a time phrase ("in 20 min",
 "morgen um 9", "at 5pm") -> a timed todo (the reminder service announces it); shopping words, units or known groceries

@@ -47,6 +47,10 @@ class OfflineController(
     private var failures = 0
     private var oldApproved = false
 
+    init {
+        queue.onChange = { scope.launch { refreshState() } }
+    }
+
     private fun refreshState() {
         val all = queue.all()
         if (all.isEmpty()) oldApproved = false

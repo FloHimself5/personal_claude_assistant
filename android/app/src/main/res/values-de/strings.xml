@@ -2200,4 +2200,13 @@
     <string name="ui_tr_prop_applied">übernommen</string>
     <string name="ui_tr_open_section">Training öffnen</string>
     <string name="offline_not_loaded">Offline, noch nicht geladen</string>
+    <string name="cap_refused">Nicht angenommen: %1$s. Es bleibt in der Liste der wartenden Einträge.</string>
+    <string name="cap_later">Auf dem Handy gesichert, geht raus, sobald du online bist</string>
+    <string name="cap_mic_needed">Mikrofon-Berechtigung nötig</string>
+    <string name="cap_listening">Ich höre zu…</string>
+    <string name="cap_hint">Milch, Mama anrufen morgen um 9, Idee: …</string>
+    <string name="cap_stop">■ Stopp</string>
+    <string name="cap_speak">🎙 Sprechen</string>
+    <string name="cap_saving">Speichert…</string>
+    <string name="cap_save">Speichern</string>
 </resources>

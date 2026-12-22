@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,9 @@ from .router import KINDS, Route, route
 log = logging.getLogger(__name__)
 
 MAX_TEXT = 1000
+MAX_ID = 100
+MAX_LATE = timedelta(days=30)
+"""How old a line from the phone's offline queue may be for its own time to count."""
 Classifier = Callable[[str], Awaitable[str | None]]
 """text -> one of KINDS (None = no answer)."""
 
@@ -48,15 +52,21 @@ class CaptureService:
             " kind TEXT NOT NULL, ref TEXT NOT NULL,"
             " text TEXT NOT NULL, ts REAL NOT NULL, undone INTEGER NOT NULL DEFAULT 0)"
         )
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(captures)")}
+        for col in ("client_id", "answer"):  # databases from before the phone's offline queue
+            if col not in have:
+                self._db.execute(f"ALTER TABLE captures ADD COLUMN {col} TEXT")
+        self._lock = asyncio.Lock()
         self._db.commit()
 
     def close(self) -> None:
         self._db.close()
 
     # -- routing ---------------------------------------------------------------------------------
-    async def decide(self, text: str) -> tuple[Route, str]:
-        """(route, via) where via is "rules" | "model" | "fallback"."""
-        r = route(text, self.clock())
+    async def decide(self, text: str, now: datetime | None = None) -> tuple[Route, str]:
+        """(route, via) where via is "rules" | "model" | "fallback"; time phrases count from `now`."""
+        now = now or self.clock()
+        r = route(text, now)
         if r.confidence == "high":
             return r, "rules"
         if self.cfg.use_model and self.classify is not None:
@@ -66,7 +76,7 @@ class CaptureService:
                 log.exception("capture: the model could not classify")
                 kind = None
             if kind in KINDS and kind != "note":
-                forced = route(f"{kind}: {r.text}", self.clock())
+                forced = route(f"{kind}: {r.text}", now)
                 if forced.kind == kind:
                     return forced, "model"
                 return Route(kind, r.text, rule="model"), "model"
@@ -74,19 +84,35 @@ class CaptureService:
                 return Route("note", r.text, rule="model"), "model"
         return r, "fallback"
 
-    async def capture(self, text: str) -> dict[str, Any]:
+    async def capture(self, text: str, client_id: Any = None, at: Any = None) -> dict[str, Any]:
+        """File one line. `client_id`: a repeated id answers like the first time and files nothing again;
+        `at` (epoch seconds): when the line was written, so "tomorrow" is right after a day offline."""
         text = " ".join(str(text).split())[:MAX_TEXT]
         if not text:
             raise ValueError("empty text")
-        r, via = await self.decide(text)
+        cid = client_id.strip()[:MAX_ID] if isinstance(client_id, str) else ""
+        if not cid:
+            return await self._capture(text, None, at)
+        async with self._lock:  # a retry can arrive while the first try still asks the model
+            row = self._db.execute("SELECT answer FROM captures WHERE client_id=?", (cid,)).fetchone()
+            if row is not None and row[0]:
+                return {**json.loads(row[0]), "duplicate": True}
+            return await self._capture(text, cid, at)
+
+    def _written(self, at: Any) -> datetime:
+        now = self.clock()
+        if isinstance(at, bool) or not isinstance(at, (int, float)):
+            return now
+        try:
+            then = datetime.fromtimestamp(at)
+        except (ValueError, OverflowError, OSError):
+            return now
+        return then if now - MAX_LATE <= then <= now else now
+
+    async def _capture(self, text: str, cid: str | None, at: Any) -> dict[str, Any]:
+        r, via = await self.decide(text, self._written(at))
         kind, ref, shown = self._file(r)
         token = secrets.token_urlsafe(9)
-        self._db.execute(
-            "INSERT INTO captures (token, kind, ref, text, ts) VALUES (?,?,?,?,?)",
-            (token, kind, json.dumps(ref), r.text, time.time()),
-        )
-        self._db.commit()
-        self._prune()
         out: dict[str, Any] = {
             "routed_to": kind,
             "label": LABELS[kind],
@@ -99,6 +125,12 @@ class CaptureService:
             out["note"] = "Rules were unsure, so the model picked the place."
         elif via == "fallback":
             out["note"] = "Not sure where this belongs: saved as a note."
+        self._db.execute(
+            "INSERT INTO captures (token, kind, ref, text, ts, client_id, answer) VALUES (?,?,?,?,?,?,?)",
+            (token, kind, json.dumps(ref), r.text, time.time(), cid, json.dumps(out) if cid else None),
+        )
+        self._db.commit()
+        self._prune()
         return out
 
     # -- filing ----------------------------------------------------------------------------------

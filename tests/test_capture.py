@@ -1,5 +1,7 @@
 """Quick capture: the rule table, filing + undo, the model only when unsure, the API."""
 
+import asyncio
+import sqlite3
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -154,6 +156,38 @@ async def test_api(tmp_path, svc):
         ).status_code == 404
     log.close()
     devices.close()
+
+
+async def test_replay_from_the_offline_queue_files_once(svc):
+    a = await svc.capture("Rechnung bezahlen", client_id="c1")
+    b = await svc.capture("Rechnung bezahlen", client_id="c1")
+    assert b == {**a, "duplicate": True} and len(svc.todos.list("open")) == 1
+    await asyncio.gather(*(svc.capture("the dentist said hello", client_id="c2") for _ in range(3)))
+    assert len(svc.todos.list("open")) == 2  # retries that overlap the first try
+    await svc.capture("Rechnung bezahlen am Freitag", client_id="c3")
+    assert len(svc.todos.list("open")) == 3
+
+
+async def test_late_line_counts_time_from_when_it_was_written(svc):
+    written = datetime(2026, 12, 9, 22, 0)
+    out = await svc.capture("Mama anrufen morgen um 9", at=written.timestamp())
+    assert out["summary"].endswith("2026-12-10 09:00")
+    for bad in (datetime(2020, 1, 1).timestamp(), datetime(2030, 1, 1).timestamp(), "x", True, 1e30):
+        out = await svc.capture("Mama anrufen morgen um 9", at=bad)
+        assert out["summary"].endswith("2026-12-12 09:00")
+
+
+async def test_old_database_gets_the_new_columns(tmp_path):
+    db = sqlite3.connect(tmp_path / "c.db")
+    db.execute(
+        "CREATE TABLE captures (token TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL,"
+        " text TEXT NOT NULL, ts REAL NOT NULL, undone INTEGER NOT NULL DEFAULT 0)"
+    )
+    db.commit()
+    db.close()
+    todos = TodoStore(tmp_path / "state.db")
+    s = CaptureService(CaptureConfig(), tmp_path / "c.db", tmp_path, todos, None, None, lambda: NOW)
+    assert (await s.capture("todo: Steuer", client_id="x"))["routed_to"] == "todo"
 
 
 async def test_classify_sends_the_note_without_persona_or_memory():
