@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.6 (2026-12-22) — 23 server fixes
+- **Reminders, medication and deadlines** count as sent only when a channel really took them; app notices still arrive when Discord is down; an old reminder is not repeated after 30 days; a repeating to-do is reminded again after a late completion.
+- **Backup and memory**: a failed backup no longer replaces the day's good copy or pushes good ones out; a full disk can't empty memory files.
+- **Shared money**: one broken recurring expense no longer stops the others; fixes for undo, dates around New Year, a missed monthly report and the 12-month view.
+- **Contracts**: yearly total and end date corrected.
+- **To-dos**: undo no longer deletes one you already had; undone ones don't come back; no daily prescription to-do once a pack is empty.
+- **Mail**: sorting is more robust against malformed mails.
+- **Schedules**: nightly jobs run on time after the machine slept; leave-by reminders come even when the timetable service is down.
+- **Notices**: quiet hours and digests no longer repeat or lose items; night items are briefed once.
+- **Start**: a missing Discord token no longer stops the server.
+
 ## 0.8.5 (2026-12-22) — Opus 5.6 and Sonnet 5.6
 - **Models**: `opus` and `sonnet` now mean Opus 5.6 and Sonnet 5.6 everywhere; Jarvis turns the names into full model IDs himself (Agent SDK 0.2.203, Claude Code 2.1.356).
 - **Which model answered**: usage records, the log and `/status` show the model that really answered; `/doctor` ("Models") and a start warning report a different or older one.
