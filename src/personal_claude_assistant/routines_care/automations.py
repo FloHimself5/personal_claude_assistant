@@ -39,7 +39,8 @@ def register(svc: Any) -> None:
                 undo["shop"] = kitchen.store.shopping_add(name, added_by="auto").id
         if svc.todos is not None and (med.needs_rx or kitchen is None):
             text = f"Get new prescription: {med.text}" if med.needs_rx else f"Get a new pack: {med.text}"
-            undo["todo"] = svc.todos.add(text, due=p.get("run_out") or None, source="routine").id
+            t, dup = svc.todos.add_checked(text, due=p.get("run_out") or None, source="routine")
+            undo["todo"] = 0 if dup else t.id  # one that was there before is not ours to take back
         svc.store.mark_refill(med.id, str(p.get("run_out") or ""))
         return {"undo": {**undo, "id": med.id}}
 

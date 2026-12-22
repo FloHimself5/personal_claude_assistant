@@ -213,9 +213,10 @@ class CheckupService:
         c = self.store.get(int(p["id"]))
         if c is None or self.todos is None:
             return {"undo": {"id": 0}}
-        t = self.todos.add(f"Book {c.name} appointment", due=p.get("due") or None, source="checkup")
+        text = f"Book {c.name} appointment"
+        t, dup = self.todos.add_checked(text, due=p.get("due") or None, source="checkup")
         self.store.set_todo(c.id, t.id, str(p.get("due") or ""))
-        return {"undo": {"id": c.id, "todo": t.id}}
+        return {"undo": {"id": c.id, "todo": 0 if dup else t.id}}  # an older to-do of the user stays
 
     def _book_undo(self, p: dict[str, Any]) -> None:
         if p.get("todo") and self.todos is not None:

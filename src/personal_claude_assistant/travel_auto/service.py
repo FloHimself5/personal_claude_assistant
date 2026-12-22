@@ -390,7 +390,9 @@ class TravelAuto:
         ids: list[int] = []
         try:
             self.lists.add(ref, list(p["items"]))
-            ids = [self.todos.add(t["text"], due=t["due"], source="travel_auto").id for t in p["todos"]]
+            for t in p["todos"]:
+                todo, dup = self.todos.add_checked(t["text"], due=t["due"], source="travel_auto")
+                ids += [] if dup else [todo.id]  # one that was there before is not ours to take back
         except Exception:
             self.lists.delete(ref)
             for i in ids:
@@ -457,7 +459,8 @@ class TravelAuto:
         return sent
 
     def _gift_do(self, p: dict[str, Any]) -> dict[str, Any]:
-        return {"undo": {"todo": self.todos.add(p["text"], due=p["due"], source="travel_auto").id}}
+        t, dup = self.todos.add_checked(p["text"], due=p["due"], source="travel_auto")
+        return {"undo": {"todo": 0 if dup else t.id}}
 
     def _gift_undo(self, p: dict[str, Any]) -> None:
         self.todos.delete(int(p["todo"]))

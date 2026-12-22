@@ -197,3 +197,11 @@ async def test_done_command_with_a_name_of_several_words(env):
     assert "done 2026-11-02" in await env.svc.command(None, "done eye doctor 2026-11-02")
     assert "Skin check done 2026-11-03" in await env.svc.command(None, f"done {c.id} 2026-11-03")
     assert "Error" in await env.svc.command(None, "done skin check 03.11.")
+
+
+async def test_undo_keeps_a_todo_the_user_already_had(env):
+    mine = env.todos.add("Book Dentist appointment", source="app")
+    env.svc.add("Dentist", 6, "2026-06-20")
+    await env.svc.book_due()
+    assert await env.auto.undo(env.auto.log.recent(1)[0]["id"]) == "undone"
+    assert [t.id for t in env.todos.list("open")] == [mine.id]

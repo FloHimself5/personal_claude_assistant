@@ -445,7 +445,8 @@ class MailAuto:
                 )  # fmt: skip
                 undo["draft"] = (await asyncio.to_thread(self.paperwork.draft_local, pdfs[:1], fields)).id
         if self.todos is not None and not inv.debit:
-            undo["todo"] = self.todos.add(inv.todo_text(), due=inv.due or None, source="mail_auto").id
+            t, dup = self.todos.add_checked(inv.todo_text(), due=inv.due or None, source="mail_auto")
+            undo["todo"] = 0 if dup else t.id  # one that was there before is not ours to take back
         self._pdfs.pop(int(p["mail_id"]), None)
         return {"undo": undo}
 
