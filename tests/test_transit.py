@@ -441,3 +441,18 @@ async def test_car_line_in_briefing_and_reminder(tmp_path):
     assert "\n" not in await svc.briefing()
     svc.driving = FakeDriving(line=None)
     assert "\n" not in await svc.briefing()
+
+
+async def test_leave_by_reminder_goes_out_from_the_stored_plan_when_the_service_is_down(tmp_path):
+    sent: list = []
+    svc, _api, clock = make(tmp_path, sent=sent)
+    await svc.tick()  # planned: leave by 08:40
+
+    def boom(req):
+        raise httpx.ReadTimeout("slow")
+
+    svc.client.transport = httpx.MockTransport(boom)
+    clock.t = at(8, 25)
+    await svc.tick()
+    await svc.tick()
+    assert [t.split(" for ")[0] for t, _ in sent] == ["🚆 Leave by 08:40"]
