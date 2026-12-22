@@ -312,3 +312,34 @@ async def test_chat_routine_in_the_app_is_prefixed(app, tmp_path):
     svc = RoutineService(cfg, store, ctx.channels[channel], chat, base, Agent())
     assert await svc.run_now(str(store.list()[0].id)) == "Done."
     assert [m["text"] for m in app_messages(app[0])] == ["**Flats**\n3 new listings"]
+
+
+# --- a channel that is down ---------------------------------------------------------------------
+
+
+async def test_a_channel_that_never_connects_does_not_hold_back_the_other(app, monkeypatch):
+    monkeypatch.setattr("personal_claude_assistant.core.notify.READY_GRACE", 0.01)
+    discord = FakeDiscord()
+
+    async def never():
+        await asyncio.Event().wait()
+
+    async def down(msg):
+        raise RuntimeError("not connected")
+
+    discord.wait_ready, discord.send = never, down
+    notify, _ = make_notify("both", app, discord)
+    await asyncio.wait_for(notify.send("Take the bins out"), 2)
+    assert [m["text"] for m in app_messages(app[0])] == ["Take the bins out"]
+
+
+async def test_the_only_channel_is_waited_for(app):
+    discord, ready = FakeDiscord(), asyncio.Event()
+    discord.wait_ready = ready.wait
+    notify, _ = make_notify("discord", app, discord, paired=False)
+    task = asyncio.create_task(notify.send("hi"))
+    await asyncio.sleep(0.02)
+    assert discord.sent == []
+    ready.set()
+    await task
+    assert discord.sent == [("42", "hi")]

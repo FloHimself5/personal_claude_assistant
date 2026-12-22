@@ -43,6 +43,8 @@ BOTH = "both"
 USER_AUDIENCE, SYSTEM_AUDIENCE = "user", "system"
 _REMEMBER = 2000
 """Posted message ids kept for edits (progress lines, item cards)."""
+READY_GRACE = 10.0
+"""How long a notice waits for a second channel that is not connected (seconds)."""
 
 
 @dataclass(frozen=True)
@@ -132,10 +134,22 @@ class FanoutChannel:
         self._stopped.set()
 
     async def wait_ready(self) -> None:
-        for _, ch in self._live():
-            wait = getattr(ch, "wait_ready", None)
-            if wait is not None:
-                await wait()
+        """Until a target can take a post. The others get `READY_GRACE` to connect: one channel that is
+        down must not hold back a notice the other one can deliver."""
+        live = self._live()
+        waits = [asyncio.ensure_future(w()) for _, ch in live if (w := getattr(ch, "wait_ready", None))]
+        if not waits:
+            return
+        try:
+            if len(waits) == len(live):  # none is always ready (like the app): wait for the first one
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waits, timeout=READY_GRACE)
+            for w in waits:
+                if w.done() and len(live) == 1:
+                    w.result()  # the only channel: its error is the caller's
+        finally:
+            for w in waits:
+                w.cancel()
 
     def session_key(self, chat_id: str) -> str:
         """The first target's conversation (job results relayed here continue that chat's session)."""
