@@ -18,6 +18,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.CONTRACT_CATEGORIES
 import io.github.jarvis.companion.data.CONTRACT_INTERVALS
@@ -63,11 +65,18 @@ private fun renewalLabel(r: String) = when (r) {
     else -> R.string.ctr_renewal_monthly
 }
 
+@Composable
+private fun ContractError(message: String) = Text(
+    stringResource(R.string.ctr_failed, message.ifBlank { stringResource(R.string.ctr_no_connection) }),
+    Modifier.padding(vertical = 4.dp), color = Jarvis.Error, style = MaterialTheme.typography.bodyMedium,
+)
+
 /** The "Verträge & Abos" tab of Money: totals, suggestions (confirm first), then the contracts. */
 fun LazyListScope.contractsSection(ui: ContractsUi, c: ContractsController, onAdd: () -> Unit) {
     item {
         GlassCard(Modifier.fillMaxWidth(), padding = 18.dp) {
             Text(stringResource(R.string.ctr_title), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            ui.error?.let { ContractError(it) }
             if (!ui.loaded) {
                 if (ui.loading) CircularProgressIndicator(Modifier.padding(top = 8.dp), color = Jarvis.Accent)
             } else if (ui.data.totals.isEmpty()) {
@@ -173,6 +182,8 @@ fun ContractDetailSheet(x: ContractItem, c: ContractsController, onOpenDoc: (io.
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> Unit) {
+    val ui by c.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { c.errorShown() } // an older failure is not about this form
     var name by rememberSaveable { mutableStateOf(edit?.name ?: "") }
     var provider by rememberSaveable { mutableStateOf(edit?.provider ?: "") }
     var amount by rememberSaveable { mutableStateOf(edit?.let { java.math.BigDecimal(it.amountCents).movePointLeft(2).toPlainString() } ?: "") }
@@ -213,11 +224,11 @@ fun ContractFormSheet(edit: ContractItem?, c: ContractsController, close: () -> 
                 ContractsLogic.INTENTS.forEach { Chip(stringResource(intentLabel(it)), intent == it) { intent = it } }
             }
             Text(stringResource(R.string.ctr_f_intent_hint), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+            ui.error?.let { ContractError(it) }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(stringResource(R.string.cancel), Modifier.weight(1f), filled = false, onClick = close)
-                ActionButton(stringResource(if (edit == null) R.string.ui_add else R.string.ui_save), Modifier.weight(1f).heightIn(min = 48.dp), filled = true, enabled = valid) {
-                    c.save(edit?.id, ContractsLogic.body(name, provider, category, cents!!, interval, start, minTerm, notice, eom, renewal, intent))
-                    close()
+                ActionButton(stringResource(if (edit == null) R.string.ui_add else R.string.ui_save), Modifier.weight(1f).heightIn(min = 48.dp), filled = true, enabled = valid && !ui.saving) {
+                    c.save(edit?.id, ContractsLogic.body(name, provider, category, cents!!, interval, start, minTerm, notice, eom, renewal, intent), onSaved = close)
                 }
             }
         }

@@ -72,4 +72,30 @@ class ContractsTest {
         assertTrue(b.getBoolean("end_of_month"))
         assertEquals("yearly", b.getString("renewal"))
     }
+
+    @Test
+    fun aFailedSaveKeepsTheFormOpenAndSaysWhy() {
+        var code = 400
+        var closed = 0
+        TestServer { r -> if (r.startsWith("GET")) 200 to json.toString() else code to (if (code == 200) "{}" else """{"detail":"start must be a date"}""") }.use { server ->
+            var api: io.github.jarvis.companion.data.Api? = io.github.jarvis.companion.data.Api(server.url, "t")
+            val c = io.github.jarvis.companion.ui.ContractsController(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { api }
+            c.save(null, JSONObject()) { closed++ }
+            TestServer.until { !c.state.value.saving }
+            assertEquals("start must be a date", c.state.value.error)
+            assertEquals(0, closed)
+
+            val working = api
+            api = null // not paired / no server
+            c.save(1, JSONObject()) { closed++ }
+            assertEquals("", c.state.value.error)
+            assertEquals(0, closed)
+
+            api = working
+            code = 200
+            c.save(1, JSONObject()) { closed++ }
+            TestServer.until { closed == 1 && c.state.value.loaded }
+            assertNull(c.state.value.error)
+        }
+    }
 }

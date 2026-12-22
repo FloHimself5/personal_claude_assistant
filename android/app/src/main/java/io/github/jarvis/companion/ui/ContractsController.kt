@@ -16,7 +16,10 @@ data class ContractsUi(
     val data: ContractsData = ContractsData(emptyList(), emptyList(), emptyList()),
     val loaded: Boolean = false,
     val loading: Boolean = false,
+    /** Why the last request failed; blank = no connection to a server. */
     val error: String? = null,
+    /** The add/edit form is being saved. */
+    val saving: Boolean = false,
     /** The contract in the detail sheet (by id, so it follows refreshes). */
     val detailId: Int? = null,
 ) {
@@ -28,7 +31,7 @@ class ContractsController(private val scope: CoroutineScope, private val api: ()
     private val _state = MutableStateFlow(ContractsUi())
     val state: StateFlow<ContractsUi> = _state
 
-    private fun fail(e: Exception) = _state.update { it.copy(loading = false, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
+    private fun fail(e: Exception) = _state.update { it.copy(loading = false, saving = false, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
     fun refresh() {
         val a = api() ?: return
@@ -59,8 +62,22 @@ class ContractsController(private val scope: CoroutineScope, private val api: ()
 
     fun errorShown() = _state.update { it.copy(error = null) }
 
-    /** Add (id null) or edit one contract. */
-    fun save(id: Int?, body: JSONObject) = change { a -> if (id == null) a.contractAdd(body) else a.contractPatch(id, body) }
+    /** Add (id null) or edit one contract. [onSaved] runs only when the server took it (the form closes then); else [ContractsUi.error] is set. */
+    fun save(id: Int?, body: JSONObject, onSaved: () -> Unit) {
+        if (_state.value.saving) return
+        val a = api() ?: return _state.update { it.copy(error = "") }
+        _state.update { it.copy(saving = true, error = null) }
+        scope.launch {
+            try {
+                if (id == null) a.contractAdd(body) else a.contractPatch(id, body)
+            } catch (e: Exception) {
+                return@launch fail(e)
+            }
+            _state.update { it.copy(saving = false) }
+            onSaved()
+            refresh()
+        }
+    }
 
     fun delete(id: Int) {
         _state.update { it.copy(detailId = null) }
