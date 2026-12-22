@@ -321,3 +321,11 @@ async def test_api(tmp_path, svc):
         assert (await c.delete(f"/api/v1/contracts/{cid}", headers=auth)).json() == {"ok": True}
         assert (await c.delete(f"/api/v1/contracts/{cid}", headers=auth)).status_code == 404
     await asyncio.sleep(0)
+
+
+def test_yearly_total_is_exact(svc):
+    svc.add({"name": "Domain", "category": "software", "amount": 100, "interval": "yearly"})
+    svc.add({"name": "Paper", "category": "news", "amount": 3, "interval": "weekly"})
+    t = svc.totals()["totals"][0]
+    assert t["yearly_cents"] == 10000 + 52 * 300
+    assert {r["category"]: r["yearly_cents"] for r in t["by_category"]} == {"software": 10000, "news": 15600}

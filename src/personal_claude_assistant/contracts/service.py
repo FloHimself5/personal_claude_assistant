@@ -236,19 +236,28 @@ class ContractService:
     def totals(self) -> dict[str, Any]:
         """Per currency: monthly and yearly total and per category (ended contracts are left out)."""
         acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        year: dict[str, dict[str, int]] = defaultdict(
+            lambda: defaultdict(int)
+        )  # exact, not 12 x a rounded month
         for c in self.store.all():
             if self.look(c)["ended"]:
                 continue
             acc[c.currency][c.category] += monthly_cents(c.amount_cents, c.interval)
+            year[c.currency][c.category] += yearly_cents(c.amount_cents, c.interval)
         out = []
         for cur, cats in sorted(acc.items()):
             month = sum(cats.values())
             rows = [
-                {"category": k, "monthly_cents": v, "yearly_cents": v * 12}
+                {"category": k, "monthly_cents": v, "yearly_cents": year[cur][k]}
                 for k, v in sorted(cats.items(), key=lambda kv: -kv[1])
             ]
             out.append(
-                {"currency": cur, "monthly_cents": month, "yearly_cents": month * 12, "by_category": rows}
+                {
+                    "currency": cur,
+                    "monthly_cents": month,
+                    "yearly_cents": sum(year[cur].values()),
+                    "by_category": rows,
+                }
             )
         return {"totals": out}
 
