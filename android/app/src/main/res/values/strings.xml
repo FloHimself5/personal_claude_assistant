@@ -437,6 +437,12 @@
     <string name="sys_usage_sub">Costs, limits and the shared plan</string>
     <string name="sys_updates">Updates</string>
     <string name="sys_updates_sub">App and server versions</string>
+    <string name="sys_night_start">Start night shift now</string>
+    <string name="sys_night_start_sub">Asks first; uses your Claude plan</string>
+    <string name="night_start_title">Start the night shift now?</string>
+    <string name="night_start_text">Jarvis starts working on its own code right away and uses your Claude plan. You can stop it in the chat with /night stop.</string>
+    <string name="night_start_yes">Start now</string>
+    <string name="night_start_no">Cancel</string>
     <string name="help_admin">Get help from %1$s</string>
     <string name="help_admin_sub">Describe the problem; a short status note is attached</string>
     <string name="help_whats_wrong">What\'s wrong?</string>

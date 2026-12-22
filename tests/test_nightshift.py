@@ -419,6 +419,14 @@ async def test_status_and_commands(repo, tmp_path):
     assert "not running" in await ns.command(None, "stop")
 
 
+async def test_status_says_what_the_last_shift_did_and_starts_nothing(repo, tmp_path):
+    ns, _posts = await run_one_night(repo, tmp_path)
+    calls = len(ns.runner.calls)
+    text = await ns.command(None, "status")
+    assert "latest branch: night/2026-12-10" in text and "add n" in text
+    assert not ns.running and len(ns.runner.calls) == calls
+
+
 def test_open_questions_parser():
     r = "## Done\n- a\n## Open questions\n- one?\n* two?\n## Next\n- x\n"
     assert gitops.open_questions(r) == ["one?", "two?"]

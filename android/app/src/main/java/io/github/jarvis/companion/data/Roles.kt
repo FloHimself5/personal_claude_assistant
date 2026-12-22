@@ -9,10 +9,12 @@ object Roles {
 
     fun isAdmin(role: String?) = role.isNullOrEmpty() || role == ADMIN
 
-    /** The "System" group on More (admin only). Ids map to dashboard pages or chat commands. */
-    enum class SystemEntry(val id: String, val dashboardPath: String? = null, val command: String? = null, val page: String? = null) {
+    /** The "System" group on More (admin only). Ids map to dashboard pages or chat commands;
+     * an entry that sets something off asks first ([confirm]). */
+    enum class SystemEntry(val id: String, val dashboardPath: String? = null, val command: String? = null, val page: String? = null, val confirm: Boolean = false) {
         INSTANCES("instances", dashboardPath = "/instances"),
-        NIGHT("night", command = "/night"),
+        NIGHT("night", command = "/night status"),
+        NIGHT_START("night_start", command = "/night start", confirm = true),
         ERRORS("errors", command = "/errors"),
         USAGE("usage", dashboardPath = "/"),
         UPDATES("updates", page = "update"),

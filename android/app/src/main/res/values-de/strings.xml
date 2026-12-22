@@ -391,6 +391,12 @@
     <string name="sys_usage_sub">Kosten, Limits und der gemeinsame Tarif</string>
     <string name="sys_updates">Updates</string>
     <string name="sys_updates_sub">App- und Server-Versionen</string>
+    <string name="sys_night_start">Nachtschicht jetzt starten</string>
+    <string name="sys_night_start_sub">Fragt vorher nach; nutzt deinen Claude-Tarif</string>
+    <string name="night_start_title">Nachtschicht jetzt starten?</string>
+    <string name="night_start_text">Jarvis arbeitet sofort an seinem eigenen Code und nutzt dabei deinen Claude-Tarif. Mit /night stop im Chat hältst du es an.</string>
+    <string name="night_start_yes">Jetzt starten</string>
+    <string name="night_start_no">Abbrechen</string>
     <string name="help_admin">Hilfe von %1$s holen</string>
     <string name="help_admin_sub">Beschreibe das Problem; eine kurze Statusnotiz wird angehängt</string>
     <string name="help_whats_wrong">Was ist los?</string>

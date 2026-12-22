@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -423,6 +425,16 @@ fun SettingsPage(
     }
     val role = state.status?.role
     val systemEntries = Roles.systemEntries(role)
+    var confirmNight by remember { mutableStateOf<String?>(null) }
+    confirmNight?.let { cmd ->
+        AlertDialog(
+            onDismissRequest = { confirmNight = null },
+            title = { Text(stringResource(R.string.night_start_title)) },
+            text = { Text(stringResource(R.string.night_start_text)) },
+            confirmButton = { TextButton({ confirmNight = null; runCommand(cmd) }) { Text(stringResource(R.string.night_start_yes)) } },
+            dismissButton = { TextButton({ confirmNight = null }) { Text(stringResource(R.string.night_start_no)) } },
+        )
+    }
     if (state.status != null && systemEntries.isNotEmpty()) {
         MonoLabel(stringResource(R.string.group_system).uppercase(), Modifier.padding(top = 10.dp, start = 4.dp))
         Column(Modifier.fillMaxWidth().glass()) {
@@ -431,6 +443,7 @@ fun SettingsPage(
                 val (title, sub) = when (e) {
                     Roles.SystemEntry.INSTANCES -> R.string.sys_instances to R.string.sys_instances_sub
                     Roles.SystemEntry.NIGHT -> R.string.sys_night to R.string.sys_night_sub
+                    Roles.SystemEntry.NIGHT_START -> R.string.sys_night_start to R.string.sys_night_start_sub
                     Roles.SystemEntry.ERRORS -> R.string.sys_errors to R.string.sys_errors_sub
                     Roles.SystemEntry.USAGE -> R.string.sys_usage to R.string.sys_usage_sub
                     Roles.SystemEntry.UPDATES -> R.string.sys_updates to R.string.sys_updates_sub
@@ -440,6 +453,7 @@ fun SettingsPage(
                     when {
                         e.page != null -> open(MorePage.UPDATE)
                         e.dashboardPath != null -> openDashboard?.invoke(e.dashboardPath) ?: runCommand("/instances")
+                        e.command != null && e.confirm -> confirmNight = e.command
                         e.command != null -> runCommand(e.command)
                     }
                 }

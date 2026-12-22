@@ -69,6 +69,6 @@ are kept; older merged ones are deleted, older unmerged ones only after you conf
 
 ## Commands
 
-`/night` start now · `/night off` skip tonight · `/night stop` · `/night status` · `/night diff` ·
+`/night` start now · `/night off` skip tonight · `/night stop` · `/night status` (state and what the last shift did) · `/night diff` ·
 `/night merge` · `/night discard` (the last two act on the newest night branch). Status also shows on the
 dashboard. Logs: `nightshift-<date>.log` and per-session output (redacted) in the instance log directory.
