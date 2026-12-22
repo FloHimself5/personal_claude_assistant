@@ -14,6 +14,7 @@ from typing import Any
 from ..config import CaptureConfig
 from ..ideas.store import IdeasStore
 from ..tools.memory import append_daily
+from ..util import atomic
 from ..util.db import connect as locked_connect
 from .router import KINDS, Route, route
 
@@ -162,7 +163,7 @@ class CaptureService:
             if match(lines[i]):
                 del lines[i]
                 break
-        path.write_text("".join(lines), encoding="utf-8")
+        atomic.write_text(path, "".join(lines))
 
     def _prune(self) -> None:
         self._db.execute("DELETE FROM captures WHERE ts < ?", (time.time() - self.cfg.keep_days * 86400,))

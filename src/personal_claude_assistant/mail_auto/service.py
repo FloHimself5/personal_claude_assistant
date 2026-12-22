@@ -36,6 +36,7 @@ from ..mail_triage import unsubscribe as unsub
 from ..mail_triage.events import MailArrived, MailMoved
 from ..mail_triage.redact import redact_many, restore
 from ..mail_triage.triage import BULK, REPLY, own_names
+from ..util import atomic
 from . import parse as P
 from .store import AutoStore
 
@@ -111,7 +112,7 @@ def add_rule(path: Path, line: str) -> bool:
                 last = i
         lines.insert(last + 1, line)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    atomic.write_text(path, "\n".join(lines) + "\n")
     return True
 
 
@@ -122,7 +123,7 @@ def remove_rule(path: Path, line: str) -> bool:
     kept = [ln for ln in lines if ln.strip() != line]
     if len(kept) == len(lines):
         return False
-    path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    atomic.write_text(path, "\n".join(kept) + "\n")
     return True
 
 

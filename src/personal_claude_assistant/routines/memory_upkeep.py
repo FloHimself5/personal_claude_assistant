@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ..memory import topics
 from ..memory.store import FactStore, default_db
+from ..util import atomic
 from .compose import OneShot
 
 log = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ def _apply(ws: Path, parts: dict[str, str], touched: list[str]) -> tuple[int, in
         body = topics.cap_profile("\n".join(f"- {b}" for b in topics.bullets(profile)))
         if len(body) < len(profile.strip()) - 5:
             log.info("memory upkeep: profile capped at %d chars", topics.PROFILE_MAX)
-        p_path.write_text(f"# {topics.TITLES[topics.PROFILE]}\n\n{body}\n", encoding="utf-8")
+        atomic.write_text(p_path, f"# {topics.TITLES[topics.PROFILE]}\n\n{body}\n")
     elif not old_profile:
         p_path.write_text(f"# {topics.TITLES[topics.PROFILE]}\n", encoding="utf-8")
     added: dict[str, list[str]] = {t: [] for t in topics.TOPICS}
@@ -179,9 +180,7 @@ async def run_upkeep(ws: Path, now: datetime, agent: OneShot, model: str | None,
             stats = _apply(ws, parts, touched)
             open_text = parts.get("OPEN", "")
             if not _none(open_text):
-                (mem / "open.md").write_text(
-                    "# Open follow-ups\n\n" + open_text.strip() + "\n", encoding="utf-8"
-                )
+                atomic.write_text(mem / "open.md", "# Open follow-ups\n\n" + open_text.strip() + "\n")
             else:
                 (mem / "open.md").unlink(missing_ok=True)
             pending_path.unlink(missing_ok=True)

@@ -11,6 +11,7 @@ from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
 from ..memory import topics
 from ..memory.store import TIERS, Fact, FactStore, default_db, format_hits
+from ..util import atomic
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ def update_memory(ws: Path, old: str, new: str) -> str:
             content = "".join(line for line in lines if old not in line)
         else:
             content = content.replace(old, new)
-        path.write_text(content, encoding="utf-8")
+        atomic.write_text(path, content)
     if hits[0][0].name != topics.MEMORY_FILE:
         topics.write_index(ws)
     return f"Updated {', '.join(p.relative_to(ws).as_posix() for p, _ in hits)}."
