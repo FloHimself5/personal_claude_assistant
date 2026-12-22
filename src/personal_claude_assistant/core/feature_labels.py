@@ -10,7 +10,7 @@ FEATURE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
                    "kiosk_wake")),
     ("Papers", ("library", "files", "vault", "mail_listener", "mail_triage", "mail_auto", "paperwork",
                 "contracts")),
-    ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes")),
+    ("Us & people", ("us", "birthdays", "messages", "calendar", "jokes", "household")),
     ("Me", ("health", "health_weekly", "checkups", "workouts", "learning", "learned", "interests", "notes",
             "ideas", "memo", "capture", "todos_upkeep", "spotify", "media", "tts")),
     ("On the go", ("driving", "commute", "location", "transit", "parking", "travel_auto", "warnings")),

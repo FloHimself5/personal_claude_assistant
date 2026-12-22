@@ -93,6 +93,19 @@ class KitchenController(
     /** Add recipe (Link · Photo · Text · Manual) and the draft review. */
     val recipeAdd = RecipeAddController(scope, api, str) { reloadRecipes() }
 
+    /** Reloads what the other person (or a chat) changed while the app is open (`data.changed`). */
+    val live = LiveReload(scope, ::reloadQuietly)
+
+    /** Without spinner or error text: a failed quiet reload leaves the page as it is. */
+    private suspend fun reloadQuietly(areas: Set<String>) {
+        val a = api() ?: return
+        if (_state.value.loaded) {
+            if ("shopping" in areas) runCatching { a.kitchenShopping() }.onSuccess { l -> if (live.idle) _state.update { it.copy(shopping = l) } }
+            if ("stock" in areas) runCatching { reloadStock(a) }
+        }
+        if (week.state.value.loaded) week.reloadQuietly() // missing items depend on list and stock too
+    }
+
     /** Recipes, cookable and pending drafts after a draft was made, saved or discarded. */
     fun reloadRecipes() {
         val a = api() ?: return
@@ -174,7 +187,7 @@ class KitchenController(
         val id = io.github.jarvis.companion.data.OfflineLogic.newId()
         scope.launch {
             try {
-                val items = a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", id))
+                val items = live.writing { a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", id)) }
                 _state.update { it.copy(shopping = items) }
             } catch (e: Exception) {
                 val q = offline
@@ -218,7 +231,7 @@ class KitchenController(
     }
 
     private fun shop(body: JSONObject, refreshStock: Boolean = false) = run { a ->
-        val items = a.kitchenShoppingAction(body)
+        val items = live.writing { a.kitchenShoppingAction(body) }
         _state.update { it.copy(shopping = items) }
         if (refreshStock) reloadStock(a)
     }

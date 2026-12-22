@@ -112,7 +112,7 @@ class MealPlanStore:
         """`me`: this instance's name when the db is the shared one ("" = the instance's own plan);
         `partner`: the other member (stored when `me` plans the partner as the cook)."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.me, self.partner = me, partner
+        self.path, self.me, self.partner = path, me, partner
         self._depth = 0
         self._db = connect(str(path), timeout=BUSY_TIMEOUT_MS / 1000)
         if me:

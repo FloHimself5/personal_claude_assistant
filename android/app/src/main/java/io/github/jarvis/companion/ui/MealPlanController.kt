@@ -55,6 +55,13 @@ class MealPlanController(
         }
     }
 
+    /** The plan as the server has it now, without spinner or error (the other person changed it). */
+    suspend fun reloadQuietly() {
+        val a = api() ?: return
+        if (_state.value.busy) return // the running action brings the new plan, and its own change event
+        runCatching { a.mealPlan() }.onSuccess { r -> if (!_state.value.busy) _state.update { it.copy(plan = r.plan) } }
+    }
+
     fun propose(regenerate: Boolean = false) = act { a ->
         val r = a.mealPlanPropose(_state.value.plan?.week?.takeIf { regenerate }, regenerate)
         apply(r)

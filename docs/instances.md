@@ -280,7 +280,8 @@ For a member, `kitchen.db` and `smarthome.hue.credentials` (when relative) resol
 `<root>/shared/<feature>/` instead of its own `data/`; non-members keep their own. The kitchen db uses SQLite
 WAL with a 5 s busy timeout, so both processes can write. Shopping, stock and cook-log rows record
 `added_by_instance`; Jarvis says "(added by bob)" and the app shows a "by bob" chip for rows another instance
-added. No notifications when the other instance changes something.
+added. No notifications when the other instance changes something; an open app reloads the shopping list, stock and
+meal plan by itself (`data.changed`, docs/app-api.md).
 
 `jarvis-instances share <feature> <names…>` writes the `shared:` entry and moves the data once (dry run
 unless `--apply`; tar.gz backup of every touched file to `<root>/backups/` first):

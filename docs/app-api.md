@@ -208,6 +208,7 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
 | `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
+| `data.changed` | `{"areas": ["shopping", "stock", "mealplan"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen. The app also reloads when the stream (re)connects | no (not replayed) |
 | `kiosk.wake` | `{"score": 0.87, "at": "2026-12-16T18:04:05+00:00"}`: the local "Hey Jarvis" wake word was heard (`kiosk.wake_word`, docs/kiosk.md). Sent **only** to the event streams of kiosk-role devices (never to owner devices); no audio, only the score and the UTC time | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
