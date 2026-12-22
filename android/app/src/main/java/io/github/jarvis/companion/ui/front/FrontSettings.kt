@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -12,6 +14,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +42,8 @@ fun FrontSettingsPage(avail: (String) -> Boolean) {
     val rest = TileChoice.rest(shown, avail)
     var full by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LayoutChoice()
+        if (FrontStore.screen == StartScreen.CLASSIC) return@Column // the tiles belong to the new layout
         MonoLabel(stringResource(R.string.front_set_tiles, shown.size, FrontLayout.MAX_TILES))
         Text(stringResource(if (full) R.string.front_set_full else R.string.front_set_note), color = if (full) Jarvis.Warn else Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
         shown.forEachIndexed { i, id ->
@@ -60,6 +65,33 @@ fun FrontSettingsPage(avail: (String) -> Boolean) {
         }
         Pill(stringResource(R.string.front_set_reset), Modifier.padding(top = 8.dp)) { full = false; FrontStore.resetTiles() }
     }
+}
+
+/** New or classic; switches at once and can be switched back here at any time. */
+@Composable
+private fun LayoutChoice() {
+    MonoLabel(stringResource(R.string.front_layout))
+    GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
+        Column(Modifier.selectableGroup()) {
+            listOf(
+                Triple(StartScreen.NEW, R.string.front_layout_new, R.string.front_layout_new_sub),
+                Triple(StartScreen.CLASSIC, R.string.front_layout_classic, R.string.front_layout_classic_sub),
+            ).forEach { (screen, title, sub) ->
+                val on = FrontStore.screen == screen
+                Row(
+                    Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { FrontStore.choose(screen) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(on, null)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(stringResource(title), color = Jarvis.Text, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(sub), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+    Text(stringResource(R.string.front_layout_note), Modifier.padding(bottom = 8.dp), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
