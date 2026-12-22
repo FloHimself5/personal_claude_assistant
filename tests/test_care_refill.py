@@ -117,7 +117,9 @@ async def test_prescription_todo_and_undo(env):
     assert todo.text == "Get new prescription: Blood pressure pill" and todo.due == "2026-12-29"
     assert await env.auto.undo(env.auto.log.recent(1)[0]["id"]) == "undone"
     assert env.todos.list("open") == [] and shopping(env) == []
-    assert env.svc.store.get(m.id).refill_for == ""
+    env.svc._refill_day = ""
+    env.clock.t = datetime(2026, 12, 23, 9, 0)
+    assert await env.svc.refill_check() == 0 and shopping(env) == []  # undone stays undone
 
 
 async def test_refilled_pushes_the_runout_out(env):

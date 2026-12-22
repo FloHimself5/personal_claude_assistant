@@ -220,8 +220,8 @@ class CheckupService:
     def _book_undo(self, p: dict[str, Any]) -> None:
         if p.get("todo") and self.todos is not None:
             self.todos.delete(int(p["todo"]))
-        if p.get("id"):
-            self.store.set_todo(int(p["id"]), None, "")
+        if p.get("id") and (c := self.store.get(int(p["id"]))) is not None:
+            self.store.set_todo(c.id, None, c.todo_for)  # asked for this due date: not again tomorrow
 
     def _todo_open(self, c: Checkup) -> bool:
         if c.todo_id is None or self.todos is None:

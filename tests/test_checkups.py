@@ -121,6 +121,7 @@ async def test_undo_removes_the_todo(env):
     rid = env.auto.log.recent(1)[0]["id"]
     assert await env.auto.undo(rid) == "undone"
     assert env.todos.list("open") == []
+    assert await svc.book_due() == 0 and env.todos.list("open") == []  # undone stays undone
 
 
 async def test_level_off_creates_nothing(env):

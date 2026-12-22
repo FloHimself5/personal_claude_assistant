@@ -50,8 +50,7 @@ def register(svc: Any) -> None:
                 svc.kitchen.store.shopping_remove(item.id)
         if p.get("todo") and svc.todos is not None:
             svc.todos.delete(int(p["todo"]))
-        if p.get("id"):
-            svc.store.mark_refill(int(p["id"]), "")
+        # the mark stays: undone means "not for this run-out", not "again tomorrow"
 
     register_kind(
         ActionKind(
