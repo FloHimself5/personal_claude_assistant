@@ -114,7 +114,7 @@
     <string name="search_kw_update">version install apk</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
-    <string name="lang_note">Applies to the app and to the texts of Jarvis\'s notifications.</string>
+    <string name="lang_note">Applies to the app and to the texts of Jarvis\'s notifications. Until you pick one, the app follows your phone\'s language.</string>
     <string name="cust_pinned">%1$d of %2$d pinned · More is always last</string>
     <string name="cust_in_more">In More</string>
     <string name="cust_up">Move up</string>

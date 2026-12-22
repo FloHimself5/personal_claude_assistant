@@ -71,12 +71,19 @@ class MoreLogicTest {
     }
 
     @Test
-    fun languageDefaultsToEnglish() {
-        assertEquals("en", AppLanguage.resolve(null))
-        assertEquals("en", AppLanguage.resolve(""))
-        assertEquals("en", AppLanguage.resolve("fr"))
-        assertEquals("de", AppLanguage.resolve("de"))
-        assertEquals("en", AppLanguage.DEFAULT)
+    fun languageFollowsThePhoneUntilOneIsPicked() {
+        listOf("de", "de-DE", "de-AT", "de_CH", "DE").forEach { assertEquals(it, "de", AppLanguage.resolve(null, it)) }
+        listOf("en-US", "fr-FR", "den", "", null).forEach { assertEquals("$it", "en", AppLanguage.resolve(null, it)) }
+        assertEquals("en", AppLanguage.resolve("en", "de-DE")) // a picked language stays
+        assertEquals("de", AppLanguage.resolve("de", "en-US"))
+        assertEquals("de", AppLanguage.resolve("fr", "de-DE")) // not one of ours: as if never picked
+    }
+
+    @Test
+    fun theServerIsToldWheneverTheLanguageDiffersFromWhatItKnows() {
+        assertEquals(true, AppLanguage.needsSync(null, "en")) // new, or an install from before this rule
+        assertEquals(false, AppLanguage.needsSync("en", "en"))
+        assertEquals(true, AppLanguage.needsSync("en", "de"))
     }
 
     @Test

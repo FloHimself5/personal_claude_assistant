@@ -727,7 +727,7 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
     - `POST /admin/claude/token` with `{"token": "..."}`: a token from `claude setup-token` (400 for an API key or
       junk). Stored with mode 600 and verified; on a failed verification it is removed again.
     - Each of these steps is written to the admin audit log (action `claude_login.*`, result only).
-  - `POST /app/settings` with `{"language": "en"|"de"}`: the app's language; the server stores it in `<data_dir>/app_settings.json` and uses it for fixed notification texts instead of `notifications.language`.
+  - `POST /app/settings` with `{"language": "en"|"de"}`: the app's language (picked, else the phone's: German or English; sent again when it changes); the server stores it in `<data_dir>/app_settings.json` and uses it for fixed notification texts instead of `notifications.language`.
   - `POST /briefing/wake` with `{"reason": "alarm_dismissed"|"first_unlock"|"sleep_end"}`: the phone woke up. The
     server prepares the brief at `briefing.prepare_at` (05:30) and delivers it now if the time is inside
     `briefing.wake_window` and none was sent today: `{"ok": true, "delivered": bool, "why": reason|"outside_window"|

@@ -68,7 +68,7 @@
     <string name="search_kw_update">version installieren apk</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
-    <string name="lang_note">Gilt für die App und für die Texte der Jarvis-Benachrichtigungen.</string>
+    <string name="lang_note">Gilt für die App und für die Texte der Jarvis-Benachrichtigungen. Bis du eine wählst, folgt die App der Sprache deines Handys.</string>
     <string name="cust_pinned">%1$d von %2$d angeheftet · Mehr ist immer zuletzt</string>
     <string name="cust_in_more">In Mehr</string>
     <string name="cust_up">Nach oben</string>
