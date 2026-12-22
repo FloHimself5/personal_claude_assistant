@@ -50,7 +50,7 @@ def input_summary(tool_input: dict[str, Any] | None, n: int = 160) -> str:
     parts = []
     for k, v in (tool_input or {}).items():
         val = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
-        parts.append(f"{k}={' '.join(str(val).split())[:80]}")
+        parts.append(f"{k}={short(' '.join(str(val).split()), 80)}")
     return short(scrub("; ".join(parts)), n)
 
 
@@ -126,6 +126,7 @@ class Pending:
             "kind": self.kind,
             "tool": self.tool,
             "summary": self.summary,
+            "text": self.text,
             "options": list(self.options),
             "channel": self.channel,
             "chat_id": self.chat_id,

@@ -168,7 +168,7 @@ private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) 
             GlassCard(Modifier.fillMaxWidth(), padding = 14.dp, onClick = target?.let { t -> { onOpen(t) } }, onLongClick = { menu = true }, border = if (focused) Jarvis.Accent else Jarvis.BorderSoft) {
                 MonoLabel(stringResource(InboxLogic.kindRes(item.kind)))
                 Text(item.title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
-                if (item.body.isNotBlank()) Text(item.body, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = 6)
+                if (item.body.isNotBlank()) Text(item.body, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = Jarvis.TextMuted, maxLines = InboxLogic.bodyLines(item))
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (InboxLogic.inline(item)) AnswerRow(item, inbox, busy)
                     else item.actions.forEach { a -> Pill(a.label, strong = true) { inbox.act(item, a) } }

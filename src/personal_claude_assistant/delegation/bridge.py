@@ -50,6 +50,7 @@ from .items import (
 )
 from .manager import DelegationError
 from .phrasing import (
+    approval_detail,
     approval_options,
     approval_text,
     clean,
@@ -383,7 +384,7 @@ class ChatBridge:
         try:
             title, body = approval_text(agent_label(job.agent), tool_name, tool_input, self.lang)
             await self._push("approval", title, body, "/#tasks")
-            text = f"{title}\n{body}"
+            text = f"{title}\n{approval_detail(tool_name, tool_input, self.lang)}"  # all of it
             options = list(approval_options(self.lang))
             notice = make_notice(
                 "needs_you",

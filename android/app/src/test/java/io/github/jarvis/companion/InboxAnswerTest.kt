@@ -3,6 +3,8 @@ package io.github.jarvis.companion
 import io.github.jarvis.companion.data.AnswerProblem
 import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.AutonomyLogic
+import io.github.jarvis.companion.data.InboxAnswer
+import io.github.jarvis.companion.data.InboxItem
 import io.github.jarvis.companion.data.InboxLogic
 import io.github.jarvis.companion.data.parseNotice
 import org.json.JSONObject
@@ -100,5 +102,13 @@ class InboxAnswerTest {
         assertTrue(f.items[0].answeredByYou)
         assertEquals("Allow", f.items[0].answer)
         assertFalse(f.items[1].answeredByYou)
+    }
+
+    @Test
+    fun whatIsApprovedIsShownInFullOtherTextsArePreviews() {
+        val item = InboxItem("job:1", "question", "t", "b", emptyList(), "chat")
+        assertEquals(6, InboxLogic.bodyLines(item))
+        assertEquals(6, InboxLogic.bodyLines(item.copy(answer = InboxAnswer("text"))))
+        assertEquals(Int.MAX_VALUE, InboxLogic.bodyLines(item.copy(answer = InboxAnswer("approve_deny"))))
     }
 }
