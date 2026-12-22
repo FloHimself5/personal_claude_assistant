@@ -329,3 +329,10 @@ def test_yearly_total_is_exact(svc):
     t = svc.totals()["totals"][0]
     assert t["yearly_cents"] == 10000 + 52 * 300
     assert {r["category"]: r["yearly_cents"] for r in t["by_category"]} == {"software": 10000, "news": 15600}
+
+
+def test_a_contract_from_the_31st_keeps_its_day_after_a_short_month():
+    end = lambda today: outlook(d("2026-01-31"), "", "", "monthly", d(today)).end  # noqa: E731
+    assert [end(x) for x in ("2026-02-10", "2026-03-10", "2026-04-10", "2026-05-10")] == [
+        d("2026-02-28"), d("2026-03-31"), d("2026-04-30"), d("2026-05-31"),
+    ]  # fmt: skip
