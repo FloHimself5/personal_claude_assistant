@@ -587,3 +587,12 @@ def test_morning_hook_is_in_the_briefing_collector(tmp_path):
 
     lines, _ = _slept_lines({"slept": {"held": ["Reminder: call Sam"]}}, [], None)
     assert "Reminder: call Sam" in lines
+
+
+def test_night_items_are_in_one_briefing_not_in_the_next_day_too(tmp_path):
+    g, clock = gate(tmp_path, "23:00", digests=())
+    assert g.consider("Parcel", make_notice("report", "whenever"))
+    clock.now = at("07:00", 11)
+    assert g.morning_info() == ["Parcel"] and g.morning_info() == ["Parcel"]
+    clock.now = at("07:00", 12)
+    assert g.morning_info() is None

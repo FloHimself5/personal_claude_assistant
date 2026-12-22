@@ -37,6 +37,8 @@ log = logging.getLogger(__name__)
 GRACE = timedelta(minutes=30)
 """Held night items that the briefing did not take are released this long after quiet hours end."""
 KEEP = timedelta(hours=36)
+SAME_MORNING = timedelta(hours=20)
+"""A briefing that is built again shows the night's items again for this long, the next one does not."""
 MAX_LINES = 12
 LINE_MAX = 110
 
@@ -191,9 +193,12 @@ class NoticeGate:
     def morning_info(self) -> list[str] | None:
         """Lines for the briefing's "while you slept" block (items held during quiet hours); they count as
         delivered and are not repeated by a digest. None when nothing was held."""
+        since = (self.clock() - SAME_MORNING).isoformat()
         with closing(self._db()) as db:
             rows = db.execute(
-                "SELECT id, line FROM held WHERE reason='quiet' AND released=0 ORDER BY id"
+                "SELECT id, line FROM held WHERE reason='quiet' AND released=0 AND (shown=0 OR at>=?)"
+                " ORDER BY id",
+                (since,),
             ).fetchall()
             if not rows:
                 return None
