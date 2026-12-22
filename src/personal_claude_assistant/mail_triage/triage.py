@@ -104,7 +104,7 @@ def parse_headers(raw: bytes) -> Headers:
             dt = parsedate_to_datetime(str(d))
             dt = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
             date = dt.astimezone(UTC).isoformat(timespec="seconds")
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):
         date = ""
     keys = {k.lower() for k in msg.keys()}
     return Headers(
