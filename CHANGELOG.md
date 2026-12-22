@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.5 (2026-12-22) — Opus 5.6 and Sonnet 5.6
+- **Models**: `opus` and `sonnet` now mean Opus 5.6 and Sonnet 5.6 everywhere; Jarvis turns the names into full model IDs himself (Agent SDK 0.2.203, Claude Code 2.1.356).
+- **Which model answered**: usage records, the log and `/status` show the model that really answered; `/doctor` ("Models") and a start warning report a different or older one.
+- **Upgrading an instance**: `scripts/update_models.py <instance folder>` lists old model IDs, `--apply` changes them and writes a backup. Chats that picked a model with `/model` keep it until `/model` is used again.
+- **Model comparison**: 10 question-only regression requests (no writing tool allowed) and `scripts/compare_models.py`.
+- **Changed instructions reach a running chat**: a new persona, setting or helper agent is told in the next turn instead of after a restart of the conversation.
+- **Approvals**: a few more read-only shell commands (with `$`, brackets or `xargs`) may ask first.
+
 ## 0.8.4 (2026-12-22) — Talk to Jarvis from the home screen
 - **Talk widget (app)**: tap the orb on the phone's home screen, speak, and see and hear the answer in a sheet over the home screen; the app stays closed. Typing, follow-up questions, interrupting, approvals, stop and "Open in app" work there too. A new 1x1 orb widget; the Ask widget becomes the wide "Talk to Jarvis" widget.
 - **Privacy**: "Show message text on widgets" is off by default, so the Messages widget shows only the name and "New message".
