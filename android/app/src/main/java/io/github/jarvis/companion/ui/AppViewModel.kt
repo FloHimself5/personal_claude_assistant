@@ -1077,6 +1077,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             synced()
             offline.flush()
             kitchen.live.onConnected()
+            us.onPresenceChanged()
             io.github.jarvis.companion.connections.CommandRunner.catchUp(getApplication())
             refreshJobs()
         }
@@ -1099,7 +1100,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 "message.deleted" -> _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == json.optString("id") }) }
                 "typing" -> _state.update { it.copy(typing = json.optBoolean("active")) }
                 "job.updated", "job.finished" -> onJobEvent(json)
-                "data.changed" -> kitchen.live.onChanged(json)
+                "data.changed" -> {
+                    kitchen.live.onChanged(json)
+                    if (LiveReload.areas(json).contains("presence")) us.onPresenceChanged()
+                }
                 "reset" -> viewModelScope.launch {
                     eventSource.cancel()
                     source = null

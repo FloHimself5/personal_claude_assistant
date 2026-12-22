@@ -46,5 +46,10 @@ class UsParseTest {
         val r = UsParse.presence(JSONObject("""{"share":true,"me":{"state":"paused","paused":true,"paused_until":"2026-12-10T19:00:00+00:00"},"partner":{"name":"Sam","state":"weird"}}"""))
         assertEquals("Sam: unknown", UsParse.partnerLine(r, S))
         assertEquals("19:00", UsParse.time(r.pausedUntil!!))
+        assertEquals("Paused until 19:00", UsParse.mineLine(r, S))
+        assertEquals("not shared", UsParse.mineLine(r.copy(share = false), S)) // off wins over an old pause
+        assertEquals("home", UsParse.mineLine(p, S))
+        assertEquals(true, p.location) // older servers do not say it
+        assertEquals(false, UsParse.presence(JSONObject("""{"share":true,"location":false}""")).location)
     }
 }

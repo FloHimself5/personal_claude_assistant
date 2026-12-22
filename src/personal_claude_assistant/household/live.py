@@ -26,6 +26,9 @@ KITCHEN_AREAS = {
     "stock": "SELECT * FROM stock ORDER BY id",
 }
 MEALPLAN_AREAS = {"mealplan": "SELECT week, status, days, short_by FROM plans ORDER BY week"}
+US_AREAS = {
+    "presence": "SELECT owner, state, eta_min, paused_until FROM presence WHERE visible_to='both' ORDER BY 1"
+}
 
 
 class DbWatch:

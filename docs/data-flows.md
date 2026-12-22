@@ -42,4 +42,4 @@ service the machine's public IP address; that is not repeated per row.
   international phone numbers and hardware addresses; the bundle's config dump shows personal settings as `<set>` or
   `<n entries>`.
 - Speech-to-text, text-to-speech, mail sorting (headers only), document indexing and all databases run and
-  stay on the machine. The partner sees only "home / away / on the way" if you opt in (`us.presence.share`).
+  stay on the machine. The partner sees only "home / away / on the way" if you switch it on yourself (app: Us).

@@ -1487,10 +1487,12 @@
     <string name="us_pres_off">nicht geteilt</string>
     <string name="us_pres_partner">Partner</string>
     <string name="us_pres_share">Meinen Status teilen</string>
-    <string name="us_pres_share_hint">Nur zu Hause, unterwegs oder auf dem Weg (mit grober Ankunftszeit). Nie Orte.</string>
+    <string name="us_pres_share_hint">%1$s sieht nur zu Hause, unterwegs oder auf dem Weg (mit grober Ankunftszeit). Nie Orte.</string>
     <string name="us_pres_pause_2h">2 Std. pausieren</string>
     <string name="us_pres_paused_until">Pausiert bis %1$s</string>
-    <string name="us_pres_opt_in">Teilen ist aus. Einschalten mit us.presence.share in der Konfiguration.</string>
+    <string name="us_pres_off_hint">Aus: %1$s sieht nichts von dir. Nur du kannst das einschalten. Beim Ausschalten wird das Geteilte sofort entfernt.</string>
+    <string name="us_pres_resume">Fortsetzen</string>
+    <string name="us_pres_no_location">Dein Jarvis bekommt deinen Standort noch nicht, daher gibt es nichts zu zeigen. Schalte den Standort in den Einstellungen ein.</string>
     <!-- My day: smart cards -->
     <string name="md_card_weather">Wetter</string>
     <string name="md_card_leave">Los um</string>

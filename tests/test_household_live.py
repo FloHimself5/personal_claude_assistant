@@ -1,15 +1,23 @@
 """Live refresh (`data.changed`): a change by the other instance on the shared files reaches this app."""
 
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
 
 from personal_claude_assistant.app_api.api import event_stream
 from personal_claude_assistant.channels.app_ch import AppChannel, AppLog
-from personal_claude_assistant.household.live import KITCHEN_AREAS, MEALPLAN_AREAS, DbWatch, LiveRefresh
+from personal_claude_assistant.household.live import (
+    KITCHEN_AREAS,
+    MEALPLAN_AREAS,
+    US_AREAS,
+    DbWatch,
+    LiveRefresh,
+)
 from personal_claude_assistant.kitchen.store import KitchenStore
 from personal_claude_assistant.mealplan.planner import Day
 from personal_claude_assistant.mealplan.store import MealPlanStore, Plan
+from personal_claude_assistant.us.store import UsStore
 
 
 class FakeApp:
@@ -57,6 +65,22 @@ def test_changes_the_app_does_not_show_send_nothing(shared):
     stores["sam"].recipe_add("Soup", [{"name": "Leek", "qty": 1}])
     plans["sam"].mark_posted("2026-12-14")
     assert live["alex"].poll() == []
+
+
+def test_the_partners_presence_reaches_the_app(tmp_path):
+    now = datetime(2026, 12, 14, 18, tzinfo=UTC)
+    alex, sam = (UsStore(tmp_path / "us.db", n) for n in ("alex", "sam"))
+    app = FakeApp()
+    live = LiveRefresh([DbWatch(alex.path, US_AREAS)], lambda: app)
+    live.poll()
+    sam.put_presence("home", None, now)
+    assert live.poll() == ["presence"]
+    sam.put_presence("home", None, now)  # heartbeat: nothing new to show
+    sam.add_note("alex", "private", now)
+    assert live.poll() == []
+    sam.clear_presence()
+    assert live.poll() == ["presence"]
+    live.close(), alex.close(), sam.close()
 
 
 def test_nothing_runs_without_an_open_app_and_a_missing_file_is_fine(shared, tmp_path):

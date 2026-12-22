@@ -208,7 +208,7 @@ data: {"id": "9", "role": "assistant", "text": "...", ...}
 | `job.finished` | Job with final `status` (`done`, `failed`, `cancelled`); the result card follows in chat | no (not replayed) |
 | `command` | Command `{id, type, payload, created}` (see Command protocol) | no (not replayed; the phone reads `GET /commands` on connect) |
 | `app_update` | `{versionCode}`: the APK on the server changed (checked every 5 min); the app runs its update check at once | no (not replayed) |
-| `data.changed` | `{"areas": ["shopping", "stock", "mealplan"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen. The app also reloads when the stream (re)connects | no (not replayed) |
+| `data.changed` | `{"areas": ["shopping", "stock", "mealplan", "presence"]}`: these changed on the server, by this app, in chat or by the other instance of a shared kitchen / meal plan (within about 2 s); reload what is on screen. The app also reloads when the stream (re)connects | no (not replayed) |
 | `kiosk.wake` | `{"score": 0.87, "at": "2026-12-16T18:04:05+00:00"}`: the local "Hey Jarvis" wake word was heard (`kiosk.wake_word`, docs/kiosk.md). Sent **only** to the event streams of kiosk-role devices (never to owner devices); no audio, only the score and the UTC time | no (not replayed) |
 | `reset` | `{}`: the resume point is older than the kept events; reload `/messages` | no |
 
@@ -1674,9 +1674,12 @@ Coarse presence only (C63): a state is one of `home`, `away`, `on_the_way`, `pau
 `off` = not shared). `eta_min` is set only for `on_the_way` when the person is clearly heading home or to the partner's
 place, in whole 5-minute steps. Never coordinates, place or zone names, or history: the shared row is overwritten.
 A state older than `us.presence.stale_hours` (default 2) shows as `unknown`; a paused person shows as `paused`.
-Opt-in per person: `us.presence.share: true`.
+Off until the person switches it on (Us screen, `/presence on`); the choice is kept in the instance's own
+`data/us_private.db`. `us.presence.share` is taken over once at the first start (existing opt-ins keep working); later
+changes in the config do nothing. Off deletes the shared row at once.
 
-- `GET /us/presence` -> `{share, me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at} | null}`.
+- `GET /us/presence` -> `{share, location (the server gets the phone's location), me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at} | null}`.
+- `POST /us/presence/share` `{on: bool}` -> same shape: the person's own switch. Chat: `/presence on | off`.
 - `POST /us/presence/pause` `{hours?}` -> same shape. No `hours`: paused until resumed. Chat: `/presence pause [2h|30m|1d]`.
 - `POST /us/presence/resume` -> same shape. Chat: `/presence resume`, `/presence status`.
 - Every change (own or the partner's) is published on the event bus as `us.presence_changed` (`core/events.TOPICS`).

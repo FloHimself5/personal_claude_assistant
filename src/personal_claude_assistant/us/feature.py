@@ -85,7 +85,7 @@ class UsFeature(Feature):
 
         self.svc.presence = pres = Presence(
             self.svc.store, me, self.svc.partner, cfg.presence, ctx.get("location"), ctx.get("driving"),
-            self.svc.now, names=self.svc.members,
+            self.svc.now, names=self.svc.members, private=self.svc.private,
         )  # fmt: skip
 
         async def on_zone(_e: ZoneEvent) -> None:
@@ -145,7 +145,15 @@ class UsFeature(Feature):
 
         @router.get("/us/presence")
         async def us_presence(device: Authed) -> dict[str, Any]:
-            """{share, me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at}}."""
+            """{share, location, me: {state, eta_min, paused, paused_until}, partner: {name, state, eta_min, updated_at}}."""
+            return svc.presence.api()
+
+        @router.post("/us/presence/share")
+        async def us_presence_share(body: dict[str, Any], device: Authed) -> dict[str, Any]:
+            """{on: bool}: the person's own switch; off removes the shared state before it answers."""
+            if not isinstance(body.get("on"), bool):
+                raise HTTPException(400, "on must be true or false")
+            await svc.presence.set_share(body["on"])
             return svc.presence.api()
 
         @router.post("/us/presence/pause")

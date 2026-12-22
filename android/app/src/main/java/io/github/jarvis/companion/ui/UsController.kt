@@ -42,6 +42,19 @@ class UsController(private val scope: CoroutineScope, private val api: () -> Api
         _state.update { it.copy(bucket = b, proposals = p, presence = pres ?: it.presence, error = null) }
     }
 
+    /** The partner's or my own state changed (`data.changed`): only the presence card, without error text. */
+    fun onPresenceChanged() {
+        val a = api() ?: return
+        if (_state.value.presence == null) return
+        scope.launch { runCatching { a.usPresence() }.onSuccess { p -> _state.update { it.copy(presence = p) } } }
+    }
+
+    /** My own switch for sharing my presence. */
+    fun sharePresence(on: Boolean) = run { a ->
+        val pres = a.usPresenceShare(on)
+        _state.update { it.copy(presence = pres, error = null) }
+    }
+
     /** Pause sharing my presence ([hours] null = until resumed) or resume it. */
     fun pausePresence(hours: Double?) = run { a ->
         val pres = a.usPresencePause(hours)

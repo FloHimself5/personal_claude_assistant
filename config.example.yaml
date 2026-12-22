@@ -644,7 +644,7 @@ us:
   appreciation_prompt: false  # Sunday "anything you appreciated this week?" (private)
   today_days: 30              # countdown lines in the Today feed (0: none)
   presence:                   # coarse presence for the partner: home / away / on the way (+ ~ETA); never places
-    share: false              # opt-in per person; /presence pause [2h] | resume | status, or the Us screen toggle
+    share: false              # starting value only; then each person's own switch: app > Us, or /presence on | off
     stale_hours: 2            # older than this -> the partner sees "unknown"
     partner_zone: ""          # one of YOUR saved places that is the partner's place (ETA when heading there)
     eta_driving: true         # ETA from the driving feature (throttled), else a local estimate

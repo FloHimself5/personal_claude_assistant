@@ -173,6 +173,60 @@ async def test_opt_in_off_writes_nothing(tmp_path):
     assert pair.p["alex"].view()["state"] == "home"  # still sees the partner
 
 
+def _own(pair, tmp_path, me: str, config: bool) -> Presence:
+    """`me`'s presence as after a (re)start, with the choice in the own private db."""
+    old = pair.p[me]
+    private = PrivateStore(tmp_path / me / "us_private.db")
+    cfg = UsPresenceConfig(share=config)
+    pair.p[me] = Presence(
+        old.store, me, old.partner, cfg, pair.loc[me], None, pair.clock, pair.bus, old.names, private
+    )
+    return pair.p[me]
+
+
+async def test_the_person_switches_sharing_on_and_off(tmp_path):
+    pair = Pair(tmp_path, share=(False, False))
+    p = _own(pair, tmp_path, "alex", False)
+    await pair.at("alex", *HOME)
+    await p.update()
+    assert pair.p["sam"].view()["state"] == "unknown" and not p.share  # off by default
+    assert "home" in await p.command(None, "on")
+    assert pair.p["sam"].view()["state"] == "home"
+    await p.pause(2)
+    await p.set_share(False)
+    db = sqlite3.connect(tmp_path / "shared" / "us.db")
+    assert db.execute("SELECT COUNT(*) FROM presence").fetchone()[0] == 0  # removed, not only hidden
+    assert _own(pair, tmp_path, "alex", False).share is False
+    await p.set_share(True)
+    assert p.mine()["paused"] is False  # an old pause does not come back
+    assert _own(pair, tmp_path, "alex", False).share is True  # survives a restart
+
+
+async def test_config_opt_in_is_taken_over_once_and_never_switches_on_again(tmp_path):
+    pair = Pair(tmp_path)
+    p = _own(pair, tmp_path, "alex", True)
+    assert p.share  # an existing opt-in keeps working
+    await p.set_share(False)
+    assert not _own(pair, tmp_path, "alex", True).share  # her "off" wins over the config
+    assert not _own(pair, tmp_path, "sam", False).share
+    assert not _own(pair, tmp_path, "sam", True).share  # somebody edits the config later: nothing happens
+
+
+async def test_switching_off_during_a_route_lookup_writes_nothing(pair):
+    p = pair.p["alex"]
+
+    class Client:
+        async def route(self, start, end):
+            await p.set_share(False)
+            return SimpleNamespace(travel_s=17 * 60)
+
+    p.driving = SimpleNamespace(client=Client())
+    await pair.at("alex", *OFFICE, minutes_ago=10)
+    await pair.at("alex", *_towards(OFFICE, HOME, 0.4), vel=35)
+    assert await p.update() is None
+    assert pair.p["sam"].store.presence("alex") is None
+
+
 async def test_partner_change_is_published(pair):
     await pair.at("sam", *HOME)
     await pair.p["sam"].update()
@@ -247,6 +301,11 @@ async def test_api_routes_and_command(tmp_path):
     body = c.post("/us/presence/resume").json()
     assert body["me"]["paused"] is False
     assert c.post("/us/presence/pause", json={"hours": "x"}).status_code == 400
+    assert c.post("/us/presence/share", json={"on": "yes"}).status_code == 400
+    body = c.post("/us/presence/share", json={"on": False}).json()
+    assert body["share"] is False and body["me"]["state"] == "off" and body["location"] is True
+    assert pair.p["sam"].view()["state"] == "unknown"
+    assert c.post("/us/presence/share", json={"on": True}).json()["share"] is True
     await pair.at("alex", *HOME)
     await svc.tick()
     assert pair.p["sam"].view()["state"] == "home"

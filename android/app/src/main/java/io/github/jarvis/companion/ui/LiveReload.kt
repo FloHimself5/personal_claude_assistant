@@ -22,10 +22,7 @@ class LiveReload(
 
     val idle: Boolean @Synchronized get() = writes == 0
 
-    fun onChanged(data: JSONObject) {
-        val a = data.optJSONArray("areas") ?: return
-        request((0 until a.length()).mapTo(mutableSetOf()) { a.optString(it) })
-    }
+    fun onChanged(data: JSONObject) = request(areas(data) intersect ALL)
 
     /** The stream is (back) up: changes made meanwhile were not sent, so look at everything once. */
     fun onConnected() = request(ALL)
@@ -64,6 +61,12 @@ class LiveReload(
     }
 
     companion object {
+        /** The areas of the Kitchen page. */
         val ALL = setOf("shopping", "stock", "mealplan")
+
+        fun areas(data: JSONObject): Set<String> {
+            val a = data.optJSONArray("areas") ?: return emptySet()
+            return (0 until a.length()).mapTo(mutableSetOf()) { a.optString(it) }
+        }
     }
 }

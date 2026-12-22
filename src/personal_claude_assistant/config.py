@@ -1174,8 +1174,9 @@ class UsPresenceConfig(BaseModel):
     clearly heading home or to `partner_zone`). Never coordinates, places or history. Opt-in (`share`)."""
 
     share: bool = False
-    """Opt-in: write your coarse state to the shared us store. False: nothing is written (the partner sees
-    "unknown"); you still see the partner's state if they share."""
+    """Starting value only: taken over once, at the first start. Afterwards each person switches their own
+    sharing in the app (Us) or with `/presence on|off`; a later change here does nothing. Off: nothing is
+    written (the partner sees "unknown"); you still see the partner's state if they share."""
     stale_hours: float = Field(2.0, gt=0, le=48)
     """A state older than this is shown to the partner as "unknown"."""
     partner_zone: str = ""

@@ -865,6 +865,9 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun usPresencePause(hours: Double?): PresenceInfo =
         UsParse.presence(call(post("/us/presence/pause", JSONObject().apply { if (hours != null) put("hours", hours) })))
 
+    /** My own switch: off removes what is shared before the server answers. */
+    suspend fun usPresenceShare(on: Boolean): PresenceInfo = UsParse.presence(call(post("/us/presence/share", JSONObject().put("on", on))))
+
     suspend fun usPresenceResume(): PresenceInfo = UsParse.presence(call(post("/us/presence/resume", JSONObject())))
 
     suspend fun usAsk(n: Int, surprise: Boolean): String =

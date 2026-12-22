@@ -1533,10 +1533,12 @@
     <string name="us_pres_off">not shared</string>
     <string name="us_pres_partner">Partner</string>
     <string name="us_pres_share">Share my presence</string>
-    <string name="us_pres_share_hint">Only home, away or on the way (with a rough ETA). Never places.</string>
+    <string name="us_pres_share_hint">%1$s sees only home, away or on the way (with a rough ETA). Never places.</string>
     <string name="us_pres_pause_2h">Pause 2 h</string>
     <string name="us_pres_paused_until">Paused until %1$s</string>
-    <string name="us_pres_opt_in">Sharing is off. Switch it on with us.presence.share in the config.</string>
+    <string name="us_pres_off_hint">Off: %1$s sees nothing from you. Only you can switch this on. Switching it off removes what was shared at once.</string>
+    <string name="us_pres_resume">Resume</string>
+    <string name="us_pres_no_location">Your Jarvis does not get your location yet, so there is nothing to show. Switch on location in Settings.</string>
     <!-- My day: smart cards -->
     <string name="md_card_weather">Weather</string>
     <string name="md_card_leave">Leave by</string>
