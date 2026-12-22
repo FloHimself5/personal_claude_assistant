@@ -417,3 +417,31 @@ async def test_recent_messages_tool_bounds_the_limit(pair):
     assert len(await lines({"limit": 3})) == 3
     assert len(await lines({"limit": 100000})) == mt.RECENT_MAX
     assert len(await lines({"limit": -1})) == 1  # was every message ever (SQLite: LIMIT -1 = no limit)
+
+
+async def test_message_in_quiet_hours_waits_once_and_arrives_as_its_card(tmp_path):
+    """The gate used to take a fresh copy on every poll: hundreds of digest lines for one message."""
+    from fakes import FakeChannel
+
+    from personal_claude_assistant.core.notice import make_notice
+    from personal_claude_assistant.core.noticegate import NoticeGate
+    from personal_claude_assistant.core.notify import Notify
+
+    now = [datetime(2026, 12, 22, 23, 0).astimezone()]
+    ch = FakeChannel()
+    notify = Notify({ch.name: ch}, ch.name, lambda: {ch.name: "1"})
+    gate = notify.gate = NoticeGate(tmp_path / "n.db", "22:00-07:00", [], clock=lambda: now[0])
+    store = MessageStore(tmp_path / "messages.db")
+    svc = MessageService(store, "alice", MEMBERS, notify.send)
+    svc.held = lambda kind, tier: bool(gate.holds(make_notice(kind, tier), True))
+    store.add("bob", "alice", "see you at eight")
+    store.add("bob", "alice", "disk is full", kind="system")
+    for _ in range(3):
+        await svc.poll_once()
+    assert gate.pending() == [] and len(store.due("alice")) == 2
+    now[0] = datetime(2026, 12, 23, 7, 0).astimezone()
+    await svc.poll_once()
+    await svc.poll_once()
+    assert store.due("alice") == []
+    assert [a[0].split("\n")[0] for a in ch.actions] == ["💬 From Robert: see you at eight"]
+    assert [m.text for m in ch.sent] == ["Robert's Jarvis: disk is full"]

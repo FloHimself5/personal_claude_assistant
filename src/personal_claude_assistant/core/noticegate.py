@@ -151,23 +151,25 @@ class NoticeGate:
 
     # ---- intake ---------------------------------------------------------------------------------
 
+    def holds(self, notice: Notice | None, has_actions: bool = False) -> str:
+        """Why a message would not go out right now: quiet | driving | digest; "" = it goes out."""
+        if notice is None or not notice.kind or notice.kind == PROGRESS:
+            return ""
+        if self.quiet_now():
+            return "" if notice.kind in PASS_QUIET else "quiet"
+        if self.driving_now():
+            passes = notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU)
+            return "" if passes else "driving"
+        if self.times and notice.tier == WHENEVER and notice.kind in DIGESTIBLE and not has_actions:
+            return "digest"
+        return ""
+
     def consider(
         self, text: str, notice: Notice | None, card: Card | None = None, has_actions: bool = False
     ) -> bool:
         """True when the message was taken (held for quiet hours or collected into a digest)."""
-        if notice is None or not notice.kind or notice.kind == PROGRESS:
-            return False
-        if self.quiet_now():
-            if notice.kind in PASS_QUIET:
-                return False
-            reason = "quiet"
-        elif self.driving_now():
-            if notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU):
-                return False
-            reason = "driving"
-        elif self.times and notice.tier == WHENEVER and notice.kind in DIGESTIBLE and not has_actions:
-            reason = "digest"
-        else:
+        reason = self.holds(notice, has_actions)
+        if not reason or notice is None:
             return False
         with closing(self._db()) as db:
             db.execute(

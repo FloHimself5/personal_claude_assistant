@@ -308,6 +308,10 @@ def _make_messages(settings, notify, root=None, todos=None):
         todos,
         admin=settings.instance.admin_instance,
     )
+    if (gate := getattr(notify, "gate", None)) is not None:
+        from ..core.notice import make_notice
+
+        svc.held = lambda kind, tier: bool(gate.holds(make_notice(kind, tier), True))
     log.info("messages on (%s)", svc.others_text())
     return svc
 

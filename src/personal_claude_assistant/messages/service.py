@@ -73,6 +73,9 @@ class MessageService:
         self.tz = tz
         self.todos = todos
         """This instance's own todo store: incoming ``todo`` messages are added here."""
+        self.held: Callable[[str, str | None], bool] | None = None
+        """(kind, tier) -> the notice gate would hold such a post now (quiet hours, driving): the message
+        stays queued and is delivered as its real card afterwards."""
 
         async def quick(p: dict[str, Any]) -> None:  # durable quick-reply buttons (core/actions.py)
             try:
@@ -340,6 +343,10 @@ class MessageService:
         for m in self.store.due(self.me, now or now_iso()):
             if m.kind == "todo":
                 await self._apply_todo(m)
+                continue
+            if self.held is not None and self.held(
+                *(("report", "for_you") if m.kind == "system" else ("conversation", None))
+            ):
                 continue
             if m.kind == "system":
                 if not await self._deliver_system(m):
