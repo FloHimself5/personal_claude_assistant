@@ -213,7 +213,9 @@ data class LearnSession(
         copy(newDone = true, xp = xp + (result?.xp ?: 0), streak = result?.streak ?: streak)
 
     companion object {
-        fun start(t: LearnToday, maxCards: Int = Int.MAX_VALUE) = LearnSession(t.cards.take(maxCards), t.newItem, t.streak.current)
+        /** With [maxCards] a short session: the other cards stay due, and a full one leaves the new item for next time. */
+        fun start(t: LearnToday, maxCards: Int = Int.MAX_VALUE) =
+            LearnSession(t.cards.take(maxCards), t.newItem.takeIf { t.cards.size < maxCards }, t.streak.current)
     }
 }
 

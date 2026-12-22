@@ -104,7 +104,7 @@ class LearnController(
                     ?: Cached(a.learnToday(), now(), false)
                 val t = r.value
                 _state.update { it.copy(today = t, settings = t.settings ?: it.settings, loading = false, off = false, error = null, asOf = r.asOf, stale = r.stale) }
-                if (_state.value.autoStart) startSession()
+                if (_state.value.autoStart) startShortSession()
             } catch (e: Exception) {
                 fail(e)
             }
@@ -124,7 +124,7 @@ class LearnController(
         }
     }
 
-    /** A widget tapped "▶ 5 min": start as soon as the data is loaded. */
+    /** A widget tapped "▶ 5 min": start the short session as soon as the data is loaded. */
     fun requestStart() = _state.update { it.copy(autoStart = true) }
 
     /** The short session offered when the streak is at risk (about 5 minutes). */
@@ -135,7 +135,7 @@ class LearnController(
         _state.update { it.copy(autoStart = false) }
         if (!LearnLogic.canStart(t)) return
         shownAt = now()
-        _state.update { it.copy(session = LearnSession.start(t)) }
+        _state.update { it.copy(session = LearnSession.start(t, maxCards)) }
     }
 
     fun flip() = _state.update { it.copy(session = it.session?.flip()) }
