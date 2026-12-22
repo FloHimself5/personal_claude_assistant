@@ -1,5 +1,6 @@
 """Model names: aliases resolve to full IDs on every path that starts a model run."""
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -7,13 +8,23 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
 from fakes import FakeSDKClient
 
 import personal_claude_assistant.core.agent as agent_mod
-from personal_claude_assistant.config import AgentConfig, DelegationConfig, NightShiftConfig
+import personal_claude_assistant.delegation.manager as manager_mod
+from personal_claude_assistant.config import AgentConfig, DelegationConfig, NightShiftConfig, Settings
 from personal_claude_assistant.core.agent import MasterAgent
-from personal_claude_assistant.core.models import newer_default, parse_model, resolve_model
+from personal_claude_assistant.core.models import (
+    Answered,
+    newer_default,
+    outdated_models,
+    parse_model,
+    resolve_model,
+)
 from personal_claude_assistant.core.sessions import SessionStore
 from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunHooks
 from personal_claude_assistant.delegation.registry import AgentSpec, model_for
 from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.doctor import build_checks
+from personal_claude_assistant.doctor.service import is_system_check
+from personal_claude_assistant.usage.events import UsageStore
 
 TABLE = {"sonnet": "claude-sonnet-9-1"}
 
@@ -136,3 +147,98 @@ def test_night_shift_model(tmp_path):
         SimpleNamespace(settings=settings, notify=SimpleNamespace(send=send)), cfg
     )
     assert svc.cfg.model == "claude-opus-5-6"
+
+
+# --- which model really answered ----------------------------------------------------------------
+
+
+def test_answered_ignores_helper_calls():
+    a = Answered()
+    a.see(AssistantMessage(content=[], model="claude-haiku-5-5", parent_tool_use_id="t1"))  # a sub-agent
+    a.see(AssistantMessage(content=[], model="<synthetic>"))
+    assert a.model is None
+    usage = {"claude-haiku-5-5": {"outputTokens": 9}, "claude-opus-5-6": {"outputTokens": 90}}
+    a.see(result(model_usage=usage))
+    assert a.model == "claude-opus-5-6"  # only the result: the model that wrote the most
+    a.see(AssistantMessage(content=[], model="claude-sonnet-5-6"))
+    assert a.model == "claude-sonnet-5-6"
+
+
+async def test_usage_and_status_show_the_answering_model(tmp_path, monkeypatch):
+    db = tmp_path / "s.db"
+    usage = UsageStore(db)
+    cfg = AgentConfig(workspace=tmp_path / "ws", model="sonnet")
+    agent = MasterAgent(cfg, SessionStore(db), usage_store=usage)
+    assert agent.status("k").splitlines()[0] == "model: claude-sonnet-5-6"  # nothing ran yet
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", fake_client("claude-sonnet-5-6"))
+    await agent.run("k", "hi")
+    assert agent.status("k").splitlines()[0] == "model: claude-sonnet-5-6 · last answer: claude-sonnet-5-6"
+
+    monkeypatch.setattr(agent_mod, "ClaudeSDKClient", fake_client("claude-sonnet-5-5"))
+    await agent.run("k", "hi")
+    row = usage.last_run("jarvis", "k")
+    assert (row["model"], row["configured_model"]) == ("claude-sonnet-5-5", "claude-sonnet-5-6")
+    line = agent.status("k").splitlines()[0]
+    assert "last answer: claude-sonnet-5-5 ⚠️ configured was claude-sonnet-5-6" in line
+
+    cfg.model = None
+    await agent.oneshot("x", source="mail", ref="1", minimal=True)
+    assert usage.last_run("mail", "1")["configured_model"] == ""
+
+
+async def test_delegated_run_records_the_answering_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(manager_mod, "ClaudeSDKClient", fake_client("claude-opus-5-5"))
+    spec = AgentSpec(name="a", path=tmp_path, model="opus")
+    usage = UsageStore(tmp_path / "s.db")
+
+    class Events:
+        async def on_finished(self, job): ...
+
+    store = JobStore(tmp_path / "s.db")
+    mgr = JobManager({"a": spec}, store, DelegationLimits(), Events(), usage_store=usage)
+    job = await mgr.start("a", "x", "fake", "1")
+    await mgr.wait(job.id)
+    row = usage.last_run("agent", job.id)
+    assert (row["model"], row["configured_model"]) == ("claude-opus-5-5", "claude-opus-5-6")
+
+
+def test_old_usage_database_is_migrated(tmp_path):
+    db = tmp_path / "s.db"
+    usage = UsageStore(db)
+    usage._db.execute("ALTER TABLE usage_events DROP COLUMN configured_model")
+    usage._db.commit()
+    usage.close()
+    usage = UsageStore(db)
+    usage.record("jarvis", "k", "sonnet", {}, 0.1)
+    assert usage.last_run("jarvis", "k")["configured_model"] is None
+    assert usage.last_per_job(datetime.now(UTC) - timedelta(days=1)) == []  # unknown: never compared
+
+
+async def test_doctor_models_check(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    usage, chats = UsageStore(tmp_path / "s.db"), SessionStore(tmp_path / "s.db")
+    reg = {"mail": AgentSpec(name="mail", path=tmp_path, model="sonnet", models={"deep": "claude-opus-5-5"})}
+
+    async def check(registry=None):
+        kw = {"registry": registry, "usage_store": usage, "session_store": chats}
+        return await build_checks(settings, {}, **kw)["Models"]()
+
+    assert (await check()).ok and is_system_check("Models")
+    usage.record("jarvis", "k", "claude-sonnet-5-6", {}, 0.1, answered="claude-sonnet-5-5")
+    usage.record(
+        "agent", "j", "claude-haiku-5-5", {}, 0.1, agent="mail", answered="claude-haiku-5-5-20260901"
+    )
+    c = await check()
+    assert not c.ok and c.detail == "jarvis: configured claude-sonnet-5-6, answered by claude-sonnet-5-5"
+    usage.record("jarvis", "k", None, {}, 0.1, answered="claude-opus-5-5")
+    assert "no model set, Claude Code picked claude-opus-5-5" in (await check()).detail
+    usage.record("jarvis", "k", "claude-sonnet-5-6", {}, 0.1, answered="claude-sonnet-5-6")
+    assert (await check()).ok  # the newest run counts
+
+    settings.agent.model = settings.delegation.models["sonnet"] = "claude-sonnet-5-5"
+    chats.set_model("k", "claude-sonnet-5-5")
+    detail = (await check(reg)).detail
+    for part in ("agent.model: ", "delegation.models.sonnet: ", "agents.mail.models.deep: ", "/model choice"):
+        assert part in detail
+    assert outdated_models(Settings(data_dir=tmp_path)) == []  # the defaults are never outdated

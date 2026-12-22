@@ -19,7 +19,9 @@ FAILING_KEY = "doctor:failing"
 LAST_KEY = "doctor:last"
 DAY_KEY = "doctor:last_day"
 
-SYSTEM_CHECKS = frozenset({"Claude", "Credits", "Errors", "Tailscale", "Platform", "Disk", "Discord"})
+SYSTEM_CHECKS = frozenset(
+    {"Claude", "Models", "Credits", "Errors", "Tailscale", "Platform", "Disk", "Discord"}
+)
 """The machine's and the admin's checks; on a user instance they go to the admin, and the user's /doctor
 shows only the other ones (their own connections)."""
 

@@ -126,6 +126,10 @@ class SessionStore:
         row = self._db.execute("SELECT model FROM chat_prefs WHERE session_key = ?", (key,)).fetchone()
         return row[0] if row else None
 
+    def list_models(self) -> dict[str, str]:
+        """The /model choice of every chat that made one."""
+        return dict(self._db.execute("SELECT session_key, model FROM chat_prefs WHERE model IS NOT NULL"))
+
     def set_model(self, key: str, model: str | None) -> None:
         if model is None:
             self._db.execute("DELETE FROM chat_prefs WHERE session_key = ?", (key,))
