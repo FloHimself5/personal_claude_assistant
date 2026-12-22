@@ -485,9 +485,9 @@ class MorePrefs(context: Context) {
         }
 }
 
-/** A More sub-page with a back row; [content] scrolls unless [scroll] is false (the dashboard WebView). */
+/** A More sub-page with a back row (the arrow returns to the previous place, [onCrumb] to the More list); [content] scrolls unless [scroll] is false (the dashboard WebView). */
 @Composable
-fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, scroll: Boolean = true, content: @Composable () -> Unit) {
+fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, scroll: Boolean = true, onCrumb: (() -> Unit)? = onBack, content: @Composable () -> Unit) {
     Column(modifier.fillMaxSize()) {
         // Breadcrumb "More › Page": the first part leads back to the More list.
         if (onBack != null) {
@@ -495,7 +495,7 @@ fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
             val crumbBack = stringResource(R.string.crumb_back_to_more)
             Row(Modifier.padding(start = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    more, Modifier.clickable(onClickLabel = crumbBack, onClick = onBack).padding(vertical = 4.dp),
+                    more, Modifier.clickable(onClickLabel = crumbBack, onClick = onCrumb ?: onBack).padding(vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium, color = Jarvis.Accent,
                 )
                 Text(" › $title", style = MaterialTheme.typography.labelMedium, color = Jarvis.TextMuted, maxLines = 1)

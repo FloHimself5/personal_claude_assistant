@@ -16,7 +16,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CancellationException
 
 /** Result of tapping a bottom-bar tab: which tab and More sub-page are showing afterwards. */
-data class NavState(val tab: String, val page: String?)
+data class NavState(val tab: String, val page: String?) {
+    /** What is on screen: the More sub-page when one is open, else the tab ([page] is only remembered on other tabs). */
+    val place: String get() = if (tab == Sections.MORE) page ?: Sections.MORE else tab
+}
 
 object Navigation {
     /** Tapping the active More tab pops the open sub-page to the More list; other taps keep the remembered sub-page. */
