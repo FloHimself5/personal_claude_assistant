@@ -112,6 +112,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.front.JarvisTalk
+import io.github.jarvis.companion.ui.front.TalkOrb
+import io.github.jarvis.companion.ui.front.orbStatus
 import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Card as MsgCard
 import io.github.jarvis.companion.data.CardRow
@@ -198,6 +201,8 @@ fun ChatScreen(
     vm: AppViewModel,
     modifier: Modifier = Modifier,
     commands: CommandHost? = null,
+    /** The new layout's way of talking (tap to talk, tap to send); null = the classic hold-to-talk orb. */
+    talk: JarvisTalk? = null,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
@@ -282,7 +287,7 @@ fun ChatScreen(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 GreetingLine(state, visible = !readingOlder)
-                OrbHeader(state, vm, voice, orbSize)
+                OrbHeader(state, vm, voice, orbSize, talk)
             }
         }
         var sheetId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -396,6 +401,7 @@ private fun OrbHeader(
     vm: AppViewModel,
     voice: VoiceControls,
     orbSize: Dp,
+    talk: JarvisTalk? = null,
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -443,7 +449,7 @@ private fun OrbHeader(
     LaunchedEffect(mode) {
         val before = lastMode
         lastMode = mode
-        if (before != null && OrbLogic.buzz(before, mode)) {
+        if (talk == null && before != null && OrbLogic.buzz(before, mode)) {
             view.performHapticFeedback(
                 if (mode == OrbState.NEEDS_YOU && Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK,
             )
@@ -461,7 +467,8 @@ private fun OrbHeader(
         OrbState.IDLE -> state.voiceHint ?: stringResource(R.string.ui_orb_idle)
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Orb(
+        if (talk != null) TalkOrb(vm, talk, orbSize, mode = if (voice.listening) mode else talk.mode, level = if (voice.listening) voice.level else talk.level)
+        else Orb(
             mode,
             diameter = orbSize,
             level = if (mode == OrbState.LISTENING) voice.level else level,
@@ -479,7 +486,7 @@ private fun OrbHeader(
             onAbort = { vm.pttAbort() },
         )
         MonoLabel(
-            label,
+            if (talk != null && !voice.listening) orbStatus(talk) else label,
             Modifier.padding(horizontal = 24.dp),
             color = when (mode) {
                 OrbState.RECORDING, OrbState.CANCEL -> Jarvis.Error
@@ -686,7 +693,7 @@ private val AssistantShape = RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.d
 private val UserShape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
 
 @Composable
-private fun MessageRow(m: Message, vm: AppViewModel) {
+internal fun MessageRow(m: Message, vm: AppViewModel) {
     var deleteMenu by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { deleteMenu = true }),
@@ -769,7 +776,7 @@ private fun SpeakButton(messageId: String, url: String) {
 }
 
 @Composable
-private fun MarkdownText(text: String) {
+internal fun MarkdownText(text: String) {
     val colors = MaterialTheme.colorScheme
     val annotated = remember(text, colors) { markdownToAnnotated(text, colors.primary, colors.surfaceContainerHighest) }
     SelectionContainer { Text(annotated, style = MaterialTheme.typography.bodyLarge, color = Jarvis.Text) }

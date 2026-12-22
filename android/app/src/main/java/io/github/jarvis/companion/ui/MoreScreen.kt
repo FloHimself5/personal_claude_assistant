@@ -49,6 +49,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.ui.front.FrontPages
+import io.github.jarvis.companion.ui.front.FrontStore
+import io.github.jarvis.companion.ui.front.StartScreen
 import io.github.jarvis.companion.assist.AssistSettings
 import io.github.jarvis.companion.connections.Media
 import io.github.jarvis.companion.connections.PhoneCalendar
@@ -96,6 +99,8 @@ object MorePage {
         LANGUAGE -> stringResource(R.string.page_language)
         APPEARANCE -> stringResource(R.string.page_appearance)
         MAP_STYLE -> stringResource(R.string.page_map_style)
+        FrontPages.SETTINGS -> stringResource(R.string.front_page_title)
+        FrontPages.ALL_APPS -> stringResource(R.string.front_all_apps)
         else -> Spaces.ofPage(page)?.let { spaceTitle(it.id) } ?: Sections.titleRes(page)?.let { stringResource(it) } ?: page
     }
 }
@@ -318,6 +323,7 @@ fun settingsEntries(): List<SettingsEntry> {
         MorePage.CONNECTIONS to stringResource(R.string.search_kw_connections),
         MorePage.NOTIFICATIONS to stringResource(R.string.search_kw_notifications),
         Sections.CUSTOMIZE to stringResource(R.string.search_kw_customize),
+        FrontPages.SETTINGS to stringResource(R.string.front_search_kw),
         MorePage.LANGUAGE to stringResource(R.string.search_kw_language),
         MorePage.APPEARANCE to stringResource(R.string.search_kw_appearance),
         MorePage.MAP_STYLE to stringResource(R.string.search_kw_map_style),
@@ -327,6 +333,7 @@ fun settingsEntries(): List<SettingsEntry> {
     val titles = mapOf(
         MorePage.CONNECTIONS to tConn,
         MorePage.NOTIFICATIONS to stringResource(R.string.page_notifications),
+        FrontPages.SETTINGS to stringResource(R.string.front_page_title),
         Sections.CUSTOMIZE to stringResource(R.string.page_customize),
         MorePage.LANGUAGE to stringResource(R.string.page_language),
         MorePage.APPEARANCE to stringResource(R.string.page_appearance),
@@ -337,7 +344,8 @@ fun settingsEntries(): List<SettingsEntry> {
     val cards = listOf("calendar", "health", "location", "music", "contacts", "hue", "home", "mail", "lidl", "driving")
     val cardTitles = cards.associateWith { stringResource(connCardTitleRes(it)) }
     return buildList {
-        titles.forEach { (id, title) -> add(SettingsEntry(id, title, kw.getValue(id))) }
+        // the bottom bar exists in the classic layout only
+        titles.filterKeys { it != Sections.CUSTOMIZE || FrontStore.screen == StartScreen.CLASSIC }.forEach { (id, title) -> add(SettingsEntry(id, title, kw.getValue(id))) }
         cards.forEach { add(SettingsEntry(CONN_PREFIX + it, "$tConn › ${cardTitles.getValue(it)}")) }
     }
 }
@@ -405,8 +413,12 @@ fun SettingsPage(
         Divide()
         MoreRow(tNotif, stringResource(R.string.more_notifications_sub), badges[MorePage.NOTIFICATIONS]) { open(MorePage.NOTIFICATIONS) }
         Divide()
-        MoreRow(tCustom, stringResource(R.string.more_customize_sub), null) { open(Sections.CUSTOMIZE) }
+        MoreRow(stringResource(R.string.front_page_title), stringResource(R.string.front_page_sub), null) { open(FrontPages.SETTINGS) }
         Divide()
+        if (FrontStore.screen == StartScreen.CLASSIC) {
+            MoreRow(tCustom, stringResource(R.string.more_customize_sub), null) { open(Sections.CUSTOMIZE) }
+            Divide()
+        }
         MoreRow(tLang, stringResource(if (AppLocale.current(ctx) == AppLanguage.DE) R.string.lang_de else R.string.lang_en) + " · " + stringResource(R.string.more_language_sub), null) { open(MorePage.LANGUAGE) }
         Divide()
         MoreRow(tAppear, stringResource(R.string.more_appearance_sub), null) { open(MorePage.APPEARANCE) }
@@ -489,8 +501,9 @@ class MorePrefs(context: Context) {
 @Composable
 fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, scroll: Boolean = true, onCrumb: (() -> Unit)? = onBack, content: @Composable () -> Unit) {
     Column(modifier.fillMaxSize()) {
+        val inPanel = io.github.jarvis.companion.ui.front.LocalInPanel.current // title and way back are in the panel's bar
         // Breadcrumb "More › Page": the first part leads back to the More list.
-        if (onBack != null) {
+        if (onBack != null && !inPanel) {
             val more = stringResource(R.string.tab_more)
             val crumbBack = stringResource(R.string.crumb_back_to_more)
             Row(Modifier.padding(start = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -501,7 +514,7 @@ fun MoreSubPage(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
                 Text(" › $title", style = MaterialTheme.typography.labelMedium, color = Jarvis.TextMuted, maxLines = 1)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!inPanel) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Jarvis.Accent) }
             Text(title, Modifier.padding(start = if (onBack == null) 12.dp else 0.dp), style = MaterialTheme.typography.titleLarge, color = Jarvis.Text)
         }

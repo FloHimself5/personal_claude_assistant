@@ -45,6 +45,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jarvis.companion.data.Roles
+import io.github.jarvis.companion.ui.front.FrontHost
+import io.github.jarvis.companion.ui.front.FrontPages
+import io.github.jarvis.companion.ui.front.FrontSettingsPage
+import io.github.jarvis.companion.ui.front.FrontStore
+import io.github.jarvis.companion.ui.front.MoreList
+import io.github.jarvis.companion.ui.front.StartScreen
+import io.github.jarvis.companion.ui.front.TalkEffects
+import io.github.jarvis.companion.ui.front.frontBackground
+import io.github.jarvis.companion.ui.front.rememberJarvisTalk
 import io.github.jarvis.companion.ui.tools.Tool
 import io.github.jarvis.companion.ui.tools.LauncherPins
 import io.github.jarvis.companion.ui.tools.ToolAction
@@ -65,7 +74,9 @@ fun CompanionApp(vm: AppViewModel) {
     val appCtx = LocalContext.current
     val store = remember(appCtx) { SectionStore(appCtx) }
     // Where the user is and where they came from (Back); tab and page are what is on screen now.
-    var nav by rememberSaveable(stateSaver = NavStackSaver) { mutableStateOf(NavStack(NavState(Sections.JARVIS, null))) }
+    remember(appCtx) { FrontStore.init(appCtx) }
+    val newLayout = FrontStore.screen == StartScreen.NEW
+    var nav by rememberSaveable(stateSaver = NavStackSaver) { mutableStateOf(NavStack(NavState(if (newLayout) Sections.FRONT else Sections.JARVIS, null))) }
     val tab = nav.here.tab
     val page = nav.here.page
     val snackbar = remember { SnackbarHostState() }
@@ -74,20 +85,23 @@ fun CompanionApp(vm: AppViewModel) {
     val retap = remember { TabRetap() }
     val server = state.serverUrl
     val dashboard = if (state.paired && server != null) rememberDashboardHost(vm, server) else null
-    val features = state.status?.features
-    val admin = Roles.isAdmin(state.status?.role)
+    // the front page shows the right tiles at once from what the server offered last time
+    val status = state.status ?: if (newLayout && state.paired) vm.savedStatus else null
+    val features = status?.features
+    val admin = Roles.isAdmin(status?.role)
     val avail: (String) -> Boolean = { Sections.available(it, features, dashboard != null, admin) }
     // Pinned sections (user's choice) + More, always last; the pager only covers these.
     val pinned = store.pinned(avail)
-    val tabs = pinned + Sections.MORE
+    // The new layout has no bar: the front page is the only "tab", every section is a page.
+    val tabs = if (newLayout) FRONT_TABS else pinned + Sections.MORE
     val tabsNow = rememberUpdatedState(tabs)
     val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabsNow.value.size }
     val start = NavState(tabs.first(), null)
     LaunchedEffect(tabs) { nav = nav.fit(tabs) }
     // Bottom bar / code -> pager (animated); a finished swipe -> tab.
-    LaunchedEffect(tab, tabs) { val i = tabs.indexOf(tab); if (i >= 0 && pager.currentPage != i) pager.animateScrollToPage(i) }
+    LaunchedEffect(tab, tabs) { val i = tabs.indexOf(tab); if (!newLayout && i >= 0 && pager.currentPage != i) pager.animateScrollToPage(i) }
     LaunchedEffect(pager.settledPage) {
-        if (pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { nav = nav.go(nav.here.copy(tab = it)) }
+        if (!newLayout && pager.targetPage == pager.settledPage) tabsNow.value.getOrNull(pager.settledPage)?.let { nav = nav.go(nav.here.copy(tab = it)) }
     }
     // Open a section: its tab when pinned, else a sub-page of More (deep links, widgets, tools).
     // Every entry point (deep link, notification, tool, search, card) goes through EntryPoints: Health is a full page.
@@ -104,6 +118,11 @@ fun CompanionApp(vm: AppViewModel) {
     val openDashboard: ((String) -> Unit)? = dashboard?.let { host ->
         { path: String -> host.open(path); open(MorePage.DASHBOARD) }
     }
+
+    val talk = rememberJarvisTalk(vm)
+    if (newLayout && state.paired) TalkEffects(vm, state, talk)
+    // Sends something and shows the conversation.
+    val ask: (String) -> Unit = { text -> open(Sections.JARVIS); vm.send(text) }
 
     val badges = if (state.paired) rememberMoreBadges(vm) else emptyMap()
     val inboxUi by vm.inbox.state.collectAsStateWithLifecycle()
@@ -132,7 +151,7 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Page -> { kitchenTab = a.kitchenTab; if (a.page == MorePage.KITCHEN) vm.kitchen.enter(a.kitchenView); open(a.page) }
             is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
             is ToolAction.GoTab -> open(when (a.tab) { "today" -> Sections.TODAY; "home" -> Sections.HOME; else -> Sections.JARVIS })
-            is ToolAction.Send -> { open(Sections.JARVIS); vm.send(appCtx.getString(a.textRes)) }
+            is ToolAction.Send -> ask(appCtx.getString(a.textRes))
             is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(appCtx.getString(a.textRes)) }
             is ToolAction.Start -> vm.launch(a.launch)
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
@@ -151,8 +170,8 @@ fun CompanionApp(vm: AppViewModel) {
             else -> open(route)
         }
     }
-    val openTools = { kitchenTab = 0; open(Sections.MORE) } // the Tools screen is the Apps tab now
-    val appsHost = AppsHost(open, openTool, remember(appCtx) { MorePrefs(appCtx) }, store, avail, pins, state.status?.features.orEmpty(), admin)
+    val openTools = { kitchenTab = 0; open(if (newLayout) FrontPages.ALL_APPS else Sections.MORE) } // the Tools screen is the Apps tab now
+    val appsHost = AppsHost(open, openTool, remember(appCtx) { MorePrefs(appCtx) }, store, avail, pins, state.status?.features.orEmpty(), admin, bar = !newLayout)
     // launcher shortcuts follow the pins (re-published when pins, features or role change)
     val pinnedNow = pins.pinned(state.status?.features.orEmpty())
     LaunchedEffect(pinnedNow.map { it.id }, state.paired) {
@@ -219,6 +238,8 @@ fun CompanionApp(vm: AppViewModel) {
     }
     LaunchedEffect(state.error) {
         state.error?.let {
+            // without a connection the grey orb says it already; the message would only cover the lowest tiles
+            if (newLayout && nav.here.place == Sections.FRONT && !state.connected && it == state.statusError) return@LaunchedEffect vm.dismissError()
             snackbar.showSnackbar(it)
             vm.dismissError()
         }
@@ -233,6 +254,7 @@ fun CompanionApp(vm: AppViewModel) {
                     state.status?.features.orEmpty(), pins, openTool, openTools,
                     onSend = vm::send, onPrefill = vm::prefill, onSheet = { toolSheet = it.id },
                 ),
+                talk = talk.takeIf { newLayout },
             )
             Sections.TODAY -> TodayScreen(
                 vm.today, brief = vm.brief,
@@ -240,7 +262,7 @@ fun CompanionApp(vm: AppViewModel) {
                 health = if (state.status?.features?.get("health") == true) vm.healthSummary else null,
                 learn = if (state.status?.features?.get("learning") == true) vm.learn else null,
                 did = if (state.status?.features?.get("autonomy") == true) vm.autonomy else null,
-                onChat = vm::prefill, onSend = vm::send, onAsk = { open(Sections.JARVIS); vm.send(it) },
+                onChat = vm::prefill, onSend = vm::send, onAsk = ask,
                 jobs = state.jobs, onRoute = { vm.launch(Launch.CHAT) },
                 onOpen = openCard, onTodos = { toolSheet = ToolSheet.TODOS.id }, onTickTodo = vm.toolSheets::tick,
             )
@@ -278,13 +300,13 @@ fun CompanionApp(vm: AppViewModel) {
 
     CompositionLocalProvider(LocalUriHandler provides remember(appCtx) { LinkOpener.uriHandler(appCtx) }, LocalSettingsFocus provides focus, LocalTabRetap provides retap) {
     if (state.paired && io.github.jarvis.companion.car.DriveMode.screen) DriveScreen(vm)
-    Box(Modifier.fillMaxSize().jarvisBackground()) {
+    Box(if (newLayout) Modifier.fillMaxSize().frontBackground() else Modifier.fillMaxSize().jarvisBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = Jarvis.Text,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (state.paired) {
+                if (state.paired && !newLayout) {
                     BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, inboxCount, { open(Sections.CUSTOMIZE) }) {
                         if (Navigation.retapScrolls(NavState(tab, page), it)) retap.fire(it)
                         val next = Navigation.onTabTap(NavState(tab, page), it)
@@ -300,6 +322,16 @@ fun CompanionApp(vm: AppViewModel) {
             val mod = Modifier.padding(padding)
             if (!state.paired) {
                 PairScreen(state, vm, mod)
+            } else if (newLayout) {
+                val inboxNow = inboxCount
+                FrontHost(
+                    vm, state, talk, nav, backProgress, avail, features.orEmpty(), padding,
+                    title = { if (it == Sections.MORE) stringResource(R.string.front_more) else MorePage.title(it) },
+                    open = open, openCard = openCard, goBack = goBack, close = { nav = nav.home(start) }, say = { snackbar.showSnackbar(it) },
+                ) { shown ->
+                    if (shown == Sections.MORE) MoreList(avail, inboxNow, badges, open)
+                    else MorePane(state, vm, shown, goBack, { open(it ?: Sections.MORE) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
+                }
             } else {
                 // Swipe between the pinned tabs; an open More sub-page or the file viewer pins the pager.
                 HorizontalPager(
@@ -320,7 +352,7 @@ fun CompanionApp(vm: AppViewModel) {
                         CompositionLocalProvider(LocalTabId provides id) {
                         when {
                             id == null -> {}
-                            id == Sections.MORE -> MorePane(state, vm, page, goBack, { nav = if (it == null) nav.up(NavState(Sections.MORE, null)) else nav.go(NavState(Sections.MORE, it)) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount) { open(Sections.JARVIS); vm.send(it) }
+                            id == Sections.MORE -> MorePane(state, vm, page, goBack, { nav = if (it == null) nav.up(NavState(Sections.MORE, null)) else nav.go(NavState(Sections.MORE, it)) }, openDashboard, badges, store, avail, content, selfScroll, appsHost, inboxCount, ask)
                             id in native -> content(id)
                             else -> MoreSubPage(MorePage.title(id), null, scroll = id !in selfScroll) { content(id) }
                         }
@@ -330,15 +362,19 @@ fun CompanionApp(vm: AppViewModel) {
             }
             if (state.paired && state.onboarding) OnboardingScreen(vm) { open(MorePage.CONNECTIONS) }
             if (state.paired) {
-                androidx.compose.foundation.layout.Box(Modifier.padding(padding).fillMaxSize().statusBarsPadding()) {
-                    SyncChip(vm, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 8.dp))
-                    VpnBanner(vm, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
-                    ServerDownBanner(vm, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
+                androidx.compose.foundation.layout.Box(Modifier.padding(padding).fillMaxSize().then(if (newLayout) Modifier else Modifier.statusBarsPadding())) {
+                    // front page: over the time and weather, so orb, line and tiles stay free; in a section: below its title bar
+                    val onFront = newLayout && nav.here.place == Sections.FRONT
+                    val banner = if (onFront) Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 76.dp)
+                    else Modifier.align(Alignment.TopCenter).padding(top = if (newLayout) 64.dp else 40.dp)
+                    SyncChip(vm, Modifier.align(Alignment.TopEnd).padding(top = if (newLayout) 58.dp else 2.dp, end = if (newLayout) 16.dp else 8.dp))
+                    VpnBanner(vm, banner)
+                    ServerDownBanner(vm, banner)
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }
             state.receiptCard?.let { ReceiptCardSheet(it, vm::closeReceiptCard) }
-            ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { open(Sections.JARVIS); vm.send("/routine run briefing") }) { toolSheet = null }
+            ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { ask("/routine run briefing") }) { toolSheet = null }
             state.share?.let { ShareSheet(it, state.upload, vm) }
         }
     }
@@ -370,6 +406,7 @@ private fun MorePane(
         page == null -> root()
         space != null -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { SpaceHub(space, host) }
         page == MorePage.SETTINGS -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { SettingsPage(vm, state, { setPage(it) }, openDashboard, badges, runCommand, update) }
+        page == FrontPages.SETTINGS -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { FrontSettingsPage(avail) }
         page == Sections.CUSTOMIZE -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { CustomizeTabsScreen(store, avail) }
         page == MorePage.CONNECTIONS -> MoreSubPage(MorePage.title(page), back, onCrumb = toList, scroll = false) { ConnectionsScreen(vm) }
         page == MorePage.UPDATE -> MoreSubPage(MorePage.title(page), back, onCrumb = toList) { UpdateSection(vm.update) }
@@ -445,6 +482,9 @@ private fun BottomBar(tabs: List<String>, tab: String, badges: Map<String, RowBa
 
 @Composable
 private fun TabLabel(text: String) = Text(text.uppercase(), style = Jarvis.Label.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), maxLines = 1)
+
+/** The "tabs" of the new layout: the front page, and More as the parent of every section. */
+private val FRONT_TABS = listOf(Sections.FRONT, Sections.MORE)
 
 /** Keeps the visited places across rotation and process death. */
 private val NavStackSaver = androidx.compose.runtime.saveable.listSaver<NavStack, String>(

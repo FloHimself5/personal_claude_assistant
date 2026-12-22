@@ -32,12 +32,13 @@ data class NavStack(val places: List<NavState>) {
         else -> null
     }
 
-    /** After the bar changed: a place whose tab is gone is a page of More, one that got a tab is that tab. */
+    /** After the bar or the layout changed: a place whose tab is gone is a page of More, one that got a tab is that tab. */
     fun fit(tabs: List<String>): NavStack {
         val fitted = places.map { p ->
             when {
                 p.tab == Sections.MORE && p.page != null && p.page in tabs -> NavState(p.page, null)
                 p.tab in tabs -> p
+                p.tab == Sections.FRONT -> NavState(tabs.first(), null) // back to the classic layout
                 else -> NavState(Sections.MORE, p.tab)
             }
         }

@@ -116,7 +116,7 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
     }
     pickFor?.let { item ->
         val picker = androidx.compose.material3.rememberDatePickerState()
@@ -147,7 +147,7 @@ private fun SnoozedRow(item: InboxItem, inbox: InboxController) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) -> Unit, focused: Boolean, busy: Boolean, pickDate: () -> Unit) {
+internal fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) -> Unit, focused: Boolean, busy: Boolean, pickDate: () -> Unit) {
     val target = InboxLogic.target(item.open)
     var menu by remember { mutableStateOf(false) }
     val choose = { c: InboxChoice -> if (c is InboxChoice.PickDate) pickDate() else inbox.choose(item, c) }
@@ -161,7 +161,8 @@ private fun InboxCard(item: InboxItem, inbox: InboxController, onOpen: (String) 
     SwipeToDismissBox(state, backgroundContent = {
         val right = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd) {
-            Text(stringResource(if (right) R.string.inbox_dismiss else R.string.inbox_snooze), color = Jarvis.TextMuted)
+            // the card is see-through: the hint belongs to a swipe only
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Text(stringResource(if (right) R.string.inbox_dismiss else R.string.inbox_snooze), color = Jarvis.TextMuted)
         }
     }) {
         Box {

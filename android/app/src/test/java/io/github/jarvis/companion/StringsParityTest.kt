@@ -23,7 +23,9 @@ class StringsParityTest {
 
     @Test
     fun everyEnglishStringHasAGermanTranslation() {
-        val missing = names("values/strings.xml", true) - names("values-de/strings.xml", false)
-        assertTrue("Missing in values-de: ${missing.sorted()}", missing.isEmpty())
+        for (file in listOf("strings.xml", "front.xml")) {
+            val missing = names("values/$file", true) - names("values-de/$file", false)
+            assertTrue("Missing in values-de/$file: ${missing.sorted()}", missing.isEmpty())
+        }
     }
 }

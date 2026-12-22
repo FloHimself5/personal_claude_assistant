@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Front page: tiles, his line, the orb at the side. -->
+<resources>
+    <!-- tiles -->
+    <string name="front_kitchen_sub">on the list</string>
+    <string name="front_post_one">needs a reply</string>
+    <string name="front_post_many">need a reply</string>
+    <string name="front_home_on">%1$d on</string>
+    <string name="front_home_off">All off</string>
+    <string name="front_home_off_sub">no lights on</string>
+    <string name="front_training_running">Running</string>
+    <string name="front_training_none">No plan yet</string>
+    <string name="front_training_never">not done yet</string>
+    <string name="front_training_today">done today</string>
+    <string name="front_training_yesterday">last yesterday</string>
+    <string name="front_training_days">last %1$d days ago</string>
+    <string name="front_money_even">all settled</string>
+    <string name="front_money_from">from %1$s</string>
+    <string name="front_money_to">to %1$s</string>
+    <string name="front_money_owed">you get back</string>
+    <string name="front_money_owe">you owe</string>
+    <string name="front_lists_none">nothing open</string>
+    <string name="front_inbox_sub">waiting</string>
+    <string name="front_day_free">Free</string>
+    <string name="front_day_free_sub">no more events today</string>
+    <string name="front_loading">Loading…</string>
+    <string name="front_no_data">Offline, no data yet</string>
+    <string name="front_not_set_up">Not reachable</string>
+    <string name="front_as_of">as of %1$s</string>
+    <string name="front_chat_sub">Our conversation</string>
+    <string name="front_more">More</string>
+    <string name="front_all_apps">Tools and search</string>
+    <string name="front_all_apps_sub">All tools, search, setup, help</string>
+    <!-- his line -->
+    <string name="front_line_question">I have a question for you.</string>
+    <string name="front_line_questions">I have %1$d questions for you.</string>
+    <string name="front_line_leave">You need to leave at %1$s.</string>
+    <string name="front_line_leave_for">You need to leave at %1$s for: %2$s.</string>
+    <string name="front_line_dinner">Tonight there is %1$s.</string>
+    <string name="front_line_missing_one">You still need: %1$s.</string>
+    <string name="front_line_missing_two">You still need: %1$s and %2$s.</string>
+    <string name="front_line_missing_many">You still need %1$d ingredients.</string>
+    <string name="front_line_event">Next at %1$s: %2$s.</string>
+    <string name="front_line_tomorrow">Tomorrow at %1$s: %2$s.</string>
+    <string name="front_line_lights">There is still light on: %1$s.</string>
+    <string name="front_line_todo">Still open today: %1$s.</string>
+    <!-- header -->
+    <string name="front_weather">up to %1$d°</string>
+    <string name="front_weather_dry">up to %1$d°, dry</string>
+    <string name="front_weather_rain">up to %1$d°, %2$d%% rain</string>
+    <!-- orb -->
+    <string name="front_orb_cd">Talk to Jarvis</string>
+    <string name="front_orb_start">start listening</string>
+    <string name="front_orb_send">stop and send</string>
+    <string name="front_orb_card">show the question</string>
+    <string name="front_orb_idle">Tap to talk</string>
+    <string name="front_orb_listening">Listening… %1$s</string>
+    <string name="front_orb_send_hint">tap again to send</string>
+    <string name="front_orb_release">Let go to cancel</string>
+    <string name="front_orb_moment">One moment…</string>
+    <string name="front_orb_speaking">Speaking…</string>
+    <string name="front_orb_agents">Working on it · tap to talk</string>
+    <string name="front_orb_offline">Offline · I keep it for later</string>
+    <string name="front_orb_offline_asked">Offline. I send it when the connection is back.</string>
+    <string name="front_orb_failed">That did not go through.</string>
+    <string name="front_orb_question_one">1 open question</string>
+    <string name="front_orb_question_many">%1$d open questions</string>
+    <string name="front_talk_cancel">Cancel</string>
+    <string name="front_talk_write">Write</string>
+    <string name="front_talk_write_cd">write to Jarvis</string>
+    <string name="front_talk_hint">Write to Jarvis…</string>
+    <string name="front_talk_open">Open conversation</string>
+    <string name="front_talk_conversation">Conversation</string>
+    <string name="front_talk_all">All open items</string>
+    <string name="front_talk_you">You: %1$s</string>
+    <!-- panel -->
+    <string name="front_close">Close</string>
+    <string name="front_open_cd">open</string>
+    <!-- arranging tiles, settings -->
+    <string name="front_page_title">Start screen</string>
+    <string name="front_page_sub">New or classic, choose and arrange tiles</string>
+    <string name="front_search_kw">front page tiles start screen classic bottom bar arrange</string>
+    <string name="front_edit_hint">Drag to move, tap to change.</string>
+    <string name="front_edit_done">Done</string>
+    <string name="front_edit_add">Add a tile</string>
+    <string name="front_edit_start">arrange tiles</string>
+    <string name="front_edit_remove">Remove tile</string>
+    <string name="front_edit_replace">Show another section here</string>
+    <string name="front_edit_up">Move forward</string>
+    <string name="front_edit_down">Move back</string>
+    <string name="front_edit_change">change</string>
+    <string name="front_layout">Layout</string>
+    <string name="front_layout_new">New</string>
+    <string name="front_layout_new_sub">Tiles as start screen, Jarvis at the side of every section</string>
+    <string name="front_layout_classic">Classic</string>
+    <string name="front_layout_classic_sub">Bar at the bottom, the chat as start screen</string>
+    <string name="front_layout_note">Applies to this phone only.</string>
+    <string name="front_set_tiles">Tiles (%1$d of %2$d)</string>
+    <string name="front_set_rest">Without a tile (listed under More)</string>
+    <string name="front_set_note">The first tile is wide. You can also press and hold a tile on the start screen.</string>
+    <string name="front_set_full">Seven tiles fit. Remove one first.</string>
+    <string name="front_set_reset">Restore the default tiles</string>
+</resources>

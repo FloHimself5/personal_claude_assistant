@@ -147,7 +147,7 @@ fun MoneyScreen(money: MoneyController, modifier: Modifier = Modifier, contracts
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) { d ->
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp + io.github.jarvis.companion.ui.front.LocalOrbSpace.current)) { d ->
             androidx.compose.material3.Snackbar(d, containerColor = Jarvis.Panel, contentColor = Jarvis.Text, actionColor = Jarvis.Accent, shape = Jarvis.Card)
         }
     }
@@ -180,7 +180,7 @@ private fun TopBar(ui: MoneyUi, money: MoneyController) {
         )
     } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.sec_money_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+            Text(if (io.github.jarvis.companion.ui.front.LocalInPanel.current) "" else stringResource(R.string.sec_money_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
             IconButton({ searching = true }, Modifier.size(48.dp)) { Icon(Icons.Default.Search, stringResource(R.string.ui_search_cd), tint = if (ui.query.isNotBlank()) Jarvis.Accent else Jarvis.TextMuted) }
         }
     }
