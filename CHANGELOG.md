@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.4 (2026-12-22) — Talk to Jarvis from the home screen
+- **Talk widget (app)**: tap the orb on the phone's home screen, speak, and see and hear the answer in a sheet over the home screen; the app stays closed. Typing, follow-up questions, interrupting, approvals, stop and "Open in app" work there too. A new 1x1 orb widget; the Ask widget becomes the wide "Talk to Jarvis" widget.
+- **Privacy**: "Show message text on widgets" is off by default, so the Messages widget shows only the name and "New message".
+- **All widgets**: readable in the light theme, old data shows its time, larger touch targets, German texts; personal widgets opt out of the lock screen on Android 16 and later.
+- **Not yet tried on a real phone** when this was tagged: microphone, sound, calls, rotation and TalkBack in the new sheet.
+
 ## 0.8.3 (2026-12-22) — Backups that work, and eight fixes
 - **Backup**: works on a new machine (missing folders are created); copies are plain files that open without side files, with a restore-and-read test. It now includes the workspace (memory), `config.yaml` and `agents.yaml`; secrets are left out or masked and skipped files are listed. A failing backup alerts the admin and stays under "Needs you". New guide: `docs/restore.md`.
 - **Night shift (app)**: the settings row shows the status; starting a shift is its own row with a confirmation.
