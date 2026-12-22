@@ -264,6 +264,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val connections = ConnectionsController(safeScope, { id, args -> AppLocale.wrap(getApplication()).getString(id, *args) }) { api }
 
     init {
+        // the "Needs you" widget follows the app's inbox
+        viewModelScope.launch { inbox.state.collect { if (it.loaded) io.github.jarvis.companion.widget.NeedsYou.show(getApplication(), it.items) } }
         viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
     }
 

@@ -125,6 +125,7 @@ object EventStream {
                     val m = parseMessage(json)
                     Notifier.onMessage(app, type, m)
                     if (type == "message.created") io.github.jarvis.companion.device.DeviceActionRunner.onMessage(app, m)
+                    io.github.jarvis.companion.widget.NeedsYou.onMessage(app, m)
                     // a reply may have changed todos/calendar: refresh placed widgets (debounced)
                     if (type == "message.created" && !m.isUser) {
                         scope.launch { if (WidgetWork.anyPlaced(app)) WidgetWork.refreshSoon(app) }
@@ -132,7 +133,9 @@ object EventStream {
                 }
                 "job.updated", "job.finished" -> {
                     val json = runCatching { JSONObject(data) }.getOrNull() ?: return
-                    Notifier.onJob(app, parseJob(json, android.os.SystemClock.elapsedRealtime()))
+                    val job = parseJob(json, android.os.SystemClock.elapsedRealtime())
+                    Notifier.onJob(app, job)
+                    io.github.jarvis.companion.widget.NeedsYou.onJob(app, job)
                 }
                 "reset" -> { // the resume point is gone: restart at the newest event
                     settings.lastEventId = null

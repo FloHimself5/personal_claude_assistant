@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,11 +27,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import io.github.jarvis.companion.R
+import io.github.jarvis.companion.data.InboxLogic
 import io.github.jarvis.companion.device.DeviceActionRunner
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.notify.AppVisibility
 import io.github.jarvis.companion.ui.AppLocale
 import io.github.jarvis.companion.ui.CompanionTheme
+import io.github.jarvis.companion.ui.appStrings
 import io.github.jarvis.companion.ui.openTailscale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +45,9 @@ import kotlinx.coroutines.launch
 class TalkModel(app: Application) : AndroidViewModel(app) {
     val state = MutableStateFlow(AskStore.load(app))
     val turns = MutableStateFlow<List<TalkTurn>>(emptyList())
+
+    /** The inbox's open questions, while the sheet was opened for them. */
+    val questions = QuestionDesk(app, viewModelScope)
 
     /** Raised to put the cursor into the text field. */
     var focusField by mutableIntStateOf(0)
@@ -95,6 +102,21 @@ class TalkActivity : ComponentActivity() {
         if (savedInstanceState == null) pendingMode = modeOf(intent) // a rotation must not start a new recording
         setContent {
             CompanionTheme {
+                val q by vm.questions.ui.collectAsState()
+                if (!q.closed) {
+                    QuestionSheet(
+                        q,
+                        onAnswer = { item, button, text ->
+                            vm.questions.answer(item, button, text) { vm.actionNote = appStrings().get(R.string.question_answered) }
+                        },
+                        onNext = vm.questions::next,
+                        onRetry = ::openQuestions,
+                        onTalk = { open(TalkMode.VOICE) },
+                        onOpenApp = { openApp(InboxLogic.link(q.item?.id.orEmpty())) },
+                        onClose = ::finish,
+                    )
+                    return@CompanionTheme
+                }
                 TalkSheet(
                     vm,
                     onOrb = ::tapOrb,
@@ -102,7 +124,7 @@ class TalkActivity : ComponentActivity() {
                     onChoose = ::choose,
                     onStop = { ask(AskService.ACTION_STOP_TURN) },
                     onFix = ::fix,
-                    onOpenApp = ::openApp,
+                    onOpenApp = { openApp() },
                     onClose = ::finish,
                 )
             }
@@ -149,6 +171,7 @@ class TalkActivity : ComponentActivity() {
         val orphan = st.busy && !AskService.active
         if (orphan) AskStore.write(this, AskState())
         val mode = if (orphan && wanted == TalkMode.SHOW) TalkMode.VOICE else wanted
+        if (mode != TalkMode.QUESTION) vm.questions.close()
         when (TalkLogic.start(mode, Uploader.api(this) != null, AskService.micGranted(this), inCall())) {
             TalkStart.LISTEN -> if (orphan || st.phase != AskPhase.LISTENING) listen()
             TalkStart.ASK_PERMISSION -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -157,6 +180,7 @@ class TalkActivity : ComponentActivity() {
                 vm.focusField++
             }
             TalkStart.SHOW -> Unit
+            TalkStart.QUESTION -> openQuestions()
             TalkStart.UNPAIRED -> fail(AskError.NOT_PAIRED)
             TalkStart.IN_CALL -> fail(AskError.IN_CALL)
         }
@@ -212,8 +236,10 @@ class TalkActivity : ComponentActivity() {
         runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
     }
 
-    private fun openApp() {
-        startActivity(goToTab(this, "jarvis"))
+    private fun openQuestions() = vm.questions.open { vm.actionNote = appStrings().get(R.string.question_none) }
+
+    private fun openApp(page: String = "jarvis") {
+        startActivity(goToTab(this, page))
         finish()
     }
 

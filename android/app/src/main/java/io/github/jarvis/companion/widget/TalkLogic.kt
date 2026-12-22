@@ -5,11 +5,11 @@ import io.github.jarvis.companion.data.Button
 import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.ui.OrbState
 
-/** How the overlay was opened: listen at once, start with the keyboard, or show what is there (an open approval). */
-enum class TalkMode { VOICE, TYPE, SHOW }
+/** How the overlay was opened: listen at once, start with the keyboard, show what is there (an open approval), or the inbox's open questions. */
+enum class TalkMode { VOICE, TYPE, SHOW, QUESTION }
 
 /** What opening the overlay (or tapping its orb) leads to. */
-enum class TalkStart { LISTEN, ASK_PERMISSION, KEYBOARD, SHOW, UNPAIRED, IN_CALL }
+enum class TalkStart { LISTEN, ASK_PERMISSION, KEYBOARD, SHOW, QUESTION, UNPAIRED, IN_CALL }
 
 /** What a tap on the overlay's orb does right now; [label] is what TalkBack says for it. */
 enum class OrbTap(val label: Int) {
@@ -54,6 +54,7 @@ object TalkLogic {
     fun start(mode: TalkMode, paired: Boolean, micGranted: Boolean, inCall: Boolean): TalkStart = when {
         !paired -> TalkStart.UNPAIRED
         mode == TalkMode.SHOW -> TalkStart.SHOW
+        mode == TalkMode.QUESTION -> TalkStart.QUESTION
         mode == TalkMode.TYPE -> TalkStart.KEYBOARD
         inCall -> TalkStart.IN_CALL
         !micGranted -> TalkStart.ASK_PERMISSION

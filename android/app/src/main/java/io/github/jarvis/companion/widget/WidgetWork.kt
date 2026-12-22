@@ -111,6 +111,7 @@ class WidgetRefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         if (ParkingWidget::class.java in placed) feed(store, WidgetStore.FEED_PARKING) { api.rawFeed("/car/parking") }
         if (BriefingWidget::class.java in placed) feed(store, WidgetStore.FEED_BRIEFING) { api.rawFeed("/briefing/today") }
         if (LearnWidget::class.java in placed) feed(store, WidgetStore.FEED_LEARN) { api.rawFeed("/learn/today") }
+        if (NeedsYouWidget::class.java in placed) feed(store, NeedsYou.FEED) { NeedsYou.fetch(api) }
         WidgetWork.redraw(ctx)
         // offline: keep the last good data on the widgets (with its age) and try again when the connection is back
         return if (offline && runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()

@@ -140,6 +140,8 @@ object WidgetFormat {
         return if (failed) "$text · " + s.get(R.string.w_offline) else text
     }
 
+    fun fresh(fetchedAt: Long, now: Long): Boolean = fetchedAt > 0 && now - fetchedAt < STALE_MS
+
     /** Four missed refreshes (every 15 min): the widget says how old its data is. */
     const val STALE_MS = 60 * 60_000L
 }

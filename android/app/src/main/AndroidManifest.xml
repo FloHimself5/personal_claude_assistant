@@ -424,6 +424,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ask" />
         </receiver>
+        <receiver android:name=".widget.NeedsYouReceiver" android:exported="true" android:label="@string/widget_needs">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_needs" />
+        </receiver>
         <receiver android:name=".widget.ShoppingReceiver" android:exported="true" android:label="@string/widget_shopping">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shopping" />
