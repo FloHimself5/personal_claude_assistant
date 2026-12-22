@@ -511,7 +511,9 @@ async def test_reply_draft_ask_never_sends_and_cannot_be_raised(env):
     with pytest.raises(Exception, match="checked the draft"):
         env.triage.send(mail_id, "sam@gmail.com", "Re: Kurze Frage?", d["draft"]["body"], None)
     out = env.triage.send(mail_id, "sam@gmail.com", "Re: Kurze Frage?", d["draft"]["body"], True)
-    assert out["sent"] is False and out["mode"] == "mail_app" and mail_id not in env.triage.prepared
+    assert out["sent"] is False and out["mode"] == "mail_app" and mail_id in env.triage.prepared
+    env.triage.set_replied(mail_id)  # "Sent?" - yes: now the prepared draft is done with
+    assert mail_id not in env.triage.prepared
     assert_no_content(env, "PRIVAT-NOTIZ", "Kurze Frage", "passt gut")
 
 

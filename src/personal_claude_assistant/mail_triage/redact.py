@@ -67,6 +67,8 @@ _QUOTE_WROTE = re.compile(rf"\b({_FULL_NAME})[ \t]+(?:<[^>\n]*>[ \t]*)?wrote:")
 _NAME_PART = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 _NAME_PATTERNS = (_GREETING, _SIGNOFF, _SIGNOFF_INLINE, _QUOTE_HEAD, _QUOTE_WROTE)
 _PLACEHOLDER = re.compile(r"\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_(\d+)\]")
+_GAP = re.compile(r"\[[^\[\]\n]{0,30}\?+\s*\]|\[\s*(?:\.{2,}|…|_{2,}|[xX]{2,})\s*\]")
+"""What a draft leaves for the user to fill in: [?], [date?], [...], [___]."""
 _NOT_NAMES = {"Sie", "Du", "Ihr", "Ihnen", "Team", "Kunde", "Kundin", "Mieterinnen", "Mieter", "Damen", "Herren",
               "Grüße", "Freundliche", "Viele", "Beste", "Liebe", "Prof", "Ihre", "Ihren", "Wir", "Ich", "Vielen",
               "Danke", "Bitte", "Anbei", "Der", "Die", "Das", "The", "Your", "Thanks", "Please", "She", "They", "You", "Sir", "Madam",

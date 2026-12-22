@@ -122,4 +122,37 @@ class LearnTest {
         assertEquals(1, LearnLogic.seconds(0, 100))
         assertEquals(120, LearnLogic.seconds(0, 900_000))
     }
+
+    @Test
+    fun theFiveMinuteButtonAndTheWidgetStartAShortSession() {
+        val cards = (1..25).joinToString(",") { """{"id":$it,"front":"f$it","back":"b","example":"","tags":[]}""" }
+        val body = JSONObject(json).put("due", 25).put("cards", org.json.JSONArray("[$cards]")).toString()
+        TestServer { 200 to body }.use { server ->
+            val c = io.github.jarvis.companion.ui.LearnController(
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), { io.github.jarvis.companion.data.Api(server.url, "t") },
+            )
+            c.refresh()
+            TestServer.until { c.state.value.today != null }
+            c.startShortSession()
+            val short = c.state.value.session!!
+            assertEquals((1..LearnLogic.FIVE_MIN_CARDS).toList(), short.queue.map { it.id })
+            assertNull(short.newItem) // five minutes are full
+            assertEquals(25, c.state.value.today!!.due) // the rest stays due
+            c.startSession()
+            assertEquals(25, c.state.value.session!!.queue.size)
+
+            c.requestStart() // the widget's "5 min"
+            c.refresh()
+            TestServer.until { !c.state.value.autoStart }
+            TestServer.until { c.state.value.session!!.queue.size == LearnLogic.FIVE_MIN_CARDS }
+        }
+    }
+
+    @Test
+    fun aShortSessionWithFewCardsKeepsTheNewItem() {
+        assertEquals(7, LearnSession.start(today(), LearnLogic.FIVE_MIN_CARDS).newItem?.id)
+        val none = today().copy(cards = emptyList())
+        assertEquals(SessionPhase.NEW_ITEM, LearnSession.start(none, LearnLogic.FIVE_MIN_CARDS).phase)
+        assertEquals(7, LearnSession.start(today()).newItem?.id)
+    }
 }

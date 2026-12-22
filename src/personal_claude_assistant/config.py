@@ -965,6 +965,11 @@ class BackupConfig(BaseModel):
     """Default ``~/Jarvis/backups/<instance>/`` (dirs 0700, files 0600)."""
     keep_daily: int = Field(7, ge=1)
     keep_weekly: int = Field(4, ge=0)
+    workspace: bool = True
+    """Also back up the workspace (memory, files); caches, worktrees and secrets are left out."""
+    workspace_max_file_mb: float = Field(50, gt=0)
+    workspace_max_total_mb: float = Field(500, gt=0)
+    """Size guard per backup day: bigger files are left out and listed in the day's BACKUP.json."""
     smoke_test: bool = True
     smoke_delay_seconds: float = Field(20, ge=0)
     disk_min_gb: float = Field(5, ge=0)

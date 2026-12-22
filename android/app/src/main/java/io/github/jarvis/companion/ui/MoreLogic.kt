@@ -83,12 +83,16 @@ object HeaderLogic {
     fun broken(kind: HeaderKind) = kind == HeaderKind.OFFLINE || kind == HeaderKind.OFFLINE_NO_VPN
 }
 
-/** The app's UI language: English unless the user picked another one (also for installs that never chose). */
+/** The app's UI language: the one the user picked, else the phone's (German phone: German, any other: English). */
 object AppLanguage {
     const val EN = "en"
     const val DE = "de"
-    const val DEFAULT = EN
     val ALL = listOf(EN, DE)
 
-    fun resolve(stored: String?): String = stored?.takeIf { it in ALL } ?: DEFAULT
+    /** [stored]: the picked language, null when never picked; [phone]: the phone's first language ("de-AT"). */
+    fun resolve(stored: String?, phone: String?): String =
+        stored?.takeIf { it in ALL } ?: if (phone.orEmpty().lowercase().split('-', '_')[0] == DE) DE else EN
+
+    /** The server gets the language whenever it differs from the one it was told last ([sent]; null: never, or unknown). */
+    fun needsSync(sent: String?, current: String): Boolean = sent != current
 }

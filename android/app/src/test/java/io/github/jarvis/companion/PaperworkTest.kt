@@ -57,7 +57,7 @@ class PaperworkTest {
     @Test fun formTextConversions() {
         assertEquals(
             listOf(PaperDeadline("2026-12-18", "pay invoice"), PaperDeadline("2027-01-05", "due")),
-            PaperworkLogic.parseDeadlines("2026-12-18 pay invoice\nnot a date\n5.1.2027"),
+            read("2026-12-18 pay invoice\n5.1.2027"),
         )
         assertEquals("2026-12-18 pay", PaperworkLogic.deadlinesText(listOf(PaperDeadline("2026-12-18", "pay"))))
         assertEquals(1234.56, PaperworkLogic.parseAmount("1.234,56 €")!!, 0.001)
@@ -82,5 +82,38 @@ class PaperworkTest {
         assertTrue(Sections.available(MorePage.PAPERWORK, mapOf("paperwork" to true), false))
         assertFalse(Sections.available(MorePage.PAPERWORK, mapOf("paperwork" to false), false))
         assertFalse(Sections.available(MorePage.PAPERWORK, null, false))
+    }
+
+    private fun lines(text: String, letter: String = "", today: String = "2026-12-22") =
+        PaperworkLogic.readDeadlines(text, letter, java.time.LocalDate.parse(today))
+    private fun read(text: String, letter: String = "") = lines(text, letter).map { it.deadline!! }
+
+    @Test
+    fun deadlinesWithoutAFullDateAreRead() {
+        val day = "2027-01-15"
+        listOf(
+            "15.1. pay", "15.01. pay", "15.01 pay", "15.1.27 pay", "15.01.2027 pay", "15. 1. 2027 pay", "15 Jan pay", "15. Januar pay",
+            "15 January 2027 pay", "15th Jan pay", "Jan 15 pay", "January 15, 2027: pay", "bis 15.1. pay", "- by 15 Jan: pay", "15/01/2027 pay", "2027-1-15 pay",
+        ).forEach { assertEquals(it, listOf(PaperDeadline(day, "pay")), read(it)) }
+        assertEquals(listOf(PaperDeadline("2027-03-03", "due"), PaperDeadline("2027-05-01", "due"), PaperDeadline("2027-10-31", "due")), read("3. März\n1. Mai\n31 Oct"))
+    }
+
+    @Test
+    fun aMissingYearIsTheNextSuchDayAfterTheLetter() {
+        assertEquals("2026-12-22", read("22.12.")[0].date) // today counts
+        assertEquals("2027-12-21", read("21.12.")[0].date)
+        assertEquals("2026-01-15", read("15.1. pay", letter = "2025-12-30")[0].date) // an old letter filed late
+        assertEquals("2025-12-31", read("31.12.", letter = "2025-12-30")[0].date)
+        assertEquals("2028-02-29", read("29.2.")[0].date)
+    }
+
+    @Test
+    fun unreadableLinesAreKeptAndMarked() {
+        val got = lines("15.1. pay\n\nas soon as possible\n31.2. impossible\n49.90 EUR\n1.5 hours\n15 marketing\n15:30 call")
+        assertEquals(listOf("as soon as possible", "31.2. impossible", "49.90 EUR", "1.5 hours", "15 marketing", "15:30 call"), got.filter { it.deadline == null }.map { it.text })
+        assertEquals("Bill · as soon as possible", PaperworkLogic.summaryWithNotes("Bill ", lines("as soon as possible\n15.1. pay")))
+        assertEquals("Bill", PaperworkLogic.summaryWithNotes("Bill", lines("15.1. pay")))
+        val long = PaperworkLogic.summaryWithNotes("x".repeat(400), lines("call them"))
+        assertTrue(long.length <= PaperworkLogic.SUMMARY_MAX && long.endsWith(" · call them"))
     }
 }

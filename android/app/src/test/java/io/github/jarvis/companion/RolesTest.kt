@@ -34,11 +34,19 @@ class RolesTest {
     @Test
     fun systemGroupIsAdminOnly() {
         assertEquals(
-            listOf("instances", "night", "errors", "usage", "updates"),
+            listOf("instances", "night", "night_start", "errors", "usage", "updates"),
             Roles.systemEntries("admin").map { it.id },
         )
         assertTrue(Roles.systemEntries("user").isEmpty())
         assertTrue(Roles.systemEntries(null).isNotEmpty()) // status not loaded yet / old server
+    }
+
+    @Test
+    fun nightShiftRowShowsTheStatusAndOnlyAConfirmedRowStartsIt() {
+        assertEquals("/night status", Roles.SystemEntry.NIGHT.command)
+        val starting = Roles.SystemEntry.entries.filter { it.command == "/night" || it.command == "/night start" }
+        assertEquals(listOf(Roles.SystemEntry.NIGHT_START), starting)
+        assertTrue(starting.all { it.confirm })
     }
 
     @Test

@@ -113,11 +113,14 @@ object MailLogic {
 
     /** Send stays disabled until the draft was checked ("Ich habe den Entwurf geprüft") and has a recipient and text. */
     fun canSend(reviewed: Boolean, draft: MailDraft?): Boolean =
-        reviewed && draft != null && "@" in draft.to && draft.body.isNotBlank() && !hasPlaceholder(draft.body)
+        reviewed && draft != null && "@" in draft.to && draft.body.isNotBlank() && !hasPlaceholder(draft.body) && !hasPlaceholder(draft.subject)
 
     private val placeholder = Regex("""\[(NAME|EMAIL|TEL|IBAN|ADRESSE|PLZ|LINK)_\d+]""")
 
-    fun hasPlaceholder(text: String) = placeholder.containsMatchIn(text)
+    /** What Jarvis leaves for the user to fill in: [?], [Datum?], [...], [___] (the server checks the same). */
+    private val gap = Regex("""\[[^\[\]\n]{0,30}\?+\s*]|\[\s*(?:\.{2,}|…|_{2,}|[xX]{2,})\s*]""")
+
+    fun hasPlaceholder(text: String) = placeholder.containsMatchIn(text) || gap.containsMatchIn(text)
 
     /** One-click needs a confirm dialog; mailto and link open on the phone straight away. */
     fun needsConfirm(u: MailUnsubscribe?) = u?.kind == "one_click"

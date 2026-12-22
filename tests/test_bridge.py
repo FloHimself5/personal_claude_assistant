@@ -141,7 +141,7 @@ async def test_approval(tmp_path):
         await asyncio.sleep(0.01)
         chat, text, opts, cb = ch.buttons[0]
         assert chat == "D1" and opts == ["Allow", "Allow for this task", "Deny"]
-        assert text.startswith("A wants to run a command\nxxx") and "{" not in text and len(text) < 280
+        assert text == "A wants to run a command\n```\n" + "x" * 500 + "\n```"  # all of it
         await cb(label)
         assert await task == expected
     assert await bridge.request_approval(job, "Bash", {}) == "timeout"

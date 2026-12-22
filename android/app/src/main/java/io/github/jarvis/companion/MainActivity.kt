@@ -20,7 +20,7 @@ import io.github.jarvis.companion.ui.CompanionTheme
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
-    /** English by default; the language picked in More → Settings → Language otherwise. */
+    /** The language picked in More → Settings → Language, else the phone's (German or English). */
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(io.github.jarvis.companion.ui.AppLocale.wrap(newBase))
     }

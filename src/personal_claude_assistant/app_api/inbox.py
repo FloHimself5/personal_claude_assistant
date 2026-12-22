@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from ..core.notice import LANGUAGES
-from ..delegation.phrasing import approval_options
+from ..delegation.phrasing import FENCE, approval_options
 from .inbox_rules import DEFAULT_RULES, InboxRules, clearable, is_ask
 from .inbox_state import CONTROLS, InboxState, fingerprint
 
@@ -125,6 +125,10 @@ def _kind(text: str, body: dict[str, Any], notice: dict[str, Any]) -> str:
 
 def _title_body(text: str, body: dict[str, Any]) -> tuple[str, str]:
     card = body.get("card") or {}
+    head, _, block = (text or "").strip().partition("\n")
+    if block.startswith(FENCE):  # a command to approve: never shortened, the user decides on what it says
+        code, _, rest = block[len(FENCE) :].strip("\n").rpartition(FENCE)
+        return head.strip()[:160], "\n".join(x for x in (code.strip("\n"), rest.strip()) if x)
     lines = [ln for ln in (text or "").strip().split("\n") if ln.strip()]
     title = (card.get("title") or (lines[0] if lines else "")).strip()
     rest = [ln for ln in lines if ln.strip() != title]

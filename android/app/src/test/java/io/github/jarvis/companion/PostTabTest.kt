@@ -132,4 +132,32 @@ class PostTabTest {
         assertTrue(MailLogic.shouldConfirmDiscard(jarvis.copy(subject = "Re: Hi!"), jarvis))
         assertTrue(MailLogic.shouldConfirmDiscard(jarvis, null))
     }
+
+    @Test
+    fun gapsLeftForTheUserBlockSending() {
+        val d = MailDraft("info@hv.example", "Re: Termin", "Guten Tag, passt.")
+        listOf("[?]", "[ ? ]", "[Datum?]", "[...]", "[…]", "[___]").forEach { gap ->
+            assertFalse(gap, MailLogic.canSend(true, d.copy(body = "Ich komme am $gap.")))
+            assertFalse(gap, MailLogic.canSend(true, d.copy(subject = "Re $gap")))
+        }
+        assertTrue(MailLogic.canSend(true, d.copy(body = "Passt das? [1] siehe unten [Anlage]")))
+    }
+
+    @Test
+    fun aMailStaysUntilTheUserSaysItWasSent() {
+        val o = org.json.JSONObject("""{"id":7,"category":"reply","sender":"info@hv.example"}""")
+        val m = MailLogic.parseItem(o)
+        val draft = MailDraft("info@hv.example", "Re", "typed text")
+        val ui = io.github.jarvis.companion.ui.PostUi(mails = listOf(m), counts = MailLogic.counts(listOf(m)), open = m, draft = draft, reviewed = true)
+        val out = ui.handedOver(m, "mailto:x")
+        assertEquals(listOf(m), out.mails)
+        assertEquals(m, out.askSent)
+        val back = out.notSent()
+        assertEquals(listOf(m), back.mails)
+        assertEquals(draft, back.draft)
+        assertEquals(null, back.askSent)
+        val sent = out.sent(7)
+        assertTrue(sent.mails.isEmpty() && sent.open == null && sent.draft == null && sent.askSent == null)
+        assertEquals(0, sent.counts[MailLogic.REPLY])
+    }
 }

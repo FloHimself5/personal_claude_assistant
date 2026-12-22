@@ -114,7 +114,7 @@
     <string name="search_kw_update">version install apk</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
-    <string name="lang_note">Applies to the app and to the texts of Jarvis\'s notifications.</string>
+    <string name="lang_note">Applies to the app and to the texts of Jarvis\'s notifications. Until you pick one, the app follows your phone\'s language.</string>
     <string name="cust_pinned">%1$d of %2$d pinned · More is always last</string>
     <string name="cust_in_more">In More</string>
     <string name="cust_up">Move up</string>
@@ -437,6 +437,12 @@
     <string name="sys_usage_sub">Costs, limits and the shared plan</string>
     <string name="sys_updates">Updates</string>
     <string name="sys_updates_sub">App and server versions</string>
+    <string name="sys_night_start">Start night shift now</string>
+    <string name="sys_night_start_sub">Asks first; uses your Claude plan</string>
+    <string name="night_start_title">Start the night shift now?</string>
+    <string name="night_start_text">Jarvis starts working on its own code right away and uses your Claude plan. You can stop it in the chat with /night stop.</string>
+    <string name="night_start_yes">Start now</string>
+    <string name="night_start_no">Cancel</string>
     <string name="help_admin">Get help from %1$s</string>
     <string name="help_admin_sub">Describe the problem; a short status note is attached</string>
     <string name="help_whats_wrong">What\'s wrong?</string>
@@ -1169,6 +1175,10 @@
     <string name="paper_save">Save</string>
     <string name="paper_discard">Discard</string>
     <string name="paper_saved">Filed:</string>
+    <string name="paper_deadline_read">%1$s → %2$s</string>
+    <string name="paper_deadline_unread">No date found: %1$s</string>
+    <string name="paper_deadline_unread_hint">Start the line with a date, for example 15.1. or 15 Jan. Otherwise it is saved as a note in the summary, without a reminder.</string>
+    <string name="paper_save_as_note">Save, undated as note</string>
     <string name="sec_lists_title">Lists</string>
     <string name="sec_lists_detail">Packing lists, films to watch, gift ideas</string>
     <string name="lists_new_hint">New list</string>
@@ -1383,10 +1393,15 @@
     <string name="post_formal">More formal</string>
     <string name="post_rewrite">Rewrite</string>
     <string name="post_sent_to_claude">Sent to Claude: only this mail. Replaced: %1$s</string>
-    <string name="post_placeholder_left">The draft still has a placeholder like [NAME_1]. Replace it before sending.</string>
+    <string name="post_placeholder_left">The draft still has a gap like [?] or [NAME_1]. Fill it in before sending.</string>
     <string name="post_reviewed">I have checked the draft</string>
     <string name="post_send">Send</string>
     <string name="post_send_hint">Opens your mail app with the draft</string>
+    <string name="post_sent_title">Sent?</string>
+    <string name="post_sent_body">Did you send the reply to %1$s in your mail app? Until then the mail stays in your list.</string>
+    <string name="post_sent_yes">Yes, sent</string>
+    <string name="post_sent_not_yet">Not yet</string>
+    <string name="post_no_mail_app">No app on this phone can open this link.</string>
     <!-- settings from chat / Health page -->
     <string name="search_kw_health">health training workouts gym steps sleep health connect trends</string>
     <string name="cs_open_health_page">Open Health page (today, trends, Training)</string>
@@ -1456,6 +1471,8 @@
     <string name="ctr_term_line">Term: %1$s · notice: %2$s</string>
     <string name="ctr_since">Since %1$s</string>
     <string name="ctr_letter_linked">Linked document</string>
+    <string name="ctr_failed">That did not work: %1$s</string>
+    <string name="ctr_no_connection">no connection to Jarvis</string>
     <string name="ui_wo_needs_connection">Needs a connection, try again when online.</string>
     <string name="ui_wo_offline_sync">Offline · will sync</string>
     <string name="ui_wo_edit_set">Edit set</string>

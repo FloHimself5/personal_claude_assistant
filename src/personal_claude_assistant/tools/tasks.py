@@ -113,11 +113,14 @@ def status_text(job: Job, live: dict[str, Any] | None) -> str:
             what = f"approval of {p['tool']} ({p['summary']})"
         else:
             what = f"answer: {p['summary']}"
+        full = p.get("text", "").partition("\n")[2] if p["kind"] == "approval" else ""
         where = f"{p['channel'] or '?'}"
         if p["message_id"]:
             where += f" message {p['message_id']}"
         state = "buttons open" if p["buttons_open"] else "buttons closed/expired"
         lines.append(f"  waiting {_mins(p['waiting_s'])} for {what}")
+        if full:
+            lines.append(full)
         lines.append(f"  prompt posted in {where} ({state}; re-posted {p['reposts']}x)")
     elif live["status"] == "waiting":
         lines.append("  waiting (no prompt record)")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import subprocess
+import tarfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -209,3 +210,16 @@ def test_manifest_paths_use_forward_slashes(tmp_path):
     with tarfile.open(tmp_path / "out.tar.gz") as tf:
         files = json.load(tf.extractfile(MANIFEST))["files"]
     assert list(files) == ["data/sub/a.txt"]
+
+
+def test_offsite_copy_holds_the_workspace_and_verifies_with_a_foreign_db_file(tmp_path):
+    svc = setup(tmp_path)[0]
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    (ws / "MEMORY.md").write_text("m")
+    (ws / "thumbs.db").write_bytes(b"not sqlite")
+    svc.workspace = ws
+    assert "backup ok" in svc.run_sync()
+    with tarfile.open(next((tmp_path / "disk").glob("backup-*"))) as tf:
+        assert "backup/workspace/MEMORY.md" in tf.getnames()
+    assert svc.verify_offsite()["ok"]

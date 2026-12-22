@@ -2,8 +2,9 @@
 
 A notification reads like one from a person: a title ("<Agent> möchte eine E-Mail senden"), one short line
 about what it is about, no brackets, no JSON, no emoji pile. Tool inputs are summarised per tool
-(Bash: the first words of the command; Write/Edit: the file name; mail: recipient + subject; web: the
-domain); an unknown tool falls back to its humanized name. Fixed words come from `core/notice.py`."""
+(Bash: the start of the command, marked when shortened, while the chat and
+the inbox show all of it, see `approval_detail`; Write/Edit: the file name; mail: recipient + subject;
+web: the domain); an unknown tool falls back to its humanized name. Fixed words come from `core/notice.py`."""
 
 from __future__ import annotations
 
@@ -17,7 +18,10 @@ from ..diagnostics.redact import hide_home
 from .live import scrub, short
 
 SUMMARY_MAX = 90
+COMMAND_MAX = 20_000
+"""A longer command is cut in the chat too, and says how much is missing."""
 BODY_MAX = 200
+FENCE = "```"
 _EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⬀-⯿️‍]+")
 _BRACKETS = re.compile(r"[\[\]{}]")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
@@ -83,8 +87,10 @@ def approval_summary(tool: str, inp: dict[str, Any] | None, lang: str | None = N
     inp = inp or {}
     match _kind(tool):
         case "shell":
-            words = _first(inp, "command").split()
-            text = " ".join(words[:4]) + (" …" if len(words) > 4 else "")
+            text = " ".join(_command(inp).split())
+            if len(text) > SUMMARY_MAX:
+                mark = f" … ({t(lang, 'shortened')})"
+                return text[: SUMMARY_MAX - len(mark)].rstrip() + mark
         case "write" | "edit":
             text = _file(inp)
         case "mail":
@@ -99,6 +105,25 @@ def approval_summary(tool: str, inp: dict[str, Any] | None, lang: str | None = N
     if _kind(tool) == "mail":  # the recipient is the point: keep the address, hide only home paths
         return short(hide_home(text), SUMMARY_MAX)
     return short(scrub(text or humanize(tool)), SUMMARY_MAX)
+
+
+def _command(inp: dict[str, Any]) -> str:
+    """The shell command as the approver may see it: secrets masked, and characters that would hide or
+    reorder text on the screen written out."""
+    text = scrub(str(inp.get("command") or "").strip())
+    return "".join(c if c.isprintable() or c in "\n\t" else f"<U+{ord(c):04X}>" for c in text)
+
+
+def approval_detail(tool: str, inp: dict[str, Any] | None, lang: str | None = None) -> str:
+    """What the chat and the inbox show: for a shell command all of it, as a code block (so that `*` or `_`
+    is not taken for formatting); for other tools the summary line."""
+    text = _command(inp or {}) if _kind(tool) == "shell" else ""
+    if not text:
+        return approval_summary(tool, inp, lang)
+    more = len(text) - COMMAND_MAX
+    note = "\n" + t(lang, "command_cut", n=more) if more > 0 else ""
+    body = text[:COMMAND_MAX].replace("```", "`\u200b``")  # a fence inside would end the block early
+    return f"{FENCE}\n{body}\n{FENCE}{note}"
 
 
 def approval_title(agent: str, tool: str, inp: dict[str, Any] | None, lang: str | None = None) -> str:

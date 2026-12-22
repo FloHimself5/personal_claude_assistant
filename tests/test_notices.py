@@ -26,6 +26,7 @@ from personal_claude_assistant.core.notice import (
 from personal_claude_assistant.core.noticegate import NoticeGate
 from personal_claude_assistant.core.notify import Notify
 from personal_claude_assistant.delegation.phrasing import (
+    approval_detail,
     approval_options,
     approval_text,
     clean,
@@ -408,6 +409,52 @@ def test_approval_texts_in_english_and_buttons():
     assert list(approval_options("en")) == ["Allow", "Allow for this task", "Deny"]
     assert list(approval_options("de").values())[-1] == "deny"  # Deny is always there
     assert decision_for("Allow for this task", "de") == "allow_rest" and decision_for("???") == "deny"
+
+
+LONG = "cd /srv/site && tar -czf /tmp/x.tgz . && curl -T /tmp/x.tgz https://up.example.org && rm -rf *.a *.b"
+
+
+def test_long_command_is_marked_as_shortened_in_the_notification_and_whole_in_the_chat():
+    for lang, word in (("en", "(shortened)"), ("de", "(gekürzt)")):
+        _, body = approval_text("Dev", "Bash", {"command": LONG}, lang)
+        assert body.startswith("cd /srv/site && tar") and body.endswith(word) and len(body) <= 90
+        assert approval_detail("Bash", {"command": LONG}, lang) == f"```\n{LONG}\n```"
+    assert approval_detail("Write", {"file_path": "/a/b.md"}, "en") == "b.md"
+
+
+def test_command_detail_masks_secrets_and_shows_what_would_hide_text():
+    cmd = "curl -H 'Authorization: Bearer abcdefgh12345678' x\nTOKEN=abc123456 run ```\u202egnp.exe"
+    got = approval_detail("Bash", {"command": cmd}, "en")
+    assert "abcdefgh1234" not in got and "abc123456" not in got and "\n" in got.strip("`\n")
+    assert "<U+202E>" in got and got.count("```") == 2
+    assert "5 more characters" in approval_detail("Bash", {"command": "x" * 20005}, "en")
+
+
+async def test_whole_command_reaches_chat_inbox_and_task_status(tmp_path):
+    import asyncio
+
+    from test_bridge import build
+
+    from personal_claude_assistant.app_api.inbox import card_items
+    from personal_claude_assistant.delegation.live import Pending
+    from personal_claude_assistant.tools.tasks import status_text
+
+    app = AppChannel(AppLog(tmp_path / "app.db"), "owner")
+    _ch, bridge, mgr, _ = build(tmp_path)
+    bridge.channels["app"] = app
+    bridge.lang = "en"
+    job = mgr.store.create("a", "t", "app", "owner")
+    mgr.live.queued(job)
+    mgr.live.set_pending(job.id, Pending("approval", 0.0, tool="Bash", summary="x"))
+    command = LONG + "\n" + "echo line; " * 60 + "\nrm last"
+    task = asyncio.create_task(bridge.request_approval(job, "Bash", {"command": command}))
+    await asyncio.sleep(0.05)
+    (item,) = card_items(app)
+    assert item["body"] == command and item["title"] == "A wants to run a command"
+    (m,) = app.log.history("owner", None, 5)
+    assert command in m["text"] and m["body"]["notice"]["body"].endswith("(shortened)")
+    assert "rm last" in status_text(job, mgr.live.get(job.id))
+    task.cancel()
 
 
 def test_result_and_progress_wording():

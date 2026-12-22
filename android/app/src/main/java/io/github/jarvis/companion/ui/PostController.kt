@@ -42,7 +42,21 @@ data class PostUi(
     /** A URL for the screen to open once (mailto: draft, unsubscribe link). */
     val openUrl: String? = null,
     val toast: String? = null,
-)
+    /** The reply handed to the mail app: "Sent?" is asked when the user is back; until yes the mail stays. */
+    val askSent: MailItem? = null,
+) {
+    /** The draft goes to the mail app: nothing leaves the list and the draft stays open. */
+    fun handedOver(m: MailItem, url: String) = copy(openUrl = url, askSent = m, error = null)
+
+    /** Not sent yet, or no mail app opened: back in the draft with everything typed. */
+    fun notSent(error: String? = null) = copy(askSent = null, error = error)
+
+    /** Confirmed as sent (and stored on the server): now the mail leaves the list. */
+    fun sent(id: Int): PostUi {
+        val left = MailLogic.without(mails, setOf(id))
+        return copy(askSent = null, open = null, draft = null, draftOriginal = null, prepared = false, reviewed = false, mails = left, counts = MailLogic.counts(left))
+    }
+}
 
 /** Post tab (`/mail*`): three sections with counts, detail with summary, draft editor, bulk archive, unsubscribe helper. */
 class PostController(
@@ -159,13 +173,24 @@ class PostController(
         if (!MailLogic.canSend(st.reviewed, d)) return
         run { a ->
             val url = a.mailSend(m.id, d, reviewed = true)
-            _state.update {
-                val mails = MailLogic.without(it.mails, setOf(m.id))
-                it.copy(openUrl = url, open = null, draft = null, prepared = false, reviewed = false, mails = mails, counts = MailLogic.counts(mails))
-            }
+            _state.update { it.handedOver(m, url) }
+        }
+    }
+
+    /** The answer to "Sent?". Yes is stored on the server first; if that fails the mail stays and the error shows. */
+    fun confirmSent(yes: Boolean) {
+        val m = _state.value.askSent ?: return
+        _state.update { it.notSent() }
+        if (!yes) return
+        run { a ->
+            a.mailPatch(m.id, JSONObject().put("replied", true))
+            _state.update { it.sent(m.id) }
             onChanged()
         }
     }
+
+    /** The phone has no app for the link in [PostUi.openUrl]. */
+    fun openFailed(message: String) = _state.update { it.notSent(message) }
 
     fun toggleKeep(id: Int) = _state.update { it.copy(kept = MailLogic.toggle(it.kept, id)) }
 

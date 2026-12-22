@@ -492,7 +492,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         if (!AppLocale.needsSync(ctx)) return
         viewModelScope.launch {
-            runCatching { a.setAppLanguage(AppLocale.current(ctx)) }.onSuccess { AppLocale.markSynced(ctx) }
+            val tag = AppLocale.current(ctx)
+            runCatching { a.setAppLanguage(tag) }.onSuccess { AppLocale.markSynced(ctx, tag) }
         }
     }
 

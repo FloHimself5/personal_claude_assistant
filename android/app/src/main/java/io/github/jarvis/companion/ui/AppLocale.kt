@@ -4,23 +4,32 @@ import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import io.github.jarvis.companion.data.Strings
 import java.util.Locale
 
 /**
- * The app's language (English by default, Deutsch on request). Stored in SharedPreferences; applied by wrapping
+ * The app's language: the phone's until the user picks English or Deutsch. The choice is stored in SharedPreferences; applied by wrapping
  * the activity's context (all API levels) and, on Android 13+, also as the per-app locale so services and the
  * system's app-language screen agree.
  */
 object AppLocale {
     private const val PREFS = "app_language"
     private const val KEY = "tag"
-    private const val SYNCED = "synced"
+    /** The language the server was told last (older installs have only a flag, `synced`, and send it once more). */
+    private const val SENT = "sent_tag"
 
-    fun current(ctx: Context): String =
-        AppLanguage.resolve(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+    private fun prefs(ctx: Context) = (ctx.applicationContext ?: ctx).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun current(ctx: Context): String = AppLanguage.resolve(prefs(ctx).getString(KEY, null), phoneLanguage(ctx))
+
+    /** The phone's own first language, not the per-app one this app may have set (Android 13+). */
+    private fun phoneLanguage(ctx: Context): String? = runCatching {
+        val system = if (Build.VERSION.SDK_INT >= 33) ctx.getSystemService(LocaleManager::class.java)?.systemLocales else null
+        (system ?: Resources.getSystem().configuration.locales).get(0)?.toLanguageTag()
+    }.getOrNull()
 
     /** [base] with the chosen language; use in `attachBaseContext`. */
     fun wrap(base: Context): Context {
@@ -33,15 +42,15 @@ object AppLocale {
 
     /** Saves [tag] and re-applies it: the activity is recreated so every string follows. */
     fun set(activity: Activity, tag: String) {
-        val t = AppLanguage.resolve(tag)
-        activity.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, t).putBoolean(SYNCED, false).apply()
+        val t = AppLanguage.resolve(tag, null)
+        prefs(activity).edit().putString(KEY, t).apply()
         if (!applySystem(activity, t)) activity.recreate() // a changed per-app locale recreates the activity itself
     }
 
     /** From chat (no activity): save [tag]; Android 13+ applies it at once, older versions on the next start. */
     fun setFromBackground(ctx: Context, tag: String) {
-        val t = AppLanguage.resolve(tag)
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, t).putBoolean(SYNCED, false).apply()
+        val t = AppLanguage.resolve(tag, null)
+        prefs(ctx).edit().putString(KEY, t).apply()
         applySystem(ctx.applicationContext, t)
     }
 
@@ -56,13 +65,11 @@ object AppLocale {
         }.getOrDefault(false)
     }
 
-    /** True while the server has not been told the current choice yet. */
-    fun needsSync(ctx: Context): Boolean =
-        !ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SYNCED, false)
+    /** True while the server does not know the current language: picked, or the phone's language changed. */
+    fun needsSync(ctx: Context): Boolean = AppLanguage.needsSync(prefs(ctx).getString(SENT, null), current(ctx))
 
-    fun markSynced(ctx: Context) {
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SYNCED, true).apply()
-    }
+    /** The server has stored [tag]. */
+    fun markSynced(ctx: Context, tag: String) = prefs(ctx).edit().putString(SENT, tag).apply()
 }
 
 /** [Strings] in the app's chosen language (resolved per call, so a language switch applies at once). */

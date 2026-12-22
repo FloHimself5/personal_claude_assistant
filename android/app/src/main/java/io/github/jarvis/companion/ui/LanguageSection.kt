@@ -30,7 +30,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** More → Settings → Language: English (default) or Deutsch; also tells the server for its notification texts. */
+/** More → Settings → Language: English or Deutsch (the phone's until one is picked); also tells the server for its notification texts. */
 @Composable
 fun LanguageSection(vm: AppViewModel) {
     val ctx = LocalContext.current

@@ -184,6 +184,9 @@ object InboxLogic {
         }.filter { it.id.isNotEmpty() }
     }
 
+    /** Lines of the body on the card: what the user approves is shown in full, other texts are previews. */
+    fun bodyLines(item: InboxItem): Int = if (item.answer?.kind == "approve_deny") Int.MAX_VALUE else 6
+
     /** Label of an item kind (string resource). */
     fun kindRes(kind: String): Int = when (kind) {
         "approval" -> R.string.inbox_kind_approval

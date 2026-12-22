@@ -68,7 +68,7 @@
     <string name="search_kw_update">version installieren apk</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
-    <string name="lang_note">Gilt für die App und für die Texte der Jarvis-Benachrichtigungen.</string>
+    <string name="lang_note">Gilt für die App und für die Texte der Jarvis-Benachrichtigungen. Bis du eine wählst, folgt die App der Sprache deines Handys.</string>
     <string name="cust_pinned">%1$d von %2$d angeheftet · Mehr ist immer zuletzt</string>
     <string name="cust_in_more">In Mehr</string>
     <string name="cust_up">Nach oben</string>
@@ -391,6 +391,12 @@
     <string name="sys_usage_sub">Kosten, Limits und der gemeinsame Tarif</string>
     <string name="sys_updates">Updates</string>
     <string name="sys_updates_sub">App- und Server-Versionen</string>
+    <string name="sys_night_start">Nachtschicht jetzt starten</string>
+    <string name="sys_night_start_sub">Fragt vorher nach; nutzt deinen Claude-Tarif</string>
+    <string name="night_start_title">Nachtschicht jetzt starten?</string>
+    <string name="night_start_text">Jarvis arbeitet sofort an seinem eigenen Code und nutzt dabei deinen Claude-Tarif. Mit /night stop im Chat hältst du es an.</string>
+    <string name="night_start_yes">Jetzt starten</string>
+    <string name="night_start_no">Abbrechen</string>
     <string name="help_admin">Hilfe von %1$s holen</string>
     <string name="help_admin_sub">Beschreibe das Problem; eine kurze Statusnotiz wird angehängt</string>
     <string name="help_whats_wrong">Was ist los?</string>
@@ -1123,6 +1129,10 @@
     <string name="paper_save">Speichern</string>
     <string name="paper_discard">Verwerfen</string>
     <string name="paper_saved">Abgelegt:</string>
+    <string name="paper_deadline_read">%1$s → %2$s</string>
+    <string name="paper_deadline_unread">Kein Datum erkannt: %1$s</string>
+    <string name="paper_deadline_unread_hint">Beginne die Zeile mit einem Datum, zum Beispiel 15.1. oder 15. Januar. Sonst wird sie als Notiz in der Zusammenfassung gespeichert, ohne Erinnerung.</string>
+    <string name="paper_save_as_note">Speichern, ohne Datum als Notiz</string>
     <string name="sec_lists_title">Listen</string>
     <string name="sec_lists_detail">Packlisten, Filme, Geschenkideen</string>
     <string name="lists_new_hint">Neue Liste</string>
@@ -1337,10 +1347,15 @@
     <string name="post_formal">Förmlicher</string>
     <string name="post_rewrite">Neu schreiben</string>
     <string name="post_sent_to_claude">An Claude gesendet: nur diese Mail. Ersetzt: %1$s</string>
-    <string name="post_placeholder_left">Der Entwurf enthält noch einen Platzhalter wie [NAME_1]. Bitte vor dem Senden ersetzen.</string>
+    <string name="post_placeholder_left">Der Entwurf enthält noch eine Lücke wie [?] oder [NAME_1]. Bitte vor dem Senden ausfüllen.</string>
     <string name="post_reviewed">Ich habe den Entwurf geprüft</string>
     <string name="post_send">Senden</string>
     <string name="post_send_hint">Öffnet deine Mail-App mit dem Entwurf</string>
+    <string name="post_sent_title">Gesendet?</string>
+    <string name="post_sent_body">Hast du die Antwort an %1$s in deiner Mail-App abgeschickt? Bis dahin bleibt die Mail in deiner Liste.</string>
+    <string name="post_sent_yes">Ja, gesendet</string>
+    <string name="post_sent_not_yet">Noch nicht</string>
+    <string name="post_no_mail_app">Keine App auf diesem Handy kann diesen Link öffnen.</string>
     <!-- settings from chat / Health page -->
     <string name="search_kw_health">gesundheit training workout fitness schritte schlaf health connect trends</string>
     <string name="cs_open_health_page">Gesundheit öffnen (heute, Trends, Training)</string>
@@ -1410,6 +1425,8 @@
     <string name="ctr_term_line">Laufzeit: %1$s · Frist: %2$s</string>
     <string name="ctr_since">Seit %1$s</string>
     <string name="ctr_letter_linked">Verknüpftes Dokument</string>
+    <string name="ctr_failed">Das hat nicht geklappt: %1$s</string>
+    <string name="ctr_no_connection">keine Verbindung zu Jarvis</string>
     <string name="ui_wo_needs_connection">Braucht eine Verbindung, versuch es online noch mal.</string>
     <string name="ui_wo_offline_sync">Offline · wird synchronisiert</string>
     <string name="ui_wo_edit_set">Satz bearbeiten</string>

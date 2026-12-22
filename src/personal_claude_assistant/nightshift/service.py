@@ -34,6 +34,7 @@ LIMIT_MARGIN = timedelta(minutes=2)
 _GOOD_NIGHT = re.compile(r"^\s*(?:good\s*night|gute\s+nacht|nacht[e]?|gn8?)\b", re.I)
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 ASK_ID = "nightshift:ask"
+STATUS_COMMITS = 8
 PROMPT_FILE = Path(__file__).with_name("prompt.md")
 
 Post = Callable[[str, dict[str, Callable[[], Awaitable[None]]] | None, Card], Awaitable[None]]
@@ -673,6 +674,12 @@ class NightShift:
             parts.append(f"{when}; model {self.cfg.model}")
         if latest := self.latest():
             parts.append(f"latest branch: {latest}")
+            done: list[str] = []
+            with contextlib.suppress(GitError):
+                done = gitops.commits(self.repo, self.cfg.base_branch, latest)
+            parts += [f"- {c}" for c in done[:STATUS_COMMITS]]
+            if len(done) > STATUS_COMMITS:
+                parts.append(f"… +{len(done) - STATUS_COMMITS} more (/night diff)")
         return "\n".join(parts)
 
     async def command(self, msg: IncomingMessage, args: str) -> str:
