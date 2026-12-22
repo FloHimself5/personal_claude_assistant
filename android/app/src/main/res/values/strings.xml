@@ -1175,6 +1175,10 @@
     <string name="paper_save">Save</string>
     <string name="paper_discard">Discard</string>
     <string name="paper_saved">Filed:</string>
+    <string name="paper_deadline_read">%1$s → %2$s</string>
+    <string name="paper_deadline_unread">No date found: %1$s</string>
+    <string name="paper_deadline_unread_hint">Start the line with a date, for example 15.1. or 15 Jan. Otherwise it is saved as a note in the summary, without a reminder.</string>
+    <string name="paper_save_as_note">Save, undated as note</string>
     <string name="sec_lists_title">Lists</string>
     <string name="sec_lists_detail">Packing lists, films to watch, gift ideas</string>
     <string name="lists_new_hint">New list</string>

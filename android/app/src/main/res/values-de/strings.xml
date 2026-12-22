@@ -1129,6 +1129,10 @@
     <string name="paper_save">Speichern</string>
     <string name="paper_discard">Verwerfen</string>
     <string name="paper_saved">Abgelegt:</string>
+    <string name="paper_deadline_read">%1$s → %2$s</string>
+    <string name="paper_deadline_unread">Kein Datum erkannt: %1$s</string>
+    <string name="paper_deadline_unread_hint">Beginne die Zeile mit einem Datum, zum Beispiel 15.1. oder 15. Januar. Sonst wird sie als Notiz in der Zusammenfassung gespeichert, ohne Erinnerung.</string>
+    <string name="paper_save_as_note">Speichern, ohne Datum als Notiz</string>
     <string name="sec_lists_title">Listen</string>
     <string name="sec_lists_detail">Packlisten, Filme, Geschenkideen</string>
     <string name="lists_new_hint">Neue Liste</string>

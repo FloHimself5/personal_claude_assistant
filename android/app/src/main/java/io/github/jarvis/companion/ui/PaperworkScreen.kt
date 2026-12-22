@@ -165,10 +165,12 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
     var refs by rememberSaveable(d.id) { mutableStateOf(f0.references.joinToString(", ")) }
     var summary by rememberSaveable(d.id) { mutableStateOf(f0.summary) }
     var action by rememberSaveable(d.id) { mutableStateOf(f0.action) }
+    val read = PaperworkLogic.readDeadlines(deadlines, date, LocalDate.now())
+    val unread = read.filter { it.deadline == null }
     val fields = PaperFields(
-        sender = sender, type = type, date = date.trim(), deadlines = PaperworkLogic.parseDeadlines(deadlines),
+        sender = sender, type = type, date = date.trim(), deadlines = read.mapNotNull { it.deadline },
         amount = PaperworkLogic.parseAmount(amount), currency = f0.currency, references = PaperworkLogic.parseRefs(refs),
-        summary = summary, action = action,
+        summary = PaperworkLogic.summaryWithNotes(summary, read), action = action,
     )
     val savedText = stringResource(R.string.paper_saved)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -192,6 +194,17 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
             OutlinedTextField(
                 deadlines, { deadlines = it }, Modifier.fillMaxWidth().heightIn(min = 80.dp),
                 label = { Text(stringResource(R.string.paper_deadlines_field)) }, minLines = 2,
+                isError = unread.isNotEmpty(),
+                supportingText = {
+                    Column {
+                        read.forEach { l ->
+                            val d = l.deadline
+                            if (d == null) Text(stringResource(R.string.paper_deadline_unread, l.text))
+                            else if (!l.text.startsWith(d.date)) Text(stringResource(R.string.paper_deadline_read, l.text, d.date), color = Jarvis.TextMuted)
+                        }
+                        if (unread.isNotEmpty()) Text(stringResource(R.string.paper_deadline_unread_hint))
+                    }
+                },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -213,7 +226,7 @@ private fun ReviewSheet(d: PaperDraft, ui: PaperworkUi, c: PaperworkController) 
                 color = Jarvis.TextMuted, style = MaterialTheme.typography.labelSmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)) {
-                Pill(stringResource(R.string.paper_save), strong = true, enabled = !ui.saving && PaperworkLogic.validDate(date)) { c.save(fields, savedText) }
+                Pill(stringResource(if (unread.isEmpty()) R.string.paper_save else R.string.paper_save_as_note), strong = true, enabled = !ui.saving && PaperworkLogic.validDate(date)) { c.save(fields, savedText) }
                 Pill(stringResource(R.string.paper_discard), enabled = !ui.saving) { c.discard() }
                 if (ui.saving) CircularProgressIndicator(Modifier.padding(2.dp), color = Jarvis.Accent)
             }
