@@ -62,6 +62,6 @@ async def test_a_failed_request_is_counted_at_the_most_it_can_cost():
 
 def test_the_instance_is_invented(tmp_path):
     home = cm.write_instance(tmp_path)
-    cfg = yaml.safe_load((home / "config.yaml").read_text())
+    cfg = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert cfg["secrets"]["backend"] == "file" and cfg["channels"]["discord"]["enabled"] is False
-    assert "Example" in (home / "workspace" / "USER.md").read_text()
+    assert "Example" in (home / "workspace" / "USER.md").read_text(encoding="utf-8")

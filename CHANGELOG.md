@@ -6,7 +6,9 @@
 - **Slim-install config migration** (branch, pending merge): `scripts/slim_config_migrate.py` converts an existing config to the slim install layout.
 - **Code map tooling** (branch, pending merge): codemap generator, usage overlay and interactive viewer in `scripts/codemap/`.
 - **Docs**: `docs/migrating-to-a-new-host.md`, a checklist of what `migrate` does not carry, gotchas and rollback.
-- Nothing else has landed on main since the 0.8.1 tag.
+- **Opus 5.6 / Sonnet 5.6**: Agent SDK 0.2.203 (Claude Code 2.1.356). Aliases (`opus`, `sonnet`) now become full model IDs in Jarvis on every path instead of in the CLI; usage records, the log and `/status` show the model that really answered; the self-check "Models" and a start warning report a different or older model. `scripts/update_models.py <instance folder>` lists old IDs and changes them with `--apply`. Chats that picked a model with `/model` before this version keep that exact ID until `/model` is used again.
+- **Model comparison**: 10 question-only regression requests (no writing tool allowed) and `scripts/compare_models.py`.
+- **Changed instructions reach a running chat**: a new persona, setting or helper agent is told in the next turn; before, it only applied after a restart of the conversation.
 
 ## 0.8.1 (2026-12-16) — The Steam Deck home server and the household kiosk
 - **Home server on Linux**: Jarvis now runs as a systemd user service on a Steam Deck (always on, Desktop mode, a watchdog that restarts hangs, linger so it survives logouts) and the household moved there from the Mac. New pieces: a portable secrets backend (Keychain on macOS, a 0600 file elsewhere), Linux guards and Tailscale CLI lookup, `Type=notify` units, an external watchdog script (`scripts/jarvis_watch.py`) with ntfy/webhook/macOS sinks, an app banner "server not reachable", and a **Change server** action in the app settings that keeps the pairing token. Guide: `docs/steamdeck.md`.

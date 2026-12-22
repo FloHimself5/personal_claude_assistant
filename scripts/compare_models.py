@@ -71,13 +71,15 @@ def write_instance(root: Path) -> Path:
     """The throwaway instance: config, invented profile, one helper agent. Returns its folder."""
     home = root / "instances" / "sample"
     (home / "data" / "hue").mkdir(parents=True)
-    (home / "data" / "hue" / "credentials.json").write_text(json.dumps({"username": "u", "clientkey": "k"}))
+    (home / "data" / "hue" / "credentials.json").write_text(
+        json.dumps({"username": "u", "clientkey": "k"}), encoding="utf-8"
+    )
     (home / "workspace").mkdir()
     for name, text in PROFILE.items():
         (home / "workspace" / name).write_text(text, encoding="utf-8")
     (root / "helper").mkdir()
     agent = {"path": str(root / "helper"), "description": "Sorts and drafts mail.", "model": "haiku"}
-    (home / "agents.yaml").write_text(yaml.safe_dump({"agents": {"mail": agent}}))
+    (home / "agents.yaml").write_text(yaml.safe_dump({"agents": {"mail": agent}}), encoding="utf-8")
     cfg: dict[str, Any] = {name: {"enabled": True} for name in FEATURES}
     cfg |= {
         "channels": {"discord": {"enabled": False}},
@@ -92,7 +94,7 @@ def write_instance(root: Path) -> Path:
     }
     cfg["smarthome"]["hue"] = {"host": "127.0.0.1"}
     cfg["transit"]["home"] = "Sampletown Central"
-    (home / "config.yaml").write_text(yaml.safe_dump(cfg))
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     return home
 
 

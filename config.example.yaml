@@ -22,7 +22,7 @@ notify:
   # quiet_hours: {start: "22:30", end: "07:30"}   # results of scheduled tasks finishing in this window are held until it ends or the briefing; nothing new = no card
 
 agent:
-  model: null                 # null = Claude Code default; or a model ID, e.g. claude-sonnet-5-6
+  model: sonnet               # alias (models below) or full ID; null = Claude Code's own default, which can be older
   workspace: ./workspace      # personality + memory files; the agent's file tools are locked to this folder
   builtin_tools: []           # memory + web tools are always on; WebSearch/WebFetch can be re-added here (costs tokens)
   tool_search: on             # on | auto | off: only core_tools go with every request, the rest are found by search
@@ -584,7 +584,7 @@ nightshift:
   start: "22:30"              # shift starts here (or earlier with /night or "good night")
   end: "07:30"                # shift ends here ...
   wake_from: "05:00"          # ... or with your first chat message after this time
-  model: claude-fable-5-2
+  model: claude-fable-5-2     # or an alias from delegation.models
   base_branch: main
   max_turns: 150              # per CLI session; sessions repeat until the end
   reserve_morning_minutes: 60 # no new session this close to the end (keeps the morning budget free)

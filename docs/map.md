@@ -29,7 +29,8 @@ devbridge (admin-only dev inbox `workspace/dev-inbox.jsonl`: store.py JSONL + lo
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·
 notifications (digest loop) + `core/notice.py` (kinds, tiers, texts) + `core/noticegate.py` (quiet hours, digests, driving hold) ·
 security (nightly local scan, `/security`) · backup (nightly sqlite backup, restore test, smoke test, disk watch, `/backup`) ·
-regression (weekly dry-run tool-choice set, `regression/requests.yaml`) · feedback (thumbs, weekly review) · lidl (receipt
+`core/models.py` (aliases -> full IDs on every path, which model answered, older generations; doctor check "Models", `scripts/update_models.py` raises old IDs in an instance) ·
+regression (weekly dry-run tool-choice set, `regression/requests.yaml`, `question: true` = no writing tool; `scripts/compare_models.py` = models side by side on a throwaway instance) · feedback (thumbs, weekly review) · lidl (receipt
 sync, unofficial, off by default; `docs/lidl.md`) · memory (local fact store, topics, recall eval; tool search in
 `core/tool_search.py`) · roles + instances ops (`instances/ops.py`, `admin_only`; `docs/instances.md`) · driving
 (TomTom, keyless estimate, live leave-by; `core/driving.py` = driving-mode flag) · `app_api/update.py` (app self-update) ·
