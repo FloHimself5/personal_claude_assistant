@@ -60,6 +60,8 @@ class AppsHost(
     val pins: ToolPinStore,
     val features: Map<String, Boolean>,
     val admin: Boolean,
+    /** The classic layout has a bottom bar to pin sections to. */
+    val bar: Boolean = true,
 ) {
     /** Opens an [AppItem] key and remembers it as recently used. */
     fun openKey(key: String) {
@@ -124,7 +126,7 @@ private fun ItemMenuBox(key: String, host: AppsHost, modifier: Modifier = Modifi
     Box(modifier) {
         content { show = true }
         DropdownMenu(show, { show = false }) {
-            actions.barSection?.let { sec ->
+            actions.barSection?.takeIf { host.bar }?.let { sec ->
                 val on = sec in host.store.pinned(host.avail)
                 val full = stringResource(R.string.cust_full)
                 DropdownMenuItem(

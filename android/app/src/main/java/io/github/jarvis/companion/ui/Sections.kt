@@ -56,6 +56,8 @@ object Sections {
     const val CUSTOMIZE = "customize"
     /** Training (workouts): its own pinnable section with Today | Plan | History. */
     const val TRAINING = "training"
+    /** The front page: start screen of the new layout, not a section of its own (see ui/front). */
+    const val FRONT = "front"
     const val MAX_PINNED = 5
 
     val ALL = listOf(

@@ -4,7 +4,7 @@ import io.github.jarvis.companion.data.Strings
 import java.io.File
 import java.util.Locale
 
-/** English [Strings] for JVM tests: resource ids (from the generated `R.string`) resolved against `values/strings.xml`. */
+/** English [Strings] for JVM tests: resource ids (from the generated `R.string`) resolved against `values/strings.xml` and `front.xml`. */
 object S : Strings {
     private val module = File(System.getProperty("user.dir") ?: ".").let { if (File(it, "src/main").exists()) it else File(it, "app") }
 
@@ -14,7 +14,7 @@ object S : Strings {
 
     private val texts: Map<String, String> by lazy {
         Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
-            .findAll(File(module, "src/main/res/values/strings.xml").readText())
+            .findAll(listOf("strings.xml", "front.xml").joinToString("\n") { File(module, "src/main/res/values/$it").readText() })
             .associate { it.groupValues[1] to unescape(it.groupValues[2]) }
     }
 

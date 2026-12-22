@@ -174,6 +174,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Last good server answers, so Lists, Notes and Training stay readable without a connection. */
     private val offlineCache = io.github.jarvis.companion.data.OfflineCache(java.io.File(app.filesDir, "offline_cache.json"))
 
+    /** The figures of the front page's tiles: last saved ones first, then one small request after the other. */
+    val front = io.github.jarvis.companion.ui.front.FrontController(safeScope, offlineCache) { path -> api?.rawFeed(path) }
+
+    /** What the server offered last time: the front page shows the right tiles before the first answer. */
+    val savedStatus: Status? by lazy {
+        offlineCache.getJson(STATUS_CACHE)?.let { runCatching { io.github.jarvis.companion.data.parseStatus(it) }.getOrNull() }
+    }
+
     /** Smart-home tab (Hue), shown when the server reports `features.home`. */
     val home = HomeController(safeScope, { api }, ::handleError)
 
@@ -349,6 +357,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastEventId = null
         home.clear()
         plugs.clear()
+        front.clear()
         kitchen.clear()
         money.clear()
         today.clear()

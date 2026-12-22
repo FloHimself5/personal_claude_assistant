@@ -75,7 +75,7 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
         PrimaryTabRow(selectedTabIndex = pager.targetPage, containerColor = Color.Transparent, contentColor = Jarvis.Accent) {
             TABS.forEachIndexed { i, t ->
                 val sel = pager.targetPage == i
-                Tab(selected = sel, onClick = { tab = i }, text = { Text(stringResource(t), color = if (sel) Jarvis.Accent else Jarvis.TextMuted) })
+                Tab(selected = sel, onClick = { tab = i }, text = { Text(stringResource(t), color = if (sel) Jarvis.Accent else Jarvis.TextMuted, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible) })
             }
         }
         PullToRefreshBox(isRefreshing = ui.loading || weekUi.loading, onRefresh = { kitchen.refresh(); if (weekOn) kitchen.week.refresh() }, modifier = Modifier.weight(1f).fillMaxWidth()) {

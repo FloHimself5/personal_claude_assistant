@@ -138,7 +138,7 @@ fun FridgeSheet(c: FridgeController) {
                     items(ui.rows, key = { it.id }) { r -> FridgeRowCard(r, ui.busy, c) }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
         }
     }
 }

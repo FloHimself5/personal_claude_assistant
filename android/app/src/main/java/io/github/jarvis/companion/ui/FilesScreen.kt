@@ -159,7 +159,7 @@ fun FilesScreen(c: FilesController, onOpen: (LibItem) -> Unit, onChat: () -> Uni
             }
             }
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
         if (ui.busy) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Jarvis.Accent)
     }
     ui.detail?.let { FileSheet(it, c, openItem, shareItem, onAsk = { item -> c.ask(item, onChat) }, onVault) }

@@ -273,9 +273,11 @@ fun MonoLabel(text: String, modifier: Modifier = Modifier, color: Color = Jarvis
 /** Screen title in the display face with an optional mono kicker above it. */
 @Composable
 fun ScreenTitle(title: String, kicker: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val inPanel = io.github.jarvis.companion.ui.front.LocalInPanel.current // the panel of the front page has the title already
+    if (inPanel && kicker == null) return
+    Column(modifier.padding(horizontal = 16.dp, vertical = if (inPanel) 4.dp else 12.dp)) {
         kicker?.let { MonoLabel(it) }
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
+        if (!inPanel) Text(title, style = MaterialTheme.typography.headlineSmall, color = Jarvis.Text)
     }
 }
 

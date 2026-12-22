@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- tiles -->
+    <string name="front_kitchen_sub">auf der Liste</string>
+    <string name="front_post_one">will Antwort</string>
+    <string name="front_post_many">wollen Antwort</string>
+    <string name="front_home_on">%1$d an</string>
+    <string name="front_home_off">Alles aus</string>
+    <string name="front_home_off_sub">kein Licht an</string>
+    <string name="front_training_running">Läuft</string>
+    <string name="front_training_none">Noch kein Plan</string>
+    <string name="front_training_never">noch nie gemacht</string>
+    <string name="front_training_today">heute gemacht</string>
+    <string name="front_training_yesterday">zuletzt gestern</string>
+    <string name="front_training_days">zuletzt vor %1$d Tagen</string>
+    <string name="front_money_even">alles ausgeglichen</string>
+    <string name="front_money_from">von %1$s</string>
+    <string name="front_money_to">an %1$s</string>
+    <string name="front_money_owed">bekommst du</string>
+    <string name="front_money_owe">schuldest du</string>
+    <string name="front_lists_none">nichts offen</string>
+    <string name="front_inbox_sub">warten auf dich</string>
+    <string name="front_day_free">Frei</string>
+    <string name="front_day_free_sub">keine Termine mehr</string>
+    <string name="front_loading">Lädt …</string>
+    <string name="front_no_data">Offline, noch keine Daten</string>
+    <string name="front_not_set_up">Nicht erreichbar</string>
+    <string name="front_as_of">Stand %1$s</string>
+    <string name="front_chat_sub">Unser Gespräch</string>
+    <string name="front_more">Mehr</string>
+    <string name="front_all_apps">Werkzeuge und Suche</string>
+    <string name="front_all_apps_sub">Alle Werkzeuge, Suche, Einrichtung, Hilfe</string>
+    <!-- his line -->
+    <string name="front_line_question">Ich habe eine Frage an dich.</string>
+    <string name="front_line_questions">Ich habe %1$d Fragen an dich.</string>
+    <string name="front_line_leave">Du musst um %1$s los.</string>
+    <string name="front_line_leave_for">Du musst um %1$s los: %2$s.</string>
+    <string name="front_line_dinner">Heute Abend gibt es %1$s.</string>
+    <string name="front_line_missing_one">Dir fehlt noch %1$s.</string>
+    <string name="front_line_missing_two">Dir fehlen noch %1$s und %2$s.</string>
+    <string name="front_line_missing_many">Dir fehlen noch %1$d Zutaten.</string>
+    <string name="front_line_event">Als Nächstes um %1$s: %2$s.</string>
+    <string name="front_line_tomorrow">Morgen um %1$s: %2$s.</string>
+    <string name="front_line_lights">Es ist noch Licht an: %1$s.</string>
+    <string name="front_line_todo">Heute noch offen: %1$s.</string>
+    <!-- header -->
+    <string name="front_weather">bis %1$d°</string>
+    <string name="front_weather_dry">bis %1$d°, trocken</string>
+    <string name="front_weather_rain">bis %1$d°, %2$d%% Regen</string>
+    <!-- orb -->
+    <string name="front_orb_cd">Mit Jarvis sprechen</string>
+    <string name="front_orb_start">zuhören lassen</string>
+    <string name="front_orb_send">beenden und senden</string>
+    <string name="front_orb_card">Frage zeigen</string>
+    <string name="front_orb_idle">Tippen zum Sprechen</string>
+    <string name="front_orb_listening">Ich höre zu … %1$s</string>
+    <string name="front_orb_send_hint">nochmal tippen zum Senden</string>
+    <string name="front_orb_release">Loslassen zum Abbrechen</string>
+    <string name="front_orb_moment">Moment …</string>
+    <string name="front_orb_speaking">Ich spreche …</string>
+    <string name="front_orb_agents">Ich arbeite daran · Tippen zum Sprechen</string>
+    <string name="front_orb_offline">Offline · ich merke es mir</string>
+    <string name="front_orb_offline_asked">Offline. Ich schicke es, sobald die Verbindung wieder da ist.</string>
+    <string name="front_orb_failed">Das hat nicht geklappt.</string>
+    <string name="front_orb_question_one">1 offene Frage</string>
+    <string name="front_orb_question_many">%1$d offene Fragen</string>
+    <string name="front_talk_cancel">Abbrechen</string>
+    <string name="front_talk_write">Schreiben</string>
+    <string name="front_talk_write_cd">Jarvis schreiben</string>
+    <string name="front_talk_hint">Schreib Jarvis …</string>
+    <string name="front_talk_open">Gespräch öffnen</string>
+    <string name="front_talk_conversation">Gespräch</string>
+    <string name="front_talk_all">Alles Offene</string>
+    <string name="front_talk_you">Du: %1$s</string>
+    <!-- panel -->
+    <string name="front_close">Schließen</string>
+    <string name="front_open_cd">öffnen</string>
+    <!-- arranging tiles, settings -->
+    <string name="front_page_title">Startseite</string>
+    <string name="front_page_sub">Neu oder klassisch, Kacheln wählen und anordnen</string>
+    <string name="front_search_kw">startseite kacheln anordnen klassisch untere leiste</string>
+    <string name="front_edit_hint">Ziehen verschiebt, Tippen ändert.</string>
+    <string name="front_edit_done">Fertig</string>
+    <string name="front_edit_add">Kachel hinzufügen</string>
+    <string name="front_edit_start">Kacheln anordnen</string>
+    <string name="front_edit_remove">Kachel entfernen</string>
+    <string name="front_edit_replace">Hier etwas anderes zeigen</string>
+    <string name="front_edit_up">Nach vorne</string>
+    <string name="front_edit_down">Nach hinten</string>
+    <string name="front_edit_change">ändern</string>
+    <string name="front_layout">Aufbau</string>
+    <string name="front_layout_new">Neu</string>
+    <string name="front_layout_new_sub">Kacheln als Startseite, Jarvis an der Seite jedes Bereichs</string>
+    <string name="front_layout_classic">Klassisch</string>
+    <string name="front_layout_classic_sub">Leiste unten, der Chat als Startseite</string>
+    <string name="front_layout_note">Gilt nur für dieses Telefon.</string>
+    <string name="front_set_tiles">Kacheln (%1$d von %2$d)</string>
+    <string name="front_set_rest">Ohne Kachel (stehen unter Mehr)</string>
+    <string name="front_set_note">Die erste Kachel ist breit. Du kannst eine Kachel auch auf der Startseite gedrückt halten.</string>
+    <string name="front_set_full">Sieben Kacheln passen. Entferne zuerst eine.</string>
+    <string name="front_set_reset">Standard wiederherstellen</string>
+</resources>
