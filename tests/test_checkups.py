@@ -187,3 +187,12 @@ def test_api(tmp_path):
     assert c.delete(f"/api/v1/checkups/{cid}").json() == {"ok": True}
     assert c.get("/api/v1/checkups").json()["checkups"] == []
     f.svc.store.close()
+
+
+async def test_done_command_with_a_name_of_several_words(env):
+    env.svc.add("Eye doctor", 12)
+    c = env.svc.add("Skin check", 24)
+    assert (await env.svc.command(None, "done eye doctor")).startswith("Noted: Eye doctor done 2026-")
+    assert "done 2026-11-02" in await env.svc.command(None, "done eye doctor 2026-11-02")
+    assert "Skin check done 2026-11-03" in await env.svc.command(None, f"done {c.id} 2026-11-03")
+    assert "Error" in await env.svc.command(None, "done skin check 03.11.")

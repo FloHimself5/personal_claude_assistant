@@ -164,10 +164,10 @@ class CheckupService:
                 c = self.add(name, months, extra.strip() or None)
                 return f"Added #{c.id}: {c.name}, {interval_text(c.every_months)}."
             if verb == "done":
-                ref, _, day = rest.partition(" ")
-                if day == "" and rest.rsplit(" ", 1)[-1][:2] == "20" and " " in rest:
-                    ref, day = rest.rsplit(" ", 1)
-                c = self.done(ref, day.strip() or None)
+                ref, _, day = rest.rpartition(" ")
+                if not (ref and day[:1].isdigit()):  # no day at the end: all of it is the name
+                    ref, day = rest, ""
+                c = self.done(ref, day or None)
                 return f"Noted: {c.name} done {c.last_done}, next {c.next_due}."
             if verb in ("rm", "remove", "del"):
                 return "Removed." if self.remove(rest) else "No such checkup."
