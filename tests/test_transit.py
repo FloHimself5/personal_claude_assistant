@@ -452,6 +452,7 @@ async def test_leave_by_reminder_goes_out_from_the_stored_plan_when_the_service_
         raise httpx.ReadTimeout("slow")
 
     svc.client.transport = httpx.MockTransport(boom)
+    svc.client.clock = lambda: 3600.0  # the answers cached while planning are long out of date
     clock.t = at(8, 25)
     await svc.tick()
     await svc.tick()
