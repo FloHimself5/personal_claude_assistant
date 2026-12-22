@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = [
-    "claude-agent-sdk>=0.2.190",
+    "claude-agent-sdk>=0.2.203",
     "cryptography>=44",
     "ddgs>=9.16.1",
     "discord-py>=2.7.1",
