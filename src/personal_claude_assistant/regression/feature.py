@@ -38,7 +38,7 @@ class RegressionFeature(Feature):
             agent = ctx.agent
             if agent is None:
                 raise RuntimeError("agent not built")
-            await agent.probe(prompt, hook, model=agent.model_aliases().get(cfg.model or "", cfg.model))
+            await agent.probe(prompt, hook, model=cfg.model)
 
         async def post(text: str) -> None:
             card = Card(

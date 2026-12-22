@@ -275,7 +275,7 @@ class DynamicAgents:
             name=req.name,
             path=req.folder,
             description=req.purpose,
-            model=req.model,
+            model=req.model_alias,  # resolved at each run, so a new generation applies at once
             tools=tools,
             rules=rules,
             mcp_servers=[],

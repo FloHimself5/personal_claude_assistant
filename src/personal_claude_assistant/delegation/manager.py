@@ -95,6 +95,8 @@ class DelegationLimits:
     daily_budget_usd: float = 5.0
     max_buffer_mb: float = 20
     """SDK reader limit for one message; the SDK default (1 MB) breaks on Read of large PDFs."""
+    models: dict[str, str] = field(default_factory=dict)
+    """Model aliases (`delegation.models`) for agents.yaml and created agents."""
 
 
 @dataclass
@@ -587,7 +589,12 @@ class JobManager:
             if self.usage_store is not None:
                 try:
                     self.usage_store.record(
-                        "agent", job_id, model_for(spec, job.mode), out.usage, out.cost_usd, agent=job.agent
+                        "agent",
+                        job_id,
+                        model_for(spec, job.mode, self.limits.models),
+                        out.usage,
+                        out.cost_usd,
+                        agent=job.agent,
                     )
                 except Exception:
                     log.exception("could not record usage")
@@ -780,7 +787,7 @@ class JobManager:
         servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user, progress])
         return ClaudeAgentOptions(
             cwd=str(spec.path),
-            model=model_for(spec, job.mode),
+            model=model_for(spec, job.mode, self.limits.models),
             tools=list(spec.tools),
             allowed_tools=[ASK_TOOL, PROGRESS_TOOL],  # everything else reaches can_use_tool
             disallowed_tools=[*spec.disallowed_tools, *denied],

@@ -57,7 +57,7 @@ class CaptureFeature(Feature):
             CLASSIFY_PROMPT.format(text=text),
             source="capture",
             ref="classify",
-            model=self.ctx.settings.agent.models.get("haiku"),
+            model="haiku",
             minimal=True,  # one word about one note: no persona, memory or notes needed
         )
         word = (answer or "").strip().lower().split()[:1]

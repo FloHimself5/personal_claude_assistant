@@ -7,11 +7,14 @@ import json
 import logging
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+from ..core.models import resolve_model
 
 log = logging.getLogger(__name__)
 
@@ -199,9 +202,9 @@ def item_action_sets(spec: AgentSpec | None) -> list[ItemActions]:
     return [ia] if isinstance(ia, ItemActions) else list(ia)
 
 
-def model_for(spec: AgentSpec, mode: str | None) -> str | None:
-    """The model of a job: its mode's model, else the agent's default."""
-    return spec.models.get(mode, spec.model) if mode else spec.model
+def model_for(spec: AgentSpec, mode: str | None, aliases: Mapping[str, str] | None = None) -> str | None:
+    """Full model ID of a job: its mode's model, else the agent's default (`aliases`: delegation.models)."""
+    return resolve_model(spec.models.get(mode, spec.model) if mode else spec.model, aliases or {})
 
 
 def _inside(spec: AgentSpec, tool_name: str, tool_input: dict[str, Any]) -> bool:

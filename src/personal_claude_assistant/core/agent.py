@@ -38,6 +38,7 @@ from ..util.child_env import withheld_env
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .kiosk import filter_kiosk_tools, is_kiosk_session, kiosk_prompt, make_kiosk_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
+from .models import resolve_model
 from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
 from .sessions import SessionStore
 from .tool_search import (
@@ -239,12 +240,16 @@ class MasterAgent:
             log.exception("could not record usage")
 
     def _model(self, key: str) -> str | None:
-        return self.store.get_model(key) or self.cfg.model
+        return self.resolve_model(self.store.get_model(key) or self.cfg.model)
+
+    def resolve_model(self, name: str | None) -> str | None:
+        """Full ID of a model name (`agent.models`, then the defaults); every run goes through this."""
+        return resolve_model(name, self.cfg.models)
 
     def _summary_model(self, key: str) -> str | None:
         """Model for summary calls (cheaper than the session's); falls back to the session model."""
         name = (self.cfg.summary_model or "").strip()
-        return (self.cfg.models.get(name.lower()) or name) if name else self._model(key)
+        return self.resolve_model(name) if name else self._model(key)
 
     def _build_prompt(self, now: datetime, *, with_memory: bool = False, tool_notes: bool = True) -> str:
         """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`. Without
@@ -346,7 +351,7 @@ class MasterAgent:
             skills=[],
             permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
             setting_sources=[],  # isolate from ~/.claude and project settings; we build the prompt
-            model=model,
+            model=self.resolve_model(model),
             max_turns=1 if summary else self.cfg.max_turns,
             max_budget_usd=self.cfg.max_budget_usd_per_message,
             resume=resume,
@@ -598,9 +603,7 @@ class MasterAgent:
             raise RuntimeError(f"no usable answer from the model: {str(detail)[:200]}")
         if self.usage_store is not None:
             try:
-                self.usage_store.record(
-                    source, ref, model or self.cfg.model, result.usage, result.total_cost_usd
-                )
+                self.usage_store.record(source, ref, options.model, result.usage, result.total_cost_usd)
             except Exception:
                 log.exception("could not record usage")
         return (result.result or "").strip() or None
@@ -692,12 +695,12 @@ class MasterAgent:
         alias = alias.strip().lower()
         if alias == "default":
             self.store.set_model(session_key, None)
-            return self.cfg.model or "default"
+            return self.resolve_model(self.cfg.model) or "default"
         model = self.cfg.models.get(alias)
         if model is None:
             options = ", ".join([*self.cfg.models, "default"])
             raise ValueError(f"Unknown model '{alias}'. Available: {options}")
-        self.store.set_model(session_key, model)
+        self.store.set_model(session_key, alias)  # not the ID: a new generation in the config applies at once
         return model
 
     def reset(self, session_key: str) -> None:
