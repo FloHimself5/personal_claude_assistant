@@ -519,13 +519,19 @@ class TodoStore:
 
     def _spawn_next(self, t: Todo) -> Todo:
         """Completing a repeating todo creates the next one (due/reminder moved on by the rule)."""
-        today = f"{datetime.now():%Y-%m-%d}"
+        now = datetime.now()
+        today = f"{now:%Y-%m-%d}"
         due = next_occurrence(t.due or today, t.repeat)
+        nxt = next_occurrence(t.remind_at, t.repeat) if t.remind_at else None
         for _ in range(20000):  # completed late: skip occurrences already in the past
             if due[:10] > today:
                 break
             due = next_occurrence(due, t.repeat)
-        nxt = next_occurrence(t.remind_at, t.repeat) if t.remind_at else None
+            nxt = next_occurrence(nxt, t.repeat) if nxt else None  # the reminder keeps its distance to `due`
+        for _ in range(20000):  # no due date to follow: the next time that is still ahead
+            if t.due or not nxt or parse_due(nxt) > now:
+                break
+            nxt = next_occurrence(nxt, t.repeat)
         return self._insert(
             t.text,
             t.horizon,
