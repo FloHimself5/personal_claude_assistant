@@ -50,6 +50,7 @@ import io.github.jarvis.companion.ui.front.FrontPages
 import io.github.jarvis.companion.ui.front.FrontSettingsPage
 import io.github.jarvis.companion.ui.front.FrontStore
 import io.github.jarvis.companion.ui.front.MoreList
+import io.github.jarvis.companion.ui.front.SIDE_ORB_SPACE
 import io.github.jarvis.companion.ui.front.StartScreen
 import io.github.jarvis.companion.ui.front.TalkEffects
 import io.github.jarvis.companion.ui.front.frontBackground
@@ -121,8 +122,8 @@ fun CompanionApp(vm: AppViewModel) {
 
     val talk = rememberJarvisTalk(vm)
     if (newLayout && state.paired) TalkEffects(vm, state, talk)
-    // Sends something and shows the conversation.
-    val ask: (String) -> Unit = { text -> open(Sections.JARVIS); vm.send(text) }
+    // Sends something and shows the answer: beside the orb over the open section, or in the chat (classic).
+    val ask: (String) -> Unit = { text -> if (newLayout) talk.send(text) else { open(Sections.JARVIS); vm.send(text) } }
 
     val badges = if (state.paired) rememberMoreBadges(vm) else emptyMap()
     val inboxUi by vm.inbox.state.collectAsStateWithLifecycle()
@@ -152,7 +153,7 @@ fun CompanionApp(vm: AppViewModel) {
             is ToolAction.Dashboard -> openDashboard?.invoke(a.path)
             is ToolAction.GoTab -> open(when (a.tab) { "today" -> Sections.TODAY; "home" -> Sections.HOME; else -> Sections.JARVIS })
             is ToolAction.Send -> ask(appCtx.getString(a.textRes))
-            is ToolAction.Prefill -> { open(Sections.JARVIS); vm.prefill(appCtx.getString(a.textRes)) }
+            is ToolAction.Prefill -> if (newLayout) talk.write(appCtx.getString(a.textRes)) else { open(Sections.JARVIS); vm.prefill(appCtx.getString(a.textRes)) }
             is ToolAction.Start -> vm.launch(a.launch)
             ToolAction.Vault -> io.github.jarvis.companion.vault.VaultActivity.open(appCtx)
             ToolAction.Drive -> io.github.jarvis.companion.car.DriveMode.screen = true
@@ -198,7 +199,19 @@ fun CompanionApp(vm: AppViewModel) {
         if (state.openMessageId != null) open(Sections.JARVIS)
     }
     LaunchedEffect(state.launch) {
-        if (state.launch != null) open(Sections.JARVIS)
+        if (state.launch == null) return@LaunchedEffect
+        if (!newLayout) return@LaunchedEffect open(Sections.JARVIS)
+        val draft = state.draft
+        when (state.launch) {
+            Launch.VOICE -> if (!talk.recording) talk.start()
+            Launch.KEYBOARD -> talk.write()
+            Launch.CHAT -> when {
+                draft != null -> { talk.write(draft); vm.draftUsed() }
+                nav.here.place == Sections.JARVIS || !talk.follow() -> open(Sections.JARVIS)
+            }
+            else -> return@LaunchedEffect open(Sections.JARVIS) // memo and photo are carried out by the chat's composer
+        }
+        vm.launched()
     }
     LaunchedEffect(state.goTo) {
         when (state.goTo) {
@@ -304,7 +317,7 @@ fun CompanionApp(vm: AppViewModel) {
         Scaffold(
             containerColor = Color.Transparent,
             contentColor = Jarvis.Text,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (newLayout && nav.here.place != Sections.FRONT) SIDE_ORB_SPACE else 0.dp)) },
             bottomBar = {
                 if (state.paired && !newLayout) {
                     BottomBar(tabs, tabs.getOrNull(pager.targetPage) ?: tab, badges, inboxCount, { open(Sections.CUSTOMIZE) }) {

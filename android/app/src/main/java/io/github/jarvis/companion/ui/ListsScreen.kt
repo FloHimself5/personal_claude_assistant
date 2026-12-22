@@ -86,7 +86,7 @@ private fun Overview(ui: ListsUi, lists: ListsController) {
     }
     FloatingActionButton(
         onClick = { creating = true },
-        Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        Modifier.align(Alignment.BottomEnd).padding(16.dp).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current),
         containerColor = Jarvis.Accent,
     ) { Icon(Icons.Default.Add, stringResource(R.string.lists_new)) }
     }
@@ -195,7 +195,7 @@ private fun Detail(ui: ListsUi, lists: ListsController) {
             }
         }
     }
-    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = io.github.jarvis.companion.ui.front.LocalOrbSpace.current))
     }
     if (renaming) TextDialog(R.string.lists_rename, s.name, { renaming = false }) { lists.rename(it) }
     editItem?.let { i -> TextDialog(R.string.lists_edit_item, i.text, { editItem = null }) { lists.editItem(i.id, it) } }

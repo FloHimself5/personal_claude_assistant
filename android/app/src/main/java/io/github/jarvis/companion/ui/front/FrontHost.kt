@@ -7,13 +7,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +70,7 @@ private val WEB_PAGES = setOf(MorePage.DASHBOARD)
  * The new layout: the front page, the open section growing out of its tile, and Jarvis at the side of every section.
  * [nav] says where the user is; [section] draws a page without its title; [say] shows a short message (snackbar).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FrontHost(
     vm: AppViewModel,
@@ -165,7 +169,9 @@ fun FrontHost(
         visits.toMap()
     }
 
-    val orbVisible = false
+    val typing = WindowInsets.isImeVisible
+    val side = inSection && TalkLogic.sideOrb(place, Sections.FRONT, Sections.JARVIS)
+    val orbVisible = side && talk.panel != TalkPanel.TYPE && !typing
     val density = LocalDensity.current
     val lift = remember(place, orbVisible) { if (orbVisible && place !in WEB_PAGES) OrbLift(with(density) { SIDE_ORB_SPACE.toPx() }) else null }
 
@@ -197,6 +203,8 @@ fun FrontHost(
                 Box(Modifier.fillMaxSize().orbLift(lift)) { holder.SaveableStateProvider(shown + "#" + (visit[shown] ?: 0)) { section(shown) } }
             }
         }
+        if (orbVisible) SideOrb(vm, talk) { motion.progress }
+        if (side && !typing) AnswerBubble(vm, talk, exchange) { openConversation() }
         if (cardOpen) QuestionCard(
             vm, talk, bottom = if (inSection) 104.dp else 12.dp, inbox.answering,
             onOpen = { talk.close(); openCard(it) }, onAll = { talk.close(); open(Sections.INBOX) },
