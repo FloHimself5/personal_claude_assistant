@@ -353,11 +353,15 @@ class ExpenseService:
     def undo(self, ref: str, who: str | None = None) -> dict[str, Any]:
         """Revert the entry's latest step: an add is removed, a delete restored, an edit set back."""
         e = self.get(ref)
-        evs = [ev for ev in self.store.events(e["id"]) if ev["kind"] != "undo"]
-        undone = sum(1 for ev in self.store.events(e["id"]) if ev["kind"] == "undo")
-        if undone >= len(evs):
+        steps: list[dict[str, Any]] = []  # what still counts: each undo took back the step before it
+        for ev in self.store.events(e["id"]):
+            if ev["kind"] != "undo":
+                steps.append(ev)
+            elif steps:
+                steps.pop()
+        if not steps:
             raise ValueError("nothing to undo")
-        last = evs[len(evs) - 1 - undone]
+        last = steps[-1]
         who = who or self.me
         if last["kind"] == "add":
             self.store.replace_entry(e["id"], {"deleted_at": self.clock()}, None)

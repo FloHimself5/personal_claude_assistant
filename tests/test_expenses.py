@@ -513,3 +513,20 @@ def test_my_share_excludes_transfers_and_deleted(tmp_path):
     assert st.my_share("alex", since="2026-12-01") == 600
     assert st.my_share("alex", gid="other") == 0
     assert st.my_share("sam") == 400
+
+
+def test_undo_takes_back_the_latest_step_also_after_an_earlier_undo(tmp_path):
+    svc = ExpenseService(ExpenseStore(tmp_path / "u.db"), "alex", {"alex": "Alex", "sam": "Sam"})
+    eid = svc.add("Pizza", 1000)["id"]
+    svc.edit(eid, amount_cents=1200)
+    svc.undo(eid)
+    svc.delete(eid)
+    out = svc.undo(eid)  # used to answer "done" and leave the entry deleted
+    assert out["deleted_at"] is None and out["amount_cents"] == 1000
+    svc.delete(eid)
+    svc.undo(eid)
+    svc.edit(eid, amount_cents=9900)
+    assert svc.undo(eid)["amount_cents"] == 1000
+    assert svc.undo(eid)["deleted_at"] is not None  # the add itself
+    with pytest.raises(ValueError):
+        svc.undo(eid)
