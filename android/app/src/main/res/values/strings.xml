@@ -1308,6 +1308,10 @@
         <item quantity="other">%1$d sets</item>
     </plurals>
     <string name="ui_tab_week">Week</string>
+    <string name="ui_week_also">Also planned: %1$s</string>
+    <string name="ui_week_choose">Planned twice: which one?</string>
+    <string name="ui_week_keep">Keep: %1$s</string>
+    <string name="ui_week_option_by">%1$s (%2$s)</string>
     <string name="ui_week_mon">Mon</string>
     <string name="ui_week_tue">Tue</string>
     <string name="ui_week_wed">Wed</string>

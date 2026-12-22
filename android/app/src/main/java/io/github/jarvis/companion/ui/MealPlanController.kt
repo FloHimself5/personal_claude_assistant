@@ -110,6 +110,9 @@ class MealPlanController(
 
     fun cooked(date: String) = day(date, JSONObject().put("action", "cooked")) { onStock() }
 
+    /** Two dinners planned for one evening: take [option], or null to keep the one shown; the others go. */
+    fun choose(date: String, option: String?) = day(date, JSONObject().put("action", "choose").put("option", option.orEmpty()))
+
     fun ask(date: String) = day(date, JSONObject().put("action", "ask"))
 
     private fun day(date: String, body: JSONObject, reopen: Boolean = false, close: Boolean = false, after: () -> Unit = {}) = act { a ->

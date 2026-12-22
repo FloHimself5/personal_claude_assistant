@@ -984,12 +984,19 @@ unit, days: [date], on_list}], "missing_open", "budget": {estimate_eur, priced, 
 - `POST /kitchen/mealplan/add-missing` with `{"week"?}` → `"added"`.
 - `GET /kitchen/mealplan/days/<date>/alternatives` → `{"alternatives": [{recipe, missing_count, reasons}]}` (top 3).
 - `POST /kitchen/mealplan/days/<date>` with `{"action": "swap" | "recipe" (+`recipe_id`) | "swap_with" (+`with`: date)
-  | "cook" (+`cook`) | "kind" (+`kind`: out|leftovers|free) | "cooked" | "ask"}` → `"text"` (a short line for swap,
+  | "cook" (+`cook`) | "kind" (+`kind`: out|leftovers|free) | "cooked" | "ask" | "choose" (+`option`: an id of the
+  day's `options`, `""` keeps the dinner shown; the others go)}` → `"text"` (a short line for swap,
   cooked, ask). `cooked` subtracts the recipe from stock like `/kitchen/recipes/<id>/cooked`.
 
 Tonight's dinner of an accepted plan is a `meal` row on `GET /today` and a line in the morning briefing; the day's
 cook gets one nudge at `mealplan.nudge_time` when something is missing or the recipe takes long (the partner through
 messages). Notifications of the plan carry `open: "mealplan"` (Kitchen → Week).
+
+**Shared plan** (`mealplan` share point, docs/instances.md): both people's apps show and change one plan. `cook:
+"admin"` is always the person asking and `"partner"` the other one, `plan.shared` is true, and a day has `"options":
+[{id, kind, title, by}]` when two merged plans had different dinners that evening. `propose` without `regenerate`
+returns the plan that is there; `regenerate` keeps past and cooked days and open `options`. Reasons never contain
+calendar titles in a shared plan (only "busy evening" / "eating out").
 
 ### `POST /location`
 

@@ -1262,6 +1262,10 @@
         <item quantity="other">%1$d Sätze</item>
     </plurals>
     <string name="ui_tab_week">Woche</string>
+    <string name="ui_week_also">Auch geplant: %1$s</string>
+    <string name="ui_week_choose">Doppelt geplant: Was soll es geben?</string>
+    <string name="ui_week_keep">Behalten: %1$s</string>
+    <string name="ui_week_option_by">%1$s (%2$s)</string>
     <string name="ui_week_mon">Mo</string>
     <string name="ui_week_tue">Di</string>
     <string name="ui_week_wed">Mi</string>
