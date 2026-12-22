@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from personal_claude_assistant.board.store import KvStore
 from personal_claude_assistant.calendar_g.auth import CalendarAuthError
@@ -260,7 +261,9 @@ async def test_discord_checks():
 # --- disk ---------------------------------------------------------------------------------------
 
 
-async def test_disk(tmp_path: Path):
+async def test_disk(tmp_path: Path, monkeypatch):
+    free = [50 * 1024**3]  # never the real disk: a full one failed this test
+    monkeypatch.setattr("shutil.disk_usage", lambda p: SimpleNamespace(free=free[0]))
     db = tmp_path / "state.db"
     db.write_bytes(b"x" * 1000)
     log = tmp_path / "bot.log"
@@ -269,6 +272,9 @@ async def test_disk(tmp_path: Path):
     assert c.ok and "db 0.0 MB" in c.detail
     c = await check_disk(db, [log], log_max_mb=0.001)
     assert not c.ok and "bot.log" in c.detail
+    free[0] = 1024**3
+    c = await check_disk(db, [log])
+    assert not c.ok and "only 1.0 GB free" in c.detail
 
 
 # --- runner / service ---------------------------------------------------------------------------
