@@ -6,6 +6,7 @@ import io.github.jarvis.companion.data.InboxAction
 import io.github.jarvis.companion.data.InboxChoice
 import io.github.jarvis.companion.data.InboxItem
 import io.github.jarvis.companion.data.InboxLogic
+import io.github.jarvis.companion.data.OfflineLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +31,11 @@ data class InboxUi(
     val answering: Set<String> = emptySet(),
     /** What "Clear info" would dismiss; null when the server has no such action (it is hidden then). */
     val infoCount: Int? = null,
+    /** No connection: the items are those of [asOf] (0 = none since the app started; they can carry mail, so none are kept on the phone). */
+    val offline: Boolean = false,
+    val asOf: Long = 0,
+    /** The server answered, but not with an inbox. */
+    val error: String? = null,
 )
 
 /** The state right after "Clear info" dismissed [ids]: they leave the list, the badge and the info count at once. */
@@ -101,9 +107,10 @@ class InboxController(
         scope.launch {
             try {
                 val all = a.inboxAll()
-                _state.update { it.copy(items = all.items, snoozed = all.snoozed, count = all.count, infoCount = all.infoCount, loaded = true, loading = false) }
+                _state.update { it.copy(items = all.items, snoozed = all.snoozed, count = all.count, infoCount = all.infoCount, loaded = true, loading = false, offline = false, error = null, asOf = System.currentTimeMillis()) }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false) }
+                val offline = OfflineLogic.isOffline(e)
+                _state.update { it.copy(loading = false, offline = offline, error = if (offline) null else e.message ?: "$e") }
             }
         }
     }

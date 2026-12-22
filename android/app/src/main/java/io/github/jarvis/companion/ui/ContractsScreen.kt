@@ -76,6 +76,7 @@ fun LazyListScope.contractsSection(ui: ContractsUi, c: ContractsController, onAd
     item {
         GlassCard(Modifier.fillMaxWidth(), padding = 18.dp) {
             Text(stringResource(R.string.ctr_title), style = MaterialTheme.typography.titleMedium, color = Jarvis.Text)
+            OfflineNote(ui.offline, ui.asOf)
             ui.error?.let { ContractError(it) }
             if (!ui.loaded) {
                 if (ui.loading) CircularProgressIndicator(Modifier.padding(top = 8.dp), color = Jarvis.Accent)

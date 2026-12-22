@@ -445,8 +445,6 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun moneySettle(body: JSONObject): JSONObject = call(post("/money/settle", body))
 
     // --- Contracts and subscriptions (`/contracts...`, `features.contracts`) ---
-    suspend fun contracts(): ContractsData = ContractsLogic.parse(call(request("/contracts").build()))
-
     suspend fun contractAdd(body: JSONObject): JSONObject = call(post("/contracts", body))
 
     suspend fun contractPatch(id: Int, body: JSONObject): JSONObject =

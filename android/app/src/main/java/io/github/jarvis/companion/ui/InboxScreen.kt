@@ -89,7 +89,10 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
         PullToRefreshBox(isRefreshing = ui.loading, onRefresh = inbox::refresh, modifier = Modifier.fillMaxSize()) {
             if (ui.loaded && ui.items.isEmpty() && ui.snoozed.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.inbox_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyLarge)
+                    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.inbox_empty), color = Jarvis.TextMuted, style = MaterialTheme.typography.bodyLarge)
+                        OfflineNote(ui.offline, ui.asOf)
+                    }
                 }
             } else {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -98,6 +101,8 @@ fun InboxScreen(inbox: InboxController, onOpen: (String) -> Unit, modifier: Modi
                 val at = InboxLogic.indexOf(ui.items, ui.focusId)
                 LaunchedEffect(at, ui.focusId) { if (at >= 0) listState.animateScrollToItem(at) }
                 LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (ui.offline) item(key = "offline") { OfflineNote(true, ui.asOf) }
+                    ui.error?.let { e -> item(key = "error") { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
                     val info = ui.infoCount
                     if (InboxLogic.canClearInfo(info)) {
                         item(key = "clear-info") {

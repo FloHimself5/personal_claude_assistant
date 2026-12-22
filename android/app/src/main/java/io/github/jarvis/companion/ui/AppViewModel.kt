@@ -214,7 +214,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Us page (bucket list swipes, date night), shown when the server reports `features.us`. */
     val us = UsController(safeScope, { api })
     /** Contracts and subscriptions in Money (`/contracts...`), shown when the server reports `features.contracts`. */
-    val contracts = ContractsController(safeScope, { api })
+    val contracts = ContractsController(safeScope, offlineCache) { api }
     /** Interests page (`/interests*`), shown when the server reports `features.interests`. */
     val interests = InterestsController(safeScope, { api }, offlineCache).also { it.offline = offline }
     /** Files page (`/library*`), shown when the server reports `features.files`; also feeds the Apps search and the Papers badge. */

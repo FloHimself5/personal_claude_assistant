@@ -202,7 +202,7 @@ class KitchenController(
                 }
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e)) showCached(failed = true)
-                else _state.update { it.copy(loading = false, error = e.message ?: "$e") }
+                else _state.update { it.copy(loading = false, offline = false, error = e.message ?: "$e") }
             }
         }
     }

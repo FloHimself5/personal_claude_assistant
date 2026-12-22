@@ -138,6 +138,7 @@ private fun Overview(ui: PostUi, post: PostController) {
                 }
             }
         }
+        if (ui.offline) item { OfflineNote(true, ui.asOf) }
         ui.error?.let { e -> item { Text(e, color = Jarvis.Error, style = MaterialTheme.typography.bodySmall) } }
         ui.toast?.let { t ->
             item {
@@ -173,7 +174,7 @@ private fun Overview(ui: PostUi, post: PostController) {
                 }
             }
         }
-        if (list.isEmpty()) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
+        if (list.isEmpty() && (ui.loaded || !ui.offline)) item { Text(stringResource(if (ui.loaded) R.string.post_empty else R.string.post_loading), color = Jarvis.TextMuted) }
         items(list, key = { it.id }) { m ->
             MailSwipe(m, post) { MailRow(m, MailLogic.timeLabel(m.date, now, zone, yesterday), ui, post) }
         }

@@ -52,6 +52,9 @@ data class PostUi(
     val askSent: MailItem? = null,
     /** Changed replies that are not sent yet, by mail id (kept sealed on the phone, see [MailDraftStore]). */
     val unsent: Map<Int, MailDraft> = emptyMap(),
+    /** No connection: the list is the one read at [asOf] since the app started (0 = none; mail is never kept on the phone). */
+    val offline: Boolean = false,
+    val asOf: Long = 0,
 ) {
     /** The draft goes to the mail app: nothing leaves the list and the draft stays open. */
     fun handedOver(m: MailItem, url: String) = copy(openUrl = url, askSent = m, error = null)
@@ -77,7 +80,7 @@ class PostController(
     val state: StateFlow<PostUi> = _state
 
     private fun fail(e: Exception) = _state.update {
-        it.copy(loaded = true, syncing = false, summarizing = false, drafting = false, error = (e as? ApiException)?.message ?: e.message ?: "$e")
+        it.copy(loaded = it.loaded || !OfflineLogic.isOffline(e), syncing = false, summarizing = false, drafting = false, error = (e as? ApiException)?.message ?: e.message ?: "$e")
     }
 
     private fun run(block: suspend (Api) -> Unit) {
@@ -91,7 +94,17 @@ class PostController(
         }
     }
 
-    fun refresh() = run { a -> load(a) }
+    fun refresh() = run { a -> orOffline { load(a) } }
+
+    /** A read without a connection is no error and no empty list: the page says how old it is, or that it was never loaded. */
+    private suspend fun orOffline(read: suspend () -> Unit) {
+        try {
+            read()
+        } catch (e: Exception) {
+            if (!OfflineLogic.isOffline(e)) throw e
+            _state.update { it.copy(offline = true, syncing = false, error = null) }
+        }
+    }
 
     /** Counts the reads: an older answer must not replace a newer one (archived mails would flash back). */
     private var reads = 0
@@ -104,7 +117,7 @@ class PostController(
         val mails = MailLogic.without(o.mails, gone)
         _state.update {
             it.copy(
-                mails = mails, counts = if (gone.isEmpty()) o.counts else MailLogic.counts(mails), settings = o.settings, loaded = true, error = null,
+                mails = mails, counts = if (gone.isEmpty()) o.counts else MailLogic.counts(mails), settings = o.settings, loaded = true, error = null, offline = false, asOf = System.currentTimeMillis(),
                 markRead = if (it.loaded) it.markRead else o.settings.markReadOnArchive,
             )
         }
@@ -113,10 +126,12 @@ class PostController(
     fun sync() {
         _state.update { it.copy(syncing = true) }
         run { a ->
-            a.mailSync()
-            _state.update { it.copy(syncing = false) }
-            refresh()
-            onChanged()
+            orOffline {
+                a.mailSync()
+                _state.update { it.copy(syncing = false) }
+                refresh()
+                onChanged()
+            }
         }
     }
 
