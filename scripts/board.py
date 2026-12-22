@@ -135,7 +135,7 @@ def edit(path: Path, wait: float = 5.0) -> Iterator[dict]:
     import fcntl
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.parent / f".{path.name}.lock", "w") as lock:
+    with open(path.parent / f".{path.name}.lock", "w", encoding="utf-8") as lock:
         deadline = time.monotonic() + wait
         while True:
             try:
