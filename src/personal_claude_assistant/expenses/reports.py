@@ -168,6 +168,9 @@ Post = Callable[[str, Card], Awaitable[None]]
 Comment = Callable[[str], Awaitable[str | None]]
 
 
+CATCH_UP_DAYS = 7
+
+
 class MonthlyReport:
     """On the 1st (from `hour` on) the report of the month before: PDF into the library folder + one card."""
 
@@ -190,10 +193,15 @@ class MonthlyReport:
             return set()
 
     def due(self, now: datetime) -> tuple[int, int] | None:
-        if now.day != 1 or now.hour < self.hour:
+        if now.day > CATCH_UP_DAYS or now.hour < self.hour:
             return None
         y, m = previous_month(now.date())
-        return (y, m) if f"{y:04d}-{m:02d}" not in self._done() else None
+        done = self._done()
+        if now.day != 1:  # Jarvis was off on the 1st; only where the month before was reported (no surprise
+            py, pm = previous_month(date(y, m, 1))  # report on a new installation)
+            if f"{py:04d}-{pm:02d}" not in done:
+                return None
+        return (y, m) if f"{y:04d}-{m:02d}" not in done else None
 
     async def run_once(self, year: int, month: int) -> bool:
         report = build_report(self.svc, year, month)
