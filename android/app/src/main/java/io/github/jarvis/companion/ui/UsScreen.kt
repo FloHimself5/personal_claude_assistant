@@ -47,6 +47,8 @@ fun UsScreen(us: UsController) {
     val ui by us.state.collectAsState()
     LaunchedEffect(Unit) { us.refresh() }
     var draft by rememberSaveable { mutableStateOf("") }
+    var whoSees by rememberSaveable { mutableStateOf(false) }
+    if (whoSees) WhoSeesWhat(us::privacyPage) { whoSees = false }
     val b = ui.bucket
     var doneFor by remember { mutableStateOf<Pair<Int, String>?>(null) }
     doneFor?.let { (id, title) ->
@@ -67,6 +69,7 @@ fun UsScreen(us: UsController) {
             }
         }
         ui.presence?.let { pres -> item(key = "presence") { PresenceCard(pres, us) } }
+        item(key = "who-sees") { TextButton({ whoSees = true }) { Text(stringResource(R.string.wsw_title)) } }
         item {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.us_add_hint)) })

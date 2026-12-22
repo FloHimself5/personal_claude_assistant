@@ -1668,6 +1668,15 @@ is computed on write and is the only thing the partner's instance ever sees.
   Yes / Other day / No; on Yes you get an "Add to calendar" confirm. `surprise: true`: the partner only gets
   "Keep Friday evening free", and your calendar entry is private (busy only).
 
+### Who sees what (`/household/privacy`, `features.household`)
+
+- `GET /household/privacy?lang=en|de` -> `{partner: name(s)|null, admin: name|null, you_are_admin, lang, notes: [str],
+  areas: [{key, title, state: "private|partly|shared|off", others, stored}]}`. `others`: what the other person sees in
+  their Jarvis; `stored`: what lies on the computer and is technically open to whoever can log in there. Areas: chat,
+  mail, calendar, location, kitchen, mealplan, money, lists, messages, us, health, files. Written from the running
+  setup (share points this instance started with, the person's own presence and workout switches, shared lists), see
+  `household/privacy.py`; a feature that starts sharing something new must be added there. No contents, only counts.
+
 ### Presence (`/us/presence`)
 
 Coarse presence only (C63): a state is one of `home`, `away`, `on_the_way`, `paused`, `unknown` (the own side can also be

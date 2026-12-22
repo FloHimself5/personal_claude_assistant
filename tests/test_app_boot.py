@@ -222,6 +222,7 @@ async def test_full_app_boots_and_shuts_down(home, monkeypatch):
         "/api/v1/home",
         "/api/v1/today",
         "/api/v1/learn/today",
+        "/api/v1/household/privacy",
     ):
         assert p in paths, p
     assert any(p.startswith("/api/v1/kitchen") for p in paths)

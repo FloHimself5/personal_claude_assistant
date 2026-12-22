@@ -384,6 +384,8 @@ fun SettingsPage(
     val tMap = stringResource(R.string.page_map_style)
     val tAssistant = stringResource(R.string.more_assistant)
     val tUpdate = stringResource(R.string.page_update)
+    var whoSees by remember { mutableStateOf(false) }
+    if (whoSees) WhoSeesWhat(vm.us::privacyPage) { whoSees = false }
     OutlinedTextField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(stringResource(R.string.search_hint), color = Jarvis.TextMuted) },
@@ -411,6 +413,10 @@ fun SettingsPage(
         Divide()
         MoreRow(tLang, stringResource(if (AppLocale.current(ctx) == AppLanguage.DE) R.string.lang_de else R.string.lang_en) + " · " + stringResource(R.string.more_language_sub), null) { open(MorePage.LANGUAGE) }
         Divide()
+        if (state.status?.features?.get("household") == true) {
+            MoreRow(stringResource(R.string.wsw_title), stringResource(R.string.wsw_sub), null) { whoSees = true }
+            Divide()
+        }
         MoreRow(tAppear, stringResource(R.string.more_appearance_sub), null) { open(MorePage.APPEARANCE) }
         Divide()
         MoreRow(tMap, stringResource(R.string.more_map_style_sub), null) { open(MorePage.MAP_STYLE) }

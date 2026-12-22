@@ -5,6 +5,7 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.BucketState
 import io.github.jarvis.companion.data.DateProposal
 import io.github.jarvis.companion.data.PresenceInfo
+import io.github.jarvis.companion.data.PrivacyPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,9 @@ class UsController(private val scope: CoroutineScope, private val api: () -> Api
         if (_state.value.presence == null) return
         scope.launch { runCatching { a.usPresence() }.onSuccess { p -> _state.update { it.copy(presence = p) } } }
     }
+
+    /** "Who sees what"; throws when it cannot be loaded. */
+    suspend fun privacyPage(lang: String): PrivacyPage = (api() ?: throw ApiException(401, "Not paired")).privacyPage(lang)
 
     /** My own switch for sharing my presence. */
     fun sharePresence(on: Boolean) = run { a ->

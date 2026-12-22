@@ -858,6 +858,9 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun usProposals(): List<DateProposal> = UsParse.proposals(call(request("/us/date/proposals").build()))
 
+    /** "Who sees what" (`/household/privacy`, `features.household`) in [lang] (en | de). */
+    suspend fun privacyPage(lang: String): PrivacyPage = PrivacyParse.page(call(request("/household/privacy?lang=$lang").build()))
+
     /** Coarse presence (`/us/presence`): my sharing state and the partner's home / away / on the way. */
     suspend fun usPresence(): PresenceInfo = UsParse.presence(call(request("/us/presence").build()))
 
