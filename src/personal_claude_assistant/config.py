@@ -1462,7 +1462,7 @@ class RegressionConfig(BaseModel):
     weekday: int = Field(6, ge=0, le=6)
     """0 = Monday ... 6 = Sunday."""
     hour: int = Field(23, ge=0, le=23)
-    max_requests: int = Field(25, ge=1, le=50)
+    max_requests: int = Field(40, ge=1, le=60)
     skip_above_percent: float = Field(70, ge=0, le=100)
     """Skip the run when a plan window (5-hour / 7-day) is used above this."""
     requests_file: Path = Path("regression/requests.yaml")

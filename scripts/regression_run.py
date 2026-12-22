@@ -20,7 +20,7 @@ def main(argv: list[str]) -> int:
     )
     reqs = load_requests(path, limit=1000)
     for r in reqs:
-        print(f"{' + '.join(r.expect) or 'no tool':<28} {r.text}")
+        print(f"{'only reading' if r.question else ' + '.join(r.expect) or 'no tool':<28} {r.text}")
     print(f"{len(reqs)} requests")
     return 0 if reqs else 1
 

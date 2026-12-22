@@ -65,6 +65,17 @@ class AgentReply:
     is_error: bool = False
 
 
+@dataclass
+class ProbeResult:
+    """What `MasterAgent.probe` saw besides the tool calls."""
+
+    text: str = ""
+    model: str | None = None
+    """The model that answered."""
+    cost_usd: float = 0.0
+    error: str = ""
+
+
 class AgentRunner(Protocol):
     async def run(
         self,
@@ -634,20 +645,28 @@ class MasterAgent:
 
     async def probe(
         self, prompt: str, hook: Callable[..., Awaitable[dict[str, Any]]], *, model: str | None = None
-    ) -> None:
+    ) -> ProbeResult:
         """One throwaway turn (no stored session, no usage row) with `hook` as the only PreToolUse hook,
         so the caller can record and deny every tool call (tool-choice regression, regression/)."""
         now = datetime.now().astimezone()
         options = self._options(
             None, self._build_prompt(now), model or self.cfg.model, session_key="regression:probe"
         )
-        options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]}
+        # a hook that fails must block the call: nothing may ever run here
+        options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=[hook], on_failure="block")]}
         options.max_turns = min(options.max_turns or 6, 6)
+        out, answered = ProbeResult(), Answered()
         async with run_slot(self.run_slots, label="regression"), ClaudeSDKClient(options=options) as client:
             await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
             async for msg in client.receive_response():
+                answered.see(msg)
                 if isinstance(msg, RateLimitEvent):
                     self._record_rate_limit(msg)
+                elif isinstance(msg, ResultMessage):
+                    out.text, out.cost_usd = (msg.result or "").strip(), msg.total_cost_usd or 0.0
+                    out.error = (msg.subtype or "error") if msg.is_error else ""
+        out.model = answered.model
+        return out
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
