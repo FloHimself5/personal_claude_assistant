@@ -52,6 +52,7 @@ import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.ui.Appearance
 import io.github.jarvis.companion.ui.Palette
 import io.github.jarvis.companion.ui.Palettes
+import io.github.jarvis.companion.ui.front.FrontPalette
 import io.github.jarvis.companion.ui.ThemeMode
 import org.json.JSONObject
 
@@ -75,6 +76,9 @@ internal object Glass {
     val onAccent get() = color { it.onAccent }
     val warn get() = color { it.warn }
     val ok get() = color { it.ok }
+    /** The front page's (and kiosk's) tile: surface and edge. */
+    val tile get() = color { FrontPalette.of(it, Appearance.accent.hue).high }
+    val tileEdge get() = color { FrontPalette.of(it, Appearance.accent.hue).edge }
     val divider get() = color { it.borderSoft }
 
     val card get() = shape(R.drawable.bg_glass_card_system, R.drawable.bg_glass_card_light, R.drawable.bg_glass_card)

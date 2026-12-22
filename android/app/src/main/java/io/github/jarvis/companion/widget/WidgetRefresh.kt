@@ -17,7 +17,7 @@ object WidgetRefresh {
     internal fun data(): List<GlanceAppWidget> = listOf(
         AskWidget(), NextUpWidget(), TodosWidget(), JobHuntWidget(), ShoppingWidget(), TodayWidget(), ScenesWidget(),
         RoomsWidget(), AgentsWidget(), MessagesWidget(), ParkingWidget(), BriefingWidget(), LearnWidget(),
-        NeedsYouWidget(),
+        NeedsYouWidget(), BoardWidget(),
     )
 
     private fun widgets(): List<GlanceAppWidget> =

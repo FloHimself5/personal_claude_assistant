@@ -44,17 +44,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import io.github.jarvis.companion.R
-import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.UploadJob
 import io.github.jarvis.companion.data.UploadQueue
-import io.github.jarvis.companion.data.parseStatus
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.share.StagedFile
 import io.github.jarvis.companion.ui.AppLocale
 import io.github.jarvis.companion.ui.CompanionTheme
 import io.github.jarvis.companion.ui.Jarvis
 import io.github.jarvis.companion.ui.rememberDocScanner
+import io.github.jarvis.companion.widget.BoardData
 import io.github.jarvis.companion.widget.SheetFrame
 import io.github.jarvis.companion.widget.TalkButton
 import io.github.jarvis.companion.widget.goToTab
@@ -131,7 +130,7 @@ class ScanModel(app: Application) : AndroidViewModel(app) {
 
     /** Hands the photos to the durable upload queue; our own copy goes only once the queue has them. */
     private fun queue(ctx: Context, kind: ScanKind): UploadJob {
-        val features = OfflineCache(File(ctx.filesDir, "offline_cache.json")).getJson("status")?.let { runCatching { parseStatus(it).features }.getOrNull() }
+        val features = BoardData.status(ctx)?.features
         val up = ScanLogic.upload(kind, features?.get("paperwork"))
         page = ScanLogic.page(up)
         val name = if (kind == ScanKind.RECEIPT) "receipt" else "letter"

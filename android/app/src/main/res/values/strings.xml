@@ -45,6 +45,10 @@
     <string name="widget_briefing_desc">What matters today: the top items of the morning briefing</string>
     <string name="widget_scenes">Jarvis: Home scenes</string>
     <string name="widget_scenes_desc">Light scene buttons and All off; one tap, no app</string>
+    <string name="widget_board">Jarvis: Board</string>
+    <string name="widget_board_desc">The start page as a widget: the orb with Jarvis\'s line and tiles for your sections. Make it larger for more tiles</string>
+    <string name="w_board_sample">Yoga at 18:30.</string>
+    <string name="w_board_sample_training">Push</string>
     <string name="widget_needs">Jarvis: Needs you</string>
     <string name="widget_needs_desc">Lights up when Jarvis waits for your answer. View opens the question, Later hides it for an hour</string>
     <string name="needs_none">Nothing needs your answer</string>

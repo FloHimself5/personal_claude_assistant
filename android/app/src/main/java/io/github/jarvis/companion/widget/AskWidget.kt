@@ -50,11 +50,11 @@ private val PAGE_DELTA = androidx.glance.action.ActionParameters.Key<Int>("delta
 private val PAGE_MAX = androidx.glance.action.ActionParameters.Key<Int>("max")
 
 /** Opens the Talk overlay (never the app). */
-private fun talk(ctx: Context, mode: TalkMode): Action = actionStartActivity(TalkActivity.intent(ctx, mode))
+internal fun talk(ctx: Context, mode: TalkMode): Action = actionStartActivity(TalkActivity.intent(ctx, mode))
 
 /** The app's own orb in the state of the running question, drawn once for this size. */
 @Composable
-private fun OrbImage(state: OrbState, side: Dp, modifier: GlanceModifier = GlanceModifier) {
+internal fun OrbImage(state: OrbState, side: Dp, modifier: GlanceModifier = GlanceModifier) {
     val px = (side.value * LocalContext.current.resources.displayMetrics.density).toInt().coerceIn(48, MAX_ORB_PX)
     val hue = Appearance.accent.hue
     val dark = Appearance.dark

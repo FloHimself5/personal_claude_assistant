@@ -111,6 +111,7 @@ object AskStore {
         drawn = null
         AskWidget().redrawPlaced(ctx)
         TalkOrbWidget().redrawPlaced(ctx)
+        BoardWidget().redrawPlaced(ctx)
     }
 
     private fun schedule(ctx: Context, state: AskState) {

@@ -40,6 +40,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -176,7 +179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val uploads = io.github.jarvis.companion.data.UploadQueue.get(app)
 
     /** Last good server answers, so Lists, Notes and Training stay readable without a connection. */
-    private val offlineCache = io.github.jarvis.companion.data.OfflineCache(java.io.File(app.filesDir, "offline_cache.json"))
+    private val offlineCache = io.github.jarvis.companion.data.OfflineCache.shared(app)
 
     /** The figures of the front page's tiles: last saved ones first, then one small request after the other. */
     val front = io.github.jarvis.companion.ui.front.FrontController(safeScope, offlineCache) { path -> api?.rawFeed(path) }
@@ -266,6 +269,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // the "Needs you" widget follows the app's inbox
         viewModelScope.launch { inbox.state.collect { if (it.loaded) io.github.jarvis.companion.widget.NeedsYou.show(getApplication(), it.items) } }
+        // the "Jarvis board" widget shows the front page's figures and tiles
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(front.state, androidx.compose.runtime.snapshotFlow { io.github.jarvis.companion.ui.front.FrontStore.tiles }) { a, b -> a.facts to b }
+                .distinctUntilChanged().drop(1).collectLatest {
+                    kotlinx.coroutines.delay(2_000)
+                    io.github.jarvis.companion.widget.BoardData.redraw(getApplication())
+                }
+        }
         viewModelScope.launch { io.github.jarvis.companion.notify.AppEvents.appUpdate.collect { update.check(force = true) } }
     }
 

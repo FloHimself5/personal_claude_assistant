@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview: sample figures, no real data. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="10dp" android:background="@drawable/widget_glass_preview">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="62dp" android:layout_height="62dp" android:src="@drawable/widget_talk_preview" android:contentDescription="@null" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:maxLines="2"
+            android:text="@string/w_board_sample" android:textColor="#FFE8EEF3" android:textSize="15sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="7dp" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="7dp"
+            android:orientation="vertical" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="@drawable/widget_board_preview_tile">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textAllCaps="true"
+                android:text="@string/sec_kitchen_title" android:textColor="#FFA3B4C2" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+                android:text="6" android:textColor="#FFE8EEF3" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:text="@string/front_kitchen_sub" android:textColor="#FFA3B4C2" android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="@drawable/widget_board_preview_tile">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textAllCaps="true"
+                android:text="@string/sec_post_title" android:textColor="#FFA3B4C2" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+                android:text="3" android:textColor="#FFE8EEF3" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:text="@string/front_post_many" android:textColor="#FFA3B4C2" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="7dp" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="7dp"
+            android:orientation="vertical" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="@drawable/widget_board_preview_tile">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textAllCaps="true"
+                android:text="@string/sec_home_title" android:textColor="#FFA3B4C2" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+                android:text="@string/front_home_off" android:textColor="#FFE8EEF3" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:text="@string/front_home_off_sub" android:textColor="#FFA3B4C2" android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="@drawable/widget_board_preview_tile">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textAllCaps="true"
+                android:text="@string/sec_training_title" android:textColor="#FFA3B4C2" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+                android:text="@string/w_board_sample_training" android:textColor="#FFE8EEF3" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:text="@string/front_training_yesterday" android:textColor="#FFA3B4C2" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

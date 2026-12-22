@@ -38,11 +38,9 @@ data class NeedsFace(val headline: String, val title: String?, val more: String?
 /** Rules of the "Needs you" widget (pure, unit tested). */
 object NeedsYouLogic {
     const val LATER_MS = 60 * 60_000L
-    private val ASKING = setOf("approval", "question")
 
-    /** Approvals, questions and whatever else can be answered on the spot; no information, no chores that open a page. */
-    fun waiting(items: List<InboxItem>): List<InboxItem> =
-        items.filter { it.ask != false && it.kind != "digest" && (it.kind in ASKING || InboxLogic.inline(it)) }
+    /** Exactly the questions the front page's orb counts: they can be answered on the spot; no information, no chores. */
+    fun waiting(items: List<InboxItem>): List<InboxItem> = io.github.jarvis.companion.ui.front.TalkLogic.questions(items)
 
     fun encode(items: List<InboxItem>): String =
         JSONObject().put("items", JSONArray(waiting(items).map { JSONObject().put("id", it.id).put("title", it.title) })).toString()
@@ -140,7 +138,7 @@ object NeedsYou {
         scope.launch {
             delay(1_000)
             pending.set(false)
-            if (NeedsYouWidget::class.java !in WidgetWork.placed(app)) return@launch
+            if (!wanted(WidgetWork.placed(app))) return@launch
             val api = Uploader.api(app) ?: return@launch
             try {
                 WidgetStore.get(app).saveFeed(FEED, fetch(api))
@@ -167,7 +165,13 @@ object NeedsYou {
         WorkManager.getInstance(ctx).enqueueUniqueWork(WAKE, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
-    suspend fun redraw(ctx: Context) = NeedsYouWidget().redrawPlaced(ctx)
+    /** The widgets that show the questions or their number. */
+    fun wanted(placed: Set<Class<*>>): Boolean = NeedsYouWidget::class.java in placed || BoardWidget::class.java in placed
+
+    suspend fun redraw(ctx: Context) {
+        NeedsYouWidget().redrawPlaced(ctx)
+        BoardWidget().redrawPlaced(ctx)
+    }
 }
 
 /** The hour of "Later" is over: the question shows again (from what the phone knows, no connection needed). */

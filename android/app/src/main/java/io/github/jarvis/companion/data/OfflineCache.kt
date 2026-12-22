@@ -101,6 +101,13 @@ class OfflineCache(private val file: File, private val maxBytes: Int = MAX_BYTES
         const val MAX_KEYS = 120
         const val MAX_BYTES = 3_000_000
         const val MAX_VALUE = 600_000
+
+        @Volatile private var instance: OfflineCache? = null
+
+        /** The app's one cache: it writes its whole file, so two objects on it would undo each other's entries. */
+        fun shared(ctx: android.content.Context): OfflineCache = instance ?: synchronized(this) {
+            instance ?: OfflineCache(File(ctx.applicationContext.filesDir, "offline_cache.json")).also { instance = it }
+        }
     }
 }
 

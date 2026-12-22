@@ -41,7 +41,7 @@ class NeedsYouWidgetTest {
     @Test fun countsOnlyWhatWaitsForAnAnswer() {
         val items = listOf(
             item("a"), item("b", kind = "question", answer = InboxAnswer("text")), item("c", kind = "calendar"),
-            item("info", kind = "other", ask = false), item("digest", kind = "digest"),
+            item("info", kind = "other", ask = false), item("digest", kind = "digest", answer = InboxAnswer("open")),
             item("settle", kind = "money", answer = InboxAnswer("open")), // a chore, not a question
             item("old", kind = "question", answer = null, ask = null), // older server
         )
