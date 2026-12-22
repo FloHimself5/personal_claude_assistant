@@ -13,6 +13,7 @@ Setup (in ~/.claude/settings.json):
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -77,6 +78,22 @@ def _running_helpers() -> int | None:
     return sum(1 for line in text.splitlines() if line.startswith("- 🟡"))
 
 
+def _board_part() -> str | None:
+    """Running agents and open questions from the work board (scripts/board.py). Without a board: the
+    old helper board, if its variable is set."""
+    try:
+        spec = importlib.util.spec_from_file_location("board", Path(__file__).resolve().with_name("board.py"))
+        board = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(board)
+        found = board.counts(board.board_path())
+    except Exception:  # an unreadable board must not cost the whole status line
+        return "board ?"
+    if found is not None:
+        return f"agents {found[0]} · questions {found[1]}"
+    helpers = _running_helpers()
+    return None if helpers is None else f"helpers {helpers}"
+
+
 CLEAR_AT = 250_000  # tokens: time to /clear
 
 
@@ -131,9 +148,9 @@ def main() -> None:
     branch = _git_branch(data)
     if branch:
         parts.append(branch)
-    helpers = _running_helpers()
-    if helpers is not None:
-        parts.append(f"helpers {helpers}")
+    board = _board_part()
+    if board:
+        parts.append(board)
     if record:
         parts += [
             p

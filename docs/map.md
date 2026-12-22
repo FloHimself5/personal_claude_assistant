@@ -25,7 +25,7 @@ transit (VRR EFA; HAFAS fallback) · driving (TomTom) · location (zones, owntra
 portfolio · football · warnings (DWD) · connectivity · debugger (`debugger/hints.py`: read-only status + untrusted hints, `/debugger`, admin only) · doctor · diagnostics (logs, redaction, errors) · usage ·
 findphone (`phone.ring` command, `find_phone` tool, `/findphone`, POST /devices/ring[/stop]; app: connections/PhoneRing.kt) · notify (web push) · context (day facts) · util/qr
 monitoring (`scripts/jarvis_watch.py` external watchdog, edge-triggered macOS/ntfy/webhook sinks; `/healthz` ok+ready, `?ready=1` 503; sdnotify skips pings when the loop is starved; app `ServerDownBanner`/`ServerReach`; `docs/monitoring.md`)
-devbridge (admin-only dev inbox `workspace/dev-inbox.jsonl`: store.py JSONL + lock, tools `dev_note`/`dev_status`, `/dev`, GET/POST /dev/inbox; dev side `scripts/dev_inbox.py`, `docs/devbridge.md`)
+devbridge (admin-only dev inbox `workspace/dev-inbox.jsonl`: store.py JSONL + lock, tools `dev_note`/`dev_status`, `/dev`, GET/POST /dev/inbox; dev side `scripts/dev_inbox.py`, `docs/devbridge.md`; work board for dev sessions + Claude Code hooks: `scripts/board.py`, `docs/board.md`, `tests/test_work_board.py`)
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·
 notifications (digest loop) + `core/notice.py` (kinds, tiers, texts) + `core/noticegate.py` (quiet hours, digests, driving hold) ·
 security (nightly local scan, `/security`) · backup (nightly sqlite backup, `files.py` = workspace + config, restore test, alerts + inbox entry, smoke test, disk watch, `/backup`; docs/restore.md) ·
