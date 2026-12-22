@@ -246,6 +246,7 @@ def _start_mail_doctor(app: App) -> None:
             portfolio=app.portfolio,
             errors=app.error_store,
             connectivity=app.connectivity,
+            session_store=app.store,
         )
         user = settings.instance.role == "user"
         if user:  # the machine's checks go to the admin; the user's /doctor shows their own connections

@@ -4,7 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from personal_claude_assistant.regression.requests import Request, load_requests, meets
+from personal_claude_assistant.config import RegressionConfig
+from personal_claude_assistant.regression.requests import Request, is_write, load_requests, meets
 from personal_claude_assistant.regression.runner import (
     diff,
     make_recorder,
@@ -43,6 +44,30 @@ def test_shipped_requests_are_valid():
     reqs = load_requests(REPO / "regression/requests.yaml")
     assert 15 <= len(reqs) <= 20
     assert any(not r.expect for r in reqs)  # small talk
+    everything = load_requests(REPO / "regression/requests.yaml", limit=1000)
+    questions = [r for r in everything if r.question]
+    assert len(questions) >= 10 and all(r.data and not r.expect for r in questions)
+    assert len(everything) <= RegressionConfig().max_requests  # the weekly run covers them all
+
+
+def test_a_question_allows_reading_only():
+    q = Request("Is the light on?", question=True)
+    assert meets(q, ()) and meets(q, ("home_status", "recall"))
+    assert not meets(q, ("home_status", "light_set"))
+    assert is_write("mcp__home__light_set") and is_write("a_tool_nobody_listed") and is_write("Bash")
+    assert not is_write("mcp__home__home_status") and not is_write("ToolSearch")
+
+
+async def test_a_reading_tool_reports_the_invented_data():
+    hook = make_recorder([], "milk 0 left")
+
+    async def reason(name):
+        out = (await hook({"tool_name": name}, None, None))["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny"
+        return out["permissionDecisionReason"]
+
+    assert "milk 0 left" in await reason("mcp__kitchen__stock_query")
+    assert "milk 0 left" not in await reason("mcp__kitchen__shopping_add")
 
 
 def test_meets_alternatives_and_no_tool():

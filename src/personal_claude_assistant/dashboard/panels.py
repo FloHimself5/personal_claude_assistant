@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, time, timedelta
 from typing import Any
 
+from ..core.models import resolve_model
 from ..reminders.service import _morning
 from ..todos.format import group_todos
 from ..todos.store import Todo, parse_due
@@ -135,7 +136,11 @@ def glance(ctx: DashboardContext) -> dict[str, Any]:
         sessions.append(
             {
                 "key": s.session_key,
-                "model": ctx.session_store.get_model(s.session_key) or ctx.settings.agent.model or "default",
+                "model": resolve_model(
+                    ctx.session_store.get_model(s.session_key) or ctx.settings.agent.model,
+                    ctx.settings.agent.models,
+                )
+                or "default",
                 "turns": s.turns,
                 "tokens": s.input_tokens + s.output_tokens,
                 "started": s.created_at,

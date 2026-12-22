@@ -50,6 +50,7 @@ def _delegation(app: App) -> None:
             d.default_max_budget_usd,
             d.daily_budget_usd,
             d.max_buffer_mb,
+            models=dict(d.models),
         ),
         bridge,
         default_action=d.default_action,

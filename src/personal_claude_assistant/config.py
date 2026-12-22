@@ -13,6 +13,7 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from .core.models import DEFAULT_MODELS
 from .util import child_env
 from .util.osinfo import log_root
 
@@ -76,7 +77,7 @@ class WebConfig(BaseModel):
 
 class AgentConfig(BaseModel):
     model: str | None = None
-    """Claude model ID. None = Claude Code's default."""
+    """Model ID or alias. None = Claude Code's own default, which can be an older model than expected."""
     workspace: Path = Path("workspace")
     extra_paths: list[Path] = Field(default_factory=list)
     """Single files outside the workspace the file tools may use too (exact paths, symlinks resolved).
@@ -98,7 +99,7 @@ class AgentConfig(BaseModel):
     web: WebConfig = Field(default_factory=WebConfig)
     prompt_files: list[str] = Field(default_factory=lambda: list(DEFAULT_PROMPT_FILES))
     models: dict[str, str] = Field(
-        default_factory=lambda: {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6"}
+        default_factory=lambda: {a: DEFAULT_MODELS[a] for a in ("haiku", "sonnet")}
     )
     """Aliases usable with /model."""
     user_models: list[str] = Field(default_factory=lambda: ["haiku", "sonnet"])
@@ -174,13 +175,9 @@ class DelegationConfig(BaseModel):
     auto_answer: bool = True
     """Let Jarvis answer an agent's question when memory settles it (never approvals)."""
     models: dict[str, str] = Field(
-        default_factory=lambda: {
-            "haiku": "claude-haiku-5-5",
-            "sonnet": "claude-sonnet-5-6",
-            "opus": "claude-opus-5-6",
-        }
+        default_factory=lambda: {a: DEFAULT_MODELS[a] for a in ("haiku", "sonnet", "opus")}
     )
-    """Aliases create_agent may use; the only way a created agent gets a model."""
+    """Aliases for agents.yaml, created agents (the only way they get a model) and the night shift."""
     agent_roots: list[Path] = Field(default_factory=lambda: [Path("~/Documents")])
     """Folders a created agent may work in must lie inside one of these."""
     created: CreatedAgentsConfig = Field(default_factory=CreatedAgentsConfig)
@@ -992,7 +989,8 @@ class NightShiftConfig(BaseModel):
     end: str = Field("07:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     wake_from: str = Field("05:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     """From this time on, the first chat message of the owner stops the shift (earlier ones are ignored)."""
-    model: str = "claude-fable-5-2"
+    model: str = DEFAULT_MODELS["fable"]
+    """Model ID, or an alias from `delegation.models`."""
     repo: Path | None = None
     """Git repo to work on (default: the config directory)."""
     base_branch: str = "main"
@@ -1469,7 +1467,7 @@ class RegressionConfig(BaseModel):
     weekday: int = Field(6, ge=0, le=6)
     """0 = Monday ... 6 = Sunday."""
     hour: int = Field(23, ge=0, le=23)
-    max_requests: int = Field(25, ge=1, le=50)
+    max_requests: int = Field(40, ge=1, le=60)
     skip_above_percent: float = Field(70, ge=0, le=100)
     """Skip the run when a plan window (5-hour / 7-day) is used above this."""
     requests_file: Path = Path("regression/requests.yaml")

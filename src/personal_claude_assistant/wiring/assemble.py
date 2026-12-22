@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from ..core.agent import MasterAgent
+from ..core.models import outdated_models, resolve_model
 from ..core.router import Router
 from ..core.tool_watch import ToolWatch
 from .features import _location_servers, _make_context, _make_media
@@ -48,7 +49,10 @@ def build_agent(app: App) -> None:
     from .. import demo
 
     demo.install(app)  # no-op unless JARVIS_DEMO=1 and instance demo
-    log.info("workspace: %s | model: %s", app.settings.agent.workspace, app.settings.agent.model or "default")
+    ag = app.settings.agent
+    log.info("workspace: %s | model: %s", ag.workspace, resolve_model(ag.model, ag.models) or "default")
+    for line in outdated_models(app.settings, app.registry):
+        log.warning("older model in the config: %s", line)
 
 
 def _features(app: App) -> None:

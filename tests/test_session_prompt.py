@@ -16,7 +16,7 @@ from personal_claude_assistant.config import AgentConfig, RoutinesConfig
 from personal_claude_assistant.core import agent as agent_mod
 from personal_claude_assistant.core.agent import MasterAgent, SummaryError
 from personal_claude_assistant.core.limits import retry_delay
-from personal_claude_assistant.core.prompt import build_system_prompt
+from personal_claude_assistant.core.prompt import build_system_prompt, prompt_change_note
 from personal_claude_assistant.core.sessions import SessionStore
 from personal_claude_assistant.routines.service import RoutineService
 from personal_claude_assistant.routines.store import RoutineStore
@@ -280,3 +280,28 @@ async def test_summary_uses_summary_model_and_cost_delta(tmp_path, fake_sdk):
 async def test_summary_model_off_uses_session_model(tmp_path, fake_sdk):
     a = make_agent(tmp_path, summary_min_turns=1, summary_model=None, model="claude-x")
     assert a._summary_model("k") == "claude-x"
+
+
+async def test_a_changed_prompt_is_told_once_in_a_running_session(tmp_path, fake_sdk):
+    a = make_agent(tmp_path)
+    soul = a.cfg.workspace / "SOUL.md"
+    soul.write_text("- Be formal,\n  always.\n- Like tea.\n")
+    await a.run("k", "one")
+    await a.run("k", "two")
+    soul.write_text("- Be cheerful,\n  always.\n- Like tea.\n")
+    await a.run("k", "three")
+    await a.run("k", "four")
+    first, second, third, fourth = [i.queries[0] for i in fake_sdk.instances[-4:]]
+    assert not any("instructions_update" in q for q in (first, second, fourth))
+    assert third.index("No longer valid:\n- Be formal,\n  always.") < third.index("- Be cheerful,\n  always.")
+    assert "Like tea" not in third and third.endswith("three")
+    a.reset("k")
+    soul.write_text("- Be brief.\n")
+    await a.run("k", "five")  # a fresh session has the new system prompt anyway
+    assert "instructions_update" not in fake_sdk.instances[-1].queries[0]
+
+
+def test_prompt_change_note():
+    assert prompt_change_note("- a\n- b", "- a\n- b") == ""
+    assert "No longer valid" not in prompt_change_note("- a", "- a\n- b")
+    assert "Now valid" not in prompt_change_note("- a\n- b", "- a")

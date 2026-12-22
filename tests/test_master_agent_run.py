@@ -76,6 +76,7 @@ async def test_frozen_prompt_rebuilt_when_fragments_change(tmp_path, monkeypatch
     agent2 = MasterAgent(AgentConfig(workspace=tmp_path / "ws"), store, ["Agents: email, jobs"])
     await agent2.run("discord:1", "now?")
     assert "Agents: email, jobs" in seen[2]
+    assert store.get("discord:1").system_prompt == seen[2]
 
 
 class _Reached:

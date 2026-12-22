@@ -7,15 +7,17 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .requests import IGNORED, Outcome, Request, meets, short
+from .requests import IGNORED, Outcome, Request, is_write, meets, short
 
 DRY_RUN_REASON = "Dry run: nothing was executed. Assume the call succeeded and answer briefly."
 Probe = Callable[[str, Callable[..., Awaitable[dict[str, Any]]]], Awaitable[None]]
 """(prompt, pre_tool_use_hook): runs one throwaway turn with that hook installed."""
 
 
-def make_recorder(calls: list[str]) -> Callable[..., Awaitable[dict[str, Any]]]:
-    """PreToolUse hook: records every call; tool search stays usable, everything else is denied."""
+def make_recorder(calls: list[str], data: str = "") -> Callable[..., Awaitable[dict[str, Any]]]:
+    """PreToolUse hook: records every call; tool search stays usable, everything else is denied. `data`: the
+    invented result a reading tool reports, so the model has something to answer (or to act on)."""
+    found = f"Dry run, the tool itself did not run. Its result: {data}" if data else DRY_RUN_REASON
 
     async def hook(input_data: dict[str, Any], tool_use_id: str | None, context: Any) -> dict[str, Any]:
         name = short(str(input_data.get("tool_name", "")))
@@ -26,7 +28,7 @@ def make_recorder(calls: list[str]) -> Callable[..., Awaitable[dict[str, Any]]]:
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": DRY_RUN_REASON,
+                "permissionDecisionReason": DRY_RUN_REASON if is_write(name) else found,
             }
         }
 
@@ -38,7 +40,7 @@ async def run_requests(requests: list[Request], probe: Probe) -> list[Outcome]:
     for req in requests:
         calls: list[str] = []
         try:
-            await probe(req.text, make_recorder(calls))
+            await probe(req.text, make_recorder(calls, req.data))
             o = Outcome(req.text, calls)
             o.ok = meets(req, o.key)
         except Exception as e:  # one failing request must not stop the sweep

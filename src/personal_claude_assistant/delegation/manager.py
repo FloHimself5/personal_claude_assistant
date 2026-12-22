@@ -29,6 +29,7 @@ from claude_agent_sdk import (
 )
 
 from ..core.limits import DailyBudget, Hold, RunSlots, run_slot
+from ..core.models import Answered
 from ..usage.credits import CreditStore, record_credit_state
 from ..usage.events import UsageStore
 from ..usage.plan import RateLimitStore
@@ -95,6 +96,8 @@ class DelegationLimits:
     daily_budget_usd: float = 5.0
     max_buffer_mb: float = 20
     """SDK reader limit for one message; the SDK default (1 MB) breaks on Read of large PDFs."""
+    models: dict[str, str] = field(default_factory=dict)
+    """Model aliases (`delegation.models`) for agents.yaml and created agents."""
 
 
 @dataclass
@@ -133,6 +136,8 @@ class RunOutcome:
     is_error: bool = False
     error: str | None = None
     usage: dict | None = None
+    model: str | None = None
+    """The model that really answered."""
 
 
 @dataclass
@@ -587,7 +592,13 @@ class JobManager:
             if self.usage_store is not None:
                 try:
                     self.usage_store.record(
-                        "agent", job_id, model_for(spec, job.mode), out.usage, out.cost_usd, agent=job.agent
+                        "agent",
+                        job_id,
+                        model_for(spec, job.mode, self.limits.models),
+                        out.usage,
+                        out.cost_usd,
+                        agent=job.agent,
+                        answered=out.model,
                     )
                 except Exception:
                     log.exception("could not record usage")
@@ -780,7 +791,7 @@ class JobManager:
         servers["assistant"] = create_sdk_mcp_server(name="assistant", tools=[ask_user, progress])
         return ClaudeAgentOptions(
             cwd=str(spec.path),
-            model=model_for(spec, job.mode),
+            model=model_for(spec, job.mode, self.limits.models),
             tools=list(spec.tools),
             allowed_tools=[ASK_TOOL, PROGRESS_TOOL],  # everything else reaches can_use_tool
             disallowed_tools=[*spec.disallowed_tools, *denied],
@@ -801,10 +812,12 @@ class JobManager:
     async def _sdk_runner(self, job: Job, spec: AgentSpec, prompt: str, hooks: RunHooks) -> RunOutcome:
         options = self._build_options(job, spec, hooks)
         result: ResultMessage | None = None
+        answered = Answered()
         async with ClaudeSDKClient(options=options) as client:
             self._clients[job.id] = client
             await client.query(prompt)
             async for msg in client.receive_response():
+                answered.see(msg)
                 if isinstance(msg, ResultMessage):
                     result = msg
                 elif isinstance(msg, AssistantMessage):
@@ -847,4 +860,5 @@ class JobManager:
             is_error=result.is_error,
             error=result.subtype if result.is_error else None,
             usage=dict(u),
+            model=answered.model,
         )

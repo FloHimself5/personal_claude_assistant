@@ -48,6 +48,8 @@ class UsageStore:
         for col in ("total_ms", "tool_calls"):  # added later: migrate older databases in place
             if col not in cols:
                 self._db.execute(f"ALTER TABLE usage_events ADD COLUMN {col} INTEGER NULL")
+        if "configured_model" not in cols:
+            self._db.execute("ALTER TABLE usage_events ADD COLUMN configured_model TEXT NULL")
         self._db.commit()
 
     def record(
@@ -61,21 +63,24 @@ class UsageStore:
         ts: datetime | None = None,
         total_ms: int | None = None,
         tool_calls: int | None = None,
+        answered: str | None = None,
     ) -> None:
-        """total_ms / tool_calls: wall time and tool uses of the run, when known."""
+        """total_ms / tool_calls: wall time and tool uses of the run, when known. `model` is the configured
+        model, `answered` the one that really answered: that one is stored as `model`, the configured one as
+        `configured_model` ("" = none set, NULL = the answering model is not known)."""
         u = usage or {}
         tool = u.get("server_tool_use") or {}
         self._db.execute(
             """INSERT INTO usage_events (ts, source, ref, agent, model, input_tokens,
                 cache_creation_tokens, cache_read_tokens, output_tokens, cost_usd, web_search_requests,
-                total_ms, tool_calls)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                total_ms, tool_calls, configured_model)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 _iso(ts or datetime.now(UTC)),
                 source,
                 ref,
                 agent,
-                model,
+                answered or model,
                 _int(u.get("input_tokens")),
                 _int(u.get("cache_creation_input_tokens")),
                 _int(u.get("cache_read_input_tokens")),
@@ -84,6 +89,7 @@ class UsageStore:
                 _int(tool.get("web_search_requests") if isinstance(tool, dict) else 0),
                 total_ms,
                 tool_calls,
+                (model or "") if answered else None,
             ),
         )
         self._db.commit()
@@ -141,6 +147,23 @@ class UsageStore:
                 SUM(cache_read_tokens) AS cache_read_tokens, SUM(output_tokens) AS output_tokens,
                 SUM(cost_usd) AS cost_usd
             FROM usage_events WHERE ts >= ? GROUP BY 1 ORDER BY cost_usd DESC""",
+            (_iso(since),),
+        )
+        return [dict(r) for r in rows]
+
+    def last_run(self, source: str, ref: str) -> dict[str, Any] | None:
+        """The newest row of a source and ref (e.g. one chat)."""
+        row = self._db.execute(
+            "SELECT * FROM usage_events WHERE source = ? AND ref = ? ORDER BY id DESC LIMIT 1", (source, ref)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def last_per_job(self, since: datetime) -> list[dict[str, Any]]:
+        """The newest row per source and agent whose answering model is known."""
+        rows = self._db.execute(
+            """SELECT * FROM usage_events WHERE id IN (
+                SELECT MAX(id) FROM usage_events WHERE ts >= ? AND configured_model IS NOT NULL
+                GROUP BY source, COALESCE(agent, '')) ORDER BY id""",
             (_iso(since),),
         )
         return [dict(r) for r in rows]

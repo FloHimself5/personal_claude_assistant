@@ -154,7 +154,7 @@ async def test_confirm_required_and_create(env):
     out = await handlers["create_agent"](args)
     assert "Created" in out["content"][0]["text"]
     spec = reg["proof"]
-    assert spec.model == "claude-opus-5-6" and spec.max_turns == 20 and spec.max_budget_usd == 3.0
+    assert spec.model == "opus" and spec.max_turns == 20 and spec.max_budget_usd == 3.0
     assert spec.mcp_servers == [] and spec.tools == ["Read", "Glob", "Grep"]
     assert (spec.path / "thesis.pdf").read_bytes() == b"pdf" and "Check citations" in spec.instructions
     assert changes == [1]
@@ -188,7 +188,7 @@ async def test_persistence_merge_and_expiry(env):
     static = load_registry(agents_yaml)
     dyn2, reg2 = make(env, static, clock)
     dyn2.load()
-    assert reg2["keep"].description == "static" and reg2["temp"].model == "claude-haiku-5-5"
+    assert reg2["keep"].description == "static" and reg2["temp"].model == "haiku"
     assert reg2["temp"].rules and reg2["temp"].instructions
 
     # Use keeps it alive; then a week unused expires it (persistent ones stay)

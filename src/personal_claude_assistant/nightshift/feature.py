@@ -10,6 +10,7 @@ from typing import Any
 from ..config import NightShiftConfig
 from ..core.feature import BackgroundTask, DashboardPanel, Feature, FeatureContext, IncomingHook
 from ..core.interfaces import Card, CommandHandler, admin_only
+from ..core.models import resolve_model
 from ..core.notice import make_notice
 from ..debugger.nightly import FileLock
 
@@ -50,6 +51,7 @@ class NightShiftFeature(Feature):
                 notice=make_notice("needs_you", open="chat", inbox_id="nightshift:ask"),
             )
 
+        cfg.model = resolve_model(cfg.model, settings.delegation.models) or cfg.model
         repo = (cfg.repo or settings.base_dir).expanduser()
         from ..core.limits import RunSlots
 

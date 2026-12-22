@@ -18,12 +18,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..core.models import newer_default, same_model
 from ..diagnostics.redact import hide_personal
 
 CAL_HINT = "run `uv run calendar-auth`"
 ZEPP_HINT = "check ZEPP_EMAIL / ZEPP_PASSWORD in .env and the Zepp app login"
 CLAUDE_HINT = "run `claude` in a terminal and /login"
 PATH_HINT = "install it or add its folder to the service's PATH (LaunchAgent), then restart"
+MODELS_HINT = "scripts/update_models.py lists and changes the old IDs; in a chat: /model"
 MB = 1024 * 1024
 GB = 1024 * MB
 
@@ -294,6 +296,24 @@ async def check_claude(
     if age > stale_days * 86400:
         return Check(name, False, detail + " (stale)", CLAUDE_HINT)
     return Check(name, True, detail)
+
+
+async def check_models(outdated: Callable[[], list[str]], runs: Callable[[], list[dict[str, Any]]]) -> Check:
+    """Config names an older model generation than the defaults, or another model answered than configured."""
+    name = "Models"
+    problems = outdated()
+    used: set[str] = set()
+    for r in runs():
+        job, configured, model = r["agent"] or r["source"], r["configured_model"], r["model"]
+        used.add(str(model))
+        if configured and not same_model(configured, model):
+            problems.append(f"{job}: configured {configured}, answered by {model}")
+        elif not configured and (new := newer_default(model)):
+            problems.append(f"{job}: no model set, Claude Code picked {model} (now {new})")
+    if problems:
+        more = f" (+{len(problems) - 6} more)" if len(problems) > 6 else ""
+        return Check(name, False, "; ".join(problems[:6]) + more, MODELS_HINT)
+    return Check(name, True, f"answering: {', '.join(sorted(used))}" if used else "no runs recorded yet")
 
 
 def latest_event(rate_limits: Any, usage_store: Any) -> datetime | None:

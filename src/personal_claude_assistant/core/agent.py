@@ -38,7 +38,8 @@ from ..util.child_env import withheld_env
 from .guard import FILE_TOOLS, FILE_TOOLS_MATCHER, make_workspace_guard
 from .kiosk import filter_kiosk_tools, is_kiosk_session, kiosk_prompt, make_kiosk_guard
 from .limits import WAITING_TEXT, DailyBudget, RunSlots, retry_delay, run_slot
-from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt
+from .models import Answered, resolve_model, same_model
+from .prompt import MINIMAL_PROMPT, build_memory_context, build_system_prompt, prompt_change_note
 from .sessions import SessionStore
 from .tool_search import (
     DEFAULT_CORE_TOOLS,
@@ -62,6 +63,17 @@ class AgentReply:
     session_id: str | None = None
     cost_usd: float | None = None
     is_error: bool = False
+
+
+@dataclass
+class ProbeResult:
+    """What `MasterAgent.probe` saw besides the tool calls."""
+
+    text: str = ""
+    model: str | None = None
+    """The model that answered."""
+    cost_usd: float = 0.0
+    error: str = ""
 
 
 class AgentRunner(Protocol):
@@ -221,9 +233,11 @@ class MasterAgent:
         result: ResultMessage,
         cost: float | None = None,
         model: str | None = None,
+        answered: str | None = None,
         **timing: int | None,
     ) -> None:
-        """timing: optional total_ms / tool_calls for the usage row."""
+        """model: the configured one; answered: the one that really answered.
+        timing: optional total_ms / tool_calls for the usage row."""
         if self.usage_store is None:
             return
         try:
@@ -233,18 +247,23 @@ class MasterAgent:
                 model or self._model(session_key),
                 result.usage,
                 result.total_cost_usd if cost is None else cost,
+                answered=answered,
                 **timing,
             )
         except Exception:
             log.exception("could not record usage")
 
     def _model(self, key: str) -> str | None:
-        return self.store.get_model(key) or self.cfg.model
+        return self.resolve_model(self.store.get_model(key) or self.cfg.model)
+
+    def resolve_model(self, name: str | None) -> str | None:
+        """Full ID of a model name (`agent.models`, then the defaults); every run goes through this."""
+        return resolve_model(name, self.cfg.models)
 
     def _summary_model(self, key: str) -> str | None:
         """Model for summary calls (cheaper than the session's); falls back to the session model."""
         name = (self.cfg.summary_model or "").strip()
-        return (self.cfg.models.get(name.lower()) or name) if name else self._model(key)
+        return self.resolve_model(name) if name else self._model(key)
 
     def _build_prompt(self, now: datetime, *, with_memory: bool = False, tool_notes: bool = True) -> str:
         """The static system prompt (cacheable); MEMORY.md and notes only when `with_memory`. Without
@@ -346,7 +365,7 @@ class MasterAgent:
             skills=[],
             permission_mode="dontAsk",  # anything not explicitly allowed is denied, never prompts
             setting_sources=[],  # isolate from ~/.claude and project settings; we build the prompt
-            model=model,
+            model=self.resolve_model(model),
             max_turns=1 if summary else self.cfg.max_turns,
             max_budget_usd=self.cfg.max_budget_usd_per_message,
             resume=resume,
@@ -453,9 +472,12 @@ class MasterAgent:
             kiosk_prompt(session_key) if kiosk else self._build_prompt(now)
         )  # no persona, notes or profile
         frozen = info.system_prompt if info and info.system_prompt else None
-        if frozen and frozen != system_prompt:
-            # The static part changed (persona file, new agent...): the rebuilt prompt is stored below.
-            log.info("system prompt outdated for %s, rebuilding", session_key)
+        change = ""
+        if resume and frozen and frozen != system_prompt:
+            # The static part changed (persona file, new agent...). A resumed session keeps its first system
+            # prompt, so the change rides in this user turn; the new prompt is stored below (told once).
+            change = prompt_change_note(frozen, system_prompt)
+            log.info("system prompt outdated for %s: change told in this turn", session_key)
         texts: list[str] = []
         result: ResultMessage | None = None
 
@@ -478,6 +500,7 @@ class MasterAgent:
         tools: Counter[str] = Counter()
         order: list[str] = []
         first_text_ms: int | None = None
+        answered = Answered()
         async with contextlib.AsyncExitStack() as stack:
             if context is not None:
                 stack.callback(context.cancel)  # no-op once done; no stray fetch when the start fails
@@ -487,9 +510,11 @@ class MasterAgent:
             head = f"[{now:%a %d.%m.%Y %H:%M}]" + (f" {line}\n" if line else " ")
             if not resume and not kiosk:  # fresh session: profile, open items and notes ride in the user turn
                 head = self._memory_block(now) + head
+            head = change + head
             content = user_content(head + prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
+                answered.see(msg)
                 if isinstance(msg, AssistantMessage):
                     uses = [b.name for b in msg.content if isinstance(b, ToolUseBlock)]
                     tools.update(n.rsplit("__", 1)[-1] for n in uses)
@@ -527,7 +552,16 @@ class MasterAgent:
         n_tools = sum(tools.values())
         # the SDK reports a running total per session; take this turn's share before record_turn
         turn_cost = self.store.cost_delta(session_key, result.session_id, result.total_cost_usd)
-        self._record_usage("jarvis", session_key, result, turn_cost, total_ms=total_ms, tool_calls=n_tools)
+        self._record_usage(
+            "jarvis",
+            session_key,
+            result,
+            turn_cost,
+            model=options.model,
+            answered=answered.model,
+            total_ms=total_ms,
+            tool_calls=n_tools,
+        )
         self.store.record_turn(session_key, result.session_id, turn_cost, usage, system_prompt)
         self.store.set_sdk_total(session_key, result.total_cost_usd)
 
@@ -539,9 +573,10 @@ class MasterAgent:
         cache_read = int(usage.get("cache_read_input_tokens") or 0)
         total_in = int(usage.get("input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
         log.info(
-            "turn done key=%s turns=%s in=%s cache_read=%s out=%s cost=%s error=%s "
+            "turn done key=%s model=%s turns=%s in=%s cache_read=%s out=%s cost=%s error=%s "
             "ms: context=%s connect=%s first_text=%s total=%s api=%s tools=%s",
             session_key,
+            answered.model or options.model,
             result.num_turns,
             total_in + cache_read,
             cache_read,
@@ -580,6 +615,7 @@ class MasterAgent:
             else self._build_prompt(datetime.now().astimezone(), with_memory=True, tool_notes=False)
         )
         options = self._options(None, system, model or self.cfg.model, summary=True)
+        answered = Answered()
         options.tools = []  # no history to resume, so not even ToolSearch (kept for summaries of a session)
         result: ResultMessage | None = None
         async with (
@@ -589,6 +625,7 @@ class MasterAgent:
             content = user_content(prompt, images)
             await client.query(content if isinstance(content, str) else _stream_one(content))
             async for msg in client.receive_response():
+                answered.see(msg)
                 if isinstance(msg, ResultMessage):
                     result = msg
                 elif isinstance(msg, RateLimitEvent):
@@ -599,7 +636,12 @@ class MasterAgent:
         if self.usage_store is not None:
             try:
                 self.usage_store.record(
-                    source, ref, model or self.cfg.model, result.usage, result.total_cost_usd
+                    source,
+                    ref,
+                    options.model,
+                    result.usage,
+                    result.total_cost_usd,
+                    answered=answered.model,
                 )
             except Exception:
                 log.exception("could not record usage")
@@ -607,20 +649,28 @@ class MasterAgent:
 
     async def probe(
         self, prompt: str, hook: Callable[..., Awaitable[dict[str, Any]]], *, model: str | None = None
-    ) -> None:
+    ) -> ProbeResult:
         """One throwaway turn (no stored session, no usage row) with `hook` as the only PreToolUse hook,
         so the caller can record and deny every tool call (tool-choice regression, regression/)."""
         now = datetime.now().astimezone()
         options = self._options(
             None, self._build_prompt(now), model or self.cfg.model, session_key="regression:probe"
         )
-        options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]}
+        # a hook that fails must block the call: nothing may ever run here
+        options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=[hook], on_failure="block")]}
         options.max_turns = min(options.max_turns or 6, 6)
+        out, answered = ProbeResult(), Answered()
         async with run_slot(self.run_slots, label="regression"), ClaudeSDKClient(options=options) as client:
             await client.query(f"[{now:%a %d.%m.%Y %H:%M}] {prompt}")
             async for msg in client.receive_response():
+                answered.see(msg)
                 if isinstance(msg, RateLimitEvent):
                     self._record_rate_limit(msg)
+                elif isinstance(msg, ResultMessage):
+                    out.text, out.cost_usd = (msg.result or "").strip(), msg.total_cost_usd or 0.0
+                    out.error = (msg.subtype or "error") if msg.is_error else ""
+        out.model = answered.model
+        return out
 
     async def summarize_and_reset(self, session_key: str) -> str | None:
         info = self.store.get(session_key)
@@ -639,12 +689,14 @@ class MasterAgent:
                 summary=True,
             )
             result: ResultMessage | None = None
+            answered = Answered()
             async with (
                 run_slot(self.run_slots, label=f"summary {session_key}"),
                 ClaudeSDKClient(options=options) as client,
             ):
                 await client.query(SUMMARY_PROMPT)
                 async for msg in client.receive_response():
+                    answered.see(msg)
                     if isinstance(msg, ResultMessage):
                         result = msg
                     elif isinstance(msg, RateLimitEvent):
@@ -653,7 +705,9 @@ class MasterAgent:
                 raise RuntimeError(f"summary call failed: {result.subtype if result else 'no result'}")
             # the resumed session's total is a running one: record only this call's share
             cost = self.store.cost_delta(session_key, result.session_id, result.total_cost_usd)
-            self._record_usage("summary", session_key, result, cost, model=self._summary_model(session_key))
+            self._record_usage(
+                "summary", session_key, result, cost, model=options.model, answered=answered.model
+            )
         except Exception as e:
             delay = retry_delay(self.rate_limit_store)
             self._summary_retry_at[session_key] = datetime.now().astimezone() + delay
@@ -692,22 +746,33 @@ class MasterAgent:
         alias = alias.strip().lower()
         if alias == "default":
             self.store.set_model(session_key, None)
-            return self.cfg.model or "default"
+            return self.resolve_model(self.cfg.model) or "default"
         model = self.cfg.models.get(alias)
         if model is None:
             options = ", ".join([*self.cfg.models, "default"])
             raise ValueError(f"Unknown model '{alias}'. Available: {options}")
-        self.store.set_model(session_key, model)
+        self.store.set_model(session_key, alias)  # not the ID: a new generation in the config applies at once
         return model
 
     def reset(self, session_key: str) -> None:
         self.store.reset(session_key)
 
+    def _answered_note(self, session_key: str) -> str:
+        """` · last answer: <model>` for /status, marked when it is not the configured model."""
+        row = None
+        if self.usage_store is not None and hasattr(self.usage_store, "last_run"):
+            row = self.usage_store.last_run("jarvis", session_key)
+        if row is None or row["configured_model"] is None:
+            return ""
+        configured = row["configured_model"]
+        differs = f" ⚠️ configured was {configured}" if configured else " (Claude Code's default)"
+        return f" · last answer: {row['model']}" + ("" if same_model(configured, row["model"]) else differs)
+
     def status(self, session_key: str) -> str:
         info = self.store.get(session_key)
         sid = info.sdk_session_id if info else None
         lines = [
-            f"model: {self.current_model(session_key)}",
+            f"model: {self.current_model(session_key)}{self._answered_note(session_key)}",
             f"session: {sid[:8] + '…' if sid else 'new'}",
             f"turns: {info.turns if info else 0}",
         ]

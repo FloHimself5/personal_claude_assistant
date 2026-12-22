@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import Any
 
+from ..core.models import newer_default, outdated_models
 from .checks import (
     Check,
     CheckFn,
@@ -18,6 +19,7 @@ from .checks import (
     check_discord,
     check_disk,
     check_mcp,
+    check_models,
     check_quotes,
     check_weather,
     check_zepp,
@@ -45,6 +47,7 @@ def build_checks(
     kv: Any = None,
     errors: Any = None,
     connectivity: Any = None,
+    session_store: Any = None,
 ) -> dict[str, CheckFn]:
     """One check per configured integration (unconfigured ones are left out)."""
     checks: dict[str, CheckFn] = {}
@@ -69,6 +72,9 @@ def build_checks(
         checks["Zepp credentials"] = check_zepp_unused
     checks.update(_mcp_checks(registry or {}))
     checks["Claude"] = partial(check_claude, lambda: latest_event(rate_limits, usage_store))
+    checks["Models"] = partial(
+        check_models, lambda: _outdated(settings, registry, session_store), lambda: _recent_runs(usage_store)
+    )
     if credits is not None:
         checks["Credits"] = partial(check_credits, credits.aestimate, settings.doctor.credits_warn_below)
     rt = settings.routines
@@ -107,6 +113,17 @@ def build_checks(
     return checks
 
 
+def _outdated(settings: Any, registry: Any, session_store: Any) -> list[str]:
+    out = outdated_models(settings, registry)
+    chats = session_store.list_models().values() if session_store is not None else ()
+    old = sorted({m for m in chats if newer_default(m)})
+    return out + [f"/model choice of a chat: {m} (now {newer_default(m)})" for m in old]
+
+
+def _recent_runs(usage_store: Any) -> list[dict[str, Any]]:
+    return usage_store.last_per_job(datetime.now(UTC) - timedelta(days=3)) if usage_store is not None else []
+
+
 def _mcp_checks(registry: dict[str, Any]) -> dict[str, CheckFn]:
     from ..delegation.registry import resolve_mcp_servers
 
@@ -132,8 +149,6 @@ def _quote_symbol(rt: Any, portfolio: Any) -> str | None:
 
 
 def _weather_fetch(settings: Any, kv: Any):
-    from datetime import datetime
-
     from ..routines.collectors import CollectCtx, weather
 
     async def fetch() -> Any:
