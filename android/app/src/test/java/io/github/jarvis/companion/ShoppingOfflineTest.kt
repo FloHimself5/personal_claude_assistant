@@ -2,6 +2,7 @@ package io.github.jarvis.companion
 
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.OfflineCache
+import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.OfflineQueue
 import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.ShopEntry
@@ -33,12 +34,15 @@ class ShoppingOfflineTest {
         dir.deleteRecursively()
     }
 
+    /** Moves the phone's clock, past the undo time of a delete. */
+    @Volatile private var ahead = 0L
+
     /** One app start: a fresh queue, cache and controller on the same files. */
     private inner class App(url: String?) {
         private val scope = CoroutineScope(Dispatchers.Default.limitedParallelism(1) + Job()).also { scopes += it }
         private val api = url?.let { Api(it, "t") }
         val queue = OfflineQueue(File(dir, "queue.json"))
-        val offline = OfflineController(scope, { api }, queue, onChatSent = {})
+        val offline = OfflineController(scope, { api }, queue, onChatSent = {}, now = { System.currentTimeMillis() + ahead })
         val kitchen = KitchenController(scope, { api }, { errors += it.message.orEmpty() }, S, cache = OfflineCache(File(dir, "cache.json"))).also { it.offline = offline }
         val names get() = kitchen.state.value.shopping.map { it.text }
         fun stop() = scope.cancel()
@@ -93,6 +97,7 @@ class ShoppingOfflineTest {
             stop()
         }
         k.log.clear()
+        ahead = OfflineLogic.UNDO_MS
         k.onPost = { k.rows.removeAt(0) } // first the tick of 1, then the delete of 2
         App(k.server.url).apply {
             offline.flush()

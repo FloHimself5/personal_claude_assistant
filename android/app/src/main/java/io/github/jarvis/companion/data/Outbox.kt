@@ -42,6 +42,7 @@ object OutboxLogic {
     fun label(kind: String, text: String): String = when (kind) {
         QueuedOp.SHOPPING, QueuedOp.SHOP_EDIT -> runCatching { JSONObject(text).optString("name") }.getOrNull().orEmpty().ifBlank { text }.let(::preview)
         QueuedOp.CHAT, QueuedOp.NOTE -> preview(text)
+        QueuedOp.MAIL_ARCHIVE -> runCatching { JSONObject(text).getJSONArray("ids").length() }.getOrDefault(1).toString()
         else -> runCatching { JSONObject(text).let { it.optString("title").ifBlank { it.optString("name") }.ifBlank { it.optString("text") } } }
             .getOrNull().orEmpty().ifBlank { kind }.let(::preview)
     }

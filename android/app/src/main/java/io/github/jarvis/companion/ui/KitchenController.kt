@@ -21,7 +21,9 @@ import io.github.jarvis.companion.data.Strings
 import io.github.jarvis.companion.data.UseItUp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -310,9 +312,22 @@ class KitchenController(
 
     fun removeShopping(id: Int) {
         val local = ShoppingOffline.localAdd(shoppingOps(), id)
-        if (local != null) offline?.drop(local.id) else submitEdit(ShoppingOffline.REMOVE, id)
+        val key = ShoppingOffline.editId(ShoppingOffline.REMOVE, id)
+        val row = _state.value.shopping.firstOrNull { it.id == id }
+        if (local != null) offline?.drop(local.id)
+        else offline?.submitHeld(QueuedOp.SHOP_EDIT, key, ShoppingOffline.edit(ShoppingOffline.REMOVE, id, row?.text.orEmpty()).toString())
         showShopping()
+        _undo.tryEmit(Undo {
+            if (local != null) offline?.submit(QueuedOp.SHOPPING, local.id, local.text) // same client id: never added twice
+            else if (offline?.takeBack(key) == false) row?.let { addShopping(it.text, it.qty, it.unit) }
+            showShopping()
+        })
     }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each deleted shopping item so the page can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
 
     // --- stock ---
     /** Changes a row by [delta] (in its own unit); `remove` when negative. */

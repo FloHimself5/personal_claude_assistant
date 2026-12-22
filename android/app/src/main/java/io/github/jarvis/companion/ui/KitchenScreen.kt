@@ -32,6 +32,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -59,7 +63,10 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
     val fridgeUi by kitchen.fridge.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (fridgeUi.available == null) kitchen.fridge.probe() }
 
-    Column(modifier.fillMaxSize()) {
+    val snackbar = remember { SnackbarHostState() }
+    UndoBar(kitchen.undo, snackbar) { res, _ -> res.getString(R.string.lists_item_removed) }
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 MonoLabel(stringResource(R.string.ui_kitchen_counts, ui.shopping.size, ui.stock.size))
@@ -101,6 +108,8 @@ fun KitchenScreen(kitchen: KitchenController, modifier: Modifier = Modifier, ini
                 }
             }
         }
+    }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     ui.candidate?.let { ScanConfirmSheet(it, kitchen, scanNext = scan) }
     ui.detail?.let { RecipeDetailDialog(it, kitchen) }

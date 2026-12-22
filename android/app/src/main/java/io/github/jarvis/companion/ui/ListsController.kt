@@ -9,7 +9,9 @@ import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -231,29 +233,29 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         }
     }
 
-    /** Take an item off the screen only (swipe); [commitRemove] deletes it for real, [restore] puts it back. Returns its position. */
-    fun hide(id: Int): Pair<Int, io.github.jarvis.companion.data.ListItem>? {
-        val d = _state.value.detail ?: return null
-        val i = d.items.indexOfFirst { it.id == id }
-        if (i < 0) return null
-        val item = d.items[i]
-        update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
-        return i to item
-    }
-
-    fun restore(at: Pair<Int, io.github.jarvis.companion.data.ListItem>) =
-        update { cur -> withItems(cur, ListsLogic.insertAt(cur.items, at.first, at.second)) }
-
-    fun commitRemove(id: Int) {
-        val d = _state.value.detail ?: return
-        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
-    }
-
+    /** Swipe delete: off the list at once, sent after the undo time (see [OfflineController.submitHeld]). */
     fun remove(id: Int) {
         val d = _state.value.detail ?: return
+        val q = offline ?: return
+        val ref = d.summary.id
+        val at = d.items.indexOfFirst { it.id == id }
+        val item = d.items.getOrNull(at) ?: return
+        val key = "le:delete:$ref:$id"
+        // added on this phone and not sent yet: its queued add is all there is to delete
+        val local = if (item.clientId.isNotEmpty()) q.queued(QueuedOp.LIST).firstOrNull { it.id == ListsLogic.opId(ref, item.clientId) } else null
         update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
-        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
+        if (local != null) q.drop(local.id)
+        else q.submitHeld(QueuedOp.LIST_EDIT, key, JSONObject().put("op", "delete").put("ref", ref).put("item_id", id).put("name", item.text).toString())
+        _undo.tryEmit(Undo {
+            if (local != null) q.submit(local.kind, local.id, local.text) else if (!q.takeBack(key)) return@Undo refresh()
+            update { cur -> if (cur.summary.id == ref) withItems(cur, ListsLogic.insertAt(cur.items, at, item)) else cur }
+        })
     }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each deleted item so the page can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
 
     fun move(id: Int, delta: Int) {
         val d = _state.value.detail ?: return

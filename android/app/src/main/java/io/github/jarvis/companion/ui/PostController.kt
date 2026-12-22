@@ -7,11 +7,16 @@ import io.github.jarvis.companion.data.MailDraftStore
 import io.github.jarvis.companion.data.MailItem
 import io.github.jarvis.companion.data.MailLogic
 import io.github.jarvis.companion.data.MailSettings
+import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class PostUi(
@@ -86,11 +91,20 @@ class PostController(
         }
     }
 
-    fun refresh() = run { a ->
+    fun refresh() = run { a -> load(a) }
+
+    /** Counts the reads: an older answer must not replace a newer one (archived mails would flash back). */
+    private var reads = 0
+
+    private suspend fun load(a: Api) {
+        val n = ++reads
         val o = a.mail()
+        if (n != reads) return
+        val gone = leaving()
+        val mails = MailLogic.without(o.mails, gone)
         _state.update {
             it.copy(
-                mails = o.mails, counts = o.counts, settings = o.settings, loaded = true, error = null,
+                mails = mails, counts = if (gone.isEmpty()) o.counts else MailLogic.counts(mails), settings = o.settings, loaded = true, error = null,
                 markRead = if (it.loaded) it.markRead else o.settings.markReadOnArchive,
             )
         }
@@ -274,16 +288,51 @@ class PostController(
         archive(ids)
     }
 
-    fun archive(ids: List<Int>) {
-        val markRead = _state.value.markRead
-        run { a ->
-            val n = a.mailArchive(ids, markRead)
-            _state.update {
-                val mails = MailLogic.without(it.mails, ids.toSet())
-                it.copy(mails = mails, counts = MailLogic.counts(mails), kept = it.kept - ids.toSet(), open = if (it.open?.id in ids) null else it.open, toast = n.toString())
-            }
-            onChanged()
+    /** The shared outbox; set by the view model (registers the archive sender). Only mail ids go in, never content. */
+    var offline: OfflineController? = null
+        set(v) {
+            field = v
+            v?.register(QueuedOp.MAIL_ARCHIVE) { a, op -> sendArchive(a, JSONObject(op.text)) }
         }
+
+    /** Mails archived on this phone that the server does not know about yet (a refused one is back on the list). */
+    private fun leaving(): Set<Int> = offline?.queued(QueuedOp.MAIL_ARCHIVE).orEmpty().filter { !it.failed }
+        .flatMap { op -> JSONObject(op.text).optJSONArray("ids")?.let { a -> (0 until a.length()).map(a::getInt) }.orEmpty() }.toSet()
+
+    private suspend fun sendArchive(a: Api, o: JSONObject) {
+        val ids = o.getJSONArray("ids")
+        try {
+            a.mailArchive((0 until ids.length()).map(ids::getInt), o.optBoolean("mark_read"))
+        } catch (e: Exception) {
+            if (e is ApiException && !OfflineLogic.isOffline(e) && e.code != 429) scope.launch { runCatching { load(a) }; fail(e) } // the mails come back, with the reason
+            throw e
+        }
+        refresh()
+        onChanged()
+    }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each archive (one mail or all advertising) so the page can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
+
+    /** The mails leave the list at once; the mail server hears of it after the undo time. */
+    fun archive(ids: List<Int>) {
+        val q = offline ?: return
+        keepEdits()
+        val key = "ma:" + OfflineLogic.newId()
+        val gone = _state.value.mails.filter { it.id in ids }
+        q.submitHeld(QueuedOp.MAIL_ARCHIVE, key, JSONObject().put("ids", JSONArray(ids)).put("mark_read", _state.value.markRead).toString())
+        _state.update {
+            val mails = MailLogic.without(it.mails, ids.toSet())
+            it.copy(mails = mails, counts = MailLogic.counts(mails), kept = it.kept - ids.toSet(), open = if (it.open?.id in ids) null else it.open)
+        }
+        _undo.tryEmit(Undo(ids.size) {
+            if (q.takeBack(key)) _state.update {
+                val mails = (it.mails + gone).distinctBy { m -> m.id }
+                it.copy(mails = mails, counts = MailLogic.counts(mails))
+            } else refresh()
+        })
     }
 
     fun done(m: MailItem) = run { a ->

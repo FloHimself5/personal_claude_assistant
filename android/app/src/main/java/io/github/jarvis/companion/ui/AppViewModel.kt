@@ -239,7 +239,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val post = PostController(
         safeScope, { api },
         drafts = io.github.jarvis.companion.data.MailDraftStore(java.io.File(app.filesDir, "mail_drafts.sealed"), io.github.jarvis.companion.data.KeystoreBox("companion_draft_key")),
-    ) { inbox.refreshSoon() }
+    ) { inbox.refreshSoon() }.also { it.offline = offline }
 
     /** Self-update: checks `/app/update` on start/resume (at most every 6 h). */
     val update = io.github.jarvis.companion.update.UpdateController(app, safeScope) { api }

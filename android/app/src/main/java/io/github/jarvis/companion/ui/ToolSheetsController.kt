@@ -13,7 +13,9 @@ import io.github.jarvis.companion.data.TodosLogic
 import io.github.jarvis.companion.widget.CommuteData
 import io.github.jarvis.companion.widget.parseCommute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -167,11 +169,27 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     }
 
     fun deleteTodo(id: Int) {
-        val api = api() ?: return
+        val q = offline ?: return
+        val at = _todos.value.items.indexOfFirst { it.id == id }
+        val row = _todos.value.items.getOrNull(at)
+        val key = TodosLogic.opId(TodosLogic.DEL, id)
+        val local = if (TodosLogic.isLocal(id)) localOps(id) else emptyList()
         _todos.update { it.copy(items = TodosLogic.without(it.items, id)) }
-        if (TodosLogic.isLocal(id)) return dropLocal(id)
-        scope.launch { changeOrQueue(api, TodosLogic.opId(TodosLogic.DEL, id), JSONObject().put("op", TodosLogic.DEL).put("id", id)) }
+        if (TodosLogic.isLocal(id)) dropLocal(id)
+        else q.submitHeld(QueuedOp.TODO, key, JSONObject().put("op", TodosLogic.DEL).put("id", id).put("text", row?.text.orEmpty()).toString())
+        _undo.tryEmit(Undo {
+            val back = if (local.isEmpty()) q.takeBack(key) else true.also { local.forEach { o -> q.submit(o.kind, o.id, o.text) } }
+            if (back && row != null) _todos.update { it.copy(items = TodosLogic.insertAt(it.items, at, row)) } else refreshTodos()
+        })
     }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each deleted todo so the sheet can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
+
+    private fun localOps(id: Int): List<QueuedOp> =
+        offline?.queued(QueuedOp.TODO)?.filter { runCatching { JSONObject(it.text).optInt("tid") == id }.getOrDefault(false) }.orEmpty()
 
     /** Edits priority, repeat, project, due, remind time or text ([fields] as in `PATCH /todos/{id}`; null clears). */
     fun editTodo(id: Int, fields: JSONObject) {
@@ -197,7 +215,7 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
 
     /** A todo made offline and ticked or deleted before it went out: its queued add is simply dropped. */
     private fun dropLocal(id: Int) {
-        offline?.queued(QueuedOp.TODO)?.filter { runCatching { JSONObject(it.text).optInt("tid") == id }.getOrDefault(false) }?.forEach { offline?.drop(it.id) }
+        localOps(id).forEach { offline?.drop(it.id) }
     }
 
     private suspend fun changeOrQueue(a: Api, id: String, op: JSONObject) {

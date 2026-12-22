@@ -2212,4 +2212,6 @@
     <string name="post_unsent">Antwort noch nicht gesendet</string>
     <string name="post_continue_draft">Antwort weiterschreiben</string>
     <string name="post_keep_later">Für später behalten</string>
+    <string name="sync_kind_mail_archive">Mail archivieren</string>
+    <string name="ts_todo_deleted">Aufgabe gelöscht</string>
 </resources>

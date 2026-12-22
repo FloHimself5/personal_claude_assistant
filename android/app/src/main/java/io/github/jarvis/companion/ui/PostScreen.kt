@@ -3,6 +3,7 @@ package io.github.jarvis.companion.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,10 +65,15 @@ fun PostScreen(post: PostController) {
         if (MailLogic.shouldConfirmDiscard(ui.draft, ui.draftOriginal)) askDiscard = true else post.discardDraft()
     }
     BackHandler(enabled = ui.open != null) { if (ui.draft != null) draftBack() else post.close() }
-    when {
-        ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
-        ui.open != null -> MailDetail(ui, post)
-        else -> Overview(ui, post)
+    val snackbar = remember { SnackbarHostState() }
+    UndoBar(post.undo, snackbar) { res, u -> res.getString(R.string.post_archived, u.count) }
+    Box(Modifier.fillMaxSize()) {
+        when {
+            ui.open != null && ui.draft != null -> DraftEditor(ui, post, onBack = draftBack)
+            ui.open != null -> MailDetail(ui, post)
+            else -> Overview(ui, post)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     if (askDiscard && ui.draft != null) {
         AlertDialog(
@@ -135,7 +143,7 @@ private fun Overview(ui: PostUi, post: PostController) {
             item {
                 val text = when (t) {
                     "unsubscribed" -> stringResource(R.string.post_unsub_done)
-                    else -> t.toIntOrNull()?.let { stringResource(R.string.post_archived, it) } ?: t
+                    else -> t
                 }
                 Text(text, color = Jarvis.Accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { post.toastShown() })
             }
@@ -173,7 +181,7 @@ private fun Overview(ui: PostUi, post: PostController) {
     }
 }
 
-/** Swipe right = Done (handled), left = Archive. The row snaps back; it leaves the list only when the server confirmed (offline-safe). */
+/** Swipe right = Done (handled; leaves the list when the server confirmed), left = Archive (leaves at once, with Undo). */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun MailSwipe(m: MailItem, post: PostController, content: @Composable () -> Unit) {
