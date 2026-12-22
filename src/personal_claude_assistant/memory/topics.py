@@ -11,6 +11,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
+from ..util import atomic
+
 TOPICS: tuple[str, ...] = ("people", "places", "preferences", "projects")
 PROFILE = "profile"
 PROFILE_MAX = 1500
@@ -106,7 +108,7 @@ def _write_topic(p: Path, title: str, groups: list[tuple[str, list[str]]]) -> No
             lines += [f"## {heading}", ""]
         lines += [f"- {i}" for i in items] + [""]
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    atomic.write_text(p, "\n".join(lines).rstrip() + "\n")
 
 
 def cap_profile(text: str, limit: int = PROFILE_MAX) -> str:
@@ -160,7 +162,7 @@ def dedupe(p: Path) -> int:
             seen.add(key)
         out.append(line)
     if removed:
-        p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+        atomic.write_text(p, "\n".join(out).rstrip() + "\n")
     return removed
 
 
@@ -176,7 +178,7 @@ def append_facts(p: Path, title: str, facts: list[str]) -> int:
         return 0
     text = read(p) or f"# {title}\n"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text.rstrip() + "\n" + "\n".join(new) + "\n", encoding="utf-8")
+    atomic.write_text(p, text.rstrip() + "\n" + "\n".join(new) + "\n")
     return len(new)
 
 
@@ -192,7 +194,7 @@ def remove_facts(p: Path, keys: set[str]) -> int:
     lines = read(p).splitlines()
     kept = [ln for ln in lines if not (_BULLET.match(ln) and norm(ln) in keys)]
     if len(kept) != len(lines):
-        p.write_text("\n".join(kept).rstrip() + "\n", encoding="utf-8")
+        atomic.write_text(p, "\n".join(kept).rstrip() + "\n")
     return len(lines) - len(kept)
 
 
@@ -223,7 +225,7 @@ def write_index(ws: Path) -> None:
         lines.append(f"- memory/{t}.md: {len(bullets(read(path(ws, t))))} facts")
     n_open = len(bullets(read(ws / "memory" / "open.md")))
     lines.append(f"- memory/open.md: {n_open} open items")
-    (ws / MEMORY_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    atomic.write_text(ws / MEMORY_FILE, "\n".join(lines) + "\n")
 
 
 def replace_fact(p: Path, key: str, new: str) -> int:
@@ -238,6 +240,6 @@ def replace_fact(p: Path, key: str, new: str) -> int:
             ln = f"- {norm_bullet(new)}"
         out.append(ln)
     if changed:
-        p.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8")
+        atomic.write_text(p, "\n".join(out).rstrip() + "\n")
         dedupe(p)
     return changed

@@ -62,6 +62,27 @@ def test_backup_dir_inside_data_is_not_recursed(env):
     assert not list((data / "bk").rglob("bk"))
 
 
+def test_a_failed_run_neither_replaces_nor_counts_as_a_backup(env, monkeypatch):
+    svc, clock, _d = env
+    svc.cfg = BackupConfig(keep_daily=2, keep_weekly=1)
+    assert svc.run_sync().startswith("backup ok")
+    good = svc.dest / "2026-03-10" / "data" / "sub" / "kitchen.db"
+    copy = BackupService._copy_config
+
+    def full_disk(self, day, report):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(BackupService, "_copy_config", full_disk)
+    assert "FAILED" in svc.run_sync() and good.exists()  # `/backup now` on the same day
+    for _ in range(3):
+        clock.now += timedelta(days=1)
+        assert "FAILED" in svc.run_sync()
+    assert [p.name for p in svc.dest.iterdir()] == ["2026-03-10"]
+    monkeypatch.setattr(BackupService, "_copy_config", copy)
+    clock.now += timedelta(days=1)
+    assert svc.run_sync().startswith("backup ok") and good.exists()
+
+
 def test_rotation_keeps_daily_and_weekly(env):
     svc, clock, _d = env
     start = datetime(2026, 1, 1, 3, 0).astimezone()

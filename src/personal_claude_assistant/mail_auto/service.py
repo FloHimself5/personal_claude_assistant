@@ -36,6 +36,7 @@ from ..mail_triage import unsubscribe as unsub
 from ..mail_triage.events import MailArrived, MailMoved
 from ..mail_triage.redact import redact_many, restore
 from ..mail_triage.triage import BULK, REPLY, own_names
+from ..util import atomic
 from . import parse as P
 from .store import AutoStore
 
@@ -111,7 +112,7 @@ def add_rule(path: Path, line: str) -> bool:
                 last = i
         lines.insert(last + 1, line)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    atomic.write_text(path, "\n".join(lines) + "\n")
     return True
 
 
@@ -122,7 +123,7 @@ def remove_rule(path: Path, line: str) -> bool:
     kept = [ln for ln in lines if ln.strip() != line]
     if len(kept) == len(lines):
         return False
-    path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    atomic.write_text(path, "\n".join(kept) + "\n")
     return True
 
 
@@ -445,7 +446,8 @@ class MailAuto:
                 )  # fmt: skip
                 undo["draft"] = (await asyncio.to_thread(self.paperwork.draft_local, pdfs[:1], fields)).id
         if self.todos is not None and not inv.debit:
-            undo["todo"] = self.todos.add(inv.todo_text(), due=inv.due or None, source="mail_auto").id
+            t, dup = self.todos.add_checked(inv.todo_text(), due=inv.due or None, source="mail_auto")
+            undo["todo"] = 0 if dup else t.id  # one that was there before is not ours to take back
         self._pdfs.pop(int(p["mail_id"]), None)
         return {"undo": undo}
 

@@ -26,6 +26,8 @@ log = logging.getLogger("assistant")
 STATE_SUFFIXES = {".json", ".yaml", ".yml"}
 MAX_STATE_BYTES = 1024 * 1024
 _SECRET_HINTS = ("token", "cred", "secret", "password", "private", "key")
+PARTIAL = ".partial"
+"""Suffix of the folder a running (or failed) backup writes to."""
 STALE = timedelta(hours=36)
 REMIND = timedelta(days=3)
 DAY_FROM, DAY_TO = 8, 21
@@ -109,12 +111,13 @@ class BackupService:
     # ---- backup ----
     def backup(self) -> Path:
         """One dated folder with every db and small state file, the workspace and the config files. Returns
-        the folder; `report` (also BACKUP.json in it) says what was left out."""
+        the folder; `report` (also BACKUP.json in it) says what was left out. It gets its date only when it is
+        complete: a run that fails halfway neither replaces the day's good copy nor counts as a backup."""
         now = self.clock()
-        day = self.dest / now.date().isoformat()
+        final = self.dest / now.date().isoformat()
         _ensure_dir(self.dest, self.dest)
-        if day.exists():
-            shutil.rmtree(day)
+        self._drop_partial()
+        day = final.with_name(final.name + PARTIAL)
         _ensure_dir(day, self.dest)
         self.report = report = F.Report()
         for label, root in self.sources:
@@ -148,8 +151,15 @@ class BackupService:
         note = day / F.REPORT
         note.write_text(json.dumps(report.as_dict(), indent=1, ensure_ascii=False), encoding="utf-8")
         note.chmod(0o600)
+        if final.exists():
+            shutil.rmtree(final)
+        day.rename(final)
         self.rotate()
-        return day
+        return final
+
+    def _drop_partial(self) -> None:
+        for left in self.dest.glob("*" + PARTIAL):
+            shutil.rmtree(left, ignore_errors=True)
 
     def _copy_config(self, day: Path, report: F.Report) -> None:
         for p in self.config_files:
@@ -256,6 +266,7 @@ class BackupService:
                 self.state["recovered"] = True
         except Exception as e:  # noqa: BLE001 - recorded, never raised
             log.exception("backup failed")
+            self._drop_partial()  # half a copy is no backup, and on a full disk it is in the way
             self.state.update(
                 last_failure=now.isoformat(), failing=True, error=f"{type(e).__name__}: {str(e)[:120]}"
             )

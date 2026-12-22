@@ -192,7 +192,11 @@ class TransitService:
         if start is None:
             return None, cancelled
         target = datetime.fromisoformat(t.target)
-        js = await self.client.journeys(start, Place.from_json(t.dest), arrival=target, results=3)
+        try:
+            js = await self.client.journeys(start, Place.from_json(t.dest), arrival=target, results=3)
+        except TransitError as e:  # the stored plan still holds: the leave-by reminder must go out
+            log.info("replanning failed (%s); keeping the stored plan", e)
+            return None, cancelled
         return plan.choose(js, target), cancelled
 
     async def alternatives(self, t: Trip, n: int = 3) -> list[Journey]:

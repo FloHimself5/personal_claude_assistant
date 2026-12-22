@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.interfaces import Card, CardSection
 from ..diagnostics.redact import hide_personal, redact
 from ..diagnostics.tracker import ErrorStore, fingerprint
-from ..util.clock import seconds_until
+from ..util.clock import seconds_until, stopped_within
 from ..util.filelock import try_lock
 from ..util.text import short
 
@@ -227,11 +227,8 @@ class NightlyDebug:
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
-            try:
-                await asyncio.wait_for(stop.wait(), self._seconds_until())
+            if await stopped_within(stop, self._seconds_until()):
                 return
-            except TimeoutError:
-                pass
             try:
                 await self.run_once()
             except Exception:

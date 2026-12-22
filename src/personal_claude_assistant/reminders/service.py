@@ -19,6 +19,8 @@ from ..todos.store import Todo, TodoStore, parse_due
 log = logging.getLogger(__name__)
 
 SentKey = tuple[str, str]
+KEEP_DAYS = 30
+"""How long the store remembers what was sent."""
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,8 @@ def due_reminders(
         if timed:
             if short_notice(t, due, lead):
                 key = ("at", f"{t.id}|{t.due}")
-                if due <= now and key not in already_sent:
+                # up to KEEP_DAYS: the "sent" mark is gone after that, and the note must not come back
+                if due <= now < due + timedelta(days=KEEP_DAYS) and key not in already_sent:
                     out.append(Reminder(t.id, "at", f"⏰ {t.text} (#{t.id}, {due:%H:%M})", key))
                 continue
             if due - lead <= now < due:
@@ -154,7 +157,7 @@ class ReminderStore:
         rows = self._db.execute("SELECT key FROM reminders_sent").fetchall()
         return {tuple(r[0].split("|", 1)) for r in rows}  # type: ignore[misc]
 
-    def prune(self, now: datetime | None = None, days: int = 30) -> int:
+    def prune(self, now: datetime | None = None, days: int = KEEP_DAYS) -> int:
         cutoff = ((now or datetime.now()) - timedelta(days=days)).isoformat(timespec="seconds")
         cur = self._db.execute("DELETE FROM reminders_sent WHERE sent_at < ?", (cutoff,))
         self._db.commit()

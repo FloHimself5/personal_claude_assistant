@@ -57,6 +57,20 @@ def sort(known: Known | None = None, my_ids=None, **kw: Any) -> str:
     return classify(headers(**kw), {ME}, known or Known(), my_ids).category
 
 
+@pytest.mark.parametrize(
+    "date",
+    [
+        "Fri, 31 Dec 9999 23:59:59 -1200",
+        "Sat, 01 Jan 0001 00:00:00 +1200",
+        "not a date",
+        "Mon, 1 Jan 2024 00:00:00 +9999",
+    ],
+)
+def test_odd_date_headers_are_read_as_no_date(date):
+    h = headers(date=date)
+    assert h.sender == "pat@example.net" and h.subject == "Hello"
+
+
 # -- sorting rules -------------------------------------------------------------------------------
 
 

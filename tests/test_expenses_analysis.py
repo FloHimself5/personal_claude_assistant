@@ -349,3 +349,22 @@ async def test_app_api_query_breakdown_top(tmp_path, s):
         assert (await c.get("/api/v1/money/query", params={"period": "nope"}, headers=h)).status_code == 400
         assert (await c.get("/api/v1/money/query", params={"payer": "zed"}, headers=h)).status_code == 404
         assert (await c.get("/api/v1/money/query", params={"sort": "x"}, headers=h)).status_code == 400
+
+
+def test_month_names_without_a_year_mean_the_latest_one():
+    jan = date(2027, 1, 2)
+    assert parse_period("december", jan)[:2] == ("2026-12-01", "2026-12-31")
+    assert parse_period("january", jan)[:2] == ("2027-01-01", "2027-01-31")
+    assert parse_period("oct-dec", jan)[:2] == ("2026-10-01", "2026-12-31")
+    assert parse_period("december 2027", jan)[:2] == ("2027-12-01", "2027-12-31")
+
+
+def test_stats_page_sums_twelve_months_not_thirteen(tmp_path):
+    from personal_claude_assistant.expenses.web import stats_view
+
+    svc = ExpenseService(ExpenseStore(tmp_path / "s.db"), "alex", {"alex": "Alex"})
+    for m in range(1, 13):
+        svc.add("Rent", 10000, day=date(2026, m, 1))
+    svc.add("Rent", 10000, day=date(2027, 1, 1))
+    d = stats_view(svc, date(2027, 1, 15))
+    assert d["year_count"] == 12 and "1200.00" in d["year_total"]

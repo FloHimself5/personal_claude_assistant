@@ -23,7 +23,13 @@ def build_core(settings) -> App | None:
     allowed: dict[str, set[str]] = {}
 
     dc = settings.channels.discord
-    if dc.enabled:
+    app_on = settings.app.enabled and settings.dashboard.enabled
+    if dc.enabled and not settings.discord_token and app_on:  # Discord is on by default: maybe never wanted
+        log.error(
+            "DISCORD_TOKEN is missing: starting without Discord, the app only (put the token in .env, or set "
+            "channels.discord.enabled: false)."
+        )
+    elif dc.enabled:
         if not settings.discord_token:
             log.error("DISCORD_TOKEN is missing (put it in .env).")
             return None

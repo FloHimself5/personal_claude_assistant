@@ -37,6 +37,8 @@ log = logging.getLogger(__name__)
 GRACE = timedelta(minutes=30)
 """Held night items that the briefing did not take are released this long after quiet hours end."""
 KEEP = timedelta(hours=36)
+SAME_MORNING = timedelta(hours=20)
+"""A briefing that is built again shows the night's items again for this long, the next one does not."""
 MAX_LINES = 12
 LINE_MAX = 110
 
@@ -151,23 +153,25 @@ class NoticeGate:
 
     # ---- intake ---------------------------------------------------------------------------------
 
+    def holds(self, notice: Notice | None, has_actions: bool = False) -> str:
+        """Why a message would not go out right now: quiet | driving | digest; "" = it goes out."""
+        if notice is None or not notice.kind or notice.kind == PROGRESS:
+            return ""
+        if self.quiet_now():
+            return "" if notice.kind in PASS_QUIET else "quiet"
+        if self.driving_now():
+            passes = notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU)
+            return "" if passes else "driving"
+        if self.times and notice.tier == WHENEVER and notice.kind in DIGESTIBLE and not has_actions:
+            return "digest"
+        return ""
+
     def consider(
         self, text: str, notice: Notice | None, card: Card | None = None, has_actions: bool = False
     ) -> bool:
         """True when the message was taken (held for quiet hours or collected into a digest)."""
-        if notice is None or not notice.kind or notice.kind == PROGRESS:
-            return False
-        if self.quiet_now():
-            if notice.kind in PASS_QUIET:
-                return False
-            reason = "quiet"
-        elif self.driving_now():
-            if notice.kind in PASS_DRIVING or notice.tier not in (WHENEVER, FOR_YOU):
-                return False
-            reason = "driving"
-        elif self.times and notice.tier == WHENEVER and notice.kind in DIGESTIBLE and not has_actions:
-            reason = "digest"
-        else:
+        reason = self.holds(notice, has_actions)
+        if not reason or notice is None:
             return False
         with closing(self._db()) as db:
             db.execute(
@@ -189,9 +193,12 @@ class NoticeGate:
     def morning_info(self) -> list[str] | None:
         """Lines for the briefing's "while you slept" block (items held during quiet hours); they count as
         delivered and are not repeated by a digest. None when nothing was held."""
+        since = (self.clock() - SAME_MORNING).isoformat()
         with closing(self._db()) as db:
             rows = db.execute(
-                "SELECT id, line FROM held WHERE reason='quiet' AND released=0 ORDER BY id"
+                "SELECT id, line FROM held WHERE reason='quiet' AND released=0 AND (shown=0 OR at>=?)"
+                " ORDER BY id",
+                (since,),
             ).fetchall()
             if not rows:
                 return None
@@ -259,6 +266,8 @@ class NoticeGate:
         now = now or self.clock()
         if not self.due(now):
             return False
+        with closing(self._db()) as db:  # what arrives while the digest is posted waits for the next one
+            top = db.execute("SELECT COALESCE(MAX(id), 0) FROM held").fetchone()[0]
         rows = self.pending()
         built = self.digest_text(rows)
         sent = False
@@ -268,7 +277,7 @@ class NoticeGate:
             await send(f"{title}\n{body}", notice=notice)
             sent = True
         with closing(self._db()) as db:
-            db.execute("UPDATE held SET released=1 WHERE released=0 AND shown=0")
+            db.execute("UPDATE held SET released=1 WHERE released=0 AND shown=0 AND id<=?", (top,))
             db.execute("DELETE FROM held WHERE released=1 OR at < ?", ((now - KEEP).isoformat(),))
             db.execute("INSERT OR REPLACE INTO meta VALUES ('released', ?)", (now.isoformat(),))
             db.commit()

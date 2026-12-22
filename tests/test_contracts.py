@@ -163,6 +163,22 @@ def test_totals_by_category(svc):
     assert "Total EUR: 42.00/month, 504.00/year" in text and "Old" not in text
 
 
+async def test_a_notice_that_could_not_be_posted_is_tried_again(svc, sent):
+    svc.add(
+        {"name": "Gym", "amount": 30, "start": "2026-01-15", "min_term": "12 months", "notice": "1 month"}
+    )
+    ok, now = svc.post, datetime.combine(TODAY, datetime.min.time()).replace(hour=10)
+
+    async def down(*a):
+        raise RuntimeError("no channel")
+
+    svc.post = down
+    with pytest.raises(RuntimeError):
+        await svc.check(now)
+    svc.post = ok
+    assert (await svc.check(now), await svc.check(now)) == (1, 0)
+
+
 def test_cancel_stops_reminders(svc):
     c = svc.add(
         {"name": "Gym", "amount": 30, "start": "2026-01-15", "min_term": "12 months", "notice": "1 month"}
@@ -305,3 +321,18 @@ async def test_api(tmp_path, svc):
         assert (await c.delete(f"/api/v1/contracts/{cid}", headers=auth)).json() == {"ok": True}
         assert (await c.delete(f"/api/v1/contracts/{cid}", headers=auth)).status_code == 404
     await asyncio.sleep(0)
+
+
+def test_yearly_total_is_exact(svc):
+    svc.add({"name": "Domain", "category": "software", "amount": 100, "interval": "yearly"})
+    svc.add({"name": "Paper", "category": "news", "amount": 3, "interval": "weekly"})
+    t = svc.totals()["totals"][0]
+    assert t["yearly_cents"] == 10000 + 52 * 300
+    assert {r["category"]: r["yearly_cents"] for r in t["by_category"]} == {"software": 10000, "news": 15600}
+
+
+def test_a_contract_from_the_31st_keeps_its_day_after_a_short_month():
+    end = lambda today: outlook(d("2026-01-31"), "", "", "monthly", d(today)).end  # noqa: E731
+    assert [end(x) for x in ("2026-02-10", "2026-03-10", "2026-04-10", "2026-05-10")] == [
+        d("2026-02-28"), d("2026-03-31"), d("2026-04-30"), d("2026-05-31"),
+    ]  # fmt: skip

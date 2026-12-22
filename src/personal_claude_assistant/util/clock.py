@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
+
+CHUNK = 300.0
+"""Longest single wait of `stopped_within` (seconds)."""
 
 
 def seconds_until(hhmm: str, now: datetime) -> float:
@@ -13,3 +19,19 @@ def seconds_until(hhmm: str, now: datetime) -> float:
     if nxt <= now:
         nxt += timedelta(days=1)
     return nxt.timestamp() - now.timestamp()
+
+
+async def stopped_within(
+    stop: asyncio.Event, seconds: float, *, wall: Callable[[], float] = time.time, chunk: float = CHUNK
+) -> bool:
+    """Wait `seconds` by the wall clock; True as soon as `stop` is set. The event loop's own clock stands
+    still while the machine sleeps, so one long wait would end as many hours late as it slept: a nightly
+    job then moves into the day and in the end skips days. Here it runs minutes after waking up."""
+    end = wall() + seconds
+    while (left := end - wall()) > 0:
+        try:
+            await asyncio.wait_for(stop.wait(), min(left, chunk))
+            return True
+        except TimeoutError:
+            pass
+    return stop.is_set()

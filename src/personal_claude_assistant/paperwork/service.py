@@ -412,8 +412,8 @@ class PaperworkService:
             return 0
         sent = 0
         for key, _, lead, it in self.due_reminders(now.date()):
-            self.store.mark_sent(key, now)
             await self.post(self.reminder_text(it), lead, "Letter deadline")
+            self.store.mark_sent(key, now)  # after the post: one that failed is tried again
             sent += 1
         return sent
 

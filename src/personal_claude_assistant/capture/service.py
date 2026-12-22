@@ -14,6 +14,7 @@ from typing import Any
 from ..config import CaptureConfig
 from ..ideas.store import IdeasStore
 from ..tools.memory import append_daily
+from ..util import atomic
 from ..util.db import connect as locked_connect
 from .router import KINDS, Route, route
 
@@ -113,11 +114,11 @@ class CaptureService:
                 raise ValueError("no items")
             return kind, {"ids": ids, "id": ids[0]}, ", ".join(n for n, _, _ in r.items)
         if kind == "reminder":
-            t = self.todos.add(r.text, "short", r.due, source="capture")
-            return kind, {"id": t.id}, f"{r.text} · {r.due}"
+            t, dup = self.todos.add_checked(r.text, "short", r.due, source="capture")
+            return kind, {"id": t.id, "dup": dup}, f"{r.text} · {r.due}"
         if kind == "todo":
-            t = self.todos.add(r.text, "short", None, source="capture")
-            return kind, {"id": t.id}, r.text
+            t, dup = self.todos.add_checked(r.text, "short", None, source="capture")
+            return kind, {"id": t.id, "dup": dup}, r.text
         if kind == "idea":
             idea = self.ideas.add(r.text, r.tag, "app")  # same inbox, line format and author as chat/voice
             return kind, {"idea_id": idea.id}, r.text
@@ -137,7 +138,8 @@ class CaptureService:
                 except (LookupError, ValueError):
                     pass
         elif kind in ("reminder", "todo"):
-            self.todos.delete(int(ref["id"]))
+            if not ref.get("dup"):  # it was on the list before: nothing of ours to take back
+                self.todos.delete(int(ref["id"]))
         elif kind == "idea":
             if "idea_id" in ref:
                 self.ideas.delete(ref["idea_id"])
@@ -161,7 +163,7 @@ class CaptureService:
             if match(lines[i]):
                 del lines[i]
                 break
-        path.write_text("".join(lines), encoding="utf-8")
+        atomic.write_text(path, "".join(lines))
 
     def _prune(self) -> None:
         self._db.execute("DELETE FROM captures WHERE ts < ?", (time.time() - self.cfg.keep_days * 86400,))

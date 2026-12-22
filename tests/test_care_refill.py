@@ -44,6 +44,24 @@ def test_runout_weekdays_and_two_per_dose():
     assert runout(med(per_dose=2.0, supply=10.0), START) == date(2026, 12, 6)  # 5 days of 2
 
 
+def test_runout_day_stays_once_the_supply_is_gone():
+    assert {runout(med(), datetime(2027, 1, d, 12, 0)) for d in range(1, 12)} == {date(2026, 12, 31)}
+    big = med(supply=1000.0)  # far away, and still found when it comes near
+    assert runout(big, START) is None and runout(big, datetime(2029, 8, 1)) == date(2029, 8, 27)
+
+
+async def test_an_empty_pack_is_noted_once_not_every_day(env):
+    m = env.svc.add("Blood pressure pill", "08:00")
+    await env.svc.command(None, f"pack {m.id} 3 1 rx")
+    n = 0
+    for day in range(1, 12):
+        env.clock.t = datetime(2026, 12, day, 9, 0)
+        n += await env.svc.refill_check()
+        for t in env.todos.list("open"):
+            env.todos.update(t.id, status="done")  # the user ticks it off while waiting for the doctor
+    assert n == 1
+
+
 def test_untracked_or_unscheduled_has_no_runout():
     assert runout(med(supply=None), START) is None
     assert runout(med(days=()), START) is None
@@ -99,7 +117,9 @@ async def test_prescription_todo_and_undo(env):
     assert todo.text == "Get new prescription: Blood pressure pill" and todo.due == "2026-12-29"
     assert await env.auto.undo(env.auto.log.recent(1)[0]["id"]) == "undone"
     assert env.todos.list("open") == [] and shopping(env) == []
-    assert env.svc.store.get(m.id).refill_for == ""
+    env.svc._refill_day = ""
+    env.clock.t = datetime(2026, 12, 23, 9, 0)
+    assert await env.svc.refill_check() == 0 and shopping(env) == []  # undone stays undone
 
 
 async def test_refilled_pushes_the_runout_out(env):

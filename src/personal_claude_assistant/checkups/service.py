@@ -164,10 +164,10 @@ class CheckupService:
                 c = self.add(name, months, extra.strip() or None)
                 return f"Added #{c.id}: {c.name}, {interval_text(c.every_months)}."
             if verb == "done":
-                ref, _, day = rest.partition(" ")
-                if day == "" and rest.rsplit(" ", 1)[-1][:2] == "20" and " " in rest:
-                    ref, day = rest.rsplit(" ", 1)
-                c = self.done(ref, day.strip() or None)
+                ref, _, day = rest.rpartition(" ")
+                if not (ref and day[:1].isdigit()):  # no day at the end: all of it is the name
+                    ref, day = rest, ""
+                c = self.done(ref, day or None)
                 return f"Noted: {c.name} done {c.last_done}, next {c.next_due}."
             if verb in ("rm", "remove", "del"):
                 return "Removed." if self.remove(rest) else "No such checkup."
@@ -213,15 +213,16 @@ class CheckupService:
         c = self.store.get(int(p["id"]))
         if c is None or self.todos is None:
             return {"undo": {"id": 0}}
-        t = self.todos.add(f"Book {c.name} appointment", due=p.get("due") or None, source="checkup")
+        text = f"Book {c.name} appointment"
+        t, dup = self.todos.add_checked(text, due=p.get("due") or None, source="checkup")
         self.store.set_todo(c.id, t.id, str(p.get("due") or ""))
-        return {"undo": {"id": c.id, "todo": t.id}}
+        return {"undo": {"id": c.id, "todo": 0 if dup else t.id}}  # an older to-do of the user stays
 
     def _book_undo(self, p: dict[str, Any]) -> None:
         if p.get("todo") and self.todos is not None:
             self.todos.delete(int(p["todo"]))
-        if p.get("id"):
-            self.store.set_todo(int(p["id"]), None, "")
+        if p.get("id") and (c := self.store.get(int(p["id"]))) is not None:
+            self.store.set_todo(c.id, None, c.todo_for)  # asked for this due date: not again tomorrow
 
     def _todo_open(self, c: Checkup) -> bool:
         if c.todo_id is None or self.todos is None:

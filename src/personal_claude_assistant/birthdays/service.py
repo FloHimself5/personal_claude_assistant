@@ -138,10 +138,10 @@ class BirthdayService:
             tag = f"{key(p['name'])}|{on.isoformat()}|{kind}"
             if self.store.was_sent(tag):
                 continue
-            self.store.mark_sent(tag)
             await self.post(
                 self.reminder_text(p, on, left, await self.interest_gifts(p["name"])), kind, "Birthday"
             )
+            self.store.mark_sent(tag)  # after the post: one that failed is tried again
             sent += 1
         return sent
 

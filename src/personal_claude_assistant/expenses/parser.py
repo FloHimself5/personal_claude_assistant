@@ -125,7 +125,10 @@ def parse_day(text: str, today: date) -> date | None:
     try:
         d, mo = int(parts[0]), int(parts[1])
         y = int(parts[2]) if len(parts) > 2 else today.year
-        return date(y + 2000 if y < 100 else y, mo, d)
+        day = date(y + 2000 if y < 100 else y, mo, d)
+        if len(parts) == 2 and day - today > timedelta(days=31):
+            day = day.replace(year=day.year - 1)  # "31.12." said in January: money already spent
+        return day
     except ValueError:
         return None
 

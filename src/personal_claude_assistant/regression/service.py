@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ..util.clock import stopped_within
 from .requests import Request, load_requests
 from .runner import Probe, diff, load_previous, report_text, run_requests, save
 
@@ -63,11 +64,8 @@ class RegressionService:
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             wait = (self.next_due(self.now()) - self.now()).total_seconds()
-            try:
-                await asyncio.wait_for(stop.wait(), max(wait, 1))
+            if await stopped_within(stop, max(wait, 1)):
                 return
-            except TimeoutError:
-                pass
             try:
                 log.info("regression: %s", await self.run_once())
             except Exception:

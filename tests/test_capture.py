@@ -218,3 +218,16 @@ async def test_two_instances_share_one_file_and_legacy_lines_survive(tmp_path):
     assert (shared / "ideas.md").read_text().startswith(legacy)
     assert b.undo(t["undo_token"]) and [i.by for i in IdeasStore(shared).all()] == ["Alex"]
     assert (shared / "ideas.md").read_text().startswith(legacy)
+
+
+async def test_undo_never_deletes_a_todo_that_was_there_before(tmp_path):
+    from personal_claude_assistant.config import CaptureConfig
+
+    todos = TodoStore(tmp_path / "own.db")
+    mine = todos.add("Call the bank", project="Money", source="app")
+    svc = CaptureService(CaptureConfig(), tmp_path / "cap.db", tmp_path / "ws", todos)
+    out = await svc.capture("todo: Call the bank")
+    assert out["id"] == mine.id and svc.undo(out["undo_token"])
+    assert todos.get(mine.id) is not None
+    out = await svc.capture("todo: Water the plants")
+    assert svc.undo(out["undo_token"]) and todos.get(out["id"]) is None

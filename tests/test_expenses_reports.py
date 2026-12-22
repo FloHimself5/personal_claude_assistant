@@ -138,3 +138,15 @@ async def test_discarded_receipt_does_not_touch_stock(s):
     await propose_receipt(s, ch, "c", {"shop": "Lidl", "amount": 9, "items": [{"name": "Milk"}]}, stock)
     await ch.on_action("Discard")
     assert got == []
+
+
+def test_monthly_report_missed_on_the_first_is_caught_up(s, tmp_path):
+    state = tmp_path / "state.json"
+    mr = MonthlyReport(s, None, None, state)
+    assert mr.due(datetime(2027, 1, 2, 9, 0, tzinfo=UTC)) is None  # never ran before: starts on a 1st
+    state.write_text(json.dumps({"done": ["2026-11"]}))
+    assert mr.due(datetime(2027, 1, 2, 7, 0, tzinfo=UTC)) is None
+    assert mr.due(datetime(2027, 1, 2, 9, 0, tzinfo=UTC)) == (2026, 12)
+    assert mr.due(datetime(2027, 1, 8, 9, 0, tzinfo=UTC)) is None
+    state.write_text(json.dumps({"done": ["2026-11", "2026-12"]}))
+    assert mr.due(datetime(2027, 1, 2, 9, 0, tzinfo=UTC)) is None

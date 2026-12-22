@@ -80,7 +80,7 @@ def outlook(
     if not span:
         return Outlook(None, None, None)
     end = add_months(start, span)
-    for _ in range(MAX_STEPS):
+    for n in range(1, MAX_STEPS + 1):
         if cancelled_for is not None and end >= cancelled_for:
             return Outlook(end, None, None, ended=end < today)
         try:
@@ -91,5 +91,5 @@ def outlook(
             return Outlook(end, by, (by - today).days, renews=bool(step))
         if not step:
             return Outlook(end, None, None, ended=end < today)
-        end = add_months(end, step)
+        end = add_months(start, span + n * step)  # from the start: a 31st must not become a 28th for good
     return Outlook(None, None, None)

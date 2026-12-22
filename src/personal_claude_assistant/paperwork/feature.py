@@ -178,7 +178,9 @@ class PaperworkFeature(Feature):
                 return
             # a week ahead: a nudge for you; the day before: time critical. Quiet hours apply in the gate.
             kind, tier = ("time_critical", None) if lead <= 1 else ("nudge", "for_you")
-            await notify.send(text, None, kind=kind, tier=tier, open="paperwork", title=title)
+            await notify.send(
+                text, None, kind=kind, tier=tier, open="paperwork", title=title, must_deliver=True
+            )
 
         self.channels = ctx.channels
         self.inbox_dir = ctx.data_dir / "inbox"

@@ -121,6 +121,7 @@ async def test_undo_removes_the_todo(env):
     rid = env.auto.log.recent(1)[0]["id"]
     assert await env.auto.undo(rid) == "undone"
     assert env.todos.list("open") == []
+    assert await svc.book_due() == 0 and env.todos.list("open") == []  # undone stays undone
 
 
 async def test_level_off_creates_nothing(env):
@@ -187,3 +188,20 @@ def test_api(tmp_path):
     assert c.delete(f"/api/v1/checkups/{cid}").json() == {"ok": True}
     assert c.get("/api/v1/checkups").json()["checkups"] == []
     f.svc.store.close()
+
+
+async def test_done_command_with_a_name_of_several_words(env):
+    env.svc.add("Eye doctor", 12)
+    c = env.svc.add("Skin check", 24)
+    assert (await env.svc.command(None, "done eye doctor")).startswith("Noted: Eye doctor done 2026-")
+    assert "done 2026-11-02" in await env.svc.command(None, "done eye doctor 2026-11-02")
+    assert "Skin check done 2026-11-03" in await env.svc.command(None, f"done {c.id} 2026-11-03")
+    assert "Error" in await env.svc.command(None, "done skin check 03.11.")
+
+
+async def test_undo_keeps_a_todo_the_user_already_had(env):
+    mine = env.todos.add("Book Dentist appointment", source="app")
+    env.svc.add("Dentist", 6, "2026-06-20")
+    await env.svc.book_due()
+    assert await env.auto.undo(env.auto.log.recent(1)[0]["id"]) == "undone"
+    assert [t.id for t in env.todos.list("open")] == [mine.id]

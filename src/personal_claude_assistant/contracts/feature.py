@@ -207,7 +207,7 @@ class ContractsFeature(Feature):
             if notify is None:
                 return
             kind, tier = ("time_critical", None) if lead <= 7 else ("nudge", "for_you")
-            await notify.send(text, None, kind=kind, tier=tier, open="money", title=title)
+            await notify.send(text, None, kind=kind, tier=tier, open="money", title=title, must_deliver=True)
 
         recurring = letters = None
         if expenses is not None:

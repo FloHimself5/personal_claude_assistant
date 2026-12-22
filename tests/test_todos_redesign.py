@@ -1,7 +1,7 @@
 """Todo redesign: projects, priority, repeat, reminders, quick add, focus, chat card."""
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -108,6 +108,18 @@ def test_repeat_shifts_reminder(store):
     t = store.add("x", due="2099-03-01 09:00", repeat="weekly", remind_at="2099-03-01 08:00")
     store.update(t.id, status="done")
     assert store.last_spawned.remind_at == "2099-03-08 08:00"
+
+
+def test_repeat_completed_late_keeps_the_reminder_with_its_due_date(store):
+    """It used to move one step only: from then on it lay in the past and never fired again."""
+    d0 = datetime.now().date() - timedelta(days=5)
+    t = store.add("water", due=f"{d0}", repeat="daily", remind_at=f"{d0} 09:00")
+    store.update(t.id, status="done")
+    nxt = store.last_spawned
+    assert nxt.remind_at == f"{nxt.due} 09:00" and nxt.due > f"{datetime.now():%Y-%m-%d}"
+    t = store.add("stretch", repeat="daily", remind_at=f"{d0} 09:00")
+    store.update(t.id, status="done")
+    assert store.last_spawned.remind_at > f"{datetime.now():%Y-%m-%d %H:%M}"
 
 
 def test_non_repeating_spawns_nothing(store):

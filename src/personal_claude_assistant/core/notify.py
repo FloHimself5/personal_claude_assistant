@@ -43,6 +43,12 @@ BOTH = "both"
 USER_AUDIENCE, SYSTEM_AUDIENCE = "user", "system"
 _REMEMBER = 2000
 """Posted message ids kept for edits (progress lines, item cards)."""
+READY_GRACE = 10.0
+"""How long a notice waits for a second channel that is not connected (seconds)."""
+
+
+class NotDelivered(RuntimeError):
+    """A post that must arrive reached none of its channels."""
 
 
 @dataclass(frozen=True)
@@ -132,10 +138,22 @@ class FanoutChannel:
         self._stopped.set()
 
     async def wait_ready(self) -> None:
-        for _, ch in self._live():
-            wait = getattr(ch, "wait_ready", None)
-            if wait is not None:
-                await wait()
+        """Until a target can take a post. The others get `READY_GRACE` to connect: one channel that is
+        down must not hold back a notice the other one can deliver."""
+        live = self._live()
+        waits = [asyncio.ensure_future(w()) for _, ch in live if (w := getattr(ch, "wait_ready", None))]
+        if not waits:
+            return
+        try:
+            if len(waits) == len(live):  # none is always ready (like the app): wait for the first one
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waits, timeout=READY_GRACE)
+            for w in waits:
+                if w.done() and len(live) == 1:
+                    w.result()  # the only channel: its error is the caller's
+        finally:
+            for w in waits:
+                w.cancel()
 
     def session_key(self, chat_id: str) -> str:
         """The first target's conversation (job results relayed here continue that chat's session)."""
@@ -413,11 +431,13 @@ class Notify:
         title: str = "",
         audience: str = USER_AUDIENCE,
         user_text: str = "",
+        must_deliver: bool = False,
     ) -> list[str]:
         """Post now to the current targets. `kind` / `tier` / `open` / `title` (or a ready `notice`) say what
         the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it.
         ``audience="system"`` on a user instance: the text goes to the admin, and only `user_text` (if any)
-        is posted here as a plain status line."""
+        is posted here as a plain status line. `must_deliver`: raise `NotDelivered` when every channel
+        failed, so that a caller that remembers "sent" can try again."""
         if audience == SYSTEM_AUDIENCE and self.role == "user":
             await self.to_admin(text)
             if not user_text:
@@ -436,7 +456,7 @@ class Notify:
             return []
         await self.fanout.wait_ready()
         self._count(notice, "sent")
-        return await send_with_actions(
+        ids = await send_with_actions(
             self.fanout,  # type: ignore[arg-type]
             MAIN,
             text,
@@ -447,6 +467,9 @@ class Notify:
             once=once,
             notice=notice,
         )
+        if must_deliver and not ids:
+            raise NotDelivered("no channel took the message")
+        return ids
 
     def _count(self, notice: Notice | None, outcome: str) -> None:
         if self.counter is None:
