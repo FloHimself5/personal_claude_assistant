@@ -2,7 +2,8 @@
 """Expenses: split engine, settle-up, parser (EN/DE), service (events/undo/trip/recurring/query/export),
 two-instance share + notices, API idempotency, share point registration."""
 
-from datetime import date
+import json
+from datetime import date, timedelta
 from fractions import Fraction
 
 import httpx
@@ -530,3 +531,16 @@ def test_undo_takes_back_the_latest_step_also_after_an_earlier_undo(tmp_path):
     assert svc.undo(eid)["deleted_at"] is not None  # the add itself
     with pytest.raises(ValueError):
         svc.undo(eid)
+
+
+def test_one_recurring_cost_that_does_not_add_up_never_stops_the_others(tmp_path):
+    svc = ExpenseService(ExpenseStore(tmp_path / "r.db"), "alex", {"alex": "Alex", "sam": "Sam"})
+    bad = {"mode": "amounts", "amounts": {"alex": 500}}
+    with pytest.raises(ValueError):
+        svc.add_recurring("Gym", 1000, 1, split_spec=bad)
+    assert svc.store.recurring() == []
+    good = svc.add_recurring("Gym", 1000, 1)
+    svc.store._db.execute("UPDATE recurring SET split=? WHERE id=?", (json.dumps(bad), good))  # saved before
+    svc.store._db.commit()
+    svc.add_recurring("Rent", 50000, 1)
+    assert svc.materialise(svc.today().replace(day=28) + timedelta(days=10)) == 1
