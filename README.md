@@ -101,7 +101,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.1** (Android app 0.8.1) · 51 pluggable built-in features · about 200 MCP tools · about 3542 tests
+Version **0.8.2** (Android app 0.8.2) · 52 pluggable built-in features · about 187 MCP tools · about 3788 tests
 <!-- /auto:stats -->
 
 ```mermaid
@@ -303,6 +303,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `claude_login` | ClaudeLoginFeature (R09): notice when Claude's subscription login is gone, and log in again from the app |
 | `interests` | The interests feature (C1/C2/C4/C5): `interests.db` per instance, source plugins polled in the background, |
 | `devbridge` | The devbridge feature (admin instance only): a two-way inbox between Jarvis and the Claude Code dev |
+| `todos_upkeep` | Todo upkeep: archives done todos after 7 days and expires stale automation-created ones (no deletes) |
 | `ideas` | The ideas feature: an ideas inbox per instance (`<workspace>/ideas.md`) the developer session reads later |
 | `update_canary` | Update canary feature: weekly background check, `/updates`. Admin instance only; off by default |
 | `autonomy` | AutonomyFeature: builds the autonomy service (policy + done-log), the usage gate (A32), the phone API |

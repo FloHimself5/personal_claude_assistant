@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.2 (2026-12-22) — Training, kitchen, to-dos and a calmer inbox
+- **Training (app)**: its own section with Today, Plan and History; the running workout is one scrolling list with set tables, inline edit, supersets and rest per exercise; plans with rules and revisions; a finish summary with proposals to apply; cardio fields (speed, incline, level) kept apart from weight; plan-aware logging and corrections by chat.
+- **Kitchen**: recipe search with a "cookable" share, dish photos with a crop step, staples that count as in stock, similar products that stand in for each other, merging of duplicates, a fridge list ("eat soon", used up, thrown away with undo) and a separate place for household items. Guessed best-before dates are gone.
+- **To-dos**: snooze, a "slipped" list, duplicates caught, an inbox to confirm captured items and an opt-in weekly review.
+- **Inbox**: only real questions stay, info expires after a day, and "Clear info" has an undo.
+- **Kiosk**: a real night sky for the idle screen, the "Hey Jarvis" page hook with a setup script, a quieter idle screen, and "All lights" includes plug lights.
+- **Post and money (app)**: leaving an edited draft asks before discarding it; contract documents open again.
+- **Models**: the `opus` and `sonnet` aliases point to `claude-opus-5-6` and `claude-sonnet-5-6`, with prices for both. Agents that use the bare words `opus` or `sonnet`, and instances that name an older model in their own config, stay on 5.5 for now.
+- **Fewer chat tools**: the couple, expense and file tools are merged into fewer ones. Finished files from agents (`output/`, `reports/`) can be sent.
+- **For developers**: code map generator and viewer (`scripts/codemap/`), a draft design system from the kiosk (`docs/design-system/`), a config migration for the slim install, and a guide for moving to a new host.
+- **Fixes**: a dropped mail connection is retried.
+- **Known problem**: on a new machine the nightly backup fails until the folder `~/Jarvis/backups` exists. Create it by hand; the fix follows in 0.8.3.
+
 ## 0.8.1 (2026-12-16) — The Steam Deck home server and the household kiosk
 - **Home server on Linux**: Jarvis now runs as a systemd user service on a Steam Deck (always on, Desktop mode, a watchdog that restarts hangs, linger so it survives logouts) and the household moved there from the Mac. New pieces: a portable secrets backend (Keychain on macOS, a 0600 file elsewhere), Linux guards and Tailscale CLI lookup, `Type=notify` units, an external watchdog script (`scripts/jarvis_watch.py`) with ntfy/webhook/macOS sinks, an app banner "server not reachable", and a **Change server** action in the app settings that keeps the pairing token. Guide: `docs/steamdeck.md`.
 - **Moving an instance** (`jarvis-instances migrate`): `pack`, `unpack` (dry run first, checksums, integrity checks, rollback), `--rewrite-home`, symlinks into the shared folder, `pack-root`/`unpack-root` for the shared data and the `admin:`/`shared:` registry settings, registration of the moved instance, and hints for what a tool cannot carry (per-project MCP tools, Keychain items, Node, Tailscale serve). Runbook: `docs/migration.md`.
