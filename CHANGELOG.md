@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.7 (2026-12-22) — A new front page, with Jarvis at your side
+- **Front page (app)**: the app opens on a page in the look of the kiosk instead of the chat: the orb, one line from Jarvis, a wide "My day" tile, six section tiles, the conversation, and "More" for everything else. It fits one screen without scrolling at normal font sizes. Tiles open their section and can be rearranged by holding them or in the settings.
+- **Jarvis in every section**: a small orb in the corner; tap or hold to talk, or type. The answer appears over the section. An open question turns the orb amber. Not in the vault or in drive mode.
+- **Back** returns to where you came from, also after a notification.
+- **Start screen setting**: "Classic" brings back the bottom bar and the chat as the start.
+- **Known limits**: open recipes and a running workout still cover the small orb; the weather shows the day's high.
+
 ## 0.8.6 (2026-12-22) — 23 server fixes
 - **Reminders, medication and deadlines** count as sent only when a channel really took them; app notices still arrive when Discord is down; an old reminder is not repeated after 30 days; a repeating to-do is reminded again after a late completion.
 - **Backup and memory**: a failed backup no longer replaces the day's good copy or pushes good ones out; a full disk can't empty memory files.
