@@ -168,6 +168,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "ask_yes": "Ja, starten",
         "ask_no": "Nein",
         "ask_waiting": "Nachtschicht: Der letzte Zweig wartet noch auf Durchsicht, keine neue Schicht.",
+        "backup_title": "Datensicherung funktioniert nicht",
+        "backup_title_of": "Datensicherung von {name} funktioniert nicht",
+        "backup_body": "Seit {since} keine gute Sicherung: {error}. Beheben und dann /backup now senden.",
+        "backup_alert": "Die Datensicherung funktioniert seit {since} nicht: {error}. "
+        "Beheben und dann /backup now senden.",
     },
     "en": {
         "allow": "Allow",
@@ -204,6 +209,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "ask_yes": "Yes, run it",
         "ask_no": "No",
         "ask_waiting": "Night shift: last night's branch waits for review, no new shift.",
+        "backup_title": "Backups are not working",
+        "backup_title_of": "Backups of {name} are not working",
+        "backup_body": "No good backup since {since}: {error}. Fix it, then send /backup now.",
+        "backup_alert": "Backups have not worked since {since}: {error}. Fix it, then send /backup now.",
     },
 }
 LANGUAGES = tuple(TEXTS)

@@ -28,7 +28,7 @@ monitoring (`scripts/jarvis_watch.py` external watchdog, edge-triggered macOS/nt
 devbridge (admin-only dev inbox `workspace/dev-inbox.jsonl`: store.py JSONL + lock, tools `dev_note`/`dev_status`, `/dev`, GET/POST /dev/inbox; dev side `scripts/dev_inbox.py`, `docs/devbridge.md`)
 **Newer packages:** connections (services linked from the phone: api, service, calendar/contacts/music/Hue/mail) ·
 notifications (digest loop) + `core/notice.py` (kinds, tiers, texts) + `core/noticegate.py` (quiet hours, digests, driving hold) ·
-security (nightly local scan, `/security`) · backup (nightly sqlite backup, restore test, smoke test, disk watch, `/backup`) ·
+security (nightly local scan, `/security`) · backup (nightly sqlite backup, `files.py` = workspace + config, restore test, alerts + inbox entry, smoke test, disk watch, `/backup`; docs/restore.md) ·
 regression (weekly dry-run tool-choice set, `regression/requests.yaml`) · feedback (thumbs, weekly review) · lidl (receipt
 sync, unofficial, off by default; `docs/lidl.md`) · memory (local fact store, topics, recall eval; tool search in
 `core/tool_search.py`) · roles + instances ops (`instances/ops.py`, `admin_only`; `docs/instances.md`) · driving

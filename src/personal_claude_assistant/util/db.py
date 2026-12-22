@@ -28,6 +28,13 @@ def read_only_uri(path: str | Path) -> str:
     return file_uri(Path(path).absolute().as_posix()) + "?mode=ro"
 
 
+def snapshot_uri(path: str | Path) -> str:
+    """Read-only URI for a finished copy that nobody writes to (a backup). ``immutable`` keeps SQLite from
+    creating ``-wal``/``-shm`` files next to it, which a copy still marked as WAL would need: some SQLite
+    builds, and any read-only folder, refuse that with an OperationalError."""
+    return read_only_uri(path) + "&immutable=1"
+
+
 class Result:
     """A cursor-like, fully materialised query result."""
 

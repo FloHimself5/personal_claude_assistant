@@ -1,5 +1,5 @@
 """Backup service: sqlite3 backup API for every *.db, small JSON/YAML state files (never secrets), vault
-ciphertext blobs (*.vblob, copied as stored), rotation,
+ciphertext blobs (*.vblob, copied as stored), the workspace and the config files (files.py), rotation,
 monthly restore test. Optionally followed by an encrypted off-machine copy (offsite.py)."""
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from ..config import BackupConfig
 from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
 from ..util.clock import seconds_until
-from ..util.db import read_only_uri
+from ..util.db import read_only_uri, snapshot_uri
+from . import files as F
 from .offsite import Offsite, OffsiteError
 
 log = logging.getLogger("assistant")
@@ -26,6 +27,9 @@ STATE_SUFFIXES = {".json", ".yaml", ".yml"}
 MAX_STATE_BYTES = 1024 * 1024
 _SECRET_HINTS = ("token", "cred", "secret", "password", "private", "key")
 STALE = timedelta(hours=36)
+REMIND = timedelta(days=3)
+DAY_FROM, DAY_TO = 8, 21
+"""Alerts wait for the day: the backup runs at night, and nobody can fix it at 3 in the morning."""
 
 
 def _skip_state(p: Path, data_dir: Path) -> bool:
@@ -34,17 +38,25 @@ def _skip_state(p: Path, data_dir: Path) -> bool:
 
 
 def _sqlite_copy(src: Path, dst: Path) -> None:
+    """A consistent copy that is one self-contained file. The backup API also copies the WAL marker of the
+    source; a copy left like that can only be opened where SQLite may create side files next to it, so the
+    copy goes back to the plain journal."""
     s = sqlite3.connect(read_only_uri(src), uri=True)
     d = sqlite3.connect(dst)
     try:
         s.backup(d)
+        d.execute("PRAGMA journal_mode=DELETE").fetchone()
     finally:
         d.close()
         s.close()
 
 
 def _ensure_dir(p: Path, top: Path) -> None:
-    """mkdir -p with mode 0700 for every level from `top` down."""
+    """mkdir -p with mode 0700 for every level from `top` down. Missing folders above `top` are created
+    private too; those that exist keep their mode."""
+    for q in reversed([q for q in top.parents if not q.exists()]):
+        q.mkdir(exist_ok=True)
+        q.chmod(0o700)
     todo = [p, *p.parents]
     for q in reversed([q for q in todo if q == top or top in q.parents]):
         q.mkdir(exist_ok=True)
@@ -61,8 +73,13 @@ class BackupService:
         data_dir: Path,
         clock: Callable[[], datetime] | None = None,
         offsite: Offsite | None = None,
+        workspace: Path | None = None,
+        config_files: list[Path] | None = None,
     ) -> None:
         self.offsite = offsite
+        self.workspace, self.config_files = workspace, list(config_files or [])
+        self.report = F.Report()
+        """What the last run of this process skipped or masked."""
         self.cfg, self.sources, self.dest, self.state_path, self.data_dir = (
             cfg,
             sources,
@@ -91,14 +108,15 @@ class BackupService:
 
     # ---- backup ----
     def backup(self) -> Path:
-        """One dated folder with every db and small state file. Returns the folder."""
+        """One dated folder with every db and small state file, the workspace and the config files. Returns
+        the folder; `report` (also BACKUP.json in it) says what was left out."""
         now = self.clock()
         day = self.dest / now.date().isoformat()
         _ensure_dir(self.dest, self.dest)
         if day.exists():
             shutil.rmtree(day)
         _ensure_dir(day, self.dest)
-        dbs = files = 0
+        self.report = report = F.Report()
         for label, root in self.sources:
             if not root.is_dir():
                 continue
@@ -111,13 +129,11 @@ class BackupService:
                     _ensure_dir(target.parent, self.dest)
                     _sqlite_copy(p, target)
                     target.chmod(0o600)
-                    dbs += 1
                 elif p.suffix == VAULT_BLOB:  # vault ciphertext as stored (the key never leaves the phone)
                     target = day / label / rel
                     _ensure_dir(target.parent, self.dest)
                     shutil.copyfile(p, target)
                     target.chmod(0o600)
-                    files += 1
                 elif (
                     p.suffix.lower() in STATE_SUFFIXES
                     and p.stat().st_size <= MAX_STATE_BYTES
@@ -127,9 +143,35 @@ class BackupService:
                     _ensure_dir(target.parent, self.dest)
                     shutil.copyfile(p, target)
                     target.chmod(0o600)
-                    files += 1
+        self._copy_config(day, report)
+        self._copy_workspace(day, report)
+        note = day / F.REPORT
+        note.write_text(json.dumps(report.as_dict(), indent=1, ensure_ascii=False), encoding="utf-8")
+        note.chmod(0o600)
         self.rotate()
         return day
+
+    def _copy_config(self, day: Path, report: F.Report) -> None:
+        for p in self.config_files:
+            if not p.is_file():
+                continue
+            target = day / F.CONFIG / p.name
+            _ensure_dir(target.parent, self.dest)
+            F.copy_config(p, target, f"{F.CONFIG}/{p.name}", report)
+
+    def _copy_workspace(self, day: Path, report: F.Report) -> None:
+        if self.workspace is None or not self.workspace.is_dir():
+            return
+        F.copy_workspace(
+            self.workspace,
+            day / F.WORKSPACE,
+            exclude=[self.dest, self.data_dir, *(root for _label, root in self.sources)],
+            max_file=int(self.cfg.workspace_max_file_mb * 1024**2),
+            max_total=int(self.cfg.workspace_max_total_mb * 1024**2),
+            ensure_dir=lambda d: _ensure_dir(d, self.dest),
+            sqlite_copy=_sqlite_copy,
+            report=report,
+        )
 
     def _days(self) -> list[date]:
         out = []
@@ -166,10 +208,10 @@ class BackupService:
         folder = folder or (self.dest / days[0].isoformat() if days else None)
         problems: list[str] = []
         n = rows = 0
-        for p in sorted(folder.rglob("*.db")) if folder else []:
+        for p in F.databases(folder) if folder else []:
             n += 1
             try:
-                con = sqlite3.connect(read_only_uri(p), uri=True)
+                con = sqlite3.connect(snapshot_uri(p), uri=True)
                 try:
                     res = con.execute("PRAGMA integrity_check").fetchone()
                     if not res or res[0] != "ok":
@@ -197,26 +239,68 @@ class BackupService:
     def run_sync(self, force_restore: bool = False) -> str:
         now = self.clock()
         try:
+            was_failing = bool(self.state.get("failing"))
             folder = self.backup()
-            if self.state.get("failing"):
-                self.state["recovered"] = True
             self.state.update(last_success=now.isoformat(), failing=False, error="", folder=str(folder))
-            month = now.strftime("%Y-%m")
-            if force_restore or self.state.get("restore", {}).get("at", "")[:7] != month:
+            self.state["left_out"] = len(self.report.notable())
+            last = self.state.get("restore", {})
+            # monthly, and every night after a failed test: a problem is over when a test passes, not sooner
+            if force_restore or last.get("at", "")[:7] != now.strftime("%Y-%m") or not last.get("ok"):
                 self.state["restore"] = self.restore_test(folder)
                 if not self.state["restore"]["ok"]:
                     self.state["failing"] = True
                     self.state["error"] = "restore test: " + self.state["restore"]["detail"]
             msg = f"backup ok: {folder.name}"
             msg += self._push_offsite(folder, now)
+            if was_failing and not self.state["failing"]:
+                self.state["recovered"] = True
         except Exception as e:  # noqa: BLE001 - recorded, never raised
             log.exception("backup failed")
             self.state.update(
                 last_failure=now.isoformat(), failing=True, error=f"{type(e).__name__}: {str(e)[:120]}"
             )
             msg = f"backup FAILED: {self.state['error']}"
+        self._track_problem(now)
         self._save()
         return msg
+
+    # ---- alerts ----
+    def _track_problem(self, now: datetime) -> None:
+        """Since when it fails; forgotten (with the alert times) as soon as a run is fine."""
+        if self.state.get("failing"):
+            self.state.setdefault("failing_since", now.isoformat())
+            self.state["failures"] = int(self.state.get("failures", 0)) + 1
+        else:
+            for k in ("failing_since", "failures", "alerted_at"):
+                self.state.pop(k, None)
+
+    def problem(self) -> dict[str, Any] | None:
+        """{since, error, failures} while no good backup is being made (failing, or none for 36 hours although
+        one worked before); None when all is well or on a new instance before its first night."""
+        ls = self.last_success()
+        if self.state.get("failing"):
+            since = self.state.get("failing_since") or self.state.get("last_failure") or ""
+            return {
+                "since": str(since),
+                "error": str(self.state.get("error") or "unknown"),
+                "failures": int(self.state.get("failures", 1)),
+            }
+        if ls is not None and self.clock() - ls > STALE:
+            return {"since": ls.isoformat(), "error": "no backup ran since then", "failures": 0}
+        return None
+
+    def alert_due(self) -> bool:
+        """An alert at the first daytime moment of a problem, then a reminder every REMIND days."""
+        if self.problem() is None or not DAY_FROM <= self.clock().hour < DAY_TO:
+            return False
+        try:
+            return self.clock() - datetime.fromisoformat(self.state["alerted_at"]) >= REMIND
+        except (KeyError, ValueError):
+            return True
+
+    def alerted(self) -> None:
+        self.state["alerted_at"] = self.clock().isoformat()
+        self._save()
 
     def _push_offsite(self, folder: Path, now: datetime) -> str:
         if self.offsite is None or not self.offsite.configured():
@@ -239,6 +323,7 @@ class BackupService:
         self.state["offsite_verify"] = {"at": self.clock().isoformat(), **res}
         if not res["ok"]:
             self.state.update(failing=True, error="off-machine restore test: " + res["detail"])
+            self._track_problem(self.clock())
         self._save()
         return res
 
@@ -260,6 +345,8 @@ class BackupService:
         lines.append(
             f"Folder: {self.dest} (keeps {self.cfg.keep_daily} daily, {self.cfg.keep_weekly} weekly)"
         )
+        if n := self.state.get("left_out"):
+            lines.append(f"Left out: {n} file(s) (too big, unreadable or secret), listed in {F.REPORT}")
         o = self.state.get("offsite")
         if self.offsite is None or not self.offsite.configured():
             lines.append("Off-machine copy: not set up (backup.offsite)")

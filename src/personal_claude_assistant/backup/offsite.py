@@ -23,6 +23,8 @@ from typing import Any
 
 from ..config import OffsiteConfig
 from ..util import secrets
+from ..util.db import snapshot_uri
+from .files import databases
 
 MANIFEST = "MANIFEST.json"
 SUFFIX = ".tar.gz.age"
@@ -275,9 +277,9 @@ class Offsite:
             ]
             if bad:
                 raise OffsiteError(f"checksum mismatch: {len(bad)} file(s)")
-            dbs = list((out / "backup").rglob("*.db"))
+            dbs = databases(out / "backup")
             for p in dbs:
-                con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+                con = sqlite3.connect(snapshot_uri(p), uri=True)
                 try:
                     res = con.execute("PRAGMA integrity_check").fetchone()
                 finally:

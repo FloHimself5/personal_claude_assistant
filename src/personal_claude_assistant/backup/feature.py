@@ -12,7 +12,9 @@ from typing import Any
 from ..config import BackupConfig
 from ..core.feature import BackgroundTask, DoctorCheck, Feature, FeatureContext
 from ..core.interfaces import CommandHandler, IncomingMessage, admin_only
+from ..core.notice import t
 from ..doctor.checks import Check
+from ..instances.overrides import FILE_NAME as OVERRIDES_FILE
 from .offsite import Offsite
 from .service import BackupService
 from .tidy import KIND as TIDY_KIND
@@ -20,6 +22,9 @@ from .tidy import DiskTidy
 from .watch import DiskWatch, db_check, http_check, httpx_status, smoke
 
 log = logging.getLogger("assistant")
+
+STATE_FILE = "backup_state.json"
+ALERT_CHECK_SECONDS = 900.0
 
 
 def default_dest(instance: str) -> Path:
@@ -43,6 +48,7 @@ class BackupFeature(Feature):
         from ..instances.home import active_home, jarvis_root
 
         self.cfg, self.ctx = cfg, ctx
+        s = ctx.settings
         instance = active_home().name if active_home() else "default"
         dest = Path(cfg.dir).expanduser() if cfg.dir else default_dest(instance)
         sources = [("data", ctx.data_dir)]
@@ -51,7 +57,18 @@ class BackupFeature(Feature):
             sources.append(("shared", shared))
         off = Offsite(cfg.offsite) if cfg.offsite else None
         self.svc = BackupService(
-            cfg, sources, dest, ctx.data_dir / "backup_state.json", ctx.data_dir, offsite=off
+            cfg,
+            sources,
+            dest,
+            ctx.data_dir / STATE_FILE,
+            ctx.data_dir,
+            offsite=off,
+            workspace=s.agent.workspace if cfg.workspace else None,
+            config_files=[
+                s.base_dir / "config.yaml",
+                s.base_dir / OVERRIDES_FILE,
+                s.delegation.registry,
+            ],
         )
         self._build_tidy(cfg, dest, instance)
         log.info("backup on (%s, to %s)", cfg.time, dest)
@@ -148,6 +165,7 @@ class BackupFeature(Feature):
         if args.strip().lower() == "verify":
             res = await asyncio.to_thread(self.svc.verify_offsite)
             if not res["ok"]:
+                self.svc.alerted()
                 await self._say(f"Off-machine restore test FAILED: {res['detail']}", "safety")
             return f"Off-machine restore test: {'ok' if res['ok'] else 'FAILED'} ({res['detail']})"
         return self.svc.status()
@@ -164,11 +182,83 @@ class BackupFeature(Feature):
             except TimeoutError:
                 pass
             try:
-                await asyncio.to_thread(self.svc.run_sync)
-                if self.svc.state.get("failing") and "off-machine" in str(self.svc.state.get("error")):
-                    await self._say(f"Backup problem: {self.svc.state['error']}", "safety")
+                await asyncio.to_thread(self.svc.run_sync)  # a failure is announced by _alerts
             except Exception:
                 log.exception("backup run failed")
+
+    async def alert_if_due(self) -> bool:
+        """One alert to the admin when backups stop working, then reminders until one works."""
+        assert self.svc is not None
+        p = self.svc.problem()
+        if p is None or not self.svc.alert_due():
+            return False
+        self.svc.alerted()  # first, so that a failing channel cannot turn this into a message per check
+        await self._say(self._t("backup_alert", since=p["since"][:10], error=p["error"]), "safety")
+        return True
+
+    async def _alerts(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), ALERT_CHECK_SECONDS)
+                return
+            except TimeoutError:
+                pass
+            try:
+                await self.alert_if_due()
+            except Exception:
+                log.exception("backup alert failed")
+
+    def inbox_items(self) -> list[dict[str, Any]]:
+        """Stays in "needs you" of the admin until a backup works again. Dismissing hides it for the day."""
+        if self.svc is None or self._role() == "user":
+            return []
+        out = []
+        if (p := self.svc.problem()) is not None:
+            out.append(self._item("backup:problem", self._t("backup_title"), p))
+        for name, state in self._other_instances():
+            if state.get("failing"):
+                since = str(state.get("failing_since") or state.get("last_failure") or "")
+                p = {"since": since, "error": str(state.get("error") or "unknown")}
+                out.append(self._item(f"backup:problem:{name}", self._t("backup_title_of", name=name), p))
+        return out
+
+    def _t(self, key: str, **kw: Any) -> str:
+        return t(self.ctx.settings.notifications.language if self.ctx else None, key, **kw)
+
+    def _role(self) -> str:
+        return str(self.ctx.settings.instance.role) if self.ctx is not None else "admin"
+
+    def _item(self, item_id: str, title: str, p: dict[str, Any]) -> dict[str, Any]:
+        assert self.svc is not None
+        return {
+            "id": item_id,
+            "kind": "other",
+            "title": title,
+            "body": self._t("backup_body", since=p["since"][:10] or "?", error=p["error"]),
+            "open": "chat",
+            "urgency": "high",
+            "ask": True,
+            "fp": f"{p['since']}|{self.svc.clock().date().isoformat()}",
+        }
+
+    def _other_instances(self) -> list[tuple[str, dict[str, Any]]]:
+        """Backup state of the instances next to this one (a user's instance cannot fix its own backup)."""
+        from ..instances.home import active_home
+
+        home = active_home()
+        if home is None:
+            return []
+        out = []
+        for f in sorted(home.parent.glob(f"*/data/{STATE_FILE}")):
+            if f.parent.parent == home or "." in f.parent.parent.name:  # x.pre-migrate-…: an old copy
+                continue
+            try:
+                state = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(state, dict):
+                out.append((f.parent.parent.name, state))
+        return out
 
     def _checks(self) -> dict[str, Any]:
         assert self.ctx is not None
@@ -215,7 +305,7 @@ class BackupFeature(Feature):
                 pass
 
     def background(self) -> list[BackgroundTask]:
-        return [self._nightly, self._startup, self._disk, self._tidy_loop] if self.svc else []
+        return [self._nightly, self._alerts, self._startup, self._disk, self._tidy_loop] if self.svc else []
 
     def doctor_checks(self) -> dict[str, DoctorCheck]:
         async def last_success() -> Check:

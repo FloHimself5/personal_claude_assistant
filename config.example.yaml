@@ -567,6 +567,9 @@ backup:                       # nightly local backup of all *.db (sqlite backup 
   # dir: "/path/to/backups"  # default ~/Jarvis/backups/<instance>/
   keep_daily: 7
   keep_weekly: 4
+  workspace: true             # memory and files too (no caches, worktrees or secrets); docs/restore.md
+  workspace_max_file_mb: 50   # bigger files are left out and listed in the day's BACKUP.json
+  workspace_max_total_mb: 500
   # offsite:                  # encrypted off-machine copy (needs `age`; docs/backup-offsite.md); /backup verify
   #   recipient: "age1..."    # public key; or recipient_keychain: {service: ..., account: ...}
   #   identity_file: "~/path/to/key.txt"   # only for /backup verify; or identity_keychain

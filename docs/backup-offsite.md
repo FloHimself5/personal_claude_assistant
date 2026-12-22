@@ -6,6 +6,10 @@ After each nightly local backup the newest dated folder is packed (tar.gz + sha2
 - an external disk folder (`disk_path`; skipped with a note while not mounted), and/or
 - a generic command (`command`, rclone style, `{file}` / `{name}` placeholders).
 
+The copy holds everything the local backup has, so also the workspace (memory, files) and the masked config
+files; it is encrypted as a whole before it leaves the machine. It holds no `.env` and no tokens either.
+Restoring: `docs/restore.md`.
+
 Retention on the remote copy: `keep_daily` 7 / `keep_weekly` 4 (disk files are pruned directly; a command remote
 needs `list_command` and `prune_command`).
 
@@ -17,8 +21,8 @@ Windows the same service/account is read through `keyring` (`uv sync --extra sec
 
 - `/backup` shows the off-machine status; `/backup verify` decrypts the newest remote copy into a temp dir,
   checks the manifest checksums and opens every database (integrity_check).
-- A failed push or verify sets the backup failing state: an alert notice, the morning-briefing line and the
-  doctor check "Backup: last success" report it.
+- A failed push or verify sets the backup failing state: an alert notice (by day, repeated every 3 days), a
+  "Needs you" entry, the morning-briefing line and the doctor check "Backup: last success" report it.
 
 Setup: `age-keygen -o key.txt`, put the `age1...` public key in `backup.offsite.recipient` of the git-ignored
 `config.yaml`, store `key.txt` offline (and in the Keychain if you like). See the commented example in
