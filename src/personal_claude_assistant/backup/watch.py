@@ -64,6 +64,7 @@ async def httpx_status(url: str) -> int:
 async def smoke(checks: dict[str, Check], say: Say) -> list[str]:
     bad = await run_smoke(checks)
     if bad:
+        log.warning("start check failed: %s", "; ".join(bad))  # `jarvis-instances update` reads it
         await say("Start check: " + "; ".join(bad), "report")
     else:
         log.info("start check ok (%s)", ", ".join(checks))

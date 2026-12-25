@@ -83,7 +83,7 @@ Re-check after the first SteamOS update.
 ### B1. Get the code and dependencies
 ```
 git clone <repo-url> ~/jarvis && cd ~/jarvis
-uv sync                      # after the slim-install merge: uv sync --extra all
+uv sync --extra voice        # voice messages; add --extra wake for the kiosk's wake word
 ```
 Config files (`config.yaml`, `.env`, `agents.yaml`, `workspace/`, `data/`) are **not** in Git and never will be; they
 arrive through the migration archive.
@@ -160,6 +160,12 @@ servers do not answer the same messages. Claude can prepare a rehearsal config d
   phone use **Change server** to go back.
 - After the first SteamOS update: check `sshd`, Tailscale, linger and `jarvis-instances list`.
 - Later: the Raspberry Pi follows with the same steps.
+
+## Updating the Deck
+From the laptop, after a release (details and the way back: [updating.md](updating.md)):
+
+    scripts/update_server.sh --host <ssh-host> --dir '~/jarvis' --dry-run
+    scripts/update_server.sh --host <ssh-host> --dir '~/jarvis'
 
 ## Kiosk wake word (optional)
 "Hey Jarvis" on the Deck's kiosk screen (details: docs/kiosk.md, "Wake word"). From the laptop, a dry run prints the

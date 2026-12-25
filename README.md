@@ -547,6 +547,7 @@ Other helpers: `uv run calendar-auth` (Google OAuth), `uv run owntracks-setup`, 
 | [docs/architecture.md](docs/architecture.md) | Components, message flow, delegation, concurrency, storage |
 | [docs/setup.md](docs/setup.md) | Installation, Discord bot, Claude access |
 | [docs/instances.md](docs/instances.md) | Several instances, roles, run slots, share points, messages |
+| [docs/updating.md](docs/updating.md) | Updating a server with one command, extras, going back |
 | [docs/notifications.md](docs/notifications.md) | Notification kinds and tiers, quiet hours, digests, routing, language |
 | [docs/lidl.md](docs/lidl.md) | Lidl Plus receipt sync (unofficial): risks, setup, matching |
 | [docs/platforms.md](docs/platforms.md) | macOS/Linux/Windows/Docker: support matrix, dependencies, migration |
