@@ -4,6 +4,7 @@ results with buttons and confirm prompts."""
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +12,7 @@ from personal_claude_assistant.app_api.devices import DeviceStore
 from personal_claude_assistant.board.store import KvStore
 from personal_claude_assistant.channels.app_ch import AppChannel
 from personal_claude_assistant.channels.app_log import AppLog
-from personal_claude_assistant.config import RoutinesConfig, Settings, WebConfig
+from personal_claude_assistant.config import ExpensesConfig, JokesConfig, RoutinesConfig, Settings, WebConfig
 from personal_claude_assistant.core.agent import AgentReply
 from personal_claude_assistant.core.interfaces import AppContext, Card, CardButton
 from personal_claude_assistant.core.notify import FANOUT, MAIN, NotDelivered, Target, resolve_targets
@@ -20,6 +21,10 @@ from personal_claude_assistant.delegation.bridge import ChatBridge
 from personal_claude_assistant.delegation.manager import DelegationLimits, JobManager, RunOutcome
 from personal_claude_assistant.delegation.registry import AgentSpec
 from personal_claude_assistant.delegation.store import JobStore
+from personal_claude_assistant.expenses.feature import ExpensesFeature
+from personal_claude_assistant.instances import registry
+from personal_claude_assistant.instances.registry import Instance
+from personal_claude_assistant.jokes.feature import JokesFeature
 from personal_claude_assistant.main import _alert_sender, _make_notify
 from personal_claude_assistant.routines.collectors import CollectCtx
 from personal_claude_assistant.routines.service import RoutineService
@@ -364,3 +369,43 @@ async def test_reminder_that_reached_no_channel_is_sent_again(app, tmp_path, mon
     await svc.tick(datetime(2026, 12, 24, 9, 1))
     await svc.tick(datetime(2026, 12, 24, 9, 2))
     assert ["Call the doctor" in m["text"] for m in app_messages(app[0])] == [True]
+
+
+@pytest.mark.parametrize("kind", ["expenses", "jokes"])
+async def test_shared_notice_that_reached_no_channel_is_sent_again(app, tmp_path, monkeypatch, kind):
+    """A new expense or joke of another member: the note stays pending until a channel took it."""
+    notify, ctx = make_notify("app", app)
+    alert = _alert_sender(Settings(), ctx, notify)
+    monkeypatch.setenv("JARVIS_ROOT", str(tmp_path))
+    me = tmp_path / "instances" / "sam"
+    (me / "data").mkdir(parents=True)
+    settings = SimpleNamespace(
+        instance=SimpleNamespace(managed=True),
+        base_dir=me,
+        data_dir=me / "data",
+        library=SimpleNamespace(dir=me / "lib"),
+    )
+    registry.save([Instance("alex", 8787), Instance("sam", 8788)], tmp_path, shared={kind: ["alex", "sam"]})
+    fctx = SimpleNamespace(settings=settings, notify=notify, alert=alert, channels=ctx.channels, tz=None)
+    if kind == "expenses":
+        svc = ExpensesFeature().build(fctx, ExpensesConfig())
+    else:
+        svc = JokesFeature().build(fctx, JokesConfig())
+    svc.store.add_notice("sam", "Alex added something")
+    with monkeypatch.context() as m:
+        m.setattr(AppChannel, "_post", lambda *a, **k: 1 / 0)  # e.g. the disk is full
+        assert await svc.deliver_notices() == 0
+    with monkeypatch.context() as m:
+        m.setattr(type(app[1]), "list", lambda self: [])  # no phone paired (any more): no channel at all
+        assert await svc.deliver_notices() == 0
+    assert app_messages(app[0]) == []
+    assert await svc.deliver_notices() == 1
+    assert await svc.deliver_notices() == 0
+    assert ["Alex added something" in m["text"] for m in app_messages(app[0])] == [True]
+
+
+async def test_must_deliver_without_any_channel(app):
+    notify, _ = make_notify("app", app, paired=False)
+    assert await notify.send("x") == []
+    with pytest.raises(NotDelivered):
+        await notify.send("x", must_deliver=True)
