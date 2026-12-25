@@ -26,6 +26,11 @@ log = logging.getLogger("assistant")
 
 STATE_FILE = "backup_state.json"
 ALERT_CHECK_SECONDS = 900.0
+CATCH_UP_DELAY = 180.0
+"""A backup missed while the server was off runs this long after the start."""
+CATCH_UP_SKIP = 1800.0
+"""No catching up when the regular backup is this close."""
+LOCK_RETRY, LOCK_TRIES = 30.0, 40
 
 
 def default_dest(instance: str) -> Path:
@@ -180,9 +185,36 @@ class BackupFeature(Feature):
             if await stopped_within(stop, self.svc.seconds_until()):
                 return
             try:
-                await asyncio.to_thread(self.svc.run_sync)  # a failure is announced by _alerts
+                # a failure is announced by _alerts; nothing to do when the catch-up was faster
+                await asyncio.to_thread(self.svc.run_if_missed)
             except Exception:
                 log.exception("backup run failed")
+
+    async def _catch_up(self, stop: asyncio.Event, delay: float = CATCH_UP_DELAY) -> None:
+        """Once after the start: the backup of a night the server was off. Instances on one machine start
+        together, so they take turns (a lock file they share). After a sleep `_nightly` runs by itself."""
+        from ..debugger.nightly import FileLock, lock_path
+
+        assert self.svc is not None and self.ctx is not None
+        if await stopped_within(stop, delay):  # checked after the wait: the clock may be wrong until then
+            return
+        if not self.svc.missed() or self.svc.seconds_until() < CATCH_UP_SKIP:
+            return
+        lock = FileLock(lock_path(self.ctx.data_dir).with_name("backup-catch-up.lock"))
+        try:
+            held = lock.acquire()
+            for _ in range(LOCK_TRIES):
+                if held:
+                    break
+                if await stopped_within(stop, LOCK_RETRY):
+                    return
+                held = lock.acquire()
+            if res := await asyncio.to_thread(self.svc.run_if_missed):
+                log.info("missed backup made up for: %s", res)
+        except Exception:
+            log.exception("catching up on the backup failed")
+        finally:
+            lock.release()
 
     async def alert_if_due(self) -> bool:
         """One alert to the admin when backups stop working, then reminders until one works."""
@@ -303,7 +335,9 @@ class BackupFeature(Feature):
                 pass
 
     def background(self) -> list[BackgroundTask]:
-        return [self._nightly, self._alerts, self._startup, self._disk, self._tidy_loop] if self.svc else []
+        if self.svc is None:
+            return []
+        return [self._nightly, self._catch_up, self._alerts, self._startup, self._disk, self._tidy_loop]
 
     def doctor_checks(self) -> dict[str, DoctorCheck]:
         async def last_success() -> Check:

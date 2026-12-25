@@ -234,6 +234,46 @@ async def test_watchdog_cancels_stalled_running_job(tmp_path):
     assert notes == [f"jobhunt ({job.id}) stalled (no activity for 11 min), cancelled; say 'retry' to rerun."]
 
 
+async def test_watchdog_does_not_count_the_time_the_machine_slept(tmp_path):
+    """The lid was closed for 8 hours: the wall clock jumps, the job could not work meanwhile."""
+    stuck = asyncio.Event()
+
+    async def runner(job, spec, prompt, hooks):
+        await hooks.on_tool("WebFetch", {"url": "https://example.com/x"})
+        await stuck.wait()
+        return RunOutcome("s", 1, 0.01, summary="ok")
+
+    origin, app, bridge, mgr, reg, clock = build(tmp_path, runner)
+    dog = Watchdog(mgr, WatchdogConfig(stalled_min=10, interval_s=0.01))
+    done, stop = [], asyncio.Event()
+    tick = dog.tick
+
+    async def spy():
+        done.append(await tick())
+        return done[-1]
+
+    dog.tick = spy
+
+    async def ticks(n):
+        goal = len(done) + n
+        while len(done) < goal:
+            await asyncio.sleep(0.005)
+
+    job = await mgr.start("jobhunt", "scan", "disc", "D1")
+    await settle()
+    loop = asyncio.create_task(dog.run(stop))
+    await ticks(2)
+    clock.mins(8 * 60)
+    await ticks(3)
+    assert not any(done) and mgr.store.get(job.id).status == "running"
+    stop.set()
+    await loop
+    clock.mins(9)  # awake again: ten idle minutes still count
+    assert await tick() == []
+    clock.mins(2)
+    assert await tick() == [f"cancel-stalled {job.id}"]
+
+
 def test_prompt_tells_jarvis_to_act_on_stuck_tasks():
     text = agents_prompt({})
     assert TASKS_HINT in text and "task_status" in text and "typical" in text

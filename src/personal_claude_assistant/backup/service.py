@@ -8,6 +8,7 @@ import json
 import logging
 import shutil
 import sqlite3
+import threading
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 from ..config import BackupConfig
 from ..library.vault import BLOB_SUFFIX as VAULT_BLOB
 from ..security.scan import is_secret_file
-from ..util.clock import seconds_until
+from ..util.clock import missed, seconds_until
 from ..util.db import read_only_uri, snapshot_uri
 from . import files as F
 from .offsite import Offsite, OffsiteError
@@ -91,6 +92,8 @@ class BackupService:
         )
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.state: dict[str, Any] = self._load()
+        self._running = threading.RLock()
+        """One run at a time: nightly, caught up after an outage, `/backup now`."""
 
     # ---- state ----
     def _load(self) -> dict[str, Any]:
@@ -246,7 +249,29 @@ class BackupService:
         return {"at": self.clock().isoformat(), "ok": ok, "detail": detail}
 
     # ---- one run ----
+    def last_run(self) -> datetime | None:
+        """The latest run, good or failed (a failed one is announced, not caught up)."""
+        runs = []
+        for k in ("last_success", "last_failure"):
+            try:
+                runs.append(datetime.fromisoformat(self.state[k]))
+            except (KeyError, ValueError):
+                pass
+        return max(runs, default=None)
+
+    def missed(self) -> bool:
+        return missed(self.cfg.time, self.clock(), self.last_run())
+
+    def run_if_missed(self) -> str:
+        """The run of the latest backup time, unless it was already made; "" = nothing to do."""
+        with self._running:
+            return self.run_sync() if self.missed() else ""
+
     def run_sync(self, force_restore: bool = False) -> str:
+        with self._running:
+            return self._run(force_restore)
+
+    def _run(self, force_restore: bool) -> str:
         now = self.clock()
         try:
             was_failing = bool(self.state.get("failing"))

@@ -152,7 +152,8 @@ servers do not answer the same messages. Claude can prepare a rehearsal config d
 5. Each phone: Connections > "Jarvis server" > **Change server**, enter `<tailnet-name>` (or its full URL). The app
    checks the new server with the existing token and only then switches; if it says the server does not know the phone,
    re-pair by QR. Send a chat message and tick a todo as a test.
-6. Laptop: keep `jarvis_watch.py` running so you hear when the Deck goes down.
+6. Laptop: `python3 scripts/jarvis_watch.py install --server ...` (`docs/monitoring.md`), so you hear when the Deck goes
+   down, also after a reboot of the laptop.
 
 ## Phase E: afterwards
 - Keep the Mac folder untouched for 7 days. **Rollback**: stop the Deck instance, start the Mac instance, and on each

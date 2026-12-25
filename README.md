@@ -274,6 +274,7 @@ Key design decisions (details in [docs/architecture.md](docs/architecture.md)):
 | `security` | Security check feature: nightly scan (04:30) + `/security`. Local only, zero tokens |
 | `feedback` | Weekly review of thumbs-down replies (M05): the app posts thumbs on Jarvis replies; once a week the |
 | `backup` | Backup feature: nightly backup, `/backup`, doctor check, briefing line, start smoke test, disk watch |
+| `power` | Power and outages: battery warning (Linux), "I was offline" notice after an outage. Admin instance only |
 | `notifications` | Feature: runs the digest release loop and exposes the gate (`morning_info()`) to the briefing |
 | `connections` | The connections feature: services linked from the phone app (see docs/app-api.md) |
 | `lidl` | The lidl feature: nightly Lidl Plus receipt sync, `/lidl`, the in-app login (`/api/v1/connections/lidl/*`) |

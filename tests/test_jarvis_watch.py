@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import plistlib
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -141,3 +143,105 @@ def test_step_is_pure_edge_trigger():
     assert e is None
     s, e = jw.step(s, True, 2, 40.0)
     assert e == "up" and s == jw.State()
+
+
+# ---- install / uninstall (nothing real is touched: a home folder below tmp_path, a fake runner) ----
+
+
+class _Calls:
+    def __init__(self, fail: str = "", pgrep: str = "") -> None:
+        self.cmds: list[list[str]] = []
+        self.fail, self.pgrep = fail, pgrep
+
+    def __call__(self, cmd):
+        self.cmds.append(cmd)
+        if cmd[0] == "pgrep":
+            return subprocess.CompletedProcess(cmd, 0, self.pgrep, "")
+        gone = cmd[:2] == ["launchctl", "print"]
+        bad = gone or (self.fail and self.fail in cmd)
+        return subprocess.CompletedProcess(cmd, int(bool(bad)), "", "nope" if bad else "")
+
+    def ran(self, *start: str) -> bool:
+        return any(c[: len(start)] == list(start) for c in self.cmds)
+
+
+def _installer(home: Path, platform: str, calls: _Calls) -> object:
+    return jw.Installer(home=home, platform=platform, call=calls, sleep=lambda s: None, uid=501)
+
+
+def test_install_on_macos_and_uninstall(tmp_path, capsys):
+    calls = _Calls(pgrep="4242 python3 scripts/jarvis_watch.py --server x --loop 60\n")
+    inst = _installer(tmp_path, "darwin", calls)
+    args = ["install", "--server", "https://h.example", "--ntfy-url", "https://n.example/secret-topic"]
+    assert jw.main(args, inst) == 0
+    out = capsys.readouterr().out
+    assert "secret-topic" not in out and "kill 4242" in out
+    plist = plistlib.loads(inst.unit.read_bytes())
+    assert plist["RunAtLoad"] and plist["KeepAlive"]
+    assert plist["ProgramArguments"][1:] == [
+        str(inst.script), "--config", str(inst.config), "--loop", "60",
+    ]  # fmt: skip
+    assert b"secret-topic" not in inst.unit.read_bytes()
+    assert inst.config.stat().st_mode & 0o777 == 0o600
+    assert json.loads(inst.config.read_text())["ntfy_url"] == "https://n.example/secret-topic"
+    assert inst.script.read_text() == Path(jw.__file__).read_text()
+    assert calls.ran("launchctl", "bootstrap", "gui/501", str(inst.unit))
+    assert not calls.ran("kill")
+    # again, without arguments: the settings are kept, a flag changes one of them
+    assert jw.main(["install", "--failures", "5", "--loop", "30"], inst) == 0
+    cfg = json.loads(inst.config.read_text())
+    assert cfg["server"] == "https://h.example" and cfg["failures"] == 5
+    assert plistlib.loads(inst.unit.read_bytes())["ProgramArguments"][-1] == "30"
+    assert jw.main(["uninstall"], inst) == 0
+    assert not inst.unit.exists() and not inst.script.exists() and inst.config.exists()
+    assert calls.ran("launchctl", "bootout")
+
+
+def test_install_on_linux(tmp_path, capsys):
+    calls = _Calls()
+    inst = _installer(tmp_path, "linux", calls)
+    assert (
+        jw.main(["install", "--server", "https://h.example", "--webhook-url", "https://w.example/x"], inst)
+        == 0
+    )
+    text = inst.unit.read_text()
+    assert "Restart=always" in text and "WantedBy=default.target" in text and f'"{inst.script}"' in text
+    assert calls.ran("systemctl", "--user", "enable") and calls.ran("systemctl", "--user", "restart")
+    assert "enable-linger" in capsys.readouterr().out
+    assert jw.main(["uninstall"], inst) == 0
+    assert not inst.unit.exists() and calls.ran("systemctl", "--user", "disable", "--now")
+
+
+def test_dry_run_changes_nothing(tmp_path, capsys):
+    for platform in ("darwin", "linux"):
+        calls = _Calls()
+        inst = _installer(tmp_path, platform, calls)
+        args = [
+            "install",
+            "--dry-run",
+            "--server",
+            "https://h.example",
+            "--ntfy-url",
+            "https://n.example/secret",
+        ]
+        assert jw.main(args, inst) == 0
+        assert jw.main(["uninstall", "--dry-run"], inst) == 0
+        out = capsys.readouterr().out
+        assert str(inst.unit) in out and "would run" in out and "n.example/secret" not in out
+        assert not any(c[0] in ("launchctl", "systemctl") for c in calls.cmds)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_install_refuses_what_cannot_work(tmp_path, capsys):
+    import pytest
+
+    for platform, args in (
+        ("linux", ["install", "--server", "https://h.example"]),  # no way to alert there
+        ("darwin", ["install"]),  # no server
+        ("win32", ["install", "--server", "https://h.example"]),
+    ):
+        with pytest.raises(SystemExit):
+            jw.main(args, _installer(tmp_path, platform, _Calls()))
+    failing = _installer(tmp_path, "darwin", _Calls(fail="bootstrap"))
+    assert jw.main(["install", "--server", "https://h.example"], failing) == 1
+    assert "failed: nope" in capsys.readouterr().err

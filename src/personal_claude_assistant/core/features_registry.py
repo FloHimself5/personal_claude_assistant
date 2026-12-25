@@ -35,6 +35,7 @@ BUILTIN: list[str] = [
     "security.feature:SecurityFeature",
     "feedback.feature:FeedbackFeature",
     "backup.feature:BackupFeature",
+    "power.feature:PowerFeature",  # running on battery, "I was offline from X to Y" (admin)
     "notifications.feature:NotificationsFeature",
     "connections.feature:ConnectionsFeature",
     "lidl.feature:LidlFeature",  # after connections: registers itself as a connection

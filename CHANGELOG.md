@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **Missed nights**: a backup missed because the server was off runs a few minutes after the next start; so do the security check and the memory upkeep. Stale messages are not sent.
+- **Power warning**: a Linux server with a battery tells the admin when it runs on battery, urgently when the battery is low, and when power is back (`power:`).
+- **After an outage**: "I was offline from X to Y" when the gap was longer than 15 minutes.
+- **Sub-agents**: a job is no longer cancelled as stalled because the machine slept.
+- **Watchdog**: `scripts/jarvis_watch.py install` makes it permanent on macOS and Linux (`uninstall`, `--dry-run`).
+
 ## 0.8.8 (2026-12-25) — Classic start screen by default
 - **Start screen (app)**: the bottom bar with the chat as start screen is the default again. The tile front page stays available under Settings > Start screen > New. A layout someone picked themselves stays as it is.
 

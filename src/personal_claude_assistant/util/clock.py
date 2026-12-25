@@ -21,6 +21,16 @@ def seconds_until(hhmm: str, now: datetime) -> float:
     return nxt.timestamp() - now.timestamp()
 
 
+def missed(hhmm: str, now: datetime, last: datetime | None) -> bool:
+    """Whether the latest ``HH:MM`` up to `now` has passed without a run (`last` = the latest one, None =
+    never ran): the machine was off, or the time has just come."""
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    slot = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    if slot > now:
+        slot -= timedelta(days=1)
+    return last is None or last < slot
+
+
 async def stopped_within(
     stop: asyncio.Event, seconds: float, *, wall: Callable[[], float] = time.time, chunk: float = CHUNK
 ) -> bool:
