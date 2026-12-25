@@ -198,6 +198,11 @@ class OutgoingMessage:
 MessageHandler = Callable[[IncomingMessage], Awaitable[None]]
 
 
+class ChannelRefused(RuntimeError):
+    """The service refuses this channel's settings (e.g. an invalid token): `start` raises it when trying
+    again or restarting cannot help. The message says what to check."""
+
+
 @runtime_checkable
 class Channel(Protocol):
     name: str

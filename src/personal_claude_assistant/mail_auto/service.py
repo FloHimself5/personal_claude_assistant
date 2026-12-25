@@ -252,10 +252,13 @@ class MailAuto:
         if d.delivered:
             if cur is not None:
                 self.store.set_delivery(d.key, state="delivered")
+            self.store.mark(f"delivery:{d.key}")  # a mail that comes after it does not bring it back
             return
         if cur is not None:  # a later mail about the same parcel: keep the newest expected day
             if d.expected and d.expected != cur["expected"]:
                 self.store.set_delivery(d.key, expected=d.expected)
+            return
+        if d.expected and d.expected < today.isoformat():  # an old mail: that day is over
             return
         if not self.store.mark(f"delivery:{d.key}"):
             return

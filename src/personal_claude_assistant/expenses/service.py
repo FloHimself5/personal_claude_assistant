@@ -19,6 +19,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from ..core.notify import NOTICE_RETRY
 from .categories import categorize
 from .parser import Parsed, parse_expense
 from .settle import Transfer, minimal_transfers
@@ -105,6 +106,7 @@ class ExpenseService:
         """Trigger for automations (expenses/automations.py): called with every new non-import entry."""
         self._booked: set[str] = set()  # ids of recurring entries known to exist (rows are never removed)
         self._not_booked: set[int] = set()
+        self._notices_after = 0.0  # monotonic; later after one that reached no channel
         self.ensure_household()
 
     # -- basics ----------------------------------------------------------------------------------
@@ -411,8 +413,11 @@ class ExpenseService:
         for nid, text in self.store.pending_notices(self.me):
             try:
                 await self.post(text)
-            except Exception:  # noqa: BLE001 - retried on the next poll
-                log.exception("expenses: notice failed")
+            except Exception as e:  # noqa: BLE001 - it stays pending
+                log.warning(
+                    "expenses: notice not delivered, trying again later (%s: %s)", type(e).__name__, e
+                )
+                self._notices_after = time.monotonic() + NOTICE_RETRY
                 break
             self.store.mark_delivered(nid)
             n += 1
@@ -638,7 +643,8 @@ class ExpenseService:
         while not stop.is_set():
             try:
                 self.materialise()
-                await self.deliver_notices()
+                if time.monotonic() >= self._notices_after:
+                    await self.deliver_notices()
             except Exception:  # noqa: BLE001
                 log.exception("expenses: poll failed")
             try:

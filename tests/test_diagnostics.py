@@ -422,6 +422,26 @@ def test_discord_network_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
     assert len(store.top(10)) == 2
 
 
+def test_discord_gateway_503_reconnect_is_not_a_tracked_error(tmp_path, clean_root):
+    """Regression (error #13): a 5xx websocket handshake (Discord outage) is retried by discord.py."""
+    setup_logging(LoggingConfig(dir=tmp_path), stream=io.StringIO())
+    store = ErrorStore(tmp_path / "state.db")
+    clean_root.addHandler(ErrorTracker(store))
+
+    class WSServerHandshakeError(Exception):
+        status = 503
+
+    class BadRequest(Exception):
+        status = 400
+
+    for exc in (WSServerHandshakeError("503"), BadRequest("400")):
+        try:
+            raise exc
+        except Exception:
+            logging.getLogger("discord.client").exception("Attempting a reconnect in %.2fs", 1.73)
+    assert len(store.top(10)) == 1
+
+
 def test_log_files_are_readable_by_the_owner_only(tmp_path, clean_root):
     """Logs name devices, people and actions: other accounts on the machine must not read them. A file
     left world-readable by an older version is narrowed when it is opened again."""

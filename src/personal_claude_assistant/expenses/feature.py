@@ -15,6 +15,7 @@ from ..config import ExpensesConfig
 from ..core.feature import ApiDeps, BackgroundTask, ChatRef, Feature, FeatureContext, McpServer
 from ..core.interfaces import CommandHandler
 from ..core.notice import tagged
+from ..core.notify import NotDelivered
 
 log = logging.getLogger("assistant")
 
@@ -92,9 +93,12 @@ class ExpensesFeature(Feature):
                     importance="low",
                     kind="nudge",
                     open="money",
+                    must_deliver=True,
                 )
             elif ctx.alert is not None:
                 await tagged(ctx.alert, "nudge", open="money")(text)
+            else:
+                raise NotDelivered("no channel to post to")
 
         self.channels = ctx.channels
         self.kitchen = ctx.get("kitchen") if hasattr(ctx, "get") else None

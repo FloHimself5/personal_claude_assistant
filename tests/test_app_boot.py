@@ -144,6 +144,41 @@ async def test_a_missing_discord_token_does_not_keep_the_app_from_starting(home,
     assert build_core(settings) is None  # nothing left to talk through
 
 
+async def test_a_refused_discord_token_does_not_end_the_app(home, monkeypatch, caplog):
+    """An invalid token used to end the whole process, which was then started again and again."""
+    import discord
+    import uvicorn
+
+    async def refuse(self, token):
+        raise discord.LoginFailure("Improper token has been passed.")
+
+    monkeypatch.setattr(discord.Client, "login", refuse)
+    monkeypatch.setattr(uvicorn, "Server", FakeUvicornServer)
+    settings = load_settings("config.yaml")
+    settings.channels.discord.enabled, settings.discord_token = True, "invalid"
+    settings.channels.discord.main_channel = 42
+    settings.channels.discord.allowed_users = [1]
+    settings.notify.target = "both"
+    settings.tts.enabled = False
+    devices = DeviceStore(settings.data_dir / "app.db")
+    assert devices.redeem(devices.new_code("owner1")[0], "test phone") is not None
+    devices.close()
+    app = build_core(settings)
+    assert "discord" in app.ctx.channels
+    build_tools(app)
+    build_agent(app)
+    task = asyncio.create_task(run_app(app))
+    await asyncio.sleep(0.5)
+    assert not task.done()
+    assert set(app.ctx.channels) == {"app", "notify"}
+    assert await asyncio.wait_for(app.notify.send("still here", must_deliver=True), 2)
+    lines = [r for r in caplog.records if "discord" in r.getMessage().lower() and r.levelname == "ERROR"]
+    assert ["DISCORD_TOKEN" in r.getMessage() for r in lines] == [True] and lines[0].exc_info is None
+    assert "invalid" not in lines[0].getMessage()
+    app.stop.set()
+    assert await asyncio.wait_for(task, 5) == 0
+
+
 async def test_full_app_boots_and_shuts_down(home, monkeypatch):
     import uvicorn
 

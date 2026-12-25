@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..ideas.store import merge_legacy
+from ..util import atomic
 from ..util.db import read_only_uri
 from .home import instance_dir
 from .registry import find, load, load_shared, save
@@ -225,7 +226,7 @@ def merge_lines(target: Path, extra: Path) -> int:
             new.append(line.rstrip())
     if new or not target.exists():
         sep = "" if not have or have.endswith("\n") else "\n"
-        target.write_text(have + sep + "".join(f"{line}\n" for line in new), encoding="utf-8")
+        atomic.write_text(target, have + sep + "".join(f"{line}\n" for line in new))
     return len(new)
 
 

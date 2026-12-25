@@ -47,6 +47,10 @@ READY_GRACE = 10.0
 """How long a notice waits for a second channel that is not connected (seconds)."""
 
 
+NOTICE_RETRY = 300.0
+"""Pause (seconds) before a pending notice that reached no channel is tried again."""
+
+
 class NotDelivered(RuntimeError):
     """A post that must arrive reached none of its channels."""
 
@@ -437,7 +441,7 @@ class Notify:
         the message is; without them it goes out as before. Quiet hours and digests (`gate`) may take it.
         ``audience="system"`` on a user instance: the text goes to the admin, and only `user_text` (if any)
         is posted here as a plain status line. `must_deliver`: raise `NotDelivered` when every channel
-        failed, so that a caller that remembers "sent" can try again."""
+        failed or there is none, so that a caller that remembers "sent" can try again."""
         if audience == SYSTEM_AUDIENCE and self.role == "user":
             await self.to_admin(text)
             if not user_text:
@@ -445,6 +449,8 @@ class Notify:
             text, actions, card, files, once = user_text, None, None, None, False
             notice, importance = make_notice("report", "for_you", open or "chat"), None
         if not self.targets():
+            if must_deliver:
+                raise NotDelivered("no channel to post to")
             log.warning("notify: no channel to post to")
             return []
         if notice is None:

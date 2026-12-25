@@ -24,6 +24,7 @@ from ..core.interfaces import (
     Attachment,
     Card,
     CardButton,
+    ChannelRefused,
     IncomingMessage,
     MessageHandler,
     Notice,
@@ -48,6 +49,15 @@ _SILENT: contextvars.ContextVar[bool] = contextvars.ContextVar("discord_silent",
 """Set while posting a silent copy (see `Notice.silent`)."""
 
 
+def _refusal(e: BaseException) -> str:
+    """What to check when Discord turns the bot away for good; "" for any other error."""
+    if isinstance(e, discord.LoginFailure) or (isinstance(e, discord.ConnectionClosed) and e.code == 4004):
+        return "Discord refuses the bot token (check DISCORD_TOKEN, then restart)"
+    if isinstance(e, discord.PrivilegedIntentsRequired):
+        return "the bot needs the Message Content intent (Discord developer portal > Bot, then restart)"
+    return ""
+
+
 class DiscordChannel:
     name = "discord"
     message_limit = MAX_LEN
@@ -59,6 +69,9 @@ class DiscordChannel:
         intents.message_content = True
         self.client = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self._on_message: MessageHandler | None = None
+        self.refused: str = ""
+        """Why Discord turned the bot away for good (see `ChannelRefused`); "" while it did not."""
+        self._refused = asyncio.Event()
         self.tree = discord.app_commands.CommandTree(self.client)
         self._slash_names: set[str] | None = None
         self._slash_synced = False
@@ -76,17 +89,24 @@ class DiscordChannel:
 
     async def start(self, on_message: MessageHandler) -> None:
         self._on_message = on_message
-        async with self.client:
-            await self._retry("login", lambda: self.client.login(self.token))
-            while not self.client.is_closed():
-                await self._retry("connect", lambda: self.client.connect(reconnect=True))
+        try:
+            async with self.client:
+                await self._retry("login", lambda: self.client.login(self.token))
+                while not self.client.is_closed():
+                    await self._retry("connect", lambda: self.client.connect(reconnect=True))
+        except discord.DiscordException as e:
+            if not (why := _refusal(e)):
+                raise
+            self.refused = why
+            self._refused.set()  # whoever waits for the connection would wait forever
+            raise ChannelRefused(why) from e
 
     async def _retry(self, what: str, call: Callable[[], Awaitable[None]]) -> None:
         """Run `call`, retrying network failures with backoff (5 s doubling up to 300 s).
 
         discord.py's own reconnect loop crashes with `AttributeError` on `self.ws.sequence` when
         the gateway never opened (e.g. DNS down after wake); that and plain network errors are
-        retried here instead of taking the whole app down. Auth errors still propagate."""
+        retried here instead of taking the whole app down. A refused token ends the channel."""
         delay = RETRY_MIN
         while not self.client.is_closed():
             try:
@@ -422,11 +442,25 @@ class DiscordChannel:
     # --- board helpers (Discord-specific, deliberately not part of the generic Channel protocol) ---
 
     async def wait_ready(self) -> None:
-        await self.client.wait_until_ready()
+        """Until connected; at once when Discord refused the bot (a post then raises `ChannelRefused`)."""
+        with contextlib.suppress(ChannelRefused):
+            await self._connected()
+
+    async def _connected(self) -> None:
+        if not self.refused:
+            waits = [asyncio.ensure_future(w()) for w in (self.client.wait_until_ready, self._refused.wait)]
+            try:
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for w in waits:
+                    w.cancel()
+        if self.refused:
+            raise ChannelRefused(self.refused)
+        waits[0].result()
 
     async def find_text_channel(self, chat_id: str, name: str) -> str | None:
         """ID of the text channel `name` in the same server as `chat_id`, or None."""
-        await self.client.wait_until_ready()
+        await self._connected()
         guild = getattr(await self._get_channel(chat_id), "guild", None)
         if guild is None:
             return None
@@ -437,7 +471,7 @@ class DiscordChannel:
 
     async def edit_message(self, chat_id: str, message_id: str, text: str) -> bool:
         """Edit a bot message; False if it no longer exists."""
-        await self.client.wait_until_ready()
+        await self._connected()
         channel = await self._get_channel(chat_id)
         try:
             await channel.get_partial_message(int(message_id)).edit(content=text[:MAX_LEN])
@@ -461,7 +495,7 @@ class DiscordChannel:
                 disable_buttons(view)
         if view is None:
             return False
-        await self.client.wait_until_ready()
+        await self._connected()
         channel = await self._get_channel(chat_id)
         try:
             await channel.get_partial_message(int(message_id)).edit(view=view)
@@ -471,14 +505,14 @@ class DiscordChannel:
 
     async def send_file(self, chat_id: str, data: bytes | str | Path, filename: str, text: str = "") -> str:
         """Upload a file (bytes or a path); returns the new message id."""
-        await self.client.wait_until_ready()
+        await self._connected()
         channel = await self._get_channel(chat_id)
         raw = Path(data).read_bytes() if isinstance(data, str | Path) else data
         sent = await channel.send(text[:MAX_LEN] or None, file=discord.File(io.BytesIO(raw), filename))
         return str(sent.id)
 
     async def delete_message(self, chat_id: str, message_id: str) -> None:
-        await self.client.wait_until_ready()
+        await self._connected()
         channel = await self._get_channel(chat_id)
         with contextlib.suppress(discord.NotFound):
             await channel.get_partial_message(int(message_id)).delete()

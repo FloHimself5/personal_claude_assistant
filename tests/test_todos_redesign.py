@@ -312,3 +312,53 @@ async def test_today_focus(store):
 
 
 _ = (httpx, FastAPI)
+
+
+def test_monthly_from_the_31st_comes_back_to_the_31st(store):
+    """The day it was meant for is remembered: February's 28th is a stopgap, not the new day."""
+    t = store.add("rent", due="2099-01-31", repeat="monthly", remind_at="2099-01-30 09:00")
+    seen = []
+    for _ in range(4):
+        store.update(t.id, status="done")
+        t = store.last_spawned
+        seen.append((t.due, t.remind_at))
+    assert seen == [
+        ("2099-02-28", "2099-02-28 09:00"),
+        ("2099-03-31", "2099-03-30 09:00"),
+        ("2099-04-30", "2099-04-30 09:00"),
+        ("2099-05-31", "2099-05-30 09:00"),
+    ]
+
+
+def test_monthly_keeps_its_day_until_the_date_is_really_changed(store):
+    t = store.add("rent", due="2099-01-31", repeat="monthly")
+    store.update(t.id, status="done")
+    feb = store.last_spawned
+    store.update(
+        feb.id, text="pay rent", due="2099-02-28", repeat="monthly"
+    )  # the edit form sends all fields
+    store.update(feb.id, status="done")
+    mar = store.last_spawned
+    assert mar.due == "2099-03-31"
+    store.update(mar.id, due="2099-03-28")  # moved by the user: the 28th from now on
+    store.update(mar.id, status="done")
+    assert store.last_spawned.due == "2099-04-28"
+    store.update(store.last_spawned.id, status="done")
+    assert store.last_spawned.due == "2099-05-28"
+
+
+def test_monthly_day_in_an_existing_database(tmp_path):
+    path = tmp_path / "old.db"
+    s = TodoStore(path)
+    s.add("rent", due="2099-01-31", repeat="monthly")
+    for col in ("due_day", "remind_day"):  # as written by an older version
+        s._db.execute(f"ALTER TABLE todos DROP COLUMN {col}")
+    s._db.commit()
+    s.close()
+    s = TodoStore(path)
+    (t,) = s.list()
+    for _ in range(2):
+        s.update(t.id, status="done")
+        t = s.last_spawned
+    assert t.due == "2099-03-31"
+    s.close()

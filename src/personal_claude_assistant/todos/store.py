@@ -54,6 +54,8 @@ class Todo:
     dedupe_key: str | None = None
     updated_at: str | None = None  # UTC ISO
     accepted_at: str | None = None  # UTC ISO; an inbox source stays in the Inbox while this is unset
+    due_day: int | None = None  # monthly: the day of the month it is meant for (31 while `due` is Feb 28)
+    remind_day: int | None = None  # the same for `remind_at`
 
 
 class TodoRejected(ValueError):
@@ -117,14 +119,15 @@ def _remind(value: str | None) -> str | None:
     return value
 
 
-def _add_months(d: date, n: int) -> date:
+def _add_months(d: date, n: int, day: int | None = None) -> date:
     m = d.month - 1 + n
     y, m = d.year + m // 12, m % 12 + 1
-    return d.replace(year=y, month=m, day=min(d.day, calendar.monthrange(y, m)[1]))
+    return d.replace(year=y, month=m, day=min(day or d.day, calendar.monthrange(y, m)[1]))
 
 
-def next_occurrence(value: str, repeat: str) -> str:
-    """The next due/remind string after `value` ("YYYY-MM-DD[ HH:MM]") for a repeat rule; month ends clamp."""
+def next_occurrence(value: str, repeat: str, day: int | None = None) -> str:
+    """The next due/remind string after `value` ("YYYY-MM-DD[ HH:MM]") for a repeat rule; month ends clamp.
+    `day`: the day of the month a monthly one is meant for, when `value` was clamped itself."""
     dt = parse_due(value)
     if repeat == "daily":
         nxt = dt + timedelta(days=1)
@@ -135,7 +138,7 @@ def next_occurrence(value: str, repeat: str) -> str:
         while nxt.weekday() >= 5:
             nxt += timedelta(days=1)
     elif repeat == "monthly":
-        nxt = datetime.combine(_add_months(dt.date(), 1), dt.time())
+        nxt = datetime.combine(_add_months(dt.date(), 1, day), dt.time())
     else:
         raise ValueError("Not a repeating todo.")
     return f"{nxt:%Y-%m-%d %H:%M}" if " " in value else f"{nxt:%Y-%m-%d}"
@@ -179,7 +182,8 @@ def _now() -> str:
 
 _COLS = (
     "id, text, horizon, due, status, created_at, done_at, project, priority, repeat, remind_at,"
-    " source, kind, show_from, archived_at, dedupe_key, updated_at, accepted_at"
+    " source, kind, show_from, archived_at, dedupe_key, updated_at, accepted_at,"
+    " due_day, remind_day"
 )
 _MIGRATIONS = {
     "project": "TEXT NULL",
@@ -193,7 +197,17 @@ _MIGRATIONS = {
     "dedupe_key": "TEXT NULL",
     "updated_at": "TEXT NULL",
     "accepted_at": "TEXT NULL",
+    "due_day": "INTEGER NULL",
+    "remind_day": "INTEGER NULL",
 }
+
+
+def _day_of(value: str) -> int:
+    return parse_due(value).day
+
+
+def _date_of(value: str | None) -> str | None:
+    return value[:10] if value else None
 
 
 def in_inbox(t: Todo) -> bool:
@@ -343,6 +357,8 @@ class TodoStore:
         kind: str | None,
         show_from: str | None,
         key: str,
+        due_day: int | None = None,
+        remind_day: int | None = None,
     ) -> Todo:
         prio, rep = _enum(priority, PRIORITIES, "priority"), _enum(repeat, REPEATS, "repeat")
         now = _now()
@@ -357,8 +373,9 @@ class TodoStore:
                 accepted = None
         cur = self._db.execute(
             "INSERT INTO todos (text, horizon, due, created_at, project, priority, repeat, remind_at,"
-            " source, kind, show_from, dedupe_key, updated_at, accepted_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " source, kind, show_from, dedupe_key, updated_at, accepted_at,"
+            " due_day, remind_day)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 text,
                 horizon,
@@ -374,6 +391,8 @@ class TodoStore:
                 key,
                 now,
                 accepted,
+                due_day,
+                remind_day,
             ),
         )
         self._db.commit()
@@ -479,6 +498,8 @@ class TodoStore:
         if due is not UNSET:
             sets.append("due=?")
             args.append(_due(due))
+            if _date_of(args[-1]) != _date_of(before.due):  # moved: a monthly one follows the new day
+                sets.append("due_day=NULL")
         if project is not UNSET:
             sets.append("project=?")
             args.append(_project(project))
@@ -491,6 +512,8 @@ class TodoStore:
         if remind_at is not UNSET:
             sets.append("remind_at=?")
             args.append(_remind(remind_at))
+            if _date_of(args[-1]) != _date_of(before.remind_at):
+                sets.append("remind_day=NULL")
         if kind is not UNSET:
             sets.append("kind=?")
             args.append(_kind(kind))
@@ -521,17 +544,22 @@ class TodoStore:
         """Completing a repeating todo creates the next one (due/reminder moved on by the rule)."""
         now = datetime.now()
         today = f"{now:%Y-%m-%d}"
-        due = next_occurrence(t.due or today, t.repeat)
-        nxt = next_occurrence(t.remind_at, t.repeat) if t.remind_at else None
+        day = remind_day = None
+        if t.repeat == "monthly":  # a short month clamps the date; the day it is meant for is kept
+            day = t.due_day or _day_of(t.due or today)
+            remind_day = t.remind_day or (_day_of(t.remind_at) if t.remind_at else None)
+        due = next_occurrence(t.due or today, t.repeat, day)
+        nxt = next_occurrence(t.remind_at, t.repeat, remind_day) if t.remind_at else None
         for _ in range(20000):  # completed late: skip occurrences already in the past
             if due[:10] > today:
                 break
-            due = next_occurrence(due, t.repeat)
-            nxt = next_occurrence(nxt, t.repeat) if nxt else None  # the reminder keeps its distance to `due`
+            due = next_occurrence(due, t.repeat, day)
+            # the reminder keeps its distance to `due`
+            nxt = next_occurrence(nxt, t.repeat, remind_day) if nxt else None
         for _ in range(20000):  # no due date to follow: the next time that is still ahead
             if t.due or not nxt or parse_due(nxt) > now:
                 break
-            nxt = next_occurrence(nxt, t.repeat)
+            nxt = next_occurrence(nxt, t.repeat, remind_day)
         return self._insert(
             t.text,
             t.horizon,
@@ -544,6 +572,8 @@ class TodoStore:
             t.kind,
             None,
             dedupe_key(t.text),
+            day,
+            remind_day,
         )
 
     def accept(self, todo_id: int) -> Todo | None:

@@ -104,11 +104,17 @@ class AutoStore:
         return [dict(zip(("key", "shop", "expected", "created"), r, strict=True)) for r in rows]
 
     def expire(self, today: str, stale_before: str) -> int:
-        """Parcels past their day (expected < today) or without a day and older than `stale_before`."""
-        cur = self.db.execute(
-            "DELETE FROM deliveries WHERE (expected != '' AND expected < ?) OR (expected = '' AND created < ?)"
-            " OR state != 'open'",
+        """Parcels past their day (expected < today) or without a day and older than `stale_before`. Their
+        mark goes too: a mail that names a new day (a delay) tracks the parcel again. One that was delivered
+        or dismissed keeps its mark."""
+        late = "(expected != '' AND expected < ?) OR (expected = '' AND created < ?)"
+        self.db.execute(
+            f"DELETE FROM marks WHERE key IN (SELECT 'delivery:' || key FROM deliveries WHERE state = 'open'"
+            f" AND ({late}))",
             (today, stale_before),
+        )
+        cur = self.db.execute(
+            f"DELETE FROM deliveries WHERE {late} OR state != 'open'", (today, stale_before)
         )
         self.db.commit()
         return cur.rowcount

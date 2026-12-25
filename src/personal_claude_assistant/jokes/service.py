@@ -13,6 +13,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 
+from ..core.notify import NOTICE_RETRY
 from .store import MAX_STORY, MAX_TITLE, Joke, JokeStore, words
 
 log = logging.getLogger(__name__)
@@ -98,6 +99,7 @@ class JokeService:
         self.post = post
         self.poll_seconds = poll_seconds
         self.repeat_days = repeat_days
+        self._notices_after = 0.0  # monotonic; later after one that reached no channel
 
     # -- crud ----------------------------------------------------------------------------------
     def add(
@@ -280,8 +282,9 @@ class JokeService:
         for nid, text in self.store.pending_notices(self.me):
             try:
                 await self.post(text)
-            except Exception:  # noqa: BLE001 - retried on the next poll
-                log.exception("jokes: notice failed")
+            except Exception as e:  # noqa: BLE001 - it stays pending
+                log.warning("jokes: notice not delivered, trying again later (%s: %s)", type(e).__name__, e)
+                self._notices_after = time.monotonic() + NOTICE_RETRY
                 break
             self.store.mark_delivered(nid)
             n += 1
@@ -290,7 +293,8 @@ class JokeService:
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             try:
-                await self.deliver_notices()
+                if time.monotonic() >= self._notices_after:
+                    await self.deliver_notices()
             except Exception:  # noqa: BLE001
                 log.exception("jokes: poll failed")
             try:

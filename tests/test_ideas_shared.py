@@ -4,6 +4,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 from personal_claude_assistant.ideas.digest import weekly_digest
 from personal_claude_assistant.ideas.store import (
     HEADER,
@@ -11,6 +13,7 @@ from personal_claude_assistant.ideas.store import (
     merge_legacy,
     resolve_ideas_path,
 )
+from personal_claude_assistant.instances.share import merge_lines
 
 NOW = datetime(2026, 12, 11, 14, 3)
 
@@ -111,3 +114,50 @@ def test_two_instances_one_file_and_digest(tmp_path):
     assert not (ws_a / "ideas.md").exists() and not (ws_b / "ideas.md").exists()
     assert {i.by for i in a.all()} == {"Alex", "Sam"} and b.count() == 3
     assert weekly_digest(a.all(), "Alex", NOW) == "New notes this week: Sam 2 (1 annoyance), you 1"
+
+
+def test_a_full_disk_loses_no_idea(tmp_path, monkeypatch):
+    """Delete and merge used to empty the file before writing it again."""
+    ws, shared = shared_ws(tmp_path)
+    s = IdeasStore(ws, clock=clock, by="Alex")
+    gone = s.add("a")
+    s.add("b")
+    before = shared.read_text(encoding="utf-8")
+    legacy = tmp_path / "ideas.md"
+    legacy.write_text(HEADER + line("2026-12-03 08:00", "early") + "\n", encoding="utf-8")
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    plan = tmp_path / "plan.md"
+    plan.write_text("- mine\n", encoding="utf-8")
+    with monkeypatch.context() as m:
+        m.setattr(Path, "write_text", lambda p, *a, **k: (p.open("w").close(), full()))  # as the real one
+        m.setattr("os.fsync", full)
+        m.setattr("os.write", full)
+        with pytest.raises(OSError, match="No space"):
+            s.delete(gone.id)
+        assert shared.read_text(encoding="utf-8") == before
+        with pytest.raises(OSError, match="No space"):
+            merge_legacy(shared, legacy, "20261211")
+        assert shared.read_text(encoding="utf-8") == before and legacy.exists()
+        with pytest.raises(OSError, match="No space"):
+            merge_lines(plan, legacy)
+        assert plan.read_text(encoding="utf-8") == "- mine\n"
+    assert s.delete(gone.id) and [i.text for i in s.all()] == ["b"]
+    assert merge_legacy(shared, legacy, "20261211") == 1 and s.count() == 2
+    assert (ws / "plans" / "ideas.md").is_symlink()
+    assert [p.name for p in shared.parent.iterdir()] == ["ideas.md"]
+
+
+def test_add_waiting_for_a_delete_lands_in_the_new_file(tmp_path):
+    """The delete replaces the file: whoever waited for the lock must not write to the old one."""
+    s = IdeasStore(tmp_path, clock=clock)
+    ids = [s.add(f"old {i}").id for i in range(15)]
+    adds = [threading.Thread(target=s.add, args=(f"new {i}",)) for i in range(15)]
+    dels = [threading.Thread(target=s.delete, args=(i,)) for i in ids]
+    for t in [t for pair in zip(adds, dels, strict=True) for t in pair]:
+        t.start()
+    for t in adds + dels:
+        t.join()
+    assert sorted(i.text for i in s.all()) == sorted(f"new {i}" for i in range(15))

@@ -106,6 +106,8 @@ class BoardService:
 
     async def run(self, stop: asyncio.Event) -> None:
         await self.channel.wait_ready()
+        if getattr(self.channel, "refused", ""):
+            return  # Discord turned the bot away: there is no board to update
         offline = False
         while not stop.is_set():
             try:
