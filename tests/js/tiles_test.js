@@ -60,11 +60,16 @@ test("moveTile: hidden tiles keep their place in the order", () => {
   assert.deepEqual(T.moveTile(IDS, vis, "weather", 0), IDS); // a hidden tile is not moved
   assert.deepEqual(T.moveTile(IDS, IDS, "unknown", 0), IDS);
 });
-test("wideIndex: the last of an odd number of visible tiles spans both columns", () => {
-  assert.equal(T.wideIndex(5), 4);
-  assert.equal(T.wideIndex(6), -1);
-  assert.equal(T.wideIndex(1), 0);
-  assert.equal(T.wideIndex(0), -1);
+test("tileSizes: the size belongs to the place, and no number of tiles leaves a hole in the 6 columns", () => {
+  assert.deepEqual(T.tileSizes(6).sizes, ["wide", "half", "half", "small", "small", "small"]);
+  assert.deepEqual(T.tileSizes(5).sizes, ["wide", "half", "half", "half", "half"]);
+  assert.deepEqual(T.tileSizes(0), { sizes: [], heights: [] });
+  const span = { wide: 6, half: 3, small: 2 };
+  for (let n = 1; n <= 12; n++) {
+    const p = T.tileSizes(n);
+    assert.equal(p.sizes.length, n);
+    assert.equal(p.sizes.reduce((a, s) => a + span[s], 0), 6 * p.heights.length, "n = " + n);
+  }
 });
 test("slotAt: the slot under the point, else the nearest one", () => {
   const r = [{ left: 0, top: 0, width: 100, height: 100 }, { left: 110, top: 0, width: 100, height: 100 }, { left: 0, top: 110, width: 210, height: 100 }];

@@ -33,27 +33,36 @@ browser". Anything running as a local user on that machine (any process that can
 can therefore obtain a kiosk token while the option is on. The token has the kiosk scope only (see the route
 allow-list in docs/app-api.md). Leave the option off if other people or untrusted programs use that machine.
 
-## What the page does (layout "Bento", 1280x800 touch)
-**Layout.** A calm dark screen in the Fjord palette (the app's teal accent). Header: clock, title, status pill,
-speaker, DE/EN, brightness (when available), gear. Left: the **stage** with the floating orb, the "I heard"
-block and the reply directly under it, and the Talk button (+ Type). Right: a 2-column grid of **tiles** that show
-live data at a glance, with no tap needed:
+## What the page does (1280x800 touch)
+**Look.** `docs/design-system/` is the source of the colours, type and sizes (`style.css` repeats the values; a test
+keeps both equal): quiet surfaces without outlines, one font (Manrope, served from `kiosk/web/manrope.woff2`, SIL Open
+Font License beside it; nothing is downloaded), line icons, blue only for Jarvis (orb, Talk, focus, running timer),
+amber for "on" and "needs you". After sunset `body.night` switches to the darker night values.
+
+**Layout.** Left: the clock and date (the only clock), the **stage** with the orb, the "I heard" block, Jarvis's line and
+the Talk button (+ keyboard). A long answer scrolls, its last line fades while there is more. A status pill appears under
+the date only when something is wrong. Right: speaker, DE/EN, brightness (when available) and settings above a grid of
+**tiles** that show live data at a glance:
 
 | tile | shows | feed (same as its panel) |
 |---|---|---|
-| Today | weekday and date, the clock, the next departure (only with "Show departures" on, hidden lines left out), the top 2-3 to-dos (overdue first). No weather | `GET /kiosk/glance`, `GET /todos` |
-| Weather | an inline-SVG icon for the sky (sun, moon at night, partly cloudy, cloud, rain, snow, thunderstorm, fog; slow drift, none under reduced motion), today's max big with the min small, the rain chance as a bar, a summary line. Hidden without weather. The panel adds min, max, rain, sky and the next 8 hours (when the server has them) | `GET /kiosk/glance` |
-| Lights | how many rooms / plug-lights are on, the first two with their level | `GET /home`, `GET /plugs` |
-| Shopping | count of open items, the first 3-4 of them | `GET /kitchen/shopping` |
-| Plugs | how many are on of all, total power | `GET /plugs` |
-| Timer | `+` to start, or the running countdown with a ring; amber when done | client side |
+| Today | the next departure with its delay and the one after (only with "Show departures" on, hidden lines left out) beside the to-dos (overdue first, amber); without departures only the to-dos. No weather, no calendar | `GET /kiosk/glance`, `GET /todos` |
+| Weather | a line icon for the sky, today's high, the low, the sky in words and the rain chance. Hidden without weather. The panel adds the next 8 hours and the coming days | `GET /kiosk/glance` |
+| Shopping | count of open items and as many of them as fit | `GET /kitchen/shopping` |
+| Lights | how many rooms / plug-lights are on, and which | `GET /home`, `GET /plugs` |
+| Plugs | total power, how many are on of all | `GET /plugs` |
+| Timer | the running countdown with a ring; amber when done | client side |
+
+**The size belongs to the place** (`tileSizes` in tiles.js): the first tile is wide, the next two half, the last three
+small, and no number of visible tiles leaves a hole. A tile shows what fits its size. Text never breaks inside a word: a
+line that is too long loses whole words, a list that is too long ends with "3 more".
 
 Tiles refresh every 30 s while home is on screen (not on the idle clock), at once after every reply (see "Tiles" below), and the panels fill the same cache, so
 opening one updates its tile. A feed that is refused or missing hides its tile quietly (quiet calls: a `403`
-never unpairs); an odd number of tiles makes the last one span both columns. **Tap a tile and it grows into its
-panel in place** (the panel covers the tile area only, so the orb and Talk stay usable); `Close` (or the same
-tile) shrinks it back. The page fits 1280x800 and stays usable at 1024x640 and 800x600 (smaller type, the orb
-gives way to the text: its size is fitted to the room left on the stage).
+never unpairs). **Tap a tile and it grows into its panel in place** (the panel covers the tiles and the buttons above
+them, so the orb and Talk stay usable); the close button (or the same tile) shrinks it back. The page fits 1280x800,
+stays usable at 1024x640 and 800x600 (smaller type) and grows on large screens (from 1700x950); the orb is fitted to the
+room left on the stage. With the on-screen keyboard open the lower tiles are covered, not squashed.
 
 **Motion** (calm, transform/opacity only; `prefers-reduced-motion` turns all of it off): press = the button sinks
 6 % and darkens while held; shopping check-off = a line draws through and the row dims and stays; light presets =
@@ -68,7 +77,7 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
 1280x800 app window (the first run seeds the demo; later `--no-seed`), and
 `scripts/screenshots/run_kiosk_demo.sh --no-seed --headless-shot out.png` takes a screenshot of the home screen.
 
-- **Orb**: the app's own orb on a canvas (see "Orb" below): idle, listening with the live mic level, thinking,
+- **Orb** (see "Orb" below): idle, listening with the live mic level, thinking,
   speaking, plus offline while the server is unreachable and needs-you while a timer rings. Under
   `prefers-reduced-motion` it snaps to the pose and stands still, like the app (the state label stays).
 - **Talk** is hold-to-talk, exactly like the app's orb (Pointer Events, mouse and touch): hold the orb or the
@@ -88,8 +97,8 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   `{"on": bool}`, state refreshed every 30 s; the block hides if `/plugs` is refused or empty); on the "All lights" row
   Off and 100 % also switch every plug-light off / on (25/50/75 leave them alone; critical plugs are never switched
   off in bulk), Plugs (on/off; a critical plug needs a second tap to switch off), Timer (1/5/10/15 min or custom,
-  client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (clock, date and the
-  to-dos, up to 10) and Weather (the tile's big version, every glance field, the next hours; `GET /kiosk/glance`, refreshed every 5 min).
+  client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (the
+  to-dos, up to 7, and the slipped ones) and Weather (the tile's big version, every glance field, the next hours; `GET /kiosk/glance`, refreshed every 5 min).
 - **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
   departures (`GET /kiosk/glance`, every 5 min) and up to 5 open todos (`GET /todos`, every 2 min; overdue and due
   today first; read-only, no controls); any touch wakes it (so does a timer ring or an incoming reply). Missing data
@@ -114,7 +123,44 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   waiting for a reply. `reload` keeps the single history entry, so Exit (`window.close()`) still works.
 - Only routes on the server allow-list are used; nothing else is reachable.
 
-## Orb (shared with the Android app)
+## Room picture in the lights panel (optional, `kiosk/rooms.py`, `kiosk/web/room.js`)
+With a room folder the Lights tile opens a picture of the room whose lamps can be tapped; the panel's header switches
+between the room(s), the list of lights and the list of plugs. Without one the panel shows the lists as before. The
+folder is private data of the instance, never part of the repo, and is read on every request (no restart):
+
+```
+<data_dir>/kiosk_rooms/<room>/room.json      <room> = a-z 0-9 - _ ; several rooms are sorted by this name
+<data_dir>/kiosk_rooms/<room>/*.webp         also .png .jpg, at most 6 MB each
+```
+```json
+{"name": "Garden shed", "width": 1500, "height": 1240,
+ "dusk": "dusk.webp", "day": "day.webp",
+ "always": [{"image": "lantern.webp", "day_opacity": 0.25}],
+ "lamps": [{"light": "Workbench", "image": "bench.webp"},
+           {"plug": "Heater", "name": "Heat lamp", "image": "heat.webp", "day_opacity": 0.45}]}
+```
+- All pictures have the same size and view. `dusk` (needed) and `day` show the room without any lamp. Each lamp picture
+  holds only that lamp's light, transparent elsewhere; the page adds the ones that are on (`plus-lighter`), so any mix
+  works. In a 3D program: render the room once per lamp with every other light off, on black, and turn black into
+  transparency. `always` = lights without a switch. `day_opacity` = how strong a layer is by day.
+- `light` = a Hue room, zone, alias or single lamp, `plug` = a plug, each by its name in Jarvis (upper/lower case does not
+  matter). `name` is the label; without it the device's name is used.
+- The switches use the ordinary `POST /home` and `POST /plugs/{name}` with the kiosk's rights. They show what the devices
+  report, refreshed every 10 s while open and after each tap, so a lamp switched elsewhere changes here too; an unreachable
+  or unknown device is dark, dashed and cannot be tapped. A critical plug asks for a second tap, "All off" leaves it alone.
+- Day or dusk follows the glance's sun, without a location 7:00 to 19:00.
+- Routes: `GET /kiosk/rooms` and `GET /kiosk/rooms/{room}/{picture}`, for kiosk devices only (`403` for others). Only
+  pictures a valid manifest lists are served; paths, links and other files answer `404`. A broken room is skipped with one
+  log line. The page fetches the pictures with its token and shows them as `blob:` images.
+
+## Orb
+Two drawings, one interface. **`kiosk/web/orbgl.js`** (WebGL, one shader) is the one normally seen: a sphere with slowly
+moving light inside, rings with real depth, dots that light the sphere as they pass and leave a trail; same state names,
+hues, rings and dots as the app's orb. It draws 30 frames a second at rest and none while the page is hidden, the idle
+scene shows (`setPaused`) or reduced motion is on. It watches its own frame time: below about 38 frames a second it lowers its
+resolution (100, 75, 50 %), and if that does not help, or WebGL is missing or lost, **`kiosk/web/orb.js`** takes over for
+good (until the next reload). `/kiosk?orb=2d` forces the fallback. The rest of this section is about orb.js.
+
 `kiosk/web/orb.js` is a 1:1 port of the app's orb: `ui/OrbLogic.kt` (states, hues, beat, simulated speech
 level), `ui/OrbMorph.kt` (OKLab colours, per-state pose, the critically damped springs with 8 ms sub-steps,
 breathing/moon/spin clocks, level follower 60 ms attack / 250 ms release) and `ui/Orb.kt` (`OrbPainter`,
@@ -284,7 +330,7 @@ keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >=
   keyboard end it. A normal short tap opens the panel as before. The order is saved as a JSON array of tile ids
   (`data-panel`) in localStorage `jarvis.kiosk.tiles.order` and restored at load: unknown ids are ignored, new
   tiles go to the end, a tile hidden for missing data keeps its place in the order but is skipped while dragging;
-  the odd-last-tile-spans-two rule applies to whatever is last among the visible tiles. Settings `Reset tile
+  a tile takes over the size of the place it is dropped on. Settings `Reset tile
   layout` restores the page order.
 - **Weather days:** the glance's `weather.days` (`[{date, min, max, rain_pct, sky, summary, hourly}]`, up to 7,
   index 0 = today) turns the Weather panel into a pager: swipe left for the next day, right for the previous one
@@ -310,4 +356,4 @@ keyboard, docked at the bottom (40 % of the height, 46 % below 1100x700; keys >=
   server's real QR SVG). `tiles.js` is a new served file: a running server needs a restart to serve it.
 
 ## Developing the page
-Files in `kiosk/web/` are served from the `ASSETS` table, which is read once at server start: edits to existing files show on reload, but a NEW file there needs a server restart (and an entry in `ASSETS`).
+The font is a file of its own and not part of the update check. Files in `kiosk/web/` are served from the `ASSETS` table, which is read once at server start: edits to existing files show on reload, but a NEW file there needs a server restart (and an entry in `ASSETS`).

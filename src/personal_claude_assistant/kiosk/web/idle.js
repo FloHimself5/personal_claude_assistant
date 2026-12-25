@@ -140,11 +140,11 @@
       idle_style: "Ruhebildschirm", idle_auto: "Auto (Sonne)", idle_ember: "Glut", idle_stars: "Sterne", idle_clock: "Nur Uhr",
       idle_dn: "Tag / Nacht", idle_dn_auto: "Nach der Sonne", idle_dn_day: "Tag", idle_dn_night: "Nacht",
       idle_night: "Nachtmodus", idle_night_hint: "Ruhigere Bewegung und dunklerer Bildschirm nach Sonnenuntergang.",
-      idle_night_bri: "Helligkeit nachts", idle_day_bri: "Helligkeit tagsueber",
+      idle_night_bri: "Helligkeit nachts", idle_day_bri: "Helligkeit tagsüber",
       idle_sky: "Nachthimmel", idle_sky_decor: "Dekorativ", idle_sky_real: "Echt", idle_sky_names: "Sternnamen",
       idle_sky_hint: "Der echte Himmel braucht den Heimatort; ohne ihn erscheint der dekorative Himmel.",
-      idle_voice: "Mit Stimme wecken", idle_voice_hint: "Das Mikrofon hoert nur lokal zu, solange der Ruhebildschirm an ist; erst wenn du sprichst, wird aufgenommen und gesendet.",
-      idle_voice_blocked: "Mikrofon blockiert", idle_mic: "Hoert auf deine Stimme", idle_on: "An", idle_off: "Aus",
+      idle_voice: "Mit Stimme wecken", idle_voice_hint: "Das Mikrofon hört nur lokal zu, solange der Ruhebildschirm an ist; erst wenn du sprichst, wird aufgenommen und gesendet.",
+      idle_voice_blocked: "Mikrofon blockiert", idle_mic: "Hört auf deine Stimme", idle_on: "An", idle_off: "Aus",
     },
   };
 

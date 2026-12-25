@@ -10,6 +10,13 @@
 - **Retries (server)**: a repeated request counts as a duplicate only when the first one was saved, for 60 days.
 - **Order of updates**: update the server first. Phones from 0.8.7 on keep working with it and stay paired.
 
+## 0.8.10 (2026-12-25) — A new look for the kiosk
+- **Kiosk**: calmer surfaces without outlines, tile sizes that fit their content, one bundled font (Manrope, OFL), one set of line icons, larger type on big screens. Blue belongs to Jarvis, amber means "on" or "needs you". One clock, Jarvis's line under the orb.
+- **Orb**: drawn with WebGL, with light moving inside, dots that light the sphere and soft trails; same states and colours. The former orb takes over without WebGL or when the machine is too slow.
+- **Rooms** (optional): a picture of a room in the lights panel whose lamps switch and show their real state. Pictures and names stay in the private instance folder and are served to kiosk devices only. See docs/kiosk.md.
+- **Fix**: a critical plug that counts as a light can be switched off from the lights list again, after the confirmation.
+- **Style sheet**: tokens, day and night colours and rules updated (docs/design-system).
+
 ## 0.8.9 (2026-12-25) — A server that looks after itself
 - **After an outage**: a missed backup, security check and memory upkeep are caught up after the start or after a sleep; one notice says "I was offline from X to Y" (gaps over 15 minutes).
 - **Battery** (Linux servers with one): a notice when the server runs on battery for 5 minutes, an urgent one at 30 %, one when power is back. New settings under `power:`; machines without a battery notice nothing.
