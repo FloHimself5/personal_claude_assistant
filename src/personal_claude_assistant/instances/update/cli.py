@@ -122,7 +122,7 @@ def launch(root: Path, repo: Path, kind: str, options: dict[str, Any]) -> Path:
                 return folder
         except (OSError, subprocess.TimeoutExpired):
             pass
-    with (folder / "worker.log").open("a") as out:
+    with (folder / "worker.log").open("a", encoding="utf-8") as out:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, **detach_kwargs())
     return folder
 

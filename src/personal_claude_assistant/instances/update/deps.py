@@ -77,7 +77,7 @@ def find_uv() -> str:
     """uv on PATH, else where its installer puts it: a plain ssh command has a short PATH."""
     if found := shutil.which("uv"):
         return found
-    home, brew = Path.home(), Path("/home/linuxbrew/.linuxbrew/bin/uv")
+    home, brew = Path.home(), Path("/home", "linuxbrew", ".linuxbrew/bin/uv")
     for p in (home / ".local/bin/uv", home / ".cargo/bin/uv", home / "bin/uv", brew):
         if os.access(p, os.X_OK):
             return str(p)
