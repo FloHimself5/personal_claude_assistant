@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.9 (2026-12-25) — A server that looks after itself
+- **After an outage**: a missed backup, security check and memory upkeep are caught up after the start or after a sleep; one notice says "I was offline from X to Y" (gaps over 15 minutes).
+- **Battery** (Linux servers with one): a notice when the server runs on battery for 5 minutes, an urgent one at 30 %, one when power is back. New settings under `power:`; machines without a battery notice nothing.
+- **One-command update**: `scripts/update_server.sh` checks, backs up, updates, waits for the start check of every instance and rolls back by itself; `--dry-run`, `--status`, `--rollback`. See docs/updating.md.
+- **Watchdog**: `scripts/jarvis_watch.py install` keeps the outside check running after a reboot (macOS, Linux). The job watchdog no longer counts sleep as a stalled job.
+- **To-dos and parcels**: a monthly to-do from the 31st stays on the last day; a delayed parcel is tracked again when a mail names a new day.
+- **Channels**: a refused Discord token switches off only Discord, not the server. Notices that no channel took are sent again.
+- **Ideas**: the ideas file is written safely, also with a full disk. Calendar network errors are reported clearly.
+- **Tests**: no longer depend on today's date.
+
 ## Unreleased
 - **Missed nights**: a backup missed because the server was off runs a few minutes after the next start; so do the security check and the memory upkeep. Stale messages are not sent.
 - **Power warning**: a Linux server with a battery tells the admin when it runs on battery, urgently when the battery is low, and when power is back (`power:`).
