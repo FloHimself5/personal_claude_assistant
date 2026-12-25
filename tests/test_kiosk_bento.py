@@ -142,6 +142,7 @@ def test_no_inline_code_navigation_or_new_files():
         "idle.js",
         "sky.js",
         "skydata.js",
+        "scene.js",
         "tiles.js",
         "orbgl.js",
         "room.js",
