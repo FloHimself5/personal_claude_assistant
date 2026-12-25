@@ -113,7 +113,7 @@ class NothingLostTest {
             if (r != "POST /kitchen/shopping") return@Server if (r.startsWith("GET /kitchen/shopping")) list() else 200 to """{"items":[],"recipes":[]}"""
             when (b.optString("action")) {
                 "add" -> {
-                    val id = made.getOrPut(b.getString("client_id")) { put(b.getJSONArray("items").getJSONObject(0).getString("name")) }
+                    val id = made.getOrPut(b.getString("client_id")) { put(b.getJSONArray("items").getJSONObject(0).getString("name") + if (ids) " 1 l" else "") } // the product's own name
                     list(if (ids) ""","added":[$id]""" else "")
                 }
                 "cancel" -> if (!ids) 400 to """{"detail":"action must be add, check, remove or clear"}""" else {
@@ -242,9 +242,9 @@ class NothingLostTest {
         clock += 1
         t.reschedule(1, "2026-12-02")
         clock += 1
+        t.editTodo(1, JSONObject().put("due", "2026-12-03"))
         url = server.url // the connection is back, the queue has not noticed yet
         edit("online")
-        t.editTodo(1, JSONObject().put("due", "2026-12-03"))
         TestServer.until { queue.all().isEmpty() }
         assertEquals("todo online", text["PATCH /todos/1"])
         assertEquals("item online", text["PATCH /lists/l1/items/7"])
@@ -259,7 +259,7 @@ class NothingLostTest {
         val server = Server { _, _ -> 200 to """{"message":{"id":"1","role":"user","text":"x","ts":1}}""" }
         offline.enqueue(QueuedOp.CHAT, "turn on the heater", "c1")
         val written = clock / 1000
-        clock += OfflineLogic.CHAT_ASK_MS + 1
+        clock += 10 * 60_000
         url = server.url
         offline.flush()
         TestServer.until { offline.state.value.oldAsk == 1 }
@@ -276,6 +276,12 @@ class NothingLostTest {
         offline.flush()
         TestServer.until { offline.state.value.oldAsk == 1 }
         server.close()
+    }
+
+    @Test fun onlyTheTomorrowButtonOfANotificationMayWait() {
+        assertNull(BackgroundSends.forButton("DONE", "Heater?", 1))
+        assertNull(BackgroundSends.forButton(null, "Booked", 1))
+        assertEquals(QueuedOp.REMIND, BackgroundSends.forButton("TOMORROW", "Call Mum", 1)!!.kind)
     }
 
     @Test fun tomorrowCountsFromWhenItWasTyped() = runBlocking<Unit> {
@@ -312,7 +318,7 @@ class NothingLostTest {
         TestServer.until { undos.isNotEmpty() }
         undos.removeAt(0).undo() // taken back in time: it is there once
         TestServer.until { queue.all().isEmpty() }
-        assertEquals(listOf("Milk"), shop.rows.map { it.second })
+        assertEquals(listOf("Milk 1 l"), shop.rows.map { it.second })
         TestServer.until { k.state.value.shopping.singleOrNull()?.id == 1 }
 
         shop.server.lose = true
@@ -322,7 +328,7 @@ class NothingLostTest {
         shop.server.lose = false
         later()
         TestServer.until { queue.all().isEmpty() }
-        assertEquals(listOf("Milk"), shop.rows.map { it.second })
+        assertEquals(listOf("Milk 1 l"), shop.rows.map { it.second })
         shop.server.close()
     }
 

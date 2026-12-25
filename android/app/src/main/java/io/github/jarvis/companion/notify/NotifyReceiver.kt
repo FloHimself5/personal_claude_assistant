@@ -67,19 +67,19 @@ class NotifyReceiver : BroadcastReceiver() {
                     }
                     ACTION_BUTTON -> {
                         val aid = intent.getStringExtra(EXTRA_ACTION_ID).orEmpty()
-                        when (intent.getStringExtra(EXTRA_BTN)) {
+                        when (val button = intent.getStringExtra(EXTRA_BTN)) {
                             "SNOOZE" -> {
                                 Notifier.snooze(ctx, note)
                                 "In ${NotifyRules.SNOOZE_MINUTES} min wieder da"
                             }
-                            "TOMORROW" -> {
-                                send(ctx, api, BackgroundSends.remind(UUID.randomUUID().toString(), "Erinnere mich morgen: ${title.ifBlank { body }}", System.currentTimeMillis())) ?: "Auf morgen verschoben"
-                            }
                             else -> {
-                                // an order given now ("lights off"): never kept and carried out hours later
-                                if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
-                                else if (aid.isNotEmpty()) api.action(mid, aid)
-                                "Erledigt"
+                                val waits = BackgroundSends.forButton(button, title.ifBlank { body }, System.currentTimeMillis())
+                                if (waits != null) send(ctx, api, waits) ?: "Auf morgen verschoben"
+                                else {
+                                    if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
+                                    else if (aid.isNotEmpty()) api.action(mid, aid)
+                                    "Erledigt"
+                                }
                             }
                         }
                     }

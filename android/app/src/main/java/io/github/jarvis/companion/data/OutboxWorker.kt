@@ -31,6 +31,13 @@ object BackgroundSends {
 
     fun remind(id: String, text: String, now: Long) = QueuedOp(id, QueuedOp.REMIND, JSONObject().put("text", text).toString(), now)
 
+    /**
+     * The op of a notification button that may wait for a connection: only "tomorrow". Every other one is an order given
+     * now ("lights off"); carried out hours later it would do harm, so it is sent at once or not at all.
+     */
+    fun forButton(button: String?, title: String, now: Long): QueuedOp? =
+        if (button == "TOMORROW") remind(OfflineLogic.newId(), "Erinnere mich morgen: $title", now) else null
+
     /** What the worker may send now: nothing held for Undo, refused, or so old that the app asks first. */
     fun due(ops: List<QueuedOp>, now: Long): List<QueuedOp> = OfflineLogic.sendable(ops, now).filter { it.kind in OpSender.KINDS }
 
