@@ -2,7 +2,7 @@
 // Real night sky for the kiosk idle screen: the stars, constellation lines and the moon (with its real phase) as
 // they stand over the home location right now. Pure math (Julian date, sidereal time, RA/Dec -> alt/az,
 // stereographic projection, low-precision sun and moon) runs under node: tests/js/sky_test.js.
-// Needs skydata.js (the catalogue). draw() is the only browser-facing part: a 2D canvas context and a size.
+// Needs skydata.js (the catalogue). scene.js paints it.
 (function (root) {
   const D2R = Math.PI / 180;
   const R2D = 180 / Math.PI;
@@ -129,83 +129,7 @@
     const k = (t - 0.6) / 1.2;
     return [255, 244 - 54 * k, 225 - 95 * k];
   }
-  /** Draw the moon at (cx, cy) radius rm: faint earthshine disc, then the lit part with its real shape. `ang` =
-   * screen angle (rad) of the lit side, `k` = lit fraction 0..1. */
-  function drawMoon(c, cx, cy, rm, ang, k, alpha) {
-    c.save();
-    c.translate(cx, cy);
-    c.globalAlpha = alpha;
-    const g = c.createRadialGradient(0, 0, rm * 0.9, 0, 0, rm * 3.2);
-    g.addColorStop(0, "rgba(190,205,230," + (0.1 + 0.2 * k).toFixed(3) + ")");
-    g.addColorStop(1, "rgba(190,205,230,0)");
-    c.fillStyle = g;
-    c.beginPath(); c.arc(0, 0, rm * 3.2, 0, 6.2832); c.fill();
-    c.fillStyle = "rgba(70,84,110,0.55)"; // earthshine
-    c.beginPath(); c.arc(0, 0, rm, 0, 6.2832); c.fill();
-    if (k > 0.012) {
-      c.rotate(ang);
-      c.fillStyle = "#e9e6d8";
-      c.beginPath();
-      c.arc(0, 0, rm, -Math.PI / 2, Math.PI / 2, false); // the lit limb (right half)
-      const rx = rm * Math.abs(1 - 2 * k);
-      if (k < 0.5) c.ellipse(0, 0, rx, rm, 0, Math.PI / 2, -Math.PI / 2, true); // crescent: terminator bulges right
-      else c.ellipse(0, 0, rx, rm, 0, Math.PI / 2, (3 * Math.PI) / 2, false); // gibbous: bulges left
-      c.closePath();
-      c.fill();
-    }
-    c.restore();
-  }
-
-  let cache = { key: "", sky: null };
-  /** The sky, recomputed once a minute. */
-  function skyAt(date, lat, lon) {
-    const key = Math.floor(date.getTime() / 60000) + ":" + lat + ":" + lon;
-    if (cache.key !== key) cache = { key, sky: buildSky(date, lat, lon) };
-    return cache.sky;
-  }
-
-  /** Paint the real sky. o = {lat, lon, now (Date), glare (0..1), names (bool)}; t = seconds (twinkle, drift). */
-  function draw(c, w, h, t, o) {
-    c.fillStyle = "#02040a";
-    c.fillRect(0, 0, w, h);
-    const sky = skyAt(o.now || new Date(), o.lat, o.lon);
-    const k = h / 800;
-    // slow drift of the whole dome against burn-in (a few pixels over ten minutes)
-    const cx = w / 2 + 6 * k * Math.sin(t / 95);
-    const cy = h / 2 + 4 * k * Math.cos(t / 140);
-    const R = h * 0.58; // the horizon circle slightly overfills the height: low sky stays on screen
-    const glare = o.glare == null ? 0.8 : o.glare;
-    c.lineWidth = Math.max(1, k);
-    c.strokeStyle = "#7fa6c9";
-    c.globalAlpha = 0.16 * glare;
-    c.beginPath();
-    sky.lines.forEach(([x1, y1, x2, y2]) => { c.moveTo(cx + x1 * R, cy + y1 * R); c.lineTo(cx + x2 * R, cy + y2 * R); });
-    c.stroke();
-    sky.stars.forEach((s, i) => {
-      if (!s.vis) return;
-      const near = Math.max(0, 1 - Math.max(0, 8 - s.alt) / 8 * 0.7); // dimmer near the horizon (haze)
-      const tw = 0.88 + 0.12 * Math.sin(t * (0.7 + (i % 7) * 0.13) + i * 1.7);
-      const a = Math.min(1, 0.4 + (3.4 - s.mag) * 0.22) * near * tw * glare;
-      const col = bvColor(s.bv);
-      const r = Math.max(1, 3 - 0.55 * s.mag) * k * 0.95;
-      c.globalAlpha = Math.max(0.05, a);
-      c.fillStyle = "rgb(" + (col[0] | 0) + "," + (col[1] | 0) + "," + (col[2] | 0) + ")";
-      c.beginPath(); c.arc(cx + s.x * R, cy + s.y * R, r, 0, 6.2832); c.fill();
-      if (o.names && s.mag < 2.0) {
-        c.globalAlpha = 0.45 * glare;
-        c.font = Math.round(13 * k) + "px sans-serif";
-        c.fillText(s.name, cx + s.x * R + r + 4 * k, cy + s.y * R + 4 * k);
-      }
-    });
-    const m = sky.moon;
-    if (m.vis) {
-      const ang = Math.atan2(m.dy, m.dx);
-      drawMoon(c, cx + m.x * R, cy + m.y * R, Math.max(13, 0.034 * h), ang, m.fraction, Math.min(1, 0.95 * glare + 0.1));
-    }
-    c.globalAlpha = 1;
-  }
-
-  const api = { julianDate, lstDeg, altAz, project, sunPos, moonPos, moonPhase, offset, buildSky, bvColor, draw };
+  const api = { julianDate, lstDeg, altAz, project, sunPos, moonPos, moonPhase, offset, buildSky, bvColor };
   root.JarvisSky = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

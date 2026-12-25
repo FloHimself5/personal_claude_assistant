@@ -1,13 +1,13 @@
 "use strict";
-// Kiosk idle screen: day / night by the sun, the Ember (day) and Stars (night) scenes drawn on a canvas BEHIND the
-// idle clock that app.js renders, night mode (body.night + a screen brightness schedule) and wake on voice.
-// Pure logic (isDay, phaseFor, sceneFor, planBrightness, WakeDetector, UtteranceWatch) runs under node:
+// Kiosk idle screen: day / night by the sun, the sky outside (scene.js) or the Ember glow on a canvas BEHIND the
+// idle clock that app.js renders, one line worth knowing (pickLine), night mode (body.night + a screen brightness schedule) and wake on voice.
+// Pure logic (isDay, phaseFor, sceneFor, pickLine, planBrightness, WakeDetector, UtteranceWatch) runs under node:
 // tests/js/idle_test.js. The browser part is create(hooks); app.js passes its helpers, nothing is duplicated.
 (function (root) {
   const FALLBACK = { start: 7 * 60, end: 20 * 60 }; // no home location or a polar day / night: 07:00-20:00
   const STYLES = ["auto", "ember", "stars", "clock"];
   const DAYNIGHT = ["auto", "day", "night"];
-  const SKIES = ["decor", "real"]; // night sky: the decorative star field or the real sky over home (sky.js)
+  const SKIES = ["decor", "real"]; // the night sky without or with the constellation lines
   const NIGHT_PCTS = [10, 25, 50];
   const DAY_PCTS = [50, 70, 100];
   const EVAL_MS = 60000; // the day / night decision is re-evaluated every minute
@@ -37,10 +37,65 @@
     if (override === "day" || override === "night") return override;
     return isDay(now, sun) ? "day" : "night";
   }
-  /** The idle scene: "ember" | "stars" | "clock". */
+  /** The idle scene: "sky" (the day outside) | "stars" (the night outside) | "ember" | "clock". */
   function sceneFor(style, phase) {
     if (style === "ember" || style === "stars" || style === "clock") return style;
-    return phase === "night" ? "stars" : "ember";
+    return phase === "night" ? "stars" : "sky";
+  }
+  /** The sun height to paint (deg), or null for the real one: a scene or a day / night picked by hand wins. */
+  function forcedAlt(real, scene, style, daynight) {
+    if (scene === "stars" && (style === "stars" || daynight === "night") && real > -18) return -30;
+    if (scene === "sky" && daynight === "day" && real < 12) return 30;
+    return null;
+  }
+
+  /** After sunset the sky still glows for a while: the clock stays brighter until the stars are out. */
+  function isTwilight(phase, alt) { return phase === "night" && alt > -9; }
+  /** Where the clock block goes: 0 = centre, else a share of the height down, so the sun or moon never sits in the digits. */
+  function clockShift(body) {
+    if (!body || Math.abs(body[0] - 0.5) > 0.27 || body[1] < 0.24 || body[1] > 0.7) return 0;
+    return body[1] < 0.47 ? 0.17 : -0.15;
+  }
+
+  // ---------- the one line under the clock: only what is worth knowing now, else null
+  const WET = ["rain", "snow", "storm"];
+  /** x = {now, timerLeft (ms), timerText, deps, hourly, days, lights (names that are on), kindOf (sky text -> kind),
+   * t (texts)}. First match wins: running timer, late train, lamps left on late, rain soon, tomorrow's change. */
+  function pickLine(x) {
+    const t = x.t;
+    const hour = x.now.getHours();
+    const mins = hour * 60 + x.now.getMinutes();
+    const fill = (key, ...v) => v.reduce((s, a) => s.replace("%s", a), t(key));
+    if (x.timerLeft > 0) return { kind: "timer", text: fill("idle_line_timer", x.timerText) };
+    const late = (x.deps || []).find((d) => {
+      const at = hm(d && d.time);
+      const left = at == null ? -1 : (at - mins + 1440) % 1440;
+      return left >= 0 && left <= 45 && (d.cancelled || d.delay_min >= 3);
+    });
+    if (late) return { kind: "train", text: late.cancelled ? fill("idle_line_cancelled", late.line, late.time) : fill("idle_line_late", late.line, late.time, late.delay_min) };
+    const lit = x.lights || [];
+    if ((hour >= 23 || hour < 5) && lit.length) return { kind: "lamp", text: lit.length === 1 ? fill("idle_line_lamp", lit[0]) : fill("idle_line_lamps", lit.length) };
+    const hours = (x.hourly || []).filter((h) => h && h.rain_pct != null && hm(h.time) != null && hm(h.time) >= hour * 60 && hm(h.time) <= hour * 60 + 300);
+    if (hours.length && hours[0].rain_pct < 40) {
+      const wet = hours.find((h) => h.rain_pct >= 60);
+      if (wet) return { kind: "rain", text: fill(wet.temp <= 0 ? "idle_line_snow" : "idle_line_rain", wet.time) };
+    }
+    if (hour >= 18) { // the evening looks at tomorrow, and only when it brings something else
+      const day = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const find = (d) => (x.days || []).find((e) => e.date === day(d));
+      const today = find(x.now);
+      const tom = find(new Date(x.now.getFullYear(), x.now.getMonth(), x.now.getDate() + 1));
+      if (tom) {
+        const k = x.kindOf(tom.sky);
+        const temps = tom.min != null && tom.max != null ? Math.round(tom.min) + "° – " + Math.round(tom.max) + "°" : "";
+        if (WET.indexOf(k) >= 0 && !(today && WET.indexOf(x.kindOf(today.sky)) >= 0)) {
+          return { kind: "tomorrow", text: [fill("idle_line_tomorrow", t("sky_" + k)), temps].filter(Boolean).join(", ") };
+        }
+        const cold = (d) => !!d && d.min != null && d.min <= 0;
+        if (cold(tom) && !cold(today)) return { kind: "tomorrow", text: fill("idle_line_frost", Math.round(tom.min) + "°") };
+      }
+    }
+    return null;
   }
   /** Brightness to set now (percent) or null. prev = the phase before (null = page load / night mode just enabled). */
   function planBrightness(prev, phase, o) {
@@ -131,8 +186,11 @@
       idle_dn: "Day / night", idle_dn_auto: "By the sun", idle_dn_day: "Day", idle_dn_night: "Night",
       idle_night: "Night mode", idle_night_hint: "Calmer motion and a dimmer screen after sunset.",
       idle_night_bri: "Night screen brightness", idle_day_bri: "Day screen brightness",
-      idle_sky: "Night sky", idle_sky_decor: "Decorative", idle_sky_real: "Real", idle_sky_names: "Star names",
-      idle_sky_hint: "The real sky needs the home location; without it the decorative sky is shown.",
+      idle_sky: "Night sky", idle_sky_decor: "Stars only", idle_sky_real: "With constellations", idle_sky_names: "Star names",
+      idle_sky_hint: "The names need the home location; without it the sky is only roughly the one outside.",
+      idle_line_timer: "Timer %s", idle_line_late: "%s at %s is %s min late", idle_line_cancelled: "%s at %s is cancelled",
+      idle_line_lamp: "Still on: %s", idle_line_lamps: "%s lights are still on", idle_line_rain: "Rain likely from %s",
+      idle_line_snow: "Snow likely from %s", idle_line_tomorrow: "Tomorrow: %s", idle_line_frost: "Frost tomorrow, down to %s",
       idle_voice: "Wake on voice", idle_voice_hint: "The microphone listens locally while the screen is idle; nothing is recorded or sent until you speak.",
       idle_voice_blocked: "Microphone blocked", idle_mic: "Listening for your voice", idle_on: "On", idle_off: "Off",
     },
@@ -141,8 +199,11 @@
       idle_dn: "Tag / Nacht", idle_dn_auto: "Nach der Sonne", idle_dn_day: "Tag", idle_dn_night: "Nacht",
       idle_night: "Nachtmodus", idle_night_hint: "Ruhigere Bewegung und dunklerer Bildschirm nach Sonnenuntergang.",
       idle_night_bri: "Helligkeit nachts", idle_day_bri: "Helligkeit tagsüber",
-      idle_sky: "Nachthimmel", idle_sky_decor: "Dekorativ", idle_sky_real: "Echt", idle_sky_names: "Sternnamen",
-      idle_sky_hint: "Der echte Himmel braucht den Heimatort; ohne ihn erscheint der dekorative Himmel.",
+      idle_sky: "Nachthimmel", idle_sky_decor: "Nur Sterne", idle_sky_real: "Mit Sternbildern", idle_sky_names: "Sternnamen",
+      idle_sky_hint: "Die Namen brauchen den Heimatort; ohne ihn ist es nur ungefähr der Himmel draußen.",
+      idle_line_timer: "Timer %s", idle_line_late: "%s um %s hat %s Min. Verspätung", idle_line_cancelled: "%s um %s fällt aus",
+      idle_line_lamp: "Noch an: %s", idle_line_lamps: "%s Lichter sind noch an", idle_line_rain: "Regen wahrscheinlich ab %s",
+      idle_line_snow: "Schnee wahrscheinlich ab %s", idle_line_tomorrow: "Morgen: %s", idle_line_frost: "Morgen Frost, bis %s",
       idle_voice: "Mit Stimme wecken", idle_voice_hint: "Das Mikrofon hört nur lokal zu, solange der Ruhebildschirm an ist; erst wenn du sprichst, wird aufgenommen und gesendet.",
       idle_voice_blocked: "Mikrofon blockiert", idle_mic: "Hört auf deine Stimme", idle_on: "An", idle_off: "Aus",
     },
@@ -158,8 +219,6 @@
       return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
     };
   }
-  const CONST = [[0, 0], [80, 50], [170, 30], [240, 100], [110, 160], [220, 190]]; // a small constellation (design page)
-  const CONST_LINES = [[0, 1], [1, 2], [2, 3], [1, 4], [4, 5]];
   function drawEmber(c, w, h, t, o) {
     const k = h / 800;
     c.fillStyle = "#070403";
@@ -195,52 +254,6 @@
     });
     c.globalAlpha = 1;
   }
-  function drawStars(c, w, h, t, o) {
-    if (o.real && root.JarvisSky) { root.JarvisSky.draw(c, w, h, t, o.real); return; }
-    c.fillStyle = "#02040a";
-    c.fillRect(0, 0, w, h);
-    const k = h / 800;
-    o.layers.forEach((L) => {
-      const off = (t * o.speed * w) / L.period; // a full screen width per period
-      L.stars.forEach((s) => {
-        const x = (((s.x * w - off) % w) + w) % w;
-        c.globalAlpha = s.a * L.alpha * o.glare * (0.8 + 0.2 * Math.sin(t * s.tw + s.ph));
-        c.fillStyle = s.blue ? "#b9cfe8" : "#e6edf5";
-        c.beginPath(); c.arc(x, s.y * h, s.r * k * 0.6 + 0.4, 0, 6.2832); c.fill();
-      });
-    });
-    // a constellation draws in and fades, each time somewhere else (30 s cycle, 40 % of it visible)
-    const cyc = 30 / o.speed;
-    const n = Math.floor(t / cyc);
-    const q = (t % cyc) / cyc;
-    const env = q < 0.15 || q > 0.85 ? 0 : q < 0.35 ? (q - 0.15) / 0.2 : q > 0.65 ? (0.85 - q) / 0.2 : 1;
-    if (env > 0) {
-      const r = rng(n * 7919 + 13);
-      const ax = (r() < 0.5 ? 0.06 + r() * 0.18 : 0.62 + r() * 0.16) * w;
-      const ay = (0.08 + r() * 0.2) * h;
-      c.globalAlpha = env * 0.4 * o.glare;
-      c.strokeStyle = "#7fa6c9";
-      c.lineWidth = 1.2;
-      c.beginPath();
-      CONST_LINES.forEach(([i, j]) => {
-        c.moveTo(ax + CONST[i][0] * k, ay + CONST[i][1] * k);
-        c.lineTo(ax + CONST[j][0] * k, ay + CONST[j][1] * k);
-      });
-      c.stroke();
-      c.globalAlpha = env * 0.7 * o.glare;
-      c.fillStyle = "#cfe2f5";
-      CONST.forEach(([x, y]) => { c.beginPath(); c.arc(ax + x * k, ay + y * k, 2.6 * k, 0, 6.2832); c.fill(); });
-    }
-    c.globalAlpha = 1;
-  }
-  function sky() {
-    const r = rng(20261216);
-    const layer = (count, period, alpha, size) => ({
-      period, alpha,
-      stars: Array.from({ length: count }, () => ({ x: r(), y: r(), r: size + (r() < 0.2 ? 1 : 0), a: 0.35 + r() * 0.55, tw: 0.2 + r() * 0.5, ph: r() * 6.28, blue: r() < 0.4 })),
-    });
-    return [layer(90, 400, 1, 2), layer(50, 240, 0.65, 1.5)];
-  }
   function sparks() {
     const r = rng(7);
     return Array.from({ length: 10 }, () => ({ x: 0.16 + r() * 0.68, dur: 6 + r() * 4, ph: r() * 10 }));
@@ -260,7 +273,7 @@
       nightPct: num(h.store.get(K + "nightpct"), NIGHT_PCTS, 25),
       dayPct: num(h.store.get(K + "daypct"), DAY_PCTS, 100),
       voice: h.store.get(K + "voice") === "1",
-      sky: pick(h.store.get(K + "sky"), SKIES, "decor"),
+      sky: pick(h.store.get(K + "sky"), SKIES, "real"),
       names: h.store.get(K + "skynames") === "1",
     };
     const save = () => {
@@ -285,51 +298,70 @@
     mic.hidden = true;
     idle.appendChild(mic);
     const ctx = canvas.getContext("2d", { alpha: false });
-    const SKY = sky();
     const SPARKS = sparks();
+    const painter = root.JarvisScene ? root.JarvisScene.create() : null; // the sky outside (scene.js)
+    let painted = null;
     let raf = 0;
-    let lastFrame = 0;
+    let wait = 0;
     const t0 = performance.now();
 
     const shown = () => !idle.hidden && !document.hidden;
     function size() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.max(0.5, 2400 / Math.max(1, idle.clientWidth)));
       const w = Math.round(idle.clientWidth * dpr);
       const hh = Math.round(idle.clientHeight * dpr);
       if (w && hh && (canvas.width !== w || canvas.height !== hh)) { canvas.width = w; canvas.height = hh; }
     }
-    function frame(now) {
-      if (!ctx || scene === "clock" || !canvas.width) return;
-      const night = phase === "night";
-      const o = { speed: night ? 0.6 : 1, glare: night ? (scene === "stars" ? 0.8 : 0.6) : 0.85, sparks: SPARKS, layers: SKY }; // calmer at night
-      const t = (now - t0) / 1000;
+    function skyOptions() {
       const g = h.getGlance();
-      const sun = g && g.sun;
-      if (scene === "stars" && S.sky === "real" && sun && Number.isFinite(sun.lat) && Number.isFinite(sun.lon)) {
-        o.real = { lat: sun.lat, lon: sun.lon, now: new Date(), glare: o.glare, names: S.names };
-      }
-      if (scene === "ember") drawEmber(ctx, canvas.width, canvas.height, t, o);
-      else drawStars(ctx, canvas.width, canvas.height, t, o);
+      const sun = (g && g.sun) || null;
+      const now = new Date();
+      const w = h.weatherNow ? h.weatherNow() : {};
+      const alt = forcedAlt(root.JarvisScene.sunAt(now, sun).alt, scene, S.style, S.daynight);
+      return { now, sun, alt, weather: root.JarvisScene.weather(w.kind || "clear", w.pct), lines: S.sky === "real", names: S.sky === "real" && S.names };
     }
-    function loop(now) {
+    /** Draw once; returns the frames a second this scene needs. */
+    function frame(now) {
+      if (!ctx || scene === "clock" || !canvas.width) return 1;
+      const night = phase === "night";
+      const t = (now - t0) / 1000;
+      if (scene === "ember") {
+        drawEmber(ctx, canvas.width, canvas.height, t, { speed: night ? 0.6 : 1, glare: night ? 0.6 : 0.85, sparks: SPARKS });
+        return night ? 20 : 30;
+      }
+      if (!painter) return 1;
+      const o = skyOptions();
+      painter.paint(ctx, canvas.width, canvas.height, t, o);
+      const st = painter.state;
+      if (st !== painted) { // a new minute: text and place follow the sky
+        painted = st;
+        idle.classList.toggle("idle-twilight", isTwilight(phase, st.alt));
+        $("idle-block").style.setProperty("--ay", Math.round(clockShift(st.body) * idle.clientHeight) + "px");
+      }
+      return painter.fps(t, o);
+    }
+    function stop() { if (raf) cancelAnimationFrame(raf); clearTimeout(wait); raf = 0; wait = 0; }
+    function loop(now) { // sleeps between frames: a calm sky wakes the machine about ten times a second
       raf = 0;
       if (!shown() || scene === "clock") return;
-      const fps = phase === "night" ? 20 : 30; // capped; calmer motion at night
-      if (now - lastFrame >= 1000 / fps - 2) { lastFrame = now; frame(now); }
-      raf = requestAnimationFrame(loop);
+      const fps = frame(now);
+      wait = setTimeout(() => { wait = 0; raf = requestAnimationFrame(loop); }, Math.max(0, 1000 / fps - 12));
     }
     function run() {
-      if (!shown() || scene === "clock") { if (raf) cancelAnimationFrame(raf); raf = 0; return; }
+      if (!shown() || scene === "clock") { stop(); return; }
       size();
-      if (h.calm()) { frame(t0 + 600000); return; } // reduced motion: one still frame
-      if (!raf) raf = requestAnimationFrame(loop);
+      if (h.calm()) { stop(); frame(t0 + 600000); return; } // reduced motion: a still frame, renewed every minute
+      if (!raf && !wait) raf = requestAnimationFrame(loop);
     }
+    if (painter) setTimeout(() => { if (scene === "sky" || scene === "stars") painter.warm(); }, 4000); // ahead of the first idle
 
     function applyScene() {
       scene = sceneFor(S.style, phase);
-      ["ember", "stars", "clock"].forEach((s) => idle.classList.toggle("scene-" + s, s === scene));
+      ["sky", "ember", "stars", "clock"].forEach((s) => idle.classList.toggle("scene-" + s, s === scene));
       idle.classList.toggle("idle-night", phase === "night");
       canvas.hidden = scene === "clock";
+      painted = null; // text and place are set again with the next frame
+      if (scene === "clock" || scene === "ember") { idle.classList.remove("idle-twilight"); $("idle-block").style.setProperty("--ay", "0px"); }
       run();
     }
     function evaluate(force) {
@@ -479,9 +511,9 @@
       const t = h.t;
       box.appendChild(segRow(t("idle_style"), [["auto", t("idle_auto")], ["ember", t("idle_ember")], ["stars", t("idle_stars")], ["clock", t("idle_clock")]],
         S.style, (v) => { S.style = v; applyScene(); }));
-      if (root.JarvisSky) {
-        box.appendChild(segRow(t("idle_sky"), [["decor", t("idle_sky_decor")], ["real", t("idle_sky_real")]], S.sky, (v) => { S.sky = v; }));
-        if (S.sky === "real") box.appendChild(switchRow(t("idle_sky_names"), t("idle_sky_hint"), S.names, () => { S.names = !S.names; save(); renderSettings(); }));
+      if (painter) {
+        box.appendChild(segRow(t("idle_sky"), [["decor", t("idle_sky_decor")], ["real", t("idle_sky_real")]], S.sky, (v) => { S.sky = v; run(); }));
+        if (S.sky === "real") box.appendChild(switchRow(t("idle_sky_names"), t("idle_sky_hint"), S.names, () => { S.names = !S.names; save(); run(); renderSettings(); }));
       }
       box.appendChild(segRow(t("idle_dn"), [["auto", t("idle_dn_auto")], ["day", t("idle_dn_day")], ["night", t("idle_dn_night")]],
         S.daynight, (v) => { S.daynight = v; evaluate(false); }));
@@ -526,7 +558,7 @@
     };
   }
 
-  const api = { isDay, phaseFor, sceneFor, planBrightness, WakeDetector, UtteranceWatch, STRINGS, FALLBACK, NIGHT_PCTS, DAY_PCTS, create };
+  const api = { isDay, phaseFor, sceneFor, forcedAlt, isTwilight, clockShift, pickLine, planBrightness, WakeDetector, UtteranceWatch, STRINGS, FALLBACK, NIGHT_PCTS, DAY_PCTS, create };
   root.JarvisIdle = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

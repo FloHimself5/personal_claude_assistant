@@ -1078,8 +1078,7 @@
   }
   function weatherLine(w) {
     if (!w) return "";
-    return [w.summary || w.sky, w.min != null && w.max != null ? Math.round(w.min) + " / " + Math.round(w.max) + " C" : "",
-      w.rain_pct != null ? w.rain_pct + "% " + t("rain") : ""].filter(Boolean).join("  ·  ");
+    return [w.sky ? t("sky_" + skyKind(w.sky)) : "", w.min != null && w.max != null ? Math.round(w.min) + "° – " + Math.round(w.max) + "°" : ""].filter(Boolean).join(", ");
   }
   // departures: the "Show departures" switch and the line filter (both kept in localStorage)
   function readSet(key) {
@@ -1110,6 +1109,12 @@
     if (/mostly clear|clear|sunny|klar|heiter/.test(s) && !/partly/.test(s)) return "clear";
     if (/partly|mixed|teils|wechselhaft/.test(s)) return "partly";
     return "cloud";
+  }
+  function weatherNow() { // the sky for the idle scene: today's kind and this hour's rain chance
+    const w = glance && glance.weather;
+    const hour = String(new Date().getHours()).padStart(2, "0");
+    const x = ((glance && glance.hourly) || []).find((p) => p && String(p.time).slice(0, 2) === hour);
+    return { kind: w && w.sky ? skyKind(w.sky) : null, pct: x ? x.rain_pct : null };
   }
   function setSkyIcon(svg, w) {
     const night = !!(glance && glance.sun && glance.sun.is_day === false);
@@ -1235,6 +1240,19 @@
       const r = await api(path, { quiet: true }); // an optional feed: a refusal must not unpair the kiosk
       return r.ok ? pick(await r.json()) : null;
     } catch (e) { return undefined; } // offline: keep what is shown
+  }
+  function litNames() { // rooms and plug lights that are on, as last seen
+    const groups = ((tileCache.home && tileCache.home.groups) || []).filter((g) => g.grouped_light && g.on);
+    return groups.concat((tileCache.plugs || []).filter((p) => p && p.light === true && p.on)).map((x) => x.name);
+  }
+  let lateAt = 0;
+  async function lateLights() { // the tiles rest behind the idle screen: late at night look every 10 minutes for lamps left on
+    const hour = new Date().getHours();
+    if (!token || document.hidden || (hour < 23 && hour >= 5) || Date.now() - lateAt < 600000) return;
+    lateAt = Date.now();
+    const [home, plugs] = await Promise.all([feed("/home", (j) => j), feed("/plugs", (j) => j.plugs || [])]);
+    keep("home", home);
+    keep("plugs", plugs);
   }
   function keep(key, v) { if (v !== undefined) tileCache[key] = v; }
   async function loadTiles() {
@@ -1471,7 +1489,14 @@
     $("idle-time").textContent = clockText();
     $("idle-date").textContent = new Date().toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
     const extras = idleExtras();
-    $("idle-weather").textContent = glance ? weatherLine(glance.weather) : "";
+    const line = window.JarvisIdle.pickLine({ // one line at most: what matters now, else the weather by day
+      now: new Date(), t, kindOf: skyKind, timerLeft: timerEnd ? timerEnd - Date.now() : 0, timerText: timerEnd ? fmt(timerEnd - Date.now()) : "",
+      deps: extras ? [] : visibleDeps(), lights: litNames(),
+      hourly: glance && glance.hourly, days: glance && glance.weather && glance.weather.days,
+    });
+    $("idle-line").textContent = line ? line.text : "";
+    $("idle-line").hidden = !line;
+    $("idle-weather").textContent = !line && glance ? weatherLine(glance.weather) : "";
     $("idle-weather").hidden = !$("idle-weather").textContent;
     fillLines($("idle-deps"), extras ? visibleDeps().slice(0, 3).map((d) => depText(d, true)) : []);
     fillLines($("idle-todos"), extras && todoInfo.today ? [t("todosToday").replace("%s", todoInfo.today)] : []);
@@ -1524,7 +1549,7 @@
     startRecording(g);
     return { stop: (send) => { if (gesture === g) { if (send) gestureUp(); else gestureAbort(); } } };
   }
-  const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance });
+  const IDLE = window.JarvisIdle.create({ t, store, calm, setNight, wake, autoRecord, postScreen: (p) => postScreen(p), getGlance: () => glance, weatherNow });
   // "Hey Jarvis" (wakehook.js): the server's kiosk.wake event wakes the screen and records until silence
   const WAKEHOOK = window.JarvisWake.create({
     wake, autoRecord, voiceLevel: VOICE_LEVEL,
@@ -1533,7 +1558,7 @@
   function idleNow() { return !$("idle").hidden && !rec && !busy && !ringing() && !(audioEl && !audioEl.paused); }
   function idleTick() {
     IDLE.tick(); // day / night, scene, wake on voice
-    if (!$("idle").hidden) renderIdle();
+    if (!$("idle").hidden) { renderIdle(); lateLights(); }
     if (reloadWanted && idleNow()) location.reload(); // new page code; only while nothing is going on
     const active = rec || busy || ringing() || (audioEl && !audioEl.paused) || $("home").hidden || !$("settings").hidden;
     if ($("idle").hidden && !active && token && Date.now() - lastTouch > dimMin * 60000) {
@@ -1914,7 +1939,7 @@
   // ---------- auto-update: reload (while idle) when the served page code differs from the loaded one
   const sigOf = (txt) => txt.length + ":" + Array.from(txt).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   // every file of the page counts (script, orb script, stylesheet, html), not only app.js
-  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
+  const PAGE_FILES = [SCRIPT_URL, "/kiosk/orb.js", "/kiosk/orbgl.js", "/kiosk/keyboard.js", "/kiosk/skydata.js", "/kiosk/sky.js", "/kiosk/scene.js", "/kiosk/idle.js", "/kiosk/wakehook.js", "/kiosk/tiles.js", "/kiosk/room.js", "/kiosk/idle.css", "/kiosk/style.css", "/kiosk/index.html"];
   async function pageSig() {
     const parts = [];
     for (const u of PAGE_FILES) {

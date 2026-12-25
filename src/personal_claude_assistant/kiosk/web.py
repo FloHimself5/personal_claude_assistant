@@ -21,6 +21,7 @@ ASSETS: dict[str, str] = {
     "keyboard.js": "text/javascript; charset=utf-8",
     "idle.js": "text/javascript; charset=utf-8",
     "sky.js": "text/javascript; charset=utf-8",
+    "scene.js": "text/javascript; charset=utf-8",
     "skydata.js": "text/javascript; charset=utf-8",
     "wakehook.js": "text/javascript; charset=utf-8",
     "tiles.js": "text/javascript; charset=utf-8",

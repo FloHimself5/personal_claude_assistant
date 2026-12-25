@@ -100,12 +100,12 @@ app's own colour morph (orb.js, unchanged). `setNight(true)` in app.js sets `bod
   client-side only, kept in localStorage across reloads, chime and orb pulse when done), Today (the
   to-dos, up to 7, and the slipped ones) and Weather (the tile's big version, every glance field, the next hours; `GET /kiosk/glance`, refreshed every 5 min).
 - **Idle:** after 2 minutes without touch the page shows a dim clock with date, weather line, the next 3
-  departures (`GET /kiosk/glance`, every 5 min) and up to 5 open todos (`GET /todos`, every 2 min; overdue and due
-  today first; read-only, no controls); any touch wakes it (so does a timer ring or an incoming reply). Missing data
+  departures (`GET /kiosk/glance`, every 5 min) and the to-do count (both only with "Idle screen: departures and
+  to-dos" on in Settings); any touch wakes it (so does a timer ring or an incoming reply). Missing data
   (no weather or stop, todos refused or empty) hides its block; a failed fetch keeps the last data. The block shifts a
-  few pixels every 5 minutes against burn-in. Departures on the idle clock and in the Today tile obey the Settings "Departures" section below.
-  few pixels every 5 minutes and drifts slowly against burn-in; behind it runs the idle scene (Ember by day, Stars
-  by night, see "Idle screen" below); at night only the clock and date show. The Today panel shows the same with weather min/max/rain, up to 6
+  few pixels every 5 minutes against burn-in. Departures on the idle clock obey the Settings "Departures" section below.
+  few pixels every 5 minutes and drifts slowly against burn-in; behind it runs the idle scene (the sky
+  outside, see "Idle screen" below); at night only the clock, the date and the one line show. The Today panel shows the same with weather min/max/rain, up to 6
   departures with delay and up to 10 todos.
 - **DE/EN** switch on screen (also on the pairing screen), remembered, sent as `lang` on chat and upload.
 - **Offline and self-healing:** the event stream reconnects with exponential backoff (1 s doubling to 30 s,
@@ -217,18 +217,30 @@ address defaults to `unix:path=$XDG_RUNTIME_DIR/bus`. No root. Routes: `GET/POST
 (kiosk allow-list). 0 % is never allowed (minimum 1 %): a black screen on a touch-only kiosk cannot be undone
 by touch. If the call fails (not Linux, no `gdbus`, no PowerDevil) the button stays hidden.
 
-## Idle screen (`kiosk/web/idle.js`, `idle.css`)
+## Idle screen (`kiosk/web/idle.js`, `scene.js`, `idle.css`)
 - **Day / night** by the sun: `glance.sun` (`sunrise`/`sunset` as times of day, else `is_day`), re-checked every
   minute; without a home location or on polar day / night (`sun: null`) a fixed 07:00-20:00 is day. The times are
   the server's local clock, compared with the kiosk's clock (same machine on the Deck). Settings `Day / night` can
   force Day or Night.
-- **Scenes** (canvas behind the unchanged idle clock block): **Ember** by day (a low fireplace glow that flickers
-  and wanders, a few rising sparks; warm clock), **Stars** by night (two star layers drifting at different speeds, a
-  constellation drawing in and fading somewhere new every 30 s; cool thin clock). Calm intensity, 30 fps cap (20 at
-  night, slower motion), paused while the idle screen is hidden or the page is in the background; with reduced
-  motion one still frame. No static bright pixels: the glow wanders, stars drift, the clock block drifts (4-6 min
-  loop) on top of the 5-minute shift. Settings `Idle screen`: Auto (sun) / Ember / Stars / Clock only (the plain
-  dim clock). At night the idle shows only the dim clock and date (no weather, departures or to-dos).
+- **The sky outside** (`scene.js`, a 2D canvas behind the clock block; Settings `Idle screen` = Auto): a window towards the
+  noon sun, from the horizon to the zenith, painted by one painter for the whole day, so day and night flow into each
+  other. The **light** follows the real sun height (from the rounded home location; without one, a curve through sunrise and
+  sunset). The **weather** comes from the glance: today's sky (`clear partly cloud fog rain storm snow`), corrected by this
+  hour's rain chance (below 30 % a rainy day shows clouds only, from 65 % a dry one shows rain). By day: sun, clouds, rain,
+  snow, fog. By **night**: the brightest stars and their constellations (`skydata.js`), a faint star field with the Milky Way in
+  its real place, the moon with its phase, thinner behind clouds, and a shooting star about every four minutes. Settings
+  `Night sky` switches the constellation lines (`With constellations` / `Stars only`) and the star names. The other choices
+  stay: Ember (the former fireplace glow), Stars (night all day) and Clock only.
+- **Cost:** gradient, stars and clouds are painted into off-screen canvases once a minute (5-35 ms, 0.1-0.4 s the first time,
+  prepared 4 s after loading); a frame copies them and adds the twinkling stars or the drops: 0.2-0.7 ms with a graphics chip,
+  6-10 ms without (Apple M1, 1280x800). About 10 frames a second, 24 with rain or snow, 30 for the second of a shooting star;
+  it sleeps in between, and draws nothing while the page is hidden or awake. With reduced motion one still frame a minute.
+- **Burn-in:** the sky and the clock block drift, clouds pass, sun and moon wander, and the block moves down or up while the
+  sun or moon would stand in the digits.
+- **One line** under the date, at most, and only from data the kiosk may read (`pickLine`, first match): a running timer; a
+  train within 45 minutes that is cancelled or at least 3 minutes late (not with the departures list switched on); from 23:00
+  to 5:00 lamps that are still on (looked up every 10 minutes then); rain or snow that begins within 5 hours; from 18:00 rain,
+  snow or frost tomorrow when today had none. Otherwise the weather by day and nothing by night.
 - **Night mode** (Settings switch, default on): `body.night` at night, so the whole UI calms down (the night CSS
   rules); with the display control (`GET /kiosk/display` -> `available`) it also sets `Night screen brightness`
   (10/25/50 %, default 25) and `Day screen brightness` (50/70/100 %, default 100) on page load and at each

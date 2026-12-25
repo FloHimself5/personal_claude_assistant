@@ -54,13 +54,73 @@ test("phaseFor: auto follows the sun, the manual override wins", () => {
   assert.equal(I.phaseFor(at(23, 0), SUN, "day"), "day");
   assert.equal(I.phaseFor(at(23, 0), null, "bogus"), "night");
 });
-test("sceneFor: auto = ember by day, stars by night; a fixed style always", () => {
-  assert.equal(I.sceneFor("auto", "day"), "ember");
+test("sceneFor: auto = the sky outside, by day and by night; a fixed style always", () => {
+  assert.equal(I.sceneFor("auto", "day"), "sky");
   assert.equal(I.sceneFor("auto", "night"), "stars");
   assert.equal(I.sceneFor("ember", "night"), "ember");
   assert.equal(I.sceneFor("stars", "day"), "stars");
   assert.equal(I.sceneFor("clock", "day"), "clock");
   assert.equal(I.sceneFor(undefined, "night"), "stars");
+});
+test("forcedAlt: a scene or a day / night picked by hand moves the sun, everything else follows the real one", () => {
+  assert.equal(I.forcedAlt(-40, "stars", "auto", "auto"), null);
+  assert.equal(I.forcedAlt(20, "sky", "auto", "auto"), null);
+  assert.equal(I.forcedAlt(-3, "stars", "auto", "auto"), null); // dusk stays dusk
+  assert.equal(I.forcedAlt(20, "stars", "stars", "auto"), -30);
+  assert.equal(I.forcedAlt(20, "stars", "auto", "night"), -30);
+  assert.equal(I.forcedAlt(-30, "sky", "auto", "day"), 30);
+});
+
+test("isTwilight: only after sunset and before the stars", () => {
+  assert.equal(I.isTwilight("night", -4), true);
+  assert.equal(I.isTwilight("night", -12), false);
+  assert.equal(I.isTwilight("day", 1), false);
+});
+test("clockShift: the clock moves away from a sun or moon behind it", () => {
+  assert.equal(I.clockShift(null), 0);
+  assert.equal(I.clockShift([0.1, 0.4]), 0);
+  assert.equal(I.clockShift([0.5, 0.1]), 0);
+  assert.ok(I.clockShift([0.5, 0.35]) > 0); // above the middle: the clock goes down
+  assert.ok(I.clockShift([0.6, 0.55]) < 0);
+});
+
+const kindOf = (s) => (/snow/.test(s) ? "snow" : /rain/.test(s) ? "rain" : "partly");
+const line = (o) => I.pickLine({ now: at(12, 0), t: (k) => I.STRINGS.en[k] || k, kindOf, timerLeft: 0, ...o });
+const DAYS = [{ date: "2026-01-15", sky: "partly cloudy", min: 3, max: 8 }, { date: "2026-01-16", sky: "rain", min: 5, max: 9 }];
+test("pickLine: nothing to say = no line", () => {
+  assert.equal(line({}), null);
+  assert.equal(line({ deps: [{ time: "12:10", line: "S7", delay_min: 0 }], hourly: [], days: DAYS, lights: ["Kitchen"] }), null);
+});
+test("pickLine: a running timer comes before everything", () => {
+  const x = line({ timerLeft: 5000, timerText: "0:05", deps: [{ time: "12:10", line: "S7", delay_min: 9 }] });
+  assert.deepEqual(x, { kind: "timer", text: "Timer 0:05" });
+});
+test("pickLine: a late or cancelled train within 45 minutes, also across midnight", () => {
+  assert.equal(line({ deps: [{ time: "12:10", line: "S7", delay_min: 2 }, { time: "12:20", line: "U4", delay_min: 6 }] }).text, "U4 at 12:20 is 6 min late");
+  assert.equal(line({ deps: [{ time: "12:10", line: "S7", cancelled: true }] }).text, "S7 at 12:10 is cancelled");
+  assert.equal(line({ deps: [{ time: "13:10", line: "S7", delay_min: 9 }] }), null);
+  assert.equal(line({ deps: [{ time: "11:50", line: "S7", delay_min: 9 }] }), null);
+  assert.equal(line({ now: at(23, 50), deps: [{ time: "00:05", line: "S7", delay_min: 9 }] }).kind, "train");
+});
+test("pickLine: lamps left on, only late at night", () => {
+  assert.equal(line({ now: at(22, 30), lights: ["Kitchen"] }), null);
+  assert.equal(line({ now: at(23, 30), lights: ["Kitchen"] }).text, "Still on: Kitchen");
+  assert.equal(line({ now: at(2, 0), lights: ["Kitchen", "Hall"] }).text, "2 lights are still on");
+  assert.equal(line({ now: at(5, 0), lights: ["Kitchen"] }), null);
+});
+test("pickLine: rain that begins in the next hours, not rain that is already there", () => {
+  const h = (time, rain_pct, temp) => ({ time, rain_pct, temp });
+  assert.equal(line({ hourly: [h("12:00", 10, 6), h("14:00", 70, 6)] }).text, "Rain likely from 14:00");
+  assert.equal(line({ hourly: [h("12:00", 10, 0), h("14:00", 70, 0)] }).text, "Snow likely from 14:00");
+  assert.equal(line({ hourly: [h("12:00", 80, 6), h("14:00", 90, 6)] }), null);
+  assert.equal(line({ hourly: [h("12:00", 10, 6), h("18:00", 90, 6)] }), null); // too far away
+});
+test("pickLine: the evening tells what tomorrow changes", () => {
+  assert.equal(line({ now: at(17, 0), days: DAYS }), null);
+  assert.equal(line({ now: at(19, 0), days: DAYS }).text, "Tomorrow: sky_rain, 5° – 9°");
+  assert.equal(line({ now: at(19, 0), days: [{ ...DAYS[0], sky: "rain" }, DAYS[1]] }), null); // no change
+  assert.equal(line({ now: at(19, 0), days: [DAYS[0], { date: "2026-01-16", sky: "clear", min: -4, max: 2 }] }).text, "Frost tomorrow, down to -4°");
+  assert.equal(line({ now: at(19, 0), days: [DAYS[1]] }).kind, "tomorrow"); // today is missing
 });
 test("planBrightness: only at a transition or on load, only with night mode and the display control", () => {
   const o = { nightMode: true, available: true, nightPct: 25, dayPct: 100 };
