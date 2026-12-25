@@ -333,7 +333,9 @@ def real_uv(world, monkeypatch):  # noqa: F811
     def httpx() -> str:
         code = "import httpx, openwakeword, av; print(httpx.version)"
         python = world.repo / ".venv/bin/python"
-        return subprocess.run([python, "-c", code], capture_output=True, text=True).stdout.strip()
+        # -B: both versions have the same size and may be installed within one second, so a cached .pyc of the
+        # old one would still look valid
+        return subprocess.run([python, "-B", "-c", code], capture_output=True, text=True).stdout.strip()
 
     world.real_release, world.httpx = release, httpx
     release("1.0.1", "1.0")
