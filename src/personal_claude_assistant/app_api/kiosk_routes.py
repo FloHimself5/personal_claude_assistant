@@ -26,6 +26,8 @@ KIOSK_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/kiosk/glance"),  # time, weather, next departures: nothing else
         ("GET", "/kiosk/display"),  # host screen brightness, read (off unless kiosk.display_control)
         ("GET", "/kiosk/wifi"),  # guest Wi-Fi + QR (off unless kiosk.guest_wifi; guest network only)
+        ("GET", "/kiosk/rooms"),  # room pictures of the lights panel (kiosk/rooms.py)
+        ("GET", "/kiosk/rooms/{room}/{picture}"),  # only files a room's manifest lists
         ("POST", "/kiosk/display"),  # host screen brightness, set 1..100 percent
     }
 )
