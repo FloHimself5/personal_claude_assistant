@@ -588,3 +588,42 @@ async def test_fetch_retries_a_dropped_connection_then_gives_up(monkeypatch):
     with pytest.raises(TriageError):
         await svc._fetch_raw({"id": 212})
     assert len(calls) == 1  # not transient: no retry
+
+
+async def test_delayed_parcel_is_tracked_again_after_its_first_day(env):
+    """The row goes when the day has passed; the note "seen already" must not keep the new day out."""
+
+    async def mail(n: int, subject: str, day: str = "") -> None:
+        body = "Sendungsnummer: 00340434161234567890\n" + (
+            f"Voraussichtliche Zustellung: {day}\n" if day else ""
+        )
+        sender = "DHL Paket <noreply@dhl.de>"
+        env.server.put("INBOX", n, raw(sender=sender, subject=subject, body=body, mid=f"<m{n}@x>"))
+        await sync(env)
+
+    await mail(1, "Ihr Paket kommt", "17.12.2026")
+    env.now.t = datetime(2026, 12, 18, 8, 0)
+    assert env.svc.today_items(env.now.t) == []
+    await mail(2, "Ihr Paket kommt", "17.12.2026")  # an old mail that comes late: nothing to expect
+    assert env.svc.today_items(env.now.t) == []
+    await mail(3, "Ihr Paket verspätet sich", "21.12.2026")
+    (item,) = env.svc.today_items(env.now.t)
+    assert item["detail"] == "expected Mon 21.12."
+    env.now.t = datetime(2026, 12, 22, 8, 0)
+    assert env.svc.today_items(env.now.t) == []
+    await mail(4, "Ihr Paket wurde zugestellt")
+    await mail(5, "Ihr Paket: Wie war die Zustellung?")  # after "delivered" nothing brings it back
+    assert env.svc.today_items(env.now.t) == []
+
+
+async def test_dismissed_parcel_stays_away(env):
+    sender = "DHL Paket <noreply@dhl.de>"
+    env.server.put("INBOX", 1, raw(sender=sender, subject="Ihr Paket kommt", body=SHIP_BODY))
+    await sync(env)
+    assert await env.auto.undo(rows(env)[0]["id"]) == "undone"
+    env.now.t = datetime(2026, 12, 18, 8, 0)
+    env.svc.expire()
+    body = SHIP_BODY.replace("17.12.2026", "21.12.2026")
+    env.server.put("INBOX", 2, raw(sender=sender, subject="Paket verspätet", body=body, mid="<m2@x>"))
+    await sync(env)
+    assert env.svc.today_items(env.now.t) == []
