@@ -1,4 +1,5 @@
-"""What an update would do and whether it may run. Reads only (apart from ``git fetch``)."""
+"""What an update would do and whether it may run. Reads only, apart from ``git fetch``; a dry run fetches
+into a throw-away repository instead."""
 
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ from ...debugger.git import GitError
 from ..home import HOME_ENV, ROOT_ENV, instance_dir
 from ..registry import Instance, load
 from . import dbs, deps, logs
+from .checkout import fetch_preview, preview
+from .machine import MIN_BATTERY
 
 RUNNING = ("active", "activating", "reloading", "running")
 MIN_FREE_GB = 2.0
@@ -41,6 +44,9 @@ class Host:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free
+    battery: Callable[[], int | None] = lambda: None
+    """Charge in percent while running on battery, else None."""
+    linger: Callable[[], bool | None] = lambda: None
 
     @property
     def venv(self) -> Path:
@@ -122,8 +128,9 @@ def _show(repo: Path, ref: str, path: str) -> str:
         return ""
 
 
-def _git_part(p: Plan, repo: Path, to: str) -> bool:
-    """Target, commits and whether git allows it. False: no use in looking further."""
+def _git_part(p: Plan, repo: Path, to: str, view: Path) -> bool:
+    """Target, commits and whether git allows it. False: no use in looking further. `view` is the
+    checkout, or for a dry run the repository to fetch into."""
     try:
         p.prev = g.head(repo)
     except GitError as e:
@@ -136,11 +143,14 @@ def _git_part(p: Plan, repo: Path, to: str) -> bool:
         ]
         p.problems.append(f"the checkout has uncommitted changes: {', '.join(files[:5])}")
     try:
-        g.git(repo, "fetch", "--quiet", "--tags", "origin", timeout=300)
+        if view == repo:
+            g.git(repo, "fetch", "--quiet", "--tags", "origin", timeout=300)
+        else:
+            fetch_preview(repo, view)
     except GitError as e:
         p.problems.append(f"git fetch failed: {e}")
         return False
-    target = to or newest_tag(repo)
+    target = to or newest_tag(view)
     if not target:
         p.problems.append("no version tag found (choose one with --to, or --to main)")
         return False
@@ -149,13 +159,13 @@ def _git_part(p: Plan, repo: Path, to: str) -> bool:
         return False
     p.target, ref = target, "refs/remotes/origin/main" if target == "main" else f"refs/tags/{target}"
     try:
-        p.new = g.git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip()
+        p.new = g.git(view, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip()
     except GitError:
         p.problems.append(f"{target} does not exist")
         return False
 
     def ancestor(a: str, b: str) -> bool:
-        return g.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", a, b], repo).ok
+        return g.run(["git", "-C", str(view), "merge-base", "--is-ancestor", a, b], view).ok
 
     if ancestor(p.new, p.prev):
         p.nothing, p.new = True, p.prev
@@ -164,8 +174,8 @@ def _git_part(p: Plan, repo: Path, to: str) -> bool:
             f"the checkout has commits that are not in {target}: a fast-forward is not possible"
         )
         return False
-    p.new_version = _show(repo, p.new, "VERSION").strip() or "?"
-    p.commits = g.git(repo, "log", "--format=%h %s", f"{p.prev}..{p.new}").splitlines()
+    p.new_version = _show(view, p.new, "VERSION").strip() or "?"
+    p.commits = g.git(view, "log", "--format=%h %s", f"{p.prev}..{p.new}").splitlines()
     return True
 
 
@@ -194,17 +204,26 @@ def _instances_part(p: Plan, host: Host, force: bool) -> dict[str, str]:
         features, started = logs.last_start(Path(info["log_dir"]))
         if not features:
             p.notes.append(f"{inst.name}: no start found in its log, features cannot be compared")
+        if info["start_check"] and not force and logs.last_check(Path(info["log_dir"])) is False:
+            p.problems.append(
+                f"{inst.name}: its last start has no 'start check ok' in the log, so nobody could tell if "
+                "the update works: look at that first (or --force)"
+            )
         p.instances.append({"name": inst.name, "features": sorted(features), "started": started, **info})
     return needs
 
 
-def _deps_part(p: Plan, host: Host, needs: dict[str, str], allow_removals: bool) -> None:
+def _deps_part(p: Plan, host: Host, needs: dict[str, str], allow_removals: bool, view: Path) -> None:
     uv = deps.find_uv()
     if not uv or not (host.venv / "bin/python").exists():
-        p.problems.append("uv not found" if not uv else "no .venv in the checkout: run uv sync once")
+        p.problems.append(
+            "uv not found (not on PATH, not in ~/.local/bin)"
+            if not uv
+            else "no .venv in the checkout: run uv sync once"
+        )
         return
-    now, then = _show(host.repo, p.prev, "pyproject.toml"), _show(host.repo, p.new, "pyproject.toml")
-    old_lock, lock = _show(host.repo, p.prev, "uv.lock"), _show(host.repo, p.new, "uv.lock")
+    now, then = _show(view, p.prev, "pyproject.toml"), _show(view, p.new, "pyproject.toml")
+    old_lock, lock = _show(view, p.prev, "uv.lock"), _show(view, p.new, "uv.lock")
     have = deps.installed(host.venv)
     there = deps.installed_extras(now, have)
     wanted = sorted({*there, *needs})
@@ -217,10 +236,15 @@ def _deps_part(p: Plan, host: Host, needs: dict[str, str], allow_removals: bool)
         p.notes.append("same version, but the environment lacks a package an enabled feature needs")
     if p.nothing:
         return
-    p.diff = deps.dry_sync(host.sh, uv, host.venv, then, lock, p.extras)
+    python = _show(view, p.new, ".python-version")
+    p.diff = deps.dry_sync(host.sh, uv, host.venv, then, lock, p.extras, python)
     if p.diff.error:
         p.problems.append(f"uv cannot work out the packages: {p.diff.error}")
         return
+    if p.diff.rebuild and not allow_removals:
+        p.problems.append(
+            "uv would replace the whole environment (another Python version); --allow-removals accepts that"
+        )
     after = (have | set(p.diff.added)) - set(p.diff.removed)
     for extra in (e for e in wanted if e not in p.extras):  # the new version does not have it any more
         if gone := sorted(deps.expected(now, [extra], have) - after):
@@ -246,14 +270,41 @@ def _disk_part(p: Plan, host: Host) -> None:
             return
 
 
-def build(host: Host, to: str = "", *, force: bool = False, allow_removals: bool = False) -> Plan:
+def _machine_part(p: Plan, host: Host) -> None:
+    if (level := host.battery()) is not None:
+        if level < MIN_BATTERY:
+            p.problems.append(f"the server runs on battery with {level} % left: plug it in")
+        else:
+            p.notes.append(f"the server runs on battery ({level} %)")
+    if host.linger() is False:
+        p.notes.append(
+            "linger is off: when nobody is logged in on the server, the update and the instances end with "
+            'this session (once: loginctl enable-linger "$USER")'
+        )
+
+
+def build(
+    host: Host, to: str = "", *, force: bool = False, allow_removals: bool = False, dry: bool = False
+) -> Plan:
+    """``dry``: leave even the refs of the checkout alone."""
+    if not dry:
+        return _build(host, to, force, allow_removals, host.repo)
+    try:
+        with preview(host.repo) as view:
+            return _build(host, to, force, allow_removals, view)
+    except GitError as e:
+        return Plan(problems=[f"{host.repo.name} is not a usable git checkout ({e})"])
+
+
+def _build(host: Host, to: str, force: bool, allow_removals: bool, view: Path) -> Plan:
     p = Plan()
-    if not _git_part(p, host.repo, to):
+    if not _git_part(p, host.repo, to, view):
         return p
     needs = _instances_part(p, host, force)
-    _deps_part(p, host, needs, allow_removals)
+    _deps_part(p, host, needs, allow_removals, view)
     if p.nothing:
         p.notes, p.problems = p.notes + p.problems, []  # nothing will be touched
     else:
         _disk_part(p, host)
+        _machine_part(p, host)
     return p

@@ -77,7 +77,8 @@ def find_uv() -> str:
     """uv on PATH, else where its installer puts it: a plain ssh command has a short PATH."""
     if found := shutil.which("uv"):
         return found
-    for p in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv"):
+    home, brew = Path.home(), Path("/home/linuxbrew/.linuxbrew/bin/uv")
+    for p in (home / ".local/bin/uv", home / ".cargo/bin/uv", home / "bin/uv", brew):
         if os.access(p, os.X_OK):
             return str(p)
     return ""
@@ -95,6 +96,8 @@ class Diff:
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     """Names that would be gone afterwards."""
+    rebuild: bool = False
+    """uv would throw the environment away and make a new one (other Python version)."""
     error: str = ""
 
     def summary(self) -> str:
@@ -126,17 +129,41 @@ def parse_diff(output: str, project: str = "personal-claude-assistant") -> Diff:
     )
 
 
-def dry_sync(sh: Sh, uv: str, venv: Path, pyproject: str, lock: str, extras: list[str]) -> Diff:
+def dry_sync(
+    sh: Sh, uv: str, venv: Path, pyproject: str, lock: str, extras: list[str], python: str = ""
+) -> Diff:
     """What the sync to another version's lock file would do to the live environment; changes nothing."""
     with tempfile.TemporaryDirectory(prefix="jarvis-update-") as tmp:
         d = Path(tmp)
         (d / "pyproject.toml").write_text(pyproject, encoding="utf-8")
         (d / "uv.lock").write_text(lock, encoding="utf-8")
-        cmd = [*sync_command(uv, extras), "--dry-run", "--no-install-project"]
+        if python:
+            (d / ".python-version").write_text(python, encoding="utf-8")
+        cmd = [*sync_command(uv, extras), "--dry-run", "--no-install-project", "--no-python-downloads"]
         r = sh(["env", f"UV_PROJECT_ENVIRONMENT={venv}", *cmd], d, 300)
     if not r.ok:
         return Diff(error=tail(r))
-    return parse_diff(r.out + "\n" + r.err)
+    diff = parse_diff(r.out + "\n" + r.err)
+    diff.rebuild = bool(re.search(r"Would (replace|create)\b.*environment", r.out + r.err))
+    return diff
+
+
+def link_copy(src: Path, dst: Path) -> None:
+    """A copy of an environment made of hard links: hardly any space, a few seconds. uv and Python replace
+    files and never write into them, so the copy keeps the old packages. OSError on another disk."""
+    shutil.copytree(src, dst, symlinks=True, copy_function=os.link)
+
+
+def put_back(saved: Path, venv: Path) -> None:
+    """The saved environment takes the place of the live one; `saved` stays for another try."""
+    fresh, old = venv.with_name(".venv.back"), venv.with_name(".venv.old")
+    for p in (fresh, old):
+        shutil.rmtree(p, ignore_errors=True)
+    link_copy(saved, fresh)
+    if venv.exists():
+        venv.rename(old)
+    fresh.rename(venv)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def tail(r: g.Run, limit: int = 240) -> str:

@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+from ...library.vault import BLOB_SUFFIX
 from ...util.db import read_only_uri, snapshot_uri
 
 SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -21,7 +22,10 @@ def databases(folder: Path) -> list[Path]:
 
 
 def size(folder: Path) -> int:
-    return sum(p.stat().st_size for p in databases(folder)) if folder.is_dir() else 0
+    """What a backup of the folder takes: databases with their write-ahead logs, and vault blobs."""
+    kinds = (".db", ".db-wal", BLOB_SUFFIX)
+    found = (p for p in folder.rglob("*") if p.name.endswith(kinds)) if folder.is_dir() else ()
+    return sum(p.stat().st_size for p in found if p.is_file())
 
 
 def _quote(name: str) -> str:

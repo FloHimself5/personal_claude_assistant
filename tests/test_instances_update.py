@@ -736,7 +736,7 @@ def test_last_start_reads_only_the_newest_start(tmp_path):
 # --- the script for the developer's machine -----------------------------------------------------------
 
 
-def _script(world, *args: str, ssh: str = 'shift 5; exec sh -c "$1"', **env: str):
+def _script(world, *args: str, ssh: str = 'shift 7; exec sh -c "$1"', **env: str):
     fake = world.tmp / "bin/ssh"
     fake.write_text(f"#!/bin/sh\n{ssh}\n")
     fake.chmod(0o755)

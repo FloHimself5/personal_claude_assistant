@@ -13,6 +13,8 @@ _OFF = re.compile(r"^feature (\S+?):? (?:unavailable|could not be built): skippe
 _WAKE = "wake word: listening"
 WAKE = "wake word listening"
 """Comes later than its feature's "on" line and is what stops without the `wake` extra."""
+_OUTSIDE = "tailscale:"
+"""The part of the start check that asks the network and not this version: no reason to go back."""
 MAX_LINE = 140
 
 
@@ -57,7 +59,11 @@ def parse(text: str) -> Start:
         elif msg.startswith("start check ok"):
             s.check_ok = True
         elif msg.startswith("start check failed: "):
-            s.check_failed = msg.removeprefix("start check failed: ")
+            failed = msg.removeprefix("start check failed: ")
+            if all(part.startswith(_OUTSIDE) for part in failed.split("; ")):
+                s.check_ok = True  # the warning itself is still shown as new in the log
+            else:
+                s.check_failed = failed
     return s
 
 
@@ -85,6 +91,17 @@ def last_start(log_dir: Path) -> tuple[set[str], float]:
             if up:
                 on.add(name)
     return on, started
+
+
+def last_check(log_dir: Path) -> bool | None:
+    """Whether the newest start in the logs passed its start check (None: no start found)."""
+    for path in reversed(files(log_dir)):
+        for _at, _level, msg in reversed(_records(_read(path))):
+            if msg.startswith("start check "):
+                return parse(f"2000-01-01 00:00:00,0 INFO x: {msg}").check_ok
+            if _ON.match(msg) or _OFF.match(msg):
+                return False
+    return None
 
 
 def mark(log_dir: Path) -> dict[str, int]:

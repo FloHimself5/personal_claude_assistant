@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import traceback
 from collections.abc import Callable
 from datetime import datetime
@@ -31,6 +32,8 @@ from ..overrides import FILE_NAME as OVERRIDES_FILE
 from ..registry import find, load
 from . import dbs, deps, logs
 from . import plan as planning
+from .checkout import repair, untouched
+from .machine import awake
 from .plan import RUNNING, Host
 
 FOLDER = "updates"
@@ -44,9 +47,12 @@ STEADY = 30.0
 LATE_FEATURE = 90.0
 """A feature may come up this long after the start check (the wake word loads a model)."""
 MAX_NEWS = 3
+RESERVE, RESERVE_MB = "reserve", 64
+"""Set aside before the first change and given back for the way back, which must also work on a full disk."""
 FINAL = {"ok": 0, "nothing": 0, "refused": 1, "rolled_back": 3, "failed": 4}
 """result -> exit code; 5 = interrupted, 6 = still running (cli)."""
 
+COMMAND = "jarvis-instances update --rollback"
 FULL, UNDONE = "ok", "rolled_back"
 
 
@@ -107,11 +113,19 @@ class Updater:
         self.state = read_state(folder)
         self.opts: dict[str, Any] = self.state.get("options") or {}
         self.lines: list[str] = []
+        self.runs: dict[str, Any] = {}
+        """Restart counters at the start check, to notice a crash after it."""
 
     # ---- record ----
     def save(self, **kv: Any) -> None:
+        begun = bool(self.state.get("changed"))
         self.state.update(kv)
-        write_state(self.folder, self.state)
+        try:
+            write_state(self.folder, self.state)
+        except OSError as e:
+            if not begun:
+                raise
+            print(f"state not written: {e}", flush=True)  # a full disk must not stop the way back
         if "phase" in kv:
             print(f"{datetime.now():%H:%M:%S} {kv['phase']}", flush=True)
 
@@ -162,24 +176,28 @@ class Updater:
             self._backup()
         except Exception as e:  # noqa: BLE001 - disk full, damaged database: stop before anything changes
             traceback.print_exc()
+            for left in ("backup", "venv"):  # give a full disk back, the instances still run on it
+                shutil.rmtree(self.folder / left, ignore_errors=True)
+            self._free_reserve()
             return self.finish("refused", f"NOT UPDATED, nothing was changed: backup failed: {_err(e)}")
         try:
             self._checkout(p)
-        except GitError as e:
-            self.save(changed=False)
-            return self.finish("refused", f"NOT UPDATED, nothing was changed: {e}")
+        except (GitError, OSError) as e:
+            return self._checkout_failed(p, e)
         try:
             self._sync(p.extras)
             self._ask_new_code(p.extras)
             for inst in self.state["instances"]:
                 self._restart(inst)
+            self._still_up()
         except Exception as e:  # noqa: BLE001 - whatever it is, go back
             if not isinstance(e, StepError):
                 traceback.print_exc()
             return self._undo(str(e) if isinstance(e, StepError) else _err(e))
         for extra, why in p.extras_added.items():
             self.lines.append(f"extra {extra!r} added: {why} needs it")
-        self.lines.append("undo: jarvis-instances update --rollback")
+        self.lines.append(f"undo: {self._undo_command()}")
+        self._free_reserve()
         what = f"{p.prev_version} -> {p.new_version}" if p.prev != p.new else f"{p.new_version} repaired"
         return self.finish(FULL, f"OK: {what} ({len(p.commits)} commits; {p.diff.summary()})")
 
@@ -192,6 +210,25 @@ class Updater:
             inst["backup"] = self._backup_one(inst["name"], [("data", data)], files)
         shared = self.host.root / "shared"
         self.save(shared=self._backup_one("shared", [("shared", shared)], []) if shared.is_dir() else "")
+        try:
+            deps.link_copy(self.host.venv, self.folder / "venv")
+        except OSError as e:  # another disk: going back then relies on uv alone
+            shutil.rmtree(self.folder / "venv", ignore_errors=True)
+            print(f"no copy of the packages: {_err(e)}", flush=True)
+        with (self.folder / RESERVE).open("wb") as f:
+            for _ in range(RESERVE_MB):
+                f.write(os.urandom(1024 * 1024))  # not zeros, a compressing disk stores those for free
+            f.flush()
+            os.fsync(f.fileno())
+        os.sync()  # the backup is on the disk before the first change
+
+    def _free_reserve(self) -> None:
+        for folder in {self.folder, self._undone_folder()}:
+            (folder / RESERVE).unlink(missing_ok=True)
+
+    def _undone_folder(self) -> Path:
+        """Of the update that is being undone: an earlier one (`--rollback`) or this one."""
+        return updates_dir(self.host.root) / str(self.state.get("of") or self.folder.name)
 
     def _backup_one(self, name: str, sources: list[tuple[str, Path]], config: list[Path]) -> str:
         dest, data = self.folder / "backup" / name, sources[0][1]
@@ -226,9 +263,22 @@ class Updater:
 
     def _checkout(self, p: planning.Plan) -> None:
         self.save(phase="checkout", changed=True, prev=p.prev, new=p.new, prev_version=p.prev_version,
-                  new_version=p.new_version, extras_prev=p.extras_prev)  # fmt: skip
+                  new_version=p.new_version, extras_prev=p.extras_prev, moving=True)  # fmt: skip
         if p.new != p.prev:
-            g.git(self.host.repo, "merge", "--ff-only", "--quiet", p.new)
+            g.git(self.host.repo, "merge", "--ff-only", "--quiet", p.new, timeout=300)
+        self.save(moving=False)
+
+    def _checkout_failed(self, p: planning.Plan, error: Exception) -> str:
+        """Git mostly refuses before it writes anything, but a full disk stops it halfway."""
+        self._free_reserve()
+        try:
+            if not untouched(self.host.repo, p.prev):
+                repair(self.host.repo, p.prev, p.new, self.folder / "interrupted")
+        except (GitError, OSError) as e:
+            self.lines += [f"then: {e}", *self._way_out()]
+            return self.finish("failed", f"FAILED: the checkout is half updated, nothing restarted: {error}")
+        self.save(changed=False, moving=False)
+        return self.finish("refused", f"NOT UPDATED, nothing was changed: {error}")
 
     def _sync(self, extras: list[str]) -> None:
         self.save(phase="sync")
@@ -290,12 +340,20 @@ class Updater:
         if err := svc.start():
             raise StepError(f"{name} did not start: {err}")
         found = self._watch(inst, svc, marks)
+        self.runs[name] = svc.status().get("runs")
         line = f"{name}: {'start check ok' if inst['start_check'] else 'up'}, {len(found.on)} features on"
         news = [m for s, m in logs.problems(logs.since(log_dir, marks)).items() if s not in known]
         self.lines.append(line + ("" if news else ", no new warnings"))
         self.lines += [f"  new in the log: {m}" for m in news[:MAX_NEWS]]
         if len(news) > MAX_NEWS:
             self.lines.append(f"  ... and {len(news) - MAX_NEWS} more new warnings")
+
+    def _still_up(self) -> None:
+        """The first instance had time to crash while the others were restarted."""
+        for inst in self.state["instances"]:
+            st = self._service(inst["name"]).status()
+            if st.get("state") not in RUNNING or st.get("runs") != self.runs.get(inst["name"]):
+                raise StepError(f"{inst['name']} crashed after its start check")
 
     def _watch(self, inst: dict[str, Any], svc: Any, marks: dict[str, int]) -> logs.Start:
         """Until the start check passed and every feature that ran before is up; StepError otherwise."""
@@ -370,7 +428,8 @@ class Updater:
             return self.finish("refused", "NOT ROLLED BACK: there is no update to undo")
         folder, rec = found
         problems = []
-        if g.is_dirty(host.repo):
+        cut_off = bool((last_change(host.root) or found)[1].get("moving"))
+        if g.is_dirty(host.repo) and not cut_off:
             problems.append("the checkout has uncommitted changes")
         if g.head(host.repo) not in (rec["prev"], rec["new"]):
             problems.append(
@@ -397,7 +456,9 @@ class Updater:
             self.lines += [f"- {x}" for x in problems]
             return self.finish("refused", "NOT ROLLED BACK, nothing was changed:")
         keys = ("prev", "new", "prev_version", "new_version", "extras_prev", "shared")
-        self.save(of=folder.name, changed=True, instances=running, **{k: rec.get(k) for k in keys})
+        self.save(
+            of=folder.name, changed=True, moving=cut_off, instances=running, **{k: rec.get(k) for k in keys}
+        )
         back = f"{rec['prev_version']} ({rec['prev'][:8]})"
         if problem := self._go_back(running, restore=bool(self.opts.get("restore_db"))):
             self.lines += [f"reason: {problem}", *self._way_out()]
@@ -406,21 +467,26 @@ class Updater:
 
     def _go_back(self, touched: list[dict[str, Any]], restore: bool = False) -> str:
         """Returns what went wrong ("" = the previous version runs as before)."""
+        self._free_reserve()
         self.save(phase="rollback")
         repo, prev = self.host.repo, self.state["prev"]
         try:
             for inst in touched:
                 self._service(inst["name"]).stop()
-            if g.head(repo) != prev:
-                g.git(repo, "reset", "--keep", "--quiet", prev)  # refuses to overwrite local changes
-        except (GitError, StepError) as e:
+            if self.state.get("moving"):
+                repair(repo, prev, self.state["new"], self.folder / "interrupted")
+            elif g.head(repo) != prev:
+                self.save(moving=True)
+                g.git(repo, "reset", "--keep", "--quiet", prev, timeout=300)  # refuses to lose local changes
+            self.save(moving=False)
+        except (GitError, StepError, OSError) as e:
             self._start_all(touched)
             return str(e)
         trouble = ""
         try:
             self._sync(self.state["extras_prev"])
         except StepError as e:
-            trouble = str(e)  # start anyway: old packages may still do, and a stopped Jarvis helps nobody
+            trouble = self._packages_back(str(e))  # start anyway: a stopped Jarvis helps nobody
         self.save(phase="rollback: restart")
         if restore:
             self._restore(touched, only_safe=False)
@@ -433,6 +499,18 @@ class Updater:
                 "ignores them"
             )
         return "; ".join(x for x in (trouble, failed) if x)
+
+    def _packages_back(self, error: str) -> str:
+        """uv could not go back (no network, full disk): the copy from before the update takes over."""
+        saved = self._undone_folder() / "venv"
+        if not saved.is_dir():
+            return error
+        try:
+            deps.put_back(saved, self.host.venv)
+        except OSError as e:
+            return f"{error}; and the copy of the packages: {_err(e)}"
+        self.lines.append(f"packages: put back from the copy ({error})")
+        return ""
 
     def _start_all(self, instances: list[dict[str, Any]]) -> None:
         for inst in instances:
@@ -491,13 +569,21 @@ class Updater:
 
     def _way_out(self) -> list[str]:
         """How to continue when even the command may not start any more."""
-        code = self.folder / "code"
         return [
             f"backup: {self.folder / 'backup'}",
-            "try again: jarvis-instances update --rollback, or if that does not start: "
-            f"cd {self.host.repo} && PYTHONPATH={code} .venv/bin/python -m "
-            f"personal_claude_assistant.instances.cli update --repo . --rollback",
+            f"try again: {COMMAND}, or if that does not start: {self._own_copy_command()}",
         ]
+
+    def _own_copy_command(self) -> str:
+        return (
+            f"cd {self.host.repo} && PYTHONPATH={self.folder / 'code'} .venv/bin/python -m "
+            "personal_claude_assistant.instances.cli update --repo . --rollback"
+        )
+
+    def _undo_command(self) -> str:
+        """The version just installed may be from before this command."""
+        there = self.host.repo / "src/personal_claude_assistant/instances/update/cli.py"
+        return COMMAND if there.is_file() else self._own_copy_command()
 
 
 def _err(e: Exception) -> str:
@@ -506,11 +592,18 @@ def _err(e: Exception) -> str:
 
 def prune(root: Path, current: Path) -> None:
     """Old records go; the newest `KEEP` that changed something stay, with their backups."""
-    kept = 0
+    kept, undo = 0, undoable(root)
     for folder, state in records(root):
+        if undo is not None and folder == undo[0]:  # with the copy of its packages
+            kept += 1
+            continue
+        if folder != current:
+            shutil.rmtree(folder / "venv", ignore_errors=True)
         if folder == current or (state.get("changed") and kept < KEEP):
             kept += bool(state.get("changed"))
             continue
+        if not state.get("result") and time.time() - folder.stat().st_mtime < 3600:
+            continue  # started at the same moment as this one and about to be refused
         shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -521,7 +614,8 @@ def main(argv: list[str], host_of: Callable[[Path, Path, Path], Host] | None = N
     root, repo, folder = (Path(a) for a in argv)
     log = (folder / "worker.log").open("a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log
-    return FINAL[Updater((host_of or make_host)(root, repo, folder / "code"), folder).run()]
+    with awake():
+        return FINAL[Updater((host_of or make_host)(root, repo, folder / "code"), folder).run()]
 
 
 if __name__ == "__main__":

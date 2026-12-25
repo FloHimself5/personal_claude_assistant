@@ -56,6 +56,8 @@ def make_host(root: Path, repo: Path, code: Path) -> Any:
     from ..cli import SERVICE_KW, active_jobs, healthy
     from ..home import instance_dir
     from ..service import make_service
+    from ..systemd import linger_enabled
+    from .machine import on_battery
     from .plan import Host
 
     kw = {"repo": repo, **SERVICE_KW}
@@ -66,6 +68,8 @@ def make_host(root: Path, repo: Path, code: Path) -> Any:
         service=lambda inst: make_service(name=inst.name, home=instance_dir(inst.name, root), **kw),
         jobs=active_jobs,
         healthy=healthy,
+        battery=on_battery,
+        linger=linger_enabled if sys.platform.startswith("linux") else lambda: None,
     )
 
 
@@ -201,9 +205,9 @@ def dry_run(root: Path, repo: Path, args: argparse.Namespace) -> int:
         names = ", ".join(i["name"] for i in rec.get("instances") or [])
         print(f"would go back from {rec['new_version']} to {rec['prev_version']} and restart: {names}")
         return 0
-    p = build(
-        make_host(root, repo, PACKAGE.parent), args.to, force=args.force, allow_removals=args.allow_removals
-    )
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` would refresh the index
+    host = make_host(root, repo, PACKAGE.parent)
+    p = build(host, args.to, force=args.force, allow_removals=args.allow_removals, dry=True)
     if (last := last_change(root)) and not last[1].get("result") and not _alive(root):
         p.problems.append("the last update was interrupted: run update --rollback first")
     if last and last[1].get("result") == "rolled_back" and last[1].get("new") == p.new:
@@ -238,7 +242,11 @@ def run(args: argparse.Namespace, root: Path) -> int:
         return 1
     keys = ("to", "force", "allow_removals", "accept_missing", "timeout", "restore_db")
     options = {k: getattr(args, k) for k in keys}
-    folder = launch(root, repo, "rollback" if args.rollback else "update", options)
+    try:
+        folder = launch(root, repo, "rollback" if args.rollback else "update", options)
+    except OSError as e:  # disk full
+        print(f"NOT UPDATED, nothing was changed: cannot start: {type(e).__name__}: {str(e)[:200]}")
+        return 1
     if args.detach:
         print(f"started; {READ_LATER}")
         return STILL_RUNNING
