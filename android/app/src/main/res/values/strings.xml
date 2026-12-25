@@ -746,7 +746,7 @@
     <string name="vm_saved_dl">Saved to Downloads</string>
     <string name="vm_save_failed">Save failed: %1$s</string>
     <string name="vm_server_not_updated">Server not updated: %1$s</string>
-    <string name="vm_unauth">Device not authorized; pair again (More → Connections → Jarvis server → Unpair)</string>
+    <string name="vm_unauth">Device not authorized; pair again (More → Connections → Jarvis server → Unpair). Changes that wait on this phone are kept for the same server and person.</string>
     <string name="vm_starting">Jarvis is starting or stopping, try again shortly</string>
     <string name="vm_rate">Rate limited, try again in a minute</string>
     <string name="cap_title">Quick capture</string>
@@ -1106,9 +1106,9 @@
     <string name="crumb_back_to_more">Back to Apps</string>
     <string name="ui_recipe_upload">Upload file</string>
     <string name="offline_waiting">%1$d waiting to send</string>
-    <string name="offline_queued_label">🕓 will send when back online</string>
-    <string name="offline_old_title">Send %1$d old items?</string>
-    <string name="offline_old_body">They were made more than a day ago, while the server was unreachable.</string>
+    <string name="offline_queued_label">🕓 not sent yet</string>
+    <string name="offline_old_title">Send %1$d waiting items?</string>
+    <string name="offline_old_body">They were written a while ago, while the server was unreachable. Jarvis would act on messages now, also on something like “turn on the heater”.</string>
     <string name="offline_old_send">Send</string>
     <string name="offline_old_discard">Discard</string>
     <string name="sync_chip">%1$d waiting</string>
@@ -2287,5 +2287,14 @@
     <string name="post_keep_later">Keep for later</string>
     <string name="sync_kind_mail_archive">Archive mail</string>
     <string name="ts_todo_deleted">Todo deleted</string>
-    <string name="notif_reply_later">Goes out when you are online: %1$s</string>
+    <string name="notif_reply_later">Kept. Goes out if you are online within 5 minutes; after that the app asks first: %1$s</string>
+    <string name="notif_remind_later">Kept. Goes out when you are online: %1$s</string>
+    <string name="notif_not_sent">No answer from Jarvis. This button is not sent again later.</string>
+    <string name="srv_unpair_waiting">%1$d changes are not sent yet. They stay on this phone and go out when the same person pairs with the same server again. With another person or server the app asks before it deletes them.</string>
+    <string name="pair_ask_title">Delete unsent changes?</string>
+    <string name="pair_ask_text">%1$d changes on this phone were never sent. They belong to another person or server and cannot go to this one. Pairing now deletes them.</string>
+    <string name="pair_ask_drop">Delete and pair</string>
+    <string name="queue_trouble_title">Waiting changes</string>
+    <string name="queue_damaged">The file with your unsent changes was damaged. What could be read is still waiting to be sent, some entries may be missing. The damaged file is kept on this phone.</string>
+    <string name="queue_not_saved">Your last change could not be saved on this phone; the storage is probably full. It is lost if the app closes before it is sent.</string>
 </resources>

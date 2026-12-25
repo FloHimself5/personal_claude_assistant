@@ -5,6 +5,9 @@ import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.BackgroundSends
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.capture.CaptureOutbox
+import io.github.jarvis.companion.data.QueuedOp
+import org.json.JSONObject
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -70,12 +73,13 @@ class NotifyReceiver : BroadcastReceiver() {
                                 "In ${NotifyRules.SNOOZE_MINUTES} min wieder da"
                             }
                             "TOMORROW" -> {
-                                say(ctx, api, "Erinnere mich morgen: ${title.ifBlank { body }}") ?: "Auf morgen verschoben"
+                                send(ctx, api, BackgroundSends.remind(UUID.randomUUID().toString(), "Erinnere mich morgen: ${title.ifBlank { body }}", System.currentTimeMillis())) ?: "Auf morgen verschoben"
                             }
                             else -> {
-                                val later = if (aid.startsWith("say:")) say(ctx, api, aid.removePrefix("say:")) else null
-                                if (!aid.startsWith("say:") && aid.isNotEmpty()) api.action(mid, aid)
-                                later ?: "Erledigt"
+                                // an order given now ("lights off"): never kept and carried out hours later
+                                if (aid.startsWith("say:")) api.chat(aid.removePrefix("say:"), UUID.randomUUID().toString())
+                                else if (aid.isNotEmpty()) api.action(mid, aid)
+                                "Erledigt"
                             }
                         }
                     }
@@ -85,6 +89,7 @@ class NotifyReceiver : BroadcastReceiver() {
                 when {
                     e is ApiException && e.code == 410 -> "This button has expired"
                     e is ApiException && e.code == 503 -> "Jarvis is starting or stopping; try again in the app"
+                    OfflineLogic.isOffline(e) -> AppLocale.wrap(ctx).getString(R.string.notif_not_sent)
                     else -> "Could not reach Jarvis: ${e.message ?: e}"
                 }
             }
@@ -106,16 +111,17 @@ class NotifyReceiver : BroadcastReceiver() {
         const val EXTRA_KIND = "kind"
         const val EXTRA_TIER = "tier"
 
-        /** Sends [text] to the chat; without a connection it is kept and sent later: then the line to show, else null. */
-        private suspend fun say(ctx: Context, api: Api, text: String, replyTo: String? = null): String? {
-            val op = BackgroundSends.reply(UUID.randomUUID().toString(), text, replyTo, System.currentTimeMillis())
-            try {
-                BackgroundSends.sendReply(api, op)
-                return null
-            } catch (e: Exception) {
-                if (!OfflineLogic.isOffline(e)) throw e
-                BackgroundSends.keep(ctx, op)
-                return AppLocale.wrap(ctx).getString(R.string.notif_reply_later, text)
+        private suspend fun say(ctx: Context, api: Api, text: String, replyTo: String? = null): String? =
+            send(ctx, api, BackgroundSends.reply(UUID.randomUUID().toString(), text, replyTo, System.currentTimeMillis()))
+
+        /** Keeps [op], then sends it to the chat: null, or the line to show when it has to wait. */
+        private suspend fun send(ctx: Context, api: Api, op: QueuedOp): String? {
+            val res = AppLocale.wrap(ctx)
+            val text = JSONObject(op.text).optString("text")
+            return when (val r = BackgroundSends.save(ctx, api, op)) {
+                is CaptureOutbox.Outcome.Filed -> null
+                CaptureOutbox.Outcome.Later -> res.getString(if (op.kind == QueuedOp.REMIND) R.string.notif_remind_later else R.string.notif_reply_later, text)
+                is CaptureOutbox.Outcome.Refused -> res.getString(R.string.cap_refused, r.message)
             }
         }
 

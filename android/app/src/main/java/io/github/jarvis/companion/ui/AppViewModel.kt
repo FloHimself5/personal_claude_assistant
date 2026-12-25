@@ -87,6 +87,8 @@ data class UiState(
     val statusError: String? = null,
     val error: String? = null,
     val busy: Boolean = false,
+    /** Pairing with another person or server: this many unsent changes would be deleted (0 = nothing to ask). */
+    val pairAsk: Int = 0,
     /** A notification was tapped: show the chat at this message. */
     val openMessageId: String? = null,
     /** Share sheet (files/text from another app or the attach button) waiting for note + destination. */
@@ -159,13 +161,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         safeScope, { api }, offlineQueue,
         onChatSent = { upsert(it) },
         onSent = { outbox.markSynced() },
+        onQueued = { io.github.jarvis.companion.data.OutboxWorker.schedule(app) },
     )
 
     init {
-        offline.register(io.github.jarvis.companion.data.QueuedOp.CHAT_DELETE) { a, op -> a.chatDelete(op.text) }
         offline.register(io.github.jarvis.companion.data.QueuedOp.CAPTURE) { a, op -> io.github.jarvis.companion.capture.CaptureOutbox.post(a, offlineQueue, op) }
-        offline.register(io.github.jarvis.companion.data.QueuedOp.REPLY) { a, op -> upsert(io.github.jarvis.companion.data.BackgroundSends.sendReply(a, op)) }
-        offline.register(io.github.jarvis.companion.data.QueuedOp.EXPENSE) { a, op -> a.moneyAdd(JSONObject(op.text)) }
     }
 
     /** Ids of messages deleted on this phone whose delete has not reached the server yet (kept out of the list). */
@@ -232,13 +232,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "Jarvis did" page and My day card (`/autonomy/...`), shown when the server reports `features.autonomy`. */
     val autonomy = AutonomyController(safeScope, { api })
     val lists = ListsController(safeScope, { api }, offlineCache).also { it.offline = offline }
+    /** The workout being logged on this phone. */
+    private val localWorkouts = io.github.jarvis.companion.data.LocalWorkoutStore(java.io.File(app.filesDir, "workouts_local.json"))
+
     /** Training in the Health page (`/workouts/...`), shown when the server reports `features.workouts`. */
     val training = TrainingController(
         safeScope, { api }, app.appStrings(),
         onRest = { end, secs -> io.github.jarvis.companion.notify.RestTimer.start(app, end, secs) },
         onRestCancel = { io.github.jarvis.companion.notify.RestTimer.cancel(app) },
         onFinished = { io.github.jarvis.companion.health.WorkoutWriter.write(app, it) },
-        local = io.github.jarvis.companion.data.LocalWorkoutStore(java.io.File(app.filesDir, "workouts_local.json")),
+        local = localWorkouts,
         cache = offlineCache,
     ).also { it.offline = offline }
 
@@ -287,19 +290,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                val device = Build.MODEL ?: "Android"
-                val token = Api(base, null).pair(code.trim(), device)
-                store.save(base, token, device)
-                api = Api(base, token)
-                lastEventId = null
-                _state.value = UiState(paired = true, serverUrl = base, onboarding = true)
-                if (active) start()
+                val p = Api(base, null).pair(code.trim(), Build.MODEL ?: "Android")
+                val same = (if (store.token != null) owner() else store.keptFor)?.matches(io.github.jarvis.companion.data.OutboxOwner(base, p.user)) == true
+                val n = waiting()
+                when {
+                    same -> finishPair(base, p.token)
+                    n == 0 -> { if (store.token != null) unpair(); finishPair(base, p.token) }
+                    else -> { newPair = base to p.token; _state.update { it.copy(pairAsk = n) } } // someone else's, or not known: ask
+                }
             } catch (e: Exception) {
                 setError(if (e is ApiException && e.code == 401) "Code wrong, used or expired" else e.message ?: "$e")
             } finally {
                 _state.update { it.copy(busy = false) }
             }
         }
+    }
+
+    /** Pairing that waits for the answer to [UiState.pairAsk]: server URL and token. */
+    private var newPair: Pair<String, String>? = null
+
+    /** Whose changes wait on this phone while it is paired. */
+    private fun owner() = store.baseUrl?.let { io.github.jarvis.companion.data.OutboxOwner(it, offlineCache.getJson(STATUS_CACHE)?.optString("user").orEmpty()) }
+
+    /** Changes on this phone that the server does not have yet, unsent mail replies included. */
+    fun waiting(): Int = offline.state.value.pending.size + money.state.value.pending.size + uploads.index.all().size + post.state.value.unsent.size
+
+    /** The waiting changes belong to another person or server: [drop] deletes them and pairs, else nothing changes. */
+    fun answerPair(drop: Boolean) {
+        val (base, token) = newPair ?: return
+        newPair = null
+        _state.update { it.copy(pairAsk = 0) }
+        if (!drop) return
+        unpair(keep = false)
+        finishPair(base, token)
+    }
+
+    private fun finishPair(base: String, token: String) {
+        store.save(base, token, Build.MODEL ?: "Android")
+        store.keptFor = null
+        api = Api(base, token)
+        lastEventId = null
+        _state.value = UiState(paired = true, serverUrl = base, onboarding = true)
+        if (active) start()
     }
 
     /** Result of the last "Change server" check; the dialog shows it. */
@@ -341,8 +373,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (active) start() // flushes the outbox to the new server and reconnects the live link
     }
 
-    fun unpair() {
+    /** [keep]: unsent changes stay on the phone and go out when the same person pairs with the same server again. */
+    fun unpair(keep: Boolean = waiting() > 0) {
         val ctx = getApplication<Application>()
+        store.keptFor = if (keep) store.keptFor ?: owner() else null
         LocationController.stop(ctx)
         LocationSettings.get(ctx).reset()
         ctx.stopService(Intent(ctx, EventService::class.java))
@@ -357,9 +391,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stopEvents()
         store.clear()
         offlineCache.clear() // cached pages belong to the server just left
-        offline.clear() // queued chat/note/list writes too
-        io.github.jarvis.companion.capture.CaptureDraft(ctx).text = ""
-        uploads.clearAll()
+        if (!keep) {
+            offline.clear() // queued chat/note/list writes too
+            io.github.jarvis.companion.capture.CaptureDraft(ctx).text = ""
+            uploads.clearAll()
+            localWorkouts.clear()
+        }
         CookieManager.getInstance().removeAllCookies(null)
         api = null
         lastEventId = null
@@ -367,7 +404,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         plugs.clear()
         front.clear()
         kitchen.clear()
-        money.clear()
+        money.clear(keepOutbox = keep)
         today.clear()
         brief.clear()
         learn.clear()
@@ -379,7 +416,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         files.clear()
         autonomy.clear()
         training.clear()
-        post.clear()
+        post.clear(keepDrafts = keep)
         connections.clear()
         server.clear()
         _state.value = UiState()
@@ -1251,6 +1288,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        offline.close()
         money.stopWatchingNetwork()
         stopEvents()
         ptt.abort()

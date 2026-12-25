@@ -22,10 +22,24 @@ class TokenStore(context: Context) {
 
     fun clear() = prefs.edit().clear().apply()
 
+    /** Whose unsent changes are still on this unpaired phone (null = there are none, or it is not known). */
+    var keptFor: OutboxOwner?
+        get() = kept.getString(KEY_URL, null)?.let { OutboxOwner(it, kept.getString(KEY_USER, null).orEmpty()) }
+        set(v) = kept.edit().apply { if (v == null) clear() else putString(KEY_URL, v.url).putString(KEY_USER, v.user) }.apply()
+
+    private val kept = context.getSharedPreferences("kept", Context.MODE_PRIVATE)
+
     private companion object {
         const val ALIAS = "companion_token_key"
         const val KEY_URL = "url"
         const val KEY_TOKEN = "token"
         const val KEY_DEVICE = "device"
+        const val KEY_USER = "user"
     }
+}
+
+/** The server and person that unsent changes belong to. Another person's server never gets them. */
+data class OutboxOwner(val url: String, val user: String) {
+    /** Sure enough to send them to [other]; an unknown person is never "the same". */
+    fun matches(other: OutboxOwner): Boolean = user.isNotBlank() && this == other
 }

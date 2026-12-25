@@ -31,6 +31,6 @@ class ChatFollowUpsTest {
     @Test fun deletedChatMessagesAreStateOpsNeverAskedAboutWhenOld() {
         val ops = listOf(QueuedOp("cd:9", QueuedOp.CHAT_DELETE, "9", 0))
         assertTrue(OfflineLogic.old(ops, 10 * OfflineLogic.OLD_MS).isEmpty())
-        assertEquals(1, OfflineLogic.sendable(ops, 10 * OfflineLogic.OLD_MS, false).size)
+        assertEquals(1, OfflineLogic.sendable(ops, 10 * OfflineLogic.OLD_MS).size)
     }
 }

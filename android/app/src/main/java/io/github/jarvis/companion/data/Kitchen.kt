@@ -194,12 +194,18 @@ object ShoppingOffline {
     const val CHECK = "check"
     const val REMOVE = "remove"
 
+    /** Takes back an add that may have reached the server although its answer was lost. */
+    const val CANCEL = "cancel"
+
     /** Marks a queued add that was ticked before it went out: the sender adds it and ticks it off right after. */
     const val BOUGHT = "bought"
 
     fun editId(action: String, id: Int) = "se:$action:$id"
 
     fun edit(action: String, id: Int, name: String): JSONObject = JSONObject().put("action", action).put("id", id).put("name", name)
+
+    fun cancel(add: QueuedOp): JSONObject =
+        JSONObject().put("action", CANCEL).put("client_id", add.id).put("name", runCatching { JSONObject(add.text).str("name") }.getOrDefault(""))
 
     fun addOp(name: String, qty: Double?, unit: String?): JSONObject = JSONObject().put("name", name.trim()).apply {
         qty?.let { put("qty", it) }
@@ -214,7 +220,8 @@ object ShoppingOffline {
         for (op in ops.filter { !it.failed }) {
             val o = runCatching { JSONObject(op.text) }.getOrNull() ?: continue
             when (op.kind) {
-                QueuedOp.SHOP_EDIT -> rows = rows.filter { it.id != o.optInt("id") }
+                QueuedOp.SHOP_EDIT -> rows = if (o.str("action") == CANCEL) rows.filterNot { it.text.equals(o.str("name"), ignoreCase = true) }
+                else rows.filter { it.id != o.optInt("id") }
                 QueuedOp.SHOPPING -> rows = if (o.optBoolean(BOUGHT)) rows.filterNot { it.text.equals(o.str("name"), ignoreCase = true) }
                 else rows + ShopEntry(ListsLogic.localId(op.id), o.str("name"), o.dbl("qty"), o.strOrNull("unit"), "user")
             }
@@ -223,12 +230,14 @@ object ShoppingOffline {
     }
 
     /**
-     * Which row the server made of the add [name]: the one with that name, else the only one that was not on [before]
-     * (the server may use the product's own name). Null = not clear, so nothing is ticked by guess.
+     * The row to tick for a bought item, from the server's [answer] to its add: the id it names (`added`). A server up to
+     * 0.8.9 names none; then only a row with exactly this name is ours, and only on the first try ([retry] = false): later
+     * it could be one the other person wrote down meanwhile. Null = not clear, nothing is ticked by guess.
      */
-    fun addedRow(before: List<ShopEntry>, after: List<ShopEntry>, name: String): Int? =
-        after.firstOrNull { it.text.equals(name.trim(), ignoreCase = true) }?.id
-            ?: after.filter { a -> before.none { it.id == a.id } }.singleOrNull()?.id
+    fun rowToTick(answer: JSONObject, name: String, retry: Boolean): Int? {
+        if (answer.has("added")) return answer.optJSONArray("added")?.optInt(0)?.takeIf { it > 0 }
+        return if (retry) null else KitchenParse.shopping(answer).firstOrNull { it.text.equals(name.trim(), ignoreCase = true) }?.id
+    }
 }
 
 object KitchenParse {

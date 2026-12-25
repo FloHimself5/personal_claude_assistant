@@ -102,6 +102,7 @@ object ListsLogic {
                 "order" -> { items = ordered(items, o.optJSONArray("items")); continue }
                 "rename", "archive", "share" -> { summary = withStructure(summary, o); continue }
                 "delete" -> { items = without(items, o.optInt("item_id")); continue }
+                "cancel" -> { items = items.filterNot { it.text == o.optString("name") }; continue }
                 "text" -> { items = items.map { if (it.id == o.optInt("item_id")) it.copy(text = o.optString("text")) else it }; continue }
             }
             val done = if (o.has("done")) o.optBoolean("done") else null

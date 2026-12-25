@@ -2,13 +2,13 @@ package io.github.jarvis.companion.ui
 
 import io.github.jarvis.companion.R
 import io.github.jarvis.companion.data.Api
-import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.BarcodeHit
 import io.github.jarvis.companion.data.Coverage
 import io.github.jarvis.companion.data.DuplicateRow
 import io.github.jarvis.companion.data.KitchenParse
 import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OpSender
 import io.github.jarvis.companion.data.PriceSeries
 import io.github.jarvis.companion.data.PurchaseItem
 import io.github.jarvis.companion.data.QueuedOp
@@ -252,35 +252,24 @@ class KitchenController(
         try {
             send()
         } catch (e: Exception) {
-            if (e is ApiException && !OfflineLogic.isOffline(e) && e.code != 429) onError(e)
+            if (OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED && e !is kotlinx.coroutines.CancellationException) onError(e)
             throw e
         }
     }
 
     private suspend fun sendAdd(a: Api, op: QueuedOp) {
-        val item = JSONObject(op.text)
-        val bought = item.remove(ShoppingOffline.BOUGHT) == true
-        val before = serverShopping
-        val after = writeShopping {
-            a.kitchenShoppingAction(JSONObject().put("action", "add").put("items", JSONArray().put(item)).put("client_id", op.id))
-        }
-        if (bought) ShoppingOffline.addedRow(before, after, item.optString("name"))?.let { sendAction(a, ShoppingOffline.CHECK, it) }
+        sent(a, op)
+        if (JSONObject(op.text).optBoolean(ShoppingOffline.BOUGHT)) reloadStockSoon(a)
     }
 
-    private suspend fun sendEdit(a: Api, op: QueuedOp) = JSONObject(op.text).let { sendAction(a, it.optString("action"), it.optInt("id")) }
-
-    /** Tick or delete by id. Both are safe to repeat: the server ignores a second tick, and "not found" means someone was faster. */
-    private suspend fun sendAction(a: Api, action: String, id: Int) {
-        writeShopping {
-            try {
-                a.kitchenShoppingAction(JSONObject().put("action", action).put("id", id))
-            } catch (e: ApiException) {
-                if (e.code != 404) throw e
-                a.kitchenShopping()
-            }
-        }
-        if (action == ShoppingOffline.CHECK) scope.launch { runCatching { reloadStock(a) } }
+    private suspend fun sendEdit(a: Api, op: QueuedOp) {
+        sent(a, op)
+        if (JSONObject(op.text).optString("action") == ShoppingOffline.CHECK) reloadStockSoon(a)
     }
+
+    private suspend fun sent(a: Api, op: QueuedOp) = OpSender.send(a, op)?.let { o -> writeShopping { KitchenParse.shopping(o) } }
+
+    private fun reloadStockSoon(a: Api) = scope.launch { runCatching { reloadStock(a) } }
 
     /** Ticks an entry off (bought → into stock); the row disappears right away. */
     fun check(id: Int) {
@@ -314,11 +303,13 @@ class KitchenController(
         val local = ShoppingOffline.localAdd(shoppingOps(), id)
         val key = ShoppingOffline.editId(ShoppingOffline.REMOVE, id)
         val row = _state.value.shopping.firstOrNull { it.id == id }
-        if (local != null) offline?.drop(local.id)
+        if (local?.tried == true) offline?.submitHeld(QueuedOp.SHOP_EDIT, local.id, ShoppingOffline.cancel(local).toString()) // the server may have it
+        else if (local != null) offline?.drop(local.id)
         else offline?.submitHeld(QueuedOp.SHOP_EDIT, key, ShoppingOffline.edit(ShoppingOffline.REMOVE, id, row?.text.orEmpty()).toString())
         showShopping()
         _undo.tryEmit(Undo {
-            if (local != null) offline?.submit(QueuedOp.SHOPPING, local.id, local.text) // same client id: never added twice
+            // same client id: never added twice; once it was cancelled on the server that id is used up
+            if (local != null) offline?.let { q -> q.submit(QueuedOp.SHOPPING, if (local.tried && !q.has(local.id)) OfflineLogic.newId() else local.id, local.text) }
             else if (offline?.takeBack(key) == false) row?.let { addShopping(it.text, it.qty, it.unit) }
             showShopping()
         })

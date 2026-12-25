@@ -156,8 +156,8 @@ class UndoTest {
         val again = OfflineQueue(File(dir, "queue.json"))
         val op = again.all().single()
         assertTrue(OfflineLogic.isHeld(op, clock))
-        assertTrue(OfflineLogic.sendable(again.all(), clock, false).isEmpty())
-        assertEquals(1, OfflineLogic.sendable(again.all(), clock + OfflineLogic.UNDO_MS, false).size)
+        assertTrue(OfflineLogic.sendable(again.all(), clock).isEmpty())
+        assertEquals(1, OfflineLogic.sendable(again.all(), clock + OfflineLogic.UNDO_MS).size)
         assertFalse(OfflineLogic.isHeld(op, clock - 86_400_000)) // clock set back a day: not held for a day
         assertTrue(offline.takeBack("se:remove:1"))
         assertFalse(offline.takeBack("se:remove:1"))

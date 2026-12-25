@@ -62,8 +62,11 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         statusJson()
     }
 
-    suspend fun pair(code: String, deviceName: String): String =
-        call(post("/pair", JSONObject().put("code", code).put("device_name", deviceName))).getString("token")
+    suspend fun pair(code: String, deviceName: String): Paired =
+        call(post("/pair", JSONObject().put("code", code).put("device_name", deviceName))).let { Paired(it.getString("token"), it.optString("user")) }
+
+    /** [user]: the person's id on that server ("" when it does not say). */
+    data class Paired(val token: String, val user: String)
 
     /** Newest APK the server holds, or null when there is none. */
     suspend fun appUpdate(): io.github.jarvis.companion.update.UpdateInfo? =
@@ -109,9 +112,10 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
     suspend fun statusJson(): JSONObject = call(request("/status").build())
 
     /** [replyTo]: id of a message to answer (a sub-agent's question or result goes to that task). */
-    suspend fun chat(text: String, clientMsgId: String, replyTo: String? = null): Message =
+    /** [at] = epoch seconds when it was typed, for a message that waited: "tomorrow" counts from then. */
+    suspend fun chat(text: String, clientMsgId: String, replyTo: String? = null, at: Long? = null): Message =
         parseMessage(
-            call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId).apply { replyTo?.let { put("reply_to", it) } }))
+            call(post("/chat", JSONObject().put("text", text).put("client_msg_id", clientMsgId).apply { replyTo?.let { put("reply_to", it) }; at?.let { put("at", it) } }))
                 .getJSONObject("message"),
         )
 
@@ -963,13 +967,14 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
         call(request("/lists/$id/items/$itemId").patch(JSONObject().put("text", text).toString().toRequestBody(JSON)).build())
     }
 
-    /** An offline add/tick by client id (`PUT .../items/by-client/{cid}`): creates the item once, then sets done. */
-    suspend fun listItemUpsert(id: String, clientId: String, text: String?, done: Boolean?) {
+    /** An offline add/tick by client id (`PUT .../items/by-client/{cid}`): creates the item once, then sets done; returns its id. */
+    suspend fun listItemUpsert(id: String, clientId: String, text: String?, done: Boolean?): Int? {
         val body = JSONObject().apply {
             text?.let { put("text", it) }
             done?.let { put("done", it) }
         }
-        call(request("/lists/$id/items/by-client/${enc(clientId)}").put(body.toString().toRequestBody(JSON)).build())
+        return call(request("/lists/$id/items/by-client/${enc(clientId)}").put(body.toString().toRequestBody(JSON)).build())
+            .optJSONObject("item")?.optInt("id")?.takeIf { it > 0 }
     }
 
     suspend fun listItemDelete(id: String, itemId: Int) {
@@ -1008,8 +1013,8 @@ class Api(private val baseUrl: String, private val token: String?) : PlugsApi {
 
     suspend fun journal(): List<Note> = NotesLogic.parseList(call(request("/journal").build()).optJSONArray("days"))
 
-    /** [base] = the text this one replaces: if the day changed elsewhere meanwhile, the server keeps both. */
-    suspend fun journalPut(day: String, text: String, base: String) {
+    /** [base] = the text (or the texts, a JSONArray) this one replaces: if the day changed elsewhere meanwhile, the server keeps both. */
+    suspend fun journalPut(day: String, text: String, base: Any) {
         call(request("/journal/$day").put(JSONObject().put("text", text).put("base", base).toString().toRequestBody(JSON)).build())
     }
 

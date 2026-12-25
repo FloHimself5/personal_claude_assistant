@@ -386,6 +386,8 @@ fun CompanionApp(vm: AppViewModel) {
                 }
             }
             state.viewer?.let { FileViewer(it, vm) }
+            if (state.pairAsk > 0) PairAskDialog(state.pairAsk, vm::answerPair)
+            QueueTroubleDialog()
             state.receiptCard?.let { ReceiptCardSheet(it, vm::closeReceiptCard) }
             ToolSheetHost(ToolSheet.of(toolSheet), vm, onRunBriefing = { ask("/routine run briefing") }) { toolSheet = null }
             state.share?.let { ShareSheet(it, state.upload, vm) }

@@ -34,13 +34,11 @@ data class UploadJob(val id: String, val kind: String, val files: List<UploadFil
 object UploadLogic {
     enum class Outcome { DONE, RETRY, FAILED }
 
-    /** Connection trouble and 408/429/5xx are retried with backoff; any other refusal (4xx) parks the job for Retry / Discard. */
+    /** Connection trouble and 401/408/429/5xx are retried with backoff; any other refusal (4xx) parks the job for Retry / Discard. */
     fun outcome(e: Throwable?): Outcome = when {
         e == null -> Outcome.DONE
-        OfflineLogic.isOffline(e) -> Outcome.RETRY
-        e is ApiException -> if (e.code == 429 || e.code >= 500) Outcome.RETRY else Outcome.FAILED
-        e is java.io.IOException -> Outcome.RETRY
-        else -> Outcome.FAILED
+        OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED -> Outcome.FAILED
+        else -> Outcome.RETRY
     }
 
     sealed interface VoicePlan {
@@ -86,17 +84,10 @@ class UploadIndex(private val file: File) {
         if (i >= 0 && l[i].failed != failed) { l[i] = l[i].copy(failed = failed); save() }
     }
 
-    private fun load(): MutableList<UploadJob> = jobs ?: run {
-        val l = mutableListOf<UploadJob>()
-        runCatching { if (file.exists()) JSONArray(file.readText()).let { a -> for (i in 0 until a.length()) l += UploadLogic.fromJson(a.getJSONObject(i)) } }
-        jobs = l
-        l
-    }
+    private fun load(): MutableList<UploadJob> = jobs ?: QueueFile.read(file, UploadLogic::fromJson).toMutableList().also { jobs = it }
 
     private fun save() {
-        val a = JSONArray()
-        load().forEach { a.put(UploadLogic.toJson(it)) }
-        writeAtomic(file, a.toString())
+        QueueFile.write(file, load().map(UploadLogic::toJson))
     }
 }
 

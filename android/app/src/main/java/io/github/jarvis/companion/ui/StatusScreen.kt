@@ -115,7 +115,10 @@ fun ServerCard(vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
             title = { Text(stringResource(R.string.srv_unpair_title)) },
-            text = { Text(stringResource(R.string.srv_unpair_text)) },
+            text = {
+                val n = vm.waiting()
+                Text(stringResource(R.string.srv_unpair_text) + if (n > 0) "\n\n" + stringResource(R.string.srv_unpair_waiting, n) else "")
+            },
             confirmButton = { TextButton(onClick = { confirmUnpair = false; vm.unpair() }) { Text(stringResource(R.string.unpair)) } },
             dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text(stringResource(R.string.cancel)) } },
         )

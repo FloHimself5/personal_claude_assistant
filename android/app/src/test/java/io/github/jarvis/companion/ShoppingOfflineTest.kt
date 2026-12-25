@@ -16,7 +16,6 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -164,9 +163,6 @@ class ShoppingOfflineTest {
         val tick = QueuedOp(ShoppingOffline.editId("check", 1), QueuedOp.SHOP_EDIT, ShoppingOffline.edit("check", 1, "Milk").toString(), 1)
         assertEquals(listOf(2), ShoppingOffline.withPending(rows, listOf(tick)).map { it.id })
         assertEquals(listOf(1, 2), ShoppingOffline.withPending(rows, listOf(tick.copy(failed = true))).map { it.id })
-        assertEquals(1, ShoppingOffline.addedRow(emptyList(), rows, " milk "))
-        assertEquals(2, ShoppingOffline.addedRow(rows.take(1), rows, "Loaf")) // the server used the product's name
-        assertNull(ShoppingOffline.addedRow(emptyList(), rows, "Loaf")) // two candidates: never tick by guess
         assertFalse(QueuedOp.SHOP_EDIT !in QueuedOp.STATE_KINDS)
     }
 }

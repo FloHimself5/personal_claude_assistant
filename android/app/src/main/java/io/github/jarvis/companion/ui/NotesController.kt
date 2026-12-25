@@ -8,6 +8,7 @@ import io.github.jarvis.companion.data.Note
 import io.github.jarvis.companion.data.NotesLogic
 import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OpSender
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,9 +43,9 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
         NotesLogic.pending(offline?.queued(QueuedOp.NOTE)?.map { it.text to it.ts }.orEmpty())
 
     private fun edited(notes: List<Note>): List<Note> =
-        NotesLogic.applyEdits(notes, offline?.queued(QueuedOp.NOTE_EDIT)?.mapNotNull { runCatching { org.json.JSONObject(it.text) }.getOrNull() }.orEmpty())
+        NotesLogic.applyEdits(notes, queuedJson(QueuedOp.NOTE_EDIT).map { it.second })
 
-    private fun queuedJson(kind: String) = offline?.queued(kind).orEmpty().mapNotNull { runCatching { it to org.json.JSONObject(it.text) }.getOrNull() }
+    private fun queuedJson(kind: String) = offline?.queued(kind).orEmpty().filter { !it.failed || kind == QueuedOp.IDEA }.mapNotNull { runCatching { it to org.json.JSONObject(it.text) }.getOrNull() }
 
     private fun withJournal(days: List<Note>) = NotesLogic.withJournal(days, queuedJson(QueuedOp.JOURNAL).map { it.second })
 
@@ -68,43 +69,36 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     var offline: OfflineController? = null
         set(v) {
             field = v
-            v?.register(QueuedOp.NOTE_EDIT) { a, op -> sendEdit(a, op) }
-            v?.register(QueuedOp.JOURNAL) { a, op -> org.json.JSONObject(op.text).let { a.journalPut(it.getString("day"), it.getString("text"), it.optString("base")) } }
-            v?.register(QueuedOp.IDEA) { a, op -> a.ideaAdd(org.json.JSONObject(op.text).getString("text"), op.id); refreshIdeas() }
+            v?.register(QueuedOp.NOTE) { a, op -> send(a, op) }
+            v?.register(QueuedOp.NOTE_EDIT) { a, op -> send(a, op) }
+            v?.register(QueuedOp.JOURNAL) { a, op -> send(a, op) }
+            v?.register(QueuedOp.IDEA) { a, op -> send(a, op) }
         }
 
-    private suspend fun sendEdit(a: Api, op: QueuedOp) {
-        val j = org.json.JSONObject(op.text)
-        val id = j.getInt("id")
+    // Every change goes into the outbox first and is sent from there, so an older waiting one never overwrites a newer one.
+
+    private suspend fun send(a: Api, op: QueuedOp) {
+        val reload = if (op.kind == QueuedOp.IDEA) ::refreshIdeas else ::refresh
         try {
-            when (j.getString("op")) {
-                "pin" -> a.notePin(id, j.getBoolean("pinned"))
-                "edit" -> a.noteEdit(id, j.getString("text"))
-                "delete" -> a.noteDelete(id)
-            }
-        } catch (e: ApiException) {
-            if (e.code != 404) throw e // 404: deleted elsewhere meanwhile
+            OpSender.send(a, op)
+        } catch (e: Exception) {
+            if (OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED && e !is kotlinx.coroutines.CancellationException) reload(e.message ?: "$e")
+            throw e
         }
+        reload(null)
     }
 
-    /** Send an edit now; with no signal it waits in the outbox (one entry per note and kind, the latest wins). */
-    private suspend fun sendOrQueue(a: Api, op: org.json.JSONObject) {
-        val kind = op.getString("op")
-        val id = "ne:$kind:${op.getInt("id")}"
-        try {
-            sendEdit(a, QueuedOp(id, QueuedOp.NOTE_EDIT, op.toString(), 0))
-        } catch (e: Exception) {
-            val q = offline
-            if (q == null || !OfflineLogic.isOffline(e)) throw e
-            q.submit(QueuedOp.NOTE_EDIT, id, op.toString())
-        }
+    /** One entry per note and kind, the latest wins. */
+    private fun submitEdit(op: org.json.JSONObject) {
+        offline?.submit(QueuedOp.NOTE_EDIT, "ne:${op.getString("op")}:${op.getInt("id")}", op.toString())
     }
 
     private fun editOp(kind: String, n: Note) = org.json.JSONObject().put("op", kind).put("id", n.id).put("title", n.text.take(40))
 
     private fun fail(e: Exception) = _state.update { it.copy(loaded = true, error = (e as? ApiException)?.message ?: e.message ?: "$e") }
 
-    fun refresh() {
+    /** [error]: why a change was refused; it stays readable over what comes back. */
+    fun refresh(error: String? = null) {
         val a = api() ?: return
         scope.launch {
             try {
@@ -113,7 +107,7 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
                 val journal = a.journal()
                 if (tag.isBlank()) cache?.put(NOTES, NotesLogic.listJson(notes))
                 cache?.put(JOURNAL, NotesLogic.listJson(journal))
-                _state.update { it.copy(notes = queuedNotes() + edited(notes), journal = withJournal(journal), loaded = true, error = null) }
+                _state.update { it.copy(notes = queuedNotes() + edited(notes), journal = withJournal(journal), loaded = true, error = error) }
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e) && cache?.get(NOTES) != null) showCached() else fail(e)
             }
@@ -140,96 +134,59 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     fun add(text: String) {
-        val a = api() ?: return
         if (text.isBlank()) return
-        val id = OfflineLogic.newId()
-        scope.launch {
-            try {
-                a.noteAdd(text.trim(), id)
-                refresh()
-            } catch (e: Exception) {
-                val q = offline
-                if (q != null && OfflineLogic.isOffline(e)) {
-                    q.enqueue(QueuedOp.NOTE, text.trim(), id)
-                    showCached()
-                } else fail(e)
-            }
-        }
+        offline?.submit(QueuedOp.NOTE, OfflineLogic.newId(), text.trim())
+        _state.update { it.copy(notes = queuedNotes() + it.notes.filter { n -> n.id > 0 }) }
     }
 
     fun pin(n: Note) {
-        val a = api() ?: return
         if (n.id < 0) return
         _state.update { it.copy(notes = NotesLogic.withPin(it.notes, n.id, !n.pinned)) }
-        scope.launch {
-            try {
-                sendOrQueue(a, editOp("pin", n).put("pinned", !n.pinned))
-            } catch (e: Exception) {
-                fail(e)
-                refresh()
-            }
-        }
+        submitEdit(editOp("pin", n).put("pinned", !n.pinned))
     }
 
     fun edit(n: Note, text: String) {
-        val a = api() ?: return
         if (text.isBlank() || n.id < 0) return
         val t = text.trim()
         _state.update { s -> s.copy(notes = s.notes.map { x -> if (x.id == n.id) x.copy(text = t) else x }, results = s.results.map { x -> if (x.id == n.id) x.copy(text = t) else x }) }
-        scope.launch {
-            try {
-                sendOrQueue(a, editOp("edit", n).put("text", t))
-                refresh()
-            } catch (e: Exception) {
-                fail(e)
-                refresh()
-            }
-        }
+        submitEdit(editOp("edit", n).put("text", t))
     }
 
     fun delete(n: Note) {
-        val a = api() ?: return
         if (n.id < 0) return
         _state.update { it.copy(notes = it.notes.filter { x -> x.id != n.id }, results = it.results.filter { x -> x.id != n.id }) }
-        scope.launch {
-            try {
-                sendOrQueue(a, editOp("delete", n))
-            } catch (e: Exception) {
-                fail(e)
-                refresh()
-            }
-        }
+        submitEdit(editOp("delete", n))
     }
 
     fun saveJournal(day: String, text: String) {
-        val a = api() ?: return
+        val q = offline ?: return
         if (text.isBlank()) return
-        scope.launch {
-            val id = "jr:$day"
-            // a line still waiting is replaced, but what it replaced on the server stays the same
-            val base = queuedJson(QueuedOp.JOURNAL).firstOrNull { it.first.id == id }?.second?.optString("base")
-                ?: _state.value.journal.firstOrNull { it.day == day }?.text.orEmpty()
-            try {
-                a.journalPut(day, text.trim(), base)
-                offline?.drop(id) // an older line of today that was still waiting
-                refresh()
-            } catch (e: Exception) {
-                val q = offline
-                if (q != null && OfflineLogic.isOffline(e)) {
-                    q.submit(QueuedOp.JOURNAL, id, org.json.JSONObject().put("day", day).put("text", text.trim()).put("base", base).toString())
-                    _state.update { it.copy(journal = withJournal(it.journal), error = null) }
-                } else fail(e)
+        val id = "jr:$day"
+        // a line still waiting is replaced, but what it replaced on the server stays the same; one that may have arrived
+        // without its answer counts as replaced too
+        val waiting = q.queued(QueuedOp.JOURNAL).firstOrNull { it.id == id }?.let { op -> runCatching { op to org.json.JSONObject(op.text) }.getOrNull() }
+        val base: Any = when {
+            waiting == null -> _state.value.journal.firstOrNull { it.day == day }?.text.orEmpty()
+            !waiting.first.tried -> waiting.second.opt("base") ?: ""
+            else -> org.json.JSONArray().also { l ->
+                when (val b = waiting.second.opt("base")) {
+                    is org.json.JSONArray -> (0 until b.length()).forEach { l.put(b.getString(it)) }
+                    else -> l.put(b?.toString().orEmpty())
+                }
+                l.put(waiting.second.optString("text"))
             }
         }
+        q.submit(QueuedOp.JOURNAL, id, org.json.JSONObject().put("day", day).put("text", text.trim()).put("base", base).toString())
+        _state.update { it.copy(journal = withJournal(it.journal), error = null) }
     }
 
     /** Ideas inbox and "What Jarvis learned" (only called when the server reports the features). */
-    fun refreshIdeas() {
+    fun refreshIdeas(error: String? = null) {
         val a = api() ?: return
         scope.launch {
             try {
                 val ideas = a.ideas()
-                _state.update { it.copy(ideas = queuedIdeas() + ideas, error = null) }
+                _state.update { it.copy(ideas = queuedIdeas() + ideas, error = error) }
             } catch (e: Exception) {
                 _state.update { it.copy(ideas = (queuedIdeas() + it.ideas).distinctBy { i -> i.id }) }
                 fail(e)
@@ -238,21 +195,9 @@ class NotesController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     fun addIdea(text: String) {
-        val a = api() ?: return
         if (text.isBlank()) return
-        scope.launch {
-            val id = OfflineLogic.newId()
-            try {
-                a.ideaAdd(text.trim(), id)
-                refreshIdeas()
-            } catch (e: Exception) {
-                val q = offline
-                if (q != null && OfflineLogic.isOffline(e)) {
-                    q.submit(QueuedOp.IDEA, id, org.json.JSONObject().put("text", text.trim()).toString())
-                    _state.update { it.copy(ideas = (queuedIdeas() + it.ideas).distinctBy { i -> i.id }) }
-                } else fail(e)
-            }
-        }
+        offline?.submit(QueuedOp.IDEA, OfflineLogic.newId(), org.json.JSONObject().put("text", text.trim()).toString())
+        _state.update { it.copy(ideas = (queuedIdeas() + it.ideas).distinctBy { i -> i.id }) }
     }
 
     fun deleteIdea(i: IdeaItem) {

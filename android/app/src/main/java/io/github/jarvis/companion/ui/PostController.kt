@@ -8,6 +8,7 @@ import io.github.jarvis.companion.data.MailItem
 import io.github.jarvis.companion.data.MailLogic
 import io.github.jarvis.companion.data.MailSettings
 import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OpSender
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -307,19 +308,18 @@ class PostController(
     var offline: OfflineController? = null
         set(v) {
             field = v
-            v?.register(QueuedOp.MAIL_ARCHIVE) { a, op -> sendArchive(a, JSONObject(op.text)) }
+            v?.register(QueuedOp.MAIL_ARCHIVE) { a, op -> sendArchive(a, op) }
         }
 
     /** Mails archived on this phone that the server does not know about yet (a refused one is back on the list). */
     private fun leaving(): Set<Int> = offline?.queued(QueuedOp.MAIL_ARCHIVE).orEmpty().filter { !it.failed }
         .flatMap { op -> JSONObject(op.text).optJSONArray("ids")?.let { a -> (0 until a.length()).map(a::getInt) }.orEmpty() }.toSet()
 
-    private suspend fun sendArchive(a: Api, o: JSONObject) {
-        val ids = o.getJSONArray("ids")
+    private suspend fun sendArchive(a: Api, op: QueuedOp) {
         try {
-            a.mailArchive((0 until ids.length()).map(ids::getInt), o.optBoolean("mark_read"))
+            OpSender.send(a, op)
         } catch (e: Exception) {
-            if (e is ApiException && !OfflineLogic.isOffline(e) && e.code != 429) scope.launch { runCatching { load(a) }; fail(e) } // the mails come back, with the reason
+            if (e is ApiException && OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED) scope.launch { runCatching { load(a) }; fail(e) } // the mails come back, with the reason
             throw e
         }
         refresh()
@@ -388,10 +388,11 @@ class PostController(
 
     fun toastShown() = _state.update { it.copy(toast = null) }
 
-    fun clear() {
+    /** [keepDrafts]: the unsent replies stay (unpaired, and it may be the same person who pairs again). */
+    fun clear(keepDrafts: Boolean = false) {
         saving?.cancel()
-        drafts?.clear()
-        _state.update { PostUi() }
+        if (!keepDrafts) drafts?.clear()
+        _state.update { PostUi(unsent = drafts?.all().orEmpty()) }
     }
 
     private companion object {

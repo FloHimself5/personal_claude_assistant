@@ -37,8 +37,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.capture.CaptureOutbox
 import io.github.jarvis.companion.data.QueuedOp
-import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.BackgroundSends
 import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.location.Uploader
@@ -114,15 +114,10 @@ private fun QuickAddSheet(onClose: () -> Unit) {
         error = null
         scope.launch {
             val body = QuickAddLogic.body(what, cents, LocalDate.now(), null, "tile", id)
-            try {
-                api.moneyAdd(body)
-                done = true
-            } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e)) {
-                    BackgroundSends.keep(ctx, QueuedOp(id, QueuedOp.EXPENSE, body.toString(), System.currentTimeMillis()))
-                    later = true
-                    done = true
-                } else error = failed + " " + (e.message ?: e.javaClass.simpleName)
+            when (val r = BackgroundSends.save(ctx, api, QueuedOp(id, QueuedOp.EXPENSE, body.toString(), System.currentTimeMillis()))) {
+                is CaptureOutbox.Outcome.Filed -> done = true
+                CaptureOutbox.Outcome.Later -> { later = true; done = true }
+                is CaptureOutbox.Outcome.Refused -> error = failed + " " + r.message
             }
             busy = false
         }

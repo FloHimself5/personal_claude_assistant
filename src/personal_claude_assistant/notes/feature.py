@@ -152,11 +152,8 @@ class NotesFeature(Feature):
                 raise HTTPException(400, "day must be YYYY-MM-DD")
             data = await read_json(request, 16 * 1024)
             text, base, now = text_of(data), data.get("base"), svc.store.journal(day)
-            if (
-                isinstance(base, str)
-                and now is not None
-                and now.text.strip() not in (base.strip(), text.strip())
-            ):
+            bases = [b.strip() for b in (base if isinstance(base, list) else [base]) if isinstance(b, str)]
+            if bases and now is not None and now.text.strip() not in (*bases, text.strip()):
                 # the day changed elsewhere since the app read it (e.g. written offline): keep both
                 text = now.text if text.strip() in now.text else f"{now.text}\n{text}"
             svc.store.journal_set(day, text, svc.clock().timestamp(), append=False)

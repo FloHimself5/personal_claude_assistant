@@ -25,7 +25,7 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("i", 0, QueuedOp.INTEREST), op("r", 0, QueuedOp.REVIEW), op("c", 0))
         assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now, false).map { it.id })
+        assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now).map { it.id })
     }
 
     @Test fun clearForgetsEverythingAndPersists() {
@@ -42,7 +42,7 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("n", 0, QueuedOp.NOTE_EDIT), op("l", 0, QueuedOp.LIST_EDIT), op("c", 0))
         assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("n", "l"), OfflineLogic.sendable(ops, now, false).map { it.id })
+        assertEquals(listOf("n", "l"), OfflineLogic.sendable(ops, now).map { it.id })
     }
 
     @Test fun backoffDoublesAndCaps() {
@@ -60,8 +60,8 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("old", now - day - 1), op("fresh", now - 1000))
         assertEquals(listOf("old"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("fresh"), OfflineLogic.sendable(ops, now, oldApproved = false).map { it.id })
-        assertEquals(listOf("old", "fresh"), OfflineLogic.sendable(ops, now, oldApproved = true).map { it.id })
+        assertEquals(listOf("fresh"), OfflineLogic.sendable(ops, now).map { it.id })
+        assertEquals(listOf("old", "fresh"), OfflineLogic.sendable(ops, now, approved = setOf("old")).map { it.id })
     }
 
     @Test fun onlyConnectionFailuresAreQueued() {
@@ -82,7 +82,7 @@ class OfflineQueueTest {
         )
         val q = OfflineQueue(f)
         q.release(2000)
-        assertEquals(listOf("c1", "s1", "le:delete:4:9"), OfflineLogic.sendable(q.all(), 2000, oldApproved = false).map { it.id })
+        assertEquals(listOf("c1", "s1", "le:delete:4:9"), OfflineLogic.sendable(q.all(), 2000).map { it.id })
         assertTrue(q.get("n1")!!.failed)
         assertEquals("Milk", ShoppingOffline.withPending(emptyList(), q.all()).single().text)
     }

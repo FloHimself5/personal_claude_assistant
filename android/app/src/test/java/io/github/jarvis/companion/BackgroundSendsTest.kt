@@ -1,5 +1,6 @@
 package io.github.jarvis.companion
 
+import io.github.jarvis.companion.capture.CaptureOutbox.Outcome
 import io.github.jarvis.companion.data.Api
 import io.github.jarvis.companion.data.BackgroundSends
 import io.github.jarvis.companion.data.OfflineCache
@@ -48,13 +49,13 @@ class BackgroundSendsTest {
         q.upsert(BackgroundSends.reply("r1", "on my way", "m7", now))
         q.upsert(QueuedOp("e1", QueuedOp.EXPENSE, """{"uuid":"e1","description":"Coffee","amount_cents":320}""", now))
         q.upsert(QueuedOp("se:check:4", QueuedOp.SHOP_EDIT, ShoppingOffline.edit("check", 4, "Milk").toString(), now))
-        q.upsert(QueuedOp("n1", QueuedOp.NOTE, "a note", now)) // needs the app itself
+        q.upsert(QueuedOp("w1", QueuedOp.WORKOUT, "{}", now)) // needs the app itself
         assertEquals("Coffee", OutboxLogic.fromOp(q.get("e1")!!).label)
         val due = BackgroundSends.due(q.all(), now)
         assertEquals(listOf("r1", "e1", "se:check:4"), due.map { it.id })
         // a day-old message is asked about in the app, an expense carries its own date
         assertEquals(listOf("e1", "se:check:4"), BackgroundSends.due(q.all(), now + OfflineLogic.OLD_MS + 1).map { it.id })
-        assertFalse(BackgroundSends.trySend(dead, q, due[0]))
+        assertEquals(Outcome.Later, BackgroundSends.trySend(dead, q, due[0]))
         assertEquals(4, q.all().size)
 
         val log = CopyOnWriteArrayList<String>()
@@ -63,15 +64,16 @@ class BackgroundSendsTest {
             when (r) {
                 "POST /chat" -> 200 to """{"message":{"id":"m8","role":"user","text":"on my way","ts":1}}"""
                 "POST /money/entries" -> 400 to """{"detail":"closed month"}"""
+                "GET /kitchen/shopping" -> 200 to """{"items":[]}"""
                 else -> 404 to """{"detail":"No shopping entry #4."}""" // ticked by someone else meanwhile
             }
         }.use { s ->
             val api = Api(s.url, "t")
-            due.forEach { assertTrue(BackgroundSends.trySend(api, q, it)) }
-            due.take(1).forEach { assertTrue(BackgroundSends.trySend(api, q, it)) } // gone from the queue: not sent again
+            assertEquals(listOf(Outcome.Filed(null), Outcome.Refused("closed month"), Outcome.Filed(null)), due.map { BackgroundSends.trySend(api, q, it) })
+            assertEquals(Outcome.Filed(null), BackgroundSends.trySend(api, q, due[0])) // gone from the queue: not sent again
         }
-        assertEquals(listOf("POST /chat", "POST /money/entries", "POST /kitchen/shopping"), log.toList())
-        assertEquals(mapOf("e1" to true, "n1" to false), q.all().associate { it.id to it.failed })
+        assertEquals(listOf("POST /chat", "POST /money/entries", "POST /kitchen/shopping"), log.filter { it.startsWith("POST") })
+        assertEquals(mapOf("e1" to true, "w1" to false), q.all().associate { it.id to it.failed })
     }
 
     @Test fun journalAndIdeasWrittenOfflineWait() {
