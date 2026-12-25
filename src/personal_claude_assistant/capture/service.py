@@ -8,7 +8,7 @@ import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from ..config import CaptureConfig
 from ..ideas.store import IdeasStore
 from ..tools.memory import append_daily
 from ..util import atomic
+from ..util.clock import written_at
 from ..util.db import connect as locked_connect
 from .router import KINDS, Route, route
 
@@ -23,8 +24,8 @@ log = logging.getLogger(__name__)
 
 MAX_TEXT = 1000
 MAX_ID = 100
-MAX_LATE = timedelta(days=30)
-"""How old a line from the phone's offline queue may be for its own time to count."""
+KEEP_IDS_DAYS = 60
+"""How long the answer to a line with a `client_id` is kept for the phone's retry."""
 Classifier = Callable[[str], Awaitable[str | None]]
 """text -> one of KINDS (None = no answer)."""
 
@@ -100,18 +101,8 @@ class CaptureService:
                 return {**json.loads(row[0]), "duplicate": True}
             return await self._capture(text, cid, at)
 
-    def _written(self, at: Any) -> datetime:
-        now = self.clock()
-        if isinstance(at, bool) or not isinstance(at, (int, float)):
-            return now
-        try:
-            then = datetime.fromtimestamp(at)
-        except (ValueError, OverflowError, OSError):
-            return now
-        return then if now - MAX_LATE <= then <= now else now
-
     async def _capture(self, text: str, cid: str | None, at: Any) -> dict[str, Any]:
-        r, via = await self.decide(text, self._written(at))
+        r, via = await self.decide(text, written_at(at, self.clock()))
         kind, ref, shown = self._file(r)
         token = secrets.token_urlsafe(9)
         out: dict[str, Any] = {
@@ -159,8 +150,10 @@ class CaptureService:
 
     # -- undo ------------------------------------------------------------------------------------
     def undo(self, token: str) -> bool:
-        row = self._db.execute("SELECT kind, ref, undone FROM captures WHERE token=?", (token,)).fetchone()
-        if row is None or row[2]:
+        row = self._db.execute(
+            "SELECT kind, ref, undone, ts FROM captures WHERE token=?", (token,)
+        ).fetchone()
+        if row is None or row[2] or row[3] < time.time() - self.cfg.keep_days * 86400:
             return False
         kind, ref = row[0], json.loads(row[1])
         if kind == "shopping":
@@ -198,5 +191,9 @@ class CaptureService:
         atomic.write_text(path, "".join(lines))
 
     def _prune(self) -> None:
-        self._db.execute("DELETE FROM captures WHERE ts < ?", (time.time() - self.cfg.keep_days * 86400,))
+        now, keep = time.time(), self.cfg.keep_days
+        self._db.execute(
+            "DELETE FROM captures WHERE ts < ? OR (client_id IS NULL AND ts < ?)",
+            (now - max(keep, KEEP_IDS_DAYS) * 86400, now - keep * 86400),
+        )
         self._db.commit()

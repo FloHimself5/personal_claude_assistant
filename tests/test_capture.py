@@ -285,3 +285,13 @@ async def test_undo_never_deletes_a_todo_that_was_there_before(tmp_path):
     assert todos.get(mine.id) is not None
     out = await svc.capture("todo: Water the plants")
     assert svc.undo(out["undo_token"]) and todos.get(out["id"]) is None
+
+
+async def test_capture_ids_outlive_the_undo_time(svc):
+    a = await svc.capture("todo: Water the plants", client_id="c1")
+    plain = await svc.capture("todo: Pay the rent")
+    svc._db.execute("UPDATE captures SET ts = ts - ?", (31 * 86400,))
+    svc._prune()
+    assert (await svc.capture("todo: Water the plants", client_id="c1")) == {**a, "duplicate": True}
+    assert not svc.undo(a["undo_token"]) and not svc.undo(plain["undo_token"])  # undo ends as before
+    assert svc._db.execute("SELECT COUNT(*) FROM captures").fetchone()[0] == 1

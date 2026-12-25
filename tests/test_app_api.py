@@ -4,7 +4,9 @@ history, uploads, location delegation, rate limits, QR helpers."""
 import asyncio
 import base64
 import json
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -278,6 +280,28 @@ async def test_chat_reply_to_reaches_the_router(parts, clock, tmp_path):
         assert bad.status_code == 400
         await ch.drain()
     assert seen == ["7"]
+
+
+async def test_chat_typed_offline_says_when_it_was_written(parts, clock, tmp_path):
+    ch, devices = parts
+    auth = pair(devices)
+    agent = FakeAgent()
+    fast: list[object] = []
+
+    async def note_time(msg):
+        fast.append(msg.written)
+
+    router = make_router(ch, agent)
+    router.incoming_hooks.append(note_time)
+    typed = datetime.now() - timedelta(hours=9)
+    async with make_client(ch, devices, clock, tmp_path) as c, running(ch, router.handle):
+        for body in ({"at": typed.timestamp()}, {"at": time.time() - 5}, {}):
+            r = await c.post("/api/v1/chat", headers=auth, json={"text": "call Mum tomorrow", **body})
+            assert r.json()["message"]["text"] == "call Mum tomorrow"
+            await ch.drain()
+    late, soon, plain = (p for _, p in agent.prompts)
+    assert f"Written {typed:%A %Y-%m-%d %H:%M}" in late and soon == plain == "call Mum tomorrow"
+    assert fast[0] is not None and fast[1:] == [None, None]
 
 
 async def test_chat_stop_cancels_the_running_turn(parts, clock, tmp_path):

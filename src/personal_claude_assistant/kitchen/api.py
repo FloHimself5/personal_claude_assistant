@@ -60,31 +60,46 @@ def add_kitchen_routes(
     @router.post("/kitchen/shopping")
     async def post_shopping(request: Request, device: authed) -> dict[str, Any]:
         """{"action": "add", "items": [{name, qty?, unit?}]} | {"action": "check", "id", location?, qty?,
-        unit?, best_before?} | {"action": "remove", "id"} | {"action": "clear"}"""
+        unit?, best_before?} | {"action": "remove", "id"} | {"action": "clear"} | {"action": "cancel",
+        "client_id"} (takes back an add whose answer the phone never saw). An add answers with `added`: the
+        ids of its rows, the same ones when it is repeated."""
         data = await read_json(request, cap)
         action = data.get("action")
 
-        def run() -> None:
+        cid = data.get("client_id")
+
+        def run() -> dict[str, Any]:
             if action == "add":
                 items = data.get("items")
                 if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
                     raise ValueError("items must be a non-empty list of objects")
-                if not seen.first_time("shopping", data.get("client_id")):
-                    return  # a replayed offline-queue item: already added
-                for i in items:
-                    st.shopping_add(str(i.get("name") or ""), i.get("qty"), i.get("unit"))
+                if (known := seen.get("shopping", cid)) is not None:  # a replayed offline-queue item
+                    return {"added": known.get("ids", [])}
+                there = {i.id for i in st.shopping()}
+                rows = [st.shopping_add(str(i.get("name") or ""), i.get("qty"), i.get("unit")) for i in items]
+                ids = [r.id for r in rows]
+                seen.record("shopping", cid, {"ids": ids, "new": [i for i in ids if i not in there]})
+                return {"added": ids}
+            elif action == "cancel":
+                known = seen.get("shopping", cid) or {}
+                on_list = {i.id for i in st.shopping()}
+                for i in known.get("new", []):  # never a row that was on the list before
+                    if i in on_list:
+                        st.shopping_remove(i)
+                seen.record("shopping", cid, {"ids": []})  # the add may still be on its way
             elif action == "check":
-                extra = (data.get(k) for k in ("location", "qty", "unit", "best_before"))
-                st.shopping_check(_ref(data), *extra)
+                more = (data.get(k) for k in ("location", "qty", "unit", "best_before"))
+                st.shopping_check(_ref(data), *more)
             elif action == "remove":
                 st.shopping_remove(_ref(data))
             elif action == "clear":
                 st.shopping_clear_checked()
             else:
-                raise ValueError("action must be add, check, remove or clear")
+                raise ValueError("action must be add, check, remove, clear or cancel")
+            return {}
 
-        _errors(run)
-        return {"ok": True, **shopping()}
+        extra = _errors(run)
+        return {"ok": True, **shopping(), **extra}
 
     @router.get("/kitchen/stock")
     async def get_stock(device: authed, location: str | None = None) -> dict[str, Any]:

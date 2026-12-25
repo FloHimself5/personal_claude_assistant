@@ -82,7 +82,6 @@ class NotesFeature(Feature):
         from ..app_api.dedupe import ClientIds
 
         seen = ClientIds(getattr(svc.store, "db", None))
-        added: dict[str, int] = {}
 
         def text_of(data: dict[str, Any]) -> str:
             t = data.get("text")
@@ -106,12 +105,11 @@ class NotesFeature(Feature):
         async def notes_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, 16 * 1024)
             text, cid = text_of(data), data.get("client_id")
-            if not seen.first_time("note", cid):
-                old = svc.store.get(added[cid]) if isinstance(cid, str) and cid in added else None
+            if (known := seen.get("note", cid)) is not None:
+                old = svc.store.get(known["id"]) if "id" in known else None
                 return {"ok": True, "duplicate": True, "note": old.as_dict() if old else None}
             note = svc.add(text)
-            if isinstance(cid, str):
-                added[cid] = note.id
+            seen.record("note", cid, {"id": note.id})
             return {"ok": True, "note": note.as_dict()}
 
         @router.post("/notes/{note_id}/pin")

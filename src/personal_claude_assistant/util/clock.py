@@ -11,6 +11,22 @@ CHUNK = 300.0
 """Longest single wait of `stopped_within` (seconds)."""
 
 
+MAX_LATE = timedelta(days=30)
+"""How old something from the phone's offline queue may be for its own time to count."""
+
+
+def written_at(at: object, now: datetime) -> datetime:
+    """When the phone's user wrote something (`at` = epoch seconds from the app), so that "tomorrow" is right
+    after hours offline; `now` when it is missing, in the future or older than `MAX_LATE`."""
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return now
+    try:
+        then = datetime.fromtimestamp(at, now.tzinfo)
+    except (ValueError, OverflowError, OSError):
+        return now
+    return then if now - MAX_LATE <= then <= now else now
+
+
 def seconds_until(hhmm: str, now: datetime) -> float:
     """Real seconds from `now` to the next ``HH:MM`` on its clock (today, else tomorrow). Counted in real
     time, so a night with a clock change neither wakes the loop an hour early nor an hour late."""

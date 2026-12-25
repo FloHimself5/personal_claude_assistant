@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -326,10 +327,12 @@ class AppChannel:
         attachments: list[Attachment] | None = None,
         reply_to: str | None = None,
         chat_id: str | None = None,
+        written: datetime | None = None,
     ) -> dict[str, Any]:
         """Store the user's message, broadcast it, and hand it to the router in the background.
         A repeated `client_msg_id` returns the stored message without routing it again.
-        `chat_id`: a kiosk's own chat (default: the owner's chat)."""
+        `chat_id`: a kiosk's own chat (default: the owner's chat). `written`: when it was typed, for a
+        message that waited on the phone."""
         chat_id = chat_id or self.chat_id
         kiosk = is_kiosk_chat(chat_id)
         if client_msg_id and (old := self.log.by_client_id(chat_id, client_msg_id)) is not None:
@@ -350,6 +353,7 @@ class AppChannel:
                 attachments=atts,
                 session=None if kiosk else self.session,
                 reply_to_id=reply_to or None,
+                written=written,
             )
         )
         return stored

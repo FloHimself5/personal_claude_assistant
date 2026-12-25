@@ -211,6 +211,8 @@ class FastPath:
         return Plan("ideas", lang, ("ideas", body), run)
 
     async def handle(self, msg: IncomingMessage) -> str | OutgoingMessage | None:
+        if msg.written is not None:  # sent late: Claude is told when it was written, a fast path is not
+            return None
         p = await self.plan(msg.text, msg.channel, msg.chat_id)
         if p is None:
             return None

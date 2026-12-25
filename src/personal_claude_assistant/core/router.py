@@ -320,6 +320,11 @@ class Router:
             text += f"\n\n(The user also attached files you can't see yet: {names})"
         if not text:
             return
+        if msg.written is not None:
+            text += (
+                f"\n\n(Written {msg.written:%A %Y-%m-%d %H:%M} on a phone without a connection, delivered"
+                ' only now. "Today", "tomorrow" and "in an hour" count from then.)'
+            )
 
         await self._turns(
             msg.session_key,

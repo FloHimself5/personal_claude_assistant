@@ -198,6 +198,28 @@ async def test_api_retry_after_a_failed_write_is_filed(tmp_path, monkeypatch):
         assert (await c.get("/api/v1/ideas")).json()["count"] == 1
 
 
+async def test_api_knows_a_queued_idea_after_a_restart(tmp_path):
+    agent = SimpleNamespace(workspace=tmp_path / "workspace")
+    ctx = SimpleNamespace(settings=SimpleNamespace(agent=agent), data_dir=tmp_path / "data")
+    devices = DeviceStore(tmp_path / "d.db")
+    code, _ = devices.new_code("u")
+    token, _ = devices.redeem(code, "phone")
+    for n in range(2):
+        feat = IdeasFeature()
+        feat.build(ctx, None)
+        app = FastAPI()
+        app.include_router(_router(feat, devices))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post(
+                "/api/v1/ideas",
+                json={"text": "once", "client_id": "c1"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert r.json().get("duplicate", False) is (n == 1)
+        await feat.close()
+    assert len(IdeasStore(agent.workspace).all()) == 1
+
+
 def _router(feat, devices):
     from fastapi import APIRouter, HTTPException, Request
 
