@@ -67,15 +67,15 @@ fun FrontSettingsPage(avail: (String) -> Boolean) {
     }
 }
 
-/** New or classic; switches at once and can be switched back here at any time. */
+/** Classic (the default) or new; switches at once and can be switched back here at any time. */
 @Composable
 private fun LayoutChoice() {
     MonoLabel(stringResource(R.string.front_layout))
     GlassCard(Modifier.fillMaxWidth(), padding = 4.dp) {
         Column(Modifier.selectableGroup()) {
             listOf(
-                Triple(StartScreen.NEW, R.string.front_layout_new, R.string.front_layout_new_sub),
                 Triple(StartScreen.CLASSIC, R.string.front_layout_classic, R.string.front_layout_classic_sub),
+                Triple(StartScreen.NEW, R.string.front_layout_new, R.string.front_layout_new_sub),
             ).forEach { (screen, title, sub) ->
                 val on = FrontStore.screen == screen
                 Row(

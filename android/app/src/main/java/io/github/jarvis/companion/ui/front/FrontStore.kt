@@ -9,7 +9,16 @@ import io.github.jarvis.companion.ui.MorePage
 import io.github.jarvis.companion.ui.Sections
 
 /** NEW: the front page with tiles and the orb at the side. CLASSIC: the bottom bar and the chat as start screen. */
-enum class StartScreen(val id: String) { NEW("new"), CLASSIC("classic") }
+enum class StartScreen(val id: String) {
+    NEW("new"), CLASSIC("classic");
+
+    companion object {
+        val DEFAULT = CLASSIC
+
+        /** The stored choice; [DEFAULT] when nothing (or something unknown) is stored. */
+        fun from(id: String?): StartScreen = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
 
 /** Pure rules for the choice and order of the tiles (unit tested). */
 object TileChoice {
@@ -64,7 +73,7 @@ object FrontStore {
     private const val TILES = "tiles"
     private var prefs: SharedPreferences? = null
 
-    var screen by mutableStateOf(StartScreen.NEW)
+    var screen by mutableStateOf(StartScreen.DEFAULT)
         private set
     var tiles: List<String>? by mutableStateOf(null)
         private set
@@ -74,7 +83,7 @@ object FrontStore {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("front_page", Context.MODE_PRIVATE)
         prefs = p
-        screen = StartScreen.entries.firstOrNull { it.id == p.getString(LAYOUT, null) } ?: StartScreen.NEW
+        screen = StartScreen.from(p.getString(LAYOUT, null))
         tiles = TileChoice.decode(p.getString(TILES, null))
     }
 
