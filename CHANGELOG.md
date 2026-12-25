@@ -1,15 +1,5 @@
 # Changelog
 
-## Unreleased: changes made offline are not lost, some deletes can be undone
-- **Offline (app)**: shopping changes, to-dos, notes, ideas, journal lines, list changes, quick captures, quick expenses, replies typed into a notification and mail archiving are kept on the phone first and sent from there, once, also when the app is not opened again. Not kept: buttons, lights, calendar, settings and more; the list is in docs/app-api.md, "Offline".
-- **Late messages (app)**: a chat message that waited more than 5 minutes is sent only after you say so. "Tomorrow" counts from when it was written. Buttons in a notification are never sent later.
-- **Undo (app)**: for about 9 seconds after deleting a shopping item, to-do or list item and after archiving mail. Leaving the page does not cancel the delete.
-- **Mail replies (app)**: a reply you changed but did not send is kept on the phone, encrypted, until you send or discard it.
-- **Unpair (app)**: unsent changes stay on the phone for the same person and server. Before another one is paired, the app says how many it would delete.
-- **Offline is not empty (app)**: Kitchen, Contracts, Mail and Inbox say how old their data is, or that it was not loaded yet.
-- **Retries (server)**: a repeated request counts as a duplicate only when the first one was saved, for 60 days.
-- **Order of updates**: update the server first. Phones from 0.8.7 on keep working with it and stay paired.
-
 ## 0.8.10 (2026-12-25) — A new look for the kiosk
 - **Kiosk**: calmer surfaces without outlines, tile sizes that fit their content, one bundled font (Manrope, OFL), one set of line icons, larger type on big screens. Blue belongs to Jarvis, amber means "on" or "needs you". One clock, Jarvis's line under the orb.
 - **Orb**: drawn with WebGL, with light moving inside, dots that light the sphere and soft trails; same states and colours. The former orb takes over without WebGL or when the machine is too slow.
@@ -26,13 +16,6 @@
 - **Channels**: a refused Discord token switches off only Discord, not the server. Notices that no channel took are sent again.
 - **Ideas**: the ideas file is written safely, also with a full disk. Calendar network errors are reported clearly.
 - **Tests**: no longer depend on today's date.
-
-## Unreleased
-- **Missed nights**: a backup missed because the server was off runs a few minutes after the next start; so do the security check and the memory upkeep. Stale messages are not sent.
-- **Power warning**: a Linux server with a battery tells the admin when it runs on battery, urgently when the battery is low, and when power is back (`power:`).
-- **After an outage**: "I was offline from X to Y" when the gap was longer than 15 minutes.
-- **Sub-agents**: a job is no longer cancelled as stalled because the machine slept.
-- **Watchdog**: `scripts/jarvis_watch.py install` makes it permanent on macOS and Linux (`uninstall`, `--dry-run`).
 
 ## 0.8.8 (2026-12-25) — Classic start screen by default
 - **Start screen (app)**: the bottom bar with the chat as start screen is the default again. The tile front page stays available under Settings > Start screen > New. A layout someone picked themselves stays as it is.
