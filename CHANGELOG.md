@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.11 (2026-12-25) — Offline changes are not lost, a new idle screen
+- **Offline (app)**: shopping changes, to-dos, notes, ideas, journal lines, list changes, quick captures, quick expenses, replies typed into a notification and mail archiving are kept on the phone first and sent from there, once, also when the app is not opened again. Not kept: buttons, lights, calendar, settings and more; the list is in docs/app-api.md, "Offline".
+- **Late messages (app)**: a chat message that waited more than 5 minutes is sent only after you say so. "Tomorrow" counts from when it was written. Buttons in a notification are never sent later.
+- **Undo (app)**: for about 9 seconds after deleting a shopping item, to-do or list item and after archiving mail. Leaving the page does not cancel the delete.
+- **Mail replies (app)**: a reply you changed but did not send is kept on the phone, encrypted, until you send or discard it.
+- **Unpair (app)**: unsent changes stay on the phone for the same person and server. Before another one is paired, the app says how many it would delete.
+- **Offline is not empty (app)**: Kitchen, Contracts, Mail and Inbox say how old their data is, or that it was not loaded yet.
+- **Retries (server)**: a repeated request counts as a duplicate only when the first one was saved, for 60 days.
+- **Order of updates**: update the server first. Phones from 0.8.7 on keep working with it and stay paired.
+- **Idle screen (kiosk)**: by day the sky outside with the real position of the sun, clouds, rain, snow and fog from the kiosk's weather, and hills; at night coloured stars, constellations, the Milky Way and the moon in its phase, looking south. Dusk and dawn fade between them, and the clock moves aside for sun and moon.
+- **One quiet line (kiosk)**: a running timer, a late train, a lamp left on at night, rain or snow soon, a change tomorrow; else the weather by day and nothing at night. The former glow can still be chosen in the settings.
+
 ## 0.8.10 (2026-12-25) — A new look for the kiosk
 - **Kiosk**: calmer surfaces without outlines, tile sizes that fit their content, one bundled font (Manrope, OFL), one set of line icons, larger type on big screens. Blue belongs to Jarvis, amber means "on" or "needs you". One clock, Jarvis's line under the orb.
 - **Orb**: drawn with WebGL, with light moving inside, dots that light the sphere and soft trails; same states and colours. The former orb takes over without WebGL or when the machine is too slow.

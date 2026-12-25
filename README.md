@@ -101,7 +101,7 @@ tools it needs). Only the emulator is used, never a real phone or your real data
 
 <!-- readme-for: 0.8 -->
 <!-- auto:stats -->
-Version **0.8.10** (Android app 0.8.10) · 54 pluggable built-in features · about 187 MCP tools · about 4062 tests
+Version **0.8.11** (Android app 0.8.11) · 54 pluggable built-in features · about 187 MCP tools · about 4062 tests
 <!-- /auto:stats -->
 
 ```mermaid
