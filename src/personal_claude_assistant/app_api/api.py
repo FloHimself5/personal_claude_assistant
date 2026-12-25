@@ -12,6 +12,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 
@@ -27,6 +28,7 @@ from ..core.notice import LANGUAGES, save_app_language, save_app_notifications, 
 from ..location.api import SlidingLimit
 from ..location.owntracks import PayloadError, parse
 from ..media.stt_text import clean_lang
+from ..util.clock import written_at
 from . import help as help_request
 from .devices import Device, DeviceStore
 from .inbox_state import InboxState
@@ -44,6 +46,8 @@ SMALL_BODY = 4 * 1024
 COMMUTE_TTL = 300.0
 CHAT_BODY = 64 * 1024
 MAX_TEXT = 16000
+LATE = timedelta(minutes=2)
+"""A chat message typed at least this long before it arrives says when it was written."""
 FILE_TTL = 900.0
 PAIR_PER_MINUTE = 10
 FAILED_AUTH_PER_MINUTE = 30
@@ -411,11 +415,20 @@ def app_api_router(
             raise HTTPException(400, "reply_to must be a message id")
         need_ready()
         own = chat_of(device)
+        now = datetime.now()
+        written = written_at(data.get("at"), now)  # typed offline: "tomorrow" counts from then
         if device.is_kiosk:
             set_kiosk_lang(f"app:{own}", data.get("lang"))
         return {
             "message": with_urls(
-                await channel.incoming(device.user_id, text, cid, reply_to=reply_to, chat_id=own)
+                await channel.incoming(
+                    device.user_id,
+                    text,
+                    cid,
+                    reply_to=reply_to,
+                    chat_id=own,
+                    written=written if now - written >= LATE else None,
+                )
             )
         }
 

@@ -19,6 +19,7 @@ import io.github.jarvis.companion.data.MoneyReceipts
 import io.github.jarvis.companion.data.ReceiptUpload
 import io.github.jarvis.companion.data.MoneyRow
 import io.github.jarvis.companion.data.MoneySummary
+import io.github.jarvis.companion.data.OfflineLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -230,9 +231,10 @@ class MoneyController(
     fun setPeriod(p: MoneyPeriod) = reload { it.copy(period = p, month = null) }
     fun setMonth(m: String?) = reload { it.copy(month = m) }
 
-    fun clear() {
-        outbox.clear()
-        _state.update { MoneyUi() }
+    /** [keepOutbox]: what waits stays (unpaired, and it may be the same person who pairs again). */
+    fun clear(keepOutbox: Boolean = false) {
+        if (!keepOutbox) outbox.clear()
+        _state.update { MoneyUi(pending = outbox.all()) }
     }
     fun dismissNotice() = _state.update { it.copy(error = null) }
     fun snackShown() = _state.update { it.copy(snack = null) }
@@ -314,9 +316,9 @@ class MoneyController(
 
     fun delete(row: MoneyRow) {
         val pendingAdd = outbox.all().any { it.kind == "add" && it.entryId == row.id }
-        if (pendingAdd) { // never reached the server: just forget it
+        if (pendingAdd) { // forget it, and tell the server in case it has it although the answer was lost (404 = it has not)
             outbox.removeEntry(row.id)
-            publish()
+            enqueue("delete", row.id)
             _state.update { it.copy(snack = MoneySnack(str.get(R.string.ui_money_deleted)), detail = null) }
             return
         }
@@ -336,6 +338,21 @@ class MoneyController(
         val a = api() ?: return
         scope.launch {
             if (flushOps(a) > 0) { onSynced(); refresh() } else publish()
+            retryLater()
+        }
+    }
+
+    private var retry: kotlinx.coroutines.Job? = null
+    private var tries = 0
+
+    /** What the server could not take yet is tried again, less and less often. */
+    private fun retryLater() {
+        if (outbox.all().isEmpty()) { tries = 0; return }
+        if (retry?.isActive == true) return
+        retry = scope.launch {
+            kotlinx.coroutines.delay(OfflineLogic.slowBackoffMs(tries++))
+            retry = null
+            flush()
         }
     }
 
@@ -343,7 +360,9 @@ class MoneyController(
         if (!flushLock.tryLock()) return 0
         var sent = 0
         try {
+            val stuck = mutableSetOf<String>() // entries the server trips over: their later steps wait with them, the others go on
             for (op in outbox.all()) {
+                if (op.entryId in stuck) continue
                 try {
                     when (op.kind) {
                         "add" -> a.moneyAdd(op.body)
@@ -355,10 +374,14 @@ class MoneyController(
                     sent++
                 } catch (e: ApiException) {
                     val gone = e.code == 404 && op.kind == "delete"
-                    if (e.code in 400..499 && e.code != 401 && e.code != 408 && e.code != 429) {
-                        outbox.remove(op.id) // the server refuses it for good: drop and say so
-                        if (gone) sent++ else _state.update { it.copy(error = str.get(R.string.mny_not_accepted)) }
-                    } else break
+                    when (OfflineLogic.verdict(e)) {
+                        OfflineLogic.Verdict.REFUSED -> {
+                            outbox.remove(op.id) // the server refuses it for good: drop and say so
+                            if (gone) sent++ else _state.update { it.copy(error = str.get(R.string.mny_not_accepted)) }
+                        }
+                        OfflineLogic.Verdict.LATER -> stuck += op.entryId
+                        else -> break
+                    }
                 } catch (e: java.io.IOException) {
                     break // offline: keep the rest queued
                 }

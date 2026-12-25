@@ -78,7 +78,7 @@ class InterestsController(private val scope: CoroutineScope, private val api: ()
         _state.update(local)
         scope.launch {
             val id = OfflineLogic.newId()
-            if (a != null) {
+            if (a != null && o?.queued(QueuedOp.INTEREST).orEmpty().isEmpty()) { // never past an older one that still waits
                 try {
                     sendOp(a, QueuedOp(id, QueuedOp.INTEREST, op.toString(), 0))
                     refresh()

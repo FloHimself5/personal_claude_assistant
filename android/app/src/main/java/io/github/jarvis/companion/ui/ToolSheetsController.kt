@@ -6,6 +6,7 @@ import io.github.jarvis.companion.data.MessagesLogic
 import io.github.jarvis.companion.data.MessagesView
 import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OpSender
 import io.github.jarvis.companion.data.QueuedOp
 import io.github.jarvis.companion.data.TodoFilter
 import io.github.jarvis.companion.data.TodoRow
@@ -13,7 +14,9 @@ import io.github.jarvis.companion.data.TodosLogic
 import io.github.jarvis.companion.widget.CommuteData
 import io.github.jarvis.companion.widget.parseCommute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,8 +58,9 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     private fun msg(e: Exception) = e.message ?: "$e"
 
     // ---- Todos ----
-    // Online: sent at once. Without signal: the last read comes from the cache (with its as-of time) and adds, ticks and
-    // edits wait in the shared outbox as `todo` ops (`td:<op>:<id>`), shown on top of the list, and go out when the server is back.
+    // Every change goes into the shared outbox first, as a `todo` op (`td:<op>:<id>`) shown on top of the list, and is sent
+    // from there: at once, or when the server is back. So an older waiting change can never overwrite a newer one. Without
+    // signal the last read comes from the cache (with its as-of time).
 
     /** The shared outbox; set by the view model (registers the todo sender). */
     var offline: OfflineController? = null
@@ -65,14 +69,14 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
             v?.register(QueuedOp.TODO) { a, op -> send(a, op) }
         }
 
-    private fun pendingOps(): List<JSONObject> =
-        offline?.queued(QueuedOp.TODO).orEmpty().mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }
+    /** The waiting changes without the refused ones and [sent] (just answered, about to leave the queue). */
+    private fun pendingOps(sent: QueuedOp? = null): List<JSONObject> =
+        offline?.queued(QueuedOp.TODO).orEmpty().filter { !it.failed && !(it.id == sent?.id && it.text == sent.text) }
+            .mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }
 
-    private fun shown(server: List<TodoRow>) = TodosLogic.withPending(server, pendingOps())
-
-    private fun setItems(server: List<TodoRow>, stale: Boolean, asOf: Long = 0) = _todos.update {
-        val items = shown(server)
-        it.copy(items = items, filter = TodosLogic.validFilter(items, it.filter), loaded = true, loading = false, error = null, stale = stale, asOf = asOf)
+    private fun setItems(server: List<TodoRow>, stale: Boolean, asOf: Long = 0, error: String? = null, sent: QueuedOp? = null) = _todos.update {
+        val items = TodosLogic.withPending(server, pendingOps(sent))
+        it.copy(items = items, filter = TodosLogic.validFilter(items, it.filter), loaded = true, loading = false, error = error, stale = stale, asOf = asOf)
     }
 
     private fun remember(o: JSONObject) = cache?.put(TODOS_KEY, TodosLogic.toJson(TodosLogic.parse(o)))
@@ -83,7 +87,8 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
         if (!_todos.value.loaded) setItems(TodosLogic.parse(o), stale = true, asOf = cache.savedAt(TODOS_KEY) ?: 0)
     }
 
-    fun refreshTodos() {
+    /** [error]: why a change was refused; it stays readable over the list that comes back. */
+    fun refreshTodos(error: String? = null) {
         val a = api() ?: return
         loadCached()
         _todos.update { it.copy(loading = true) }
@@ -91,12 +96,12 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
             try {
                 val o = a.json("GET", "/todos")
                 remember(o)
-                setItems(TodosLogic.parse(o), stale = false)
+                setItems(TodosLogic.parse(o), stale = false, error = error)
                 refreshInbox(a)
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e) && cache?.getJson(TODOS_KEY) != null) {
                     val c = cache.getJson(TODOS_KEY)!!
-                    setItems(TodosLogic.parse(c), stale = true, asOf = cache.savedAt(TODOS_KEY) ?: 0)
+                    setItems(TodosLogic.parse(c), stale = true, asOf = cache.savedAt(TODOS_KEY) ?: 0, error = error)
                 } else {
                     _todos.update { it.copy(loading = false, error = msg(e)) }
                 }
@@ -127,18 +132,15 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     fun dropInbox(id: Int) = inboxOp(TodosLogic.idOp(TodosLogic.DROP, id))
 
     private fun inboxOp(op: JSONObject) {
-        val api = api() ?: return
         val id = op.optInt("id")
         _todos.update { it.copy(inbox = it.inbox.filter { t -> t.id != id }) }
-        scope.launch { changeOrQueue(api, TodosLogic.opId(op.optString("op"), id), op) }
+        change(op)
     }
 
     private fun idOp(op: JSONObject, local: (List<TodoRow>) -> List<TodoRow>) {
-        val api = api() ?: return
-        val id = op.optInt("id")
-        if (TodosLogic.isLocal(id)) return // not on the server yet
+        if (TodosLogic.isLocal(op.optInt("id"))) return // not on the server yet
         _todos.update { it.copy(items = local(it.items)) }
-        scope.launch { changeOrQueue(api, TodosLogic.opId(op.optString("op"), id), op) }
+        change(op)
     }
 
     fun setFilter(f: TodoFilter) = _todos.update { it.copy(filter = f) }
@@ -146,108 +148,75 @@ class ToolSheetsController(private val scope: CoroutineScope, private val api: (
     /** Adds one natural-language line (`/todos/quick`); on a project list the todo goes to that project. */
     fun addTodo(text: String, project: String? = TodosLogic.projectOf(_todos.value.filter)) {
         if (!TodosLogic.canAdd(text)) return
-        val a = api() ?: return
         val op = TodosLogic.addOp(TodosLogic.tempId(System.nanoTime()), text, quick = true, project = project)
-        scope.launch {
-            try {
-                sendAdd(a, op)?.let { o -> remember(o); setItems(TodosLogic.parse(o), stale = false) }
-            } catch (e: Exception) {
-                if (offline != null && OfflineLogic.isOffline(e)) queue(TodosLogic.opId(TodosLogic.QUICK, op.optInt("tid")), op)
-                else { _todos.update { it.copy(error = msg(e)) }; refreshTodos() }
-            }
-        }
+        queue(TodosLogic.opId(TodosLogic.QUICK, op.optInt("tid")), op)
     }
 
     /** Ticks a todo off: it leaves the list at once; a repeating one comes back as its next occurrence. */
     fun tick(id: Int) {
-        val api = api() ?: return
         _todos.update { it.copy(items = TodosLogic.without(it.items, id)) }
-        if (TodosLogic.isLocal(id)) return dropLocal(id)
-        scope.launch { changeOrQueue(api, TodosLogic.opId(TodosLogic.DONE, id), JSONObject().put("op", TodosLogic.DONE).put("id", id)) }
+        if (!TodosLogic.isLocal(id)) return change(TodosLogic.idOp(TodosLogic.DONE, id))
+        val q = offline ?: return
+        for (o in localOps(id)) if (o.tried) q.submit(QueuedOp.TODO, o.id, cancelOp(o)) else q.drop(o.id)
     }
 
+    /** Takes back the add [o], which the server may have although its answer was lost. */
+    private fun cancelOp(o: QueuedOp): String =
+        JSONObject(o.text).let { JSONObject().put("op", TodosLogic.CANCEL).put("client_id", it.optString("client_id")).put("text", it.optString("text")) }.toString()
+
     fun deleteTodo(id: Int) {
-        val api = api() ?: return
+        val q = offline ?: return
+        val at = _todos.value.items.indexOfFirst { it.id == id }
+        val row = _todos.value.items.getOrNull(at)
+        val key = TodosLogic.opId(TodosLogic.DEL, id)
+        val local = if (TodosLogic.isLocal(id)) localOps(id) else emptyList()
         _todos.update { it.copy(items = TodosLogic.without(it.items, id)) }
-        if (TodosLogic.isLocal(id)) return dropLocal(id)
-        scope.launch { changeOrQueue(api, TodosLogic.opId(TodosLogic.DEL, id), JSONObject().put("op", TodosLogic.DEL).put("id", id)) }
+        if (TodosLogic.isLocal(id)) for (o in local) if (o.tried) q.submitHeld(QueuedOp.TODO, o.id, cancelOp(o)) else q.drop(o.id)
+        else q.submitHeld(QueuedOp.TODO, key, JSONObject().put("op", TodosLogic.DEL).put("id", id).put("text", row?.text.orEmpty()).toString())
+        _undo.tryEmit(Undo {
+            val back = if (local.isEmpty()) q.takeBack(key) else local.all { o -> (!o.tried || q.has(o.id)).also { if (it) q.submit(o.kind, o.id, o.text) } }
+            if (back && row != null) _todos.update { it.copy(items = TodosLogic.insertAt(it.items, at, row)) } else refreshTodos()
+        })
     }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each deleted todo so the sheet can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
+
+    private fun localOps(id: Int): List<QueuedOp> =
+        offline?.queued(QueuedOp.TODO)?.filter { runCatching { JSONObject(it.text).optInt("tid") == id }.getOrDefault(false) }.orEmpty()
 
     /** Edits priority, repeat, project, due, remind time or text ([fields] as in `PATCH /todos/{id}`; null clears). */
     fun editTodo(id: Int, fields: JSONObject) {
-        val api = api() ?: return
         _todos.update { st -> st.copy(items = st.items.map { if (it.id == id) TodosLogic.applyFields(it, fields) else it }) }
         if (TodosLogic.isLocal(id)) {
             // not sent yet: the change goes into its queued add
-            val q = offline?.queued(QueuedOp.TODO)?.firstOrNull { runCatching { JSONObject(it.text).optInt("tid") == id }.getOrDefault(false) } ?: return
+            val q = localOps(id).firstOrNull() ?: return
             queue(q.id, TodosLogic.mergeFields(JSONObject(q.text), TodosLogic.editBody(fields)))
             return
         }
-        val body = JSONObject().put("op", TodosLogic.EDIT).put("id", id)
-        scope.launch {
-            val prev = offline?.queued(QueuedOp.TODO)?.firstOrNull { it.id == TodosLogic.opId(TodosLogic.EDIT, id) }?.let { runCatching { JSONObject(it.text) }.getOrNull() }
-            changeOrQueue(api, TodosLogic.opId(TodosLogic.EDIT, id), TodosLogic.mergeFields(prev, TodosLogic.editBody(fields)).also { m -> body.keys().forEach { m.put(it, body.get(it)) } })
-        }
+        val prev = offline?.queued(QueuedOp.TODO)?.firstOrNull { it.id == TodosLogic.opId(TodosLogic.EDIT, id) }?.let { runCatching { JSONObject(it.text) }.getOrNull() }
+        change(TodosLogic.mergeFields(prev, TodosLogic.editBody(fields)).put("op", TodosLogic.EDIT).put("id", id))
     }
 
-    private fun queue(id: String, op: JSONObject) {
-        offline?.submit(QueuedOp.TODO, id, op.toString())
-        _todos.update { it.copy(items = shown(cache?.getJson(TODOS_KEY)?.let(TodosLogic::parse) ?: it.items.filter { t -> !TodosLogic.isLocal(t.id) })) }
-    }
+    /** Queues a change of a todo the server knows, behind everything queued before it. */
+    private fun change(op: JSONObject) = queue(TodosLogic.opId(op.optString("op"), op.optInt("id")), op, last = true)
 
-    /** A todo made offline and ticked or deleted before it went out: its queued add is simply dropped. */
-    private fun dropLocal(id: Int) {
-        offline?.queued(QueuedOp.TODO)?.filter { runCatching { JSONObject(it.text).optInt("tid") == id }.getOrDefault(false) }?.forEach { offline?.drop(it.id) }
-    }
-
-    private suspend fun changeOrQueue(a: Api, id: String, op: JSONObject) {
-        try {
-            val o = apply(a, op)
-            if (o != null && o.has("items")) { remember(o); setItems(TodosLogic.parse(o), stale = false) }
-            else if (o != null) refreshTodos() // accept/drop answer without a list
-        } catch (e: Exception) {
-            if (offline != null && OfflineLogic.isOffline(e)) queue(id, op)
-            else { _todos.update { it.copy(error = msg(e)) }; refreshTodos() } // back to what the server has
-        }
-    }
-
-    private suspend fun sendAdd(a: Api, op: JSONObject): JSONObject? {
-        val text = op.optString("text")
-        val project = if (op.has("project")) op.optString("project") else null
-        val cid = op.optString("client_id").ifEmpty { null }
-        fun JSONObject.withId() = apply { cid?.let { put("client_id", it) } }
-        return if (op.optString("op") == TodosLogic.QUICK) {
-            if (project == null || TodosLogic.hashable(project)) {
-                a.json("POST", "/todos/quick", JSONObject().put("text", TodosLogic.quickText(text, project)).withId())
-            } else a.json("POST", "/todos", TodosLogic.addBody(text, null, project).withId())
-        } else {
-            a.json("POST", "/todos", TodosLogic.addBody(text, op.optString("due").ifEmpty { null }, project, op.optString("priority", "none"), op.optString("repeat", "none"), op.optString("remind_at").ifEmpty { null }).withId())
-        }
-    }
-
-    /** Sends one op now; the answer is the server's new list (null for an op that needs no refresh). */
-    private suspend fun apply(a: Api, op: JSONObject): JSONObject? {
-        val id = op.optInt("id")
-        return try {
-            when (op.optString("op")) {
-                TodosLogic.ADD, TodosLogic.QUICK -> sendAdd(a, op)
-                TodosLogic.DONE -> a.json("PATCH", "/todos/$id", JSONObject().put("done", true))
-                TodosLogic.EDIT -> a.json("PATCH", "/todos/$id", TodosLogic.editBody(op))
-                TodosLogic.DEL -> a.json("DELETE", "/todos/$id")
-                TodosLogic.SNOOZE, TodosLogic.ARCHIVE -> a.json("PATCH", "/todos/$id", TodosLogic.patchBody(op))
-                TodosLogic.RESCHEDULE, TodosLogic.ACCEPT, TodosLogic.DROP -> a.json("POST", "/todos/$id/${op.optString("op")}", TodosLogic.postBody(op))
-                else -> null
-            }
-        } catch (e: ApiException) {
-            if (e.code != 404 || op.optString("op") !in listOf(TodosLogic.DONE, TodosLogic.EDIT, TodosLogic.DEL) + TodosLogic.ID_OPS) throw e // todo already gone
-            null
-        }
+    private fun queue(id: String, op: JSONObject, last: Boolean = false) {
+        offline?.submit(QueuedOp.TODO, id, op.toString(), last)
+        _todos.update { it.copy(items = TodosLogic.withPending(cache?.getJson(TODOS_KEY)?.let(TodosLogic::parse) ?: it.items.filter { t -> !TodosLogic.isLocal(t.id) }, pendingOps())) }
     }
 
     private suspend fun send(a: Api, op: QueuedOp) {
-        val o = JSONObject(op.text)
-        val r = apply(a, o)
-        if (r != null && r.has("items")) { remember(r); _todos.update { it.copy(items = TodosLogic.parse(r).let(::shown), error = null, stale = false) } }
+        val r = try {
+            OpSender.send(a, op)
+        } catch (e: Exception) {
+            if (OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED && e !is kotlinx.coroutines.CancellationException) refreshTodos(error = msg(e)) // back to what the server has
+            throw e
+        }
+        if (r != null && r.has("items")) { remember(r); setItems(TodosLogic.parse(r), stale = false, sent = op) }
+        else if (r != null) refreshTodos() // accept/drop answer without a list
     }
 
     // ---- Commute ----

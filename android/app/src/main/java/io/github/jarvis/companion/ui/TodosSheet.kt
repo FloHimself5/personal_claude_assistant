@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +78,9 @@ fun TodosSheet(c: ToolSheetsController, onDismiss: () -> Unit) {
     var slippedOpen by rememberSaveable { mutableStateOf(false) }
     val (rows, slipped) = TodosLogic.split(TodosLogic.forFilter(ui.items, ui.filter))
     val project = TodosLogic.projectOf(ui.filter)
-    ToolSheetFrame(stringResource(R.string.tool_todos_name), onDismiss) {
+    val snackbar = remember { SnackbarHostState() }
+    UndoBar(c.undo, snackbar) { res, _ -> res.getString(R.string.ts_todo_deleted) }
+    ToolSheetFrame(stringResource(R.string.tool_todos_name), onDismiss, snackbar) {
         AsOfMarker(ui.asOf, ui.stale)
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (ui.inbox.isNotEmpty()) {

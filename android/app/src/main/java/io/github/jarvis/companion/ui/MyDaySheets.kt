@@ -112,7 +112,7 @@ fun ShutdownSheet(items: List<TodayItem>, brief: BriefController?, onPlan: () ->
         }
         if (brief != null) {
             val ui by brief.state.collectAsStateWithLifecycle()
-            ForTomorrow(ui.hero?.tomorrow, ui.sent) { brief.tomorrow(it) }
+            ForTomorrow(ui.hero?.tomorrow, ui.sent, ui.unsent) { brief.tomorrow(it) }
         }
         Pill(stringResource(R.string.md_shutdown_plan), Modifier.padding(top = 12.dp), strong = true, onClick = onPlan)
     }

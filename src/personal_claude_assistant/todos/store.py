@@ -242,6 +242,10 @@ def _source(value: str | None) -> str | None:
     return v or None
 
 
+KEEP_CLIENT_IDS_DAYS = 60
+"""How long the ids of the phone's queued adds are known."""
+
+
 class TodoStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -270,8 +274,10 @@ class TodoStore:
                         raise
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS todo_client_ids (key TEXT PRIMARY KEY, todo_id INTEGER NOT NULL,"
-            " ts TEXT NOT NULL)"
+            " ts TEXT NOT NULL, created INTEGER NOT NULL DEFAULT 0)"
         )
+        if "created" not in {r[1] for r in self._db.execute("PRAGMA table_info(todo_client_ids)")}:
+            self._db.execute("ALTER TABLE todo_client_ids ADD COLUMN created INTEGER NOT NULL DEFAULT 0")
         self._db.execute("UPDATE todos SET updated_at=COALESCE(done_at, created_at) WHERE updated_at IS NULL")
         for tid, text in self._db.execute("SELECT id, text FROM todos WHERE dedupe_key IS NULL").fetchall():
             self._db.execute("UPDATE todos SET dedupe_key=? WHERE id=?", (dedupe_key(text), tid))
@@ -407,17 +413,28 @@ class TodoStore:
         ).fetchone()
         return row[0] if row else None
 
-    def remember_client(self, client_id: str, todo_id: int) -> None:
+    def remember_client(self, client_id: str, todo_id: int, created: bool = False) -> None:
+        """`created`: the add made this to-do (False: it returned one that was there already)."""
         now = datetime.now(UTC)
         self._db.execute(
             "DELETE FROM todo_client_ids WHERE ts<?",
-            ((now - timedelta(days=7)).isoformat(timespec="seconds"),),
+            ((now - timedelta(days=KEEP_CLIENT_IDS_DAYS)).isoformat(timespec="seconds"),),
         )
         self._db.execute(
-            "INSERT OR REPLACE INTO todo_client_ids (key, todo_id, ts) VALUES (?,?,?)",
-            (client_id[:100], todo_id, now.isoformat(timespec="seconds")),
+            "INSERT OR REPLACE INTO todo_client_ids (key, todo_id, ts, created) VALUES (?,?,?,?)",
+            (client_id[:100], todo_id, now.isoformat(timespec="seconds"), int(created)),
         )
         self._db.commit()
+
+    def cancel_client(self, client_id: str) -> bool:
+        """Undo the add with this id; True when a to-do was removed. The id stays known (as to-do 0), so a
+        copy of the add that arrives later is ignored."""
+        row = self._db.execute(
+            "SELECT todo_id, created FROM todo_client_ids WHERE key=?", (client_id[:100],)
+        ).fetchone()
+        gone = bool(row and row[1]) and self.delete(row[0])
+        self.remember_client(client_id, 0)
+        return gone
 
     def projects(self) -> list[dict[str, Any]]:
         """`[{name, open}]` for every project that has an open todo, by name."""

@@ -4,6 +4,7 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.OfflineLogic
 import io.github.jarvis.companion.data.OfflineQueue
 import io.github.jarvis.companion.data.QueuedOp
+import io.github.jarvis.companion.data.ShoppingOffline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +25,7 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("i", 0, QueuedOp.INTEREST), op("r", 0, QueuedOp.REVIEW), op("c", 0))
         assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now, false).map { it.id })
+        assertEquals(listOf("i", "r"), OfflineLogic.sendable(ops, now).map { it.id })
     }
 
     @Test fun clearForgetsEverythingAndPersists() {
@@ -41,7 +42,7 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("n", 0, QueuedOp.NOTE_EDIT), op("l", 0, QueuedOp.LIST_EDIT), op("c", 0))
         assertEquals(listOf("c"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("n", "l"), OfflineLogic.sendable(ops, now, false).map { it.id })
+        assertEquals(listOf("n", "l"), OfflineLogic.sendable(ops, now).map { it.id })
     }
 
     @Test fun backoffDoublesAndCaps() {
@@ -59,8 +60,8 @@ class OfflineQueueTest {
         val now = 10 * day
         val ops = listOf(op("old", now - day - 1), op("fresh", now - 1000))
         assertEquals(listOf("old"), OfflineLogic.old(ops, now).map { it.id })
-        assertEquals(listOf("fresh"), OfflineLogic.sendable(ops, now, oldApproved = false).map { it.id })
-        assertEquals(listOf("old", "fresh"), OfflineLogic.sendable(ops, now, oldApproved = true).map { it.id })
+        assertEquals(listOf("fresh"), OfflineLogic.sendable(ops, now).map { it.id })
+        assertEquals(listOf("old", "fresh"), OfflineLogic.sendable(ops, now, approved = setOf("old")).map { it.id })
     }
 
     @Test fun onlyConnectionFailuresAreQueued() {
@@ -68,6 +69,22 @@ class OfflineQueueTest {
         assertTrue(OfflineLogic.isOffline(ApiException(503, "starting")))
         assertFalse(OfflineLogic.isOffline(ApiException(400, "bad")))
         assertFalse(OfflineLogic.isOffline(ApiException(401, "unauth")))
+    }
+
+    /** Updating the app must not lose what the version before had queued (up to 0.8.9: no "after"). */
+    @Test fun queueWrittenByTheAppBeforeUndoIsReadAndSent() {
+        val f = File.createTempFile("offline", ".json").also { it.deleteOnExit() }
+        f.writeText(
+            """[{"id":"c1","kind":"chat","text":"hello","ts":1000,"failed":false},
+            {"id":"s1","kind":"shopping","text":"{\"name\":\"Milk\",\"qty\":2}","ts":1001,"failed":false},
+            {"id":"le:delete:4:9","kind":"list_edit","text":"{\"op\":\"delete\",\"ref\":4,\"item_id\":9}","ts":1002,"failed":false},
+            {"id":"n1","kind":"note","text":"refused","ts":1003,"failed":true}]""",
+        )
+        val q = OfflineQueue(f)
+        q.release(2000)
+        assertEquals(listOf("c1", "s1", "le:delete:4:9"), OfflineLogic.sendable(q.all(), 2000).map { it.id })
+        assertTrue(q.get("n1")!!.failed)
+        assertEquals("Milk", ShoppingOffline.withPending(emptyList(), q.all()).single().text)
     }
 
     @Test fun queueSurvivesRestartAndRemovesById() {

@@ -700,7 +700,7 @@
     <string name="vm_saved_dl">In Downloads gespeichert</string>
     <string name="vm_save_failed">Speichern fehlgeschlagen: %1$s</string>
     <string name="vm_server_not_updated">Server nicht aktualisiert: %1$s</string>
-    <string name="vm_unauth">Gerät nicht autorisiert; neu koppeln (Mehr → Verbindungen → Jarvis-Server → Entkoppeln)</string>
+    <string name="vm_unauth">Gerät nicht autorisiert; neu koppeln (Mehr → Verbindungen → Jarvis-Server → Entkoppeln). Wartende Änderungen auf diesem Handy bleiben für denselben Server und dieselbe Person erhalten.</string>
     <string name="vm_starting">Jarvis startet oder stoppt gerade, gleich noch einmal versuchen</string>
     <string name="vm_rate">Zu viele Anfragen, in einer Minute erneut versuchen</string>
     <string name="cap_title">Schnellerfassung</string>
@@ -1060,9 +1060,9 @@
     <string name="crumb_back_to_more">Zurück zu Apps</string>
     <string name="ui_recipe_upload">Datei hochladen</string>
     <string name="offline_waiting">%1$d warten auf das Senden</string>
-    <string name="offline_queued_label">🕓 wird gesendet, sobald du online bist</string>
-    <string name="offline_old_title">%1$d alte Einträge senden?</string>
-    <string name="offline_old_body">Sie sind über einen Tag alt und entstanden, als der Server nicht erreichbar war.</string>
+    <string name="offline_queued_label">🕓 noch nicht gesendet</string>
+    <string name="offline_old_title">%1$d wartende Einträge senden?</string>
+    <string name="offline_old_body">Sie sind vor einer Weile entstanden, als der Server nicht erreichbar war. Jarvis würde Nachrichten jetzt ausführen, auch so etwas wie „Heizung an“.</string>
     <string name="offline_old_send">Senden</string>
     <string name="offline_old_discard">Verwerfen</string>
     <string name="sync_chip">%1$d warten</string>
@@ -2269,4 +2269,31 @@
     <string name="w_todos_open">Aufgaben · %1$d offen</string>
     <string name="w_todos_overdue">Aufgaben · %1$d offen, %2$d überfällig</string>
     <string name="w_job_nothing">Jobsuche: nichts Neues</string>
+
+    <!-- Offline and undo -->
+    <string name="offline_not_loaded">Offline, noch nicht geladen</string>
+    <string name="cap_refused">Nicht angenommen: %1$s. Es bleibt in der Liste der wartenden Einträge.</string>
+    <string name="cap_later">Auf dem Handy gesichert, geht raus, sobald du online bist</string>
+    <string name="cap_mic_needed">Mikrofon-Berechtigung nötig</string>
+    <string name="cap_listening">Ich höre zu…</string>
+    <string name="cap_hint">Milch, Mama anrufen morgen um 9, Idee: …</string>
+    <string name="cap_stop">■ Stopp</string>
+    <string name="cap_speak">🎙 Sprechen</string>
+    <string name="cap_saving">Speichert…</string>
+    <string name="cap_save">Speichern</string>
+    <string name="post_unsent">Antwort noch nicht gesendet</string>
+    <string name="post_continue_draft">Antwort weiterschreiben</string>
+    <string name="post_keep_later">Für später behalten</string>
+    <string name="sync_kind_mail_archive">Mail archivieren</string>
+    <string name="ts_todo_deleted">Aufgabe gelöscht</string>
+    <string name="notif_reply_later">Gesichert. Geht raus, wenn du in 5 Minuten wieder online bist; danach fragt die App erst: %1$s</string>
+    <string name="notif_remind_later">Gesichert. Geht raus, sobald du online bist: %1$s</string>
+    <string name="notif_not_sent">Keine Antwort von Jarvis. Dieser Knopf wird nicht später nachgeholt.</string>
+    <string name="srv_unpair_waiting">%1$d Änderungen sind noch nicht gesendet. Sie bleiben auf diesem Handy und gehen raus, wenn dieselbe Person es wieder mit demselben Server koppelt. Bei einer anderen Person oder einem anderen Server fragt die App, bevor sie sie löscht.</string>
+    <string name="pair_ask_title">Nicht gesendete Änderungen löschen?</string>
+    <string name="pair_ask_text">%1$d Änderungen auf diesem Handy wurden nie gesendet. Sie gehören zu einer anderen Person oder einem anderen Server und können nicht an diesen gehen. Koppeln löscht sie.</string>
+    <string name="pair_ask_drop">Löschen und koppeln</string>
+    <string name="queue_trouble_title">Wartende Änderungen</string>
+    <string name="queue_damaged">Die Datei mit deinen nicht gesendeten Änderungen war beschädigt. Was lesbar war, wartet weiter aufs Senden, einzelne Einträge können fehlen. Die beschädigte Datei bleibt auf dem Handy.</string>
+    <string name="queue_not_saved">Deine letzte Änderung konnte nicht auf dem Handy gesichert werden, wahrscheinlich ist der Speicher voll. Sie geht verloren, wenn die App vor dem Senden geschlossen wird.</string>
 </resources>

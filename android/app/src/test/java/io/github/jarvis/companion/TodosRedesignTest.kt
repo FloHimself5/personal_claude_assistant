@@ -111,7 +111,7 @@ class TodosRedesignTest {
     fun todoOpsAreStateKindsNeverOldPrompts() {
         val op = QueuedOp("td:done:3", QueuedOp.TODO, "{}", 0L)
         assertFalse(OfflineLogic.isOld(op, 10L * 24 * 3600 * 1000))
-        assertEquals(listOf(op), OfflineLogic.sendable(listOf(op), 10L * 24 * 3600 * 1000, oldApproved = false))
+        assertEquals(listOf(op), OfflineLogic.sendable(listOf(op), 10L * 24 * 3600 * 1000))
     }
 
     @Test

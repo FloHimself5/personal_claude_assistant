@@ -1,6 +1,7 @@
 """Local fast path: template matcher (EN/DE positives, near-misses), per-intent execution, router bypass,
 the reminders' at-due delivery, the regression cases. Fakes only, no network."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -332,3 +333,9 @@ async def test_regression_fastpath_cases_match(fp):
     for case in cases:
         p = await fp.plan(case["text"], "fake", "c1")
         assert p is not None and p.intent == case["fastpath"], case["text"]
+
+
+async def test_a_late_message_goes_to_claude(fp):
+    """A fast path counts from now and acts at once; Claude is told when the message was written."""
+    late = replace(msg("Turn off the kitchen light"), written=datetime(2026, 1, 1, 8))
+    assert await fp.handle(late) is None and fp.home.calls == []

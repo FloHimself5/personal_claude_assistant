@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jarvis.companion.R
+import io.github.jarvis.companion.capture.CaptureOutbox
+import io.github.jarvis.companion.data.QueuedOp
+import io.github.jarvis.companion.data.BackgroundSends
 import io.github.jarvis.companion.data.MoneyFormat
 import io.github.jarvis.companion.location.Uploader
 import io.github.jarvis.companion.ui.CompanionTheme
@@ -91,8 +95,10 @@ class QuickAddActivity : ComponentActivity() {
 private fun QuickAddSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var amount by remember { mutableStateOf("") }
-    var what by remember { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var what by rememberSaveable { mutableStateOf("") }
+    val id = rememberSaveable { UUID.randomUUID().toString() } // one per sheet: a second Save after a lost answer books nothing twice
+    var later by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -107,16 +113,16 @@ private fun QuickAddSheet(onClose: () -> Unit) {
         busy = true
         error = null
         scope.launch {
-            try {
-                api.moneyAdd(QuickAddLogic.body(what, cents, LocalDate.now(), null, "tile"))
-                done = true
-            } catch (e: Exception) {
-                error = failed + " " + (e.message ?: e.javaClass.simpleName)
+            val body = QuickAddLogic.body(what, cents, LocalDate.now(), null, "tile", id)
+            when (val r = BackgroundSends.save(ctx, api, QueuedOp(id, QueuedOp.EXPENSE, body.toString(), System.currentTimeMillis()))) {
+                is CaptureOutbox.Outcome.Filed -> done = true
+                CaptureOutbox.Outcome.Later -> { later = true; done = true }
+                is CaptureOutbox.Outcome.Refused -> error = failed + " " + r.message
             }
             busy = false
         }
     }
-    LaunchedEffect(done) { if (done) { delay(1200); onClose() } }
+    LaunchedEffect(done) { if (done) { delay(if (later) 3_000 else 1_200); onClose() } }
 
     Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClick = onClose)) {
         Column(
@@ -128,7 +134,7 @@ private fun QuickAddSheet(onClose: () -> Unit) {
         ) {
             MonoLabel(stringResource(R.string.qa_title))
             if (done) {
-                Text(stringResource(R.string.qa_saved), color = Jarvis.Ok)
+                Text(stringResource(if (later) R.string.cap_later else R.string.qa_saved), color = if (later) Jarvis.Accent else Jarvis.Ok)
             } else {
                 OutlinedTextField(
                     amount, { amount = it.take(12) }, Modifier.fillMaxWidth(), singleLine = true,

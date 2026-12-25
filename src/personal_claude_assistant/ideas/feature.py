@@ -25,6 +25,7 @@ class IdeasFeature(Feature):
         self.weekly = False
         self.me = ""
         self.is_admin = True
+        self._db: Any = None
 
     def build(self, ctx: FeatureContext, cfg: IdeasConfig) -> Any:
         from .service import IdeasService, author_name
@@ -35,6 +36,11 @@ class IdeasFeature(Feature):
         self.is_admin = getattr(inst, "role", "admin") == "admin"
         self.weekly = getattr(cfg, "weekly_line", True)
         self.svc = IdeasService(IdeasStore(ctx.settings.agent.workspace, by=self.me))
+        if (data := getattr(ctx, "data_dir", None)) is not None:  # only the ids of the phone's queued ideas
+            from ..util.db import connect
+
+            data.mkdir(parents=True, exist_ok=True)
+            self._db = connect(data / "ideas.db")
         return self.svc
 
     def mcp_servers(self) -> dict[str, McpServer]:
@@ -66,11 +72,17 @@ class IdeasFeature(Feature):
             return {}
         return {"idea": idea_command(self.svc), "ideas": ideas_command(self.svc)}
 
+    async def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+
     def api_routes(self, router: APIRouter, deps: ApiDeps) -> None:
         from ..app_api.api import read_json
+        from ..app_api.dedupe import ClientIds
 
         Authed = Annotated[Any, Depends(deps.auth)]
         svc = self.svc
+        seen = ClientIds(self._db)
 
         @router.get("/ideas")
         async def ideas_list(device: Authed, q: str = "", limit: int = 100) -> dict[str, Any]:
@@ -85,8 +97,12 @@ class IdeasFeature(Feature):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise HTTPException(400, "text required")
-            tag = data.get("tag")
-            return {"ok": True, "idea": svc.add(text, tag if isinstance(tag, str) else "", "app").as_dict()}
+            tag, cid = data.get("tag"), data.get("client_id")
+            if seen.get("idea", cid) is not None:
+                return {"ok": True, "duplicate": True}  # replayed from the phone's offline queue
+            idea = svc.add(text, tag if isinstance(tag, str) else "", "app")
+            seen.record("idea", cid)
+            return {"ok": True, "idea": idea.as_dict()}
 
         @router.delete("/ideas/{idea_id}")
         async def ideas_delete(idea_id: str, device: Authed) -> dict[str, Any]:

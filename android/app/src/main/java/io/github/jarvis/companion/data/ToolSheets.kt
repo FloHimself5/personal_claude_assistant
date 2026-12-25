@@ -201,6 +201,9 @@ object TodosLogic {
 
     const val ADD = "add"
     const val QUICK = "quick"
+
+    /** Takes back an add that may have reached the server although its answer was lost (JSON `{client_id, text}`). */
+    const val CANCEL = "cancel"
     const val DONE = "done"
     const val EDIT = "edit"
     const val DEL = "del"
@@ -259,8 +262,10 @@ object TodosLogic {
     /** A fresh negative id for a todo made offline. */
     fun tempId(seed: Long): Int = -((Math.abs(seed % 1_000_000_000L)).toInt() + 1)
 
-    fun addOp(tid: Int, text: String, quick: Boolean, project: String?, fields: JSONObject = JSONObject()): JSONObject =
+    /** [at] = when it was typed (ms): "tomorrow" counts from then, however late it is sent. */
+    fun addOp(tid: Int, text: String, quick: Boolean, project: String?, fields: JSONObject = JSONObject(), at: Long = System.currentTimeMillis()): JSONObject =
         JSONObject().put("op", if (quick) QUICK else ADD).put("tid", tid).put("text", text.trim())
+            .put("at", at / 1000)
             .put("client_id", "td-" + java.util.UUID.randomUUID()) // the server drops a re-sent add with the same id
             .apply { project?.let { put("project", it) } }.also { o -> fields.keys().forEach { o.put(it, fields.get(it)) } }
 
@@ -288,6 +293,10 @@ object TodosLogic {
     /** The edit fields of [f] only (what `PATCH /todos/{id}` accepts besides `done`). */
     fun editBody(f: JSONObject): JSONObject = JSONObject().also { o -> EDIT_KEYS.filter { f.has(it) }.forEach { o.put(it, f.get(it)) } }
 
+    /** [items] with [row] back at [index] (clamped); no duplicate when it is already there. */
+    fun insertAt(items: List<TodoRow>, index: Int, row: TodoRow): List<TodoRow> =
+        if (items.any { it.id == row.id }) items else items.toMutableList().also { it.add(index.coerceIn(0, it.size), row) }
+
     /** The server's list with the queued changes on top, in queue order (adds are appended, done/del remove, edits patch). */
     fun withPending(items: List<TodoRow>, ops: List<JSONObject>): List<TodoRow> {
         var l = items
@@ -296,6 +305,7 @@ object TodosLogic {
             when (o.optString("op")) {
                 ADD, QUICK -> l = l + applyFields(TodoRow(o.optInt("tid"), o.optString("text"), null, false, false, false), o)
                 DONE, DEL -> l = without(l, id)
+                CANCEL -> l = l.filterNot { it.text == o.optString("text") }
                 EDIT -> l = l.map { if (it.id == id) applyFields(it, o) else it }
                 SNOOZE, ARCHIVE -> l = without(l, id) // hidden until the date / archived
                 RESCHEDULE -> l = l.map {

@@ -5,6 +5,8 @@ import io.github.jarvis.companion.data.ApiException
 import io.github.jarvis.companion.data.ContractItem
 import io.github.jarvis.companion.data.ContractsData
 import io.github.jarvis.companion.data.ContractsLogic
+import io.github.jarvis.companion.data.OfflineCache
+import io.github.jarvis.companion.data.OfflineLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +24,15 @@ data class ContractsUi(
     val saving: Boolean = false,
     /** The contract in the detail sheet (by id, so it follows refreshes). */
     val detailId: Int? = null,
+    /** No connection: the page shows the copy of [asOf] (0 = nothing was ever loaded on this phone). */
+    val offline: Boolean = false,
+    val asOf: Long = 0,
 ) {
     val detail: ContractItem? get() = data.items.firstOrNull { it.id == detailId }
 }
 
 /** "Verträge & Abos" in the Money tab (`/contracts...`, `features.contracts`): list, totals, suggestions, add/edit. */
-class ContractsController(private val scope: CoroutineScope, private val api: () -> Api?) {
+class ContractsController(private val scope: CoroutineScope, private val cache: OfflineCache? = null, private val api: () -> Api?) {
     private val _state = MutableStateFlow(ContractsUi())
     val state: StateFlow<ContractsUi> = _state
 
@@ -38,12 +43,20 @@ class ContractsController(private val scope: CoroutineScope, private val api: ()
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
-                val d = a.contracts()
-                _state.update { it.copy(data = d, loaded = true, loading = false, error = null) }
+                val o = a.json("GET", "/contracts")
+                cache?.put(KEY, o)
+                show(o, offline = false, asOf = System.currentTimeMillis())
             } catch (e: Exception) {
-                fail(e)
+                if (!OfflineLogic.isOffline(e)) return@launch fail(e)
+                val old = cache?.getJson(KEY)
+                if (old != null) show(old, offline = true, asOf = cache.savedAt(KEY) ?: 0)
+                else _state.update { it.copy(loading = false, offline = true) }
             }
         }
+    }
+
+    private fun show(o: JSONObject, offline: Boolean, asOf: Long) = _state.update {
+        it.copy(data = ContractsLogic.parse(o), loaded = true, loading = false, error = if (offline) it.error else null, offline = offline, asOf = asOf)
     }
 
     private fun change(block: suspend (Api) -> Unit) {
@@ -96,6 +109,10 @@ class ContractsController(private val scope: CoroutineScope, private val api: ()
 
     fun clear() {
         _state.value = ContractsUi()
+    }
+
+    private companion object {
+        const val KEY = "contracts"
     }
 
     /** Test seam: the next notice deadline of the loaded list. */

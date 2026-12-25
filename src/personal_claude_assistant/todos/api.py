@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ..app_api.dedupe import ClientIds
+from ..util.clock import written_at
 from .format import group_todos, is_slipped
 from .kiosk_view import kiosk_todos
 from .parse import parse_quick, parse_when
@@ -64,22 +64,20 @@ def _texts(data: dict[str, Any]) -> None:
 
 
 def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json: ReadJson, cap: int) -> None:
-    seen = ClientIds(getattr(store, "_db", None))
-
     def replay(cid: Any) -> dict[str, Any] | None:
         """A repeated `client_id` (an offline add the phone re-sent) returns the first result; the id is kept
         in the database, so it survives a restart."""
         if not isinstance(cid, str) or not cid.strip():
             return None
         known = store.client_todo(cid)
-        if known is None and seen.first_time("todo", cid):
+        if known is None:
             return None
-        old = store.get(known) if known is not None else None
+        old = store.get(known)
         return {"ok": True, "duplicate": True, "todo": one(old) if old else None, **listing()}
 
-    def remember(cid: Any, t: Todo) -> None:
+    def remember(cid: Any, t: Todo, dup: bool) -> None:
         if isinstance(cid, str) and cid.strip():
-            store.remember_client(cid, t.id)
+            store.remember_client(cid, t.id, created=not dup)
 
     def listing(
         status: str | None = "open", project: str | None = None, hidden: bool = False
@@ -126,12 +124,13 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
 
     @router.post("/todos/quick")
     async def post_quick(request: Request, device: authed) -> dict[str, Any]:
-        """`{text: "buy milk tomorrow 18:00 !high every week #errands"}` -> `{ok, todo, items, open}`."""
+        """`{text: "buy milk tomorrow 18:00 !high every week #errands", at?}` -> `{ok, todo, items, open}`;
+        `at` = epoch seconds when it was typed (offline), "tomorrow" counts from then."""
         data = await read_json(request, cap)
         if (dup := replay(data.get("client_id"))) is not None:
             return dup
         try:
-            p = parse_quick(str(data.get("text", "")), datetime.now())
+            p = parse_quick(str(data.get("text", "")), written_at(data.get("at"), datetime.now()))
             t, dup = store.add_checked(
                 p["text"],
                 "short",
@@ -145,7 +144,7 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
-        remember(data.get("client_id"), t)
+        remember(data.get("client_id"), t, dup)
         return {"ok": True, **({"duplicate": True} if dup else {}), "todo": one(t), **listing()}
 
     @router.post("/todos")
@@ -170,7 +169,7 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
             )
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
-        remember(data.get("client_id"), t)
+        remember(data.get("client_id"), t, dup)
         return {"ok": True, **({"duplicate": True} if dup else {}), "todo": one(t), **listing()}
 
     @router.patch("/todos/{todo_id}")
@@ -239,6 +238,13 @@ def add_todo_routes(router: APIRouter, store: TodoStore, authed: Any, read_json:
         if t is None:
             raise HTTPException(404, "no such todo")
         return result(t)
+
+    @router.delete("/todos/by-client/{client_id}")
+    async def cancel_todo(client_id: str, device: authed) -> dict[str, Any]:
+        """Takes back an add whose answer the phone never saw: removes the to-do that add created (not one
+        that was there before) and ignores the add should it still arrive."""
+        store.cancel_client(client_id)
+        return {"ok": True, **listing()}
 
     @router.delete("/todos/{todo_id}")
     async def delete_todo(todo_id: int, device: authed) -> dict[str, Any]:

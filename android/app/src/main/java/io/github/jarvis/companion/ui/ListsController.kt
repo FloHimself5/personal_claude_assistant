@@ -7,9 +7,12 @@ import io.github.jarvis.companion.data.ListSummary
 import io.github.jarvis.companion.data.ListsLogic
 import io.github.jarvis.companion.data.OfflineCache
 import io.github.jarvis.companion.data.OfflineLogic
+import io.github.jarvis.companion.data.OpSender
 import io.github.jarvis.companion.data.QueuedOp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,7 +45,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         set(v) {
             field = v
             v?.register(QueuedOp.LIST) { a, op -> send(a, op) }
-            v?.register(QueuedOp.LIST_EDIT) { a, op -> sendEdit(a, op) }
+            v?.register(QueuedOp.LIST_EDIT) { a, op -> send(a, op) }
         }
 
     init {
@@ -53,7 +56,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
     }
 
     private fun pendingOps(): List<JSONObject> =
-        (offline?.queued(QueuedOp.LIST).orEmpty() + offline?.queued(QueuedOp.LIST_EDIT).orEmpty())
+        (offline?.queued(QueuedOp.LIST).orEmpty() + offline?.queued(QueuedOp.LIST_EDIT).orEmpty()).filter { !it.failed }
             .mapNotNull { runCatching { JSONObject(it.text) }.getOrNull() }
 
     private fun cachedDetail(ref: String): ListDetail? =
@@ -63,47 +66,25 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (d != null) cache?.put(DETAIL + d.summary.id, ListsLogic.detailJson(d))
     }
 
-    private suspend fun send(a: Api, op: io.github.jarvis.companion.data.QueuedOp) {
-        val o = JSONObject(op.text)
-        val ref = o.optString("ref")
-        val done = if (o.has("done")) o.optBoolean("done") else null
-        val cid = o.optString("cid")
-        if (cid.isNotEmpty()) a.listItemUpsert(ref, cid, o.optString("text").ifEmpty { null }, done)
-        else if (done != null) a.listItemDone(ref, o.optInt("item_id"), done)
-        if (_state.value.detail?.summary?.id == ref) refresh()
-    }
-
-    private suspend fun sendEdit(a: Api, op: QueuedOp) {
-        val o = JSONObject(op.text)
-        val ref = o.optString("ref")
+    private suspend fun send(a: Api, op: QueuedOp) {
         try {
-            when (o.optString("op")) {
-                "delete" -> a.listItemDelete(ref, o.optInt("item_id"))
-                "text" -> a.listItemText(ref, o.optInt("item_id"), o.optString("text"))
-                "order" -> a.listOrder(ref, o.optJSONArray("items")?.let { x -> (0 until x.length()).map { x.getInt(it) } }.orEmpty())
-                "rename" -> a.listPatch(ref, JSONObject().put("name", o.optString("name")))
-                "archive" -> a.listPatch(ref, JSONObject().put("archived", o.optBoolean("on")))
-                "share" -> a.listShare(ref, o.optBoolean("on")) // owner only: a 403 stays as "refused" for Retry / Discard
-            }
-        } catch (e: ApiException) {
-            if (e.code != 404) throw e // list or item already gone
-        }
-    }
-
-    /** Item edit/delete: sent now, or (no signal) kept in the outbox, one entry per item and kind, latest wins. */
-    private suspend fun editOrQueue(a: Api, ref: String, kind: String, itemId: Int = 0, text: String? = null, extra: JSONObject.() -> Unit = {}) {
-        val body = JSONObject().put("op", kind).put("ref", ref).put("item_id", itemId).apply { text?.let { put("text", it) } }.apply(extra)
-        val id = "le:$kind:$ref:$itemId"
-        try {
-            sendEdit(a, QueuedOp(id, QueuedOp.LIST_EDIT, body.toString(), 0))
+            OpSender.send(a, op)
         } catch (e: Exception) {
-            val q = offline
-            if (q == null || !OfflineLogic.isOffline(e)) throw e
-            q.submit(QueuedOp.LIST_EDIT, id, body.toString())
+            if (OfflineLogic.verdict(e) == OfflineLogic.Verdict.REFUSED && e !is kotlinx.coroutines.CancellationException) refresh(error = e.message ?: "$e")
+            throw e
         }
+        if (op.kind == QueuedOp.LIST_EDIT || _state.value.detail?.summary?.id == JSONObject(op.text).optString("ref")) refresh()
     }
 
-    /** Queue an item change for later (no signal); the open list shows it at once. */
+    // Every change goes into the outbox first and is sent from there, so an older waiting one never overwrites a newer one.
+
+    /** Item edit or a change of the list itself: one entry per item and kind, the latest wins. */
+    private fun edit(ref: String, kind: String, itemId: Int = 0, extra: JSONObject.() -> Unit = {}) {
+        val body = JSONObject().put("op", kind).put("ref", ref).put("item_id", itemId).apply(extra)
+        offline?.submit(QueuedOp.LIST_EDIT, "le:$kind:$ref:$itemId", body.toString())
+    }
+
+    /** Queue an add or a tick; the open list shows it at once. */
     private fun queue(ref: String, clientId: String? = null, itemId: Int? = null, text: String? = null, done: Boolean? = null) {
         val o = offline ?: return
         val id = ListsLogic.opId(ref, clientId, itemId)
@@ -126,7 +107,8 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         }
     }
 
-    fun refresh() {
+    /** [error]: why a change was refused; it stays readable over the list that comes back. */
+    fun refresh(error: String? = null) {
         val a = api() ?: return
         scope.launch {
             try {
@@ -136,7 +118,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
                 val detail = open?.let { runCatching { a.listGet(it) }.getOrNull() }?.let { ListsLogic.withPending(it, pendingOps()) }
                 cache?.put(OVERVIEW, ListsLogic.overviewJson(o))
                 remember(detail)
-                _state.update { it.copy(lists = ListsLogic.withPendingOverview(o.lists, pendingOps()), archived = arch, canShare = o.canShare, partner = o.partner, detail = detail ?: it.detail, loaded = true, error = null) }
+                _state.update { it.copy(lists = ListsLogic.withPendingOverview(o.lists, pendingOps()), archived = arch, canShare = o.canShare, partner = o.partner, detail = detail ?: it.detail, loaded = true, error = error) }
             } catch (e: Exception) {
                 if (OfflineLogic.isOffline(e)) offlineView() else fail(e)
             }
@@ -198,62 +180,42 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (text.isBlank()) return
         val cid = UUID.randomUUID().toString()
         val ref = d.summary.id
-        fun later() {
-            queue(ref, clientId = cid, text = text.trim(), done = false)
-            update { cur -> ListsLogic.withPending(cur, listOf(ListsLogic.opJson(ref, cid, text = text.trim(), done = false))) }
-        }
-        val a = api() ?: return later()
-        scope.launch {
-            try {
-                val added = a.listItemAdd(ref, text.trim(), cid)
-                update { cur -> withItems(cur, cur.items + added) }
-                remember(_state.value.detail)
-            } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e) && offline != null) later() else { fail(e); refresh() }
-            }
-        }
+        queue(ref, clientId = cid, text = text.trim(), done = false)
+        update { cur -> ListsLogic.withPending(cur, listOf(ListsLogic.opJson(ref, cid, text = text.trim(), done = false))) }
     }
 
     fun tick(id: Int, done: Boolean) {
         val d = _state.value.detail ?: return
-        val ref = d.summary.id
         update { cur -> withItems(cur, ListsLogic.withDone(cur.items, id, done)) }
-        val local = d.items.firstOrNull { it.id == id }?.clientId.orEmpty()
-        if (local.isNotEmpty()) return queue(ref, clientId = local, done = done) // added offline: one upsert
-        val a = api() ?: return queue(ref, itemId = id, done = done)
-        scope.launch {
-            try {
-                a.listItemDone(ref, id, done)
-                remember(_state.value.detail)
-            } catch (e: Exception) {
-                if (OfflineLogic.isOffline(e) && offline != null) queue(ref, itemId = id, done = done) else { fail(e); refresh() }
-            }
-        }
+        val cid = d.items.firstOrNull { it.id == id }?.clientId.orEmpty()
+        if (cid.isNotEmpty()) queue(d.summary.id, clientId = cid, done = done) // added on this phone: one upsert
+        else queue(d.summary.id, itemId = id, done = done)
     }
 
-    /** Take an item off the screen only (swipe); [commitRemove] deletes it for real, [restore] puts it back. Returns its position. */
-    fun hide(id: Int): Pair<Int, io.github.jarvis.companion.data.ListItem>? {
-        val d = _state.value.detail ?: return null
-        val i = d.items.indexOfFirst { it.id == id }
-        if (i < 0) return null
-        val item = d.items[i]
-        update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
-        return i to item
-    }
-
-    fun restore(at: Pair<Int, io.github.jarvis.companion.data.ListItem>) =
-        update { cur -> withItems(cur, ListsLogic.insertAt(cur.items, at.first, at.second)) }
-
-    fun commitRemove(id: Int) {
-        val d = _state.value.detail ?: return
-        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
-    }
-
+    /** Swipe delete: off the list at once, sent after the undo time (see [OfflineController.submitHeld]). */
     fun remove(id: Int) {
         val d = _state.value.detail ?: return
+        val q = offline ?: return
+        val ref = d.summary.id
+        val at = d.items.indexOfFirst { it.id == id }
+        val item = d.items.getOrNull(at) ?: return
+        val mine = item.clientId.isNotEmpty() // added on this phone, the server's id is not known here yet
+        val key = if (mine) ListsLogic.opId(ref, item.clientId) else "le:delete:$ref:$id"
+        val local = if (mine) q.queued(QueuedOp.LIST).firstOrNull { it.id == key } else null
         update { cur -> withItems(cur, ListsLogic.without(cur.items, id)) }
-        run { a -> editOrQueue(a, d.summary.id, "delete", id) }
+        if (local != null && !local.tried) q.drop(local.id) // never sent: its queued add is all there is to delete
+        else if (mine) q.submitHeld(QueuedOp.LIST_EDIT, key, JSONObject().put("op", "cancel").put("ref", ref).put("cid", item.clientId).put("name", item.text).toString())
+        else q.submitHeld(QueuedOp.LIST_EDIT, key, JSONObject().put("op", "delete").put("ref", ref).put("item_id", id).put("name", item.text).toString())
+        _undo.tryEmit(Undo {
+            if (local != null && (!local.tried || q.has(key))) q.submit(local.kind, local.id, local.text) else if (!q.takeBack(key)) return@Undo refresh()
+            update { cur -> if (cur.summary.id == ref) withItems(cur, ListsLogic.insertAt(cur.items, at, item)) else cur }
+        })
     }
+
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+
+    /** Emits after each deleted item so the page can offer Undo. */
+    val undo: SharedFlow<Undo> = _undo
 
     fun move(id: Int, delta: Int) {
         val d = _state.value.detail ?: return
@@ -261,7 +223,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (moved == d.items) return
         update { it.copy(items = moved) }
         val ids = moved.filter { it.id > 0 }.map { it.id } // items added offline have no server id yet
-        run { a -> editOrQueue(a, d.summary.id, "order") { put("items", org.json.JSONArray(ids)) } }
+        edit(d.summary.id, "order") { put("items", org.json.JSONArray(ids)) }
     }
 
     fun rename(name: String) {
@@ -269,7 +231,7 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (name.isBlank() || name.trim() == d.summary.name) return
         val n = name.trim()
         update { it.copy(summary = it.summary.copy(name = n)) }
-        run { a -> editOrQueue(a, d.summary.id, "rename") { put("name", n) } }
+        edit(d.summary.id, "rename") { put("name", n) }
     }
 
     fun editItem(id: Int, text: String) {
@@ -277,25 +239,20 @@ class ListsController(private val scope: CoroutineScope, private val api: () -> 
         if (text.isBlank() || id < 0) return
         val t = text.trim()
         update { cur -> withItems(cur, cur.items.map { if (it.id == id) it.copy(text = t) else it }) }
-        run { a -> editOrQueue(a, d.summary.id, "text", id, t) }
+        edit(d.summary.id, "text", id) { put("text", t) }
     }
 
     fun archive(on: Boolean) {
         val d = _state.value.detail ?: return
-        run { a ->
-            editOrQueue(a, d.summary.id, "archive") { put("on", on) }
-            _state.update { it.copy(detail = null) }
-            refresh()
-        }
+        edit(d.summary.id, "archive") { put("on", on) }
+        _state.update { it.copy(detail = null) }
+        refresh()
     }
 
     fun share(on: Boolean) {
         val d = _state.value.detail ?: return
         update { it.copy(summary = it.summary.copy(shared = on)) }
-        run { a ->
-            editOrQueue(a, d.summary.id, "share") { put("on", on) }
-            refresh()
-        }
+        edit(d.summary.id, "share") { put("on", on) }
     }
 
     fun deleteList() {

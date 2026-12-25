@@ -82,7 +82,6 @@ class NotesFeature(Feature):
         from ..app_api.dedupe import ClientIds
 
         seen = ClientIds(getattr(svc.store, "db", None))
-        added: dict[str, int] = {}
 
         def text_of(data: dict[str, Any]) -> str:
             t = data.get("text")
@@ -106,12 +105,11 @@ class NotesFeature(Feature):
         async def notes_add(request: Request, device: Authed) -> dict[str, Any]:
             data = await read_json(request, 16 * 1024)
             text, cid = text_of(data), data.get("client_id")
-            if not seen.first_time("note", cid):
-                old = svc.store.get(added[cid]) if isinstance(cid, str) and cid in added else None
+            if (known := seen.get("note", cid)) is not None:
+                old = svc.store.get(known["id"]) if "id" in known else None
                 return {"ok": True, "duplicate": True, "note": old.as_dict() if old else None}
             note = svc.add(text)
-            if isinstance(cid, str):
-                added[cid] = note.id
+            seen.record("note", cid, {"id": note.id})
             return {"ok": True, "note": note.as_dict()}
 
         @router.post("/notes/{note_id}/pin")
@@ -153,7 +151,12 @@ class NotesFeature(Feature):
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
                 raise HTTPException(400, "day must be YYYY-MM-DD")
             data = await read_json(request, 16 * 1024)
-            svc.store.journal_set(day, text_of(data), svc.clock().timestamp(), append=False)
+            text, base, now = text_of(data), data.get("base"), svc.store.journal(day)
+            bases = [b.strip() for b in (base if isinstance(base, list) else [base]) if isinstance(b, str)]
+            if bases and now is not None and now.text.strip() not in (*bases, text.strip()):
+                # the day changed elsewhere since the app read it (e.g. written offline): keep both
+                text = now.text if text.strip() in now.text else f"{now.text}\n{text}"
+            svc.store.journal_set(day, text, svc.clock().timestamp(), append=False)
             return {"ok": True, "entry": svc.store.journal(day).as_dict()}  # type: ignore[union-attr]
 
     async def close(self) -> None:

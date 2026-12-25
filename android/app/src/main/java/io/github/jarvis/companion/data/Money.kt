@@ -221,31 +221,14 @@ class MoneyOutbox(private val file: File) {
     fun removeEntry(entryId: String) { if (load().removeAll { it.entryId == entryId }) save() }
 
     @Synchronized
-    fun clear() { load().clear(); save() }
+    fun clear() { load().clear(); save(); QueueFile.dropDamaged(file) }
 
-    private fun load(): MutableList<MoneyOp> = ops ?: run {
-        val l = mutableListOf<MoneyOp>()
-        runCatching {
-            if (file.exists()) {
-                val a = JSONArray(file.readText())
-                for (i in 0 until a.length()) {
-                    val o = a.getJSONObject(i)
-                    l += MoneyOp(o.getString("id"), o.getString("kind"), o.getString("entry"), o.optJSONObject("body") ?: JSONObject(), o.optLong("ts"))
-                }
-            }
-        }
-        ops = l
-        l
-    }
+    private fun load(): MutableList<MoneyOp> = ops ?: QueueFile.read(file) { o ->
+        MoneyOp(o.getString("id"), o.getString("kind"), o.getString("entry"), o.optJSONObject("body") ?: JSONObject(), o.optLong("ts"))
+    }.toMutableList().also { ops = it }
 
     private fun save() {
-        val a = JSONArray()
-        load().forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("entry", it.entryId).put("body", it.body).put("ts", it.ts)) }
-        runCatching {
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(a.toString())
-            if (!tmp.renameTo(file)) { file.writeText(a.toString()); tmp.delete() }
-        }
+        QueueFile.write(file, load().map { JSONObject().put("id", it.id).put("kind", it.kind).put("entry", it.entryId).put("body", it.body).put("ts", it.ts) })
     }
 }
 

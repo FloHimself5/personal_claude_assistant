@@ -6,6 +6,7 @@ import inspect
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
@@ -49,6 +50,8 @@ class IncomingMessage:
     """The text came from a transcribed voice memo (set by the router)."""
     voice_seconds: float = 0.0
     """Length of the transcribed audio when the channel reported it (0 = unknown; set by the router)."""
+    written: datetime | None = None
+    """Local time it was typed, when it arrives late (it waited on an offline phone); None = just now."""
 
     @property
     def session_key(self) -> str:

@@ -141,10 +141,10 @@ class OfflineCoreTest {
         val b = QueuedOp("b", QueuedOp.CHAT, "hi", 2)
         q.add(a); q.add(b)
         q.setFailed("a", true)
-        assertEquals(listOf("b"), OfflineLogic.sendable(q.all(), 10, false).map { it.id })
+        assertEquals(listOf("b"), OfflineLogic.sendable(q.all(), 10).map { it.id })
         assertTrue(OfflineQueue(File(dir, "q.json")).get("a")!!.failed) // persisted
         q.setFailed("a", false)
-        assertEquals(listOf("a", "b"), OfflineLogic.sendable(q.all(), 10, false).map { it.id })
+        assertEquals(listOf("a", "b"), OfflineLogic.sendable(q.all(), 10).map { it.id })
         // a newer version of the same op (upsert) clears the failed mark
         q.setFailed("b", true)
         q.upsert(b.copy(text = "hi again"))

@@ -77,7 +77,7 @@ class CaptureFeature(Feature):
                 raise HTTPException(400, "text required")
             assert svc is not None
             try:
-                return await svc.capture(text)
+                return await svc.capture(text, data.get("client_id"), data.get("at"))
             except ValueError as e:
                 raise HTTPException(400, str(e)) from None
 

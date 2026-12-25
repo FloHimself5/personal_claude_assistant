@@ -133,12 +133,14 @@ is false. The `app_update` ping follows the same rule: it fires when the served 
 ### Offline queue and `client_id`
 
 The app keeps chat texts, shopping adds (`POST /kitchen/shopping` with `action: add`) and notes (`POST /notes`)
-made while the server is unreachable, and sends them in order when it is back (backoff 1 s to 60 s; items older
-than 24 h are only sent after the user confirms). Each item carries a UUID: `client_msg_id` for `/chat`, an
+made while the server is unreachable, and sends them in order when it is back (backoff 1 s to 60 s). Chat texts and
+replies older than 5 minutes ("turn on the heater") and notes and shopping adds older than 24 h are only sent after the
+user confirms. Each item carries a UUID: `client_msg_id` for `/chat`, an
 optional `client_id` (string, ≤ 100 chars) on the shopping add and on `POST /notes`. The server ignores a repeated
-id for 24 h (kept in memory and in the feature's sqlite db, so it survives a restart): the shopping add returns
-the current list without adding again, the note add returns `{"ok": true, "duplicate": true, "note": ...}`.
-Approvals, calendar confirms and other live-only actions are never queued. Todo adds use `POST /todos` (online only).
+id for 60 days (kept in the feature's sqlite db, recorded only after the write was saved, so a failed write is no
+duplicate): the shopping add returns the current list without adding again, the note add returns
+`{"ok": true, "duplicate": true, "note": ...}`. Servers up to 0.8.9 remember an id for 24 h.
+Approvals, calendar confirms and other live-only actions are never queued.
 
 The same outbox (one queue, one "N waiting to send" chip) also carries **state uploads**: one entry per workout
 (`POST /workouts/sync`) and per list item change (`PUT /lists/{id}/items/by-client/{client_id}` or a `PATCH` of a
@@ -154,33 +156,55 @@ idempotent by a client-made id.**
 
 - **Reads.** `OfflineCache.cached(key, ttl) { api call }` returns the fresh answer, or the last good copy with
   `stale = true` and its `asOf` time when the connection fails (the page shows "as of 14:32 · offline"). The cache
-  lives in app-private storage, is size-capped (about 3 MB, oldest entries go first) and is wiped on unpair. **Mail
+  lives in app-private storage, is size-capped (about 3 MB, oldest entries go first) and is wiped on unpair. The unsent
+  changes stay then: they go out when the same person pairs with the same server URL again; with another person or
+  server the app says how many it would delete and asks first. **Mail
   content, the vault and credentials are never cached**; money and health data are.
 - **Writes** go through the outbox: `OfflineController` (chat, shopping, notes, workouts, lists), `MoneyOutbox` and
   the upload queue are three sources behind one interface (`OutboxSource`) and one header chip ("3 waiting · synced 4
-  min ago"); its sheet lists every queued item with Retry / Discard. Items the server refuses (4xx) are kept as
-  "refused" for Retry / Discard instead of being dropped silently.
+  min ago"); its sheet lists every queued item with Retry / Discard. Also queued: todos, shopping ticks and deletes,
+  quick captures, quick expenses, replies typed into a notification, ideas, journal lines and mail archiving (ids only).
+  In-app to-dos, notes, ideas, journal lines, list and shopping changes and the quick expense are queued first and sent
+  from the queue, so an older waiting change never overwrites a newer one. A WorkManager job (`data/OutboxWorker.kt`)
+  sends the same things when the app is not opened again (not workouts, plans, reviews and interests: they need the app).
+  Items the server refuses (4xx) are kept as "refused" for Retry / Discard; 401 and 5xx are tried again (5 s to 15 min)
+  and do not count as refused. Money changes that are refused are dropped with a message.
+- **Not kept offline** (they need the server, and say so when it is away): buttons on cards and notifications
+  ("say:" buttons and approvals are never sent later), lights, plugs and scenes, calendar entries and confirms, settings,
+  messages between people, meal plan, stock and recipes, scanned purchases (kept, but sent by hand), contracts, settling
+  up, sending a mail, "for tomorrow" of the brief, new lists, deleting an idea, and everything in the talk overlay.
 - **Idempotency (`client_id`).** Each queued write carries its queue id: `client_msg_id` (`/chat`, `/upload`),
   `client_id` (shopping add, notes, list items, workouts and their sets and exercises, `POST /paperwork/scan` as a
-  form field) or the entry uuid (`/money/entries`). The server remembers a repeated id for 24 h and answers like the
+  form field) or the entry uuid (`/money/entries`). The server remembers a repeated id for 60 days and answers like the
   first time (`duplicate: true` where there is no object to return again; `/paperwork/scan` then returns the draft
   if it still exists and does not read the scan a second time).
 - **Conflicts.** State toggles and edits (tick a list item, a workout, a note edit) are **last write wins**: the
   newest queued version replaces the older one in place. **Deletes: the server wins**; a delete of something that is
-  already gone counts as sent, and an edit of a deleted object is refused (404) and shows as "refused". Adds never
+  already gone counts as sent, and an edit of the text of a deleted object is refused (404) and shows as "refused". Adds never
   conflict (new id each). Approvals, calendar confirms and other live-only actions are never queued.
+- **Undo** exists for four things only: deleting a shopping item, a todo or a list item, and archiving mail. They wait
+  10 s in the queue on disk before they are sent (`OfflineController.submitHeld`), the Undo bar shows for 9 s of it; Undo
+  takes them out again, closing the page or the app does not cancel them. There is no undo later, and none for notes,
+  ideas, journal lines or messages.
+- **Taking back an add whose answer got lost.** The server may have it: `{"action": "cancel", "client_id"}` on
+  `POST /kitchen/shopping`, `DELETE /todos/by-client/{client_id}`; for list items the upsert by `client_id` finds the id.
+  Only what that add created is removed. Servers up to 0.8.9 cannot cancel: the item is then back on the list.
+- **Time.** `at` (epoch seconds) on `/chat`, `/todos/quick` and `/capture` is when it was written, so "tomorrow" counts
+  from then; older than 30 days or in the future is ignored.
+- **Mail.** Only the user's own changed, unsent replies are kept on the phone, sealed with a Keystore key
+  (`data/MailDrafts.kt`), until they are sent or discarded.
 - **Uploads** (photo, document, paperwork scan, voice memo): the files are copied into app-private storage and sent
   by WorkManager (needs a network, exponential backoff from 15 s, survives app kill and reboot). A voice memo
   with an on-device transcript queues only the text as a chat message; without one the audio goes up and the server
   transcribes it.
-- **Chat** keeps the last page of history for offline reading; queued messages show "will send when back online".
+- **Chat** keeps the last page of history for offline reading; queued messages show "not sent yet".
 - **Widgets** keep the last good data on screen with its age ("updated 12 min ago · offline") and refresh again once
   the connection returns (WorkManager retry with a network constraint).
 
 ### `POST /chat`
 
-Body: `{"text": "...", "client_msg_id": "<uuid>"}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100
-chars). Returns `{"message": <Message>}` (the stored user message) at once; the reply arrives as events.
+Body: `{"text": "...", "client_msg_id": "<uuid>", "at"?}` (`text` 1–16000 chars; `client_msg_id` optional, ≤ 100
+chars; `at` = epoch seconds when it was typed: from 2 minutes on Jarvis is told the time, and no fast path runs). Returns `{"message": <Message>}` (the stored user message) at once; the reply arrives as events.
 Repeating a `client_msg_id` returns the stored message without sending it again (safe retries).
 Text starting with `/` is a command (`/status`, `/new`, `/todos`, …) like in Discord.
 Optional `reply_to` (a message id, ≤ 40 chars): the text answers that message, e.g. a sub-agent's question
@@ -554,7 +578,9 @@ Server side: `core/device_actions.py`, tools `set_timer`, `set_alarm`, `suggest_
 
 ### Quick capture (`POST /capture`, `POST /capture/undo`)
 
-`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "..."}` (non-empty) ->
+`capture.enabled` (default on, needs todos); flag `features.capture`. Body `{"text": "...", "client_id"?, "at"?}` (non-empty text;
+a repeated `client_id` answers like the first time plus `"duplicate": true`; `at` = epoch seconds when it was written, for
+lines from the phone's offline queue, so "tomorrow" counts from then) ->
 `{"routed_to": "shopping|reminder|idea|todo|note", "label", "id": int|null, "undo_token", "via": "rules|model|fallback",
 "summary", "note"?}`. Local rules decide first: `idea:`/`Idee:` -> `workspace/plans/ideas.md`; a time phrase ("in 20 min",
 "morgen um 9", "at 5pm") -> a timed todo (the reminder service announces it); shopping words, units or known groceries
@@ -659,7 +685,7 @@ Small read-only feeds for the home-screen widgets (each `404` when its feature i
   - `GET /todos/projects` -> `{"projects": [{"name", "open"}], "none_open": n}` (only projects with open todos;
     projects are free names, created by using them, no areas).
   - `POST /todos` `{"text", "due"?, "horizon"?, "project"?, "priority"?, "repeat"?, "remind_at"?}`;
-    `POST /todos/quick` `{"text": "buy milk tomorrow 18:00 !high every week #errands"}` (day/time EN+DE, `!high|!low`,
+    `POST /todos/quick` `{"text": "buy milk tomorrow 18:00 !high every week #errands", "at"?}` (day/time EN+DE, `!high|!low`,
     `wichtig`, `every day|week|month|weekday|<weekday>`, `jeden Tag`, `#project`, `remind 17:30`) both answer
     `{"ok", "todo", "items", "open"}`.
   - `PATCH /todos/{id}` `{"done"?, "text"?, "due"? (null clears), "horizon"?, "project"? (null clears), "priority"?,
@@ -1410,7 +1436,8 @@ A note is `{id, ts, text, tags[], pinned, kind: "note"|"journal", day}`; `#tags`
 - `POST /notes {text}` -> `{ok, note}` · `POST /notes/{id}/pin {pinned}` -> `{ok, note}` · `PATCH /notes/{id} {text}` -> `{ok, note}` (tags re-read; 404 when unknown) · `DELETE /notes/{id}` (404 when unknown).
 - `GET /notes/search?q=&limit=` -> `{results: []}`: full-text over notes **and** journal entries.
 - `GET /journal?limit=` -> `{days: [note...], prompt}` (newest day first; `prompt` = the evening prompt is on).
-- `PUT /journal/{YYYY-MM-DD} {text}` -> `{ok, entry}` replaces that day's entry.
+- `PUT /journal/{YYYY-MM-DD} {text, base?}` -> `{ok, entry}` replaces that day's entry. `base` = the text (or a list of texts) the app replaces;
+  when the day changed elsewhere meanwhile, both texts are kept.
 
 Chat: `note: ...` / `notiere: ...` (fast path), `/note`, `/notes <words>`, `/journal [text]`, tools `notes_search`, `note_add`,
 `journal_day`. The optional evening prompt (`notes.journal_enabled`, `journal_time`, default off) is a "nudge" notice (quiet hours and
@@ -1431,7 +1458,8 @@ Ideas and wishes for Jarvis or the app, stored per instance in `<workspace>/idea
 see `docs/ideas.md`). An idea is `{id, ts: "YYYY-MM-DD HH:MM", text, tags[], source: "chat"|"voice"|"app", by}` (`by` = author's display name, `""` for old notes; `id` = short hash of timestamp and text).
 
 - `GET /ideas?q=&limit=` -> `{ideas: [], count}` newest first; `q` filters by words.
-- `POST /ideas {text, tag?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty).
+- `POST /ideas {text, tag?, client_id?}` -> `{ok, idea}` (source `app`; 400 when `text` is empty; a repeated `client_id`
+  -> `{ok, duplicate: true}`).
 - `DELETE /ideas/{id}` -> `{ok}` (404 when no idea has that id).
 
 The Android Notes page shows them in its "Ideas" tab (list, add, delete). Chat: `idea: ...`, plus `annoying:`/`annoys me:`/`nervt:`/`ärgert mich:`/`stört mich:` (tag `annoyance`), `/idea`, `/ideas [words|tag]`, tools `idea_add`, `ideas_list`.

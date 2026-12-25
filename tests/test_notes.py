@@ -188,9 +188,21 @@ async def test_api(parts, tmp_path):
         assert (await c.patch(f"/api/v1/notes/{nid}", headers=auth, json={"text": " "})).status_code == 400
         r = await c.put("/api/v1/journal/2026-03-01", headers=auth, json={"text": "quiet sunday"})
         assert r.json()["entry"]["kind"] == "journal"
+
+        async def put(**body):
+            r = await c.put("/api/v1/journal/2026-03-02", headers=auth, json=body)
+            return r.json()["entry"]["text"]
+
+        assert await put(text="one", base="") == "one"
+        assert await put(text="one, more", base="one") == "one, more"
+        assert await put(text="offline", base="one") == "one, more\noffline"  # changed elsewhere: both stay
+        assert await put(text="offline", base="one") == "one, more\noffline"  # a retry adds nothing
+        assert await put(text="older app") == "older app"
+        # the phone does not know whether "older app" arrived: both texts count as replaced
+        assert await put(text="older app, edited", base=["one", "older app"]) == "older app, edited"
         assert (await c.put("/api/v1/journal/bad", headers=auth, json={"text": "x"})).status_code == 400
         days = (await c.get("/api/v1/journal", headers=auth)).json()["days"]
-        assert [d["day"] for d in days] == ["2026-03-01"]
+        assert [d["day"] for d in days] == ["2026-03-02", "2026-03-01"]
         res = (await c.get("/api/v1/notes/search?q=sunday", headers=auth)).json()["results"]
         assert [x["kind"] for x in res] == ["journal"]
         assert (await c.delete(f"/api/v1/notes/{nid}", headers=auth)).json()["ok"] is True
