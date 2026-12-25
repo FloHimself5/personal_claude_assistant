@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.8 (2026-12-25) — Classic start screen by default
+- **Start screen (app)**: the bottom bar with the chat as start screen is the default again. The tile front page stays available under Settings > Start screen > New. A layout someone picked themselves stays as it is.
+
 ## 0.8.7 (2026-12-22) — A new front page, with Jarvis at your side
 - **Front page (app)**: the app opens on a page in the look of the kiosk instead of the chat: the orb, one line from Jarvis, a wide "My day" tile, six section tiles, the conversation, and "More" for everything else. It fits one screen without scrolling at normal font sizes. Tiles open their section and can be rearranged by holding them or in the settings.
 - **Jarvis in every section**: a small orb in the corner; tap or hold to talk, or type. The answer appears over the section. An open question turns the orb amber. Not in the vault or in drive mode.
