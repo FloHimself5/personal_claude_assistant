@@ -535,6 +535,7 @@ def test_undo_takes_back_the_latest_step_also_after_an_earlier_undo(tmp_path):
 
 def test_one_recurring_cost_that_does_not_add_up_never_stops_the_others(tmp_path):
     svc = ExpenseService(ExpenseStore(tmp_path / "r.db"), "alex", {"alex": "Alex", "sam": "Sam"})
+    svc.clock = lambda: 1_797_000_000.0  # 2026-12-11: on the 1st this month would be due as well
     bad = {"mode": "amounts", "amounts": {"alex": 500}}
     with pytest.raises(ValueError):
         svc.add_recurring("Gym", 1000, 1, split_spec=bad)

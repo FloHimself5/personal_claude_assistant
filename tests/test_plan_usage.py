@@ -114,7 +114,7 @@ def test_panel_and_glance(ctx, tmp_path):  # noqa: F811
         c.get("/login", params={"token": TOKEN})
         assert "No plan usage yet" in c.get("/panel/plan").text
         _write(ctx, 95.0)
-        ctx.rate_limits.record(info("seven_day_opus", "allowed_warning", 0.85))
+        ctx.rate_limits.record(info("seven_day_opus", "allowed_warning", 0.85, resets=time.time() + 3600))
         html = c.get("/panel/plan").text
         assert "95%" in html and "3 min ago" in html and "status line" in html
         assert "meter thick bad" in html and "7-day Opus: approaching limit" in html

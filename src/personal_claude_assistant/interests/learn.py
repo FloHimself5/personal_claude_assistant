@@ -131,9 +131,9 @@ class Learner:
         now = now or time.time()
         self.store.set("learn:offers", json.dumps([*self._offers(now), now]))
 
-    def known(self, name: str) -> bool:
+    def known(self, name: str, now: float | None = None) -> bool:
         """Tracked (active or muted), forgotten or rejected before."""
-        return self.store.find(name) is not None or self.store.was_forgotten(name) or self.rejected(name)
+        return self.store.find(name) is not None or self.store.was_forgotten(name) or self.rejected(name, now)
 
     async def candidates(self, now: float | None = None) -> list[Candidate]:
         """Up to the remaining weekly allowance. A failing provider is skipped."""
@@ -146,7 +146,7 @@ class Learner:
                 signals += await p()
             except Exception:  # noqa: S112 - an optional source must never break the pass
                 continue
-        return pick(signals, self.known, room)
+        return pick(signals, lambda name: self.known(name, now), room)
 
 
 def guess(c: Candidate, known_teams: list[str] | None = None) -> str:
