@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 class KioskWakeFeature(Feature):
-    """Kiosk wake word as a Feature: the listener runs only when `kiosk.wake_word.enabled` and the host can."""
+    """Kiosk wake word as a Feature: the listener runs only when `kiosk.wake_word` is on and the host can."""
 
     name = "kiosk_wake"
     config_section = "kiosk"
@@ -47,7 +47,7 @@ class KioskWakeFeature(Feature):
 
 
 class KioskRoomsFeature(Feature):
-    """Room pictures whose lamps can be tapped in the kiosk's lights panel (private pictures, kiosk devices only)."""
+    """Pictures of a room with lamps to tap, in the kiosk lights panel (private data, kiosk only)."""
 
     name = "kiosk_rooms"
     config_section = "kiosk"
